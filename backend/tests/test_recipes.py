@@ -1208,13 +1208,6 @@ def test_pre_feature_database_recipe_edits_keep_legacy_content_and_ids(
             assert title_body["steps"] == []
             assert title_body["ingredients"] == []
 
-            assert client.get("/api/recipes/102/availability").status_code == 200
-            assert client.get("/api/recipes/102/cook-logs").status_code == 200
-            with engine.connect() as conn:
-                assert conn.execute(text(
-                    "SELECT count(*) FROM recipe_steps WHERE recipe_id = 102"
-                )).scalar_one() == 0
-
             prose = client.get("/api/recipes/102").json()
             persisted_step_ids = prose["step_ids"]
             assert prose["steps"] == ["Mix gently", "Bake until set"]
@@ -1360,29 +1353,29 @@ def test_explicit_ids_are_reserved_before_legacy_value_matching(
             {"item": "garlic", "quantity": 1},
             {"item": "garlic", "quantity": 1},
         ],
-        "steps": ["Mince garlic", "Add garlic"],
+        "steps": ["Mix", "Mix"],
     }).json()
     first, second = created["ingredients"]
     first_step, second_step = created["step_ids"]
 
     saved = auth_client.put(f"/api/recipes/{created['id']}", json={
         "title": "Duplicate garlic",
-        # Legacy mixed body: the first occurrence can value-match, but may not
-        # consume the explicit row identity reserved for the second occurrence.
+        # Legacy exact-value matching must leave the first ID for the later
+        # explicit row; both ingredient and step values are duplicates.
         "ingredients": [
             {"item": "garlic", "quantity": 1},
-            {"id": second["id"], "item": "garlic", "quantity": 2},
+            {"id": first["id"], "item": "garlic", "quantity": 2},
         ],
         "steps": [
-            "Mince garlic",
-            {"id": second_step, "text": "Add garlic to the pan"},
+            "Mix",
+            {"id": first_step, "text": "Mix gently"},
         ],
     })
     assert saved.status_code == 200, saved.text
     body = saved.json()
     assert [row["id"] for row in body["ingredients"]] == [
-        first["id"], second["id"],
+        second["id"], first["id"],
     ]
     assert body["ingredients"][1]["quantity"] == 2
-    assert body["step_ids"] == [first_step, second_step]
-    assert body["steps"] == ["Mince garlic", "Add garlic to the pan"]
+    assert body["step_ids"] == [second_step, first_step]
+    assert body["steps"] == ["Mix", "Mix gently"]

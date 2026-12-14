@@ -94,12 +94,12 @@ def _ensure_ingredient_sequence(db: Session) -> RecipeIdentitySequence:
     return sequence
 
 
-def _next_ingredient_id(db: Session) -> int:
-    """Allocate a never-reused public row ID, including on pre-feature databases."""
-    sequence = _ensure_ingredient_sequence(db)
+def _next_ingredient_id(sequence: RecipeIdentitySequence | None) -> int:
+    """Allocate from a sequence initialized once for the current transaction."""
+    if sequence is None:
+        raise RuntimeError("ingredient identity sequence was not initialized")
     allocated = sequence.next_id
     sequence.next_id += 1
-    db.flush()
     return allocated
 
 
@@ -156,11 +156,11 @@ def _ingredient_signature(values: dict) -> tuple:
 
 
 def _reconcile_ingredients(
-    db: Session,
     recipe: Recipe,
     elements: list[RecipeIngredientIn | str],
     *,
     explicit_identities: bool,
+    id_sequence: RecipeIdentitySequence,
 ) -> list[RecipeIngredient]:
     desired = _build_ingredients(elements)
     existing = {row.id: row for row in recipe.ingredients}
@@ -205,7 +205,7 @@ def _reconcile_ingredients(
                 unused.remove(row.id)
         if row is None:
             row = RecipeIngredient(
-                id=_next_ingredient_id(db),
+                id=_next_ingredient_id(id_sequence),
                 normalized_name=normalize_name(values["item"]),
                 **values,
             )
@@ -341,9 +341,10 @@ def create_recipe(
         raise _identity_error("Ingredient")
     if any(identity is not None for identity, _ in _step_values(payload.steps)):
         raise _identity_error("Step")
+    id_sequence = _ensure_ingredient_sequence(db) if ingredient_values else None
     recipe.ingredients = [
         RecipeIngredient(
-            id=_next_ingredient_id(db),
+            id=_next_ingredient_id(id_sequence),
             position=position,
             normalized_name=normalize_name(values["item"]),
             **{key: value for key, value in values.items() if key != "id"},
@@ -459,13 +460,13 @@ def update_recipe(
     recipe_id: int, payload: RecipeUpdate, db: SessionDep
 ) -> Recipe:
     recipe = _get_or_404(db, recipe_id, ensure_steps=True)
-    _ensure_ingredient_sequence(db)
+    id_sequence = _ensure_ingredient_sequence(db)
     explicit_identities = payload.identity_mode == "explicit"
     children = _reconcile_ingredients(
-        db,
         recipe,
         payload.ingredients,
         explicit_identities=explicit_identities,
+        id_sequence=id_sequence,
     )
     step_records = _reconcile_steps(
         recipe,

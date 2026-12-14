@@ -16,3 +16,6 @@
 ## Comments
 
 Implemented on branch feat/engineering-recipes-and-meals-01 in worktree /mnt/c/Users/dylan/.codex/worktrees/engineering-recipes-and-meals-01/recipe. Added durable step identity rows and identity-aware full replacements; ingredient IDs now survive editor edits, reorder and insertion. Verified the pre-feature database upgrade path, authenticated API rollback, and real editor reload/save behavior.
+
+
+Final follow-up after review on 156240c: corrected the frontend API mirror for explicit edit serialization, including persisted IDs and raw_text on retained untouched pasted rows. Added duplicate ingredient and step coverage where an ID-less legacy element precedes a reserved explicit ID, and moved the legacy-read no-backfill assertion into the transaction tests. Ingredient sequence high-water initialization/flush now happens once per request rather than once per pasted ingredient. Checks: focused backend tests passed; frontend typecheck, lint, all 363 unit tests, build, and changed-file Prettier passed; real backend/editor integration passed 12/12. Full backend suite: 909 passed, four unchanged deploy tests failed; all four also fail on unmodified baseline 720c4cd.

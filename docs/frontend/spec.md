@@ -796,12 +796,15 @@ sit behind their `src/api/<resource>.ts` adapter until that phase's DTOs land
     the way the server will parse them (a local, display-only mirror of
     `parse_ingredient` — the server remains the source of truth), and
     **appends** them to the table.
-  - On submit, each row serializes as:
-    - a **string** element if it came from paste and was left untouched (server
-      stores `raw_text`), or
-    - an **object** `RecipeIngredientIn` if hand-entered or edited (must have a
-      non-empty `item`; the form blocks submit otherwise, matching the server
-      `422`).
+  - On submit in create mode, each untouched pasted row serializes as a
+    **string** (server stores `raw_text`); hand-entered or edited rows serialize
+    as `RecipeIngredientIn` objects (must have a non-empty `item`).
+  - On submit in edit mode, the request sets `identity_mode: "explicit"` and
+    every retained ingredient serializes as a `RecipeIngredientIn` object with
+    its persisted `id`. Retained untouched pasted rows also carry their
+    `raw_text`, so editing another field preserves the original pasted text.
+    Newly added rows omit `id`; removed rows are absent. Retained steps likewise
+    carry their persisted IDs.
   - `quantity` blank ⇒ omit / `null` ⇒ to-taste.
 - Errors: `422 ValidationIssue[]` → map `loc` to the offending row/field; domain
   `422` strings → form-level banner. A bad **object** ingredient element comes
