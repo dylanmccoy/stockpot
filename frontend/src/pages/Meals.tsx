@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "../auth/useAuth";
 import { mealsApi } from "../api/meals";
 import { recipesApi } from "../api/recipes";
-import type { MealCreate, MealRead, RecipeRead } from "../types";
+import type { MealCreate, MealDishRead, MealRead, RecipeRead } from "../types";
 import { Button, Card, Field, Input, Select, useToast } from "../components";
 import { formatQuantity } from "../lib/format";
 import styles from "./Meals.module.css";
@@ -11,22 +12,57 @@ import styles from "./Meals.module.css";
 type DraftDish = {
   key: number;
   recipeId: number | null;
+  recipeCreatedAt: string | null;
+  referenceTitle: string;
   portions: number;
+  baseServings: number;
+  baseServingsOverride: number | null;
   included: boolean;
 };
+
+type PersistedDraft = {
+  mealId: number | null;
+  name: string;
+  draft: DraftDish[];
+  mealMultiplier: number;
+};
+
 let nextKey = 1;
 const blankDish = (): DraftDish => ({
   key: nextKey++,
   recipeId: null,
+  recipeCreatedAt: null,
+  referenceTitle: "",
   portions: 1,
+  baseServings: 1,
+  baseServingsOverride: null,
   included: true,
 });
+
+function readPersistedDraft(key: string | null): PersistedDraft | null {
+  if (!key) return null;
+  try {
+    const value = window.sessionStorage.getItem(key);
+    if (!value) return null;
+    const parsed = JSON.parse(value) as PersistedDraft;
+    if (!Array.isArray(parsed.draft) || typeof parsed.name !== "string") {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 function draftFromMeal(meal: MealRead): DraftDish[] {
   return meal.dishes.map((dish) => ({
     key: nextKey++,
     recipeId: dish.recipe_id,
+    recipeCreatedAt: dish.recipe_created_at,
+    referenceTitle: dish.reference_title,
     portions: dish.portions ?? dish.recipe?.servings ?? 1,
+    baseServings: dish.base_servings ?? dish.recipe?.servings ?? 1,
+    baseServingsOverride: null,
     included: dish.included,
   }));
 }
@@ -36,7 +72,9 @@ function effectiveMultiplier(
   recipe: RecipeRead,
   mealMultiplier: number,
 ) {
-  return (dish.portions * mealMultiplier) / (recipe.servings ?? 1);
+  const basis =
+    dish.baseServingsOverride ?? recipe.servings ?? dish.baseServings;
+  return (dish.portions * mealMultiplier) / basis;
 }
 
 function portionsLabel(portions: number) {
@@ -44,6 +82,14 @@ function portionsLabel(portions: number) {
 }
 
 export default function Meals() {
+  const { user } = useAuth();
+  return (
+    <MealsEditor key={user?.id ?? "anonymous"} userId={user?.id ?? null} />
+  );
+}
+
+function MealsEditor({ userId }: { userId: number | null }) {
+  const storageKey = userId === null ? null : `recipe.meals.run.${userId}`;
   const queryClient = useQueryClient();
   const toast = useToast();
   const meals = useQuery({
@@ -58,6 +104,30 @@ export default function Meals() {
   const [name, setName] = useState("Tonight's dinner");
   const [draft, setDraft] = useState<DraftDish[]>([]);
   const [mealMultiplier, setMealMultiplier] = useState(1);
+  const [draftHydrated, setDraftHydrated] = useState(false);
+
+  useEffect(() => {
+    const saved = readPersistedDraft(storageKey);
+    if (saved) {
+      setMealId(saved.mealId);
+      setName(saved.name);
+      setDraft(saved.draft);
+      setMealMultiplier(saved.mealMultiplier);
+    }
+    setDraftHydrated(true);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!draftHydrated || !storageKey) return;
+    if (!draft.length && mealId === null) {
+      window.sessionStorage.removeItem(storageKey);
+      return;
+    }
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({ mealId, name, draft, mealMultiplier }),
+    );
+  }, [draftHydrated, storageKey, mealId, name, draft, mealMultiplier]);
 
   const recipesById = useMemo(
     () => new Map((recipes.data ?? []).map((recipe) => [recipe.id, recipe])),
@@ -67,6 +137,14 @@ export default function Meals() {
   const includedCount = draft.filter(
     (dish) => dish.included && dish.recipeId !== null,
   ).length;
+  const validScale = Number.isFinite(mealMultiplier) && mealMultiplier > 0;
+
+  const savedDishFor = (dish: DraftDish): MealDishRead | undefined =>
+    selectedMeal?.dishes.find(
+      (entry) =>
+        entry.recipe_id === dish.recipeId &&
+        entry.recipe_created_at === dish.recipeCreatedAt,
+    );
 
   const finishSave = () => {
     void queryClient.invalidateQueries({ queryKey: ["meals"] });
@@ -109,6 +187,7 @@ export default function Meals() {
             {
               recipe_id: dish.recipeId,
               portions: dish.portions * mealMultiplier,
+              base_servings: dish.baseServingsOverride ?? undefined,
               included: dish.included,
             },
           ],
@@ -116,21 +195,25 @@ export default function Meals() {
   });
   const canSave =
     name.trim().length > 0 &&
-    mealMultiplier > 0 &&
+    validScale &&
     includedCount > 0 &&
-    draft.every((dish) => dish.portions > 0) &&
-    draft.every((dish, index) => {
-      if (dish.recipeId === null || !recipesById.has(dish.recipeId))
-        return false;
-      const original = selectedMeal?.dishes.find(
-        (entry) => entry.position === index,
-      );
+    draft.every(
+      (dish) =>
+        Number.isFinite(dish.portions) &&
+        dish.portions > 0 &&
+        dish.recipeId !== null &&
+        recipesById.has(dish.recipeId),
+    ) &&
+    draft.every((dish) => {
+      const saved = savedDishFor(dish);
+      if (!saved || saved.status === "ready") return true;
       return (
-        !original ||
-        original.recipe_id !== dish.recipeId ||
-        original.status === "ready"
+        saved.status === "incompatible" &&
+        dish.baseServingsOverride !== null &&
+        dish.baseServingsOverride > 0
       );
     });
+
   const setDish = (key: number, patch: Partial<DraftDish>) =>
     setDraft((current) =>
       current.map((dish) => (dish.key === key ? { ...dish, ...patch } : dish)),
@@ -166,8 +249,8 @@ export default function Meals() {
         <div>
           <h1>Meals</h1>
           <p>
-            Plan tonight’s dishes from household recipes. One-off edits stay
-            here until you choose to save them.
+            Plan tonight’s dishes from household recipes. A one-off meal is for
+            one dinner and stays in this session until you explicitly save it.
           </p>
         </div>
         <Button onClick={openOneOff}>Start one-off meal</Button>
@@ -222,20 +305,27 @@ export default function Meals() {
           </div>
           <ol className={styles.dishList}>
             {draft.map((dish, index) => {
+              const savedDish = savedDishFor(dish);
+              const status = savedDish?.status;
               const recipe =
-                dish.recipeId === null
+                dish.recipeId === null || status === "missing"
                   ? null
                   : (recipesById.get(dish.recipeId) ?? null);
               const multiplier = recipe
                 ? effectiveMultiplier(dish, recipe, mealMultiplier)
                 : 1;
-              const original = selectedMeal?.dishes.find(
-                (entry) => entry.position === index,
-              );
-              const status =
-                original?.recipe_id === dish.recipeId
-                  ? original.status
-                  : undefined;
+              const referenceUsable =
+                dish.included &&
+                includedCount > 0 &&
+                validScale &&
+                Number.isFinite(multiplier) &&
+                multiplier > 0 &&
+                recipe !== null &&
+                (status === "ready" ||
+                  (status === "incompatible" &&
+                    dish.baseServingsOverride !== null &&
+                    dish.baseServingsOverride > 0) ||
+                  status === undefined);
               return (
                 <li key={dish.key} className={styles.dish}>
                   <div className={styles.dishControls}>
@@ -250,7 +340,11 @@ export default function Meals() {
                               : recipesById.get(recipeId);
                           setDish(dish.key, {
                             recipeId,
+                            recipeCreatedAt: chosen?.created_at ?? null,
+                            referenceTitle: chosen?.title ?? "",
                             portions: chosen?.servings ?? 1,
+                            baseServings: chosen?.servings ?? 1,
+                            baseServingsOverride: null,
                           });
                         }}
                       >
@@ -312,6 +406,28 @@ export default function Meals() {
                       Remove
                     </Button>
                   </div>
+                  {status === "incompatible" && recipe && (
+                    <div className={styles.repair}>
+                      <p role={dish.baseServingsOverride ? "status" : "alert"}>
+                        {dish.baseServingsOverride
+                          ? "Manual recipe yield basis set."
+                          : "Recipe yield changed. Enter its serving basis before reuse."}
+                      </p>
+                      <Field label="Recipe serving basis">
+                        <Input
+                          type="number"
+                          min="0.1"
+                          step="0.1"
+                          value={dish.baseServingsOverride ?? dish.baseServings}
+                          onChange={(event) =>
+                            setDish(dish.key, {
+                              baseServingsOverride: Number(event.target.value),
+                            })
+                          }
+                        />
+                      </Field>
+                    </div>
+                  )}
                   {recipe && (
                     <div className={styles.recipeReference}>
                       <strong>
@@ -322,24 +438,20 @@ export default function Meals() {
                           ? `Effective portions: ${portionsLabel(dish.portions * mealMultiplier)}`
                           : "Skipped for this run"}
                       </span>
-                      {status && status !== "ready" && (
-                        <p role="alert">
-                          {status === "missing"
-                            ? "Recipe is missing. Replace this dish before reuse."
-                            : "Recipe yield changed. Reassign portions before reuse."}
-                        </p>
+                      {referenceUsable && (
+                        <Link
+                          to={`/recipes/${recipe.id}?multiplier=${multiplier}`}
+                        >
+                          Open traditional recipe at this scale
+                        </Link>
                       )}
-                      <Link
-                        to={`/recipes/${recipe.id}?multiplier=${multiplier}`}
-                      >
-                        Open traditional recipe at this scale
-                      </Link>
                     </div>
                   )}
                   {dish.recipeId !== null && !recipe && (
                     <p role="alert">
-                      Recipe is missing. Choose a replacement before reusing
-                      this meal.
+                      {status === "missing"
+                        ? `Saved recipe “${dish.referenceTitle}” is missing or has been replaced. Choose a recipe to repair this dish.`
+                        : "Recipe is missing. Choose a replacement before reusing this meal."}
                     </p>
                   )}
                 </li>

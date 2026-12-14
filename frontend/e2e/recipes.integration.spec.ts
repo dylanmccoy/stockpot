@@ -418,6 +418,7 @@ test.describe("meals · real backend", () => {
     const potatoId = await createRecipe(request, page, {
       title: `Potatoes ${tag}`,
       servings: 4,
+      ingredients: [{ quantity: 100, unit: "g", item: "potatoes" }],
       steps: [],
     });
     const asparagusId = await createRecipe(request, page, {
@@ -480,6 +481,29 @@ test.describe("meals · real backend", () => {
         otherDevice.getByText(`Omitted: Asparagus ${tag}`),
       ).toBeVisible();
 
+      await otherDevice
+        .getByRole("link", { name: "Open traditional recipe at this scale" })
+        .nth(1)
+        .click();
+      await expect(
+        otherDevice.getByRole("heading", { name: `Potatoes ${tag}`, level: 1 }),
+      ).toBeVisible();
+      const ingredientRows = otherDevice.getByRole("region", {
+        name: "Ingredients",
+      });
+      await expect(ingredientRows.getByText("300 g")).toBeVisible();
+
+      await otherDevice.goBack();
+      await expect(otherDevice).toHaveURL(/\/meals$/);
+      await expect(otherDevice.getByLabel("Portions").nth(0)).toHaveValue("4");
+      await expect(otherDevice.getByLabel("Portions").nth(1)).toHaveValue("6");
+      await expect(otherDevice.getByLabel("Whole-meal multiplier")).toHaveValue(
+        "2",
+      );
+      await expect(
+        otherDevice.getByRole("checkbox", { name: "Include this run" }).nth(2),
+      ).not.toBeChecked();
+
       const after = await request.get(`/api/meals/${original!.id}`, {
         headers: { authorization: `Bearer ${token}` },
       });
@@ -491,6 +515,24 @@ test.describe("meals · real backend", () => {
         true,
       ]);
       expect(unchanged!.dishes[1].portions).toBe(6);
+
+      await otherDevice.reload();
+      await expect(
+        otherDevice.getByText("Effective portions: 12"),
+      ).toBeVisible();
+      await expect(
+        otherDevice.getByRole("checkbox", { name: "Include this run" }).nth(2),
+      ).not.toBeChecked();
+      await otherDevice.getByRole("button", { name: mealName }).click();
+      await expect(
+        otherDevice.getByRole("checkbox", { name: "Include this run" }).nth(2),
+      ).toBeChecked();
+      await expect(otherDevice.getByLabel("Whole-meal multiplier")).toHaveValue(
+        "1",
+      );
+      await expect(
+        otherDevice.getByText("Included: Asparagus " + tag),
+      ).toBeVisible();
     } finally {
       await otherDevice.close();
     }

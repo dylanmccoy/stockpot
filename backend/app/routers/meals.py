@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import SessionDep, TransactionRoute
 from app.models import Meal, Recipe, _utcnow
-from app.schemas.meals import MealCreate, MealRead
+from app.schemas import MealCreate, MealRead
 from app.security import CurrentUser, get_current_user
 
 router = APIRouter(
@@ -30,28 +30,53 @@ def _get_meal(db: Session, meal_id: int) -> Meal:
 def _read(meal: Meal, db: Session) -> dict:
     dishes = []
     ids = [int(entry["recipe_id"]) for entry in meal.dishes]
-    recipes = {
-        recipe.id: recipe
-        for recipe in db.scalars(
-            select(Recipe).options(*_RECIPE_OPTIONS).where(Recipe.id.in_(ids))
-        )
-    } if ids else {}
+    recipes = (
+        {
+            recipe.id: recipe
+            for recipe in db.scalars(
+                select(Recipe).options(*_RECIPE_OPTIONS).where(Recipe.id.in_(ids))
+            )
+        }
+        if ids
+        else {}
+    )
     for position, entry in enumerate(meal.dishes):
-        recipe = recipes.get(entry["recipe_id"])
-        status_value = "missing" if recipe is None else (
-            "incompatible"
-            if entry.get("base_servings") is not None and recipe.servings is None
-            else "ready"
+        current_recipe = recipes.get(entry["recipe_id"])
+        # SQLite can reuse the highest deleted INTEGER PRIMARY KEY. Match the
+        # immutable creation timestamp as well as the ID so a replacement row
+        # can never revive an old meal link.
+        same_recipe = (
+            current_recipe is not None
+            and entry.get("recipe_created_at")
+            == current_recipe.created_at.isoformat()
         )
-        dishes.append({
-            "position": position,
-            "recipe_id": entry["recipe_id"],
-            "reference_title": entry["reference_title"],
-            "portions": entry["portions"],
-            "included": entry["included"],
-            "status": status_value,
-            "recipe": recipe,
-        })
+        recipe = current_recipe if same_recipe else None
+        incompatible = (
+            same_recipe
+            and entry.get("base_servings") is not None
+            and current_recipe.servings is None
+            and not entry.get("base_servings_manual", False)
+        )
+        dishes.append(
+            {
+                "position": position,
+                "recipe_id": entry["recipe_id"],
+                "recipe_created_at": entry["recipe_created_at"],
+                "reference_title": entry["reference_title"],
+                "portions": entry["portions"],
+                "base_servings": entry.get("base_servings"),
+                "base_servings_manual": entry.get("base_servings_manual", False),
+                "included": entry["included"],
+                "status": (
+                    "missing"
+                    if recipe is None
+                    else "incompatible"
+                    if incompatible
+                    else "ready"
+                ),
+                "recipe": recipe,
+            }
+        )
     return {
         "id": meal.id,
         "name": meal.name,
@@ -69,13 +94,26 @@ def _replace_dishes(db: Session, payload: MealCreate) -> list[dict]:
         for recipe in db.scalars(select(Recipe).where(Recipe.id.in_(recipe_ids)))
     }
     if len(recipes) != len(recipe_ids):
-        raise HTTPException(status_code=422, detail="Every dish must reference an existing recipe")
+        raise HTTPException(
+            status_code=422,
+            detail="Every dish must reference an existing recipe",
+        )
     return [
         {
             "recipe_id": dish.recipe_id,
+            "recipe_created_at": recipes[dish.recipe_id].created_at.isoformat(),
             "reference_title": recipes[dish.recipe_id].title,
-            "portions": dish.portions if dish.portions is not None else recipes[dish.recipe_id].servings,
-            "base_servings": recipes[dish.recipe_id].servings,
+            "portions": (
+                dish.portions
+                if dish.portions is not None
+                else recipes[dish.recipe_id].servings
+            ),
+            "base_servings": (
+                dish.base_servings
+                if dish.base_servings is not None
+                else recipes[dish.recipe_id].servings
+            ),
+            "base_servings_manual": dish.base_servings is not None,
             "included": dish.included,
         }
         for dish in payload.dishes
@@ -85,7 +123,9 @@ def _replace_dishes(db: Session, payload: MealCreate) -> list[dict]:
 @router.get("", response_model=list[MealRead])
 def list_meals(db: SessionDep) -> list[dict]:
     meals = db.scalars(
-        select(Meal).options(*_MEAL_OPTIONS).order_by(Meal.created_at.desc(), Meal.id.desc())
+        select(Meal)
+        .options(*_MEAL_OPTIONS)
+        .order_by(Meal.created_at.desc(), Meal.id.desc())
     )
     return [_read(meal, db) for meal in meals]
 

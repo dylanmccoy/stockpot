@@ -92,3 +92,59 @@ def test_meals_require_a_dish_and_at_least_one_included_dish(auth_client):
 
 def test_meals_require_an_authenticated_household_member(client):
     assert client.get("/api/meals").status_code == 401
+
+
+def test_deleted_recipe_id_reuse_does_not_revive_a_saved_dish(auth_client):
+    original = _recipe(auth_client, "Original sauce", 4)
+    saved = auth_client.post(
+        "/api/meals",
+        json={
+            "name": "Sauce dinner",
+            "dishes": [{"recipe_id": original["id"], "portions": 4}],
+        },
+    ).json()
+    assert auth_client.delete(f"/api/recipes/{original['id']}").status_code == 204
+    replacement = _recipe(auth_client, "Different sauce", 3)
+    assert replacement["id"] == original["id"]
+    assert replacement["created_at"][:19] == original["created_at"][:19]
+    assert replacement["created_at"] != original["created_at"]
+
+    reopened = auth_client.get(f"/api/meals/{saved['id']}").json()
+    assert reopened["dishes"][0]["status"] == "missing"
+    assert reopened["dishes"][0]["reference_title"] == "Original sauce"
+    assert reopened["dishes"][0]["recipe"] is None
+
+
+def test_incompatible_yield_can_be_repaired_with_an_explicit_basis(auth_client):
+    sauce = _recipe(auth_client, "Sauce", 4)
+    saved = auth_client.post(
+        "/api/meals",
+        json={
+            "name": "Sauce dinner",
+            "dishes": [{"recipe_id": sauce["id"], "portions": 6}],
+        },
+    ).json()
+    assert auth_client.put(
+        f"/api/recipes/{sauce['id']}",
+        json={"title": "Sauce", "servings": None, "ingredients": []},
+    ).status_code == 200
+    before_repair = auth_client.get(f"/api/meals/{saved['id']}").json()
+    assert before_repair["dishes"][0]["status"] == "incompatible"
+
+    repaired = auth_client.put(
+        f"/api/meals/{saved['id']}",
+        json={
+            "name": "Sauce dinner",
+            "dishes": [
+                {
+                    "recipe_id": sauce["id"],
+                    "portions": 6,
+                    "base_servings": 4,
+                    "included": True,
+                }
+            ],
+        },
+    )
+    assert repaired.status_code == 200, repaired.text
+    assert repaired.json()["dishes"][0]["status"] == "ready"
+    assert repaired.json()["dishes"][0]["base_servings_manual"] is True

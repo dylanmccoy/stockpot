@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -8,6 +8,7 @@ import { server } from "../test/server";
 import { sampleRecipe } from "../test/handlers";
 import { makeQueryClient } from "../test/helpers";
 import { ToastProvider } from "../components";
+import { AuthContext } from "../auth/context";
 import type { MealCreate, MealRead, RecipeRead } from "../types";
 import Meals from "./Meals";
 
@@ -15,17 +16,34 @@ function recipe(overrides: Partial<RecipeRead>): RecipeRead {
   return { ...sampleRecipe, ...overrides };
 }
 
-function renderMeals() {
-  render(
+function renderMeals(userId = 1) {
+  const authValue = {
+    user: {
+      id: userId,
+      username: `cook-${userId}`,
+      created_at: sampleRecipe.created_at,
+    },
+    status: "authenticated" as const,
+    login: async () => undefined,
+    register: async () => undefined,
+    logout: async () => undefined,
+  };
+  return render(
     <QueryClientProvider client={makeQueryClient()}>
       <MemoryRouter initialEntries={["/meals"]}>
-        <ToastProvider>
-          <Meals />
-        </ToastProvider>
+        <AuthContext.Provider value={authValue}>
+          <ToastProvider>
+            <Meals />
+          </ToastProvider>
+        </AuthContext.Provider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+});
 
 describe("Meals", () => {
   it("keeps a one-off run local until explicitly saved and scales dishes proportionally", async () => {
@@ -134,8 +152,11 @@ describe("Meals", () => {
         {
           position: 0,
           recipe_id: 9,
+          recipe_created_at: noYield.created_at,
           reference_title: "Sauce",
           portions: 2,
+          base_servings: 4,
+          base_servings_manual: false,
           included: true,
           status: "incompatible",
           recipe: noYield,
@@ -152,9 +173,108 @@ describe("Meals", () => {
     );
     expect(
       await screen.findByText(
-        "Recipe yield changed. Reassign portions before reuse.",
+        "Recipe yield changed. Enter its serving basis before reuse.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(
+      screen.queryByRole("link", {
+        name: "Open traditional recipe at this scale",
+      }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.clear(screen.getByLabelText("Recipe serving basis"));
+    await userEvent.type(screen.getByLabelText("Recipe serving basis"), "4");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    expect(
+      screen.getByRole("link", {
+        name: "Open traditional recipe at this scale",
+      }),
+    ).toHaveAttribute("href", "/recipes/9?multiplier=0.5");
+  });
+
+  it("restores this member’s draft after navigation and keeps it private to their account", async () => {
+    const steak = recipe({ id: 1, title: "Steaks", servings: 4 });
+    server.use(
+      http.get("/api/recipes", () => HttpResponse.json([steak])),
+      http.get("/api/meals", () => HttpResponse.json([])),
+    );
+    let view = renderMeals(41);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Start one-off meal" }),
+    );
+    await userEvent.selectOptions(screen.getByLabelText("Dish 1"), "1");
+    await userEvent.clear(screen.getByLabelText("Portions"));
+    await userEvent.type(screen.getByLabelText("Portions"), "6");
+    await userEvent.clear(screen.getByLabelText("Whole-meal multiplier"));
+    await userEvent.type(screen.getByLabelText("Whole-meal multiplier"), "2");
+    expect(
+      await screen.findByText("Effective portions: 12"),
+    ).toBeInTheDocument();
+    expect(window.sessionStorage.getItem("recipe.meals.run.41")).toContain(
+      '"recipeId":1',
+    );
+
+    view.unmount();
+    view = renderMeals(41);
+    expect(
+      await screen.findByText("Effective portions: 12"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Portions")).toHaveValue(6);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Discard changes" }),
+    );
+    expect(screen.getByLabelText("Dish 1")).toHaveValue("");
+    expect(screen.getByLabelText("Portions")).toHaveValue(1);
+    expect(
+      screen.queryByText("Effective portions: 12"),
+    ).not.toBeInTheDocument();
+
+    view.unmount();
+    renderMeals(42);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Start one-off meal" }),
+    );
+    expect(screen.getByLabelText("Dish 1")).toHaveValue("");
+    expect(screen.getByLabelText("Portions")).toHaveValue(1);
+    expect(
+      screen.queryByText("Effective portions: 12"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides cooking links for omitted dishes, all-omitted runs, and invalid scales", async () => {
+    const steak = recipe({ id: 1, title: "Steaks", servings: 4 });
+    server.use(
+      http.get("/api/recipes", () => HttpResponse.json([steak])),
+      http.get("/api/meals", () => HttpResponse.json([])),
+    );
+    renderMeals();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Start one-off meal" }),
+    );
+    await userEvent.selectOptions(screen.getByLabelText("Dish 1"), "1");
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Include this run" }),
+    );
+    expect(
+      screen.queryByRole("link", {
+        name: "Open traditional recipe at this scale",
+      }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Include this run" }),
+    );
+    await userEvent.clear(screen.getByLabelText("Whole-meal multiplier"));
+    await userEvent.type(screen.getByLabelText("Whole-meal multiplier"), "0");
+    expect(
+      screen.queryByRole("link", {
+        name: "Open traditional recipe at this scale",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save as new named meal" }),
+    ).toBeDisabled();
   });
 });
