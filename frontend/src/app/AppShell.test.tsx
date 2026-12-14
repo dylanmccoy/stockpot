@@ -37,12 +37,18 @@ function renderShell(
 }
 
 describe("AppShell", () => {
-  it("renders the four primary destinations", () => {
+  it("renders the five primary destinations", () => {
     renderShell();
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const links = within(nav).getAllByRole("link");
-    expect(links).toHaveLength(4);
-    for (const name of ["Recipes", "Inventory", "Groceries", "History"]) {
+    expect(links).toHaveLength(5);
+    for (const name of [
+      "Recipes",
+      "Inventory",
+      "Groceries",
+      "History",
+      "Meals",
+    ]) {
       expect(within(nav).getByRole("link", { name })).toHaveAttribute("href");
     }
   });

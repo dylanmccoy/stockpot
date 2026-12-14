@@ -1,0 +1,19 @@
+.page { display: grid; gap: var(--space-6); max-width: 58rem; margin: 0 auto; padding: var(--space-6); }
+.header, .topFields, .dishControls, .dishActions, .actions, .saveActions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
+.header { justify-content: space-between; align-items: center; }
+.header p, .help { color: var(--color-text-muted); }
+.savedList, .dishList { display: grid; gap: var(--space-3); padding: 0; list-style: none; }
+.savedList li { display: flex; align-items: center; gap: var(--space-3); }
+.editor { display: grid; gap: var(--space-4); }
+.topFields > * { flex: 1 1 12rem; }
+.dish { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.dishControls > * { flex: 1 1 12rem; }
+.dish select { width: 100%; min-height: 2.5rem; }
+.include { display: flex; align-items: center; gap: var(--space-2); min-height: 2.5rem; }
+.dishActions { justify-content: flex-end; }
+.recipeReference { display: grid; gap: var(--space-2); }
+.recipeReference span { color: var(--color-text-muted); }
+.recipeReference a { width: fit-content; }
+.actions { justify-content: space-between; }
+.saveActions { justify-content: flex-end; padding-top: var(--space-3); border-top: 1px solid var(--color-border); }
+@media (max-width: 639px) { .page { padding: var(--space-4); } .header { align-items: flex-start; } .dishActions > button { flex: 1 1 auto; } .saveActions > button { flex: 1 1 100%; } }

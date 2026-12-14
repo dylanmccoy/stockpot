@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { server } from "../test/server";
+import { sampleRecipe } from "../test/handlers";
+import { makeQueryClient } from "../test/helpers";
+import { ToastProvider } from "../components";
+import type { MealCreate, MealRead, RecipeRead } from "../types";
+import Meals from "./Meals";
+
+function recipe(overrides: Partial<RecipeRead>): RecipeRead {
+  return { ...sampleRecipe, ...overrides };
+}
+
+function renderMeals() {
+  render(
+    <QueryClientProvider client={makeQueryClient()}>
+      <MemoryRouter initialEntries={["/meals"]}>
+        <ToastProvider>
+          <Meals />
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("Meals", () => {
+  it("keeps a one-off run local until explicitly saved and scales dishes proportionally", async () => {
+    const steak = recipe({ id: 1, title: "Steaks", servings: 4 });
+    const potatoes = recipe({ id: 2, title: "Potatoes", servings: 4 });
+    const asparagus = recipe({ id: 3, title: "Asparagus", servings: 4 });
+    let createBody: MealCreate | undefined;
+    server.use(
+      http.get("/api/recipes", () =>
+        HttpResponse.json([steak, potatoes, asparagus]),
+      ),
+      http.get("/api/meals", () => HttpResponse.json([])),
+      http.post("/api/meals", async ({ request }) => {
+        createBody = (await request.json()) as MealCreate;
+        return HttpResponse.json({} as MealRead, { status: 201 });
+      }),
+    );
+    renderMeals();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Start one-off meal" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add dish" }));
+    const selectors = screen.getAllByLabelText(/^Dish /);
+    await userEvent.selectOptions(selectors[0], "1");
+    await userEvent.selectOptions(selectors[1], "2");
+    await userEvent.click(screen.getByRole("button", { name: "Add dish" }));
+    const updatedSelectors = screen.getAllByLabelText(/^Dish /);
+    await userEvent.selectOptions(updatedSelectors[2], "3");
+
+    const portions = screen.getAllByLabelText("Portions");
+    await userEvent.clear(portions[0]);
+    await userEvent.type(portions[0], "4");
+    await userEvent.clear(portions[1]);
+    await userEvent.type(portions[1], "6");
+    await userEvent.click(
+      screen.getAllByRole("checkbox", { name: "Include this run" })[2],
+    );
+
+    await userEvent.clear(screen.getByLabelText("Whole-meal multiplier"));
+    await userEvent.type(screen.getByLabelText("Whole-meal multiplier"), "2");
+
+    expect(screen.getByText("Effective portions: 12")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("link", {
+        name: "Open traditional recipe at this scale",
+      })[1],
+    ).toHaveAttribute("href", "/recipes/2?multiplier=3");
+    expect(screen.getByText("Omitted: Asparagus")).toBeInTheDocument();
+    expect(createBody).toBeUndefined();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save as new named meal" }),
+    );
+    expect(await screen.findByText("Meal saved.")).toBeInTheDocument();
+    expect(createBody).toEqual({
+      name: "Tonight's dinner",
+      dishes: [
+        { recipe_id: 1, portions: 8, included: true },
+        { recipe_id: 2, portions: 12, included: true },
+        { recipe_id: 3, portions: 8, included: false },
+      ],
+    });
+  });
+
+  it("supports replacing and reordering dishes in a one-off plan", async () => {
+    const steak = recipe({ id: 1, title: "Steaks", servings: 4 });
+    const potatoes = recipe({ id: 2, title: "Potatoes", servings: 4 });
+    const asparagus = recipe({ id: 3, title: "Asparagus", servings: 4 });
+    server.use(
+      http.get("/api/recipes", () =>
+        HttpResponse.json([steak, potatoes, asparagus]),
+      ),
+      http.get("/api/meals", () => HttpResponse.json([])),
+    );
+    renderMeals();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Start one-off meal" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add dish" }));
+    let selectors = screen.getAllByLabelText(/^Dish /);
+    await userEvent.selectOptions(selectors[0], "1");
+    await userEvent.selectOptions(selectors[1], "2");
+
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Move up" })[1],
+    );
+    selectors = screen.getAllByLabelText(/^Dish /);
+    expect(selectors[0]).toHaveValue("2");
+    expect(selectors[1]).toHaveValue("1");
+
+    await userEvent.selectOptions(selectors[0], "3");
+    expect(selectors[0]).toHaveValue("3");
+    expect(screen.getByText("Included: Asparagus")).toBeInTheDocument();
+  });
+
+  it("flags an incompatible saved reference and prevents reuse until repaired", async () => {
+    const noYield = recipe({ id: 9, title: "Sauce", servings: null });
+    const saved: MealRead = {
+      id: 5,
+      name: "Dinner",
+      created_at: sampleRecipe.created_at,
+      updated_at: sampleRecipe.updated_at,
+      created_by: sampleRecipe.created_by,
+      dishes: [
+        {
+          position: 0,
+          recipe_id: 9,
+          reference_title: "Sauce",
+          portions: 2,
+          included: true,
+          status: "incompatible",
+          recipe: noYield,
+        },
+      ],
+    };
+    server.use(
+      http.get("/api/recipes", () => HttpResponse.json([noYield])),
+      http.get("/api/meals", () => HttpResponse.json([saved])),
+    );
+    renderMeals();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Dinner" }),
+    );
+    expect(
+      await screen.findByText(
+        "Recipe yield changed. Reassign portions before reuse.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+});

@@ -375,3 +375,19 @@ class CookLog(Base):
             name="ck_cook_logs_multiplier_positive_finite",
         ),
     )
+
+
+class Meal(Base):
+    """A named household meal with editable default dish choices."""
+
+    __tablename__ = "meals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Recipe ids intentionally have no foreign key: deleting a recipe must keep
+    # its meal reference so reopening can flag the missing dish for repair.
+    dishes: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow, onupdate=_utcnow)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_by: Mapped[User | None] = relationship()

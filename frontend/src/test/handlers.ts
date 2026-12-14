@@ -13,6 +13,7 @@ import type {
   GroceryListItemRead,
   GroceryListRead,
   InventoryItemRead,
+  MealRead,
   RecipeRead,
   TokenResponse,
   UserMini,
@@ -205,6 +206,15 @@ export const handlers = [
     HttpResponse.json(sampleInventoryItem),
   ),
   http.delete("/api/inventory/:id", noContent),
+
+  // meals
+  http.get("/api/meals", () => HttpResponse.json([])),
+  http.get("/api/meals/:id", () => HttpResponse.json({} as MealRead)),
+  http.post("/api/meals", () =>
+    HttpResponse.json({} as MealRead, { status: 201 }),
+  ),
+  http.put("/api/meals/:id", () => HttpResponse.json({} as MealRead)),
+  http.delete("/api/meals/:id", noContent),
 
   // grocery
   http.post("/api/grocery", () =>
