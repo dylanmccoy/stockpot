@@ -14,7 +14,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
+from app.config import Settings
+from app.database import Base, make_engine
 from app.main import create_app
+from app.models import RecipeStep
 from app.routers import recipes as recipes_router
 
 
@@ -1047,3 +1050,209 @@ def test_a_drifted_stored_deduction_entry_is_a_500_on_read(
             )
 
         assert c.get(f"/api/recipes/{rid}/cook-logs").status_code == 500
+
+
+def test_put_retains_ingredient_and_step_ids(auth_client: TestClient) -> None:
+    created = auth_client.post("/api/recipes", json={
+        "title": "Chili",
+        "ingredients": [{"item": "pepper"}, {"item": "pepper"}],
+        "steps": ["Slice", "Cook"],
+    }).json()
+    recipe_id = created["id"]
+    first, second = created["ingredients"]
+    step_a, step_b = created["step_ids"]
+    saved = auth_client.put(f"/api/recipes/{recipe_id}", json={
+        "title": "Chili",
+        "ingredients": [
+            {"id": second["id"], "item": "pepper"},
+            {"id": first["id"], "item": "pepper", "quantity": 2},
+            {"item": "pepper"},
+        ],
+        "steps": [
+            {"id": step_b, "text": "Cook slowly"},
+            {"id": step_a, "text": "Slice"},
+            {"text": "Serve"},
+        ],
+    })
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert [r["id"] for r in body["ingredients"][:2]] == [second["id"], first["id"]]
+    assert body["ingredients"][1]["quantity"] == 2
+    assert body["ingredients"][2]["id"] not in {first["id"], second["id"]}
+    assert body["steps"] == ["Cook slowly", "Slice", "Serve"]
+    assert body["step_ids"][:2] == [step_b, step_a]
+
+    again = auth_client.put(f"/api/recipes/{recipe_id}", json={
+        "title": "Chili",
+        "ingredients": [
+            {"id": r["id"], "item": r["item"], "quantity": r["quantity"]}
+            for r in body["ingredients"]
+        ],
+        "steps": [
+            {"id": step_id, "text": text}
+            for step_id, text in zip(body["step_ids"], body["steps"])
+        ],
+    })
+    assert again.status_code == 200, again.text
+    reloaded = auth_client.get(f"/api/recipes/{recipe_id}").json()
+    assert [r["id"] for r in reloaded["ingredients"]] == [r["id"] for r in body["ingredients"]]
+    assert reloaded["step_ids"] == body["step_ids"]
+
+
+def test_invalid_ingredient_identity_preserves_prior_revision(auth_client: TestClient) -> None:
+    created = auth_client.post("/api/recipes", json={
+        "title": "Stew", "ingredients": ["1 onion"], "steps": ["Chop"]
+    }).json()
+    response = auth_client.put(f"/api/recipes/{created['id']}", json={
+        "title": "Changed", "ingredients": [{"id": 999999, "item": "garlic"}],
+        "steps": ["Mince"],
+    })
+    assert response.status_code == 422
+    current = auth_client.get(f"/api/recipes/{created['id']}").json()
+    assert current["title"] == "Stew"
+    assert [r["item"] for r in current["ingredients"]] == ["onion"]
+    assert current["steps"] == ["Chop"]
+
+
+def test_pre_feature_database_recipe_edits_keep_legacy_content_and_ids(
+    tmp_path,
+) -> None:
+    """Opening a database without recipe_steps adds identities without rewriting prose."""
+    db_path = tmp_path / "before-identities.db"
+    url = f"sqlite:///{db_path}"
+    engine = make_engine(url)
+    old_tables = [
+        table for table in Base.metadata.sorted_tables
+        if table.name != RecipeStep.__tablename__
+    ]
+    Base.metadata.create_all(engine, tables=old_tables)
+    now = datetime.now().astimezone().isoformat()
+    with engine.begin() as conn:
+        recipes = [
+            (101, "Old title", [], []),
+            (102, "Old prose", ["Mix gently", "Bake until set"], []),
+            (103, "Old duplicates", ["Season"], ["pepper", "pepper"]),
+        ]
+        for recipe_id, title, steps, _ in recipes:
+            conn.execute(text("""
+                INSERT INTO recipes (
+                    id, title, notes, prep_time, cook_time, servings, cuisine,
+                    source_url, photo_path, tags, steps, created_at, updated_at,
+                    created_by_id
+                ) VALUES (
+                    :id, :title, '', NULL, NULL, NULL, NULL, NULL, NULL, '[]',
+                    :steps, :created_at, :updated_at, NULL
+                )
+            """), {
+                "id": recipe_id,
+                "title": title,
+                "steps": json.dumps(steps),
+                "created_at": now,
+                "updated_at": now,
+            })
+        for position in range(2):
+            conn.execute(text("""
+                INSERT INTO recipe_ingredients (
+                    recipe_id, position, quantity, unit, item, note,
+                    normalized_name, raw_text
+                ) VALUES (103, :position, 1, NULL, 'pepper', NULL, 'pepper', NULL)
+            """), {"position": position})
+
+    code = "legacy-db-registration-code"
+    settings = Settings(
+        database_url=url,
+        allow_registration=True,
+        registration_code=code,
+    )
+    try:
+        with TestClient(create_app(settings, engine)) as client:
+            registered = client.post("/api/auth/register", json={
+                "username": "legacy-editor", "password": "correct horse battery",
+                "code": code,
+            })
+            assert registered.status_code == 201, registered.text
+            login = client.post("/api/auth/login", json={
+                "username": "legacy-editor", "password": "correct horse battery",
+            })
+            assert login.status_code == 200, login.text
+            client.headers["Authorization"] = f"Bearer {login.json()['token']}"
+
+            old_title = client.put("/api/recipes/101", json={
+                "title": "Edited title",
+            })
+            assert old_title.status_code == 200, old_title.text
+            title_body = old_title.json()
+            assert title_body["title"] == "Edited title"
+            assert title_body["steps"] == []
+            assert title_body["ingredients"] == []
+
+            prose = client.get("/api/recipes/102").json()
+            persisted_step_ids = prose["step_ids"]
+            assert prose["steps"] == ["Mix gently", "Bake until set"]
+            assert client.get("/api/recipes/102").json()["step_ids"] == persisted_step_ids
+            prose_saved = client.put("/api/recipes/102", json={
+                "title": "Edited prose",
+                "steps": [
+                    {"id": step_id, "text": text_value}
+                    for step_id, text_value in zip(
+                        persisted_step_ids, prose["steps"]
+                    )
+                ],
+            })
+            assert prose_saved.status_code == 200, prose_saved.text
+            assert prose_saved.json()["step_ids"] == persisted_step_ids
+            assert prose_saved.json()["steps"] == prose["steps"]
+
+            duplicates = client.get("/api/recipes/103").json()
+            first, second = duplicates["ingredients"]
+            assert first["item"] == second["item"] == "pepper"
+            for _ in range(2):
+                saved = client.put("/api/recipes/103", json={
+                    "title": "Old duplicates",
+                    "ingredients": [
+                        {"id": second["id"], "item": "pepper", "quantity": 1},
+                        {"id": first["id"], "item": "pepper", "quantity": 2},
+                        {"item": "pepper", "quantity": 1},
+                    ],
+                    "steps": ["Season"],
+                })
+                assert saved.status_code == 200, saved.text
+                body = saved.json()
+                assert [row["id"] for row in body["ingredients"][:2]] == [
+                    second["id"], first["id"]
+                ]
+                assert body["ingredients"][1]["quantity"] == 2
+                assert body["ingredients"][2]["id"] not in {first["id"], second["id"]}
+                assert body["steps"] == ["Season"]
+                first, second = body["ingredients"][:2]
+                # Every response remains consumable by a legacy reader: prose
+                # stays strings and ingredient objects retain their old fields.
+                assert all(isinstance(step, str) for step in body["steps"])
+                assert all({"id", "position", "item"} <= row.keys()
+                           for row in body["ingredients"])
+    finally:
+        engine.dispose()
+
+
+def test_invalid_step_identity_rolls_back_other_child_edits(
+    auth_client: TestClient,
+) -> None:
+    created = auth_client.post("/api/recipes", json={
+        "title": "Soup",
+        "ingredients": [{"item": "onion", "quantity": 1}],
+        "steps": ["Chop"],
+    }).json()
+    ingredient = created["ingredients"][0]
+    response = auth_client.put(f"/api/recipes/{created['id']}", json={
+        "title": "Changed",
+        "ingredients": [{
+            "id": ingredient["id"], "item": "onion", "quantity": 2,
+        }],
+        "steps": [{"id": 999999, "text": "Mince"}],
+    })
+    assert response.status_code == 422
+    current = auth_client.get(f"/api/recipes/{created['id']}").json()
+    assert current["title"] == "Soup"
+    assert current["ingredients"][0]["quantity"] == 1
+    assert current["steps"] == ["Chop"]
+    assert current["step_ids"] == created["step_ids"]

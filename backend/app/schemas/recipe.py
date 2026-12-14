@@ -17,6 +17,15 @@ Tag = Annotated[str, Field(max_length=50)]
 Step = Annotated[str, Field(max_length=2000)]
 
 
+class RecipeStepIn(BaseModel):
+    """An instruction in a full replacement that retains an existing identity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Annotated[int, Field(gt=0)] | None = None
+    text: Step
+
+
 class RecipeIngredientIn(BaseModel):
     """One requested ingredient, in structured (object) form.
 
@@ -29,6 +38,8 @@ class RecipeIngredientIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    id: Annotated[int, Field(gt=0)] | None = None
+    raw_text: Annotated[str, Field(max_length=300)] | None = None
     quantity: PositiveQuantity | None = None
     unit: Annotated[str, Field(max_length=30)] | None = None
     # Optional at the schema level so the router can answer a blank/whitespace
@@ -59,7 +70,7 @@ class RecipeBase(BaseModel):
     # Free string, deliberately not URL-validated (spec.md mechanical defaults).
     source_url: Annotated[str, Field(max_length=500)] | None = None
     tags: Annotated[list[Tag], Field(max_length=100)] = []
-    steps: Annotated[list[Step], Field(max_length=100)] = []
+    steps: Annotated[list[Step | RecipeStepIn], Field(max_length=100)] = []
 
 
 class RecipeCreate(RecipeBase):
@@ -74,6 +85,8 @@ class RecipeUpdate(RecipeCreate):
 
 
 class RecipeRead(RecipeBase, ORMModel):
+    steps: Annotated[list[Step], Field(max_length=100)]
+    step_ids: list[int]
     id: int
     created_at: datetime
     updated_at: datetime

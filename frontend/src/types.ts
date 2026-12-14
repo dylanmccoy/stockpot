@@ -88,6 +88,8 @@ export interface LoginRequest {
 // ── Recipes — /api/recipes ─────────────────────────────────────────────────
 
 export interface RecipeIngredientIn {
+  id?: number; // retained ingredient occurrence; omitted for a new row
+  raw_text?: string | null; // preserves an untouched pasted line during edits
   quantity?: number | null; // > 0 when set, finite; null => to-taste
   unit?: string | null; // <= 30
   item?: string | null; // 1..200; REQUIRED for an object element
@@ -108,6 +110,13 @@ export interface RecipeIngredientRead {
   raw_text: string | null; // set only for pasted-string rows
 }
 
+export interface RecipeStepIn {
+  id?: number;
+  text: string;
+}
+
+export type RecipeStepElement = string | RecipeStepIn;
+
 export interface RecipeBase {
   title: string; // 1..200
   notes: string; // default ""
@@ -120,7 +129,8 @@ export interface RecipeBase {
   steps: string[]; // <= 100 items, each <= 2000; ordered
 }
 
-export type RecipeCreate = RecipeBase & {
+export type RecipeCreate = Omit<RecipeBase, "steps"> & {
+  steps: RecipeStepElement[];
   ingredients: RecipeIngredientElement[];
 };
 
@@ -128,6 +138,7 @@ export type RecipeCreate = RecipeBase & {
 export type RecipeUpdate = RecipeCreate;
 
 export type RecipeRead = RecipeBase & {
+  step_ids: number[]; // positional parallel to the legacy string steps
   id: number;
   created_at: ISODateTime;
   updated_at: ISODateTime;

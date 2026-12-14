@@ -36,6 +36,7 @@ export const sampleRecipe: RecipeRead = {
   source_url: null,
   tags: ["breakfast"],
   steps: ["Whisk the dry ingredients", "Fold in the wet", "Griddle"],
+  step_ids: [30, 31, 32],
   created_at: NOW,
   updated_at: NOW,
   photo_path: null,

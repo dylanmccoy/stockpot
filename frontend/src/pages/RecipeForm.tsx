@@ -20,6 +20,7 @@ import type {
   RecipeIngredientRead,
   RecipeRead,
   RecipeUpdate,
+  RecipeStepIn,
 } from "../types";
 import {
   Button,
@@ -53,6 +54,7 @@ const uid = () => `r${++seq}`;
 
 export interface IngredientDraft {
   uid: string;
+  serverId: number | null;
   quantity: string;
   unit: string;
   item: string;
@@ -70,6 +72,7 @@ export interface IngredientDraft {
 
 export interface StepDraft {
   uid: string;
+  serverId: number | null;
   text: string;
 }
 
@@ -88,6 +91,7 @@ export interface RecipeFormState {
 
 const blankIngredient = (): IngredientDraft => ({
   uid: uid(),
+  serverId: null,
   quantity: "",
   unit: "",
   item: "",
@@ -115,6 +119,7 @@ interface PastePreviewRow extends ParsedIngredientLine {
 function pastedIngredient(row: PastePreviewRow): IngredientDraft {
   return {
     uid: uid(),
+    serverId: null,
     quantity: quantityToInput(row.quantity),
     unit: row.unit ?? "",
     item: row.item,
@@ -125,7 +130,7 @@ function pastedIngredient(row: PastePreviewRow): IngredientDraft {
   };
 }
 
-const blankStep = (): StepDraft => ({ uid: uid(), text: "" });
+const blankStep = (): StepDraft => ({ uid: uid(), serverId: null, text: "" });
 
 function emptyState(): RecipeFormState {
   return {
@@ -151,6 +156,7 @@ function ingredientReadToDraft(row: RecipeIngredientRead): IngredientDraft {
   const pasted = row.raw_text !== null;
   return {
     uid: uid(),
+    serverId: row.id,
     // exact stored value — the paste preview's short formatter would round a
     // high-precision quantity (e.g. 0.123456789) and a later PUT full-replace
     // would silently persist the rounded number (spec §10.3).
@@ -178,7 +184,11 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
     sourceUrl: recipe.source_url ?? "",
     notes: recipe.notes,
     tags: [...recipe.tags],
-    steps: recipe.steps.map((text) => ({ uid: uid(), text })),
+    steps: recipe.steps.map((text, index) => ({
+      uid: uid(),
+      serverId: recipe.step_ids[index] ?? null,
+      text,
+    })),
     ingredients: recipe.ingredients.length
       ? recipe.ingredients.map(ingredientReadToDraft)
       : [blankIngredient()],
@@ -233,9 +243,13 @@ export function ingredientRowsToSubmit(
 function toIngredientElement(row: IngredientDraft): RecipeIngredientElement {
   // An untouched pasted row goes over as the raw line (server keeps
   // `raw_text` and re-parses); anything hand-entered or edited is an object.
-  if (row.origin === "paste" && row.pristine) return row.raw;
+  if (row.origin === "paste" && row.pristine && row.serverId === null) {
+    return row.raw;
+  }
 
   const el: RecipeIngredientIn = { item: row.item.trim() };
+  if (row.serverId !== null) el.id = row.serverId;
+  if (row.origin === "paste" && row.pristine) el.raw_text = row.raw;
   const q = row.quantity.trim();
   if (q) el.quantity = Number(q); // blank ⇒ omitted ⇒ to-taste (spec §10.3)
   const u = row.unit.trim();
@@ -257,7 +271,13 @@ export function buildRecipeCreate(state: RecipeFormState): RecipeCreate {
     cook_time: numOrNull(state.cookTime),
     servings: numOrNull(state.servings),
     tags: state.tags,
-    steps: state.steps.map((s) => s.text.trim()).filter(Boolean),
+    steps: state.steps
+      .filter((s) => s.text.trim())
+      .map((s): string | RecipeStepIn =>
+        s.serverId === null
+          ? s.text.trim()
+          : { id: s.serverId, text: s.text.trim() },
+      ),
     ingredients: ingredientRowsToSubmit(state).map(toIngredientElement),
   };
 }
