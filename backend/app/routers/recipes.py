@@ -1,7 +1,7 @@
 """Recipe API route handlers."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import SessionDep, TransactionRoute
@@ -9,6 +9,7 @@ from app.models import (
     CookLog,
     InventoryItem,
     Recipe,
+    RecipeIdentitySequence,
     RecipeIngredient,
     RecipeStep,
     _utcnow,
@@ -48,13 +49,16 @@ _EAGER = (
 )
 
 
-def _get_or_404(db: Session, recipe_id: int) -> Recipe:
+def _get_or_404(
+    db: Session, recipe_id: int, *, ensure_steps: bool = False
+) -> Recipe:
     recipe = db.get(Recipe, recipe_id, options=_EAGER)
     if recipe is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Recipe not found"
         )
-    _ensure_step_records(db, recipe)
+    if ensure_steps:
+        _ensure_step_records(db, recipe)
     return recipe
 
 
@@ -72,6 +76,31 @@ def _identity_error(kind: str) -> HTTPException:
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         detail=f"{kind} identity must belong to this recipe and appear once",
     )
+
+
+def _ensure_ingredient_sequence(db: Session) -> RecipeIdentitySequence:
+    """Persist the high-water mark before any existing child rows can be deleted."""
+    sequence = db.get(RecipeIdentitySequence, "recipe_ingredient")
+    max_id = db.scalar(select(func.max(RecipeIngredient.id))) or 0
+    if sequence is None:
+        sequence = RecipeIdentitySequence(
+            name="recipe_ingredient",
+            next_id=max_id + 1,
+        )
+        db.add(sequence)
+    elif sequence.next_id <= max_id:
+        sequence.next_id = max_id + 1
+    db.flush()
+    return sequence
+
+
+def _next_ingredient_id(db: Session) -> int:
+    """Allocate a never-reused public row ID, including on pre-feature databases."""
+    sequence = _ensure_ingredient_sequence(db)
+    allocated = sequence.next_id
+    sequence.next_id += 1
+    db.flush()
+    return allocated
 
 
 def _normalize_author_unit(unit: str | None) -> str | None:
@@ -127,26 +156,38 @@ def _ingredient_signature(values: dict) -> tuple:
 
 
 def _reconcile_ingredients(
-    recipe: Recipe, elements: list[RecipeIngredientIn | str]
+    db: Session,
+    recipe: Recipe,
+    elements: list[RecipeIngredientIn | str],
+    *,
+    explicit_identities: bool,
 ) -> list[RecipeIngredient]:
     desired = _build_ingredients(elements)
     existing = {row.id: row for row in recipe.ingredients}
+    reserved = [values["id"] for values in desired if values["id"] is not None]
+    if len(reserved) != len(set(reserved)) or any(
+        identity not in existing for identity in reserved
+    ):
+        raise _identity_error("Ingredient")
+    reserved_ids = set(reserved)
     unused = set(existing)
     result: list[RecipeIngredient] = []
     for position, values in enumerate(desired):
+        row = None
         identity = values.pop("id")
         if identity is not None:
             row = existing.get(identity)
             if row is None or identity not in unused:
                 raise _identity_error("Ingredient")
             unused.remove(identity)
-        else:
+        elif not explicit_identities:
             signature = _ingredient_signature(values)
             row = next(
                 (
                     candidate
                     for candidate in recipe.ingredients
                     if candidate.id in unused
+                    and candidate.id not in reserved_ids
                     and _ingredient_signature(
                         {
                             "quantity": candidate.quantity,
@@ -164,7 +205,9 @@ def _reconcile_ingredients(
                 unused.remove(row.id)
         if row is None:
             row = RecipeIngredient(
-                normalized_name=normalize_name(values["item"]), **values
+                id=_next_ingredient_id(db),
+                normalized_name=normalize_name(values["item"]),
+                **values,
             )
         else:
             for key, value in values.items():
@@ -187,24 +230,36 @@ def _step_values(
 
 
 def _reconcile_steps(
-    recipe: Recipe, elements: list[str | RecipeStepIn]
+    recipe: Recipe,
+    elements: list[str | RecipeStepIn],
+    *,
+    explicit_identities: bool,
 ) -> list[RecipeStep]:
     existing = {step.id: step for step in recipe.step_records}
+    reserved = [identity for identity, _ in _step_values(elements) if identity is not None]
+    if len(reserved) != len(set(reserved)) or any(
+        identity not in existing for identity in reserved
+    ):
+        raise _identity_error("Step")
+    reserved_ids = set(reserved)
     unused = set(existing)
     result: list[RecipeStep] = []
     texts: list[str] = []
     for position, (identity, text) in enumerate(_step_values(elements)):
+        step = None
         if identity is not None:
             step = existing.get(identity)
             if step is None or identity not in unused:
                 raise _identity_error("Step")
             unused.remove(identity)
-        else:
+        elif not explicit_identities:
             step = next(
                 (
                     candidate
                     for candidate in recipe.step_records
-                    if candidate.id in unused and candidate.text == text
+                    if candidate.id in unused
+                    and candidate.id not in reserved_ids
+                    and candidate.text == text
                 ),
                 None,
             )
@@ -288,6 +343,7 @@ def create_recipe(
         raise _identity_error("Step")
     recipe.ingredients = [
         RecipeIngredient(
+            id=_next_ingredient_id(db),
             position=position,
             normalized_name=normalize_name(values["item"]),
             **{key: value for key, value in values.items() if key != "id"},
@@ -305,7 +361,7 @@ def create_recipe(
 
 @router.get("/{recipe_id}", response_model=RecipeRead)
 def get_recipe(recipe_id: int, db: SessionDep) -> Recipe:
-    return _get_or_404(db, recipe_id)
+    return _get_or_404(db, recipe_id, ensure_steps=True)
 
 
 @router.get("/{recipe_id}/availability", response_model=AvailabilityReport)
@@ -402,11 +458,24 @@ def list_cook_logs(recipe_id: int, db: SessionDep) -> list[CookLog]:
 def update_recipe(
     recipe_id: int, payload: RecipeUpdate, db: SessionDep
 ) -> Recipe:
-    recipe = _get_or_404(db, recipe_id)
-    children = _reconcile_ingredients(recipe, payload.ingredients)
-    step_records = _reconcile_steps(recipe, payload.steps)
+    recipe = _get_or_404(db, recipe_id, ensure_steps=True)
+    _ensure_ingredient_sequence(db)
+    explicit_identities = payload.identity_mode == "explicit"
+    children = _reconcile_ingredients(
+        db,
+        recipe,
+        payload.ingredients,
+        explicit_identities=explicit_identities,
+    )
+    step_records = _reconcile_steps(
+        recipe,
+        payload.steps,
+        explicit_identities=explicit_identities,
+    )
 
-    for key, value in payload.model_dump(exclude={"ingredients", "steps"}).items():
+    for key, value in payload.model_dump(
+        exclude={"ingredients", "steps", "identity_mode"}
+    ).items():
         setattr(recipe, key, value)
     recipe.ingredients = children
     recipe.step_records = step_records
@@ -422,5 +491,6 @@ def update_recipe(
 @router.delete("/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_recipe(recipe_id: int, db: SessionDep) -> None:
     recipe = _get_or_404(db, recipe_id)
+    _ensure_ingredient_sequence(db)
     db.delete(recipe)  # ingredients go with it via ON DELETE CASCADE
     db.flush()  # TransactionRoute owns the commit

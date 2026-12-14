@@ -1,9 +1,9 @@
 """Recipe schemas (spec.md §5.2)."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.auth import UserMini
 from app.schemas.common import ORMModel
@@ -83,10 +83,34 @@ class RecipeCreate(RecipeBase):
 class RecipeUpdate(RecipeCreate):
     """PUT fully replaces the recipe, ingredient children included."""
 
+    # The current editor sets this so an ID-less repeated value is a new row.
+    # Omitted means a legacy client that can only round-trip values by position.
+    identity_mode: Literal["explicit"] | None = None
+
 
 class RecipeRead(RecipeBase, ORMModel):
     steps: Annotated[list[Step], Field(max_length=100)]
     step_ids: list[int]
+
+    @model_validator(mode="before")
+    @classmethod
+    def derive_steps_with_identities(cls, value):
+        """Read prose and IDs from the same ordered rows, with legacy fallback."""
+        if isinstance(value, dict) or not hasattr(value, "step_records"):
+            return value
+        records = list(value.step_records)
+        data = {
+            name: getattr(value, name)
+            for name in cls.model_fields
+            if name not in {"steps", "step_ids"}
+        }
+        if records:
+            data["steps"] = [step.text for step in records]
+            data["step_ids"] = [step.id for step in records]
+        else:
+            data["steps"] = value.steps
+            data["step_ids"] = []
+        return data
     id: int
     created_at: datetime
     updated_at: datetime

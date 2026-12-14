@@ -135,7 +135,9 @@ export type RecipeCreate = Omit<RecipeBase, "steps"> & {
 };
 
 /** PUT fully replaces the recipe, including its ingredient rows. */
-export type RecipeUpdate = RecipeCreate;
+export type RecipeUpdate = RecipeCreate & {
+  identity_mode?: "explicit" | null; // ID-less elements are newly inserted when explicit
+};
 
 export type RecipeRead = RecipeBase & {
   step_ids: number[]; // positional parallel to the legacy string steps

@@ -946,7 +946,7 @@ function EditForm() {
       initialState={initialState}
       pending={mutation.isPending}
       saveError={mutation.error}
-      onSave={(body) => mutation.mutate(body)}
+      onSave={(body) => mutation.mutate({ ...body, identity_mode: "explicit" })}
     />
   );
 }

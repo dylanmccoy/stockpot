@@ -285,6 +285,8 @@ test.describe("recipes · real backend", () => {
     await page
       .getByRole("textbox", { name: "Step 1" })
       .fill("Cook pepper gently");
+    await page.getByRole("button", { name: "Add step" }).click();
+    await page.getByRole("textbox", { name: "Step 3" }).fill("Serve");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: /Identity Chili/ }),
@@ -299,8 +301,15 @@ test.describe("recipes · real backend", () => {
     expect(firstSave.ingredients[0].quantity).toBe(5);
     expect(firstSave.ingredients[2].id).not.toBe(first.id);
     expect(firstSave.ingredients[2].id).not.toBe(second.id);
-    expect(firstSave.steps).toEqual(["Cook pepper gently", "Slice pepper"]);
-    expect(firstSave.step_ids).toEqual([cookStep, sliceStep]);
+    expect(firstSave.steps).toEqual([
+      "Cook pepper gently",
+      "Slice pepper",
+      "Serve",
+    ]);
+    expect(firstSave.step_ids.slice(0, 2)).toEqual([cookStep, sliceStep]);
+    const insertedStepId = firstSave.step_ids[2];
+    expect(insertedStepId).not.toBe(sliceStep);
+    expect(insertedStepId).not.toBe(cookStep);
 
     await page.goto("/recipes/" + recipeId + "/edit");
     await expect(row(page, 1).quantity).toHaveValue("5");
@@ -316,6 +325,7 @@ test.describe("recipes · real backend", () => {
 
     await page.goto("/recipes/" + recipeId + "/edit");
     await page.getByRole("button", { name: "Remove ingredient 2" }).click();
+    await page.getByRole("button", { name: "Remove step 2" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: /Identity Chili/ }),
@@ -325,7 +335,8 @@ test.describe("recipes · real backend", () => {
       second.id,
       firstSave.ingredients[2].id,
     ]);
-    expect(finalSave.step_ids).toEqual(firstSave.step_ids);
+    expect(finalSave.steps).toEqual(["Cook pepper gently", "Serve"]);
+    expect(finalSave.step_ids).toEqual([cookStep, insertedStepId]);
   });
 
   test("a loc-mapped 422 lands on the offending ingredient row", async ({

@@ -110,9 +110,6 @@ class Recipe(Base):
         passive_deletes=True,
     )
 
-    @property
-    def step_ids(self) -> list[int]:
-        return [step.id for step in self.step_records]
     # No cascade: a cook log outlives its recipe. `ON DELETE SET NULL` +
     # `passive_deletes` lets the DB null `recipe_id` on delete; the
     # `recipe_title` snapshot keeps the history readable (spec.md §1).
@@ -170,7 +167,17 @@ class RecipeStep(Base):
 
     __table_args__ = (
         Index("ix_recipe_steps_recipe_position", "recipe_id", "position"),
+        {"sqlite_autoincrement": True},
     )
+
+
+class RecipeIdentitySequence(Base):
+    """Non-reusing ingredient IDs across deletes, including legacy databases."""
+
+    __tablename__ = "recipe_identity_sequences"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    next_id: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class InventoryItem(Base):
