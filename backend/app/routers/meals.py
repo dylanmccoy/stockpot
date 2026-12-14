@@ -98,10 +98,18 @@ def _replace_dishes(db: Session, payload: MealCreate) -> list[dict]:
             status_code=422,
             detail="Every dish must reference an existing recipe",
         )
+    if any(
+        recipes[dish.recipe_id].created_at != dish.recipe_created_at
+        for dish in payload.dishes
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="A recipe changed while this meal was being edited",
+        )
     return [
         {
             "recipe_id": dish.recipe_id,
-            "recipe_created_at": recipes[dish.recipe_id].created_at.isoformat(),
+            "recipe_created_at": dish.recipe_created_at.isoformat(),
             "reference_title": recipes[dish.recipe_id].title,
             "portions": (
                 dish.portions
@@ -113,7 +121,9 @@ def _replace_dishes(db: Session, payload: MealCreate) -> list[dict]:
                 if dish.base_servings is not None
                 else recipes[dish.recipe_id].servings
             ),
-            "base_servings_manual": dish.base_servings is not None,
+            "base_servings_manual": (
+                dish.base_servings is not None and dish.base_servings_manual
+            ),
             "included": dish.included,
         }
         for dish in payload.dishes

@@ -7,6 +7,14 @@ def _recipe(client, title, servings=4):
     return response.json()
 
 
+def _dish(recipe, **values):
+    return {
+        "recipe_id": recipe["id"],
+        "recipe_created_at": recipe["created_at"],
+        **values,
+    }
+
+
 def test_named_meal_round_trips_live_references_and_defaults(auth_client):
     steak = _recipe(auth_client, "Steak", 4)
     potatoes = _recipe(auth_client, "Potatoes", 4)
@@ -15,8 +23,8 @@ def test_named_meal_round_trips_live_references_and_defaults(auth_client):
         json={
             "name": "Steak dinner",
             "dishes": [
-                {"recipe_id": steak["id"], "portions": 4, "included": True},
-                {"recipe_id": potatoes["id"], "portions": 6, "included": True},
+                _dish(steak, portions=4, included=True),
+                _dish(potatoes, portions=6, included=True),
             ],
         },
     )
@@ -40,8 +48,8 @@ def test_missing_and_incompatible_recipe_revisions_are_flagged(auth_client):
         json={
             "name": "Dinner",
             "dishes": [
-                {"recipe_id": steak["id"], "portions": 4},
-                {"recipe_id": no_yield["id"], "portions": 2},
+                _dish(steak, portions=4),
+                _dish(no_yield, portions=2),
             ],
         },
     ).json()
@@ -60,7 +68,7 @@ def test_missing_and_incompatible_recipe_revisions_are_flagged(auth_client):
 def test_meal_mutations_are_shared_within_authenticated_household(auth_client, client, test_engine):
     recipe = _recipe(auth_client, "Rice", 2)
     meal = auth_client.post(
-        "/api/meals", json={"name": "Rice", "dishes": [{"recipe_id": recipe["id"]}]}
+        "/api/meals", json={"name": "Rice", "dishes": [_dish(recipe)]}
     ).json()
     # A second account is a household member in this single household deployment.
     from sqlalchemy.orm import Session
@@ -85,7 +93,7 @@ def test_meals_require_a_dish_and_at_least_one_included_dish(auth_client):
     recipe = _recipe(auth_client, "Only omitted")
     omitted = auth_client.post(
         "/api/meals",
-        json={"name": "Omitted", "dishes": [{"recipe_id": recipe["id"], "included": False}]},
+        json={"name": "Omitted", "dishes": [_dish(recipe, included=False)]},
     )
     assert omitted.status_code == 422
 
@@ -94,13 +102,23 @@ def test_meals_require_an_authenticated_household_member(client):
     assert client.get("/api/meals").status_code == 401
 
 
-def test_deleted_recipe_id_reuse_does_not_revive_a_saved_dish(auth_client):
+def test_deleted_recipe_id_reuse_does_not_revive_a_saved_dish(auth_client, monkeypatch):
+    from datetime import datetime, timezone
+    import app.routers.recipes as recipes_router
+
+    moments = iter(
+        [
+            datetime(2026, 5, 1, 12, 0, 0, 123456, tzinfo=timezone.utc),
+            datetime(2026, 5, 1, 12, 0, 0, 654321, tzinfo=timezone.utc),
+        ]
+    )
+    monkeypatch.setattr(recipes_router, "_utcnow", lambda: next(moments))
     original = _recipe(auth_client, "Original sauce", 4)
     saved = auth_client.post(
         "/api/meals",
         json={
             "name": "Sauce dinner",
-            "dishes": [{"recipe_id": original["id"], "portions": 4}],
+            "dishes": [_dish(original, portions=4)],
         },
     ).json()
     assert auth_client.delete(f"/api/recipes/{original['id']}").status_code == 204
@@ -121,7 +139,7 @@ def test_incompatible_yield_can_be_repaired_with_an_explicit_basis(auth_client):
         "/api/meals",
         json={
             "name": "Sauce dinner",
-            "dishes": [{"recipe_id": sauce["id"], "portions": 6}],
+            "dishes": [_dish(sauce, portions=6)],
         },
     ).json()
     assert auth_client.put(
@@ -137,9 +155,12 @@ def test_incompatible_yield_can_be_repaired_with_an_explicit_basis(auth_client):
             "name": "Sauce dinner",
             "dishes": [
                 {
-                    "recipe_id": sauce["id"],
-                    "portions": 6,
-                    "base_servings": 4,
+                    **_dish(
+                        sauce,
+                        portions=6,
+                        base_servings=4,
+                        base_servings_manual=True,
+                    ),
                     "included": True,
                 }
             ],
@@ -148,3 +169,28 @@ def test_incompatible_yield_can_be_repaired_with_an_explicit_basis(auth_client):
     assert repaired.status_code == 200, repaired.text
     assert repaired.json()["dishes"][0]["status"] == "ready"
     assert repaired.json()["dishes"][0]["base_servings_manual"] is True
+
+
+def test_meal_write_rejects_recipe_id_reused_after_client_loaded_it(auth_client, monkeypatch):
+    from datetime import datetime, timezone
+    import app.routers.recipes as recipes_router
+
+    moments = iter(
+        [
+            datetime(2026, 5, 1, 12, 0, 0, 123456, tzinfo=timezone.utc),
+            datetime(2026, 5, 1, 12, 0, 0, 654321, tzinfo=timezone.utc),
+        ]
+    )
+    monkeypatch.setattr(recipes_router, "_utcnow", lambda: next(moments))
+    original = _recipe(auth_client, "Original", 4)
+    assert auth_client.delete(f"/api/recipes/{original['id']}").status_code == 204
+    replacement = _recipe(auth_client, "Replacement", 4)
+    assert replacement["id"] == original["id"]
+    stale = auth_client.post(
+        "/api/meals",
+        json={
+            "name": "Stale reference",
+            "dishes": [_dish(original, portions=4)],
+        },
+    )
+    assert stale.status_code == 409

@@ -10,12 +10,13 @@ import { formatQuantity } from "../lib/format";
 import styles from "./Meals.module.css";
 
 type DraftDish = {
-  key: number;
+  key: string;
+  savedPosition?: number | null;
   recipeId: number | null;
   recipeCreatedAt: string | null;
   referenceTitle: string;
   portions: number;
-  baseServings: number;
+  baseServings: number | null;
   baseServingsOverride: number | null;
   included: boolean;
 };
@@ -27,14 +28,18 @@ type PersistedDraft = {
   mealMultiplier: number;
 };
 
-let nextKey = 1;
+const newDishKey = () =>
+  globalThis.crypto?.randomUUID?.() ??
+  `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
 const blankDish = (): DraftDish => ({
-  key: nextKey++,
+  key: newDishKey(),
+  savedPosition: null,
   recipeId: null,
   recipeCreatedAt: null,
   referenceTitle: "",
   portions: 1,
-  baseServings: 1,
+  baseServings: null,
   baseServingsOverride: null,
   included: true,
 });
@@ -48,7 +53,10 @@ function readPersistedDraft(key: string | null): PersistedDraft | null {
     if (!Array.isArray(parsed.draft) || typeof parsed.name !== "string") {
       return null;
     }
-    return parsed;
+    return {
+      ...parsed,
+      draft: parsed.draft.map((dish) => ({ ...dish, key: newDishKey() })),
+    };
   } catch {
     return null;
   }
@@ -56,13 +64,14 @@ function readPersistedDraft(key: string | null): PersistedDraft | null {
 
 function draftFromMeal(meal: MealRead): DraftDish[] {
   return meal.dishes.map((dish) => ({
-    key: nextKey++,
+    key: newDishKey(),
+    savedPosition: dish.position,
     recipeId: dish.recipe_id,
     recipeCreatedAt: dish.recipe_created_at,
     referenceTitle: dish.reference_title,
     portions: dish.portions ?? dish.recipe?.servings ?? 1,
-    baseServings: dish.base_servings ?? dish.recipe?.servings ?? 1,
-    baseServingsOverride: null,
+    baseServings: dish.base_servings ?? dish.recipe?.servings ?? null,
+    baseServingsOverride: dish.base_servings_manual ? dish.base_servings : null,
     included: dish.included,
   }));
 }
@@ -73,7 +82,7 @@ function effectiveMultiplier(
   mealMultiplier: number,
 ) {
   const basis =
-    dish.baseServingsOverride ?? recipe.servings ?? dish.baseServings;
+    dish.baseServingsOverride ?? recipe.servings ?? dish.baseServings ?? 1;
   return (dish.portions * mealMultiplier) / basis;
 }
 
@@ -139,12 +148,17 @@ function MealsEditor({ userId }: { userId: number | null }) {
   ).length;
   const validScale = Number.isFinite(mealMultiplier) && mealMultiplier > 0;
 
-  const savedDishFor = (dish: DraftDish): MealDishRead | undefined =>
-    selectedMeal?.dishes.find(
-      (entry) =>
-        entry.recipe_id === dish.recipeId &&
-        entry.recipe_created_at === dish.recipeCreatedAt,
-    );
+  const savedDishFor = (dish: DraftDish): MealDishRead | undefined => {
+    const saved =
+      dish.savedPosition === null || dish.savedPosition === undefined
+        ? undefined
+        : selectedMeal?.dishes[dish.savedPosition];
+    return saved &&
+      saved.recipe_id === dish.recipeId &&
+      saved.recipe_created_at === dish.recipeCreatedAt
+      ? saved
+      : undefined;
+  };
 
   const finishSave = () => {
     void queryClient.invalidateQueries({ queryKey: ["meals"] });
@@ -154,6 +168,9 @@ function MealsEditor({ userId }: { userId: number | null }) {
     mutationFn: (body: MealCreate) => mealsApi.create(body),
     onSuccess: (meal) => {
       setMealId(meal.id);
+      setDraft((current) =>
+        current.map((dish, position) => ({ ...dish, savedPosition: position })),
+      );
       finishSave();
     },
     onError: () =>
@@ -161,7 +178,12 @@ function MealsEditor({ userId }: { userId: number | null }) {
   });
   const update = useMutation({
     mutationFn: (body: MealCreate) => mealsApi.update(mealId!, body),
-    onSuccess: finishSave,
+    onSuccess: () => {
+      setDraft((current) =>
+        current.map((dish, position) => ({ ...dish, savedPosition: position })),
+      );
+      finishSave();
+    },
     onError: () =>
       toast.show("Could not save this meal.", { variant: "error" }),
   });
@@ -186,8 +208,11 @@ function MealsEditor({ userId }: { userId: number | null }) {
         : [
             {
               recipe_id: dish.recipeId,
+              recipe_created_at: dish.recipeCreatedAt!,
               portions: dish.portions * mealMultiplier,
-              base_servings: dish.baseServingsOverride ?? undefined,
+              base_servings:
+                dish.baseServingsOverride ?? dish.baseServings ?? undefined,
+              base_servings_manual: dish.baseServingsOverride !== null,
               included: dish.included,
             },
           ],
@@ -202,7 +227,8 @@ function MealsEditor({ userId }: { userId: number | null }) {
         Number.isFinite(dish.portions) &&
         dish.portions > 0 &&
         dish.recipeId !== null &&
-        recipesById.has(dish.recipeId),
+        recipesById.has(dish.recipeId) &&
+        dish.recipeCreatedAt === recipesById.get(dish.recipeId)?.created_at,
     ) &&
     draft.every((dish) => {
       const saved = savedDishFor(dish);
@@ -214,7 +240,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
       );
     });
 
-  const setDish = (key: number, patch: Partial<DraftDish>) =>
+  const setDish = (key: string, patch: Partial<DraftDish>) =>
     setDraft((current) =>
       current.map((dish) => (dish.key === key ? { ...dish, ...patch } : dish)),
     );
@@ -307,10 +333,19 @@ function MealsEditor({ userId }: { userId: number | null }) {
             {draft.map((dish, index) => {
               const savedDish = savedDishFor(dish);
               const status = savedDish?.status;
-              const recipe =
-                dish.recipeId === null || status === "missing"
+              const currentRecipe =
+                dish.recipeId === null
                   ? null
                   : (recipesById.get(dish.recipeId) ?? null);
+              const identityMismatch =
+                currentRecipe !== null &&
+                dish.recipeCreatedAt !== currentRecipe.created_at;
+              const recipe =
+                currentRecipe === null ||
+                status === "missing" ||
+                identityMismatch
+                  ? null
+                  : currentRecipe;
               const multiplier = recipe
                 ? effectiveMultiplier(dish, recipe, mealMultiplier)
                 : 1;
@@ -339,11 +374,12 @@ function MealsEditor({ userId }: { userId: number | null }) {
                               ? null
                               : recipesById.get(recipeId);
                           setDish(dish.key, {
+                            savedPosition: null,
                             recipeId,
                             recipeCreatedAt: chosen?.created_at ?? null,
                             referenceTitle: chosen?.title ?? "",
                             portions: chosen?.servings ?? 1,
-                            baseServings: chosen?.servings ?? 1,
+                            baseServings: chosen?.servings ?? null,
                             baseServingsOverride: null,
                           });
                         }}
@@ -418,7 +454,9 @@ function MealsEditor({ userId }: { userId: number | null }) {
                           type="number"
                           min="0.1"
                           step="0.1"
-                          value={dish.baseServingsOverride ?? dish.baseServings}
+                          value={
+                            dish.baseServingsOverride ?? dish.baseServings ?? ""
+                          }
                           onChange={(event) =>
                             setDish(dish.key, {
                               baseServingsOverride: Number(event.target.value),
@@ -449,7 +487,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
                   )}
                   {dish.recipeId !== null && !recipe && (
                     <p role="alert">
-                      {status === "missing"
+                      {status === "missing" || identityMismatch
                         ? `Saved recipe “${dish.referenceTitle}” is missing or has been replaced. Choose a recipe to repair this dish.`
                         : "Recipe is missing. Choose a replacement before reusing this meal."}
                     </p>

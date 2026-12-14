@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -102,9 +102,30 @@ describe("Meals", () => {
     expect(createBody).toEqual({
       name: "Tonight's dinner",
       dishes: [
-        { recipe_id: 1, portions: 8, included: true },
-        { recipe_id: 2, portions: 12, included: true },
-        { recipe_id: 3, portions: 8, included: false },
+        {
+          recipe_id: 1,
+          recipe_created_at: steak.created_at,
+          portions: 8,
+          base_servings: 4,
+          base_servings_manual: false,
+          included: true,
+        },
+        {
+          recipe_id: 2,
+          recipe_created_at: potatoes.created_at,
+          portions: 12,
+          base_servings: 4,
+          base_servings_manual: false,
+          included: true,
+        },
+        {
+          recipe_id: 3,
+          recipe_created_at: asparagus.created_at,
+          portions: 8,
+          base_servings: 4,
+          base_servings_manual: false,
+          included: false,
+        },
       ],
     });
   });
@@ -241,6 +262,107 @@ describe("Meals", () => {
     expect(
       screen.queryByText("Effective portions: 12"),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps restored dish keys unique when adding, editing and removing dishes", async () => {
+    const steak = recipe({ id: 1, title: "Steaks", servings: 4 });
+    const potatoes = recipe({ id: 2, title: "Potatoes", servings: 4 });
+    server.use(
+      http.get("/api/recipes", () => HttpResponse.json([steak, potatoes])),
+      http.get("/api/meals", () => HttpResponse.json([])),
+    );
+    const first = renderMeals();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Start one-off meal" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add dish" }));
+    const selectors = screen.getAllByLabelText(/^Dish /);
+    await userEvent.selectOptions(selectors[0], "1");
+    await userEvent.selectOptions(selectors[1], "2");
+    first.unmount();
+
+    renderMeals();
+    await screen.findByRole("button", { name: "Start one-off meal" });
+    await userEvent.click(screen.getByRole("button", { name: "Add dish" }));
+    const restoredSelectors = screen.getAllByLabelText(/^Dish /);
+    expect(restoredSelectors).toHaveLength(3);
+    await userEvent.clear(screen.getAllByLabelText("Portions")[1]);
+    await userEvent.type(screen.getAllByLabelText("Portions")[1], "7");
+    expect(screen.getAllByLabelText("Portions")[0]).toHaveValue(4);
+    expect(screen.getAllByLabelText("Portions")[1]).toHaveValue(7);
+    expect(screen.getAllByLabelText("Portions")[2]).toHaveValue(1);
+    await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    expect(screen.getAllByLabelText(/^Dish /)).toHaveLength(2);
+    expect(screen.getAllByLabelText("Portions")[0]).toHaveValue(7);
+    expect(screen.getAllByLabelText("Portions")[1]).toHaveValue(1);
+  });
+
+  it("preserves manual yield repairs by occurrence when a saved meal is renamed", async () => {
+    const noYield = recipe({ id: 9, title: "Sauce", servings: null });
+    const saved: MealRead = {
+      id: 5,
+      name: "Dinner",
+      created_at: sampleRecipe.created_at,
+      updated_at: sampleRecipe.updated_at,
+      created_by: sampleRecipe.created_by,
+      dishes: [
+        {
+          position: 0,
+          recipe_id: 9,
+          recipe_created_at: noYield.created_at,
+          reference_title: "Sauce",
+          portions: 2,
+          base_servings: 4,
+          base_servings_manual: true,
+          included: true,
+          status: "ready",
+          recipe: noYield,
+        },
+        {
+          position: 1,
+          recipe_id: 9,
+          recipe_created_at: noYield.created_at,
+          reference_title: "Sauce",
+          portions: 3,
+          base_servings: 4,
+          base_servings_manual: false,
+          included: true,
+          status: "incompatible",
+          recipe: noYield,
+        },
+      ],
+    };
+    let updateBody: MealCreate | undefined;
+    server.use(
+      http.get("/api/recipes", () => HttpResponse.json([noYield])),
+      http.get("/api/meals", () => HttpResponse.json([saved])),
+      http.put("/api/meals/:id", async ({ request }) => {
+        updateBody = (await request.json()) as MealCreate;
+        return HttpResponse.json(saved);
+      }),
+    );
+    renderMeals();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Dinner" }),
+    );
+    expect(
+      screen.getByText(
+        "Recipe yield changed. Enter its serving basis before reuse.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Recipe serving basis")).toHaveLength(1);
+    await userEvent.clear(screen.getByLabelText("Recipe serving basis"));
+    await userEvent.type(screen.getByLabelText("Recipe serving basis"), "5");
+    await userEvent.clear(screen.getByLabelText("Meal name"));
+    await userEvent.type(screen.getByLabelText("Meal name"), "Renamed");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateBody).toBeDefined());
+    expect(updateBody!.dishes.map((dish) => dish.base_servings_manual)).toEqual(
+      [true, true],
+    );
+    expect(updateBody!.dishes.map((dish) => dish.base_servings)).toEqual([
+      4, 5,
+    ]);
   });
 
   it("hides cooking links for omitted dishes, all-omitted runs, and invalid scales", async () => {

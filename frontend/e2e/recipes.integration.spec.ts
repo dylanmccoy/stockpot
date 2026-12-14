@@ -413,6 +413,7 @@ test.describe("meals · real backend", () => {
     const steakId = await createRecipe(request, page, {
       title: `Steaks ${tag}`,
       servings: 4,
+      ingredients: [{ quantity: 4, unit: null, item: "steaks" }],
       steps: [],
     });
     const potatoId = await createRecipe(request, page, {
@@ -468,6 +469,32 @@ test.describe("meals · real backend", () => {
       await otherDevice.getByRole("button", { name: mealName }).click();
       await otherDevice.getByLabel("Portions").nth(0).fill("4");
       await otherDevice.getByLabel("Portions").nth(1).fill("6");
+      await otherDevice
+        .getByRole("link", { name: "Open traditional recipe at this scale" })
+        .nth(0)
+        .click();
+      await expect(
+        otherDevice.getByRole("heading", { name: `Steaks ${tag}`, level: 1 }),
+      ).toBeVisible();
+      await expect(
+        otherDevice.getByRole("region", { name: "Ingredients" }),
+      ).toContainText(/4\s*steaks/);
+      await otherDevice.goBack();
+      await expect(otherDevice.getByLabel("Portions").nth(0)).toHaveValue("4");
+
+      await otherDevice
+        .getByRole("link", { name: "Open traditional recipe at this scale" })
+        .nth(1)
+        .click();
+      await expect(
+        otherDevice.getByRole("heading", { name: `Potatoes ${tag}`, level: 1 }),
+      ).toBeVisible();
+      await expect(
+        otherDevice.getByRole("region", { name: "Ingredients" }),
+      ).toContainText(/150\s*g/);
+      await otherDevice.goBack();
+      await expect(otherDevice.getByLabel("Portions").nth(1)).toHaveValue("6");
+
       await otherDevice.getByLabel("Whole-meal multiplier").fill("2");
       await otherDevice
         .getByRole("checkbox", { name: "Include this run" })

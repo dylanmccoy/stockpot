@@ -521,7 +521,8 @@ interface MealDishIn {
   recipe_id: number;
   portions: number | null; // > 0 when set
   included: boolean;
-  base_servings?: number | null; // explicit repair baseline for a changed yield
+  base_servings?: number | null; // saved or explicit repair baseline
+  base_servings_manual?: boolean; // true only after explicit repair
 }
 
 interface MealDishRead {
@@ -556,6 +557,9 @@ interface MealRead {
   against current recipes.
 - POST /api/meals creates a named meal; PUT /api/meals/{id} replaces its name
   and ordered dish defaults; DELETE /api/meals/{id} removes it.
+- Writes include each recipe's expected creation timestamp. The API validates the
+  ID and timestamp together before saving, so a deleted/replaced recipe cannot
+  be rebound through a reused integer ID.
 - Recipe references resolve by ID and creation timestamp. A deleted or replaced
   recipe is returned as status "missing" with recipe null; a changed yield that
   needs a baseline repair is status "incompatible".

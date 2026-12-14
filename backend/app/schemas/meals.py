@@ -12,10 +12,12 @@ from app.schemas.recipe import PositiveQuantity, RecipeRead
 
 class MealDishIn(ORMModel):
     recipe_id: int = Field(gt=0)
+    recipe_created_at: datetime
     portions: PositiveQuantity | None = None
     included: bool = True
     # Explicit baseline for a recipe whose servings value was removed or changed.
     base_servings: PositiveQuantity | None = None
+    base_servings_manual: bool = False
 
 
 class MealCreate(ORMModel):
