@@ -194,3 +194,25 @@ def test_meal_write_rejects_recipe_id_reused_after_client_loaded_it(auth_client,
         },
     )
     assert stale.status_code == 409
+
+
+def test_meal_write_canonicalizes_equivalent_recipe_timestamp(auth_client):
+    recipe = _recipe(auth_client, "Timestamped recipe", 2)
+    equivalent_timestamp = recipe["created_at"].replace("+00:00", "Z")
+    response = auth_client.post(
+        "/api/meals",
+        json={
+            "name": "Canonical timestamp",
+            "dishes": [
+                _dish(
+                    recipe,
+                    recipe_created_at=equivalent_timestamp,
+                    portions=2,
+                )
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    dish = response.json()["dishes"][0]
+    assert dish["status"] == "ready"
+    assert dish["recipe_created_at"] == recipe["created_at"]

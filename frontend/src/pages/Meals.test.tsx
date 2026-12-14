@@ -297,6 +297,64 @@ describe("Meals", () => {
     expect(screen.getAllByLabelText("Portions")[1]).toHaveValue(1);
   });
 
+  it("offers the current recipe with a placeholder when a saved ID was reused", async () => {
+    const replacement = recipe({
+      id: 9,
+      title: "Replacement sauce",
+      created_at: "2026-01-02T00:00:00+00:00",
+    });
+    const saved: MealRead = {
+      id: 5,
+      name: "Dinner",
+      created_at: sampleRecipe.created_at,
+      updated_at: sampleRecipe.updated_at,
+      created_by: sampleRecipe.created_by,
+      dishes: [
+        {
+          position: 0,
+          recipe_id: 9,
+          recipe_created_at: "2026-01-01T00:00:00+00:00",
+          reference_title: "Original sauce",
+          portions: 2,
+          base_servings: 2,
+          base_servings_manual: false,
+          included: true,
+          status: "missing",
+          recipe: null,
+        },
+      ],
+    };
+    server.use(
+      http.get("/api/recipes", () => HttpResponse.json([replacement])),
+      http.get("/api/meals", () => HttpResponse.json([saved])),
+    );
+    renderMeals();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Dinner" }),
+    );
+    const selector = screen.getByLabelText("Dish 1");
+    expect(selector).toHaveValue("");
+    expect(
+      screen.getByRole("option", {
+        name: "Saved recipe was replaced; choose the current recipe",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", {
+        name: "Open traditional recipe at this scale",
+      }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(selector, "9");
+    expect(selector).toHaveValue("9");
+    expect(screen.getByText("Included: Replacement sauce")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", {
+        name: "Open traditional recipe at this scale",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("preserves manual yield repairs by occurrence when a saved meal is renamed", async () => {
     const noYield = recipe({ id: 9, title: "Sauce", servings: null });
     const saved: MealRead = {

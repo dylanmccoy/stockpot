@@ -470,6 +470,11 @@ test.describe("meals · real backend", () => {
       await otherDevice.getByLabel("Portions").nth(0).fill("4");
       await otherDevice.getByLabel("Portions").nth(1).fill("6");
       await otherDevice
+        .getByRole("checkbox", { name: "Include this run" })
+        .nth(2)
+        .uncheck();
+
+      await otherDevice
         .getByRole("link", { name: "Open traditional recipe at this scale" })
         .nth(0)
         .click();
@@ -496,11 +501,6 @@ test.describe("meals · real backend", () => {
       await expect(otherDevice.getByLabel("Portions").nth(1)).toHaveValue("6");
 
       await otherDevice.getByLabel("Whole-meal multiplier").fill("2");
-      await otherDevice
-        .getByRole("checkbox", { name: "Include this run" })
-        .nth(2)
-        .uncheck();
-
       await expect(
         otherDevice.getByText("Effective portions: 12"),
       ).toBeVisible();

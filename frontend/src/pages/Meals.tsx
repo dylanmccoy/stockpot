@@ -366,7 +366,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
                   <div className={styles.dishControls}>
                     <Field label={`Dish ${index + 1}`}>
                       <Select
-                        value={dish.recipeId ?? ""}
+                        value={identityMismatch ? "" : (dish.recipeId ?? "")}
                         onChange={(event) => {
                           const recipeId = Number(event.target.value) || null;
                           const chosen =
@@ -384,7 +384,11 @@ function MealsEditor({ userId }: { userId: number | null }) {
                           });
                         }}
                       >
-                        <option value="">Choose a recipe</option>
+                        <option value="">
+                          {identityMismatch
+                            ? "Saved recipe was replaced; choose the current recipe"
+                            : "Choose a recipe"}
+                        </option>
                         {(recipes.data ?? []).map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.title}

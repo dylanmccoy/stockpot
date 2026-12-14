@@ -519,6 +519,7 @@ type MealDishStatus = "ready" | "missing" | "incompatible";
 
 interface MealDishIn {
   recipe_id: number;
+  recipe_created_at: ISODateTime; // expected identity of the selected recipe
   portions: number | null; // > 0 when set
   included: boolean;
   base_servings?: number | null; // saved or explicit repair baseline

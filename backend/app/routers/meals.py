@@ -109,7 +109,7 @@ def _replace_dishes(db: Session, payload: MealCreate) -> list[dict]:
     return [
         {
             "recipe_id": dish.recipe_id,
-            "recipe_created_at": dish.recipe_created_at.isoformat(),
+            "recipe_created_at": recipes[dish.recipe_id].created_at.isoformat(),
             "reference_title": recipes[dish.recipe_id].title,
             "portions": (
                 dish.portions
