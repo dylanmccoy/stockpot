@@ -4,7 +4,7 @@ import styles from "./RecipeForm.module.css";
 export interface ActionDraft {
   label: string;
   ingredientUids: string[];
-  equipment: string;
+  equipment: string[];
   temperature: string;
   activeMinutes: string;
   passiveMinutes: string;
@@ -13,7 +13,7 @@ export interface ActionDraft {
 export const emptyAction = (): ActionDraft => ({
   label: "",
   ingredientUids: [],
-  equipment: "",
+  equipment: [""],
   temperature: "",
   activeMinutes: "",
   passiveMinutes: "",
@@ -22,9 +22,10 @@ export const emptyAction = (): ActionDraft => ({
 interface ActionEditorProps {
   number: number;
   action: ActionDraft;
-  ingredients: { uid: string; item: string }[];
+  ingredients: Array<{ uid: string; item: string }>;
   onChange: (action: ActionDraft) => void;
   onRemove: () => void;
+  errors: Record<string, string>;
 }
 
 export function RecipeActionEditor({
@@ -33,12 +34,13 @@ export function RecipeActionEditor({
   ingredients,
   onChange,
   onRemove,
+  errors,
 }: ActionEditorProps) {
   const patch = (next: Partial<ActionDraft>) =>
     onChange({ ...action, ...next });
   return (
     <div className={styles.actionEditor}>
-      <Field label="Compact action label">
+      <Field label="Compact action label" error={errors["label"]}>
         <Input
           aria-label={`Action label for step ${number}`}
           value={action.label}
@@ -46,8 +48,24 @@ export function RecipeActionEditor({
           onChange={(e) => patch({ label: e.target.value })}
         />
       </Field>
-      <fieldset className={styles.group}>
+      <fieldset
+        className={styles.group}
+        aria-describedby={
+          errors.ingredient_ids || errors.ingredient_positions
+            ? `inputs-error-${number}`
+            : undefined
+        }
+      >
         <legend>Ingredient inputs</legend>
+        {(errors.ingredient_ids || errors.ingredient_positions) && (
+          <p
+            id={`inputs-error-${number}`}
+            role="alert"
+            className={styles.cellError}
+          >
+            {errors.ingredient_ids ?? errors.ingredient_positions}
+          </p>
+        )}
         {ingredients
           .filter((row) => row.item.trim())
           .map((row) => {
@@ -94,36 +112,70 @@ export function RecipeActionEditor({
           ))}
       </fieldset>
       <div className={styles.scalars}>
-        <Field label="Equipment" hint="Separate multiple tools with commas.">
-          <Input
-            aria-label={`Equipment for step ${number}`}
-            value={action.equipment}
-            onChange={(e) => patch({ equipment: e.target.value })}
-          />
-        </Field>
-        <Field label="Temperature">
+        <fieldset className={styles.group}>
+          <legend>Equipment</legend>
+          {action.equipment.map((tool, index) => (
+            <Field
+              key={index}
+              label={`Tool ${index + 1}`}
+              error={errors[`equipment.${index}`] ?? errors["equipment"]}
+            >
+              <Input
+                aria-label={
+                  index === 0
+                    ? `Equipment for step ${number}`
+                    : `Equipment ${index + 1} for step ${number}`
+                }
+                value={tool}
+                maxLength={120}
+                onChange={(e) =>
+                  patch({
+                    equipment: action.equipment.map((v, i) =>
+                      i === index ? e.target.value : v,
+                    ),
+                  })
+                }
+              />
+              {action.equipment.length > 1 && (
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    patch({
+                      equipment: action.equipment.filter((_, i) => i !== index),
+                    })
+                  }
+                >
+                  Remove tool {index + 1}
+                </Button>
+              )}
+            </Field>
+          ))}
+          <Button
+            variant="ghost"
+            onClick={() => patch({ equipment: [...action.equipment, ""] })}
+          >
+            Add equipment
+          </Button>
+        </fieldset>
+        <Field label="Temperature" error={errors["temperature"]}>
           <Input
             aria-label={`Temperature for step ${number}`}
             value={action.temperature}
             onChange={(e) => patch({ temperature: e.target.value })}
           />
         </Field>
-        <Field label="Active minutes">
+        <Field label="Active minutes" error={errors["active_minutes"]}>
           <Input
             aria-label={`Active minutes for step ${number}`}
-            type="number"
-            min="0"
-            step="1"
+            inputMode="numeric"
             value={action.activeMinutes}
             onChange={(e) => patch({ activeMinutes: e.target.value })}
           />
         </Field>
-        <Field label="Passive minutes">
+        <Field label="Passive minutes" error={errors["passive_minutes"]}>
           <Input
             aria-label={`Passive minutes for step ${number}`}
-            type="number"
-            min="0"
-            step="1"
+            inputMode="numeric"
             value={action.passiveMinutes}
             onChange={(e) => patch({ passiveMinutes: e.target.value })}
           />

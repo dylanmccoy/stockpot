@@ -263,7 +263,7 @@ interface RecipeActionIn {
   ingredient_positions?: number[];   // zero-based positions, including new rows
   equipment?: string[];              // each 1..120 characters
   temperature?: string | null;       // <= 120
-  active_minutes?: number | null;    // whole minutes >= 0; null means unknown
+  active_minutes?: number | null;    // safe nonnegative integer; null means unknown
   passive_minutes?: number | null;
 }
 interface RecipeActionRead {

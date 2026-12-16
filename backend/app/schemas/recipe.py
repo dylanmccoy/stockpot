@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.auth import UserMini
 from app.schemas.common import ORMModel
@@ -27,11 +27,11 @@ class RecipeActionIn(BaseModel):
     ingredient_positions: list[Annotated[int, Field(ge=0, strict=True)]] = []
     equipment: list[Annotated[str, Field(min_length=1, max_length=120)]] = []
     temperature: Annotated[str, Field(max_length=120)] | None = None
-    active_minutes: Annotated[int, Field(ge=0, strict=True)] | None = None
-    passive_minutes: Annotated[int, Field(ge=0, strict=True)] | None = None
+    active_minutes: Annotated[int, Field(ge=0, le=9007199254740991, strict=True)] | None = None
+    passive_minutes: Annotated[int, Field(ge=0, le=9007199254740991, strict=True)] | None = None
 
 
-class RecipeActionRead(BaseModel):
+class RecipeActionRead(ORMModel):
     label: str
     ingredient_ids: list[int]
     equipment: list[str]
@@ -48,6 +48,13 @@ class RecipeStepIn(BaseModel):
     id: Annotated[int, Field(gt=0)] | None = None
     text: Step
     action: RecipeActionIn | None = None
+
+    @field_validator("action")
+    @classmethod
+    def require_instruction_for_action(cls, action, info):
+        if action is not None and not info.data.get("text", "").strip():
+            raise ValueError("A structured action requires a full instruction")
+        return action
 
 
 class RecipeIngredientIn(BaseModel):

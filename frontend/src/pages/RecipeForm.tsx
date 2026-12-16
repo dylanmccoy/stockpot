@@ -206,7 +206,7 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
                 const row = ingredients.find((item) => item.serverId === id);
                 return row ? [row.uid] : [];
               }),
-              equipment: action.equipment.join(", "),
+              equipment: action.equipment.length ? [...action.equipment] : [""],
               temperature: action.temperature ?? "",
               activeMinutes:
                 action.active_minutes === null
@@ -316,10 +316,7 @@ export function buildRecipeCreate(state: RecipeFormState): RecipeCreate {
                   (row) => row.uid === uid,
                 ),
               ),
-              equipment: action.equipment
-                .split(",")
-                .map((tool) => tool.trim())
-                .filter(Boolean),
+              equipment: action.equipment.filter((tool) => tool !== ""),
               temperature: action.temperature.trim() || null,
               active_minutes: numOrNull(action.activeMinutes),
               passive_minutes: numOrNull(action.passiveMinutes),
@@ -373,7 +370,7 @@ interface ClientErrors {
   title?: string;
   /** keyed by ingredient row uid */
   rows: Record<string, string>;
-  steps?: Record<string, string>;
+  steps?: Record<string, Record<string, string>>;
 }
 
 interface RecipeEditorProps {
@@ -405,8 +402,28 @@ function RecipeEditor({
   // submitted row order at the moment of the last save — maps a server
   // `ingredients[N]` error back to the row that produced it.
   const submittedUidsRef = useRef<string[]>([]);
+  const submittedStepUidsRef = useRef<string[]>([]);
+  const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
+
+  function stepErrors(uid: string): Record<string, string> {
+    const index = submittedStepUidsRef.current.indexOf(uid);
+    if (index < 0) return {};
+    const prefix = `steps.${index}.`;
+    return Object.fromEntries(
+      Object.entries(fieldErrors)
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => [
+          key.slice(prefix.length).replace(/^action\./, ""),
+          value,
+        ]),
+    );
+  }
 
   const { fieldErrors, formError } = useFormErrors(saveError);
+
+  function displayedStepErrors(uid: string): Record<string, string> {
+    return { ...clientErrors.steps?.[uid], ...stepErrors(uid) };
+  }
 
   const patch = (next: Partial<RecipeFormState>) =>
     setState((s) => ({ ...s, ...next }));
@@ -434,11 +451,36 @@ function RecipeEditor({
     }));
   const addRow = () =>
     patch({ ingredients: [...state.ingredients, blankIngredient()] });
-  const removeRow = (rowUid: string) =>
+  const removeRow = (rowUid: string, removeLinks = false) => {
+    if (
+      !removeLinks &&
+      state.steps.some((step) => step.action?.ingredientUids.includes(rowUid))
+    ) {
+      setPendingRemoval(rowUid);
+      return;
+    }
     setState((s) => {
       const kept = s.ingredients.filter((r) => r.uid !== rowUid);
-      return { ...s, ingredients: kept.length ? kept : [blankIngredient()] };
+      return {
+        ...s,
+        ingredients: kept.length ? kept : [blankIngredient()],
+        steps: s.steps.map((step) =>
+          step.action
+            ? {
+                ...step,
+                action: {
+                  ...step.action,
+                  ingredientUids: step.action.ingredientUids.filter(
+                    (id) => id !== rowUid,
+                  ),
+                },
+              }
+            : step,
+        ),
+      };
     });
+    setPendingRemoval(null);
+  };
   const moveRow = (index: number, delta: number) =>
     patch({ ingredients: move(state.ingredients, index, delta) });
 
@@ -518,26 +560,25 @@ function RecipeEditor({
     for (const step of state.steps) {
       if (!step.action) continue;
       const action = step.action;
-      const invalidTime = [action.activeMinutes, action.passiveMinutes].some(
-        (value) =>
-          value.trim() !== "" &&
-          (!Number.isInteger(Number(value)) || Number(value) < 0),
-      );
+      const invalidTime = (value: string) =>
+        value.trim() !== "" &&
+        (!/^\d+$/.test(value.trim()) || !Number.isSafeInteger(Number(value)));
       const missingInput = action.ingredientUids.some(
         (id) =>
           !ingredientRowsToSubmit(state).some(
             (row) => row.uid === id && row.item.trim(),
           ),
       );
-      if (
-        !step.text.trim() ||
-        !action.label.trim() ||
-        invalidTime ||
-        missingInput
-      ) {
-        (errors.steps ??= {})[step.uid] =
-          "An action needs an instruction, label, valid ingredient inputs and nonnegative whole minutes.";
-      }
+      const issues: Record<string, string> = {};
+      if (!step.text.trim()) issues.text = "Enter a full instruction.";
+      if (!action.label.trim()) issues.label = "Enter a compact action label.";
+      if (invalidTime(action.activeMinutes))
+        issues.active_minutes = "Enter a nonnegative whole number of minutes.";
+      if (invalidTime(action.passiveMinutes))
+        issues.passive_minutes = "Enter a nonnegative whole number of minutes.";
+      if (missingInput)
+        issues.ingredient_ids = "Remove or repair missing ingredient links.";
+      if (Object.keys(issues).length) (errors.steps ??= {})[step.uid] = issues;
     }
     return errors.title ||
       Object.keys(errors.rows).length ||
@@ -565,6 +606,9 @@ function RecipeEditor({
 
     const rows = ingredientRowsToSubmit(working);
     submittedUidsRef.current = rows.map((r) => r.uid);
+    submittedStepUidsRef.current = working.steps
+      .filter((step) => step.text.trim())
+      .map((step) => step.uid);
     onSave(buildRecipeCreate(working));
   }
 
@@ -686,64 +730,94 @@ function RecipeEditor({
             <p className={styles.muted}>No steps yet.</p>
           )}
           <ol className={styles.steps}>
-            {state.steps.map((step, i) => (
-              <li key={step.uid} className={styles.stepRow}>
-                <Textarea
-                  aria-label={`Step ${i + 1}`}
-                  rows={2}
-                  value={step.text}
-                  onChange={(e) => setStep(step.uid, e.target.value)}
-                />
-                <div className={styles.rowButtons}>
-                  {!step.action && (
+            {state.steps.map((step, i) => {
+              const errors = displayedStepErrors(step.uid);
+              const otherErrors = Object.entries(errors).filter(
+                ([key]) =>
+                  ![
+                    "text",
+                    "label",
+                    "ingredient_ids",
+                    "ingredient_positions",
+                    "equipment",
+                    "temperature",
+                    "active_minutes",
+                    "passive_minutes",
+                  ].includes(key) && !key.startsWith("equipment."),
+              );
+              return (
+                <li key={step.uid} className={styles.stepRow}>
+                  <Textarea
+                    aria-label={`Step ${i + 1}`}
+                    aria-invalid={errors.text ? true : undefined}
+                    aria-describedby={
+                      errors.text ? `step-error-${step.uid}` : undefined
+                    }
+                    rows={2}
+                    value={step.text}
+                    onChange={(e) => setStep(step.uid, e.target.value)}
+                  />
+                  {errors.text && (
+                    <p
+                      id={`step-error-${step.uid}`}
+                      role="alert"
+                      className={styles.cellError}
+                    >
+                      {errors.text}
+                    </p>
+                  )}
+                  <div className={styles.rowButtons}>
+                    {!step.action && (
+                      <Button
+                        variant="ghost"
+                        aria-label={`Structure step ${i + 1}`}
+                        onClick={() => setAction(step.uid, emptyAction())}
+                      >
+                        Add action details
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
-                      aria-label={`Structure step ${i + 1}`}
-                      onClick={() => setAction(step.uid, emptyAction())}
+                      aria-label={`Move step ${i + 1} up`}
+                      disabled={i === 0}
+                      onClick={() => moveStep(i, -1)}
                     >
-                      Add action details
+                      ↑
                     </Button>
+                    <Button
+                      variant="ghost"
+                      aria-label={`Move step ${i + 1} down`}
+                      disabled={i === state.steps.length - 1}
+                      onClick={() => moveStep(i, 1)}
+                    >
+                      ↓
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      aria-label={`Remove step ${i + 1}`}
+                      onClick={() => removeStep(step.uid)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                  {step.action && (
+                    <RecipeActionEditor
+                      number={i + 1}
+                      action={step.action}
+                      ingredients={state.ingredients}
+                      onChange={(action) => setAction(step.uid, action)}
+                      onRemove={() => setAction(step.uid, null)}
+                      errors={errors}
+                    />
                   )}
-                  <Button
-                    variant="ghost"
-                    aria-label={`Move step ${i + 1} up`}
-                    disabled={i === 0}
-                    onClick={() => moveStep(i, -1)}
-                  >
-                    ↑
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    aria-label={`Move step ${i + 1} down`}
-                    disabled={i === state.steps.length - 1}
-                    onClick={() => moveStep(i, 1)}
-                  >
-                    ↓
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    aria-label={`Remove step ${i + 1}`}
-                    onClick={() => removeStep(step.uid)}
-                  >
-                    Remove
-                  </Button>
-                </div>
-                {step.action && (
-                  <RecipeActionEditor
-                    number={i + 1}
-                    action={step.action}
-                    ingredients={state.ingredients}
-                    onChange={(action) => setAction(step.uid, action)}
-                    onRemove={() => setAction(step.uid, null)}
-                  />
-                )}
-                {clientErrors.steps?.[step.uid] && (
-                  <p role="alert" className={styles.cellError}>
-                    {clientErrors.steps[step.uid]}
-                  </p>
-                )}
-              </li>
-            ))}
+                  {otherErrors.length > 0 && (
+                    <p role="alert" className={styles.cellError}>
+                      {otherErrors.map(([, message]) => message).join(" ")}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
           </ol>
           <Button variant="secondary" onClick={addStep}>
             Add step
@@ -864,6 +938,41 @@ function RecipeEditor({
           </div>
         </fieldset>
 
+        <Dialog
+          open={pendingRemoval !== null}
+          onClose={() => setPendingRemoval(null)}
+          title="Remove linked ingredient?"
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setPendingRemoval(null)}>
+                Cancel removal
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() =>
+                  pendingRemoval && removeRow(pendingRemoval, true)
+                }
+              >
+                Remove ingredient and links
+              </Button>
+            </>
+          }
+        >
+          <p>
+            These steps use this ingredient. Removing it also removes their
+            links.
+          </p>
+          <ul>
+            {state.steps.map(
+              (step, index) =>
+                step.action?.ingredientUids.includes(pendingRemoval ?? "") && (
+                  <li key={step.uid}>
+                    Step {index + 1} — {step.text || step.action.label}
+                  </li>
+                ),
+            )}
+          </ul>
+        </Dialog>
         <Dialog
           open={pasteOpen}
           onClose={closePaste}

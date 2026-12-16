@@ -287,6 +287,8 @@ def _apply_actions(
     for step, element in zip(steps, elements, strict=True):
         supplied = isinstance(element, RecipeStepIn) and "action" in element.model_fields_set
         if not supplied:
+            if step.action and not step.text.strip():
+                raise HTTPException(status_code=422, detail="A structured action requires a full instruction")
             if step.action and not set(step.action.data["ingredient_ids"]) <= valid_ids:
                 raise _identity_error("Action ingredient")
             continue

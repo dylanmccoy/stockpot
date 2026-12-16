@@ -59,6 +59,7 @@ def test_actions_round_trip_with_plain_steps_and_stable_ingredients(auth_client)
 @pytest.mark.parametrize("action", [
     {"label": "Mix", "active_minutes": -1},
     {"label": "Mix", "passive_minutes": 1.5},
+    {"label": "Mix", "active_minutes": 9007199254740992},
     {"label": "Mix", "ingredient_positions": [9]},
     {"label": "Mix", "ingredient_ids": [999999]},
     {"label": "Mix", "ingredient_positions": [0, 0]},
@@ -86,3 +87,33 @@ def test_foreign_or_removed_ingredient_cannot_be_linked(auth_client):
         })
         assert response.status_code == 422
 
+def test_structured_action_requires_instruction(auth_client):
+    response = auth_client.post("/api/recipes", json={
+        "title": "Empty instruction",
+        "steps": [{"text": "  ", "action": {"label": "Preheat"}}],
+    })
+    assert response.status_code == 422
+
+def test_legacy_update_preserves_actions_and_rejects_removed_inputs(auth_client):
+    recipe = auth_client.post("/api/recipes", json={
+        "title": "Mix", "ingredients": ["1 egg"],
+        "steps": [{"text": "Beat egg.", "action": {
+            "label": "Beat", "ingredient_positions": [0], "equipment": ["pan, large"],
+        }}],
+    }).json()
+    egg_id = recipe["ingredients"][0]["id"]
+    step_id = recipe["step_ids"][0]
+    url = f"/api/recipes/{recipe['id']}"
+    update = {"title": "Beat", "identity_mode": "explicit",
+              "ingredients": [{"id": egg_id, "item": "egg"}],
+              "steps": [{"id": step_id, "text": "Beat gently."}]}
+    response = auth_client.put(url, json=update)
+    assert response.status_code == 200
+    assert response.json()["step_actions"][0]["equipment"] == ["pan, large"]
+    update["steps"][0]["text"] = "  "
+    assert auth_client.put(url, json=update).status_code == 422
+    update["steps"][0]["text"] = "Beat gently."
+    update["ingredients"] = []
+    assert auth_client.put(url, json=update).status_code == 422
+    update["steps"][0]["action"] = None
+    assert auth_client.put(url, json=update).json()["step_actions"] == [None]

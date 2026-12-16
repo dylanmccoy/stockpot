@@ -160,7 +160,7 @@ export type RecipeUpdate = RecipeCreate & {
 };
 
 export type RecipeRead = RecipeBase & {
-  step_actions: (RecipeActionRead | null)[]; // parallel to steps
+  step_actions: Array<RecipeActionRead | null>; // parallel to steps
   step_ids: number[]; // positional parallel to the legacy string steps
   id: number;
   created_at: ISODateTime;

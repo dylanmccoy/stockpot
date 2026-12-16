@@ -262,7 +262,7 @@ test.describe("recipes · real backend", () => {
     await page.goto("/recipes/" + id + "/edit");
     await page.getByRole("button", { name: "Structure step 1" }).click();
     await page.getByLabel("Action label for step 1").fill("Preheat");
-    await page.getByLabel("Equipment for step 1").fill("oven");
+    await page.getByLabel("Equipment for step 1").fill("oven, convection");
     await page.getByLabel("Temperature for step 1").fill("180 C");
     await page.getByLabel("Active minutes for step 1").fill("0");
     await page.getByRole("button", { name: "Structure step 2" }).click();
@@ -289,7 +289,7 @@ test.describe("recipes · real backend", () => {
     expect(saved.step_actions[0]).toMatchObject({
       label: "Preheat",
       ingredient_ids: [],
-      equipment: ["oven"],
+      equipment: ["oven, convection"],
       temperature: "180 C",
       active_minutes: 0,
       passive_minutes: null,
@@ -309,12 +309,17 @@ test.describe("recipes · real backend", () => {
     await expect(
       page.getByLabel("Use flour (ingredient 2) for step 2"),
     ).toBeChecked();
-    await page.getByLabel("Action label for step 2").fill("Gentle mix");
+    await page.getByLabel(/^Title/).fill("Structured bread updated");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(
-      page.getByRole("heading", { name: "Structured bread" }),
+      page.getByRole("heading", {
+        name: "Structured bread updated",
+        exact: true,
+      }),
     ).toBeVisible();
-    expect((await read()).steps[1]).toBe("Mix until smooth.");
+    const resaved = await read();
+    expect(resaved.steps[1]).toBe("Mix until smooth.");
+    expect(resaved.step_actions[0].equipment).toEqual(["oven, convection"]);
   });
 
   test("real editor keeps duplicate ingredient and step identities across reorder, edit, insert, and repeat save", async ({
