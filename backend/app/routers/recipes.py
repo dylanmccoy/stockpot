@@ -12,6 +12,7 @@ from app.models import (
     RecipeIdentitySequence,
     RecipeIngredient,
     RecipeStep,
+    RecipeStepAction,
     _utcnow,
 )
 from app.normalize import normalize_name
@@ -44,7 +45,7 @@ _PASTED_LINE_MAX = 200
 
 _EAGER = (
     selectinload(Recipe.ingredients),
-    selectinload(Recipe.step_records),
+    selectinload(Recipe.step_records).selectinload(RecipeStep.action),
     selectinload(Recipe.created_by),
 )
 
@@ -276,6 +277,40 @@ def _reconcile_steps(
     return result
 
 
+def _apply_actions(
+    steps: list[RecipeStep],
+    elements: list[str | RecipeStepIn],
+    ingredients: list[RecipeIngredient],
+) -> None:
+    """Resolve action references against the replacement's ingredient occurrences."""
+    valid_ids = {row.id for row in ingredients}
+    for step, element in zip(steps, elements, strict=True):
+        supplied = isinstance(element, RecipeStepIn) and "action" in element.model_fields_set
+        if not supplied:
+            if step.action and not step.text.strip():
+                raise HTTPException(status_code=422, detail="A structured action requires a full instruction")
+            if step.action and not set(step.action.data["ingredient_ids"]) <= valid_ids:
+                raise _identity_error("Action ingredient")
+            continue
+        action = element.action
+        if action is None:
+            step.action = None
+            continue
+        if any(pos >= len(ingredients) for pos in action.ingredient_positions):
+            raise _identity_error("Action ingredient")
+        ids = action.ingredient_ids + [
+            ingredients[pos].id for pos in action.ingredient_positions
+        ]
+        if len(ids) != len(set(ids)) or not set(ids) <= valid_ids:
+            raise _identity_error("Action ingredient")
+        data = action.model_dump(exclude={"ingredient_ids", "ingredient_positions"})
+        data["ingredient_ids"] = ids
+        if step.action is None:
+            step.action = RecipeStepAction(data=data)
+        else:
+            step.action.data = data
+
+
 def _req_lines(recipe: Recipe, multiplier: float) -> list[ReqLine]:
     """Recipe ingredients → `ReqLine`s with `multiplier` already folded in.
 
@@ -355,6 +390,7 @@ def create_recipe(
         RecipeStep(position=position, text=text)
         for position, text in enumerate(recipe.steps)
     ]
+    _apply_actions(recipe.step_records, payload.steps, recipe.ingredients)
     db.add(recipe)
     db.flush()  # populate ids / positions; TransactionRoute owns the commit
     return recipe
@@ -473,6 +509,8 @@ def update_recipe(
         payload.steps,
         explicit_identities=explicit_identities,
     )
+
+    _apply_actions(step_records, payload.steps, children)
 
     for key, value in payload.model_dump(
         exclude={"ingredients", "steps", "identity_mode"}

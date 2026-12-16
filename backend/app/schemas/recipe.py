@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.auth import UserMini
 from app.schemas.common import ORMModel
@@ -17,6 +17,29 @@ Tag = Annotated[str, Field(max_length=50)]
 Step = Annotated[str, Field(max_length=2000)]
 
 
+class RecipeActionIn(BaseModel):
+    """Optional action details. Positions can reference newly inserted ingredients."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S")]
+    ingredient_ids: list[Annotated[int, Field(gt=0, strict=True)]] = []
+    ingredient_positions: list[Annotated[int, Field(ge=0, strict=True)]] = []
+    equipment: list[Annotated[str, Field(min_length=1, max_length=120)]] = []
+    temperature: Annotated[str, Field(max_length=120)] | None = None
+    active_minutes: Annotated[int, Field(ge=0, le=9007199254740991, strict=True)] | None = None
+    passive_minutes: Annotated[int, Field(ge=0, le=9007199254740991, strict=True)] | None = None
+
+
+class RecipeActionRead(ORMModel):
+    label: str
+    ingredient_ids: list[int]
+    equipment: list[str]
+    temperature: str | None
+    active_minutes: int | None
+    passive_minutes: int | None
+
+
 class RecipeStepIn(BaseModel):
     """An instruction in a full replacement that retains an existing identity."""
 
@@ -24,6 +47,14 @@ class RecipeStepIn(BaseModel):
 
     id: Annotated[int, Field(gt=0)] | None = None
     text: Step
+    action: RecipeActionIn | None = None
+
+    @field_validator("action")
+    @classmethod
+    def require_instruction_for_action(cls, action, info):
+        if action is not None and not info.data.get("text", "").strip():
+            raise ValueError("A structured action requires a full instruction")
+        return action
 
 
 class RecipeIngredientIn(BaseModel):
@@ -91,6 +122,7 @@ class RecipeUpdate(RecipeCreate):
 class RecipeRead(RecipeBase, ORMModel):
     steps: Annotated[list[Step], Field(max_length=100)]
     step_ids: list[int]
+    step_actions: list[RecipeActionRead | None]
 
     @model_validator(mode="before")
     @classmethod
@@ -102,7 +134,7 @@ class RecipeRead(RecipeBase, ORMModel):
         data = {
             name: getattr(value, name)
             for name in cls.model_fields
-            if name not in {"steps", "step_ids"}
+            if name not in {"steps", "step_ids", "step_actions"}
         }
         if records:
             data["steps"] = [step.text for step in records]
@@ -110,6 +142,9 @@ class RecipeRead(RecipeBase, ORMModel):
         else:
             data["steps"] = value.steps
             data["step_ids"] = []
+        data["step_actions"] = [
+            step.action.data if step.action else None for step in records
+        ]
         return data
     id: int
     created_at: datetime

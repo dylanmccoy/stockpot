@@ -41,6 +41,8 @@ from app.schemas.inventory import (
 from app.schemas.recipe import (
     AvailabilityLine,
     AvailabilityReport,
+    RecipeActionIn,
+    RecipeActionRead,
     RecipeBase,
     RecipeCreate,
     RecipeIngredientIn,
@@ -61,6 +63,8 @@ __all__ = [
     "UserRead",
     "TokenResponse",
     # Recipe
+    "RecipeActionIn",
+    "RecipeActionRead",
     "RecipeBase",
     "RecipeCreate",
     "RecipeUpdate",
