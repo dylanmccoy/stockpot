@@ -1737,9 +1737,10 @@ def test_keeper_asserts_the_private_tailscale_ingress_when_enabled(
             f"serve --bg --https=443 http://127.0.0.1:{SUPERVISE_PORT}"
             in ts_log.read_text()
         )
-        assert (
-            "Tailscale ingress is up"
-            in tmp_path.joinpath(*KEEPER_LOG).read_text()
+        assert _wait_for(
+            lambda: "keeper: Tailscale ingress is up"
+            in tmp_path.joinpath(*KEEPER_LOG).read_text(),
+            timeout=20,
         )
 
 
