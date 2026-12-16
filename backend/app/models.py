@@ -165,10 +165,27 @@ class RecipeStep(Base):
 
     recipe: Mapped[Recipe] = relationship(back_populates="step_records")
 
+    action: Mapped["RecipeStepAction | None"] = relationship(
+        back_populates="step", cascade="all, delete-orphan", uselist=False,
+        passive_deletes=True,
+    )
+
     __table_args__ = (
         Index("ix_recipe_steps_recipe_position", "recipe_id", "position"),
         {"sqlite_autoincrement": True},
     )
+
+
+class RecipeStepAction(Base):
+    """Optional structured metadata for one instruction occurrence."""
+
+    __tablename__ = "recipe_step_actions"
+
+    step_id: Mapped[int] = mapped_column(
+        ForeignKey("recipe_steps.id", ondelete="CASCADE"), primary_key=True
+    )
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    step: Mapped[RecipeStep] = relationship(back_populates="action")
 
 
 class RecipeIdentitySequence(Base):

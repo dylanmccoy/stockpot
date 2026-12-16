@@ -110,9 +110,29 @@ export interface RecipeIngredientRead {
   raw_text: string | null; // set only for pasted-string rows
 }
 
+export interface RecipeActionIn {
+  label: string;
+  ingredient_ids?: number[];
+  ingredient_positions?: number[];
+  equipment?: string[];
+  temperature?: string | null;
+  active_minutes?: number | null;
+  passive_minutes?: number | null;
+}
+
+export interface RecipeActionRead {
+  label: string;
+  ingredient_ids: number[];
+  equipment: string[];
+  temperature: string | null;
+  active_minutes: number | null;
+  passive_minutes: number | null;
+}
+
 export interface RecipeStepIn {
   id?: number;
   text: string;
+  action?: RecipeActionIn | null;
 }
 
 export type RecipeStepElement = string | RecipeStepIn;
@@ -140,6 +160,7 @@ export type RecipeUpdate = RecipeCreate & {
 };
 
 export type RecipeRead = RecipeBase & {
+  step_actions: (RecipeActionRead | null)[]; // parallel to steps
   step_ids: number[]; // positional parallel to the legacy string steps
   id: number;
   created_at: ISODateTime;

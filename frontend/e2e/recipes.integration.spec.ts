@@ -236,6 +236,87 @@ test.describe("recipes · real backend", () => {
     await expect(row(page, 3).item).toHaveCount(0);
   });
 
+  test("structured actions survive editing and keep plain instructions and ingredient links", async ({
+    page,
+    request,
+  }) => {
+    await signIn(page, request);
+    await page.goto("/");
+    const id = await createRecipe(request, page, {
+      title: "Structured bread",
+      ingredients: ["2 cups flour", "1 cup water"],
+      steps: ["Heat the oven to 180 C.", "Mix until smooth.", "Serve warm."],
+    });
+    const token = await page.evaluate(
+      (key) => localStorage.getItem(key),
+      TOKEN_KEY,
+    );
+    const read = async () => {
+      const response = await request.get("/api/recipes/" + id, {
+        headers: { authorization: "Bearer " + token },
+      });
+      expect(response.status()).toBe(200);
+      return response.json();
+    };
+    const original = await read();
+    await page.goto("/recipes/" + id + "/edit");
+    await page.getByRole("button", { name: "Structure step 1" }).click();
+    await page.getByLabel("Action label for step 1").fill("Preheat");
+    await page.getByLabel("Equipment for step 1").fill("oven");
+    await page.getByLabel("Temperature for step 1").fill("180 C");
+    await page.getByLabel("Active minutes for step 1").fill("0");
+    await page.getByRole("button", { name: "Structure step 2" }).click();
+    await page.getByLabel("Action label for step 2").fill("Mix");
+    await page.getByLabel("Use flour (ingredient 1) for step 2").check();
+    await page.getByLabel("Use water (ingredient 2) for step 2").check();
+    await page.getByLabel("Active minutes for step 2").fill("5");
+    await page.getByLabel("Passive minutes for step 2").fill("10");
+    await page.getByRole("button", { name: "Move ingredient 2 up" }).click();
+    await expect(
+      page.getByLabel("Use flour (ingredient 2) for step 2"),
+    ).toBeChecked();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Structured bread" }),
+    ).toBeVisible();
+    const saved = await read();
+    expect(saved.step_ids).toEqual(original.step_ids);
+    expect(saved.steps).toEqual([
+      "Heat the oven to 180 C.",
+      "Mix until smooth.",
+      "Serve warm.",
+    ]);
+    expect(saved.step_actions[0]).toMatchObject({
+      label: "Preheat",
+      ingredient_ids: [],
+      equipment: ["oven"],
+      temperature: "180 C",
+      active_minutes: 0,
+      passive_minutes: null,
+    });
+    expect(saved.step_actions[1]).toMatchObject({
+      label: "Mix",
+      ingredient_ids: original.ingredients.map((row: { id: number }) => row.id),
+      active_minutes: 5,
+      passive_minutes: 10,
+    });
+    expect(saved.step_actions[2]).toBeNull();
+    await page.goto("/recipes/" + id + "/edit");
+    await expect(page.getByLabel("Action label for step 1")).toHaveValue(
+      "Preheat",
+    );
+    await expect(page.getByLabel("Passive minutes for step 1")).toHaveValue("");
+    await expect(
+      page.getByLabel("Use flour (ingredient 2) for step 2"),
+    ).toBeChecked();
+    await page.getByLabel("Action label for step 2").fill("Gentle mix");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Structured bread" }),
+    ).toBeVisible();
+    expect((await read()).steps[1]).toBe("Mix until smooth.");
+  });
+
   test("real editor keeps duplicate ingredient and step identities across reorder, edit, insert, and repeat save", async ({
     page,
     request,

@@ -42,6 +42,11 @@ import {
   type ParsedIngredientLine,
 } from "../lib/parseIngredientLine";
 import styles from "./RecipeForm.module.css";
+import {
+  emptyAction,
+  RecipeActionEditor,
+  type ActionDraft,
+} from "./RecipeActionEditor";
 
 // ── Draft model ────────────────────────────────────────────────────────────
 // The form holds everything as strings; `buildRecipeCreate` is the single
@@ -74,6 +79,7 @@ export interface StepDraft {
   uid: string;
   serverId: number | null;
   text: string;
+  action?: ActionDraft | null;
 }
 
 export interface RecipeFormState {
@@ -175,6 +181,9 @@ function ingredientReadToDraft(row: RecipeIngredientRead): IngredientDraft {
  *  causes can't break the table's React keys. Dropping a row/step from the draft
  *  just omits it from the next full-replace body. */
 export function recipeToState(recipe: RecipeRead): RecipeFormState {
+  const ingredients = recipe.ingredients.length
+    ? recipe.ingredients.map(ingredientReadToDraft)
+    : [blankIngredient()];
   return {
     title: recipe.title,
     cuisine: recipe.cuisine ?? "",
@@ -184,14 +193,34 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
     sourceUrl: recipe.source_url ?? "",
     notes: recipe.notes,
     tags: [...recipe.tags],
-    steps: recipe.steps.map((text, index) => ({
-      uid: uid(),
-      serverId: recipe.step_ids[index] ?? null,
-      text,
-    })),
-    ingredients: recipe.ingredients.length
-      ? recipe.ingredients.map(ingredientReadToDraft)
-      : [blankIngredient()],
+    steps: recipe.steps.map((text, index) => {
+      const action = recipe.step_actions?.[index];
+      return {
+        uid: uid(),
+        serverId: recipe.step_ids[index] ?? null,
+        text,
+        action: action
+          ? {
+              label: action.label,
+              ingredientUids: action.ingredient_ids.flatMap((id) => {
+                const row = ingredients.find((item) => item.serverId === id);
+                return row ? [row.uid] : [];
+              }),
+              equipment: action.equipment.join(", "),
+              temperature: action.temperature ?? "",
+              activeMinutes:
+                action.active_minutes === null
+                  ? ""
+                  : String(action.active_minutes),
+              passiveMinutes:
+                action.passive_minutes === null
+                  ? ""
+                  : String(action.passive_minutes),
+            }
+          : undefined,
+      };
+    }),
+    ingredients,
   };
 }
 
@@ -273,11 +302,39 @@ export function buildRecipeCreate(state: RecipeFormState): RecipeCreate {
     tags: state.tags,
     steps: state.steps
       .filter((s) => s.text.trim())
-      .map((s): string | RecipeStepIn =>
-        s.serverId === null
-          ? s.text.trim()
-          : { id: s.serverId, text: s.text.trim() },
-      ),
+      .map((s): string | RecipeStepIn => {
+        const text = s.text.trim();
+        if (s.action) {
+          const action = s.action;
+          return {
+            ...(s.serverId === null ? {} : { id: s.serverId }),
+            text,
+            action: {
+              label: action.label.trim(),
+              ingredient_positions: action.ingredientUids.map((uid) =>
+                ingredientRowsToSubmit(state).findIndex(
+                  (row) => row.uid === uid,
+                ),
+              ),
+              equipment: action.equipment
+                .split(",")
+                .map((tool) => tool.trim())
+                .filter(Boolean),
+              temperature: action.temperature.trim() || null,
+              active_minutes: numOrNull(action.activeMinutes),
+              passive_minutes: numOrNull(action.passiveMinutes),
+            },
+          };
+        }
+        if (s.action === null) {
+          return {
+            ...(s.serverId === null ? {} : { id: s.serverId }),
+            text,
+            action: null,
+          };
+        }
+        return s.serverId === null ? text : { id: s.serverId, text };
+      }),
     ingredients: ingredientRowsToSubmit(state).map(toIngredientElement),
   };
 }
@@ -316,6 +373,7 @@ interface ClientErrors {
   title?: string;
   /** keyed by ingredient row uid */
   rows: Record<string, string>;
+  steps?: Record<string, string>;
 }
 
 interface RecipeEditorProps {
@@ -417,6 +475,13 @@ function RecipeEditor({
       ...s,
       steps: s.steps.map((st) => (st.uid === stepUid ? { ...st, text } : st)),
     }));
+  const setAction = (stepUid: string, action: ActionDraft | null) =>
+    setState((s) => ({
+      ...s,
+      steps: s.steps.map((step) =>
+        step.uid === stepUid ? { ...step, action } : step,
+      ),
+    }));
   const addStep = () => patch({ steps: [...state.steps, blankStep()] });
   const removeStep = (stepUid: string) =>
     patch({ steps: state.steps.filter((st) => st.uid !== stepUid) });
@@ -450,7 +515,35 @@ function RecipeEditor({
         errors.rows[row.uid] = "An ingredient row needs an item.";
       }
     }
-    return errors.title || Object.keys(errors.rows).length ? errors : null;
+    for (const step of state.steps) {
+      if (!step.action) continue;
+      const action = step.action;
+      const invalidTime = [action.activeMinutes, action.passiveMinutes].some(
+        (value) =>
+          value.trim() !== "" &&
+          (!Number.isInteger(Number(value)) || Number(value) < 0),
+      );
+      const missingInput = action.ingredientUids.some(
+        (id) =>
+          !ingredientRowsToSubmit(state).some(
+            (row) => row.uid === id && row.item.trim(),
+          ),
+      );
+      if (
+        !step.text.trim() ||
+        !action.label.trim() ||
+        invalidTime ||
+        missingInput
+      ) {
+        (errors.steps ??= {})[step.uid] =
+          "An action needs an instruction, label, valid ingredient inputs and nonnegative whole minutes.";
+      }
+    }
+    return errors.title ||
+      Object.keys(errors.rows).length ||
+      Object.keys(errors.steps ?? {}).length
+      ? errors
+      : null;
   }
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -602,6 +695,15 @@ function RecipeEditor({
                   onChange={(e) => setStep(step.uid, e.target.value)}
                 />
                 <div className={styles.rowButtons}>
+                  {!step.action && (
+                    <Button
+                      variant="ghost"
+                      aria-label={`Structure step ${i + 1}`}
+                      onClick={() => setAction(step.uid, emptyAction())}
+                    >
+                      Add action details
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     aria-label={`Move step ${i + 1} up`}
@@ -626,6 +728,20 @@ function RecipeEditor({
                     Remove
                   </Button>
                 </div>
+                {step.action && (
+                  <RecipeActionEditor
+                    number={i + 1}
+                    action={step.action}
+                    ingredients={state.ingredients}
+                    onChange={(action) => setAction(step.uid, action)}
+                    onRemove={() => setAction(step.uid, null)}
+                  />
+                )}
+                {clientErrors.steps?.[step.uid] && (
+                  <p role="alert" className={styles.cellError}>
+                    {clientErrors.steps[step.uid]}
+                  </p>
+                )}
               </li>
             ))}
           </ol>

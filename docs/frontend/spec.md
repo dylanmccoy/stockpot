@@ -257,7 +257,23 @@ interface RecipeIngredientRead {
   raw_text: string | null;
 }
 
-interface RecipeStepIn { id?: number; text: string; }
+interface RecipeActionIn {
+  label: string;                     // nonblank, <= 120
+  ingredient_ids?: number[];        // retained ingredient IDs in this replacement
+  ingredient_positions?: number[];   // zero-based positions, including new rows
+  equipment?: string[];              // each 1..120 characters
+  temperature?: string | null;       // <= 120
+  active_minutes?: number | null;    // whole minutes >= 0; null means unknown
+  passive_minutes?: number | null;
+}
+interface RecipeActionRead {
+  label: string; ingredient_ids: number[]; equipment: string[];
+  temperature: string | null; active_minutes: number | null;
+  passive_minutes: number | null;
+}
+interface RecipeStepIn {
+  id?: number; text: string; action?: RecipeActionIn | null;
+}
 type RecipeStepElement = string | RecipeStepIn;
 
 interface RecipeBase {
@@ -279,6 +295,7 @@ type RecipeCreate = Omit<RecipeBase, "steps"> & {
 type RecipeUpdate = RecipeCreate & { identity_mode?: "explicit" | null };
 
 type RecipeRead = RecipeBase & {
+  step_actions: (RecipeActionRead | null)[]; // parallel to steps
   step_ids: number[];          // stable IDs parallel to steps
   id: number; created_at: ISODateTime; updated_at: ISODateTime;
   photo_path: string | null;   // always null in v1
@@ -306,7 +323,13 @@ Ingredient build rules the client must respect:
   omit this mode keep exact-value matching for unchanged rows.
 - Keep a local uid for React keys. Ingredient and step IDs are stable across
   saves and reorder; an inserted occurrence receives a new ID.
-- step_ids aligns position-for-position with the legacy string steps array.
+- step_ids and step_actions align position-for-position with the legacy string steps array.
+- Action details are optional. The full instruction stays in step text, and a
+  compact label never replaces it. An empty input list supports standalone tasks.
+- Action ingredient IDs must belong to the replacement recipe. Positions can
+  reference new rows. Duplicate or missing references are rejected with 422.
+- Omit action on a retained step to preserve its details. Send null to remove
+  them. Unknown durations are null and zero is a valid duration.
 - raw_text may accompany a structured ingredient object to retain an untouched
   pasted line while keeping its identity.
 - A rejected **object** element's 422 loc is union-tagged:
