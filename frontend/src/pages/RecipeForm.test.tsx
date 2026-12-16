@@ -24,6 +24,7 @@ import RecipeForm, {
 function manualRow(over: Partial<IngredientDraft>): IngredientDraft {
   return {
     uid: "r?",
+    serverId: null,
     quantity: "",
     unit: "",
     item: "",
@@ -86,8 +87,8 @@ describe("buildRecipeCreate", () => {
     notes: "line one\nline two",
     tags: ["dinner", "sheet-pan"],
     steps: [
-      { uid: "s1", text: "  Heat the oven  " },
-      { uid: "s2", text: "   " },
+      { uid: "s1", serverId: null, text: "  Heat the oven  " },
+      { uid: "s2", serverId: null, text: "   " },
     ],
     ingredients: [
       manualRow({
@@ -252,7 +253,15 @@ describe("recipeToState", () => {
       unit: "tbsp",
       item: "olive oil",
     });
-    expect(buildRecipeCreate(s).ingredients).toEqual(["2 tbsp olive oil"]);
+    expect(buildRecipeCreate(s).ingredients).toEqual([
+      {
+        id: 9,
+        item: "olive oil",
+        quantity: 2,
+        unit: "tbsp",
+        raw_text: "2 tbsp olive oil",
+      },
+    ]);
   });
 
   it("a structured row seeds a manual draft (object element on save)", () => {
@@ -276,7 +285,7 @@ describe("recipeToState", () => {
       pristine: false,
     });
     expect(buildRecipeCreate(s).ingredients).toEqual([
-      { item: "salt", note: "to taste" },
+      { id: 9, item: "salt", note: "to taste" },
     ]);
   });
 
@@ -305,7 +314,7 @@ describe("recipeToState", () => {
     expect(s.ingredients[0].quantity).toBe("0.123456789");
     // an unrelated edit must not silently change the untouched quantity
     expect(buildRecipeCreate(s).ingredients).toEqual([
-      { item: "flour", quantity: 0.123456789, unit: "kg" },
+      { id: 9, item: "flour", quantity: 0.123456789, unit: "kg" },
     ]);
   });
 });
@@ -634,6 +643,7 @@ describe("RecipeForm edit flow", () => {
     id: 3,
     title: "Pan Sauce",
     steps: ["Sweat aromatics", "Deglaze"],
+    step_ids: [40, 41],
     ingredients: [pastedRow, structuredRow],
   };
 
@@ -643,6 +653,14 @@ describe("RecipeForm edit flow", () => {
     return {
       ...prev,
       ...body,
+      steps: body.steps.map((step) =>
+        typeof step === "string" ? step : step.text,
+      ),
+      step_ids: body.steps.map((step, i) =>
+        typeof step === "string"
+          ? (prev.step_ids[i] ?? 100 + i)
+          : (step.id ?? 100 + i),
+      ),
       updated_at: "2026-09-02T12:00:00+00:00",
       ingredients: body.ingredients.map((el, i) => {
         if (typeof el === "string") {
@@ -747,9 +765,16 @@ describe("RecipeForm edit flow", () => {
     expect(puts).toHaveLength(1);
     expect(puts[0]).toMatchObject({
       title: "Pan Sauce",
-      steps: ["Sweat aromatics"],
-      // untouched pasted row stays a string; the structured onion row is gone
-      ingredients: ["2 tbsp olive oil"],
+      steps: [{ id: 40, text: "Sweat aromatics" }],
+      ingredients: [
+        {
+          id: 20,
+          item: "olive oil",
+          quantity: 2,
+          unit: "tbsp",
+          raw_text: "2 tbsp olive oil",
+        },
+      ],
     });
 
     // re-open the same recipe: the refetch reflects the replace, keys are fresh
@@ -801,7 +826,7 @@ describe("RecipeForm edit flow", () => {
     expect(getCalls).toBeGreaterThanOrEqual(1);
   });
 
-  it("on edit an untouched pasted row stays a string; an edited one becomes an object", async () => {
+  it("on edit ingredient identities survive while edited values are serialized", async () => {
     const user = userEvent.setup();
     let put: RecipeUpdate | undefined;
     server.use(
@@ -823,8 +848,8 @@ describe("RecipeForm edit flow", () => {
 
     await screen.findByTestId("recipe-landing");
     expect(put?.ingredients).toEqual([
-      { item: "olive oil (extra virgin)", quantity: 2, unit: "tbsp" },
-      { item: "onion", quantity: 1, note: "diced" },
+      { id: 20, item: "olive oil (extra virgin)", quantity: 2, unit: "tbsp" },
+      { id: 21, item: "onion", quantity: 1, note: "diced" },
     ]);
   });
 

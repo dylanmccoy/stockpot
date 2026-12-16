@@ -35,6 +35,7 @@ from app.schemas.recipe import (
     RecipeIngredientIn,
     RecipeIngredientRead,
     RecipeRead,
+    RecipeStepIn,
     RecipeUpdate,
 )
 
@@ -54,6 +55,7 @@ __all__ = [
     "RecipeUpdate",
     "RecipeRead",
     "RecipeIngredientIn",
+    "RecipeStepIn",
     "RecipeIngredientRead",
     "AvailabilityLine",
     "AvailabilityReport",

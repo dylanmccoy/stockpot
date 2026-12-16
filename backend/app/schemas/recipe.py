@@ -1,9 +1,9 @@
 """Recipe schemas (spec.md §5.2)."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.auth import UserMini
 from app.schemas.common import ORMModel
@@ -15,6 +15,15 @@ PositiveQuantity = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 NonNegativeMinutes = Annotated[int, Field(ge=0)]
 Tag = Annotated[str, Field(max_length=50)]
 Step = Annotated[str, Field(max_length=2000)]
+
+
+class RecipeStepIn(BaseModel):
+    """An instruction in a full replacement that retains an existing identity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Annotated[int, Field(gt=0)] | None = None
+    text: Step
 
 
 class RecipeIngredientIn(BaseModel):
@@ -29,6 +38,8 @@ class RecipeIngredientIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    id: Annotated[int, Field(gt=0)] | None = None
+    raw_text: Annotated[str, Field(max_length=300)] | None = None
     quantity: PositiveQuantity | None = None
     unit: Annotated[str, Field(max_length=30)] | None = None
     # Optional at the schema level so the router can answer a blank/whitespace
@@ -59,7 +70,7 @@ class RecipeBase(BaseModel):
     # Free string, deliberately not URL-validated (spec.md mechanical defaults).
     source_url: Annotated[str, Field(max_length=500)] | None = None
     tags: Annotated[list[Tag], Field(max_length=100)] = []
-    steps: Annotated[list[Step], Field(max_length=100)] = []
+    steps: Annotated[list[Step | RecipeStepIn], Field(max_length=100)] = []
 
 
 class RecipeCreate(RecipeBase):
@@ -72,8 +83,34 @@ class RecipeCreate(RecipeBase):
 class RecipeUpdate(RecipeCreate):
     """PUT fully replaces the recipe, ingredient children included."""
 
+    # The current editor sets this so an ID-less repeated value is a new row.
+    # Omitted means a legacy client that can only round-trip values by position.
+    identity_mode: Literal["explicit"] | None = None
+
 
 class RecipeRead(RecipeBase, ORMModel):
+    steps: Annotated[list[Step], Field(max_length=100)]
+    step_ids: list[int]
+
+    @model_validator(mode="before")
+    @classmethod
+    def derive_steps_with_identities(cls, value):
+        """Read prose and IDs from the same ordered rows, with legacy fallback."""
+        if isinstance(value, dict) or not hasattr(value, "step_records"):
+            return value
+        records = list(value.step_records)
+        data = {
+            name: getattr(value, name)
+            for name in cls.model_fields
+            if name not in {"steps", "step_ids"}
+        }
+        if records:
+            data["steps"] = [step.text for step in records]
+            data["step_ids"] = [step.id for step in records]
+        else:
+            data["steps"] = value.steps
+            data["step_ids"] = []
+        return data
     id: int
     created_at: datetime
     updated_at: datetime

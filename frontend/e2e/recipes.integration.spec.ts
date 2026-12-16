@@ -198,7 +198,7 @@ test.describe("recipes · real backend", () => {
     ]);
   });
 
-  test("PUT full-replace drops a removed row and survives the id churn", async ({
+  test("PUT full-replace removes a row while retaining surviving identities", async ({
     page,
     request,
   }) => {
@@ -229,12 +229,114 @@ test.describe("recipes · real backend", () => {
     await expect(shown.getByText("sugar")).toBeVisible();
     await expect(shown.getByText("butter")).toHaveCount(0);
 
-    // re-open the editor: it reseeds from the PUT response, no stale row,
-    // no crash from the churned server ids
+    // Re-open the editor from the response: retained rows keep their IDs.
     await page.goto(`/recipes/${id}/edit`);
     await expect(row(page, 1).item).toHaveValue("flour");
     await expect(row(page, 2).item).toHaveValue("sugar");
     await expect(row(page, 3).item).toHaveCount(0);
+  });
+
+  test("real editor keeps duplicate ingredient and step identities across reorder, edit, insert, and repeat save", async ({
+    page,
+    request,
+  }) => {
+    await signIn(page, request);
+    await page.goto("/");
+    const recipeId = await createRecipe(request, page, {
+      title: "Identity Chili " + Math.random().toString(36).slice(2, 8),
+      ingredients: [
+        { item: "pepper", quantity: 1 },
+        { item: "pepper", quantity: 2 },
+      ],
+      steps: ["Slice pepper", "Cook pepper"],
+    });
+    const token = await page.evaluate(
+      (key) => window.localStorage.getItem(key),
+      TOKEN_KEY,
+    );
+    const read = async () => {
+      const response = await request.get("/api/recipes/" + recipeId, {
+        headers: { authorization: "Bearer " + token },
+      });
+      expect(response.status()).toBe(200);
+      return response.json() as Promise<{
+        ingredients: Array<{
+          id: number;
+          item: string;
+          quantity: number | null;
+        }>;
+        steps: string[];
+        step_ids: number[];
+      }>;
+    };
+    const original = await read();
+    const [first, second] = original.ingredients;
+    const [sliceStep, cookStep] = original.step_ids;
+
+    await page.goto("/recipes/" + recipeId + "/edit");
+    await expect(row(page, 1).item).toHaveValue("pepper");
+    await page.getByRole("button", { name: "Move ingredient 2 up" }).click();
+    await row(page, 1).quantity.fill("5");
+    await page.getByRole("button", { name: "Add ingredient" }).click();
+    await row(page, 3).item.fill("pepper");
+    await row(page, 3).quantity.fill("3");
+
+    await page.getByRole("button", { name: "Move step 2 up" }).click();
+    await page
+      .getByRole("textbox", { name: "Step 1" })
+      .fill("Cook pepper gently");
+    await page.getByRole("button", { name: "Add step" }).click();
+    await page.getByRole("textbox", { name: "Step 3" }).fill("Serve");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /Identity Chili/ }),
+    ).toBeVisible();
+
+    const firstSave = await read();
+    expect(firstSave.ingredients.map((ingredient) => ingredient.id)).toEqual([
+      second.id,
+      first.id,
+      expect.any(Number),
+    ]);
+    expect(firstSave.ingredients[0].quantity).toBe(5);
+    expect(firstSave.ingredients[2].id).not.toBe(first.id);
+    expect(firstSave.ingredients[2].id).not.toBe(second.id);
+    expect(firstSave.steps).toEqual([
+      "Cook pepper gently",
+      "Slice pepper",
+      "Serve",
+    ]);
+    expect(firstSave.step_ids.slice(0, 2)).toEqual([cookStep, sliceStep]);
+    const insertedStepId = firstSave.step_ids[2];
+    expect(insertedStepId).not.toBe(sliceStep);
+    expect(insertedStepId).not.toBe(cookStep);
+
+    await page.goto("/recipes/" + recipeId + "/edit");
+    await expect(row(page, 1).quantity).toHaveValue("5");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /Identity Chili/ }),
+    ).toBeVisible();
+    const secondSave = await read();
+    expect(secondSave.ingredients.map((ingredient) => ingredient.id)).toEqual(
+      firstSave.ingredients.map((ingredient) => ingredient.id),
+    );
+    expect(secondSave.step_ids).toEqual(firstSave.step_ids);
+
+    await page.goto("/recipes/" + recipeId + "/edit");
+    await page.getByRole("button", { name: "Remove ingredient 2" }).click();
+    await page.getByRole("button", { name: "Remove step 2" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /Identity Chili/ }),
+    ).toBeVisible();
+    const finalSave = await read();
+    expect(finalSave.ingredients.map((ingredient) => ingredient.id)).toEqual([
+      second.id,
+      firstSave.ingredients[2].id,
+    ]);
+    expect(finalSave.steps).toEqual(["Cook pepper gently", "Serve"]);
+    expect(finalSave.step_ids).toEqual([cookStep, insertedStepId]);
   });
 
   test("a loc-mapped 422 lands on the offending ingredient row", async ({

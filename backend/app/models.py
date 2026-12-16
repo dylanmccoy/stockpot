@@ -103,6 +103,13 @@ class Recipe(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    step_records: Mapped[list["RecipeStep"]] = relationship(
+        back_populates="recipe",
+        order_by="RecipeStep.position",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
     # No cascade: a cook log outlives its recipe. `ON DELETE SET NULL` +
     # `passive_deletes` lets the DB null `recipe_id` on delete; the
     # `recipe_title` snapshot keeps the history readable (spec.md §1).
@@ -142,6 +149,35 @@ class RecipeIngredient(Base):
     __table_args__ = (
         Index("ix_recipe_ingredients_recipe_position", "recipe_id", "position"),
     )
+
+
+class RecipeStep(Base):
+    """A persisted instruction occurrence with identity independent of position."""
+
+    __tablename__ = "recipe_steps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recipe_id: Mapped[int] = mapped_column(
+        ForeignKey("recipes.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+
+    recipe: Mapped[Recipe] = relationship(back_populates="step_records")
+
+    __table_args__ = (
+        Index("ix_recipe_steps_recipe_position", "recipe_id", "position"),
+        {"sqlite_autoincrement": True},
+    )
+
+
+class RecipeIdentitySequence(Base):
+    """Non-reusing ingredient IDs across deletes, including legacy databases."""
+
+    __tablename__ = "recipe_identity_sequences"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    next_id: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class InventoryItem(Base):

@@ -22,12 +22,12 @@ from datetime import datetime, timezone
 from fastapi import APIRouter
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from app.config import Settings
 from app.database import SessionDep, TransactionRoute, get_db, make_engine, make_session_factory
 from app.main import create_app
-from app.models import Session as SessionModel
+from app.models import Recipe, RecipeStep, Session as SessionModel
 
 _TOKEN = "commit-time-failure-probe"
 
@@ -217,3 +217,35 @@ def test_health_needs_no_transaction_route(built_app) -> None:
     health = [r for r in _api_routes(built_app) if r.path == "/api/health"]
     assert len(health) == 1
     assert not _depends_on_get_db(health[0])
+
+
+def test_recipe_availability_and_cook_logs_reads_do_not_backfill_steps(
+    auth_client: TestClient, test_engine
+) -> None:
+    """Non-editor reads keep legacy prose metadata writes out of their transactions."""
+    db = make_session_factory(test_engine)()
+    try:
+        recipe = Recipe(title="Legacy prose", steps=["Chop"])
+        db.add(recipe)
+        db.commit()
+        recipe_id = recipe.id
+    finally:
+        db.close()
+
+    assert auth_client.get(
+        f"/api/recipes/{recipe_id}/availability"
+    ).status_code == 200
+    assert auth_client.get(
+        f"/api/recipes/{recipe_id}/cook-logs"
+    ).status_code == 200
+
+    db = make_session_factory(test_engine)()
+    try:
+        step_count = db.scalar(
+            select(func.count())
+            .select_from(RecipeStep)
+            .where(RecipeStep.recipe_id == recipe_id)
+        )
+        assert step_count == 0
+    finally:
+        db.close()

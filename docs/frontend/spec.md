@@ -237,23 +237,28 @@ interface ApiError { status: number; detail: string | ValidationIssue[]; }
 | `POST /logout` | — (auth) | `204` |
 | `GET /me` | — (auth) | `200 UserRead` |
 
-### Recipes — `/api/recipes`
+### Recipes — /api/recipes
 
-```ts
+~~~ts
 interface RecipeIngredientIn {
-  quantity?: number | null;   // > 0 when set, finite
-  unit?: string | null;       // <= 30
-  item?: string | null;       // 1..200; REQUIRED for an object element
-  note?: string | null;       // <= 200
+  id?: number;                 // existing occurrence identity on PUT
+  raw_text?: string | null;    // preserve an untouched pasted line in an object
+  quantity?: number | null;    // > 0 when set, finite
+  unit?: string | null;        // <= 30
+  item?: string | null;        // 1..200; REQUIRED for an object element
+  note?: string | null;        // <= 200
 }
-type RecipeIngredientElement = RecipeIngredientIn | string;   // a bare string = a pasted line
+type RecipeIngredientElement = RecipeIngredientIn | string; // string = pasted line
 
 interface RecipeIngredientRead {
   id: number; position: number;
   quantity: number | null; unit: string | null; item: string; note: string | null;
   normalized_name: string;
-  raw_text: string | null;    // set only for pasted-string rows
+  raw_text: string | null;
 }
+
+interface RecipeStepIn { id?: number; text: string; }
+type RecipeStepElement = string | RecipeStepIn;
 
 interface RecipeBase {
   title: string;              // 1..200
@@ -267,40 +272,50 @@ interface RecipeBase {
   steps: string[];            // <= 100 items, each <= 2000; ordered
 }
 
-type RecipeCreate = RecipeBase & { ingredients: RecipeIngredientElement[] };
-type RecipeUpdate = RecipeCreate;   // PUT fully replaces, including ingredients
+type RecipeCreate = Omit<RecipeBase, "steps"> & {
+  steps: RecipeStepElement[];
+  ingredients: RecipeIngredientElement[];
+};
+type RecipeUpdate = RecipeCreate & { identity_mode?: "explicit" | null };
 
 type RecipeRead = RecipeBase & {
+  step_ids: number[];          // stable IDs parallel to steps
   id: number; created_at: ISODateTime; updated_at: ISODateTime;
-  photo_path: string | null;        // always null in v1
+  photo_path: string | null;   // always null in v1
   created_by: UserMini | null;
-  ingredients: RecipeIngredientRead[];   // ordered by position
+  ingredients: RecipeIngredientRead[]; // ordered by position; IDs survive PUT
 };
-```
+~~~
 
 | Call | Success | Errors |
 |---|---|---|
-| `POST /api/recipes` (`RecipeCreate`) | `201 RecipeRead` | `422` |
-| `GET /api/recipes` | `200 RecipeRead[]` — `created_at DESC, id DESC` | — |
-| `GET /api/recipes/{id}` | `200 RecipeRead` | `404` |
-| `PUT /api/recipes/{id}` (`RecipeUpdate`) | `200 RecipeRead` (full replace) | `404`, `422` |
-| `DELETE /api/recipes/{id}` | `204` | `404` |
+| POST /api/recipes (RecipeCreate) | 201 RecipeRead | 422 |
+| GET /api/recipes | 200 RecipeRead[] — created_at DESC, id DESC | — |
+| GET /api/recipes/{id} | 200 RecipeRead | 404 |
+| PUT /api/recipes/{id} (RecipeUpdate) | 200 RecipeRead (full replace) | 404, 422 |
+| DELETE /api/recipes/{id} | 204 | 404 |
 
 Ingredient build rules the client must respect:
-- A pasted `string` is truncated to **200 chars** server-side, then parsed;
+- A pasted string is truncated to **200 chars** server-side, then parsed;
   blank/whitespace-only string elements are **skipped**.
-- An object element **must** carry a non-empty `item` → else the whole request
-  is `422 "ingredient object requires a non-empty item"`.
-- `quantity: null` ⇒ **to-taste** even if `unit` is set (`unit` ignored).
-- Don't use `RecipeIngredientRead.id` as a stable React key across an edit
-  (churns on every PUT, R-16); use `position` or a local uid.
-- A rejected **object** element's `422` `loc` is union-tagged:
-  `["body","ingredients",N,"RecipeIngredientIn","<field>"]`, alongside a sibling
-  `["body","ingredients",N,"str"]`. The client normalizes the tag away (§6, §7.3)
+- An object element **must** carry a non-empty item → else the whole request
+  is 422 "ingredient object requires a non-empty item".
+- quantity: null ⇒ **to-taste** even if unit is set (unit ignored).
+- The editor sends IDs for retained occurrences and sets identity_mode: explicit;
+  an element without an ID is then a genuinely new occurrence. Legacy updates that
+  omit this mode keep exact-value matching for unchanged rows.
+- Keep a local uid for React keys. Ingredient and step IDs are stable across
+  saves and reorder; an inserted occurrence receives a new ID.
+- step_ids aligns position-for-position with the legacy string steps array.
+- raw_text may accompany a structured ingredient object to retain an untouched
+  pasted line while keeping its identity.
+- A rejected **object** element's 422 loc is union-tagged:
+  ["body","ingredients",N,"RecipeIngredientIn","<field>"], alongside a sibling
+  ["body","ingredients",N,"str"]. The client normalizes the tag away (§6, §7.3)
   — real-backend confirmed, frontend ticket 15.
-- Author units are stored verbatim, lower-cased with one trailing `.` stripped,
-  **not** singularized: a pasted `2 cups flour` and `{unit:"Tbsp."}` persist as
-  `cups` / `tbsp` (`../spec.md` §5.2).
+- Author units are stored verbatim, lower-cased with one trailing . stripped,
+  **not** singularized: pasted 2 cups flour and {unit:"Tbsp."} persist as
+  cups / tbsp (../spec.md §5.2).
 
 ### Availability — `GET /api/recipes/{id}/availability?multiplier=<number>`
 
@@ -781,12 +796,15 @@ sit behind their `src/api/<resource>.ts` adapter until that phase's DTOs land
     the way the server will parse them (a local, display-only mirror of
     `parse_ingredient` — the server remains the source of truth), and
     **appends** them to the table.
-  - On submit, each row serializes as:
-    - a **string** element if it came from paste and was left untouched (server
-      stores `raw_text`), or
-    - an **object** `RecipeIngredientIn` if hand-entered or edited (must have a
-      non-empty `item`; the form blocks submit otherwise, matching the server
-      `422`).
+  - On submit in create mode, each untouched pasted row serializes as a
+    **string** (server stores `raw_text`); hand-entered or edited rows serialize
+    as `RecipeIngredientIn` objects (must have a non-empty `item`).
+  - On submit in edit mode, the request sets `identity_mode: "explicit"` and
+    every retained ingredient serializes as a `RecipeIngredientIn` object with
+    its persisted `id`. Retained untouched pasted rows also carry their
+    `raw_text`, so editing another field preserves the original pasted text.
+    Newly added rows omit `id`; removed rows are absent. Retained steps likewise
+    carry their persisted IDs.
   - `quantity` blank ⇒ omit / `null` ⇒ to-taste.
 - Errors: `422 ValidationIssue[]` → map `loc` to the offending row/field; domain
   `422` strings → form-level banner. A bad **object** ingredient element comes
