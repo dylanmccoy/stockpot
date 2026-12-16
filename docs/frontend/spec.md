@@ -512,6 +512,62 @@ Behavior the UI must reflect:
 
 ---
 
+### Meals - /api/meals
+
+```ts
+type MealDishStatus = "ready" | "missing" | "incompatible";
+
+interface MealDishIn {
+  recipe_id: number;
+  recipe_created_at: ISODateTime; // expected identity of the selected recipe
+  portions: number | null; // > 0 when set
+  included: boolean;
+  base_servings?: number | null; // saved or explicit repair baseline
+  base_servings_manual?: boolean; // true only after explicit repair
+}
+
+interface MealDishRead {
+  position: number;
+  recipe_id: number;
+  recipe_created_at: ISODateTime; // distinguishes deleted/reused recipe IDs
+  reference_title: string; // retained if the linked recipe is missing
+  portions: number | null;
+  base_servings: number | null;
+  base_servings_manual: boolean;
+  included: boolean;
+  status: MealDishStatus;
+  recipe: RecipeRead | null;
+}
+
+interface MealCreate {
+  name: string; // 1..200
+  dishes: MealDishIn[]; // 1..100, at least one included
+}
+
+interface MealRead {
+  id: number;
+  name: string;
+  dishes: MealDishRead[];
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  created_by: UserMini | null;
+}
+```
+
+- GET /api/meals lists household named meals; GET /api/meals/{id} opens one
+  against current recipes.
+- POST /api/meals creates a named meal; PUT /api/meals/{id} replaces its name
+  and ordered dish defaults; DELETE /api/meals/{id} removes it.
+- Writes include each recipe's expected creation timestamp. The API validates the
+  ID and timestamp together before saving, so a deleted/replaced recipe cannot
+  be rebound through a reused integer ID.
+- Recipe references resolve by ID and creation timestamp. A deleted or replaced
+  recipe is returned as status "missing" with recipe null; a changed yield that
+  needs a baseline repair is status "incompatible".
+- One-off plans stay in the signed-in user's browser session. The API writes
+  only when the cook explicitly saves a named meal.
+- Every route requires an authenticated household member. Meal rows are shared
+  across members of the household deployment.
 ## 6. Error model & catalog
 
 `api/client.ts` normalizes every non-2xx response into

@@ -9,6 +9,7 @@ const DESTINATIONS = [
   { to: "/inventory", label: "Inventory", icon: "🧺", end: false },
   { to: "/groceries", label: "Groceries", icon: "🛒", end: false },
   { to: "/history", label: "History", icon: "📖", end: false },
+  { to: "/meals", label: "Meals", icon: "🍽️", end: false },
 ];
 
 export function AppShell() {

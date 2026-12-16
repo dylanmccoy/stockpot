@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import {
   keepPreviousData,
   useMutation,
@@ -431,7 +436,13 @@ function RecipeDetailView({ id }: { id: number }) {
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const [multiplier, setMultiplier] = useState(1);
+  const [searchParams] = useSearchParams();
+  const requestedMultiplier = Number(searchParams.get("multiplier"));
+  const [multiplier, setMultiplier] = useState(
+    Number.isFinite(requestedMultiplier) && requestedMultiplier > 0
+      ? requestedMultiplier
+      : 1,
+  );
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   // One query per screen; request cancellation buys nothing here, so the

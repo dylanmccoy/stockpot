@@ -399,3 +399,169 @@ test.describe("recipes · real backend", () => {
     await expect(shown.getByText("200 g")).toHaveCount(0);
   });
 });
+
+test.describe("meals · real backend", () => {
+  test("named plans persist across household members while one-off edits stay local", async ({
+    page,
+    request,
+    browser,
+  }) => {
+    await signIn(page, request);
+    await page.goto("/");
+    const tag = Math.random().toString(36).slice(2, 8);
+    const mealName = `Steak dinner ${tag}`;
+    const steakId = await createRecipe(request, page, {
+      title: `Steaks ${tag}`,
+      servings: 4,
+      ingredients: [{ quantity: 4, unit: null, item: "steaks" }],
+      steps: [],
+    });
+    const potatoId = await createRecipe(request, page, {
+      title: `Potatoes ${tag}`,
+      servings: 4,
+      ingredients: [{ quantity: 100, unit: "g", item: "potatoes" }],
+      steps: [],
+    });
+    const asparagusId = await createRecipe(request, page, {
+      title: `Asparagus ${tag}`,
+      servings: 4,
+      steps: [],
+    });
+    const token = await page.evaluate(
+      (key) => window.localStorage.getItem(key),
+      TOKEN_KEY,
+    );
+
+    await page.goto("/meals");
+    await page.getByRole("button", { name: "Start one-off meal" }).click();
+    await page.getByLabel("Dish 1").selectOption(String(steakId));
+    await page.getByRole("button", { name: "Add dish" }).click();
+    await page.getByLabel("Dish 2").selectOption(String(potatoId));
+    await page.getByRole("button", { name: "Add dish" }).click();
+    await page.getByLabel("Dish 3").selectOption(String(asparagusId));
+    await page.getByLabel("Meal name").fill(mealName);
+    await page.getByLabel("Portions").nth(1).fill("6");
+    await page.getByRole("button", { name: "Save as new named meal" }).click();
+    await expect(page.getByText("Meal saved.")).toBeVisible();
+
+    const before = await request.get("/api/meals", {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(before.status()).toBe(200);
+    const saved = (await before.json()) as Array<{
+      id: number;
+      name: string;
+      dishes: Array<{ recipe_id: number; portions: number; included: boolean }>;
+    }>;
+    const original = saved.find((meal) => meal.name === mealName);
+    expect(original).toBeDefined();
+    expect(original!.dishes.map((dish) => dish.included)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+
+    // A second browser context signs in as a different household member.
+    const otherDevice = await browser.newPage();
+    try {
+      await signIn(otherDevice, request);
+      await otherDevice.goto("/meals");
+      await otherDevice.getByRole("button", { name: mealName }).click();
+      await otherDevice.getByLabel("Portions").nth(0).fill("4");
+      await otherDevice.getByLabel("Portions").nth(1).fill("6");
+      await otherDevice
+        .getByRole("checkbox", { name: "Include this run" })
+        .nth(2)
+        .uncheck();
+
+      await otherDevice
+        .getByRole("link", { name: "Open traditional recipe at this scale" })
+        .nth(0)
+        .click();
+      await expect(
+        otherDevice.getByRole("heading", { name: `Steaks ${tag}`, level: 1 }),
+      ).toBeVisible();
+      await expect(
+        otherDevice.getByRole("region", { name: "Ingredients" }),
+      ).toContainText(/4\s*steaks/);
+      await otherDevice.goBack();
+      await expect(otherDevice.getByLabel("Portions").nth(0)).toHaveValue("4");
+
+      await otherDevice
+        .getByRole("link", { name: "Open traditional recipe at this scale" })
+        .nth(1)
+        .click();
+      await expect(
+        otherDevice.getByRole("heading", { name: `Potatoes ${tag}`, level: 1 }),
+      ).toBeVisible();
+      await expect(
+        otherDevice.getByRole("region", { name: "Ingredients" }),
+      ).toContainText(/150\s*g/);
+      await otherDevice.goBack();
+      await expect(otherDevice.getByLabel("Portions").nth(1)).toHaveValue("6");
+
+      await otherDevice.getByLabel("Whole-meal multiplier").fill("2");
+      await expect(
+        otherDevice.getByText("Effective portions: 12"),
+      ).toBeVisible();
+      await expect(
+        otherDevice.getByText(`Omitted: Asparagus ${tag}`),
+      ).toBeVisible();
+
+      await otherDevice
+        .getByRole("link", { name: "Open traditional recipe at this scale" })
+        .nth(1)
+        .click();
+      await expect(
+        otherDevice.getByRole("heading", { name: `Potatoes ${tag}`, level: 1 }),
+      ).toBeVisible();
+      const ingredientRows = otherDevice.getByRole("region", {
+        name: "Ingredients",
+      });
+      await expect(ingredientRows.getByText("300 g")).toBeVisible();
+
+      await otherDevice.goBack();
+      await expect(otherDevice).toHaveURL(/\/meals$/);
+      await expect(otherDevice.getByLabel("Portions").nth(0)).toHaveValue("4");
+      await expect(otherDevice.getByLabel("Portions").nth(1)).toHaveValue("6");
+      await expect(otherDevice.getByLabel("Whole-meal multiplier")).toHaveValue(
+        "2",
+      );
+      await expect(
+        otherDevice.getByRole("checkbox", { name: "Include this run" }).nth(2),
+      ).not.toBeChecked();
+
+      const after = await request.get(`/api/meals/${original!.id}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(after.status()).toBe(200);
+      const unchanged = (await after.json()) as typeof original;
+      expect(unchanged!.dishes.map((dish) => dish.included)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(unchanged!.dishes[1].portions).toBe(6);
+
+      await otherDevice.reload();
+      await expect(
+        otherDevice.getByText("Effective portions: 12"),
+      ).toBeVisible();
+      await expect(
+        otherDevice.getByRole("checkbox", { name: "Include this run" }).nth(2),
+      ).not.toBeChecked();
+      await otherDevice.getByRole("button", { name: mealName }).click();
+      await expect(
+        otherDevice.getByRole("checkbox", { name: "Include this run" }).nth(2),
+      ).toBeChecked();
+      await expect(otherDevice.getByLabel("Whole-meal multiplier")).toHaveValue(
+        "1",
+      );
+      await expect(
+        otherDevice.getByText("Included: Asparagus " + tag),
+      ).toBeVisible();
+    } finally {
+      await otherDevice.close();
+    }
+  });
+});

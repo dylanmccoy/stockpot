@@ -304,3 +304,44 @@ export interface GroceryListRead {
   created_by: UserMini | null;
   items: GroceryListItemRead[]; // ordered by id
 }
+
+// ── Named meals — /api/meals ────────────────────────────────────────────────
+
+export type MealDishStatus = "ready" | "missing" | "incompatible";
+
+export interface MealDishIn {
+  recipe_id: number;
+  recipe_created_at: string;
+  portions: number | null; // > 0 when set
+  included: boolean;
+  /** Explicit manual baseline used when the linked recipe no longer has a yield. */
+  base_servings?: number | null;
+  base_servings_manual?: boolean;
+}
+
+export interface MealDishRead {
+  position: number;
+  recipe_id: number;
+  recipe_created_at: ISODateTime;
+  reference_title: string;
+  portions: number | null;
+  base_servings: number | null;
+  base_servings_manual: boolean;
+  included: boolean;
+  status: MealDishStatus;
+  recipe: RecipeRead | null;
+}
+
+export interface MealCreate {
+  name: string;
+  dishes: MealDishIn[];
+}
+
+export interface MealRead {
+  id: number;
+  name: string;
+  dishes: MealDishRead[];
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  created_by: UserMini | null;
+}

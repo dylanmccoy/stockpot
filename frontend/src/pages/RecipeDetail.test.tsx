@@ -532,6 +532,16 @@ describe("RecipeDetail multiplier", () => {
     expect(rows[1]).toHaveTextContent("⅔ cupsugar");
   });
 
+  it("opens with the multiplier requested by a meal reference", async () => {
+    useRecipe(detailRecipe);
+    renderDetail("/recipes/1?multiplier=1.5");
+    await screen.findByRole("heading", { name: "Buttermilk Pancakes" });
+    expect(screen.getByLabelText("Exact value")).toHaveValue(1.5);
+    expect(
+      within(ingredientRegion()).getAllByRole("listitem")[0],
+    ).toHaveTextContent("3 cupsflour");
+  });
+
   it("resets to 1 on every visit to the screen", async () => {
     const user = userEvent.setup();
     server.use(
