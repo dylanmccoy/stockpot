@@ -345,3 +345,40 @@ export interface MealRead {
   updated_at: ISODateTime;
   created_by: UserMini | null;
 }
+
+// Working meal requirements and grocery generation
+export interface MealRequirementsRequest {
+  dishes: MealDishIn[];
+}
+
+export interface MealGroceryRequest extends MealRequirementsRequest {
+  name?: string | null;
+}
+
+export interface MealRequirementSource {
+  dish_position: number;
+  dish_title: string;
+  ingredient_id: number;
+  quantity: number | null;
+  unit: string | null;
+}
+
+export interface MealRequirement {
+  normalized_name: string;
+  item: string;
+  unit: string;
+  need: number | null;
+  have: number | null;
+  short: number | null;
+  status: "ok" | "short" | "missing" | "to_taste" | "have_uncertain";
+  nettable: boolean;
+  display_unit: string;
+  display_need: number | null;
+  display_have: number | null;
+  display_short: number | null;
+  sources: MealRequirementSource[];
+}
+
+export interface MealRequirementsRead {
+  requirements: MealRequirement[];
+}

@@ -458,3 +458,68 @@ describe("Meals", () => {
     ).toBeDisabled();
   });
 });
+
+it("checks the current meal on demand and creates a grocery list without saving the meal", async () => {
+  const steak = recipe({ id: 11, title: "Steak", servings: 4 });
+  let checked: unknown;
+  let grocery: unknown;
+  server.use(
+    http.get("/api/recipes", () => HttpResponse.json([steak])),
+    http.get("/api/meals", () => HttpResponse.json([])),
+    http.post("/api/meals/requirements", async ({ request }) => {
+      checked = await request.json();
+      return HttpResponse.json({
+        requirements: [
+          {
+            normalized_name: "butter",
+            item: "Butter",
+            unit: "g",
+            need: 130,
+            have: 100,
+            short: 30,
+            status: "short",
+            nettable: true,
+            display_unit: "g",
+            display_need: 130,
+            display_have: 100,
+            display_short: 30,
+            sources: [
+              {
+                dish_position: 0,
+                dish_title: "Steak",
+                ingredient_id: 1,
+                quantity: 130,
+                unit: "g",
+              },
+            ],
+          },
+        ],
+      });
+    }),
+    http.post("/api/meals/grocery", async ({ request }) => {
+      grocery = await request.json();
+      return HttpResponse.json({ id: 7 }, { status: 201 });
+    }),
+  );
+  renderMeals();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Start one-off meal" }),
+  );
+  await userEvent.selectOptions(screen.getByLabelText("Dish 1"), "11");
+  expect(checked).toBeUndefined();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Check availability" }),
+  );
+  expect(await screen.findByText(/Short 30 g/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Sources for Butter")).toHaveTextContent(
+    "Steak",
+  );
+  expect(checked).toMatchObject({ dishes: [{ recipe_id: 11, portions: 4 }] });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Create grocery list" }),
+  );
+  expect(
+    await screen.findByRole("link", { name: "Open created grocery list" }),
+  ).toHaveAttribute("href", "/groceries/7");
+  expect(grocery).toMatchObject({ dishes: [{ recipe_id: 11, portions: 4 }] });
+});

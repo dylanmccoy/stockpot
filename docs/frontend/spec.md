@@ -568,6 +568,47 @@ interface MealRead {
   only when the cook explicitly saves a named meal.
 - Every route requires an authenticated household member. Meal rows are shared
   across members of the household deployment.
+### Meal requirements and groceries
+
+POST /api/meals/requirements accepts `{ dishes: MealDishIn[] }`. Portions
+are effective portions for the current run after applying the whole-meal scale.
+At least one dish must be included. The API validates included recipe identities
+and returns canonical quantities with per-dish sources and display quantities.
+
+```ts
+interface MealRequirementSource {
+  dish_position: number;
+  dish_title: string;
+  ingredient_id: number;
+  quantity: number | null;
+  unit: string | null;
+}
+
+interface MealRequirement {
+  normalized_name: string;
+  item: string;
+  unit: string;
+  need: number | null;
+  have: number | null;
+  short: number | null;
+  status: "ok" | "short" | "missing" | "to_taste" | "have_uncertain";
+  nettable: boolean;
+  display_unit: string;
+  display_need: number | null;
+  display_have: number | null;
+  display_short: number | null;
+  sources: MealRequirementSource[];
+}
+
+interface MealRequirementsRequest { dishes: MealDishIn[] }
+interface MealRequirementsRead { requirements: MealRequirement[] }
+interface MealGroceryRequest extends MealRequirementsRequest { name?: string | null }
+```
+
+POST /api/meals/grocery accepts MealGroceryRequest and returns a GroceryListRead.
+It recalculates shortfalls against current stock and creates a grocery list
+without changing inventory or saving the meal. Both endpoints require authentication.
+
 ## 6. Error model & catalog
 
 `api/client.ts` normalizes every non-2xx response into

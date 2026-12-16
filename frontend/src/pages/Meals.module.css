@@ -103,3 +103,11 @@
     flex: 1 1 100%;
   }
 }
+
+.requirements {
+  display: grid;
+  gap: var(--space-3);
+}
+.requirements > button {
+  width: fit-content;
+}
