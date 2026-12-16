@@ -42,11 +42,11 @@ def meal_requirements(dishes, stock):
     for line in check_availability([line for dish in requests for line in dish], rows):
         key = (line.group_key, line.status == "to_taste")
         if key not in groups:
-            norm, bucket = line.group_key.rsplit("|", 1)
+            norm, bucket = line.group_key.split("|", 1)
             preferred = next(
                 (row.display_unit for row in stock
                  if row.match_name == norm and row.unit_bucket == bucket
-                 and row.quantity_base > 0 and row.display_unit),
+                 and row.display_unit),
                 None,
             )
             display = preferred or line.group_unit

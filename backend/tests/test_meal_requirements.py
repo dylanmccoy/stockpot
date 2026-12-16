@@ -22,7 +22,7 @@ def dish(recipe, portions, included=True):
 def test_steak_dinner_combines_before_netting_and_generates_one_shortfall(auth_client):
     steak = recipe(auth_client, "Steak", 4, [
         {"item": "Steak", "quantity": 4, "unit": "unit"},
-        {"item": "Butter", "quantity": 40, "unit": "g"},
+        {"item": "Butter", "quantity": 20, "unit": "g"},
     ])
     potatoes = recipe(auth_client, "Garlic mashed potatoes", 4, [
         {"item": "Potatoes", "quantity": 900, "unit": "g"},
@@ -31,12 +31,15 @@ def test_steak_dinner_combines_before_netting_and_generates_one_shortfall(auth_c
     asparagus = recipe(auth_client, "Asparagus", 4, [
         {"item": "Asparagus", "quantity": 400, "unit": "g"},
     ])
+    sauce = recipe(auth_client, "Peppercorn sauce", 4, [
+        {"item": "Butter", "quantity": 20, "unit": "g"},
+    ])
     response = auth_client.post("/api/inventory", json={
         "item": "Butter", "quantity": 100, "unit": "g",
     })
     assert response.status_code == 201
     before = auth_client.get("/api/inventory").json()
-    plan = {"dishes": [dish(steak, 4), dish(potatoes, 6), dish(asparagus, 4, False)]}
+    plan = {"dishes": [dish(steak, 4), dish(potatoes, 6), dish(asparagus, 4, False), dish(sauce, 4)]}
     response = auth_client.post("/api/meals/requirements", json=plan)
     assert response.status_code == 200, response.text
     lines = {line["normalized_name"]: line for line in response.json()["requirements"]}
@@ -45,7 +48,7 @@ def test_steak_dinner_combines_before_netting_and_generates_one_shortfall(auth_c
     assert lines["butter"]["have"] == 100
     assert lines["butter"]["short"] == 30
     assert [source["dish_title"] for source in lines["butter"]["sources"]] == [
-        "Steak", "Garlic mashed potatoes",
+        "Steak", "Garlic mashed potatoes", "Peppercorn sauce",
     ]
     assert "asparagus" not in lines
     grocery = auth_client.post("/api/meals/grocery", json={**plan, "name": "Dinner"})
@@ -120,3 +123,23 @@ def test_requirements_reject_stale_and_empty_plans_and_require_auth(auth_client,
     assert auth_client.post("/api/meals/grocery", json={"dishes": [stale]}).status_code == 409
     client.headers.pop("Authorization", None)
     assert client.post("/api/meals/requirements", json={"dishes": [dish(rice, 2)]}).status_code == 401
+
+
+def test_opaque_unit_with_separator_and_zero_stock_display_preference(auth_client):
+    recipe_row = recipe(auth_client, "Pantry", 1, [
+        {"item": "Tomato", "quantity": 3, "unit": "Pack|Tin"},
+        {"item": "Butter", "quantity": 500, "unit": "g"},
+    ])
+    for item, quantity, unit in [("Tomato", 1, "Pack|Tin"), ("Butter", 0, "kg")]:
+        assert auth_client.post("/api/inventory", json={
+            "item": item, "quantity": quantity, "unit": unit,
+        }).status_code == 201
+    response = auth_client.post("/api/meals/requirements", json={
+        "dishes": [dish(recipe_row, 1)],
+    })
+    assert response.status_code == 200, response.text
+    lines = {r["normalized_name"]: r for r in response.json()["requirements"]}
+    assert (lines["tomato"]["unit"], lines["tomato"]["short"]) == ("pack|tin", 2)
+    assert lines["tomato"]["display_unit"] == "Pack|Tin"
+    assert (lines["butter"]["need"], lines["butter"]["display_unit"]) == (500, "kg")
+    assert lines["butter"]["display_need"] == 0.5

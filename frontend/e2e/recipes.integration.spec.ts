@@ -579,7 +579,7 @@ test("meal requirements combine scaled dishes and create a shortfall list", asyn
     servings: 4,
     ingredients: [
       { item: "Steak", quantity: 4, unit: "unit" },
-      { item: butter, quantity: 40, unit: "g" },
+      { item: butter, quantity: 20, unit: "g" },
     ],
   });
   const potatoId = await createRecipe(request, page, {
@@ -594,6 +594,11 @@ test("meal requirements combine scaled dishes and create a shortfall list", asyn
     title: `Asparagus ${tag}`,
     servings: 4,
     ingredients: [{ item: `Asparagus ${tag}`, quantity: 400, unit: "g" }],
+  });
+  const sauceId = await createRecipe(request, page, {
+    title: `Peppercorn sauce ${tag}`,
+    servings: 4,
+    ingredients: [{ item: butter, quantity: 20, unit: "g" }],
   });
   const token = await page.evaluate(
     (key) => window.localStorage.getItem(key),
@@ -613,6 +618,11 @@ test("meal requirements combine scaled dishes and create a shortfall list", asyn
   await page.getByLabel("Portions").nth(1).fill("6");
   await page.getByRole("button", { name: "Add dish" }).click();
   await page.getByLabel("Dish 3").selectOption(String(asparagusId));
+  await page.getByRole("button", { name: "Add dish" }).click();
+  await page.getByLabel("Dish 4").selectOption(String(sauceId));
+  await page.getByLabel("Meal name").fill(`Dinner ${tag}`);
+  await page.getByRole("button", { name: "Save as new named meal" }).click();
+  await expect(page.getByText("Meal saved.")).toBeVisible();
   await page
     .getByRole("checkbox", { name: "Include this run" })
     .nth(2)

@@ -5,7 +5,7 @@ import { useAuth } from "../auth/useAuth";
 import { mealsApi } from "../api/meals";
 import { recipesApi } from "../api/recipes";
 import type { MealCreate, MealDishRead, MealRead, RecipeRead } from "../types";
-import { Button, Card, Field, Input, Select, useToast } from "../components";
+import { Badge, Button, Card, Field, Input, Select, useToast } from "../components";
 import { formatQuantity } from "../lib/format";
 import styles from "./Meals.module.css";
 
@@ -190,12 +190,16 @@ function MealsEditor({ userId }: { userId: number | null }) {
   });
 
   const openOneOff = () => {
+    setShowRequirements(false);
+    grocery.reset();
     setMealId(null);
     setName("Tonight's dinner");
     setDraft([blankDish()]);
     setMealMultiplier(1);
   };
   const openMeal = (meal: MealRead) => {
+    setShowRequirements(false);
+    grocery.reset();
     setMealId(meal.id);
     setName(meal.name);
     setDraft(draftFromMeal(meal));
@@ -219,29 +223,42 @@ function MealsEditor({ userId }: { userId: number | null }) {
           ],
     ),
   });
+  const validDish = (dish: DraftDish) => {
+    if (
+      !Number.isFinite(dish.portions) ||
+      dish.portions <= 0 ||
+      dish.recipeId === null ||
+      !recipesById.has(dish.recipeId) ||
+      dish.recipeCreatedAt !== recipesById.get(dish.recipeId)?.created_at
+    )
+      return false;
+    const saved = savedDishFor(dish);
+    return (
+      !saved ||
+      saved.status === "ready" ||
+      (saved.status === "incompatible" &&
+        dish.baseServingsOverride !== null &&
+        dish.baseServingsOverride > 0)
+    );
+  };
   const canPrepare =
     validScale &&
     includedCount > 0 &&
-    draft.every(
-      (dish) =>
-        Number.isFinite(dish.portions) &&
-        dish.portions > 0 &&
-        dish.recipeId !== null &&
-        recipesById.has(dish.recipeId) &&
-        dish.recipeCreatedAt === recipesById.get(dish.recipeId)?.created_at,
-    ) &&
-    draft.every((dish) => {
-      const saved = savedDishFor(dish);
-      if (!saved || saved.status === "ready") return true;
-      return (
-        saved.status === "incompatible" &&
-        dish.baseServingsOverride !== null &&
-        dish.baseServingsOverride > 0
-      );
-    });
-
-  const canSave = canPrepare && name.trim().length > 0;
-  const plan = { dishes: body().dishes };
+    draft.filter((dish) => dish.included).every(validDish);
+  const canSave =
+    canPrepare && draft.every(validDish) && name.trim().length > 0;
+  const plan = {
+    dishes: body().dishes.map((dish) =>
+      dish.included
+        ? dish
+        : {
+            ...dish,
+            portions: null,
+            base_servings: null,
+            base_servings_manual: false,
+          },
+    ),
+  };
   const requirements = useQuery({
     queryKey: ["meal-requirements", plan],
     queryFn: () => mealsApi.requirements(plan),
@@ -249,8 +266,11 @@ function MealsEditor({ userId }: { userId: number | null }) {
     staleTime: 0,
   });
   const grocery = useMutation({
-    mutationFn: () =>
-      mealsApi.createGrocery({ ...plan, name: name.trim() || undefined }),
+    mutationFn: (request: { plan: typeof plan; name: string }) =>
+      mealsApi.createGrocery({
+        ...request.plan,
+        name: request.name || undefined,
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["grocery"] });
       toast.show("Grocery list created.", { variant: "success" });
@@ -570,16 +590,20 @@ function MealsEditor({ userId }: { userId: number | null }) {
                               line.display_unit,
                             )}{" "}
                             {line.display_unit}
-                            {line.display_have !== null &&
+                            {line.status !== "have_uncertain" &&
+                              line.display_have !== null &&
                               ` · Have ${formatQuantity(line.display_have, line.display_unit)} ${line.display_unit}`}
-                            {line.status === "have_uncertain"
-                              ? " · Stock is uncertain"
-                              : line.display_short !== null &&
-                                  line.display_short > 0
-                                ? ` · Short ${formatQuantity(line.display_short, line.display_unit)} ${line.display_unit}`
-                                : line.status === "ok"
-                                  ? " · Available"
-                                  : ""}
+                            {line.status === "have_uncertain" ? (
+                              <>
+                                {" "}<Badge tone="warn">Check what you have</Badge>
+                                {" "}You have some, but in a unit we can’t compare.
+                              </>
+                            ) : line.display_short !== null &&
+                              line.display_short > 0
+                              ? ` · Short ${formatQuantity(line.display_short, line.display_unit)} ${line.display_unit}`
+                              : line.status === "ok"
+                                ? " · Available"
+                                : ""}
                           </span>
                         )}
                         <ul aria-label={`Sources for ${line.item}`}>
@@ -600,15 +624,17 @@ function MealsEditor({ userId }: { userId: number | null }) {
                 )}
                 <Button
                   disabled={grocery.isPending || requirements.isFetching}
-                  onClick={() => grocery.mutate()}
+                  onClick={() => grocery.mutate({ plan, name: name.trim() })}
                 >
                   Create grocery list
                 </Button>
-                {grocery.data && (
-                  <Link to={`/groceries/${grocery.data.id}`}>
-                    Open created grocery list
-                  </Link>
-                )}
+                {grocery.data &&
+                  JSON.stringify(grocery.variables) ===
+                    JSON.stringify({ plan, name: name.trim() }) && (
+                    <Link to={`/groceries/${grocery.data.id}`}>
+                      Open created grocery list
+                    </Link>
+                  )}
               </>
             )}
           </section>

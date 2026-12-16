@@ -22,14 +22,17 @@ from app.schemas.grocery import (
     GroceryListItemUpdate,
     GroceryListRead,
 )
-from app.schemas.meal_requirements import (
+from app.schemas.meals import (
+    MealCreate,
+    MealDishIn,
+    MealDishRead,
     MealGroceryRequest,
+    MealRead,
     MealRequirement,
     MealRequirementSource,
     MealRequirementsRead,
     MealRequirementsRequest,
 )
-from app.schemas.meals import MealCreate, MealDishIn, MealDishRead, MealRead
 from app.schemas.inventory import (
     InventoryItemCreate,
     InventoryItemRead,
