@@ -565,3 +565,83 @@ test.describe("meals · real backend", () => {
     }
   });
 });
+
+test("meal requirements combine scaled dishes and create a shortfall list", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.goto("/");
+  const tag = Math.random().toString(36).slice(2, 8);
+  const butter = `Butter ${tag}`;
+  const steakId = await createRecipe(request, page, {
+    title: `Steak ${tag}`,
+    servings: 4,
+    ingredients: [
+      { item: "Steak", quantity: 4, unit: "unit" },
+      { item: butter, quantity: 20, unit: "g" },
+    ],
+  });
+  const potatoId = await createRecipe(request, page, {
+    title: `Potatoes ${tag}`,
+    servings: 4,
+    ingredients: [
+      { item: `Potatoes ${tag}`, quantity: 900, unit: "g" },
+      { item: butter, quantity: 60, unit: "g" },
+    ],
+  });
+  const asparagusId = await createRecipe(request, page, {
+    title: `Asparagus ${tag}`,
+    servings: 4,
+    ingredients: [{ item: `Asparagus ${tag}`, quantity: 400, unit: "g" }],
+  });
+  const sauceId = await createRecipe(request, page, {
+    title: `Peppercorn sauce ${tag}`,
+    servings: 4,
+    ingredients: [{ item: butter, quantity: 20, unit: "g" }],
+  });
+  const token = await page.evaluate(
+    (key) => window.localStorage.getItem(key),
+    TOKEN_KEY,
+  );
+  const headers = { authorization: `Bearer ${token}` };
+  const added = await request.post("/api/inventory", {
+    headers,
+    data: { item: butter, quantity: 100, unit: "g" },
+  });
+  expect(added.status()).toBe(201);
+  await page.goto("/meals");
+  await page.getByRole("button", { name: "Start one-off meal" }).click();
+  await page.getByLabel("Dish 1").selectOption(String(steakId));
+  await page.getByRole("button", { name: "Add dish" }).click();
+  await page.getByLabel("Dish 2").selectOption(String(potatoId));
+  await page.getByLabel("Portions").nth(1).fill("6");
+  await page.getByRole("button", { name: "Add dish" }).click();
+  await page.getByLabel("Dish 3").selectOption(String(asparagusId));
+  await page.getByRole("button", { name: "Add dish" }).click();
+  await page.getByLabel("Dish 4").selectOption(String(sauceId));
+  await page.getByLabel("Meal name").fill(`Dinner ${tag}`);
+  await page.getByRole("button", { name: "Save as new named meal" }).click();
+  await expect(page.getByText("Meal saved.")).toBeVisible();
+  await page
+    .getByRole("checkbox", { name: "Include this run" })
+    .nth(2)
+    .uncheck();
+  await page.getByRole("button", { name: "Check availability" }).click();
+  const requirements = page.getByRole("region", { name: "Meal requirements" });
+  await expect(requirements.getByText(/Need 130 g/)).toBeVisible();
+  await expect(requirements.getByText(/Short 30 g/)).toBeVisible();
+  await expect(
+    requirements.getByText(/Need 1.35e\+?3 g|Need 1350 g/),
+  ).toBeVisible();
+  await expect(requirements.getByText(`Asparagus ${tag}`)).toHaveCount(0);
+  await page.getByRole("button", { name: "Create grocery list" }).click();
+  await page.getByRole("link", { name: "Open created grocery list" }).click();
+  await expect(page.getByText(butter)).toBeVisible();
+  await expect(page.getByText("30 g")).toBeVisible();
+  const stock = await request.get("/api/inventory", { headers });
+  expect(
+    (await stock.json()).find((row: { item: string }) => row.item === butter)
+      .quantity_base,
+  ).toBe(100);
+});

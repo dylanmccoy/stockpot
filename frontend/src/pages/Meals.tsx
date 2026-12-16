@@ -5,7 +5,7 @@ import { useAuth } from "../auth/useAuth";
 import { mealsApi } from "../api/meals";
 import { recipesApi } from "../api/recipes";
 import type { MealCreate, MealDishRead, MealRead, RecipeRead } from "../types";
-import { Button, Card, Field, Input, Select, useToast } from "../components";
+import { Badge, Button, Card, Field, Input, Select, useToast } from "../components";
 import { formatQuantity } from "../lib/format";
 import styles from "./Meals.module.css";
 
@@ -114,6 +114,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
   const [draft, setDraft] = useState<DraftDish[]>([]);
   const [mealMultiplier, setMealMultiplier] = useState(1);
   const [draftHydrated, setDraftHydrated] = useState(false);
+  const [showRequirements, setShowRequirements] = useState(false);
 
   useEffect(() => {
     const saved = readPersistedDraft(storageKey);
@@ -189,12 +190,16 @@ function MealsEditor({ userId }: { userId: number | null }) {
   });
 
   const openOneOff = () => {
+    setShowRequirements(false);
+    grocery.reset();
     setMealId(null);
     setName("Tonight's dinner");
     setDraft([blankDish()]);
     setMealMultiplier(1);
   };
   const openMeal = (meal: MealRead) => {
+    setShowRequirements(false);
+    grocery.reset();
     setMealId(meal.id);
     setName(meal.name);
     setDraft(draftFromMeal(meal));
@@ -218,27 +223,61 @@ function MealsEditor({ userId }: { userId: number | null }) {
           ],
     ),
   });
-  const canSave =
-    name.trim().length > 0 &&
+  const validDish = (dish: DraftDish) => {
+    if (
+      !Number.isFinite(dish.portions) ||
+      dish.portions <= 0 ||
+      dish.recipeId === null ||
+      !recipesById.has(dish.recipeId) ||
+      dish.recipeCreatedAt !== recipesById.get(dish.recipeId)?.created_at
+    )
+      return false;
+    const saved = savedDishFor(dish);
+    return (
+      !saved ||
+      saved.status === "ready" ||
+      (saved.status === "incompatible" &&
+        dish.baseServingsOverride !== null &&
+        dish.baseServingsOverride > 0)
+    );
+  };
+  const canPrepare =
     validScale &&
     includedCount > 0 &&
-    draft.every(
-      (dish) =>
-        Number.isFinite(dish.portions) &&
-        dish.portions > 0 &&
-        dish.recipeId !== null &&
-        recipesById.has(dish.recipeId) &&
-        dish.recipeCreatedAt === recipesById.get(dish.recipeId)?.created_at,
-    ) &&
-    draft.every((dish) => {
-      const saved = savedDishFor(dish);
-      if (!saved || saved.status === "ready") return true;
-      return (
-        saved.status === "incompatible" &&
-        dish.baseServingsOverride !== null &&
-        dish.baseServingsOverride > 0
-      );
-    });
+    draft.filter((dish) => dish.included).every(validDish);
+  const canSave =
+    canPrepare && draft.every(validDish) && name.trim().length > 0;
+  const plan = {
+    dishes: body().dishes.map((dish) =>
+      dish.included
+        ? dish
+        : {
+            ...dish,
+            portions: null,
+            base_servings: null,
+            base_servings_manual: false,
+          },
+    ),
+  };
+  const requirements = useQuery({
+    queryKey: ["meal-requirements", plan],
+    queryFn: () => mealsApi.requirements(plan),
+    enabled: showRequirements && canPrepare,
+    staleTime: 0,
+  });
+  const grocery = useMutation({
+    mutationFn: (request: { plan: typeof plan; name: string }) =>
+      mealsApi.createGrocery({
+        ...request.plan,
+        name: request.name || undefined,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["grocery"] });
+      toast.show("Grocery list created.", { variant: "success" });
+    },
+    onError: () =>
+      toast.show("Could not create the grocery list.", { variant: "error" }),
+  });
 
   const setDish = (key: string, patch: Partial<DraftDish>) =>
     setDraft((current) =>
@@ -513,6 +552,92 @@ function MealsEditor({ userId }: { userId: number | null }) {
                 : "Include at least one recipe to cook this meal."}
             </span>
           </div>
+          <section
+            aria-labelledby="meal-requirements-heading"
+            className={styles.requirements}
+          >
+            <h3 id="meal-requirements-heading">Meal requirements</h3>
+            <Button
+              variant="secondary"
+              disabled={!canPrepare}
+              onClick={() => setShowRequirements((shown) => !shown)}
+            >
+              {showRequirements ? "Hide availability" : "Check availability"}
+            </Button>
+            {showRequirements && !canPrepare && (
+              <p>Complete the included dishes to check stock.</p>
+            )}
+            {showRequirements && canPrepare && requirements.isPending && (
+              <p role="status">Checking stock…</p>
+            )}
+            {showRequirements && canPrepare && requirements.isError && (
+              <p role="alert">Could not check meal availability.</p>
+            )}
+            {showRequirements && canPrepare && requirements.data && (
+              <>
+                {requirements.data.requirements.length ? (
+                  <ul>
+                    {requirements.data.requirements.map((line, index) => (
+                      <li key={index}>
+                        <strong>{line.item}</strong>{" "}
+                        {line.status === "to_taste" ? (
+                          "To taste"
+                        ) : (
+                          <span>
+                            Need{" "}
+                            {formatQuantity(
+                              line.display_need,
+                              line.display_unit,
+                            )}{" "}
+                            {line.display_unit}
+                            {line.status !== "have_uncertain" &&
+                              line.display_have !== null &&
+                              ` · Have ${formatQuantity(line.display_have, line.display_unit)} ${line.display_unit}`}
+                            {line.status === "have_uncertain" ? (
+                              <>
+                                {" "}<Badge tone="warn">Check what you have</Badge>
+                                {" "}You have some, but in a unit we can’t compare.
+                              </>
+                            ) : line.display_short !== null &&
+                              line.display_short > 0
+                              ? ` · Short ${formatQuantity(line.display_short, line.display_unit)} ${line.display_unit}`
+                              : line.status === "ok"
+                                ? " · Available"
+                                : ""}
+                          </span>
+                        )}
+                        <ul aria-label={`Sources for ${line.item}`}>
+                          {line.sources.map((source, sourceIndex) => (
+                            <li key={sourceIndex}>
+                              {source.dish_title} ·{" "}
+                              {source.quantity === null
+                                ? "to taste"
+                                : `${formatQuantity(source.quantity, source.unit)} ${source.unit ?? "unit"}`}
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No ingredients in the included dishes.</p>
+                )}
+                <Button
+                  disabled={grocery.isPending || requirements.isFetching}
+                  onClick={() => grocery.mutate({ plan, name: name.trim() })}
+                >
+                  Create grocery list
+                </Button>
+                {grocery.data &&
+                  JSON.stringify(grocery.variables) ===
+                    JSON.stringify({ plan, name: name.trim() }) && (
+                    <Link to={`/groceries/${grocery.data.id}`}>
+                      Open created grocery list
+                    </Link>
+                  )}
+              </>
+            )}
+          </section>
           <div className={styles.saveActions}>
             {mealId && (
               <Button

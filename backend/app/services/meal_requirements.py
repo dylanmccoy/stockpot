@@ -1,0 +1,81 @@
+"""Combine a working meal's ingredients before comparing with household stock."""
+
+from app.services.inventory_math import (
+    ReqLine,
+    StockRow,
+    check_availability,
+    generate_lines,
+)
+from app.units import Dimension, from_base
+
+
+def meal_requirements(dishes, stock):
+    """Return canonical requirements with per-dish sources and grocery shortfalls.
+
+    Each dish supplies its title, multiplier and ordered recipe ingredients.
+    Stock entries are inventory models with canonical quantities.
+    """
+    requests = []
+    sources = {}
+    for position, recipe, multiplier in dishes:
+        lines = []
+        for ing in recipe.ingredients:
+            # Occurrences can repeat across dishes, so assign a unique request ID.
+            key = len(sources)
+            quantity = None if ing.quantity is None else ing.quantity * multiplier
+            line = ReqLine(key, ing.item, ing.normalized_name, quantity, ing.unit)
+            lines.append(line)
+            sources[key] = {
+                "dish_position": position,
+                "dish_title": recipe.title,
+                "ingredient_id": ing.id,
+                "quantity": quantity,
+                "unit": ing.unit,
+            }
+        requests.append(lines)
+
+    rows = [
+        StockRow(row.id, row.match_name, row.unit_bucket, row.quantity_base)
+        for row in stock
+    ]
+    groups = {}
+    for line in check_availability([line for dish in requests for line in dish], rows):
+        key = (line.group_key, line.status == "to_taste")
+        if key not in groups:
+            norm, bucket = line.group_key.split("|", 1)
+            preferred = next(
+                (row.display_unit for row in stock
+                 if row.match_name == norm and row.unit_bucket == bucket
+                 and row.display_unit),
+                None,
+            )
+            display = preferred or line.group_unit
+            try:
+                dimension = Dimension(bucket)
+            except ValueError:
+                dimension = None
+            def display_amount(amount):
+                if amount is None or dimension is None:
+                    return amount
+                converted = from_base(amount, dimension, display)
+                return amount if converted is None else converted
+
+            if dimension is not None and from_base(1, dimension, display) is None:
+                display = line.group_unit
+            groups[key] = {
+                "normalized_name": norm,
+                "item": line.item,
+                "unit": line.group_unit,
+                "need": line.group_need,
+                "have": line.group_have,
+                "short": line.group_short,
+                "status": line.status,
+                "nettable": line.nettable,
+                "display_unit": display,
+                "display_need": display_amount(line.group_need),
+                "display_have": display_amount(line.group_have),
+                "display_short": display_amount(line.group_short),
+                "sources": [],
+            }
+        groups[key]["sources"].append(sources[line.ingredient_id])
+    return list(groups.values()), generate_lines(requests, rows)

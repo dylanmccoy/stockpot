@@ -22,7 +22,17 @@ from app.schemas.grocery import (
     GroceryListItemUpdate,
     GroceryListRead,
 )
-from app.schemas.meals import MealCreate, MealDishIn, MealDishRead, MealRead
+from app.schemas.meals import (
+    MealCreate,
+    MealDishIn,
+    MealDishRead,
+    MealGroceryRequest,
+    MealRead,
+    MealRequirement,
+    MealRequirementSource,
+    MealRequirementsRead,
+    MealRequirementsRequest,
+)
 from app.schemas.inventory import (
     InventoryItemCreate,
     InventoryItemRead,
@@ -66,6 +76,11 @@ __all__ = [
     "CookLogRead",
     "CookLogList",
     # Meals
+    "MealGroceryRequest",
+    "MealRequirement",
+    "MealRequirementSource",
+    "MealRequirementsRead",
+    "MealRequirementsRequest",
     "MealCreate",
     "MealDishIn",
     "MealDishRead",

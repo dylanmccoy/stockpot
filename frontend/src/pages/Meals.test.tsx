@@ -458,3 +458,215 @@ describe("Meals", () => {
     ).toBeDisabled();
   });
 });
+
+it("checks the current meal on demand and creates a grocery list without saving the meal", async () => {
+  const steak = recipe({ id: 11, title: "Steak", servings: 4 });
+  let checked: unknown;
+  let grocery: unknown;
+  server.use(
+    http.get("/api/recipes", () => HttpResponse.json([steak])),
+    http.get("/api/meals", () => HttpResponse.json([])),
+    http.post("/api/meals/requirements", async ({ request }) => {
+      checked = await request.json();
+      return HttpResponse.json({
+        requirements: [
+          {
+            normalized_name: "butter",
+            item: "Butter",
+            unit: "g",
+            need: 130,
+            have: 100,
+            short: 30,
+            status: "short",
+            nettable: true,
+            display_unit: "g",
+            display_need: 130,
+            display_have: 100,
+            display_short: 30,
+            sources: [
+              {
+                dish_position: 0,
+                dish_title: "Steak",
+                ingredient_id: 1,
+                quantity: 130,
+                unit: "g",
+              },
+            ],
+          },
+        ],
+      });
+    }),
+    http.post("/api/meals/grocery", async ({ request }) => {
+      grocery = await request.json();
+      return HttpResponse.json({ id: 7 }, { status: 201 });
+    }),
+  );
+  renderMeals();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Start one-off meal" }),
+  );
+  await userEvent.selectOptions(screen.getByLabelText("Dish 1"), "11");
+  expect(checked).toBeUndefined();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Check availability" }),
+  );
+  expect(await screen.findByText(/Short 30 g/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Sources for Butter")).toHaveTextContent(
+    "Steak",
+  );
+  expect(checked).toMatchObject({ dishes: [{ recipe_id: 11, portions: 4 }] });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Create grocery list" }),
+  );
+  expect(
+    await screen.findByRole("link", { name: "Open created grocery list" }),
+  ).toHaveAttribute("href", "/groceries/7");
+  expect(grocery).toMatchObject({ dishes: [{ recipe_id: 11, portions: 4 }] });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Start one-off meal" }),
+  );
+  expect(
+    screen.queryByRole("link", { name: "Open created grocery list" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Check availability" }),
+  ).toBeInTheDocument();
+});
+
+it("checks included dishes when an omitted saved recipe is missing", async () => {
+  const steak = recipe({ id: 1, title: "Steak", servings: 4 });
+  const saved: MealRead = {
+    id: 8,
+    name: "Dinner",
+    created_at: steak.created_at,
+    updated_at: steak.created_at,
+    created_by: steak.created_by,
+    dishes: [
+      {
+        position: 0,
+        recipe_id: 1,
+        recipe_created_at: steak.created_at,
+        reference_title: "Steak",
+        portions: 4,
+        base_servings: 4,
+        base_servings_manual: false,
+        included: true,
+        status: "ready",
+        recipe: steak,
+      },
+      {
+        position: 1,
+        recipe_id: 99,
+        recipe_created_at: steak.created_at,
+        reference_title: "Missing sauce",
+        portions: 2,
+        base_servings: 2,
+        base_servings_manual: false,
+        included: true,
+        status: "missing",
+        recipe: null,
+      },
+    ],
+  };
+  let plan: unknown;
+  server.use(
+    http.get("/api/recipes", () => HttpResponse.json([steak])),
+    http.get("/api/meals", () => HttpResponse.json([saved])),
+    http.post("/api/meals/requirements", async ({ request }) => {
+      plan = await request.json();
+      return HttpResponse.json({ requirements: [] });
+    }),
+  );
+  renderMeals();
+  await userEvent.click(await screen.findByRole("button", { name: "Dinner" }));
+  expect(
+    screen.getByRole("button", { name: "Check availability" }),
+  ).toBeDisabled();
+  await userEvent.click(
+    screen.getAllByRole("checkbox", { name: "Include this run" })[1],
+  );
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Check availability" }),
+  );
+  expect(
+    await screen.findByText("No ingredients in the included dishes."),
+  ).toBeInTheDocument();
+  expect(plan).toMatchObject({
+    dishes: [
+      { recipe_id: 1, included: true },
+      { recipe_id: 99, included: false, portions: null },
+    ],
+  });
+});
+
+it("clears invalid serving repairs from omitted dishes in stock checks", async () => {
+  const steak = recipe({ id: 1, title: "Steak", servings: 4 });
+  const sauce = recipe({ id: 2, title: "Sauce", servings: null });
+  const saved: MealRead = {
+    id: 8,
+    name: "Dinner",
+    created_at: steak.created_at,
+    updated_at: steak.created_at,
+    created_by: steak.created_by,
+    dishes: [
+      {
+        position: 0,
+        recipe_id: 1,
+        recipe_created_at: steak.created_at,
+        reference_title: "Steak",
+        portions: 4,
+        base_servings: 4,
+        base_servings_manual: false,
+        included: true,
+        status: "ready",
+        recipe: steak,
+      },
+      {
+        position: 1,
+        recipe_id: 2,
+        recipe_created_at: sauce.created_at,
+        reference_title: "Sauce",
+        portions: 2,
+        base_servings: 4,
+        base_servings_manual: false,
+        included: true,
+        status: "incompatible",
+        recipe: sauce,
+      },
+    ],
+  };
+  let plan: unknown;
+  server.use(
+    http.get("/api/recipes", () => HttpResponse.json([steak, sauce])),
+    http.get("/api/meals", () => HttpResponse.json([saved])),
+    http.post("/api/meals/requirements", async ({ request }) => {
+      plan = await request.json();
+      return HttpResponse.json({ requirements: [] });
+    }),
+  );
+  renderMeals();
+  await userEvent.click(await screen.findByRole("button", { name: "Dinner" }));
+  await userEvent.clear(screen.getByLabelText("Recipe serving basis"));
+  await userEvent.click(
+    screen.getAllByRole("checkbox", { name: "Include this run" })[1],
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Check availability" }),
+  );
+  expect(
+    await screen.findByText("No ingredients in the included dishes."),
+  ).toBeInTheDocument();
+  expect(plan).toMatchObject({
+    dishes: [
+      { recipe_id: 1, included: true },
+      {
+        recipe_id: 2,
+        included: false,
+        portions: null,
+        base_servings: null,
+        base_servings_manual: false,
+      },
+    ],
+  });
+});
