@@ -820,15 +820,24 @@ test("pancake results connect branches and survive a rejected cyclic edit", asyn
   ).toBeChecked();
   await expect(page.getByLabel("Step 4 must precede step 5")).toBeChecked();
   await page.getByLabel("Remove step 1").click();
+  await expect(page.getByRole("dialog")).toContainText("Step 3");
+  await page.getByRole("button", { name: "Cancel removal" }).click();
+  await page.getByLabel("Remove step 1").click();
+  await page
+    .getByRole("button", { name: "Remove and mark for repair" })
+    .click();
   await expect(
-    page
-      .getByRole("alert")
-      .filter({ hasText: /result is no longer available/i }),
+    page.getByRole("alert").filter({ hasText: /Repair needed.*Dry/i }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Remove unavailable result" }).click();
   await expect(
     page.getByLabel("Use result Wet from step 1 in step 2"),
   ).toBeChecked();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/links that need repair/i)).toBeVisible();
+  await page.goto(`/recipes/${id}/edit`);
+  await expect(
+    page.getByRole("alert").filter({ hasText: /Repair needed.*Dry/i }),
+  ).toBeVisible();
 });
 
 test("divided butter survives editor reload", async ({ page, request }) => {
@@ -923,4 +932,93 @@ test("reserved cooking water is reused without additional grocery demand", async
   await expect(
     page.getByLabel("Portion of Pasta water for step 2"),
   ).toHaveValue("remainder");
+});
+
+test("stale editors can reload and correct a structured recipe after another client saves", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.goto("/");
+  const id = await createRecipe(request, page, {
+    title: "Concurrent dough",
+    ingredients: [
+      { item: "flour", quantity: 100, unit: "g" },
+      { item: "flour", quantity: 200, unit: "g" },
+    ],
+    steps: [
+      {
+        text: "Mix the first flour.",
+        action: { label: "Mix", ingredient_positions: [0] },
+      },
+    ],
+  });
+  const token = await page.evaluate(
+    (key) => localStorage.getItem(key),
+    TOKEN_KEY,
+  );
+  const headers = { authorization: `Bearer ${token}` };
+  const original = await (
+    await request.get(`/api/recipes/${id}`, { headers })
+  ).json();
+  await page.goto(`/recipes/${id}/edit`);
+  await page.getByLabel(/^Title/).fill("Unsaved local title");
+  const [first, second] = original.ingredients;
+  const remote = await request.put(`/api/recipes/${id}`, {
+    headers,
+    data: {
+      title: "Remote dough",
+      identity_mode: "explicit",
+      expected_updated_at: original.updated_at,
+      ingredients: [
+        {
+          id: second.id,
+          item: second.item,
+          quantity: second.quantity,
+          unit: second.unit,
+        },
+        {
+          id: first.id,
+          item: first.item,
+          quantity: first.quantity,
+          unit: first.unit,
+        },
+      ],
+      steps: [
+        {
+          id: original.step_ids[0],
+          text: original.steps[0],
+          action: {
+            label: "Mix",
+            ingredient_ids: [first.id],
+          },
+        },
+      ],
+    },
+  });
+  expect(remote.status(), await remote.text()).toBe(200);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    /changed in another session/i,
+  );
+  await expect(page.getByLabel(/^Title/)).toHaveValue("Unsaved local title");
+  await page.getByRole("button", { name: "Reload latest recipe" }).click();
+  await page.getByRole("button", { name: "Discard edits and reload" }).click();
+  await expect(page.getByLabel(/^Title/)).toHaveValue("Remote dough");
+  await expect(
+    page.getByLabel("Use flour (ingredient 2) for step 1"),
+  ).toBeChecked();
+  await page.getByLabel(/^Title/).fill("Corrected dough");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Corrected dough" }),
+  ).toBeVisible();
+  const final = await (
+    await request.get(`/api/recipes/${id}`, { headers })
+  ).json();
+  expect(final.ingredients.map((row: { id: number }) => row.id)).toEqual([
+    second.id,
+    first.id,
+  ]);
+  expect(final.step_actions[0].ingredient_ids).toEqual([first.id]);
 });

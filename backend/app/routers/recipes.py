@@ -630,6 +630,8 @@ def update_recipe(
     recipe_id: int, payload: RecipeUpdate, db: SessionDep
 ) -> Recipe:
     recipe = _get_or_404(db, recipe_id, ensure_steps=True)
+    if payload.expected_updated_at is not None and payload.expected_updated_at != recipe.updated_at:
+        raise HTTPException(status_code=409, detail="This recipe changed in another session. Reload it before saving.")
     id_sequence = _ensure_ingredient_sequence(db)
     explicit_identities = payload.identity_mode == "explicit"
     children = _reconcile_ingredients(
@@ -647,7 +649,7 @@ def update_recipe(
     _apply_ingredient_options(children, payload.ingredients)
 
     for key, value in payload.model_dump(
-        exclude={"ingredients", "steps", "identity_mode"}
+        exclude={"ingredients", "steps", "identity_mode", "expected_updated_at"}
     ).items():
         setattr(recipe, key, value)
     recipe.ingredients = children

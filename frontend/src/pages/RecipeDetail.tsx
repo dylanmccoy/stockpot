@@ -630,6 +630,14 @@ function RecipeDetailView({ id }: { id: number }) {
     <section className={styles.page}>
       <header className={styles.head}>
         <h1>{recipe.title}</h1>
+        {recipe.step_actions?.some(
+          (action) => action?.repair_needs?.length,
+        ) && (
+          <p role="status">
+            This recipe has links that need repair. Edit the recipe to resolve
+            them.
+          </p>
+        )}
         <Button variant="danger" onClick={() => setConfirmOpen(true)}>
           Delete recipe
         </Button>

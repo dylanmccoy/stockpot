@@ -14,6 +14,7 @@ export interface ActionDraft {
   outputQuantity?: string;
   outputUnit?: string;
   label: string;
+  repairNeeds?: string[];
   ingredientUids: string[];
   outputName: string;
   inputStepUids: string[];
@@ -66,6 +67,21 @@ export function RecipeActionEditor({
     onChange({ ...action, ...next });
   return (
     <div className={styles.actionEditor}>
+      {action.repairNeeds?.map((need, index) => (
+        <p key={index} role="alert">
+          Repair needed — {need}{" "}
+          <Button
+            variant="ghost"
+            onClick={() =>
+              patch({
+                repairNeeds: action.repairNeeds?.filter((_, i) => i !== index),
+              })
+            }
+          >
+            Mark repair resolved
+          </Button>
+        </p>
+      ))}
       {action.inputStepUids
         .filter(
           (id) =>

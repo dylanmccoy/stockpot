@@ -27,6 +27,7 @@ const userRead: UserRead = { id: 1, username: "cook", created_at: NOW };
 const tokenResponse: TokenResponse = { token: "test-token", user: userRead };
 
 export const sampleRecipe: RecipeRead = {
+  structure_complete: false,
   id: 1,
   title: "Buttermilk Pancakes",
   notes: "",
