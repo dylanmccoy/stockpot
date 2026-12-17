@@ -696,6 +696,18 @@ function RecipeEditor({
                 removal.kind === "step"
                   ? replace(step.action.prerequisiteUids)
                   : step.action.prerequisiteUids,
+              allocations: (step.action.allocations ?? []).flatMap(
+                (allocation) => {
+                  const matches =
+                    allocation.uid === removal.uid &&
+                    allocation.source ===
+                      (removal.kind === "ingredient" ? "ingredient" : "result");
+                  if (!matches) return [allocation];
+                  return mode === "remap"
+                    ? [{ ...allocation, uid: replacement }]
+                    : [];
+                },
+              ),
               repairNeeds:
                 mode === "repair"
                   ? [
@@ -1492,7 +1504,14 @@ function RecipeEditor({
               {pendingRemoval?.kind === "ingredient"
                 ? state.ingredients
                     .filter(
-                      (r) => r.uid !== pendingRemoval.uid && r.item.trim(),
+                      (r) =>
+                        r.uid !== pendingRemoval.uid &&
+                        r.item.trim() &&
+                        state.steps.every(
+                          (step) =>
+                            !affectedBy(step, pendingRemoval) ||
+                            !step.action?.ingredientUids.includes(r.uid),
+                        ),
                     )
                     .map((r) => (
                       <option key={r.uid} value={r.uid}>
@@ -1512,7 +1531,10 @@ function RecipeEditor({
                               (!consumer.action?.inputStepUids.includes(
                                 pendingRemoval.uid,
                               ) ||
-                                !!candidate.action?.outputName.trim())),
+                                (!!candidate.action?.outputName.trim() &&
+                                  !consumer.action.inputStepUids.includes(
+                                    candidate.uid,
+                                  )))),
                         ),
                     )
                     .map((step) => (
