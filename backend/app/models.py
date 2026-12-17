@@ -481,3 +481,27 @@ class RecipeFormatOverride(Base):
         ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True
     )
     format: Mapped[str] = mapped_column(String(20), nullable=False)
+
+class ConversionDraft(Base):
+    """Private review workspace. A recipe is written only on approval."""
+
+    __tablename__ = "conversion_drafts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    source_recipe_id: Mapped[int | None] = mapped_column(Integer)
+    source_updated_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    source_text: Mapped[str] = mapped_column(Text, nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(500))
+    attribution: Mapped[str | None] = mapped_column(String(500))
+    source_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    conversion_metadata: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    proposal: Mapped[dict] = mapped_column(JSON, nullable=False)
+    baseline: Mapped[dict] = mapped_column(JSON, nullable=False)
+    manual_paths: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    flags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    reviewed_flags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="review")
+    recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)

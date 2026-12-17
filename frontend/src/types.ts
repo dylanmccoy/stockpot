@@ -565,3 +565,22 @@ export interface SessionChange {
   label?: string;
   seconds?: number;
 }
+
+/** A private conversion preview, separate from the saved recipe. */
+export interface ConversionDraft {
+  id: number;
+  revision: number;
+  status: "review" | "cancelled" | "approved";
+  source_recipe_id: number | null;
+  source_updated_at: ISODateTime | null;
+  source_text: string;
+  source_url: string | null;
+  attribution: string | null;
+  source_snapshot: RecipeRead | null;
+  conversion_metadata: { method: string; imports: number };
+  proposal: Record<string, unknown>;
+  flags: Array<{ kind: string; line: number; text: string; question: string }>;
+  reviewed_flags: number[];
+  recipe_id: number | null;
+  validation_errors: Array<{ path: string; message: string }>;
+}

@@ -1,0 +1,340 @@
+"""Review and approve conversions through the normal recipe write path."""
+
+import re
+from copy import deepcopy
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import ValidationError
+from sqlalchemy import select
+
+from app.database import SessionDep, TransactionRoute
+from app.models import ConversionDraft, Recipe
+from app.routers.recipes import create_recipe, update_recipe
+from app.schemas.recipe import RecipeCreate, RecipeRead, RecipeUpdate
+from app.schemas.conversion_drafts import DraftEdit, DraftImport, DraftRead, DraftRevision, DraftStart
+from app.security import CurrentUser, get_current_user
+from app.services.recipe_access import get_recipe
+
+router = APIRouter(
+    prefix="/api/conversion-drafts", tags=["conversion-drafts"],
+    route_class=TransactionRoute, dependencies=[Depends(get_current_user)],
+)
+
+
+def _flags(text: str) -> list[dict]:
+    """Conservative prompts for review. Never infer a missing amount."""
+    patterns = (
+        ("quantity", r"\b(?:remaining|rest of|some|a little|as needed|to taste)(?:\s+(?:the\s+)?[a-z]+)?\b",
+         "Confirm the ingredient quantity or leave it explicitly unmeasured."),
+        ("link", r"\b(it|them|reserved|mixture|that mixture)\b",
+         "Confirm which ingredient or earlier result this refers to."),
+        ("yield", r"\b(serves?|servings?|yield|makes)\b",
+         "Confirm the recipe yield."),
+        ("timing", r"\b(until|minutes?|hours?|overnight|occasionally)\b",
+         "Confirm active and unattended timing."),
+    )
+    return [
+        {"kind": kind, "line": index, "text": match.group(), "question": question}
+        for index, line in enumerate(text.splitlines(), 1)
+        for kind, pattern, question in patterns
+        for match in re.finditer(pattern, line, re.I)
+    ]
+
+
+def _from_recipe(recipe: Recipe) -> tuple[str, dict, dict]:
+    read = RecipeRead.model_validate(recipe).model_dump(mode="json")
+    ingredients = [
+        {key: row[key] for key in (
+            "id", "raw_text", "quantity", "unit", "item", "note", "scaling", "optional",
+            "default_included", "default_alternative", "alternatives",
+        )} for row in read["ingredients"]
+    ]
+    steps = (
+        [{"id": identity, "text": text, "action": action}
+         for identity, text, action in zip(
+             read["step_ids"], read["steps"], read["step_actions"], strict=True
+         )]
+        if read["step_ids"] else read["steps"]
+    )
+    proposal = {key: read[key] for key in (
+        "title", "notes", "prep_time", "cook_time", "servings", "cuisine", "source_url", "tags",
+    )}
+    proposal.update(ingredients=ingredients, steps=steps)
+    def ingredient_text(row):
+        if row.raw_text:
+            return row.raw_text
+        return " ".join(str(part) for part in (
+            row.quantity, row.unit, row.item, row.note
+        ) if part is not None and part != "")
+
+    source = "\n".join(str(part) for part in [
+        recipe.title, recipe.notes,
+        f"Serves {recipe.servings}" if recipe.servings else "",
+        f"Prep {recipe.prep_time} minutes" if recipe.prep_time is not None else "",
+        f"Cook {recipe.cook_time} minutes" if recipe.cook_time is not None else "",
+        *[ingredient_text(row) for row in recipe.ingredients],
+        *read["steps"],
+    ] if part != "")
+    return source, proposal, read
+
+
+def _get(db, draft_id, user):
+    draft = db.scalar(select(ConversionDraft).where(
+        ConversionDraft.id == draft_id, ConversionDraft.owner_id == user.id,
+    ))
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Conversion draft not found")
+    return draft
+
+
+def _editable(draft, revision):
+    if draft.status != "review" or draft.revision != revision:
+        raise HTTPException(status_code=409, detail="Draft changed or is no longer under review")
+
+
+def _unknown_fields(proposal):
+    return sorted(set(proposal) - set(RecipeCreate.model_fields))
+
+
+def _validation_errors(proposal):
+    unknown = _unknown_fields(proposal)
+    if unknown:
+        return [{"path": key, "message": "Unknown recipe field"} for key in unknown]
+    try:
+        RecipeUpdate.model_validate(proposal)
+    except ValidationError as error:
+        return [
+            {"path": ".".join(map(str, item["loc"])), "message": item["msg"]}
+            for item in error.errors(include_url=False, include_context=False)
+        ]
+    return []
+
+
+def _read(draft):
+    return {
+        "id": draft.id, "revision": draft.revision, "status": draft.status,
+        "source_recipe_id": draft.source_recipe_id,
+        "source_updated_at": draft.source_updated_at,
+        "source_text": draft.source_text, "source_url": draft.source_url,
+        "attribution": draft.attribution, "source_snapshot": draft.source_snapshot,
+        "conversion_metadata": draft.conversion_metadata,
+        "proposal": draft.proposal, "flags": draft.flags,
+        "reviewed_flags": draft.reviewed_flags, "recipe_id": draft.recipe_id,
+        "validation_errors": _validation_errors(draft.proposal),
+    }
+
+
+@router.post("", status_code=status.HTTP_201_CREATED, response_model=DraftRead)
+def start(payload: DraftStart, user: CurrentUser, db: SessionDep):
+    if (payload.recipe_id is None) == (payload.source_text is None):
+        raise HTTPException(status_code=422, detail="Choose an existing recipe or source text")
+    snapshot = None
+    source_updated_at = None
+    source_url = payload.source_url
+    attribution = payload.attribution
+    if payload.recipe_id is not None:
+        recipe = get_recipe(db, payload.recipe_id)
+        source, proposal, snapshot = _from_recipe(recipe)
+        source_updated_at = recipe.updated_at
+        source_url = source_url or recipe.source_url
+        previous = db.scalar(select(ConversionDraft).where(
+            ConversionDraft.recipe_id == recipe.id, ConversionDraft.status == "approved",
+        ).order_by(ConversionDraft.id.desc()).limit(1))
+        if previous is not None:
+            source = previous.source_text
+            source_url = payload.source_url or previous.source_url or source_url
+            attribution = attribution or previous.attribution
+    else:
+        source = payload.source_text or ""
+        if not source.strip():
+            raise HTTPException(status_code=422, detail="Source text is required")
+        proposal = {"title": source.splitlines()[0].strip()[:200], "notes": source}
+    if source_url:
+        proposal["source_url"] = source_url
+    if payload.proposal is not None:
+        proposal = payload.proposal
+    draft = ConversionDraft(
+        owner_id=user.id, source_recipe_id=payload.recipe_id,
+        source_updated_at=source_updated_at, source_text=source, source_url=source_url,
+        attribution=attribution, source_snapshot=snapshot,
+        conversion_metadata={"method": "manual", "imports": 0},
+        proposal=proposal, baseline=deepcopy(proposal), flags=_flags(source),
+        reviewed_flags=[], revision=1, status="review",
+    )
+    db.add(draft)
+    db.flush()
+    return _read(draft)
+
+
+@router.get("", response_model=list[DraftRead])
+def list_drafts(user: CurrentUser, db: SessionDep):
+    return [_read(d) for d in db.scalars(select(ConversionDraft).where(
+        ConversionDraft.owner_id == user.id, ConversionDraft.status == "review",
+    ).order_by(ConversionDraft.id.desc()))]
+
+
+@router.get("/{draft_id}", response_model=DraftRead)
+def get_draft(draft_id: int, user: CurrentUser, db: SessionDep):
+    return _read(_get(db, draft_id, user))
+
+
+@router.patch("/{draft_id}", response_model=DraftRead)
+def edit(draft_id: int, payload: DraftEdit, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    _editable(draft, payload.revision)
+    if payload.reviewed_flags is not None and (
+        len(set(payload.reviewed_flags)) != len(payload.reviewed_flags)
+        or any(i >= len(draft.flags) for i in payload.reviewed_flags)
+    ):
+        raise HTTPException(status_code=422, detail="Unknown review flag")
+    if draft.proposal != payload.proposal:
+        draft.manual_paths = _combine_paths(
+            draft.manual_paths, _changed_paths(draft.proposal, payload.proposal)
+        )
+        draft.reviewed_flags = []
+    draft.proposal = payload.proposal
+    if payload.reviewed_flags is not None:
+        draft.reviewed_flags = payload.reviewed_flags
+    draft.revision += 1
+    return _read(draft)
+
+
+def _changed_paths(before, after, path=()):
+    if before == after:
+        return []
+    if isinstance(before, dict) and isinstance(after, dict):
+        paths = []
+        for key in before.keys() | after.keys():
+            if key not in before or key not in after:
+                paths.append((*path, key))
+            else:
+                paths.extend(_changed_paths(before[key], after[key], (*path, key)))
+        return paths
+    return [path]
+
+
+def _combine_paths(existing, changes):
+    paths = sorted({tuple(path) for path in [*existing, *changes]}, key=len)
+    kept = []
+    for path in paths:
+        if not any(path[:len(parent)] == parent for parent in kept):
+            kept.append(path)
+    return [list(path) for path in kept]
+
+
+def _restore_edits(proposal, current, paths):
+    for path in paths:
+        source = current
+        target = proposal
+        for key in path[:-1]:
+            source = source.get(key, {}) if isinstance(source, dict) else {}
+            if not isinstance(target.get(key), dict):
+                target[key] = {}
+            target = target[key]
+        if isinstance(source, dict) and path[-1] in source:
+            target[path[-1]] = deepcopy(source[path[-1]])
+        else:
+            target.pop(path[-1], None)
+    return proposal
+
+
+def _merge_import(base, current, incoming):
+    """Keep manual edits, including removals. Lists are edited as a whole."""
+    if current == base:
+        return deepcopy(incoming)
+    if isinstance(base, dict) and isinstance(current, dict) and isinstance(incoming, dict):
+        result = deepcopy(current)
+        for key in set(base) | set(incoming):
+            if key not in current:
+                if key not in base and key in incoming:
+                    result[key] = deepcopy(incoming[key])
+            elif key not in base:
+                continue
+            elif key not in incoming:
+                if current[key] == base[key]:
+                    result.pop(key, None)
+            else:
+                result[key] = _merge_import(base[key], current[key], incoming[key])
+        return result
+    return deepcopy(current)
+
+
+@router.post("/{draft_id}/import", response_model=DraftRead)
+def import_response(draft_id: int, payload: DraftImport, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    _editable(draft, payload.revision)
+    proposal = _restore_edits(
+        _merge_import(draft.baseline, draft.proposal, payload.response),
+        draft.proposal, draft.manual_paths,
+    )
+    if proposal != draft.proposal:
+        draft.reviewed_flags = []
+    draft.proposal = proposal
+    draft.baseline = payload.response
+    draft.conversion_metadata = {
+        "method": "structured_import", "imports": draft.conversion_metadata.get("imports", 0) + 1,
+    }
+    draft.revision += 1
+    return _read(draft)
+
+
+@router.post("/{draft_id}/cancel", response_model=DraftRead)
+def cancel(draft_id: int, payload: DraftRevision, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    _editable(draft, payload.revision)
+    draft.status = "cancelled"
+    draft.revision += 1
+    return _read(draft)
+
+
+@router.post("/{draft_id}/approve", response_model=DraftRead)
+def approve(draft_id: int, payload: DraftRevision, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    if draft.status == "approved":
+        return _read(draft)
+    _editable(draft, payload.revision)
+    if len(draft.reviewed_flags) != len(draft.flags):
+        raise HTTPException(status_code=422, detail="Review each ambiguity before approval")
+    proposal = deepcopy(draft.proposal)
+    unknown = _unknown_fields(proposal)
+    if unknown:
+        raise HTTPException(status_code=422, detail=[
+            {"loc": ["body", key], "msg": "Unknown recipe field", "type": "extra_forbidden"}
+            for key in unknown
+        ])
+    if draft.source_url and not proposal.get("source_url"):
+        proposal["source_url"] = draft.source_url
+    try:
+        if draft.source_recipe_id is not None:
+            source = db.get(Recipe, draft.source_recipe_id)
+            if source is None or source.updated_at != draft.source_updated_at:
+                raise HTTPException(status_code=409, detail="Source recipe changed. Start a new review.")
+            proposal["expected_updated_at"] = draft.source_updated_at
+            proposal["identity_mode"] = "explicit"
+            recipe = update_recipe(source.id, RecipeUpdate.model_validate(proposal), db)
+        else:
+            recipe = create_recipe(RecipeCreate.model_validate(proposal), user, db)
+    except ValidationError as error:
+        raise HTTPException(status_code=422, detail=[
+            {"loc": ["body", *item["loc"]], "msg": item["msg"], "type": item["type"]}
+            for item in error.errors(include_url=False, include_context=False, include_input=False)
+        ]) from error
+    draft.recipe_id = recipe.id
+    draft.status = "approved"
+    draft.revision += 1
+    db.flush()
+    return _read(draft)
+
+@router.get("/provenance/{recipe_id}")
+def provenance(recipe_id: int, user: CurrentUser, db: SessionDep):
+    """Approved provenance accompanies the household recipe."""
+    get_recipe(db, recipe_id)
+    draft = db.scalar(select(ConversionDraft).where(
+        ConversionDraft.recipe_id == recipe_id, ConversionDraft.status == "approved",
+    ).order_by(ConversionDraft.id.desc()).limit(1))
+    if draft is None:
+        return None
+    return {
+        "source_text": draft.source_text, "source_url": draft.source_url,
+        "attribution": draft.attribution, "conversion_metadata": draft.conversion_metadata,
+    }
