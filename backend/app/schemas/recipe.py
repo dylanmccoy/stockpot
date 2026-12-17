@@ -25,6 +25,11 @@ class RecipeActionIn(BaseModel):
     label: Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S")]
     ingredient_ids: list[Annotated[int, Field(gt=0, strict=True)]] = []
     ingredient_positions: list[Annotated[int, Field(ge=0, strict=True)]] = []
+    output_name: Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S")] | None = None
+    input_step_ids: list[Annotated[int, Field(gt=0, strict=True)]] = []
+    input_step_positions: list[Annotated[int, Field(ge=0, strict=True)]] = []
+    prerequisite_step_ids: list[Annotated[int, Field(gt=0, strict=True)]] = []
+    prerequisite_step_positions: list[Annotated[int, Field(ge=0, strict=True)]] = []
     equipment: list[Annotated[str, Field(min_length=1, max_length=120)]] = []
     temperature: Annotated[str, Field(max_length=120)] | None = None
     active_minutes: Annotated[int, Field(ge=0, le=9007199254740991, strict=True)] | None = None
@@ -34,6 +39,9 @@ class RecipeActionIn(BaseModel):
 class RecipeActionRead(ORMModel):
     label: str
     ingredient_ids: list[int]
+    output_name: str | None = None
+    input_step_ids: list[int] = []
+    prerequisite_step_ids: list[int] = []
     equipment: list[str]
     temperature: str | None
     active_minutes: int | None

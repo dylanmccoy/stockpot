@@ -261,6 +261,11 @@ interface RecipeActionIn {
   label: string;                     // nonblank, <= 120
   ingredient_ids?: number[];        // retained ingredient IDs in this replacement
   ingredient_positions?: number[];   // zero-based positions, including new rows
+  output_name?: string | null;         // named result of this action
+  input_step_ids?: number[];
+  input_step_positions?: number[];
+  prerequisite_step_ids?: number[];
+  prerequisite_step_positions?: number[]; // zero-based positions in submitted steps
   equipment?: string[];              // each 1..120 characters
   temperature?: string | null;       // <= 120
   active_minutes?: number | null;    // safe nonnegative integer; null means unknown
@@ -268,6 +273,7 @@ interface RecipeActionIn {
 }
 interface RecipeActionRead {
   label: string; ingredient_ids: number[]; equipment: string[];
+  output_name: string | null; input_step_ids: number[]; prerequisite_step_ids: number[];
   temperature: string | null; active_minutes: number | null;
   passive_minutes: number | null;
 }

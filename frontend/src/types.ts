@@ -112,6 +112,11 @@ export interface RecipeIngredientRead {
 
 export interface RecipeActionIn {
   label: string;
+  output_name?: string | null;
+  input_step_ids?: number[];
+  input_step_positions?: number[];
+  prerequisite_step_ids?: number[];
+  prerequisite_step_positions?: number[];
   ingredient_ids?: number[];
   ingredient_positions?: number[];
   equipment?: string[];
@@ -122,6 +127,9 @@ export interface RecipeActionIn {
 
 export interface RecipeActionRead {
   label: string;
+  output_name: string | null;
+  input_step_ids: number[];
+  prerequisite_step_ids: number[];
   ingredient_ids: number[];
   equipment: string[];
   temperature: string | null;
