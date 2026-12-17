@@ -55,13 +55,24 @@ interface StageAction {
   category: Category;
 }
 
-function foodSources(action: RecipeActionRead | null | undefined, source: "ingredient" | "result"): number[] {
+function foodSources(
+  action: RecipeActionRead | null | undefined,
+  source: "ingredient" | "result",
+): number[] {
   if (!action) return [];
-  return [...new Set([
-    ...(source === "ingredient" ? action.ingredient_ids : action.input_step_ids),
-    ...(action.allocations ?? []).filter((link) => link.source === source).map((link) => link.source_id),
-    ...(action.mentions ?? []).filter((link) => link.source === source).map((link) => link.source_id),
-  ])];
+  return [
+    ...new Set([
+      ...(source === "ingredient"
+        ? action.ingredient_ids
+        : action.input_step_ids),
+      ...(action.allocations ?? [])
+        .filter((link) => link.source === source)
+        .map((link) => link.source_id),
+      ...(action.mentions ?? [])
+        .filter((link) => link.source === source)
+        .map((link) => link.source_id),
+    ]),
+  ];
 }
 
 function sourceRows(
@@ -154,13 +165,20 @@ function reference(index: number): string {
   return `[${index + 1}]`;
 }
 
-type Selection = { kind: "ingredient" | "result" | "action"; id: number };
+export type TraceSelection = {
+  kind: "ingredient" | "result" | "action";
+  id: number;
+};
 
 // Follow food inputs only. Ordering prerequisites do not carry ingredients.
 function traceGraph(recipe: RecipeRead) {
   const consumers = new Map<number, Set<number>>();
   const ingredientUses = new Map<number, Set<number>>();
-  const add = (map: Map<number, Set<number>>, source: number, target: number) => {
+  const add = (
+    map: Map<number, Set<number>>,
+    source: number,
+    target: number,
+  ) => {
     const uses = map.get(source) ?? new Set<number>();
     uses.add(target);
     map.set(source, uses);
@@ -169,19 +187,17 @@ function traceGraph(recipe: RecipeRead) {
     if (!action) return;
     const step = recipe.step_ids[index];
     if (step === undefined) return;
-    for (const id of action.ingredient_ids ?? []) add(ingredientUses, id, step);
-    for (const id of action.input_step_ids ?? []) add(consumers, id, step);
-    for (const link of [...(action.allocations ?? []), ...(action.mentions ?? [])]) {
-      if (link.source === "ingredient") add(ingredientUses, link.source_id, step);
-      else add(consumers, link.source_id, step);
-    }
+    for (const id of foodSources(action, "ingredient"))
+      add(ingredientUses, id, step);
+    for (const id of foodSources(action, "result")) add(consumers, id, step);
   });
-  const downstream = (selection: Selection | null) => {
+  const downstream = (selection: TraceSelection | null) => {
     const found = new Set<number>();
     if (!selection) return found;
-    const pending = selection.kind === "ingredient"
-      ? [...(ingredientUses.get(selection.id) ?? [])]
-      : [selection.id];
+    const pending =
+      selection.kind === "ingredient"
+        ? [...(ingredientUses.get(selection.id) ?? [])]
+        : [selection.id];
     while (pending.length) {
       const id = pending.pop()!;
       if (found.has(id)) continue;
@@ -205,8 +221,14 @@ export function EngineeringTable({
   recipe,
   multiplier,
   quantityLabel,
+  selection: controlledSelection,
+  onSelectionChange,
+  referenceScope,
 }: {
   recipe: RecipeRead;
+  selection?: TraceSelection | null;
+  onSelectionChange?: (selection: TraceSelection | null) => void;
+  referenceScope?: string;
   multiplier: number;
   quantityLabel: (
     ingredient: Pick<RecipeIngredientRead, "quantity" | "unit">,
@@ -214,12 +236,21 @@ export function EngineeringTable({
   ) => string;
 }) {
   const [monochrome, setMonochrome] = useState(false);
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [localSelection, setLocalSelection] = useState<TraceSelection | null>(
+    null,
+  );
+  const selection =
+    controlledSelection === undefined ? localSelection : controlledSelection;
+  const setSelection = onSelectionChange ?? setLocalSelection;
   const panel = useRef<HTMLElement>(null);
   const revealPanel = useRef(false);
+  const trigger = useRef<HTMLElement | null>(null);
+  const panelHeading = useRef<HTMLHeadingElement>(null);
+  const [detailId, setDetailId] = useState<number | null>(null);
   useEffect(() => {
     if (revealPanel.current && selection) {
       panel.current?.scrollIntoView?.({ block: "nearest" });
+      panelHeading.current?.focus({ preventScroll: true });
       revealPanel.current = false;
     }
   }, [selection]);
@@ -231,24 +262,64 @@ export function EngineeringTable({
     const index = stepIndex(id);
     return recipe.step_actions[index]?.label || `Step ${index + 1}`;
   };
-  const select = (next: Selection) =>
-    setSelection((current) =>
-      current?.kind === next.kind && current.id === next.id ? null : next,
-    );
+  const select = (next: TraceSelection, control: HTMLElement) => {
+    const same = selection?.kind === next.kind && selection.id === next.id;
+    if (same) {
+      setSelection(null);
+      setDetailId(null);
+      return;
+    }
+    trigger.current = control;
+    revealPanel.current = true;
+    setDetailId(null);
+    setSelection(next);
+  };
   const showAction = (id: number) => {
-    setSelection({ kind: "action", id });
+    setDetailId(id);
     const button = actionButtons.current.get(id);
+    const details = button?.closest("td")?.querySelector("details");
+    if (details) details.open = true;
     button?.scrollIntoView?.({ block: "nearest", inline: "center" });
     button?.focus({ preventScroll: true });
   };
-  const referenceFor = (id: number) => {
-    const index = stepIndex(id);
-    return index >= 0 && graph.consumers.has(id) ? reserveReference(index) : null;
-  };
-  const selectedName = selection?.kind === "ingredient"
-    ? recipe.ingredients.find((ingredient) => ingredient.id === selection.id)?.item
-    : selection ? stepName(selection.id) : "";
-  const selectedIndex = selection && selection.kind !== "ingredient" ? stepIndex(selection.id) : -1;
+  const references = new Map<number, string>();
+  for (const [id, uses] of graph.consumers) {
+    const action = recipe.step_actions[stepIndex(id)];
+    const allocated = recipe.step_actions.some((consumer) =>
+      consumer?.allocations?.some(
+        (a) => a.source === "result" && a.source_id === id,
+      ),
+    );
+    if (
+      stepIndex(id) >= 0 &&
+      (uses.size > 1 || allocated || /\breserv/i.test(action?.label ?? ""))
+    )
+      references.set(id, "");
+  }
+  [...references.keys()]
+    .sort((a, b) => stepIndex(a) - stepIndex(b))
+    .forEach((id, index) =>
+      references.set(
+        id,
+        referenceScope
+          ? `[${referenceScope}-${reserveReference(index).slice(1, -1)}]`
+          : reserveReference(index),
+      ),
+    );
+  const referenceFor = (id: number) => references.get(id) ?? null;
+  const selectedName =
+    selection?.kind === "ingredient"
+      ? recipe.ingredients.find((ingredient) => ingredient.id === selection.id)
+          ?.item
+      : selection
+        ? stepName(selection.id)
+        : "";
+  const selectedIndex =
+    detailId !== null
+      ? stepIndex(detailId)
+      : selection && selection.kind !== "ingredient"
+        ? stepIndex(selection.id)
+        : -1;
   const original = [...recipe.ingredients].sort(
     (a, b) => a.position - b.position,
   );
@@ -368,20 +439,37 @@ export function EngineeringTable({
         </label>
       </div>
       {selection && (
-        <section ref={panel} className={styles.tracePanel} aria-label="Action details">
-          <h3>{selectedName}</h3>
+        <section
+          ref={panel}
+          className={styles.tracePanel}
+          aria-label="Action details"
+        >
+          <h3 ref={panelHeading} tabIndex={-1}>
+            {detailId !== null ? stepName(detailId) : selectedName}
+          </h3>
           {selectedIndex >= 0 && <p>{recipe.steps[selectedIndex]}</p>}
           <p>Related actions</p>
           <ul>
-            {recipe.step_ids.filter((id) => traced.has(id)).map((id) => (
-              <li key={id}>
-                <button type="button" onClick={() => showAction(id)}>
-                  {stepName(id)}
-                </button>
-              </li>
-            ))}
+            {recipe.step_ids
+              .filter((id) => traced.has(id))
+              .map((id) => (
+                <li key={id}>
+                  <button type="button" onClick={() => showAction(id)}>
+                    {stepName(id)}
+                  </button>
+                </li>
+              ))}
           </ul>
-          <button type="button" onClick={() => setSelection(null)}>Clear selection</button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelection(null);
+              setDetailId(null);
+              trigger.current?.focus();
+            }}
+          >
+            Clear selection
+          </button>
         </section>
       )}
       <div
@@ -422,8 +510,16 @@ export function EngineeringTable({
                         type="button"
                         className={styles.traceButton}
                         aria-label={`Trace ${row.ingredient.item}`}
-                        aria-pressed={selection?.kind === "ingredient" && selection.id === row.id}
-                        onClick={() => select({ kind: "ingredient", id: row.id })}
+                        aria-pressed={
+                          selection?.kind === "ingredient" &&
+                          selection.id === row.id
+                        }
+                        onClick={(event) =>
+                          select(
+                            { kind: "ingredient", id: row.id },
+                            event.currentTarget,
+                          )
+                        }
                       >
                         {row.ingredient.item}
                       </button>
@@ -491,40 +587,60 @@ export function EngineeringTable({
                           : ""}
                       </strong>
                       <small>{action.category}</small>
-                      {traced.has(action.id) && <small>In selected trace</small>}
+                      {traced.has(action.id) && (
+                        <small>In selected trace</small>
+                      )}
                       <button
                         type="button"
                         className={styles.traceButton}
                         aria-label={`Details for ${action.action?.label || `Step ${action.index + 1}`}`}
                         ref={(button) => {
-                          if (button) actionButtons.current.set(action.id, button);
+                          if (button)
+                            actionButtons.current.set(action.id, button);
                           else actionButtons.current.delete(action.id);
                         }}
-                        onClick={() => {
-                          revealPanel.current = true;
-                          select({ kind: "action", id: action.id });
-                        }}
+                        onClick={(event) =>
+                          select(
+                            { kind: "action", id: action.id },
+                            event.currentTarget,
+                          )
+                        }
                       >
                         Trace / details
                       </button>
-                      {(action.action?.output_name || referenceFor(action.id)) && (
+                      {(action.action?.output_name ||
+                        referenceFor(action.id)) && (
                         <small>
-                          Produces {referenceFor(action.id) ? (
+                          Produces{" "}
+                          {referenceFor(action.id) ? (
                             <button
                               type="button"
                               className={styles.traceButton}
-                              aria-pressed={selection?.kind === "result" && selection.id === action.id}
-                              onClick={() => select({ kind: "result", id: action.id })}
+                              aria-pressed={
+                                selection?.kind === "result" &&
+                                selection.id === action.id
+                              }
+                              onClick={(event) =>
+                                select(
+                                  { kind: "result", id: action.id },
+                                  event.currentTarget,
+                                )
+                              }
                             >
-                              {action.action?.output_name || `step ${action.index + 1}`} {referenceFor(action.id)}
+                              {action.action?.output_name ||
+                                `step ${action.index + 1}`}{" "}
+                              {referenceFor(action.id)}
                             </button>
-                          ) : action.action?.output_name}
+                          ) : (
+                            action.action?.output_name
+                          )}
                           {action.action?.output_quantity !== null &&
                             action.action?.output_quantity !== undefined &&
                             " - " +
                               quantityLabel(
                                 {
-                                  quantity: action.action?.output_quantity ?? null,
+                                  quantity:
+                                    action.action?.output_quantity ?? null,
                                   unit: action.action?.output_unit ?? null,
                                 },
                                 multiplier,
@@ -563,12 +679,25 @@ export function EngineeringTable({
                                 type="button"
                                 className={styles.traceButton}
                                 aria-label={`Trace use of ${recipe.step_actions[source]?.output_name || `step ${source + 1}`} ${referenceFor(id)}`}
-                                aria-pressed={selection?.kind === "result" && selection.id === id}
-                                onClick={() => select({ kind: "result", id })}
+                                aria-pressed={
+                                  selection?.kind === "result" &&
+                                  selection.id === id
+                                }
+                                onClick={(event) =>
+                                  select(
+                                    { kind: "result", id },
+                                    event.currentTarget,
+                                  )
+                                }
                               >
-                                {recipe.step_actions[source]?.output_name || `step ${source + 1}`} {referenceFor(id)}
+                                {recipe.step_actions[source]?.output_name ||
+                                  `step ${source + 1}`}{" "}
+                                {referenceFor(id)}
                               </button>
-                            ) : recipe.step_actions[source]?.output_name || `step ${source + 1}`}
+                            ) : (
+                              recipe.step_actions[source]?.output_name ||
+                              `step ${source + 1}`
+                            )}
                           </small>
                         );
                       })}

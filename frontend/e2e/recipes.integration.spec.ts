@@ -1240,7 +1240,9 @@ test("engineering table preserves scaled portions and balances after reload", as
   await expect(
     table.getByText("Butter: 120 g remaining", { exact: true }),
   ).toBeVisible();
-  await expect(table.getByText("Produces Melted butter - 80 g")).toBeVisible();
+  const reserve = table.getByRole("button", { name: "Melted butter [A]", exact: true });
+  await expect(reserve).toBeVisible();
+  await expect(reserve.locator("..")).toContainText("80 g");
   await expect(table.getByText("Melted butter: Remainder")).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Engineering", exact: true }).click();

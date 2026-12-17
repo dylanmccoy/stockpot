@@ -5,7 +5,7 @@ import { cookingSessionsApi } from "../api/cookingSessions";
 import type { CookingDish, CookingSession, SessionChange, SessionStart, IngredientSelections } from "../types";
 import { formatQuantity } from "../lib/format";
 import { Dialog } from "../components";
-import { EngineeringTable } from "./EngineeringTable";
+import { EngineeringTable, type TraceSelection } from "./EngineeringTable";
 import styles from "./Cooking.module.css";
 
 function useWakeLock(active: boolean) {
@@ -173,6 +173,7 @@ function SessionView({ id }: { id: number }) {
   const [minutes, setMinutes] = useState("5");
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [showEngineering, setShowEngineering] = useState(false);
+  const [traceSelections, setTraceSelections] = useState<Record<number, TraceSelection | null>>({});
   const [pendingControl, setPendingControl] = useState<Omit<SessionChange, "revision"> | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusAfterAbandon = useRef(false);
@@ -255,6 +256,9 @@ function SessionView({ id }: { id: number }) {
               <label><input type="checkbox" checked={showEngineering}
                 onChange={(event) => setShowEngineering(event.target.checked)} /> Show engineering table</label>
               {showEngineering && <EngineeringTable recipe={snapshotTableRecipe(dish)} multiplier={1}
+                selection={traceSelections[dishIndex] ?? null}
+                onSelectionChange={(selection) => setTraceSelections((current) => ({ ...current, [dishIndex]: selection }))}
+                referenceScope={snapshot.dishes.length > 1 ? String(dishIndex + 1) : undefined}
                 quantityLabel={(row, multiplier) => row.quantity === null ? "" :
                   [formatQuantity(row.quantity * multiplier, row.unit),
                     row.unit && !["unit", "each"].includes(row.unit) ? row.unit : null].filter(Boolean).join(" ")} />}

@@ -4,10 +4,18 @@
 
 **Blocked by:** 04, 07
 
-**Status:** ready-for-agent
+**Status:** in-review
 
 **Parent:** Engineering recipes and coordinated meals · Stories 6, 7, 9
 
-- [ ] Highlight every affected branch on selection. Show distinct paired textual references for separate reserves and highlight all matching endpoints on activation.
-- [ ] Support keyboard, touch and pointer navigation, bringing off-screen details into view. Allow clearing the selection and reading full prose without changing recipe data.
-- [ ] Test carbonara and a second independent reserve in one diagram. Confirm scaling preserves the pair and tapping an unrelated action clears stale emphasis.
+- [x] Highlight every affected branch on selection. Show distinct paired textual references for separate reserves and highlight all matching endpoints on activation.
+- [x] Support keyboard, touch and pointer navigation, bringing off-screen details into view. Allow clearing the selection and reading full prose without changing recipe data.
+- [x] Test carbonara and a second independent reserve in one diagram. Confirm scaling preserves the pair and tapping an unrelated action clears stale emphasis.
+
+## Comments
+
+Branch `feat/engineering-recipes-and-meals-09`
+
+Worktree `C:/Users/dylan/.codex/worktrees/engineering-recipes-and-meals-09/recipe`
+
+Implemented trace selection, paired reserve references, keyboard and touch navigation, focus restoration, and selection preservation across formats. Standards and Spec review findings were addressed. Verified frontend typecheck, lint, build, 403 unit tests, 27 browser integration tests, and the full backend suite.
