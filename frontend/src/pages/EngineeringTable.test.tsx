@@ -94,14 +94,20 @@ describe("engineering table", () => {
     );
   });
 
-  it("keeps unrelated rows out of a noncontiguous merge", () => {
+  it("arranges inputs and uses references for unavoidable split merges", () => {
     const separated = {
       ...recipe,
+      steps: [
+        "Mix flour and egg.",
+        "Mix egg and milk.",
+        "Combine flour and milk.",
+      ],
+      step_ids: [11, 12, 13],
       step_actions: [
+        action("Mix flour and egg", { ingredient_ids: [1, 2] }),
+        action("Mix egg and milk", { ingredient_ids: [2, 3] }),
         action("Combine flour and milk", { ingredient_ids: [1, 3] }),
       ],
-      steps: ["Combine flour and milk."],
-      step_ids: [11],
     };
     render(
       <EngineeringTable
@@ -110,17 +116,34 @@ describe("engineering table", () => {
         quantityLabel={scaledQuantityLabel}
       />,
     );
-    const row = screen.getByRole("row", { name: /Egg/ });
+    expect(screen.getByText("See [3]")).toBeInTheDocument();
+    expect(screen.getByText("Combine flour and milk [3]")).toBeInTheDocument();
+  });
+
+  it("keeps independent consumers of the same result in one stage", () => {
+    const branched = {
+      ...recipe,
+      steps: ["Mix flour.", "Cook half.", "Rest half."],
+      step_ids: [11, 12, 13],
+      step_actions: [
+        action("Mix", { ingredient_ids: [1], output_name: "Batter" }),
+        action("Cook", { input_step_ids: [11] }),
+        action("Let batter stand", {
+          input_step_ids: [11],
+          passive_minutes: 10,
+        }),
+      ],
+    };
+    render(
+      <EngineeringTable
+        recipe={branched}
+        multiplier={1}
+        quantityLabel={scaledQuantityLabel}
+      />,
+    );
     expect(
-      within(row).queryByText("Combine flour and milk"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Combine flour and milk", { selector: "strong" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Combine flour and milk (continued)", {
-        selector: "strong",
-      }),
-    ).toBeInTheDocument();
+      screen.getByRole("columnheader", { name: "Stage 2" }),
+    ).toHaveAttribute("colspan", "2");
+    expect(screen.getByText("Resting")).toBeInTheDocument();
   });
 });

@@ -1027,6 +1027,7 @@ test("engineering table shows saved pancake branches without a cooking session",
   page,
   request,
 }) => {
+  await page.setViewportSize({ width: 640, height: 800 });
   await signIn(page, request);
   await page.goto("/");
   const id = await createRecipe(request, page, {
@@ -1034,7 +1035,12 @@ test("engineering table shows saved pancake branches without a cooking session",
     ingredients: [
       { item: "Flour", quantity: 100, unit: "g" },
       { item: "Egg", quantity: 2, unit: "each" },
-      { item: "Milk", quantity: 150, unit: "ml" },
+      { item: "Milk", quantity: 150, unit: "ml", note: "Warm" },
+      {
+        item: "Very finely ground whole wheat flour for the long row",
+        quantity: 10,
+        unit: "g",
+      },
     ],
     steps: [
       {
@@ -1069,6 +1075,21 @@ test("engineering table shows saved pancake branches without a cooking session",
           passive_minutes: 10,
         },
       },
+      {
+        text: "Cook first batch.",
+        action: { label: "Cook first batch", prerequisite_step_positions: [3] },
+      },
+      {
+        text: "Cook second batch.",
+        action: {
+          label: "Cook second batch",
+          prerequisite_step_positions: [4],
+        },
+      },
+      {
+        text: "Serve warm.",
+        action: { label: "Serve warm", prerequisite_step_positions: [5] },
+      },
     ],
   });
   await page.goto(`/recipes/${id}`);
@@ -1080,6 +1101,26 @@ test("engineering table shows saved pancake branches without a cooking session",
   await expect(table.getByText("Fold", { exact: true })).toBeVisible();
   await expect(table.getByText("Rest", { exact: true })).toBeVisible();
   await expect(table.getByText("Passive 10 min")).toBeVisible();
+  await expect(
+    table.getByRole("columnheader", { name: "Stage 1" }),
+  ).toHaveAttribute("colspan", "2");
+  await expect(table.getByText("Warm", { exact: true })).toBeVisible();
+  const region = page.getByRole("region", {
+    name: "Scrollable engineering table",
+  });
+  const ingredient = table
+    .getByRole("rowheader", { name: /Flour 100 g/ })
+    .first();
+  const before = await ingredient.boundingBox();
+  await region.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  const after = await ingredient.boundingBox();
+  expect(await region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  expect(Math.abs((before?.x ?? 0) - (after?.x ?? 0))).toBeLessThan(2);
+  await region.evaluate((el) => {
+    el.scrollLeft = 0;
+  });
   await table.getByText("Full instruction").first().click();
   await expect(table.getByText("Mix flour.")).toBeVisible();
   await page.getByLabel("Monochrome").check();

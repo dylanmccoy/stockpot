@@ -9,23 +9,38 @@ import styles from "./EngineeringTable.module.css";
 type Category =
   "Preparation" | "Combining" | "Heating" | "Resting" | "Finishing" | "Action";
 
-// Labels are free text in the current action contract.
-function category(label: string): Category {
-  const word = label.trim().toLowerCase();
-  if (/^(rest|cool|chill|proof|rise|wait|hold|soak)/.test(word))
-    return "Resting";
-  if (
-    /^(heat|cook|bake|boil|fry|sear|roast|simmer|toast|preheat|steam)/.test(
-      word,
+// Labels are free text in the action contract. Use the instruction as a fallback.
+function category(label: string, instruction: string): Category {
+  const classify = (text: string): Category | null => {
+    if (
+      /\b(rest\w*|cool\w*|chill\w*|proof\w*|rise|stand\w*|wait\w*|hold|soak\w*)\b/i.test(
+        text,
+      )
     )
-  )
-    return "Heating";
-  if (/^(mix|fold|combine|whisk|stir|blend|beat|knead)/.test(word))
-    return "Combining";
-  if (/^(serve|plate|garnish|finish|drizzle)/.test(word)) return "Finishing";
-  if (/^(chop|slice|cut|peel|measure|prepare|dice|grate)/.test(word))
-    return "Preparation";
-  return "Action";
+      return "Resting";
+    if (
+      /\b(heat\w*|cook\w*|bake\w*|boil\w*|fry|frying|sear\w*|roast\w*|simmer\w*|toast\w*|preheat\w*|steam\w*)\b/i.test(
+        text,
+      )
+    )
+      return "Heating";
+    if (
+      /\b(mix\w*|fold\w*|combin\w*|whisk\w*|stir\w*|blend\w*|beat\w*|knead\w*)\b/i.test(
+        text,
+      )
+    )
+      return "Combining";
+    if (/\b(serv\w*|plat\w*|garnish\w*|finish\w*|drizzl\w*)\b/i.test(text))
+      return "Finishing";
+    if (
+      /\b(chop\w*|slic\w*|cut\w*|peel\w*|measur\w*|prepar\w*|dic\w*|grat\w*)\b/i.test(
+        text,
+      )
+    )
+      return "Preparation";
+    return null;
+  };
+  return classify(label) ?? classify(instruction) ?? "Action";
 }
 
 interface StageAction {
@@ -37,7 +52,6 @@ interface StageAction {
   category: Category;
 }
 
-// Follow named results back to their original ingredient occurrences.
 function sourceRows(
   recipe: RecipeRead,
   index: number,
@@ -55,8 +69,8 @@ function sourceRows(
   return rows;
 }
 
-// Independent actions can share a stage. Actions touching the same ingredient
-// or consuming a result must follow the preceding action.
+// Group independent actions into stages. Each action has its own column within
+// the stage so parallel uses of the same result remain visible.
 function buildStages(
   recipe: RecipeRead,
   ingredientIds: Set<number>,
@@ -72,32 +86,38 @@ function buildStages(
     );
     if (!rows.size) rows.add(-1);
     let level = barrier;
-    for (const id of rows) level = Math.max(level, (lastUse.get(id) ?? -1) + 1);
+    // Only direct ingredient uses constrain each other. Shared ancestry alone
+    // does not create a dependency between two consumers of a result.
+    for (const id of action?.ingredient_ids ?? [])
+      level = Math.max(level, (lastUse.get(id) ?? -1) + 1);
     for (const id of [
       ...(action?.input_step_ids ?? []),
       ...(action?.prerequisite_step_ids ?? []),
     ]) {
       level = Math.max(level, (levels.get(id) ?? -1) + 1);
     }
-    // Plain instructions retain their position relative to all other steps.
     if (!action) {
       level = Math.max(level, stages.length);
       barrier = level + 1;
     }
     const id = recipe.step_ids[index] ?? index;
-    const item = {
+    const instruction = recipe.steps[index];
+    (stages[level] ??= []).push({
       id,
       index,
-      instruction: recipe.steps[index],
+      instruction,
       action,
       rows,
-      category: category(action?.label ?? ""),
-    };
-    (stages[level] ??= []).push(item);
+      category: category(action?.label ?? "", instruction),
+    });
     levels.set(id, level);
-    for (const row of rows) lastUse.set(row, level);
+    for (const row of action?.ingredient_ids ?? []) lastUse.set(row, level);
   }
   return stages;
+}
+
+function reference(index: number): string {
+  return `[${index + 1}]`;
 }
 
 export function EngineeringTable({
@@ -113,13 +133,21 @@ export function EngineeringTable({
   ) => string;
 }) {
   const [monochrome, setMonochrome] = useState(false);
-  const ingredients = [...recipe.ingredients].sort(
+  const original = [...recipe.ingredients].sort(
     (a, b) => a.position - b.position,
   );
-  const stages = buildStages(recipe, new Set(ingredients.map((i) => i.id)));
-  const needsMethod = stages.some((stage) =>
-    stage.some((action) => action.rows.has(-1)),
+  const stages = buildStages(recipe, new Set(original.map((i) => i.id)));
+  const actions = stages.flat();
+  // Place ingredients used together near each other, retaining their saved
+  // order for ties. Remaining noncontiguous inputs use a matching reference.
+  const firstUse = (id: number) => {
+    const i = actions.findIndex((a) => a.rows.has(id));
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const ingredients = [...original].sort(
+    (a, b) => firstUse(a.id) - firstUse(b.id) || a.position - b.position,
   );
+  const needsMethod = actions.some((action) => action.rows.has(-1));
   const rows = [
     ...ingredients.map((ingredient) => ({ id: ingredient.id, ingredient })),
     ...(needsMethod ? [{ id: -1, ingredient: null }] : []),
@@ -152,8 +180,8 @@ export function EngineeringTable({
               <th scope="col" className={styles.ingredientHead}>
                 Ingredient / amount
               </th>
-              {stages.map((_, index) => (
-                <th scope="col" key={index}>
+              {stages.map((stage, index) => (
+                <th scope="colgroup" colSpan={stage.length} key={index}>
                   Stage {index + 1}
                 </th>
               ))}
@@ -170,19 +198,29 @@ export function EngineeringTable({
                         {quantityLabel(row.ingredient, multiplier) ||
                           "To taste"}
                       </small>
+                      {row.ingredient.note && (
+                        <small>{row.ingredient.note}</small>
+                      )}
                     </>
                   ) : (
                     "Method"
                   )}
                 </th>
-                {stages.map((stage, stageIndex) => {
-                  const action = stage.find((a) => a.rows.has(row.id));
-                  if (!action)
+                {actions.map((action, actionIndex) => {
+                  if (!action.rows.has(row.id)) {
+                    const future = actions
+                      .slice(actionIndex + 1)
+                      .some((a) => a.rows.has(row.id));
                     return (
-                      <td key={stageIndex} className={styles.waiting}>
-                        <span className="sr-only">Waiting</span>
+                      <td key={action.id} className={styles.waiting}>
+                        {future ? (
+                          <span className="sr-only">Waiting</span>
+                        ) : (
+                          <span className="sr-only">No action</span>
+                        )}
                       </td>
                     );
+                  }
                   if (rowIndex > 0 && action.rows.has(rows[rowIndex - 1].id))
                     return null;
                   let span = 1;
@@ -194,16 +232,28 @@ export function EngineeringTable({
                   const continued = rows
                     .slice(0, rowIndex)
                     .some((r) => action.rows.has(r.id));
+                  if (continued)
+                    return (
+                      <td
+                        key={action.id}
+                        rowSpan={span}
+                        className={styles.action}
+                      >
+                        See {reference(action.index)}
+                      </td>
+                    );
                   return (
                     <td
-                      key={stageIndex}
+                      key={action.id}
                       rowSpan={span}
                       className={styles.action}
                       data-category={action.category}
                     >
                       <strong>
-                        {action.action?.label || `Step ${action.index + 1}`}
-                        {continued ? " (continued)" : ""}
+                        {action.action?.label || `Step ${action.index + 1}`}{" "}
+                        {rows.filter((r) => action.rows.has(r.id)).length > span
+                          ? reference(action.index)
+                          : ""}
                       </strong>
                       <small>{action.category}</small>
                       {action.action?.output_name && (
