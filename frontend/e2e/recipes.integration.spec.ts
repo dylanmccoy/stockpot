@@ -1321,3 +1321,63 @@ test("engineering view follows substitutions and omitted steps", async ({
   await page.getByRole("button", { name: "Engineering", exact: true }).click();
   await expect(table.getByText("Oil: 7.5 ml", { exact: true })).toBeVisible();
 });
+
+test("inline mentions and selectors share identities after editing", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.goto("/recipes/new");
+  await page.getByLabel(/^Title/).fill("Mention batter");
+  await page.getByLabel("Item for ingredient 1").fill("flour");
+  await page.getByRole("button", { name: "Add ingredient" }).press("Enter");
+  await page.getByLabel("Item for ingredient 2").fill("flour");
+  await page.getByRole("button", { name: "Add step" }).press("Enter");
+  await page.getByLabel("Step 1", { exact: true }).fill("Mix @fl");
+  await page.getByLabel("Step 1", { exact: true }).press("ArrowDown");
+  await page.getByLabel("Step 1", { exact: true }).press("Enter");
+  await expect(page.getByLabel("Step 1", { exact: true })).toHaveValue("Mix flour");
+  await expect(
+    page.getByLabel("Use flour (ingredient 2) for step 1"),
+  ).toBeChecked();
+  await page.getByLabel("Result name for step 1").fill("batter");
+  await page.getByRole("button", { name: "Add step" }).press("Enter");
+  await page.getByLabel("Step 2", { exact: true }).fill("Fold @bat");
+  await page.getByLabel("Step 2", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Save recipe" }).press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Mention batter" }),
+  ).toBeVisible();
+  const id = Number(new URL(page.url()).pathname.split("/").pop());
+  await page.goto(`/recipes/${id}/edit`);
+  await expect(page.getByLabel("Step 2", { exact: true })).toHaveValue("Fold batter");
+  await expect(
+    page.getByLabel("Use result batter from step 1 in step 2"),
+  ).toBeChecked();
+  await page.getByLabel("Item for ingredient 2").fill("rye");
+  await expect(page.getByLabel("Step 1", { exact: true })).toHaveValue("Mix rye");
+  await page.getByLabel("Use flour (ingredient 1) for step 1").press("Space");
+  await page.getByLabel("Use rye (ingredient 2) for step 1").press("Space");
+  await page.getByRole("button", { name: "Save changes" }).press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Mention batter" }),
+  ).toBeVisible();
+  const token = await page.evaluate(
+    (key) => localStorage.getItem(key),
+    TOKEN_KEY,
+  );
+  const saved = await (
+    await request.get(`/api/recipes/${id}`, {
+      headers: { authorization: `Bearer ${token}` },
+    })
+  ).json();
+  expect(saved.step_actions[0].ingredient_ids).toEqual([
+    saved.ingredients[0].id,
+  ]);
+  expect(saved.step_actions[0].mentions).toEqual([]);
+  await page.goto(`/recipes/${id}/edit`);
+  await expect(page.getByLabel("Step 1", { exact: true })).toHaveValue("Mix rye");
+  await expect(
+    page.getByLabel("Use flour (ingredient 1) for step 1"),
+  ).toBeChecked();
+});

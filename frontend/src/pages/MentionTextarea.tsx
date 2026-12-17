@@ -2,7 +2,12 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Textarea } from "../components";
 import type { IngredientDraft, StepDraft } from "./RecipeForm";
 import type { MentionDraft } from "./RecipeActionEditor";
-import { editMentions, insertMention } from "./stepMentions";
+import {
+  editMentions,
+  editMentionsAtSelection,
+  insertMention,
+} from "./stepMentions";
+import styles from "./RecipeForm.module.css";
 
 interface Props {
   step: StepDraft;
@@ -29,6 +34,13 @@ export function MentionTextarea({
 }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const caretAfter = useRef<number | null>(null);
+  const selectionBefore = useRef<{ start: number; end: number } | null>(null);
+  function rememberSelection(el: HTMLTextAreaElement) {
+    selectionBefore.current = {
+      start: el.selectionStart,
+      end: el.selectionEnd,
+    };
+  }
   const [query, setQuery] = useState<{
     start: number;
     end: number;
@@ -63,11 +75,17 @@ export function MentionTextarea({
   const listId = `mentions-${step.uid}`;
   function updateQuery(text: string, caret: number) {
     const match = /(?:^|\s)@([^@\n]*)$/.exec(text.slice(0, caret));
-    setQuery(
-      match
-        ? { start: caret - match[1].length - 1, end: caret, text: match[1] }
-        : null,
-    );
+    const next = match
+        ? {
+            start: caret - match[1].length - 1,
+            end:
+              caret +
+              (/^[\p{L}\p{N}_-]*/u.exec(text.slice(caret))?.[0].length ?? 0),
+            text: match[1],
+          }
+        : null;
+    if (next?.start === query?.start && next?.end === query?.end && next?.text === query?.text) return;
+    setQuery(next);
     setActive(0);
   }
   useLayoutEffect(() => {
@@ -100,6 +118,7 @@ export function MentionTextarea({
     setQuery(null);
   }
   function keyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    rememberSelection(e.currentTarget);
     if (!query) return;
     if (e.key === "Escape") {
       e.preventDefault();
@@ -114,7 +133,7 @@ export function MentionTextarea({
           (i + (e.key === "ArrowDown" ? 1 : options.length - 1)) %
           options.length,
       );
-    } else if (options.length && (e.key === "Enter" || e.key === "Tab")) {
+    } else if (options.length && e.key === "Enter") {
       e.preventDefault();
       select(active);
     }
@@ -123,41 +142,63 @@ export function MentionTextarea({
     <div>
       <Textarea
         ref={ref}
-        role="combobox"
         aria-label={`Step ${number}`}
         rows={2}
         aria-autocomplete="list"
-        aria-expanded={!!query && options.length > 0}
         aria-controls={query && options.length ? listId : undefined}
         aria-activedescendant={
           query && options.length ? `${listId}-${active}` : undefined
         }
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `step-error-${step.uid}` : undefined}
+        aria-describedby={
+          `mention-help-${step.uid}` + (error ? ` step-error-${step.uid}` : "")
+        }
         value={step.text}
         onChange={(e) => {
           const text = e.target.value;
+          const mentions = step.action?.mentions ?? [];
+          const selection = selectionBefore.current;
+          selectionBefore.current = null;
           onEdit(
             text,
-            editMentions(step.text, text, step.action?.mentions ?? []),
+            selection
+              ? editMentionsAtSelection(
+                  step.text,
+                  text,
+                  mentions,
+                  selection,
+                  e.target.selectionStart,
+                )
+              : editMentions(step.text, text, mentions),
           );
           updateQuery(text, e.target.selectionStart);
         }}
+        onBeforeInput={(e) => rememberSelection(e.currentTarget)}
+        onPaste={(e) => rememberSelection(e.currentTarget)}
         onSelect={(e) =>
           updateQuery(e.currentTarget.value, e.currentTarget.selectionStart)
         }
         onBlur={() => setQuery(null)}
         onKeyDown={keyDown}
       />
-      <small>Type @ to link an ingredient or earlier result.</small>
+      <small id={`mention-help-${step.uid}`}>
+        Type @ to link an ingredient or earlier result. Use arrow keys and Enter
+        to select.
+      </small>
       {query && options.length > 0 && (
-        <div role="listbox" aria-label="Available inputs" id={listId}>
+        <div
+          className={styles.mentionList}
+          role="listbox"
+          aria-label="Available inputs"
+          id={listId}
+        >
           {options.map((o, i) => (
             <div
               key={o.source + o.uid}
               role="option"
               id={`${listId}-${i}`}
               aria-selected={active === i}
+              className={active === i ? styles.mentionActive : undefined}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => select(i)}
             >

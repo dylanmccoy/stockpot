@@ -1,7 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { editMentions, insertMention, renameMentions } from "./stepMentions";
+import {
+  editMentions,
+  editMentionsAtSelection,
+  insertMention,
+  renameMentions,
+} from "./stepMentions";
 
 describe("linked text spans", () => {
+  it("does not transfer identity to identical literal text after deletion", () => {
+    const mentions = [
+      { source: "ingredient" as const, uid: "first", start: 0, end: 5 },
+    ];
+    expect(
+      editMentionsAtSelection(
+        "flour flour",
+        "flour",
+        mentions,
+        { start: 0, end: 6 },
+        0,
+      ),
+    ).toEqual([]);
+    expect(
+      editMentionsAtSelection(
+        "flour flour",
+        "flour",
+        mentions,
+        { start: 5, end: 11 },
+        5,
+      ),
+    ).toEqual(mentions);
+  });
+
+  it("replaces the complete selected mention query at the caret", () => {
+    const next = insertMention(
+      "@flour",
+      [],
+      0,
+      6,
+      "ingredient",
+      "first",
+      "flour",
+    );
+    expect(next.text).toBe("flour");
+  });
   it("keeps identities through edits and renames, including repeated names", () => {
     const mentions = [
       { source: "ingredient" as const, uid: "first", start: 4, end: 9 },

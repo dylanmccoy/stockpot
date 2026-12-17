@@ -275,6 +275,12 @@ def _reconcile_steps(
         if step is None:
             step = RecipeStep(position=position, text=text)
         else:
+            element = elements[position]
+            action_supplied = isinstance(element, RecipeStepIn) and "action" in element.model_fields_set
+            if step.text != text and step.action and not action_supplied:
+                # A legacy text edit has no span information. Keep selector links
+                # and discard spans whose positions can no longer be trusted.
+                step.action.data = step.action.data | {"mentions": []}
             step.text = text
             step.position = position
         result.append(step)
@@ -320,6 +326,7 @@ def _apply_actions(
             "input_step_positions", "prerequisite_step_ids", "prerequisite_step_positions", "allocations", "mentions",
         })
         data["ingredient_ids"] = ids
+        result_ids = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
         resolved_allocations = []
         seen_allocations = set()
         for allocation in action.allocations:
@@ -330,7 +337,7 @@ def _apply_actions(
                 allowed = ids
             else:
                 pool = steps
-                allowed = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
+                allowed = result_ids
             identity = allocation.source_id
             if allocation.source_position is not None:
                 if allocation.source_position >= len(pool):
@@ -346,7 +353,6 @@ def _apply_actions(
             seen_allocations.add(key)
             resolved_allocations.append(allocation.model_dump(exclude={"source_position"}) | {"source_id": identity})
         data["allocations"] = resolved_allocations
-        result_ids = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
         mentions = []
         previous_end = 0
         encoded = step.text.encode("utf-16-le")
@@ -360,6 +366,8 @@ def _apply_actions(
                 if mention.source_position >= len(pool):
                     raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown mention source")
                 identity = pool[mention.source_position].id
+            if mention.source == "result" and identity not in {s.id for s in steps[:consumer - 1]}:
+                raise HTTPException(status_code=422, detail=f"Step {consumer}: move the result before this step or remove its mention")
             if identity not in allowed or not previous_end <= mention.start < mention.end <= len(encoded) // 2:
                 raise HTTPException(status_code=422, detail=f"Step {consumer}: invalid mention; repair the linked input")
             try:
@@ -369,7 +377,7 @@ def _apply_actions(
             mentions.append({"source": mention.source, "source_id": identity, "start": mention.start, "end": mention.end})
             previous_end = mention.end
         data["mentions"] = mentions
-        data["input_step_ids"] = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
+        data["input_step_ids"] = result_ids
         data["prerequisite_step_ids"] = resolve(
             action.prerequisite_step_ids, action.prerequisite_step_positions, consumer, "prerequisite"
         )
@@ -419,7 +427,7 @@ def _apply_actions(
     for identity, dependencies in edges.items():
         for prerequisite in dependencies:
             if positions[prerequisite] >= positions[identity]:
-                raise HTTPException(status_code=422, detail=f"Step {positions[identity] + 1} must follow step {positions[prerequisite] + 1}")
+                raise HTTPException(status_code=422, detail=f"Step {positions[identity] + 1} must follow step {positions[prerequisite] + 1}; reorder or remove the link")
 
 
 def _stock_rows(db: Session) -> list[StockRow]:

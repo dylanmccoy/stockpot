@@ -41,6 +41,35 @@ def test_mentions_round_trip_with_reordered_and_renamed_inputs(auth_client):
     assert reread["step_actions"][1]["ingredient_ids"] == [second["id"]]
 
 
+def test_legacy_text_edit_discards_untrusted_spans_but_keeps_links(auth_client):
+    recipe = auth_client.post("/api/recipes", json={
+        "title": "Mix", "ingredients": ["flour"],
+        "steps": [{"text": "Mix flour.", "action": {"label": "Mix", "ingredient_positions": [0],
+            "mentions": [{"source": "ingredient", "source_position": 0, "start": 4, "end": 9}]}}],
+    }).json()
+    response = auth_client.put(f"/api/recipes/{recipe['id']}", json={
+        "title": "Mix", "identity_mode": "explicit",
+        "ingredients": [{"id": recipe["ingredients"][0]["id"], "item": "flour"}],
+        "steps": [{"id": recipe["step_ids"][0], "text": "Stir."}],
+    })
+    assert response.status_code == 200, response.text
+    action = response.json()["step_actions"][0]
+    assert action["mentions"] == []
+    assert action["ingredient_ids"] == [recipe["ingredients"][0]["id"]]
+
+
+def test_forward_result_mention_is_rejected(auth_client):
+    response = auth_client.post("/api/recipes", json={
+        "title": "Mix", "steps": [
+            {"text": "Use batter.", "action": {"label": "Use", "input_step_positions": [1],
+                "mentions": [{"source": "result", "source_position": 1, "start": 4, "end": 10}]}},
+            {"text": "Mix.", "action": {"label": "Mix", "output_name": "batter"}},
+        ],
+    })
+    assert response.status_code == 422
+    assert "before" in response.text
+
+
 @pytest.mark.parametrize("mentions", [
     [{"source": "ingredient", "source_position": 1, "start": 0, "end": 1}],
     [{"source": "ingredient", "source_position": 0, "start": 0, "end": 99}],

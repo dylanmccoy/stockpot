@@ -174,7 +174,7 @@ export interface RecipeActionIn {
 }
 
 export interface RecipeActionRead {
-  mentions?: Array<RecipeMention & { source_id: number }>;
+  mentions: Array<RecipeMention & { source_id: number }>;
   allocations: RecipeAllocationRead[];
   output_quantity: number | null;
   output_unit: string | null;

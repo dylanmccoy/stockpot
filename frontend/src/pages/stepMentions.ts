@@ -30,6 +30,37 @@ export function editMentions(
   });
 }
 
+/** Apply a known input selection, including repeated literal text. */
+export function editMentionsAtSelection(
+  before: string,
+  after: string,
+  mentions: MentionDraft[],
+  selection: { start: number; end: number },
+  caret: number,
+): MentionDraft[] {
+  let { start, end } = selection;
+  const delta = after.length - before.length;
+  if (start === end && delta < 0) {
+    if (caret < start) start += delta;
+    else end -= delta;
+  }
+  const inserted = after.length - (before.length - (end - start));
+  if (
+    start < 0 ||
+    inserted < 0 ||
+    before.slice(0, start) !== after.slice(0, start) ||
+    before.slice(end) !== after.slice(start + inserted)
+  ) {
+    return editMentions(before, after, mentions);
+  }
+  return mentions.flatMap((m) => {
+    if (m.end <= start) return [m];
+    if (m.start >= end)
+      return [{ ...m, start: m.start + delta, end: m.end + delta }];
+    return [];
+  });
+}
+
 /** Rewrite linked labels while preserving surrounding prose and other spans. */
 export function renameMentions(
   text: string,
@@ -62,7 +93,13 @@ export function insertMention(
   name: string,
 ) {
   const next = text.slice(0, start) + name + text.slice(end);
-  const shifted = editMentions(text, next, mentions);
+  const shifted = editMentionsAtSelection(
+    text,
+    next,
+    mentions,
+    { start, end },
+    start + name.length,
+  );
   return {
     text: next,
     mentions: [

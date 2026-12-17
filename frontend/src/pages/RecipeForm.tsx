@@ -849,6 +849,18 @@ function RecipeEditor({
           ...emptyAction(),
           label: `Step ${index + 1}`,
         };
+        const removed = (action.mentions ?? []).filter(
+          (old) =>
+            !mentions.some((m) => m.source === old.source && m.uid === old.uid),
+        );
+        const keep = (source: MentionDraft["source"], id: string) =>
+          !removed.some((m) => m.source === source && m.uid === id);
+        const ingredientUids = action.ingredientUids.filter((id) =>
+          keep("ingredient", id),
+        );
+        const inputStepUids = action.inputStepUids.filter((id) =>
+          keep("result", id),
+        );
         return {
           ...st,
           text,
@@ -857,12 +869,15 @@ function RecipeEditor({
             mentions,
             ingredientUids:
               selected?.source === "ingredient"
-                ? [...new Set([...action.ingredientUids, selected.uid])]
-                : action.ingredientUids,
+                ? [...new Set([...ingredientUids, selected.uid])]
+                : ingredientUids,
             inputStepUids:
               selected?.source === "result"
-                ? [...new Set([...action.inputStepUids, selected.uid])]
-                : action.inputStepUids,
+                ? [...new Set([...inputStepUids, selected.uid])]
+                : inputStepUids,
+            allocations: action.allocations?.filter((a) =>
+              keep(a.source, a.uid),
+            ),
           },
         };
       }),
@@ -1010,15 +1025,6 @@ function RecipeEditor({
         )
       )
         issues.input_step_ids = "Remove or repair unavailable results.";
-      if (
-        action.inputStepUids.some(
-          (id) =>
-            state.steps.findIndex((s) => s.uid === id) >=
-            state.steps.findIndex((s) => s.uid === step.uid),
-        )
-      )
-        issues.input_step_ids =
-          "Move the result before this step or remove its link.";
       if (
         action.prerequisiteUids.some(
           (id) => !state.steps.some((s) => s.uid === id && s.text.trim()),
