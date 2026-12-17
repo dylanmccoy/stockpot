@@ -184,6 +184,7 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
   const ingredients = recipe.ingredients.length
     ? recipe.ingredients.map(ingredientReadToDraft)
     : [blankIngredient()];
+  const stepUids = recipe.steps.map(() => uid());
   return {
     title: recipe.title,
     cuisine: recipe.cuisine ?? "",
@@ -196,12 +197,21 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
     steps: recipe.steps.map((text, index) => {
       const action = recipe.step_actions?.[index];
       return {
-        uid: uid(),
+        uid: stepUids[index],
         serverId: recipe.step_ids[index] ?? null,
         text,
         action: action
           ? {
               label: action.label,
+              outputName: action.output_name ?? "",
+              inputStepUids: (action.input_step_ids ?? []).flatMap((id) => {
+                const index = recipe.step_ids.indexOf(id);
+                return index < 0 ? [] : [stepUids[index]];
+              }),
+              prerequisiteUids: (action.prerequisite_step_ids ?? []).flatMap((id) => {
+                const index = recipe.step_ids.indexOf(id);
+                return index < 0 ? [] : [stepUids[index]];
+              }),
               ingredientUids: action.ingredient_ids.flatMap((id) => {
                 const row = ingredients.find((item) => item.serverId === id);
                 return row ? [row.uid] : [];
@@ -311,6 +321,9 @@ export function buildRecipeCreate(state: RecipeFormState): RecipeCreate {
             text,
             action: {
               label: action.label.trim(),
+              output_name: action.outputName.trim() || null,
+              input_step_positions: action.inputStepUids.map((uid) => state.steps.filter((step) => step.text.trim()).findIndex((step) => step.uid === uid)),
+              prerequisite_step_positions: action.prerequisiteUids.map((uid) => state.steps.filter((step) => step.text.trim()).findIndex((step) => step.uid === uid)),
               ingredient_positions: action.ingredientUids.map((uid) =>
                 ingredientRowsToSubmit(state).findIndex(
                   (row) => row.uid === uid,
@@ -805,6 +818,8 @@ function RecipeEditor({
                       number={i + 1}
                       action={step.action}
                       ingredients={state.ingredients}
+                      steps={state.steps}
+                      stepUid={step.uid}
                       onChange={(action) => setAction(step.uid, action)}
                       onRemove={() => setAction(step.uid, null)}
                       errors={errors}

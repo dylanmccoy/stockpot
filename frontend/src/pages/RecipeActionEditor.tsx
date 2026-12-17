@@ -4,6 +4,9 @@ import styles from "./RecipeForm.module.css";
 export interface ActionDraft {
   label: string;
   ingredientUids: string[];
+  outputName: string;
+  inputStepUids: string[];
+  prerequisiteUids: string[];
   equipment: string[];
   temperature: string;
   activeMinutes: string;
@@ -13,6 +16,9 @@ export interface ActionDraft {
 export const emptyAction = (): ActionDraft => ({
   label: "",
   ingredientUids: [],
+  outputName: "",
+  inputStepUids: [],
+  prerequisiteUids: [],
   equipment: [""],
   temperature: "",
   activeMinutes: "",
@@ -23,6 +29,8 @@ interface ActionEditorProps {
   number: number;
   action: ActionDraft;
   ingredients: Array<{ uid: string; item: string }>;
+  steps: Array<{ uid: string; text: string; action?: ActionDraft | null }>;
+  stepUid: string;
   onChange: (action: ActionDraft) => void;
   onRemove: () => void;
   errors: Record<string, string>;
@@ -32,6 +40,8 @@ export function RecipeActionEditor({
   number,
   action,
   ingredients,
+  steps,
+  stepUid,
   onChange,
   onRemove,
   errors,
@@ -40,6 +50,53 @@ export function RecipeActionEditor({
     onChange({ ...action, ...next });
   return (
     <div className={styles.actionEditor}>
+      <Field label="Named result (optional)">
+        <Input
+          aria-label={`Result name for step ${number}`}
+          value={action.outputName}
+          onChange={(e) => patch({ outputName: e.target.value })}
+        />
+      </Field>
+      <fieldset>
+        <legend>Results used by step {number}</legend>
+        {steps.map((step, index) =>
+          step.uid !== stepUid && step.action?.outputName.trim() ? (
+            <label key={step.uid}>
+              <input
+                type="checkbox"
+                aria-label={`Use result ${step.action.outputName} from step ${index + 1} in step ${number}`}
+                checked={action.inputStepUids.includes(step.uid)}
+                onChange={(e) => patch({
+                  inputStepUids: e.target.checked
+                    ? [...action.inputStepUids, step.uid]
+                    : action.inputStepUids.filter((id) => id !== step.uid),
+                })}
+              />
+              Step {index + 1} — {step.action.outputName}
+            </label>
+          ) : null,
+        )}
+      </fieldset>
+      <fieldset>
+        <legend>Steps that must finish before step {number}</legend>
+        {steps.map((step, index) =>
+          step.uid !== stepUid && step.text.trim() ? (
+            <label key={step.uid}>
+              <input
+                type="checkbox"
+                aria-label={`Step ${index + 1} must precede step ${number}`}
+                checked={action.prerequisiteUids.includes(step.uid)}
+                onChange={(e) => patch({
+                  prerequisiteUids: e.target.checked
+                    ? [...action.prerequisiteUids, step.uid]
+                    : action.prerequisiteUids.filter((id) => id !== step.uid),
+                })}
+              />
+              Step {index + 1} — {step.text}
+            </label>
+          ) : null,
+        )}
+      </fieldset>
       <Field label="Compact action label" error={errors["label"]}>
         <Input
           aria-label={`Action label for step ${number}`}

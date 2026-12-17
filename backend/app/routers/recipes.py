@@ -282,15 +282,21 @@ def _apply_actions(
     elements: list[str | RecipeStepIn],
     ingredients: list[RecipeIngredient],
 ) -> None:
-    """Resolve action references against the replacement's ingredient occurrences."""
+    """Resolve references after step IDs are allocated, then validate the graph."""
     valid_ids = {row.id for row in ingredients}
+    step_ids = {step.id for step in steps}
+
+    def resolve(ids: list[int], positions: list[int]) -> list[int]:
+        if any(pos >= len(steps) for pos in positions):
+            raise HTTPException(status_code=422, detail="Unknown step position")
+        result = ids + [steps[pos].id for pos in positions]
+        if len(result) != len(set(result)) or not set(result) <= step_ids:
+            raise HTTPException(status_code=422, detail="Unknown or repeated step reference")
+        return result
+
     for step, element in zip(steps, elements, strict=True):
         supplied = isinstance(element, RecipeStepIn) and "action" in element.model_fields_set
         if not supplied:
-            if step.action and not step.text.strip():
-                raise HTTPException(status_code=422, detail="A structured action requires a full instruction")
-            if step.action and not set(step.action.data["ingredient_ids"]) <= valid_ids:
-                raise _identity_error("Action ingredient")
             continue
         action = element.action
         if action is None:
@@ -303,12 +309,62 @@ def _apply_actions(
         ]
         if len(ids) != len(set(ids)) or not set(ids) <= valid_ids:
             raise _identity_error("Action ingredient")
-        data = action.model_dump(exclude={"ingredient_ids", "ingredient_positions"})
+        data = action.model_dump(exclude={
+            "ingredient_ids", "ingredient_positions", "input_step_ids",
+            "input_step_positions", "prerequisite_step_ids", "prerequisite_step_positions",
+        })
         data["ingredient_ids"] = ids
+        data["input_step_ids"] = resolve(action.input_step_ids, action.input_step_positions)
+        data["prerequisite_step_ids"] = resolve(
+            action.prerequisite_step_ids, action.prerequisite_step_positions
+        )
         if step.action is None:
             step.action = RecipeStepAction(data=data)
         else:
             step.action.data = data
+
+    by_id = {step.id: step for step in steps}
+    positions = {step.id: index for index, step in enumerate(steps)}
+    edges: dict[int, list[int]] = {}
+    for step in steps:
+        if not step.action:
+            edges[step.id] = []
+            continue
+        data = step.action.data
+        if not step.text.strip():
+            raise HTTPException(status_code=422, detail="A structured action requires a full instruction")
+        if not set(data["ingredient_ids"]) <= valid_ids:
+            raise _identity_error("Action ingredient")
+        inputs = data.get("input_step_ids", [])
+        dependencies = inputs + data.get("prerequisite_step_ids", [])
+        for ref in dependencies:
+            if ref not in by_id:
+                raise HTTPException(status_code=422, detail=f"Step {positions[step.id] + 1} references a missing step")
+        for ref in inputs:
+            if not by_id[ref].action or not by_id[ref].action.data.get("output_name"):
+                raise HTTPException(status_code=422, detail=f"Step {positions[step.id] + 1} requires a named output from step {positions[ref] + 1}")
+        edges[step.id] = dependencies
+
+    visiting: set[int] = set()
+    visited: set[int] = set()
+
+    def visit(identity: int) -> None:
+        if identity in visiting:
+            raise HTTPException(status_code=422, detail=f"Dependency cycle involving step {positions[identity] + 1}")
+        if identity in visited:
+            return
+        visiting.add(identity)
+        for prerequisite in edges[identity]:
+            visit(prerequisite)
+        visiting.remove(identity)
+        visited.add(identity)
+
+    for step in steps:
+        visit(step.id)
+    for identity, dependencies in edges.items():
+        for prerequisite in dependencies:
+            if positions[prerequisite] >= positions[identity]:
+                raise HTTPException(status_code=422, detail=f"Step {positions[identity] + 1} must follow step {positions[prerequisite] + 1}")
 
 
 def _req_lines(recipe: Recipe, multiplier: float) -> list[ReqLine]:
@@ -390,8 +446,9 @@ def create_recipe(
         RecipeStep(position=position, text=text)
         for position, text in enumerate(recipe.steps)
     ]
-    _apply_actions(recipe.step_records, payload.steps, recipe.ingredients)
     db.add(recipe)
+    db.flush()
+    _apply_actions(recipe.step_records, payload.steps, recipe.ingredients)
     db.flush()  # populate ids / positions; TransactionRoute owns the commit
     return recipe
 
@@ -510,7 +567,6 @@ def update_recipe(
         explicit_identities=explicit_identities,
     )
 
-    _apply_actions(step_records, payload.steps, children)
 
     for key, value in payload.model_dump(
         exclude={"ingredients", "steps", "identity_mode"}
@@ -518,6 +574,8 @@ def update_recipe(
         setattr(recipe, key, value)
     recipe.ingredients = children
     recipe.step_records = step_records
+    db.flush()
+    _apply_actions(step_records, payload.steps, children)
     # Set explicitly rather than leaning on `onupdate`: a PUT that changes only
     # the ingredient list leaves the `recipes` row itself clean, and `onupdate`
     # would not fire.
