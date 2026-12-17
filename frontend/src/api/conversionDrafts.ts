@@ -8,6 +8,8 @@ import type {
 } from "../types";
 
 export const conversionDraftsApi = {
+  websitePreview: (url: string) =>
+    client.post<ConversionDraft>("/website-import/preview", { url }),
   redactManualSource: (source: string) =>
     client.post<{ source: string }>("/conversion-drafts/manual-prompt/redact", {
       source,
