@@ -1,3 +1,4 @@
+import { foodSources } from "./foodSources";
 import type { RecipeRead } from "../types";
 
 export type DiagramWidth = "compact" | "normal" | "wide";
@@ -61,15 +62,9 @@ export function canSwapStages<T extends DiagramAction>(left: T[], right: T[]): b
   return left.every((a) => right.every((b) => {
     if (!a.action || !b.action) return false;
     const depends = (x: T, y: T) =>
-      [...(x.action?.input_step_ids ?? []), ...(x.action?.prerequisite_step_ids ?? []),
-       ...(x.action?.allocations ?? []).filter((link) => link.source === "result").map((link) => link.source_id),
-       ...(x.action?.mentions ?? []).filter((link) => link.source === "result").map((link) => link.source_id)].includes(y.id);
+      [...foodSources(x.action, "result"), ...(x.action?.prerequisite_step_ids ?? [])].includes(y.id);
     if (depends(a, b) || depends(b, a)) return false;
-    const ingredients = (x: T) => new Set([
-      ...(x.action?.ingredient_ids ?? []),
-      ...(x.action?.allocations ?? []).filter((link) => link.source === "ingredient").map((link) => link.source_id),
-      ...(x.action?.mentions ?? []).filter((link) => link.source === "ingredient").map((link) => link.source_id),
-    ]);
+    const ingredients = (x: T) => new Set(foodSources(x.action, "ingredient"));
     const allocated = (x: T, id: number) =>
       (x.action?.allocations ?? []).some((link) => link.source === "ingredient" && link.source_id === id);
     const other = ingredients(b);

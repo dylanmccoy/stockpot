@@ -51,6 +51,11 @@ test("diagram refinements survive reload without changing the recipe", async ({ 
   await page.getByRole("button", { name: "Table", exact: true }).click();
   await expect(table.locator('th[data-width="wide"]')).toBeVisible();
   await expect(table.getByRole("rowheader").first()).toContainText("Eggs");
+  const columnLeft = async (name: string) =>
+    table.getByRole("button", { name: `Details for ${name}` }).evaluate(
+      (button) => button.closest("td")!.getBoundingClientRect().left,
+    );
+  expect(await columnLeft("Beat eggs")).toBeGreaterThan(await columnLeft("Finish flour"));
   await page.getByRole("button", { name: "Traditional", exact: true }).click();
   await expect(page.getByText("Sift the flour.", { exact: true })).toBeVisible();
   await expect(page.getByText("Beat the eggs.", { exact: true })).toBeVisible();
@@ -65,4 +70,5 @@ test("diagram refinements survive reload without changing the recipe", async ({ 
   await page.getByText("Refine diagram layout").click();
   await page.getByRole("button", { name: "Restore automatic layout" }).click();
   await expect(table.locator('th[data-width="wide"]')).toHaveCount(0);
+  expect(await columnLeft("Beat eggs")).toBeLessThan(await columnLeft("Finish flour"));
 });
