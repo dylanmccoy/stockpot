@@ -1379,3 +1379,132 @@ def test_explicit_ids_are_reserved_before_legacy_value_matching(
     assert body["ingredients"][1]["quantity"] == 2
     assert body["step_ids"] == [second_step, first_step]
     assert body["steps"] == ["Mix", "Mix gently"]
+
+
+def test_divided_ingredient_uses_one_total_and_reports_remaining(auth_client: TestClient) -> None:
+    response = auth_client.post("/api/recipes", json={
+        "title": "Butter sauce",
+        "ingredients": [{"item": "butter", "quantity": 100, "unit": "g"}],
+        "steps": [
+            {"text": "Melt butter", "action": {
+                "label": "Melt", "ingredient_positions": [0],
+                "allocations": [{"source": "ingredient", "source_position": 0,
+                                 "mode": "amount", "amount": 70, "unit": "g"}],
+            }},
+            {"text": "Finish with remaining butter", "action": {
+                "label": "Finish", "ingredient_positions": [0],
+                "allocations": [{"source": "ingredient", "source_position": 0, "mode": "remainder"}],
+            }},
+        ],
+    })
+    assert response.status_code == 201, response.text
+    recipe = response.json()
+    assert recipe["allocation_issues"] == []
+    assert [b["remaining"] for b in recipe["allocation_balances"]] == [30, 0]
+    reopened = auth_client.get(f"/api/recipes/{recipe['id']}").json()
+    assert reopened["allocation_balances"] == recipe["allocation_balances"]
+    assert len(reopened["ingredients"]) == 1
+    availability = auth_client.get(f"/api/recipes/{recipe['id']}/availability").json()
+    assert len(availability["lines"]) == 1
+    assert availability["lines"][0]["need"] == 100
+
+
+@pytest.mark.parametrize(("allocations", "message"), [
+    ([{"mode": "amount", "amount": 120, "unit": "g"}], "exceed"),
+    ([{"mode": "proportion", "amount": 0.5}], "unassigned"),
+    ([{"mode": "amount", "amount": 10, "unit": "ml"}], "incompatible"),
+    ([{"mode": "remainder"}, {"mode": "remainder"}], "one remainder"),
+])
+def test_incomplete_allocations_are_reported_on_saved_drafts(
+    auth_client: TestClient, allocations: list[dict], message: str,
+) -> None:
+    response = auth_client.post("/api/recipes", json={
+        "title": "Butter", "ingredients": [{"item": "butter", "quantity": 100, "unit": "g"}],
+        "steps": [{"text": "Use butter", "action": {
+            "label": "Use", "ingredient_positions": [0],
+            "allocations": [{"source": "ingredient", "source_position": 0, **allocation}],
+        }} for allocation in allocations],
+    })
+    assert response.status_code == 201, response.text
+    assert any(message in issue for issue in response.json()["allocation_issues"])
+
+
+def test_reserved_water_is_internal_and_reopens(auth_client: TestClient) -> None:
+    response = auth_client.post("/api/recipes", json={
+        "title": "Carbonara", "ingredients": [{"item": "water", "quantity": 500, "unit": "ml"}],
+        "steps": [
+            {"text": "Reserve water", "action": {
+                "label": "Reserve", "ingredient_positions": [0], "output_name": "Pasta water",
+                "output_quantity": 150, "output_unit": "ml",
+            }},
+            {"text": "Emulsify", "action": {
+                "label": "Emulsify", "input_step_positions": [0],
+                "allocations": [{"source": "result", "source_position": 0, "mode": "remainder"}],
+            }},
+        ],
+    })
+    assert response.status_code == 201, response.text
+    recipe = response.json()
+    assert recipe["allocation_issues"] == []
+    assert recipe["step_actions"][1]["allocations"][0]["source_id"] == recipe["step_ids"][0]
+    reopened = auth_client.get(f"/api/recipes/{recipe['id']}").json()
+    assert reopened["step_actions"] == recipe["step_actions"]
+    assert len(reopened["ingredients"]) == 1
+    assert auth_client.get(f"/api/recipes/{recipe['id']}/availability").json()["lines"][0]["need"] == 500
+    groceries = auth_client.post("/api/grocery", json={"recipe_ids": [recipe["id"]]})
+    assert groceries.status_code == 201, groceries.text
+    items = groceries.json()["items"]
+    assert len(items) == 1
+    assert items[0]["quantity"] == 500
+    assert items[0]["unit"] == "ml"
+
+
+def test_allocations_convert_units_and_preserve_to_taste(auth_client: TestClient) -> None:
+    response = auth_client.post("/api/recipes", json={
+        "title": "Seasoned butter",
+        "ingredients": [
+            {"item": "butter", "quantity": 100, "unit": "g"},
+            {"item": "salt"},
+        ],
+        "steps": [
+            {"text": "Melt", "action": {
+                "label": "Melt", "ingredient_positions": [0, 1],
+                "allocations": [
+                    {"source": "ingredient", "source_position": 0, "mode": "amount",
+                     "amount": 0.07, "unit": "kg"},
+                    {"source": "ingredient", "source_position": 1, "mode": "to_taste"},
+                ],
+            }},
+            {"text": "Finish", "action": {
+                "label": "Finish", "ingredient_positions": [0],
+                "allocations": [{"source": "ingredient", "source_position": 0,
+                                 "mode": "proportion", "amount": 0.3}],
+            }},
+        ],
+    })
+    assert response.status_code == 201, response.text
+    recipe = response.json()
+    assert recipe["allocation_issues"] == []
+    assert [b["remaining"] for b in recipe["allocation_balances"]] == [30, 0]
+    assert recipe["step_actions"][0]["allocations"][1]["mode"] == "to_taste"
+
+
+def test_remainder_can_precede_an_independent_portion(auth_client: TestClient) -> None:
+    response = auth_client.post("/api/recipes", json={
+        "title": "Butter",
+        "ingredients": [{"item": "butter", "quantity": 100, "unit": "g"}],
+        "steps": [
+            {"text": "Use remainder", "action": {
+                "label": "Use", "ingredient_positions": [0],
+                "allocations": [{"source": "ingredient", "source_position": 0, "mode": "remainder"}],
+            }},
+            {"text": "Use more", "action": {
+                "label": "Use", "ingredient_positions": [0],
+                "allocations": [{"source": "ingredient", "source_position": 0,
+                                 "mode": "amount", "amount": 20, "unit": "g"}],
+            }},
+        ],
+    })
+    assert response.status_code == 201, response.text
+    assert response.json()["allocation_issues"] == []
+    assert [b["remaining"] for b in response.json()["allocation_balances"]] == [20, 0]

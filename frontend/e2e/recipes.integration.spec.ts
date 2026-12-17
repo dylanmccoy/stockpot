@@ -818,3 +818,97 @@ test("pancake results connect branches and survive a rejected cyclic edit", asyn
     page.getByLabel("Use result Wet from step 1 in step 2"),
   ).toBeChecked();
 });
+
+test("divided butter survives editor reload", async ({ page, request }) => {
+  await signIn(page, request);
+  await page.goto("/recipes/new");
+  await page.getByLabel(/^Title/).fill("Divided butter");
+  await page.getByLabel("Item for ingredient 1").fill("butter");
+  await page.getByLabel("Quantity for ingredient 1").fill("100");
+  await page.getByLabel("Unit for ingredient 1").fill("g");
+  for (const n of [1, 2]) {
+    await page.getByRole("button", { name: "Add step" }).click();
+    await page.getByLabel(`Step ${n}`, { exact: true }).fill(`Use butter ${n}`);
+    await page.getByLabel(`Structure step ${n}`).click();
+    await page.getByLabel(`Action label for step ${n}`).fill("Use");
+    await page.getByLabel(`Use butter (ingredient 1) for step ${n}`).check();
+  }
+  await page.getByLabel("Portion of butter for step 1").selectOption("amount");
+  await page.getByLabel("Portion amount of butter for step 1").fill("70");
+  await page.getByLabel("Portion unit of butter for step 1").fill("g");
+  await page
+    .getByLabel("Portion of butter for step 2")
+    .selectOption("remainder");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Divided butter" }),
+  ).toBeVisible();
+  await expect(page.getByText(/30 g remaining/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/30 g remaining/)).toBeVisible();
+  const id = Number(new URL(page.url()).pathname.split("/").pop());
+  await page.goto(`/recipes/${id}/edit`);
+  await expect(page.getByLabel("Portion of butter for step 1")).toHaveValue(
+    "amount",
+  );
+  await expect(
+    page.getByLabel("Portion amount of butter for step 1"),
+  ).toHaveValue("70");
+  await expect(page.getByLabel("Portion of butter for step 2")).toHaveValue(
+    "remainder",
+  );
+});
+
+test("reserved cooking water is reused without additional grocery demand", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.goto("/recipes/new");
+  await page.getByLabel(/^Title/).fill("Reserved pasta water");
+  await page.getByLabel("Item for ingredient 1").fill("water");
+  await page.getByLabel("Quantity for ingredient 1").fill("500");
+  await page.getByLabel("Unit for ingredient 1").fill("ml");
+  for (const n of [1, 2]) {
+    await page.getByRole("button", { name: "Add step" }).click();
+    await page
+      .getByLabel(`Step ${n}`, { exact: true })
+      .fill(n === 1 ? "Reserve cooking water" : "Emulsify with reserved water");
+    await page.getByLabel(`Structure step ${n}`).click();
+    await page
+      .getByLabel(`Action label for step ${n}`)
+      .fill(n === 1 ? "Reserve" : "Emulsify");
+  }
+  await page.getByLabel("Use water (ingredient 1) for step 1").check();
+  await page.getByLabel("Result name for step 1").fill("Pasta water");
+  await page.getByLabel("Result amount for step 1").fill("150");
+  await page.getByLabel("Result unit for step 1").fill("ml");
+  await page.getByLabel("Use result Pasta water from step 1 in step 2").check();
+  await page
+    .getByLabel("Portion of Pasta water for step 2")
+    .selectOption("remainder");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Reserved pasta water" }),
+  ).toBeVisible();
+  const id = Number(new URL(page.url()).pathname.split("/").pop());
+  const token = await page.evaluate(
+    (key) => localStorage.getItem(key),
+    TOKEN_KEY,
+  );
+  const headers = { authorization: `Bearer ${token}` };
+  const response = await request.get(`/api/recipes/${id}/availability`, {
+    headers,
+  });
+  expect(response.ok()).toBeTruthy();
+  const availability = await response.json();
+  expect(availability.lines).toHaveLength(1);
+  expect(availability.lines[0].need).toBe(500);
+  await page.reload();
+  await expect(page.getByText(/0 ml remaining/)).toBeVisible();
+  await page.goto(`/recipes/${id}/edit`);
+  await expect(page.getByLabel("Result amount for step 1")).toHaveValue("150");
+  await expect(
+    page.getByLabel("Portion of Pasta water for step 2"),
+  ).toHaveValue("remainder");
+});

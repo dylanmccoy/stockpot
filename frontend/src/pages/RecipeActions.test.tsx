@@ -59,6 +59,85 @@ describe("structured recipe actions", () => {
       ],
     });
   });
+  it("saves measured portions and a remainder against one ingredient", async () => {
+    const user = userEvent.setup();
+    let body: unknown;
+    server.use(
+      http.post("/api/recipes", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(sampleRecipe, { status: 201 });
+      }),
+    );
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <MemoryRouter>
+          <ToastProvider>
+            <RecipeForm mode="create" />
+          </ToastProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText(/^Title/), "Butter sauce");
+    await user.type(screen.getByLabelText("Item for ingredient 1"), "butter");
+    await user.type(screen.getByLabelText("Quantity for ingredient 1"), "100");
+    await user.type(screen.getByLabelText("Unit for ingredient 1"), "g");
+    for (const n of [1, 2]) {
+      await user.click(screen.getByRole("button", { name: "Add step" }));
+      await user.type(
+        screen.getByLabelText(`Step ${n}`, { exact: true }),
+        "Use butter",
+      );
+      await user.click(screen.getByLabelText(`Structure step ${n}`));
+      await user.type(
+        screen.getByLabelText(`Action label for step ${n}`),
+        "Use",
+      );
+      await user.click(
+        screen.getByLabelText(`Use butter (ingredient 1) for step ${n}`),
+      );
+    }
+    await user.selectOptions(
+      screen.getByLabelText("Portion of butter for step 1"),
+      "amount",
+    );
+    await user.type(
+      screen.getByLabelText("Portion amount of butter for step 1"),
+      "70",
+    );
+    await user.type(
+      screen.getByLabelText("Portion unit of butter for step 1"),
+      "g",
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Portion of butter for step 2"),
+      "remainder",
+    );
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    expect(body).toMatchObject({
+      steps: [
+        {
+          action: {
+            allocations: [
+              {
+                source: "ingredient",
+                source_position: 0,
+                mode: "amount",
+                amount: 70,
+                unit: "g",
+              },
+            ],
+          },
+        },
+        {
+          action: {
+            allocations: [
+              { source: "ingredient", source_position: 0, mode: "remainder" },
+            ],
+          },
+        },
+      ],
+    });
+  });
   it("warns before removing a linked ingredient and rejects invalid timing", async () => {
     const user = userEvent.setup();
     let called = false;

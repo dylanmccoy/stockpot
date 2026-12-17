@@ -39,6 +39,8 @@ export const sampleRecipe: RecipeRead = {
   steps: ["Whisk the dry ingredients", "Fold in the wet", "Griddle"],
   step_ids: [30, 31, 32],
   step_actions: [null, null, null],
+  allocation_issues: [],
+  allocation_balances: [],
   created_at: NOW,
   updated_at: NOW,
   photo_path: null,
