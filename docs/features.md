@@ -51,7 +51,7 @@ and unscheduled — not rejected.
 - Keep server-side inventory math canonical and auditable.
 - Preserve raw source evidence when imports or OCR create editable records.
 - Keep forward-only actions explicit and snapshot what was actually applied.
-- Keep manual workflows independent of AI. Hosted conversion is an optional, explicitly configured exception requiring per-request consent and a destination and payload preview.
+- Keep manual workflows independent of AI. Hosted conversion is an optional, explicitly configured exception requiring per-request consent and a destination and payload preview. See [hosted conversion](hosted-conversion.md).
 
 ## Larger deferred capabilities
 

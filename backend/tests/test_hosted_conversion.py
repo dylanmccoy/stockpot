@@ -110,3 +110,55 @@ def test_hosted_is_disabled_by_default(auth_client, test_settings):
 def test_hosted_requires_safe_https_endpoint(endpoint):
     with pytest.raises(ValidationError):
         HostedAIProvider(endpoint=endpoint, model="cook", api_key="secret")
+
+
+def test_hosted_retry_requires_review_before_approval(auth_client, hosted_provider):
+    calls, result = hosted_provider
+    draft = auth_client.post("/api/conversion-drafts", json={"source_text": "Soup"}).json()
+    base = f"/api/conversion-drafts/{draft['id']}"
+    edited = auth_client.patch(base, json={"revision": draft["revision"], "proposal": {"title": "My soup"}}).json()
+    preview = auth_client.get(base + "/hosted-ai/preview?provider=external").json()
+    body = {"revision": edited["revision"], "provider": "external", "preview_token": preview["token"], "consent": True}
+    for consent in (1, 1.0, "true"):
+        assert auth_client.post(base + "/hosted-ai", json={**body, "consent": consent}).status_code == 422
+    result["status"] = 401
+    assert auth_client.post(base + "/hosted-ai", json=body).status_code == 502
+    assert auth_client.get(base).json()["proposal"]["title"] == "My soup"
+    result["status"] = 200
+    response = auth_client.post(base + "/hosted-ai", json=body)
+    assert response.status_code == 200, response.text
+    converted = response.json()
+    assert converted["proposal"]["title"] == "My soup"
+    assert len(calls) == 2
+    assert auth_client.post(base + "/approve", json={"revision": converted["revision"]}).status_code == 422
+    reviewed = auth_client.patch(base, json={"revision": converted["revision"], "proposal": converted["proposal"],
+                                           "reviewed_flags": list(range(len(converted["flags"])))})
+    assert reviewed.status_code == 200, reviewed.text
+    approved = auth_client.post(base + "/approve", json={"revision": reviewed.json()["revision"]})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+    assert len(calls) == 2
+
+
+def test_manual_export_redacts_configured_keys_without_contacting_provider(auth_client, hosted_provider):
+    calls, _ = hosted_provider
+    response = auth_client.post("/api/conversion-drafts/manual-prompt/redact", json={"source": "Soup private-provider-key"})
+    assert response.status_code == 200
+    assert response.json() == {"source": "Soup [credential removed]"}
+    assert calls == []
+
+
+def test_invalid_configuration_does_not_log_secrets():
+    from app.config import Settings
+
+    for create in (
+        lambda: HostedAIProvider(endpoint="https://provider.example/v1/chat/completions", model="cook",
+                                 api_key="sensitive key"),
+        lambda: Settings(hosted_ai_providers={"cloud": {"endpoint": "https://provider.example/v1/chat/completions",
+                                                       "api_key": "sensitive-key"}}),
+        lambda: HostedAIProvider(endpoint="https://provider.example/sensitive-key/chat/completions", model="cook",
+                                 api_key="sensitive-key"),
+    ):
+        with pytest.raises(ValidationError) as error:
+            create()
+        assert "sensitive" not in str(error.value)

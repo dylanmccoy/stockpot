@@ -1,21 +1,37 @@
 import { client } from "./client";
 import type {
   ConversionDraft,
+  HostedAIPreview,
   LocalAIProvider,
   LocalAIPreview,
   LocalAITest,
 } from "../types";
 
 export const conversionDraftsApi = {
+  redactManualSource: (source: string) =>
+    client.post<{ source: string }>("/conversion-drafts/manual-prompt/redact", {
+      source,
+    }),
   hostedProviders: () =>
     client.get<LocalAIProvider[]>("/conversion-drafts/hosted-ai/providers"),
   hostedPreview: (id: number, name: string) =>
-    client.get<{ endpoint: string; payload: Record<string, unknown>; token: string }>(
-      "/conversion-drafts/" + id + "/hosted-ai/preview?provider=" + encodeURIComponent(name),
+    client.get<HostedAIPreview>(
+      "/conversion-drafts/" +
+        id +
+        "/hosted-ai/preview?provider=" +
+        encodeURIComponent(name),
     ),
-  hostedConvert: (id: number, revision: number, provider: string, previewToken: string) =>
+  hostedConvert: (
+    id: number,
+    revision: number,
+    provider: string,
+    previewToken: string,
+  ) =>
     client.post<ConversionDraft>("/conversion-drafts/" + id + "/hosted-ai", {
-      revision, provider, preview_token: previewToken, consent: true,
+      revision,
+      provider,
+      preview_token: previewToken,
+      consent: true,
     }),
   localProviders: () =>
     client.get<LocalAIProvider[]>("/conversion-drafts/local-ai/providers"),

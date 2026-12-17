@@ -233,6 +233,10 @@ and checks the source revision before saving. Repeated approval returns the
 original result. `GET /provenance/{recipe_id}` returns approved source
 provenance or null.
 
+`POST /manual-prompt/redact` accepts selected `source` text and returns it with
+configured credentials and common credential patterns removed. The manual
+prompt preview and export use this result. This endpoint never contacts a provider.
+
 Hosted conversion is disabled by default. Configured, enabled providers appear in
 `GET /hosted-ai/providers`. `GET /{id}/hosted-ai/preview?provider={name}`
 returns the HTTPS destination, exact JSON payload and preview token without

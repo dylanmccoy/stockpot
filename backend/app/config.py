@@ -4,7 +4,7 @@ from ipaddress import ip_address
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,11 +37,20 @@ class LocalAIProvider(BaseModel):
 class HostedAIProvider(BaseModel):
     """An administrator-configured OpenAI-compatible chat endpoint."""
 
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     endpoint: str
     model: str = Field(min_length=1, max_length=200)
     api_key: SecretStr = Field(min_length=1, repr=False)
     timeout_seconds: int = Field(default=60, ge=1, le=120)
     enabled: bool = False
+
+    @model_validator(mode="after")
+    def protect_public_fields(self):
+        key = self.api_key.get_secret_value()
+        if key in self.endpoint or key in self.model:
+            raise ValueError("Hosted endpoint and model must not contain credentials")
+        return self
 
     @field_validator("api_key")
     @classmethod
@@ -73,12 +82,20 @@ class Settings(BaseSettings):
     """Runtime settings for the recipe application."""
 
     model_config = SettingsConfigDict(
-        env_prefix="RECIPE_", env_file=".env", extra="ignore"
+        env_prefix="RECIPE_", env_file=".env", extra="ignore", hide_input_in_errors=True
     )
 
     local_ai_providers: dict[Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$")], LocalAIProvider] = Field(default_factory=dict)
 
     hosted_ai_providers: dict[Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$")], HostedAIProvider] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def protect_hosted_provider_names(self):
+        keys = [provider.api_key.get_secret_value() for provider in self.hosted_ai_providers.values()]
+        for name, provider in self.hosted_ai_providers.items():
+            if any(key in value for key in keys for value in (name, provider.endpoint, provider.model)):
+                raise ValueError("Hosted provider public fields must not contain credentials")
+        return self
 
     database_url: str = "sqlite:///./recipe.db"
     cors_origins: list[str] = ["http://localhost:5173"]

@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { conversionDraftsApi as api } from "../api/conversionDrafts";
 import { Button } from "../components";
 import { conversionPrompt } from "../lib/conversionPrompt";
 import styles from "./ConversionDrafts.module.css";
@@ -13,7 +15,22 @@ export function ManualConversionPrompt({
   const [material, setMaterial] = useState(source);
   const [feedback, setFeedback] = useState("");
   const preview = useRef<HTMLTextAreaElement>(null);
-  const prompt = conversionPrompt(material, savedRecipe);
+  const [requested, setRequested] = useState(material);
+  useEffect(() => {
+    const timer = setTimeout(() => setRequested(material), 250);
+    return () => clearTimeout(timer);
+  }, [material]);
+  const redaction = useQuery({
+    queryKey: ["manual-prompt-redaction", requested],
+    queryFn: () => api.redactManualSource(requested),
+    enabled: !!requested.trim(),
+    retry: false,
+    gcTime: 0,
+  });
+  const prompt =
+    material === requested && !redaction.isFetching && redaction.data
+      ? conversionPrompt(redaction.data.source, savedRecipe)
+      : "";
 
   async function copy() {
     try {
@@ -65,15 +82,21 @@ export function ManualConversionPrompt({
           readOnly
         />
       </label>
+      {redaction.error && (
+        <p role="alert">
+          Unable to prepare the prompt. Retry before exporting.
+        </p>
+      )}
+      {redaction.error && (
+        <Button variant="secondary" onClick={() => void redaction.refetch()}>
+          Retry prompt
+        </Button>
+      )}
       <div className={styles.actions}>
-        <Button variant="secondary" disabled={!material.trim()} onClick={copy}>
+        <Button variant="secondary" disabled={!prompt} onClick={copy}>
           Copy prompt
         </Button>
-        <Button
-          variant="secondary"
-          disabled={!material.trim()}
-          onClick={download}
-        >
+        <Button variant="secondary" disabled={!prompt} onClick={download}>
           Download prompt
         </Button>
       </div>

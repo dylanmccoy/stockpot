@@ -14,7 +14,7 @@ from app.database import SessionDep, TransactionRoute
 from app.models import ConversionDraft, Recipe
 from app.routers.recipes import create_recipe, update_recipe
 from app.schemas.recipe import RecipeCreate, RecipeRead, RecipeUpdate
-from app.schemas.conversion_drafts import DraftEdit, DraftImport, DraftRead, DraftRevision, DraftStart, LocalDraftRequest, HostedDraftRequest
+from app.schemas.conversion_drafts import DraftEdit, DraftImport, DraftRead, DraftRevision, DraftStart, LocalDraftRequest, HostedDraftRequest, ManualPromptSource
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_access import get_recipe
 from app.services import hosted_ai, local_ai
@@ -549,8 +549,6 @@ def local_convert(draft_id: int, payload: LocalDraftRequest, request: Request, u
         _local_error(error)
     draft = _get(db, draft_id, user)
     _editable(draft, payload.revision)
-    if _validation_errors(response):
-        raise HTTPException(status_code=422, detail="Local provider returned an invalid recipe. Retry or continue manually.")
     return _finish_ai(draft, response, uncertainties, "local_ai")
 
 
@@ -570,6 +568,14 @@ def _finish_ai(draft, response, uncertainties, method):
         draft.reviewed_flags = []
     return _read(draft)
 
+
+
+@router.post("/manual-prompt/redact")
+def redact_manual_prompt(payload: ManualPromptSource, request: Request, user: CurrentUser):
+    source = payload.source
+    for provider in request.app.state.settings.hosted_ai_providers.values():
+        source = source.replace(provider.api_key.get_secret_value(), "[credential removed]")
+    return {"source": _redact_local_source(source)}
 
 
 def _hosted_provider(request: Request, name: str):
