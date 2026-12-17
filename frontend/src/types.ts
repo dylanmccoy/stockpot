@@ -525,4 +525,3 @@ export interface SessionChange {
   label?: string;
   seconds?: number;
 }
-
