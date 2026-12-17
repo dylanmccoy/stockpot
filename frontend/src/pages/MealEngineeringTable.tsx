@@ -1,4 +1,12 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { useNarrowLayout } from "./RecipeLayout";
+import {
+  arrangeBranches,
+  orderedRows,
+  readDiagramLayout,
+} from "./diagramLayout";
+import { KitchenReference } from "./KitchenReference";
+import { MealDishPresentation } from "./MealPresentationViews";
 import { RecipePrintSheet, printResolvedRecipe } from "./RecipePrintSheet";
 import { Link } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
@@ -11,7 +19,11 @@ import type {
   RecipeRead,
   ResolvedRecipe,
 } from "../types";
-import { actionRowSpan, buildStages, mealStepReference } from "./EngineeringTable";
+import {
+  actionRowSpan,
+  buildStages,
+  mealStepReference,
+} from "./EngineeringTable";
 import tableStyles from "./EngineeringTable.module.css";
 import styles from "./MealEngineeringTable.module.css";
 
@@ -46,8 +58,30 @@ function amountLabel(quantity: number | null, unit: string | null) {
     : [formatQuantity(quantity, unit), unit].filter(Boolean).join(" ");
 }
 
-function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
-  const [selected, setSelected] = useState<number | null>(null);
+type MealTraceProps = {
+  selection: Record<string, number | null>;
+  select: (key: string, id: number | null) => void;
+};
+
+function DishRows({
+  dish,
+  width,
+  columnWidths,
+  referenceMode = false,
+  selection,
+  select,
+}: MealTraceProps & {
+  dish: DisplayDish;
+  width: number;
+  columnWidths: Array<"compact" | "normal" | "wide">;
+  referenceMode?: boolean;
+}) {
+  const scope = useId();
+  const refinements = readDiagramLayout(
+    "recipe.diagram-layout." + dish.recipe.id,
+  );
+  const selected = selection[dish.key] ?? null;
+  const setSelected = (id: number | null) => select(dish.key, id);
   const title = `D${dish.number} · ${dish.title} · ${formatQuantity(dish.portions, null)} portions`;
   const heading = (
     <tr>
@@ -106,18 +140,20 @@ function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
       </tbody>
     );
 
-  const actions = buildStages(
-    recipe,
-    new Set(recipe.ingredients.map((row) => row.id)),
-  ).flatMap((stage, stageIndex) =>
+  const stages = arrangeBranches(
+    buildStages(recipe, new Set(recipe.ingredients.map((row) => row.id))),
+    refinements,
+  );
+  const actions = stages.flatMap((stage, stageIndex) =>
     stage.map((action) => ({ ...action, stage: stageIndex + 1 })),
   );
-  const rows = [...recipe.ingredients]
-    .sort((a, b) => a.position - b.position)
-    .map((ingredient) => ({
-      id: ingredient.id,
-      ingredient: ingredient as typeof ingredient | null,
-    }));
+  const rows = orderedRows(
+    [...recipe.ingredients].sort((a, b) => a.position - b.position),
+    refinements.rows,
+  ).map((ingredient) => ({
+    id: ingredient.id,
+    ingredient: ingredient as typeof ingredient | null,
+  }));
   if (actions.some((action) => action.rows.has(-1)) || !rows.length)
     rows.push({ id: -1, ingredient: null });
   const reference = (id: number) => {
@@ -145,7 +181,7 @@ function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
     ].filter((id) => recipe.step_ids.includes(id));
   const goToAction = (id: number) => {
     setSelected(id);
-    const target = document.getElementById(`meal-d${dish.number}-step-${id}`);
+    const target = document.getElementById(`${scope}-step-${id}`);
     target?.scrollIntoView?.({ block: "nearest", inline: "center" });
     target?.focus({ preventScroll: true });
   };
@@ -189,10 +225,14 @@ function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
               "Method"
             )}
           </th>
-          {actions.map((action) => {
+          {actions.map((action, actionIndex) => {
             if (!action.rows.has(row.id))
               return (
-                <td key={action.id} className={tableStyles.waiting}>
+                <td
+                  key={action.id}
+                  className={tableStyles.waiting}
+                  data-width={columnWidths[actionIndex]}
+                >
                   <span className="sr-only">No action</span>
                 </td>
               );
@@ -202,7 +242,12 @@ function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
             const sources = resultSources(action.action);
             const traced =
               selected === action.id ||
-              (selected !== null && sources.includes(selected));
+              (selected !== null &&
+                (sources.includes(selected) ||
+                  resultSources(
+                    recipe.step_actions[recipe.step_ids.indexOf(selected)] ??
+                      null,
+                  ).includes(action.id)));
             const consumers = actions.filter((candidate) =>
               resultSources(candidate.action).includes(action.id),
             );
@@ -211,6 +256,7 @@ function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
                 key={action.id}
                 rowSpan={span}
                 className={tableStyles.action}
+                data-width={columnWidths[actionIndex]}
                 data-category={action.category}
                 data-traced={traced ? "true" : undefined}
               >
@@ -226,7 +272,7 @@ function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
                     </strong>
                     <button
                       type="button"
-                      id={`meal-d${dish.number}-step-${action.id}`}
+                      id={`${scope}-step-${action.id}`}
                       className={tableStyles.traceButton}
                       aria-pressed={selected === action.id}
                       onClick={() =>
@@ -297,7 +343,7 @@ function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
                         </button>
                       </div>
                     )}
-                    <details>
+                    <details open={referenceMode || undefined}>
                       <summary>Full instruction</summary>
                       <p>{action.instruction}</p>
                     </details>
@@ -321,18 +367,33 @@ function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
 function UnifiedTable({
   dishes,
   title = "Meal engineering table",
-}: {
+  monochrome = false,
+  referenceMode = false,
+  selection,
+  select,
+}: MealTraceProps & {
   dishes: DisplayDish[];
   title?: string;
+  monochrome?: boolean;
+  referenceMode?: boolean;
 }) {
-  const width = Math.max(
-    1,
-    ...dishes.map((dish) =>
-      dish.recipe.structure_complete
-        ? (dish.resolved?.steps.length ?? 0) + 1
-        : 1,
-    ),
-  );
+  const rank = { compact: 0, normal: 1, wide: 2 };
+  const columnWidths: Array<"compact" | "normal" | "wide"> = [];
+  for (const dish of dishes) {
+    if (!dish.recipe.structure_complete || !dish.resolved) continue;
+    const recipe = { ...dish.recipe, ...dish.resolved };
+    const refinements = readDiagramLayout("recipe.diagram-layout." + recipe.id);
+    const actions = arrangeBranches(
+      buildStages(recipe, new Set(recipe.ingredients.map((row) => row.id))),
+      refinements,
+    ).flat();
+    actions.forEach((action, index) => {
+      const width = refinements.widths[action.id] ?? "normal";
+      if (!columnWidths[index] || rank[width] > rank[columnWidths[index]])
+        columnWidths[index] = width;
+    });
+  }
+  const width = columnWidths.length + 1;
   return (
     <div
       className={tableStyles.scroll}
@@ -340,7 +401,7 @@ function UnifiedTable({
       role="region"
       aria-label={`Scrollable ${title}`}
     >
-      <table>
+      <table className={monochrome ? tableStyles.monochrome : undefined}>
         <caption className="sr-only">{title}</caption>
         <thead>
           <tr>
@@ -348,19 +409,30 @@ function UnifiedTable({
               Ingredient / amount
             </th>
             {Array.from({ length: width - 1 }, (_, index) => (
-              <th key={index} scope="col">
+              <th key={index} scope="col" data-width={columnWidths[index]}>
                 Action {index + 1}
               </th>
             ))}
           </tr>
         </thead>
         {dishes.map((dish) => (
-          <DishRows key={dish.key} dish={dish} width={width} />
+          <DishRows
+            key={dish.key}
+            dish={dish}
+            width={width}
+            columnWidths={columnWidths}
+            referenceMode={referenceMode}
+            selection={selection}
+            select={select}
+          />
         ))}
       </table>
     </div>
   );
 }
+
+type MealLayout = "auto" | "table" | "vertical";
+type MealFormat = "traditional" | "engineering";
 
 export function MealEngineeringTable({
   name,
@@ -374,40 +446,71 @@ export function MealEngineeringTable({
   printAvailable?: boolean;
 }) {
   const [grouped, setGrouped] = useState(false);
-  const [printFormat, setPrintFormat] = useState<"traditional" | "engineering">("engineering");
-  const canPrint = printAvailable && dishes.length > 0 && dishes.every((dish) => dish.resolved !== null);
+  const [selection, setSelection] = useState<Record<string, number | null>>({});
+  const select = (key: string, id: number | null) =>
+    setSelection((current) => ({ ...current, [key]: id }));
+  const [screenMono, setScreenMono] = useState(false);
+  const [format, setFormat] = useState<MealFormat>("engineering");
+  const [layout, setLayout] = useState<MealLayout>("auto");
+  const [printFormat, setPrintFormat] = useState<MealFormat | null>(null);
+  const narrow = useNarrowLayout();
+  const vertical = layout === "vertical" || (layout === "auto" && narrow);
+  const canPrint =
+    printAvailable &&
+    dishes.length > 0 &&
+    dishes.every((dish) => dish.resolved !== null);
   const numbered = dishes.map((dish, index) => ({
     ...dish,
     number: dish.number ?? index + 1,
   }));
-  return (
-    <section className={styles.section} aria-label="Meal reference">
-      <h3>Meal engineering reference</h3>
-      <p>
-        Common serving point: {name || "Meal"} ·{" "}
-        {servingTime || "Serve together"}
-      </p>
-      {canPrint && (
-        <RecipePrintSheet title={name || "Meal"} sheets={numbered.flatMap((dish) =>
-          dish.resolved ? [{
-            recipe: printResolvedRecipe(dish.recipe, dish.resolved),
-            multiplier: 1,
-            servings: dish.portions,
-            dishNumber: dish.number,
-            format: printFormat,
-          }] : []
-        )} />
-      )}
+
+  function presentation(kitchen = false, monochrome = screenMono) {
+    const controls = (
       <div className={styles.controls}>
-        <label>Print format{" "}
-          <select value={printFormat} onChange={(event) =>
-            setPrintFormat(event.target.value as "traditional" | "engineering")}>
-            <option value="engineering">Engineering</option>
-            <option value="traditional">Traditional</option>
-          </select>
-        </label>
-        <button type="button" disabled={!canPrint}
-          onClick={() => window.print()}>Print or save meal PDF</button>
+        {!kitchen && (
+          <label>
+            <input
+              type="checkbox"
+              checked={screenMono}
+              onChange={(event) => setScreenMono(event.target.checked)}
+            />{" "}
+            Monochrome
+          </label>
+        )}
+        <div role="group" aria-label="Meal format" className={styles.controls}>
+          {(["engineering", "traditional"] as const).map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              aria-pressed={format === choice}
+              onClick={() => setFormat(choice)}
+            >
+              {choice === "engineering" ? "Engineering" : "Traditional"}
+            </button>
+          ))}
+        </div>
+        {format === "engineering" && (
+          <div
+            role="group"
+            aria-label="Meal layout"
+            className={styles.controls}
+          >
+            {(["auto", "table", "vertical"] as const).map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                aria-pressed={layout === choice}
+                onClick={() => setLayout(choice)}
+              >
+                {choice === "auto"
+                  ? "Auto"
+                  : choice === "table"
+                    ? "Table"
+                    : "Vertical"}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           type="button"
           aria-pressed={!grouped}
@@ -423,21 +526,135 @@ export function MealEngineeringTable({
           Group dishes
         </button>
       </div>
-      {grouped ? (
-        numbered.map((dish) => (
-          <details key={dish.key} className={styles.group}>
-            <summary>
-              {dish.title} · {formatQuantity(dish.portions, null)} portions
-            </summary>
-            <UnifiedTable
-              dishes={[dish]}
-              title={`${dish.title} engineering table`}
-            />
-          </details>
-        ))
-      ) : (
-        <UnifiedTable dishes={numbered} />
+    );
+    const dishView = (dish: DisplayDish) => {
+      if (!dish.resolved)
+        return (
+          <UnifiedTable
+            dishes={[dish]}
+            title={dish.title}
+            selection={selection}
+            select={select}
+          />
+        );
+      return (
+        <MealDishPresentation
+          recipe={printResolvedRecipe(dish.recipe, dish.resolved)}
+          number={dish.number}
+          portions={dish.portions}
+          format={format === "traditional" ? "traditional" : "vertical"}
+          kitchen={kitchen}
+          selected={selection[dish.key] ?? null}
+          onSelect={(id) => select(dish.key, id)}
+        />
+      );
+    };
+    const table = format === "engineering" && !vertical;
+    return (
+      <>
+        {controls}
+        {grouped ? (
+          numbered.map((dish) => (
+            <details
+              key={dish.key}
+              className={styles.group}
+              open={kitchen || undefined}
+            >
+              <summary>
+                {dish.title} · {formatQuantity(dish.portions, null)} portions
+              </summary>
+              {table ? (
+                <UnifiedTable
+                  dishes={[dish]}
+                  title={dish.title + " engineering table"}
+                  monochrome={monochrome}
+                  referenceMode={kitchen}
+                  selection={selection}
+                  select={select}
+                />
+              ) : (
+                dishView(dish)
+              )}
+            </details>
+          ))
+        ) : table ? (
+          <UnifiedTable
+            dishes={numbered}
+            monochrome={monochrome}
+            referenceMode={kitchen}
+            selection={selection}
+            select={select}
+          />
+        ) : (
+          numbered.map((dish) => <div key={dish.key}>{dishView(dish)}</div>)
+        )}
+      </>
+    );
+  }
+
+  return (
+    <section className={styles.section} aria-label="Meal reference">
+      <h3>Meal engineering reference</h3>
+      <p>
+        Common serving point: {name || "Meal"} ·{" "}
+        {servingTime || "Serve together"}
+      </p>
+      {canPrint && (
+        <RecipePrintSheet
+          title={name || "Meal"}
+          sheets={numbered.flatMap((dish) =>
+            dish.resolved
+              ? [
+                  {
+                    recipe: printResolvedRecipe(dish.recipe, dish.resolved),
+                    multiplier: 1,
+                    servings: dish.portions,
+                    dishNumber: dish.number,
+                    format: printFormat ?? format,
+                  },
+                ]
+              : [],
+          )}
+        />
       )}
+      <div className={styles.controls}>
+        <label>
+          Print format{" "}
+          <select
+            value={printFormat ?? format}
+            onChange={(event) =>
+              setPrintFormat(event.target.value as MealFormat)
+            }
+          >
+            <option value="engineering">Engineering</option>
+            <option value="traditional">Traditional</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          disabled={!canPrint}
+          onClick={() => window.print()}
+        >
+          Print or save meal PDF
+        </button>
+        {dishes.length > 0 && (
+          <KitchenReference title={name || "Meal"}>
+            {(monochrome) => (
+              <div className={styles.section}>
+                <button
+                  type="button"
+                  disabled={!canPrint}
+                  onClick={() => window.print()}
+                >
+                  Print or save meal PDF
+                </button>
+                {presentation(true, monochrome)}
+              </div>
+            )}
+          </KitchenReference>
+        )}
+      </div>
+      {presentation()}
     </section>
   );
 }
