@@ -9,7 +9,15 @@ export interface AllocationDraft {
   unit: string;
 }
 
+export interface MentionDraft {
+  source: "ingredient" | "result";
+  uid: string;
+  start: number;
+  end: number;
+}
+
 export interface ActionDraft {
+  mentions?: MentionDraft[];
   allocations?: AllocationDraft[];
   outputQuantity?: string;
   outputUnit?: string;

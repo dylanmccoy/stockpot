@@ -317,7 +317,7 @@ def _apply_actions(
             raise _identity_error("Action ingredient")
         data = action.model_dump(exclude={
             "ingredient_ids", "ingredient_positions", "input_step_ids",
-            "input_step_positions", "prerequisite_step_ids", "prerequisite_step_positions", "allocations",
+            "input_step_positions", "prerequisite_step_ids", "prerequisite_step_positions", "allocations", "mentions",
         })
         data["ingredient_ids"] = ids
         resolved_allocations = []
@@ -346,6 +346,29 @@ def _apply_actions(
             seen_allocations.add(key)
             resolved_allocations.append(allocation.model_dump(exclude={"source_position"}) | {"source_id": identity})
         data["allocations"] = resolved_allocations
+        result_ids = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
+        mentions = []
+        previous_end = 0
+        encoded = step.text.encode("utf-16-le")
+        for mention in sorted(action.mentions, key=lambda m: m.start):
+            pool = ingredients if mention.source == "ingredient" else steps
+            allowed = ids if mention.source == "ingredient" else result_ids
+            if (mention.source_id is None) == (mention.source_position is None):
+                raise HTTPException(status_code=422, detail=f"Step {consumer}: choose one mention source")
+            identity = mention.source_id
+            if mention.source_position is not None:
+                if mention.source_position >= len(pool):
+                    raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown mention source")
+                identity = pool[mention.source_position].id
+            if identity not in allowed or not previous_end <= mention.start < mention.end <= len(encoded) // 2:
+                raise HTTPException(status_code=422, detail=f"Step {consumer}: invalid mention; repair the linked input")
+            try:
+                encoded[mention.start * 2:mention.end * 2].decode("utf-16-le")
+            except UnicodeDecodeError:
+                raise HTTPException(status_code=422, detail=f"Step {consumer}: invalid mention span") from None
+            mentions.append({"source": mention.source, "source_id": identity, "start": mention.start, "end": mention.end})
+            previous_end = mention.end
+        data["mentions"] = mentions
         data["input_step_ids"] = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
         data["prerequisite_step_ids"] = resolve(
             action.prerequisite_step_ids, action.prerequisite_step_positions, consumer, "prerequisite"
