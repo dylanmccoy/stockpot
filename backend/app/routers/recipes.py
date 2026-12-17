@@ -33,6 +33,7 @@ from app.schemas import (
     ResolvedRecipe,
 )
 from app.security import CurrentUser, get_current_user
+from app.services.recipe_access import RECIPE_OPTIONS, ensure_step_records as _ensure_step_records, get_recipe as _get_or_404
 from app.services.recipe_choices import recipe_requirements, resolve_ingredients, resolved_recipe
 from app.services.ingredient_parse import parse_ingredient
 from app.services.inventory_math import StockRow, check_availability, deduct_calc
@@ -50,33 +51,7 @@ router = APIRouter(
 # the whole cleaned line when nothing parses (spec.md §5.2, R-4).
 _PASTED_LINE_MAX = 200
 
-_EAGER = (
-    selectinload(Recipe.ingredients).selectinload(RecipeIngredient.options),
-    selectinload(Recipe.step_records).selectinload(RecipeStep.action),
-    selectinload(Recipe.created_by),
-)
-
-
-def _get_or_404(
-    db: Session, recipe_id: int, *, ensure_steps: bool = False
-) -> Recipe:
-    recipe = db.get(Recipe, recipe_id, options=_EAGER)
-    if recipe is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Recipe not found"
-        )
-    if ensure_steps:
-        _ensure_step_records(db, recipe)
-    return recipe
-
-
-def _ensure_step_records(db: Session, recipe: Recipe) -> None:
-    if not recipe.step_records and recipe.steps:
-        recipe.step_records = [
-            RecipeStep(position=position, text=text)
-            for position, text in enumerate(recipe.steps)
-        ]
-        db.flush()
+_EAGER = RECIPE_OPTIONS
 
 
 def _identity_error(kind: str) -> HTTPException:

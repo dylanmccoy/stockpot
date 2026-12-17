@@ -2,21 +2,19 @@
 
 from datetime import datetime, timedelta
 from math import ceil
-from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
-from app.cooking_models import CookingSession
+from app.models import CookingSession, Meal
 from app.database import SessionDep, TransactionRoute
 from app.models import _utcnow
-from app.routers.meals import _get_meal
-from app.routers.recipes import _get_or_404
-from app.schemas.recipe import PositiveQuantity, RecipeRead
-from app.schemas.common import IngredientSelections
+from app.schemas.cooking_sessions import SessionChange, SessionRead, SessionStart
+from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
+from app.services.recipe_access import get_recipe
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_choices import resolved_recipe
 
@@ -26,39 +24,6 @@ router = APIRouter(
     route_class=TransactionRoute,
     dependencies=[Depends(get_current_user)],
 )
-
-
-class SessionStart(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    recipe_id: int | None = Field(default=None, gt=0)
-    meal_id: int | None = Field(default=None, gt=0)
-    dishes: list[MealDishIn] | None = Field(default=None, min_length=1, max_length=100)
-    title: str | None = Field(default=None, max_length=200)
-    multiplier: PositiveQuantity = 1
-    selections: IngredientSelections = {}
-
-
-class SessionChange(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    revision: int = Field(gt=0)
-    action: Literal[
-        "check", "uncheck", "pause", "resume", "abandon", "guidance",
-        "timer_start", "timer_pause", "timer_resume", "timer_cancel",
-    ]
-    item: str | None = None
-    enabled: bool | None = None
-    timer_id: str | None = None
-    label: str | None = Field(default=None, min_length=1, max_length=120)
-    seconds: int | None = Field(default=None, gt=0, le=604800)
-
-
-class SessionRead(BaseModel):
-    id: int
-    revision: int
-    created_at: datetime
-    updated_at: datetime
-    snapshot: dict
-    progress: dict
 
 
 def _read(session: CookingSession) -> SessionRead:
@@ -76,21 +41,31 @@ def _get(db, session_id):
 
 
 def _snapshot_recipe(db, recipe_id, multiplier, selections, created_at=None):
-    recipe = _get_or_404(db, recipe_id, ensure_steps=True)
+    recipe = get_recipe(db, recipe_id, ensure_steps=True)
     if created_at is not None and recipe.created_at != created_at:
         raise HTTPException(status_code=409, detail="A source recipe changed. Review the meal before starting.")
     source = RecipeRead.model_validate(recipe).model_dump(mode="json")
-    resolved = resolved_recipe(recipe, multiplier, selections).model_dump(mode="json")
+    step_ids = []
+    resolved = resolved_recipe(recipe, multiplier, selections, step_ids=step_ids).model_dump(mode="json")
+    steps = []
+    for identity, text, action in zip(step_ids, resolved["steps"], resolved["step_actions"], strict=True):
+        if action:
+            action = dict(action)
+            action["allocations"] = [
+                {**allocation, "amount": allocation["amount"] * multiplier}
+                if allocation["mode"] == "amount" and allocation["amount"] is not None else allocation
+                for allocation in action["allocations"]
+            ]
+            if action.get("output_quantity") is not None:
+                action["output_quantity"] *= multiplier
+        steps.append({"id": identity, "text": text, "action": action})
     return {
         "recipe_id": recipe.id, "title": recipe.title,
         "recipe_created_at": recipe.created_at.isoformat(),
         "recipe_updated_at": recipe.updated_at.isoformat(),
         "multiplier": multiplier, "source": source,
         "ingredients": resolved["ingredients"],
-        "steps": [
-            {"text": text, "action": action}
-            for text, action in zip(resolved["steps"], resolved["step_actions"], strict=True)
-        ],
+        "steps": steps,
     }
 
 
@@ -103,7 +78,9 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
         title = dishes[0]["title"]
     else:
         if payload.meal_id is not None:
-            meal = _get_meal(db, payload.meal_id)
+            meal = db.get(Meal, payload.meal_id)
+            if meal is None:
+                raise HTTPException(status_code=404, detail="Meal not found")
             title = meal.name
             inputs = [MealDishIn.model_validate(row) for row in meal.dishes]
         else:
@@ -114,9 +91,11 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
             raise HTTPException(status_code=422, detail="Include at least one dish")
         dishes = []
         for dish in included:
-            recipe = _get_or_404(db, dish.recipe_id)
-            baseline = dish.base_servings or recipe.servings
-            scale = dish.portions / baseline if dish.portions and baseline else 1
+            recipe = get_recipe(db, dish.recipe_id)
+            if recipe.servings is None and dish.base_servings and not dish.base_servings_manual:
+                raise HTTPException(status_code=409, detail="A recipe needs a serving basis.")
+            baseline = (dish.base_servings if dish.base_servings_manual else recipe.servings) or recipe.servings or 1
+            scale = (dish.portions if dish.portions is not None else baseline) / baseline
             dishes.append(_snapshot_recipe(
                 db, dish.recipe_id, scale * payload.multiplier, dish.selections,
                 dish.recipe_created_at,
@@ -161,7 +140,10 @@ def _valid_check(session, item):
 def change_session(session_id: int, payload: SessionChange, db: SessionDep):
     session = _get(db, session_id)
     if session.revision != payload.revision:
-        raise HTTPException(status_code=409, detail="This session changed on another device. Reload and try again.")
+        return JSONResponse(status_code=409, content={
+            "detail": "This session changed on another device. Reload and try again.",
+            "current": _read(session).model_dump(mode="json"),
+        })
     progress = dict(session.progress)
     if progress["status"] == "abandoned":
         raise HTTPException(status_code=409, detail="This session was abandoned.")

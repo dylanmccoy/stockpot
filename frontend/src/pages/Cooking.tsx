@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cookingSessionsApi } from "../api/cookingSessions";
-import type { CookingSession, SessionChange, SessionStart } from "../api/cookingSessions";
-import type { IngredientSelections } from "../types";
+import type { CookingDish, CookingSession, SessionChange, SessionStart, IngredientSelections } from "../types";
 import { formatQuantity } from "../lib/format";
+import { Dialog } from "../components";
 import styles from "./Cooking.module.css";
 
 function useWakeLock(active: boolean) {
@@ -108,6 +108,35 @@ function clockLabel(seconds: number) {
   return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+function ActionDetails({ dish, step }: { dish: CookingDish; step: CookingDish["steps"][number] }) {
+  const action = step.action;
+  if (!action) return null;
+  const sourceName = (source: "ingredient" | "result", id: number) =>
+    source === "ingredient"
+      ? dish.ingredients.find((row) => row.id === id)?.item ?? `Ingredient ${id}`
+      : dish.steps.find((row) => row.id === id)?.action?.output_name ?? `Step ${id}`;
+  return (
+    <div className={styles.meta}>
+      <p>{[action.label, ...action.equipment, action.temperature,
+        action.active_minutes === null ? null : `${action.active_minutes} min active`,
+        action.passive_minutes === null ? null : `${action.passive_minutes} min passive`]
+        .filter(Boolean).join(" · ")}</p>
+      {action.output_name && <p>Produces {action.output_name}{action.output_quantity !== null &&
+        ` · ${formatQuantity(action.output_quantity, action.output_unit)} ${action.output_unit ?? ""}`}</p>}
+      {action.allocations.length > 0 && <ul>{action.allocations.map((allocation) => (
+        <li key={`${allocation.source}:${allocation.source_id}`}>
+          {sourceName(allocation.source, allocation.source_id)} · {allocation.mode === "amount"
+            ? `${allocation.amount} ${allocation.unit ?? ""}`
+            : allocation.mode === "proportion" ? `${allocation.amount} proportion` : allocation.mode.replace("_", " ")}
+        </li>
+      ))}</ul>}
+      {action.input_step_ids.length > 0 && <p>Uses {action.input_step_ids.map((id) => sourceName("result", id)).join(", ")}</p>}
+      {action.prerequisite_step_ids.length > 0 && <p>After {action.prerequisite_step_ids.map((id) =>
+        dish.steps.findIndex((row) => row.id === id) + 1).join(", ")}</p>}
+    </div>
+  );
+}
+
 function SessionView({ id }: { id: number }) {
   const cache = useQueryClient();
   const query = useQuery({
@@ -118,6 +147,8 @@ function SessionView({ id }: { id: number }) {
   const [label, setLabel] = useState("");
   const [minutes, setMinutes] = useState("5");
   const [confirmAbandon, setConfirmAbandon] = useState(false);
+  const [optimistic, setOptimistic] = useState<CookingSession | null>(null);
+  useEffect(() => { setOptimistic(null); }, [query.data]);
   const active = query.data?.progress.status === "active";
   const wakeUnavailable = useWakeLock(active);
   useEffect(() => {
@@ -127,16 +158,29 @@ function SessionView({ id }: { id: number }) {
   const change = useMutation({
     mutationFn: (body: Omit<SessionChange, "revision">) =>
       cookingSessionsApi.change(id, { ...body, revision: query.data!.revision }),
+    onError: () => setOptimistic(null),
     onSuccess: (session: CookingSession) => {
       cache.setQueryData(["cooking-session", id], session);
       void cache.invalidateQueries({ queryKey: ["cooking-sessions"] });
       setConfirmAbandon(false);
     },
   });
-  const act = (body: Omit<SessionChange, "revision">) => change.mutate(body);
+  const act = (body: Omit<SessionChange, "revision">) => {
+    if (query.data && ["check", "uncheck", "guidance"].includes(body.action)) {
+      const progress = { ...query.data.progress };
+      if (body.action === "guidance") progress.guidance = body.enabled ?? false;
+      else if (body.item) {
+        progress.checks = body.action === "check"
+          ? [...progress.checks, body.item]
+          : progress.checks.filter((item) => item !== body.item);
+      }
+      setOptimistic({ ...query.data, progress });
+    }
+    change.mutate(body);
+  };
   if (query.isPending) return <p role="status">Loading session…</p>;
   if (query.isError || !query.data) return <p role="alert">Could not load session. <button onClick={() => void query.refetch()}>Retry</button></p>;
-  const session = query.data;
+  const session = optimistic ?? query.data;
   const { progress, snapshot } = session;
   const abandoned = progress.status === "abandoned";
   const disabled = change.isPending || abandoned;
@@ -162,13 +206,13 @@ function SessionView({ id }: { id: number }) {
           <button disabled={disabled} onClick={() => setConfirmAbandon(true)}>Abandon session</button>
         </div>
       )}
-      {confirmAbandon && (
-        <div role="alert" className={styles.controls}>
+      <Dialog open={confirmAbandon} onClose={() => setConfirmAbandon(false)} title="Abandon cooking session">
+        <div className={styles.controls}>
           <p>Abandon this session? Inventory and cooking history will stay unchanged.</p>
           <button disabled={disabled} onClick={() => act({ action: "abandon" })}>Confirm abandonment</button>
           <button onClick={() => setConfirmAbandon(false)}>Cancel</button>
         </div>
-      )}
+      </Dialog>
       {snapshot.dishes.map((dish, dishIndex) => (
         <section key={dishIndex} className={styles.dish}>
           <h2>{dish.title}</h2>
@@ -178,7 +222,7 @@ function SessionView({ id }: { id: number }) {
             const key = `${dishIndex}:ingredient:${index}`;
             const checked = progress.checks.includes(key);
             const text = [ingredient.quantity === null ? "to taste" : formatQuantity(ingredient.quantity, ingredient.unit),
-              ingredient.unit, ingredient.item, ingredient.note].filter(Boolean).join(" ");
+              ingredient.unit && !["unit", "each"].includes(ingredient.unit) ? ingredient.unit : null, ingredient.item, ingredient.note].filter(Boolean).join(" ");
             return <li key={key}>{progress.guidance ? (
               <label><input type="checkbox" checked={checked} disabled={!active || disabled}
                 onChange={() => act({ action: checked ? "uncheck" : "check", item: key })} /> {text}</label>
@@ -192,12 +236,7 @@ function SessionView({ id }: { id: number }) {
               <label><input type="checkbox" checked={checked} disabled={!active || disabled}
                 onChange={() => act({ action: checked ? "uncheck" : "check", item: key })} /> {step.text}</label>
             ) : step.text}
-              {step.action && <p className={styles.meta}>
-                {[step.action.label, ...step.action.equipment, step.action.temperature,
-                  step.action.active_minutes === null ? null : `${step.action.active_minutes} min active`,
-                  step.action.passive_minutes === null ? null : `${step.action.passive_minutes} min passive`]
-                  .filter(Boolean).join(" · ")}
-              </p>}
+              <ActionDetails dish={dish} step={step} />
             </li>;
           })}</ol>
         </section>
