@@ -5,6 +5,7 @@ test("unsafe website import offers manual review without saving or contacting a 
   page,
   request,
 }) => {
+  const title = `Corrected toast ${Math.random().toString(36).slice(2, 10)}`;
   const registered = await request.post("/api/auth/register", {
     data: {
       username: `website_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
@@ -14,6 +15,12 @@ test("unsafe website import offers manual review without saving or contacting a 
   });
   expect(registered.status()).toBe(201);
   const { token } = (await registered.json()) as { token: string };
+  const headers = { authorization: `Bearer ${token}` };
+  const seeded = await request.post("/api/recipes", {
+    headers,
+    data: { title: "Existing household recipe" },
+  });
+  expect(seeded.status()).toBe(201);
   await page.goto("/login");
   await page.evaluate(
     (value) => localStorage.setItem("recipe.token", value),
@@ -38,18 +45,20 @@ test("unsafe website import offers manual review without saving or contacting a 
   await expect(
     page.getByRole("heading", { name: "Review conversion" }),
   ).toBeVisible();
-  await page.getByLabel("Title", { exact: true }).fill("Corrected toast");
-  const headers = { authorization: `Bearer ${token}` };
-  expect(await (await request.get("/api/recipes", { headers })).json()).toEqual(
-    [],
-  );
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  const recipes = (await (
+    await request.get("/api/recipes", { headers })
+  ).json()) as Array<{ title: string }>;
+  expect(recipes.map((recipe) => recipe.title)).not.toContain(title);
   await page.getByRole("button", { name: "Approve recipe" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Corrected toast" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  const saved = (await (
+    await request.get("/api/recipes", { headers })
+  ).json()) as Array<{ title: string }>;
+  expect(saved.filter((recipe) => recipe.title === title)).toHaveLength(1);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Corrected toast" }),
+    page.getByRole("heading", { name: title }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Conversion provenance" }).click();
   await expect(page.getByText("Attribution · A cook")).toBeVisible();
