@@ -17,11 +17,34 @@ Tag = Annotated[str, Field(max_length=50)]
 Step = Annotated[str, Field(max_length=2000)]
 
 
+class AllocationIn(BaseModel):
+    """One use of a measured ingredient or named result."""
+    model_config = ConfigDict(extra="forbid")
+
+    source: Literal["ingredient", "result"]
+    source_id: Annotated[int, Field(gt=0, strict=True)] | None = None
+    source_position: Annotated[int, Field(ge=0, strict=True)] | None = None
+    mode: Literal["amount", "proportion", "remainder", "to_taste"]
+    amount: PositiveQuantity | None = None
+    unit: Annotated[str, Field(max_length=30)] | None = None
+
+
+class AllocationRead(BaseModel):
+    source: Literal["ingredient", "result"]
+    source_id: int
+    mode: Literal["amount", "proportion", "remainder", "to_taste"]
+    amount: float | None = None
+    unit: str | None = None
+
+
 class RecipeActionIn(BaseModel):
     """Optional action details. Positions can reference newly inserted ingredients."""
 
     model_config = ConfigDict(extra="forbid")
 
+    allocations: list[AllocationIn] = []
+    output_quantity: PositiveQuantity | None = None
+    output_unit: Annotated[str, Field(max_length=30)] | None = None
     label: Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S")]
     ingredient_ids: list[Annotated[int, Field(gt=0, strict=True)]] = []
     ingredient_positions: list[Annotated[int, Field(ge=0, strict=True)]] = []
@@ -37,6 +60,9 @@ class RecipeActionIn(BaseModel):
 
 
 class RecipeActionRead(ORMModel):
+    allocations: list[AllocationRead] = []
+    output_quantity: float | None = None
+    output_unit: str | None = None
     label: str
     ingredient_ids: list[int]
     output_name: str | None = None
@@ -131,6 +157,8 @@ class RecipeRead(RecipeBase, ORMModel):
     steps: Annotated[list[Step], Field(max_length=100)]
     step_ids: list[int]
     step_actions: list[RecipeActionRead | None]
+    allocation_issues: list[str] = []
+    allocation_balances: list[dict] = []
 
     @model_validator(mode="before")
     @classmethod
@@ -142,7 +170,7 @@ class RecipeRead(RecipeBase, ORMModel):
         data = {
             name: getattr(value, name)
             for name in cls.model_fields
-            if name not in {"steps", "step_ids", "step_actions"}
+            if name not in {"steps", "step_ids", "step_actions", "allocation_issues", "allocation_balances"}
         }
         if records:
             data["steps"] = [step.text for step in records]
@@ -153,6 +181,9 @@ class RecipeRead(RecipeBase, ORMModel):
         data["step_actions"] = [
             step.action.data if step.action else None for step in records
         ]
+        from app.services.allocations import allocation_balances, allocation_issues
+        data["allocation_balances"] = allocation_balances(value.ingredients, records)
+        data["allocation_issues"] = allocation_issues(value.ingredients, records)
         return data
     id: int
     created_at: datetime

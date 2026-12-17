@@ -311,9 +311,35 @@ def _apply_actions(
             raise _identity_error("Action ingredient")
         data = action.model_dump(exclude={
             "ingredient_ids", "ingredient_positions", "input_step_ids",
-            "input_step_positions", "prerequisite_step_ids", "prerequisite_step_positions",
+            "input_step_positions", "prerequisite_step_ids", "prerequisite_step_positions", "allocations",
         })
         data["ingredient_ids"] = ids
+        resolved_allocations = []
+        seen_allocations = set()
+        for allocation in action.allocations:
+            if (allocation.source_id is None) == (allocation.source_position is None):
+                raise HTTPException(status_code=422, detail=f"Step {consumer}: choose one allocation source")
+            if allocation.source == "ingredient":
+                pool = ingredients
+                allowed = ids
+            else:
+                pool = steps
+                allowed = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
+            identity = allocation.source_id
+            if allocation.source_position is not None:
+                if allocation.source_position >= len(pool):
+                    raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown allocation source")
+                identity = pool[allocation.source_position].id
+            key = (allocation.source, identity)
+            if identity not in allowed or key in seen_allocations:
+                raise HTTPException(status_code=422, detail=f"Step {consumer}: invalid or repeated allocation source")
+            if allocation.mode in ("remainder", "to_taste") and allocation.amount is not None:
+                raise HTTPException(status_code=422, detail=f"Step {consumer}: unexpected allocation amount")
+            if allocation.mode in ("amount", "proportion") and allocation.amount is None:
+                raise HTTPException(status_code=422, detail=f"Step {consumer}: allocation amount required")
+            seen_allocations.add(key)
+            resolved_allocations.append(allocation.model_dump(exclude={"source_position"}) | {"source_id": identity})
+        data["allocations"] = resolved_allocations
         data["input_step_ids"] = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
         data["prerequisite_step_ids"] = resolve(
             action.prerequisite_step_ids, action.prerequisite_step_positions, consumer, "prerequisite"

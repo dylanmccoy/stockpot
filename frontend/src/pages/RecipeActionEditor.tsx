@@ -1,7 +1,18 @@
 import { Button, Field, Input } from "../components";
 import styles from "./RecipeForm.module.css";
 
+export interface AllocationDraft {
+  source: "ingredient" | "result";
+  uid: string;
+  mode: "amount" | "proportion" | "remainder" | "to_taste";
+  amount: string;
+  unit: string;
+}
+
 export interface ActionDraft {
+  allocations?: AllocationDraft[];
+  outputQuantity?: string;
+  outputUnit?: string;
   label: string;
   ingredientUids: string[];
   outputName: string;
@@ -28,7 +39,7 @@ export const emptyAction = (): ActionDraft => ({
 interface ActionEditorProps {
   number: number;
   action: ActionDraft;
-  ingredients: Array<{ uid: string; item: string }>;
+  ingredients: Array<{ uid: string; item: string; quantity?: string; unit?: string }>;
   steps: Array<{ uid: string; text: string; action?: ActionDraft | null }>;
   stepUid: string;
   onChange: (action: ActionDraft) => void;
@@ -146,6 +157,59 @@ export function RecipeActionEditor({
             </label>
           ) : null,
         )}
+      </fieldset>
+      <fieldset className={styles.group}>
+        <legend>Result quantity (optional)</legend>
+        {errors.output_quantity && <p role="alert">{errors.output_quantity}</p>}
+        <Field label="Amount produced">
+          <Input aria-label={`Result amount for step ${number}`} inputMode="decimal"
+            value={action.outputQuantity ?? ""} onChange={(e) => patch({ outputQuantity: e.target.value })} />
+        </Field>
+        <Field label="Unit">
+          <Input aria-label={`Result unit for step ${number}`} value={action.outputUnit ?? ""}
+            onChange={(e) => patch({ outputUnit: e.target.value })} />
+        </Field>
+      </fieldset>
+      <fieldset className={styles.group}>
+        <legend>Portions used in step {number}</legend>
+        {errors.allocations && <p role="alert">{errors.allocations}</p>}
+        {[
+          ...ingredients.filter((row) => action.ingredientUids.includes(row.uid))
+            .map((row) => ({ source: "ingredient" as const, uid: row.uid, name: row.item })),
+          ...steps.filter((step) => action.inputStepUids.includes(step.uid))
+            .map((step) => ({ source: "result" as const, uid: step.uid, name: step.action?.outputName || "Result" })),
+        ].map((source) => {
+          const allocation = action.allocations?.find((a) => a.source === source.source && a.uid === source.uid);
+          const change = (next: AllocationDraft | null) => {
+            const rest = (action.allocations ?? []).filter((a) => a.source !== source.source || a.uid !== source.uid);
+            patch({ allocations: next ? [...rest, next] : rest });
+          };
+          return (
+            <div key={source.source + source.uid}>
+              <label>
+                Portion of {source.name}
+                <select aria-label={`Portion of ${source.name} for step ${number}`}
+                  value={allocation?.mode ?? "full"}
+                  onChange={(e) => change(e.target.value === "full" ? null : {
+                    ...source, mode: e.target.value as AllocationDraft["mode"], amount: "", unit: "",
+                  })}>
+                  <option value="full">Full amount</option>
+                  <option value="amount">Measured amount</option>
+                  <option value="proportion">Proportion of total</option>
+                  <option value="remainder">Remainder</option>
+                  <option value="to_taste">To taste</option>
+                </select>
+              </label>
+              {allocation && (allocation.mode === "amount" || allocation.mode === "proportion") && <>
+                <Input aria-label={`Portion amount of ${source.name} for step ${number}`} inputMode="decimal"
+                  value={allocation.amount} onChange={(e) => change({ ...allocation, amount: e.target.value })} />
+                {allocation.mode === "amount" && <Input aria-label={`Portion unit of ${source.name} for step ${number}`}
+                  placeholder="Source unit" value={allocation.unit}
+                  onChange={(e) => change({ ...allocation, unit: e.target.value })} />}
+              </>}
+            </div>
+          );
+        })}
       </fieldset>
       <Field label="Compact action label" error={errors["label"]}>
         <Input

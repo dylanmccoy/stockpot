@@ -257,7 +257,17 @@ interface RecipeIngredientRead {
   raw_text: string | null;
 }
 
+interface RecipeAllocation {
+  source: "ingredient" | "result";
+  source_id?: number;           // retained source ID
+  source_position?: number;     // zero-based position for new sources
+  mode: "amount" | "proportion" | "remainder" | "to_taste";
+  amount?: number | null; unit?: string | null;
+}
+
 interface RecipeActionIn {
+  allocations?: RecipeAllocation[];
+  output_quantity?: number | null; output_unit?: string | null;
   label: string;                     // nonblank, <= 120
   ingredient_ids?: number[];        // retained ingredient IDs in this replacement
   ingredient_positions?: number[];   // zero-based positions, including new rows
@@ -272,6 +282,8 @@ interface RecipeActionIn {
   passive_minutes?: number | null;
 }
 interface RecipeActionRead {
+  allocations?: RecipeAllocation[];
+  output_quantity?: number | null; output_unit?: string | null;
   label: string; ingredient_ids: number[]; equipment: string[];
   output_name: string | null; input_step_ids: number[]; prerequisite_step_ids: number[];
   temperature: string | null; active_minutes: number | null;
@@ -301,6 +313,11 @@ type RecipeCreate = Omit<RecipeBase, "steps"> & {
 type RecipeUpdate = RecipeCreate & { identity_mode?: "explicit" | null };
 
 type RecipeRead = RecipeBase & {
+  allocation_issues?: string[];
+  allocation_balances?: Array<{
+    step_id: number; source: "ingredient" | "result"; source_id: number;
+    remaining: number; unit: string | null;
+  }>;
   step_actions: (RecipeActionRead | null)[]; // parallel to steps
   step_ids: number[];          // stable IDs parallel to steps
   id: number; created_at: ISODateTime; updated_at: ISODateTime;
@@ -336,6 +353,7 @@ Ingredient build rules the client must respect:
   reference new rows. Duplicate or missing references are rejected with 422.
 - Omit action on a retained step to preserve its details. Send null to remove
   them. Unknown durations are null and zero is a valid duration.
+- Allocations reference an action's linked ingredient or result. Provide exactly one source ID or position. Amounts use compatible units, proportions are fractions of the source total, and a single remainder uses the balance. Saved drafts report allocation issues and per-step remaining quantities. Named results remain internal to the recipe.
 - raw_text may accompany a structured ingredient object to retain an untouched
   pasted line while keeping its identity.
 - A rejected **object** element's 422 loc is union-tagged:
