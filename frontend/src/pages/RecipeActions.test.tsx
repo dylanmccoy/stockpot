@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -11,6 +11,67 @@ import { sampleRecipe } from "../test/handlers";
 import RecipeForm from "./RecipeForm";
 
 describe("structured recipe actions", () => {
+  it("keeps ingredient options when remapping a structured link", async () => {
+    const user = userEvent.setup();
+    let body: unknown;
+    server.use(
+      http.post("/api/recipes", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(sampleRecipe, { status: 201 });
+      }),
+    );
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <MemoryRouter>
+          <ToastProvider>
+            <RecipeForm mode="create" />
+          </ToastProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText(/^Title/), "Bread");
+    await user.type(screen.getByLabelText("Item for ingredient 1"), "flour");
+    await user.click(screen.getByRole("button", { name: "Add ingredient" }));
+    await user.type(screen.getByLabelText("Item for ingredient 2"), "rye");
+    const summary = screen.getByText(/Options for ingredient 2/);
+    await user.click(summary);
+    const options = within(summary.closest("details")!);
+    await user.click(options.getByLabelText("Optional ingredient"));
+    await user.click(options.getByRole("button", { name: "Add alternative" }));
+    await user.type(
+      options.getByLabelText("Alternative 1 item for ingredient 2"),
+      "oat flour",
+    );
+    await user.click(screen.getByRole("button", { name: "Add step" }));
+    await user.type(screen.getByLabelText("Step 1"), "Mix flour.");
+    await user.click(screen.getByLabelText("Structure step 1"));
+    await user.type(screen.getByLabelText("Action label for step 1"), "Mix");
+    await user.click(
+      screen.getByLabelText("Use flour (ingredient 1) for step 1"),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Remove ingredient 1" }),
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Replacement for affected links"),
+      screen.getByRole("option", { name: "rye (ingredient 2)" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Remap affected links" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    expect(body).toMatchObject({
+      ingredients: [
+        {
+          item: "rye",
+          optional: true,
+          alternatives: [{ item: "oat flour" }],
+        },
+      ],
+      steps: [{ action: { ingredient_positions: [0] } }],
+    });
+  });
+
   it("preserves measured portions when remapping a deleted result", async () => {
     const user = userEvent.setup();
     let body: unknown;
