@@ -214,18 +214,18 @@ def _calculate_requirements(db: Session, payload: MealRequirementsRequest):
             raise HTTPException(status_code=409, detail="A meal recipe is missing or replaced")
         dishes.append((position, recipe, meal_serving_multiplier(recipe, dish), dish.selections))
     stock = list(db.scalars(select(InventoryItem)))
-    return meal_requirements(dishes, stock, db)
+    return meal_requirements(dishes, stock, db, payload.component_sources)
 
 
 @router.post("/requirements", response_model=MealRequirementsRead)
 def get_requirements(payload: MealRequirementsRequest, db: SessionDep):
-    requirements, _ = _calculate_requirements(db, payload)
-    return {"requirements": requirements}
+    requirements, _, components = _calculate_requirements(db, payload)
+    return {"requirements": requirements, "components": components}
 
 
 @router.post("/grocery", response_model=GroceryListRead, status_code=status.HTTP_201_CREATED)
 def create_meal_grocery(payload: MealGroceryRequest, current_user: CurrentUser, db: SessionDep):
-    _, lines = _calculate_requirements(db, payload)
+    _, lines, _ = _calculate_requirements(db, payload)
     grocery = GroceryList(
         name=payload.name or f"Meal groceries {_utcnow().date().isoformat()}",
         status="active",

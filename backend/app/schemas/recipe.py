@@ -364,3 +364,4 @@ class AvailabilityReport(BaseModel):
     multiplier: float
     lines: list[AvailabilityLine]
     all_available: bool
+    components: list[dict] = []

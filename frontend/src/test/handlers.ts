@@ -259,6 +259,10 @@ export const handlers = [
   http.get("/api/cook-logs", () => HttpResponse.json(sampleCookLogList)),
   http.get("/api/cook-logs/:logId", () => HttpResponse.json(sampleCookLog)),
 
+  // prepared stock
+  http.get("/api/prepared-stock", () => HttpResponse.json([])),
+  http.post("/api/prepared-stock/yield", () => HttpResponse.json({ event_id: 1 }, { status: 201 })),
+
   // inventory
   http.get("/api/inventory", () => HttpResponse.json([sampleInventoryItem])),
   http.post("/api/inventory", () =>

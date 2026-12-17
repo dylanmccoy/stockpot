@@ -295,6 +295,12 @@ function AvailabilityPanel({
             </span>
             {availabilityBanner(query.data)}
           </p>
+          {!!query.data.components?.length && <ul aria-label="Prepared components">
+            {query.data.components.map((line) => <li key={line.key}>
+              {line.title} · Use {line.used} {line.unit} · Make {line.make}
+              {line.incompatible_stock && " · Stored yield uses an incompatible unit"}
+            </li>)}
+          </ul>}
           <DataTable
             caption="Per-ingredient availability at the current multiplier"
             columns={availabilityColumns}

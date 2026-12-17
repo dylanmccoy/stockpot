@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { cookingSessionsApi } from "../api/cookingSessions";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/useAuth";
+import type { ComponentSource, PreparedLine } from "../types";
 import { mealsApi } from "../api/meals";
 import { recipesApi } from "../api/recipes";
 import type {
@@ -289,7 +290,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
     draft.filter((dish) => dish.included).every(validDish);
   const canSave =
     canPrepare && draft.every(validDish) && name.trim().length > 0;
-  const plan = {
+  const basePlan = {
     dishes: body().dishes.map((dish) =>
       dish.included
         ? dish
@@ -301,6 +302,26 @@ function MealsEditor({ userId }: { userId: number | null }) {
           },
     ),
   };
+  const signature = JSON.stringify(basePlan);
+  const [sourceDraft, setSourceDraft] = useState<{
+    signature: string; choices: Record<string, ComponentSource>;
+  }>({ signature: "", choices: {} });
+  const choices = sourceDraft.signature === signature ? sourceDraft.choices : {};
+  const plan = Object.keys(choices).length ? { ...basePlan, component_sources: choices } : basePlan;
+  function changeSource(key: string, choice: ComponentSource) {
+    setSourceDraft((previous) => {
+      const next = { ...(previous.signature === signature ? previous.choices : {}) };
+      const parent = JSON.parse(key) as Array<string | number>;
+      for (const existing of Object.keys(next)) {
+        const path = JSON.parse(existing) as Array<string | number>;
+        if (path.length > parent.length && parent.every((part, index) => path[index] === part)) {
+          delete next[existing];
+        }
+      }
+      next[key] = choice;
+      return { signature, choices: next };
+    });
+  }
   const referenceDishes: MealReferenceInput[] = validScale ? draft.flatMap((dish, index) => {
     const recipe = dish.recipeId === null ? undefined : recipesById.get(dish.recipeId);
     if (!dish.included || !recipe || !validDish(dish)) return [];
@@ -315,13 +336,14 @@ function MealsEditor({ userId }: { userId: number | null }) {
   }) : [];
   const navigate = useNavigate();
   const startCooking = useMutation({
-    mutationFn: () => cookingSessionsApi.start({ dishes: plan.dishes, title: name.trim() || "Cooking session" }),
+    mutationFn: () => cookingSessionsApi.start({ ...plan, title: name.trim() || "Cooking session" }),
     onSuccess: (session) => navigate(`/cooking/${session.id}`),
   });
   const requirements = useQuery({
     queryKey: ["meal-requirements", plan],
     queryFn: () => mealsApi.requirements(plan),
-    enabled: showRequirements && canPrepare,
+    enabled: (showRequirements || showReference) && canPrepare,
+    placeholderData: keepPreviousData,
     staleTime: 0,
   });
   const grocery = useMutation({
@@ -669,6 +691,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
                 <Input type="time" value={servingTime} onChange={(event) => setServingTime(event.target.value)} />
               </Field>
               <MealEngineeringReference name={name} dishes={referenceDishes} servingTime={servingTime}
+                components={requirements.data?.components ?? []}
                 printAvailable={referenceDishes.length === includedCount} />
             </>}
             <Button disabled={!canPrepare || startCooking.isPending} onClick={() => startCooking.mutate()}>
@@ -689,10 +712,21 @@ function MealsEditor({ userId }: { userId: number | null }) {
               <p role="status">Checking stock…</p>
             )}
             {showRequirements && canPrepare && requirements.isError && (
-              <p role="alert">Could not check meal availability.</p>
+              <div role="alert">
+                <p>{requirements.error instanceof Error ? requirements.error.message : "Could not check meal availability."}</p>
+                {Object.keys(choices).length > 0 && <button type="button"
+                  onClick={() => setSourceDraft({ signature, choices: {} })}>Reset component choices</button>}
+              </div>
             )}
             {showRequirements && canPrepare && requirements.data && (
               <>
+                {!!requirements.data.components?.length && <section aria-label="Prepared components">
+                  <h4>Prepared components</h4>
+                  {requirements.data.components.map((component) => <PreparedSourceControl
+                    key={component.key + ":" + component.used + ":" + component.mode}
+                    component={component} choice={choices[component.key]}
+                    onChange={(choice) => changeSource(component.key, choice)} />)}
+                </section>}
                 {requirements.data.requirements.length ? (
                   <ul>
                     {requirements.data.requirements.map((line, index) => (
@@ -785,4 +819,44 @@ function MealsEditor({ userId }: { userId: number | null }) {
       )}
     </section>
   );
+}
+
+
+function PreparedSourceControl({ component, choice, onChange }: {
+  component: PreparedLine;
+  choice?: ComponentSource;
+  onChange: (choice: ComponentSource) => void;
+}) {
+  const [amount, setAmount] = useState(String(choice?.use_amount ?? component.used));
+  const [error, setError] = useState("");
+  function apply() {
+    const value = Number(amount);
+    if (!amount.trim() || !Number.isFinite(value) || value < 0 ||
+        value > Math.min(component.available, component.required)) {
+      setError("Enter an amount between zero and the available requirement.");
+      return;
+    }
+    setError("");
+    onChange({ mode: component.mode, use_amount: value });
+  }
+  return <div>
+    <strong>{component.title}</strong>
+    <p>Need {component.required} {component.unit} · Use {component.used} · Make {component.make} · Buy {component.purchase}</p>
+    {component.incompatible_stock && <p role="status">Stored yield uses an incompatible unit.</p>}
+    <Field label={`Source for ${component.title}`}>
+      <Select value={component.mode} onChange={(event) =>
+        onChange({ mode: event.target.value as ComponentSource["mode"] })}>
+        <option value="stock_first">Use prepared stock, then make</option>
+        <option value="make_all">Make all</option>
+        <option value="buy_balance">Use prepared stock, then buy</option>
+      </Select>
+    </Field>
+    {component.mode !== "make_all" && component.available > 0 && <div>
+      <Field label={`Use from stock for ${component.title} (${component.unit})`} error={error}>
+        <Input type="number" min="0" max={Math.min(component.available, component.required)}
+          step="any" value={amount} onChange={(event) => setAmount(event.target.value)} />
+      </Field>
+      <button type="button" onClick={apply}>Apply allocation</button>
+    </div>}
+  </div>;
 }

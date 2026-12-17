@@ -713,6 +713,22 @@ Behavior the UI must reflect:
 
 ---
 
+### Prepared stock — /api/prepared-stock
+
+- GET lists retained output by recipe identity, with display and canonical quantities.
+- POST /yield records `request_key`, `recipe_id`, `recipe_created_at`, `actual`,
+  `used_now`, `retained` and `unit`. Repeating the same key and payload returns
+  the original event. A different payload with the same key returns 409.
+- POST /use records `request_key`, `stock_id`, `amount` and `unit` with the same
+  retry behavior. Cooking sessions also record a selected allocation through
+  PATCH /api/cooking-sessions/{id} with action `prepared_use` and the allocation
+  key as `item`.
+- Meal requirements and grocery requests accept `component_sources` keyed by
+  the returned component key. Each choice has a `mode` of `stock_first`,
+  `make_all` or `buy_balance` and an optional nonnegative `use_amount` in the
+  component yield unit. Requirements and cooking snapshots return `components`
+  with required, used, make and purchase amounts. Planning leaves stock unchanged.
+
 ### Meals - /api/meals
 
 ```ts

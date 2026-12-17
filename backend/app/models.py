@@ -534,3 +534,32 @@ class ConversionDraft(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="review")
     recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)
+
+
+class PreparedStock(Base):
+    """Retained output identified by the immutable identity of its source recipe."""
+
+    __tablename__ = "prepared_stock"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recipe_id: Mapped[int] = mapped_column(Integer)
+    recipe_created_at: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(200))
+    unit_bucket: Mapped[str] = mapped_column(String(40))
+    display_unit: Mapped[str] = mapped_column(String(30))
+    quantity_base: Mapped[float] = mapped_column(Float)
+    __table_args__ = (
+        UniqueConstraint("recipe_id", "recipe_created_at", "unit_bucket"),
+        CheckConstraint("quantity_base >= 0 AND quantity_base < 9e999"),
+    )
+
+
+class PreparedEvent(Base):
+    """Idempotency and audit record for prepared yield credits and stock use."""
+
+    __tablename__ = "prepared_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    request_key: Mapped[str] = mapped_column(String(100), unique=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    stock_id: Mapped[int | None] = mapped_column(ForeignKey("prepared_stock.id"))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)

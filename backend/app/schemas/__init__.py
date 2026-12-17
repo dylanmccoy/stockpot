@@ -8,6 +8,9 @@ from app.schemas.auth import (
     UserMini,
     UserRead,
 )
+from app.schemas.prepared_stock import (
+    ComponentSource, PreparedEventRead, PreparedLine, PreparedStockRead, PreparedUse, PreparedYield,
+)
 from app.schemas.preferences import (
     DefaultFormatUpdate,
     FormatPreferences,
@@ -65,6 +68,7 @@ from app.schemas.recipe import (
 )
 
 __all__ = [
+    "ComponentSource", "PreparedEventRead", "PreparedLine", "PreparedStockRead", "PreparedUse", "PreparedYield",
     # Conversion drafts
     "DraftEdit", "DraftImport", "DraftRead", "DraftRevision", "DraftStart", "LocalDraftRequest",
     # Common

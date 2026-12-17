@@ -1,3 +1,4 @@
+import { PreparedInventory } from "./PreparedInventory";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { inventoryApi } from "../api/inventory";
@@ -690,6 +691,8 @@ export default function Inventory() {
           empty="No stock yet — add an item above."
         />
       )}
+
+      <PreparedInventory />
 
       <Dialog
         open={pendingDelete !== null}

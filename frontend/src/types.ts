@@ -329,6 +329,7 @@ export interface AvailabilityReport {
   recipe_id: number;
   multiplier: number;
   lines: AvailabilityLine[];
+  components?: PreparedLine[];
   all_available: boolean; // true iff every non-to_taste line is "ok" (empty / all-to-taste also true)
 }
 
@@ -508,8 +509,10 @@ export interface MealRead {
   created_by: UserMini | null;
 }
 
+
 // Working meal requirements and grocery generation
 export interface MealRequirementsRequest {
+  component_sources?: Record<string, ComponentSource>;
   dishes: MealDishIn[];
 }
 
@@ -542,6 +545,7 @@ export interface MealRequirement {
 }
 
 export interface MealRequirementsRead {
+  components?: PreparedLine[];
   requirements: MealRequirement[];
 }
 export interface CookingTimer {
@@ -568,16 +572,18 @@ export interface CookingSession {
   revision: number;
   created_at: string;
   updated_at: string;
-  snapshot: { title: string; meal_id: number | null; dishes: CookingDish[] };
+  snapshot: { title: string; meal_id: number | null; dishes: CookingDish[]; components?: PreparedLine[] };
   progress: {
     status: "active" | "paused" | "abandoned";
     guidance: boolean;
     checks: string[];
     timers: CookingTimer[];
+    prepared_used?: string[];
   };
 }
 
 export interface SessionStart {
+  component_sources?: Record<string, ComponentSource>;
   recipe_id?: number;
   meal_id?: number;
   dishes?: MealDishIn[];
@@ -588,7 +594,7 @@ export interface SessionStart {
 
 export interface SessionChange {
   revision: number;
-  action: "check" | "uncheck" | "pause" | "resume" | "abandon" | "guidance" |
+  action: "prepared_use" | "check" | "uncheck" | "pause" | "resume" | "abandon" | "guidance" |
     "timer_start" | "timer_pause" | "timer_resume" | "timer_cancel";
   item?: string;
   enabled?: boolean;
@@ -647,4 +653,34 @@ export interface LocalAIRequest {
 
 export interface LocalAITest {
   available: boolean;
+}
+
+export interface ComponentSource {
+  mode: "stock_first" | "make_all" | "buy_balance";
+  use_amount?: number;
+}
+
+export interface PreparedLine {
+  key: string;
+  title: string;
+  recipe_id: number;
+  unit: string;
+  required: number;
+  available: number;
+  used: number;
+  make: number;
+  purchase: number;
+  mode: ComponentSource["mode"];
+  incompatible_stock: boolean;
+  steps?: string[];
+  stock_id: number | null;
+}
+
+export interface PreparedStock {
+  id: number;
+  recipe_id: number;
+  recipe_created_at: string;
+  title: string;
+  unit: string;
+  quantity: number;
 }
