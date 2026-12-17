@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { cookingSessionsApi } from "../api/cookingSessions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/useAuth";
 import { mealsApi } from "../api/meals";
@@ -291,6 +292,11 @@ function MealsEditor({ userId }: { userId: number | null }) {
           },
     ),
   };
+  const navigate = useNavigate();
+  const startCooking = useMutation({
+    mutationFn: () => cookingSessionsApi.start({ dishes: plan.dishes, title: name.trim() || "Cooking session" }),
+    onSuccess: (session) => navigate(`/cooking/${session.id}`),
+  });
   const requirements = useQuery({
     queryKey: ["meal-requirements", plan],
     queryFn: () => mealsApi.requirements(plan),
@@ -633,6 +639,10 @@ function MealsEditor({ userId }: { userId: number | null }) {
             className={styles.requirements}
           >
             <h3 id="meal-requirements-heading">Meal requirements</h3>
+            <Button disabled={!canPrepare || startCooking.isPending} onClick={() => startCooking.mutate()}>
+              Start self-paced cooking
+            </Button>
+            {startCooking.isError && <p role="alert">{startCooking.error.message}</p>}
             <Button
               variant="secondary"
               disabled={!canPrepare}

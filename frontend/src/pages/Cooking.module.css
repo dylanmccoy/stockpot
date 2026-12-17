@@ -1,0 +1,35 @@
+.page {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.dish {
+  margin-block: 1.5rem;
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+
+.controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.page li {
+  margin-block: 0.5rem;
+}
+
+.meta {
+  font-size: 0.9em;
+  opacity: 0.8;
+  margin-block: 0.2rem;
+}

@@ -11,6 +11,7 @@ import GroceryLists from "../pages/GroceryLists";
 import GroceryListDetail from "../pages/GroceryListDetail";
 import History from "../pages/History";
 import Meals from "../pages/Meals";
+import Cooking from "../pages/Cooking";
 import NotFound from "../pages/NotFound";
 
 // Dev-only primitive gallery. The `import()` sits in a dead branch under a
@@ -53,6 +54,9 @@ export function AppRouter() {
         <Route path="/groceries/:id" element={<GroceryListDetail />} />
         <Route path="/history" element={<History />} />
         <Route path="/meals" element={<Meals />} />
+        <Route path="/cooking" element={<Cooking />} />
+
+        <Route path="/cooking/:sessionId" element={<Cooking />} />
       </Route>
 
       <Route path="*" element={<NotFound />} />

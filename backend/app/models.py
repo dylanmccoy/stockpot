@@ -438,3 +438,17 @@ class Meal(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow, onupdate=_utcnow)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_by: Mapped[User | None] = relationship()
+
+
+class CookingSession(Base):
+    """A household cooking snapshot with independently revisioned progress."""
+
+    __tablename__ = "cooking_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    progress: Mapped[dict] = mapped_column(JSON)

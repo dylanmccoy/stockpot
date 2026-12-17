@@ -10,7 +10,7 @@ from app.schemas import (
     GroceryListRead, MealCreate, MealRead, MealGroceryRequest,
     MealRequirementsRead, MealRequirementsRequest,
 )
-from app.services.meal_requirements import meal_requirements
+from app.services.meal_requirements import meal_requirements, meal_serving_multiplier
 from app.services.recipe_choices import resolve_ingredients
 from app.security import CurrentUser, get_current_user
 
@@ -212,12 +212,7 @@ def _calculate_requirements(db: Session, payload: MealRequirementsRequest):
         recipe = recipes.get(dish.recipe_id)
         if recipe is None or recipe.created_at != dish.recipe_created_at:
             raise HTTPException(status_code=409, detail="A meal recipe is missing or replaced")
-        if recipe.servings is None and dish.base_servings and not dish.base_servings_manual:
-            raise HTTPException(status_code=409, detail="A recipe needs a serving basis")
-        basis = dish.base_servings if dish.base_servings_manual else recipe.servings
-        basis = basis or recipe.servings or 1
-        portions = dish.portions if dish.portions is not None else basis
-        dishes.append((position, recipe, portions / basis, dish.selections))
+        dishes.append((position, recipe, meal_serving_multiplier(recipe, dish), dish.selections))
     stock = list(db.scalars(select(InventoryItem)))
     return meal_requirements(dishes, stock)
 

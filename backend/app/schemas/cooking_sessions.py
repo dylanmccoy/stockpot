@@ -1,0 +1,83 @@
+"""Public contracts for persistent self-paced cooking."""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.common import IngredientSelections
+from app.schemas.meals import MealDishIn
+from app.schemas.recipe import (
+    PositiveQuantity, RecipeActionRead, RecipeIngredientRead, RecipeRead,
+)
+
+
+class SessionStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    recipe_id: int | None = Field(default=None, gt=0)
+    meal_id: int | None = Field(default=None, gt=0)
+    dishes: list[MealDishIn] | None = Field(default=None, min_length=1, max_length=100)
+    title: str | None = Field(default=None, max_length=200)
+    multiplier: PositiveQuantity = 1
+    selections: IngredientSelections = {}
+
+
+class SessionChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(gt=0)
+    action: Literal[
+        "check", "uncheck", "pause", "resume", "abandon", "guidance",
+        "timer_start", "timer_pause", "timer_resume", "timer_cancel",
+    ]
+    item: str | None = None
+    enabled: bool | None = None
+    timer_id: str | None = None
+    label: str | None = Field(default=None, min_length=1, max_length=120)
+    seconds: int | None = Field(default=None, gt=0, le=604800)
+
+
+class CookingStepRead(BaseModel):
+    id: int
+    text: str
+    action: RecipeActionRead | None
+
+
+class CookingDishRead(BaseModel):
+    recipe_id: int
+    title: str
+    recipe_created_at: datetime
+    recipe_updated_at: datetime
+    multiplier: float
+    source: RecipeRead
+    ingredients: list[RecipeIngredientRead]
+    steps: list[CookingStepRead]
+
+
+class CookingSnapshot(BaseModel):
+    title: str
+    meal_id: int | None
+    dishes: list[CookingDishRead]
+
+
+class CookingTimer(BaseModel):
+    id: str
+    label: str
+    status: Literal["running", "paused"]
+    deadline: datetime | None
+    remaining_seconds: int | None
+
+
+class CookingProgress(BaseModel):
+    status: Literal["active", "paused", "abandoned"]
+    guidance: bool
+    checks: list[str]
+    timers: list[CookingTimer]
+
+
+class SessionRead(BaseModel):
+    id: int
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+    snapshot: CookingSnapshot
+    progress: CookingProgress

@@ -684,6 +684,7 @@ function RecipeDetailView({ id }: { id: number }) {
             them.
           </p>
         )}
+        <Link to={{ pathname: "/cooking/new", search: new URLSearchParams({ recipe: String(id), multiplier: String(multiplier), selections: JSON.stringify(selections) }).toString() }}>Start self-paced cooking</Link>
         <Button variant="danger" onClick={() => setConfirmOpen(true)}>
           Delete recipe
         </Button>

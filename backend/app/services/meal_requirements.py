@@ -81,3 +81,13 @@ def meal_requirements(dishes, stock):
             }
         groups[key]["sources"].append(sources[line.ingredient_id])
     return list(groups.values()), generate_lines(requests, rows)
+
+
+def meal_serving_multiplier(recipe, dish):
+    """Use the current yield unless the cook explicitly supplied a basis."""
+    from fastapi import HTTPException
+
+    if recipe.servings is None and dish.base_servings and not dish.base_servings_manual:
+        raise HTTPException(status_code=409, detail="A recipe needs a serving basis")
+    basis = (dish.base_servings if dish.base_servings_manual else recipe.servings) or recipe.servings or 1
+    return (dish.portions if dish.portions is not None else basis) / basis
