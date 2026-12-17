@@ -4,10 +4,16 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** in-review
 
 **Parent:** Engineering recipes and coordinated meals · Stories 4, 8, 9, 10
 
-- [ ] Choose vertical stages on narrow screens and the table when space permits, while respecting a manual override. Preserve the current scale and selection across layout changes.
-- [ ] Identify each action’s inputs, previous results and full details. Keep every row reachable at large text sizes and contain horizontal scrolling inside the table.
-- [ ] Exercise phone, tablet and desktop widths, resize and keyboard navigation. Confirm no page-level horizontal overflow and no lost instructions.
+- [x] Choose vertical stages on narrow screens and the table when space permits, while respecting a manual override. Preserve the current scale and selection across layout changes.
+- [x] Identify each action’s inputs, previous results and full details. Keep every row reachable at large text sizes and contain horizontal scrolling inside the table.
+- [x] Exercise phone, tablet and desktop widths, resize and keyboard navigation. Confirm no page-level horizontal overflow and no lost instructions.
+
+## Comments
+
+Branch: `feat/engineering-recipes-and-meals-10`
+
+Worktree: `C:\Users\dylan\.codex\worktrees\engineering-recipes-and-meals-10\recipe`

@@ -1097,6 +1097,7 @@ test("engineering table shows saved pancake branches without a cooking session",
   });
   await page.goto(`/recipes/${id}`);
   await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
   const table = page.getByRole("table", { name: /engineering table/i });
   await expect(table).toBeVisible();
   await expect(table.getByText("Mix dry")).toBeVisible();

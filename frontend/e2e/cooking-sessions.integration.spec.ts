@@ -24,9 +24,9 @@ test("resume a saved cooking snapshot on another signed-in device", async ({
   await page.getByRole("button", { name: "Start cooking" }).click();
   await expect(page.getByRole("heading", { name: recipe.title, level: 1 })).toBeVisible();
   const sessionUrl = page.url();
-  await page.getByLabel("Show engineering table").check();
+  await page.getByLabel("Show engineering view").check();
   await expect(page.getByRole("table")).toBeVisible();
-  await page.getByLabel("Show engineering table").uncheck();
+  await page.getByLabel("Show engineering view").uncheck();
   await page.getByLabel("Track optional checks").check();
   await page.getByLabel("Mix", { exact: true }).check();
   await page.getByLabel("Timer name").fill("Rest");

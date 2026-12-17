@@ -5,7 +5,8 @@ import { cookingSessionsApi } from "../api/cookingSessions";
 import type { CookingDish, CookingSession, SessionChange, SessionStart, IngredientSelections } from "../types";
 import { formatQuantity } from "../lib/format";
 import { Dialog } from "../components";
-import { EngineeringTable, type TraceSelection } from "./EngineeringTable";
+import { type TraceSelection } from "./EngineeringTable";
+import { RecipeLayout } from "./RecipeLayout";
 import styles from "./Cooking.module.css";
 
 function useWakeLock(active: boolean) {
@@ -256,8 +257,8 @@ function SessionView({ id }: { id: number }) {
           {dish.steps.some((step) => step.action) && (
             <div>
               <label><input type="checkbox" checked={showEngineering}
-                onChange={(event) => setShowEngineering(event.target.checked)} /> Show engineering table</label>
-              {showEngineering && <EngineeringTable recipe={snapshotTableRecipe(dish)} multiplier={1}
+                onChange={(event) => setShowEngineering(event.target.checked)} /> Show engineering view</label>
+              {showEngineering && <RecipeLayout recipe={snapshotTableRecipe(dish)} multiplier={1}
                 selection={traceSelections[dishIndex] ?? null}
                 onSelectionChange={(selection) => setTraceSelections((current) => ({ ...current, [dishIndex]: selection }))}
                 referenceScope={snapshot.dishes.length > 1 ? String(dishIndex + 1) : undefined}

@@ -55,7 +55,7 @@ interface StageAction {
   category: Category;
 }
 
-function foodSources(
+export function foodSources(
   action: RecipeActionRead | null | undefined,
   source: "ingredient" | "result",
 ): number[] {
@@ -171,7 +171,7 @@ export type TraceSelection = {
 };
 
 // Follow food inputs only. Ordering prerequisites do not carry ingredients.
-function traceGraph(recipe: RecipeRead) {
+export function traceGraph(recipe: RecipeRead) {
   const consumers = new Map<number, Set<number>>();
   const ingredientUses = new Map<number, Set<number>>();
   const add = (
@@ -215,6 +215,98 @@ function reserveReference(index: number): string {
   for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26))
     letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
   return `[${letters}]`;
+}
+
+export function resultReferences(recipe: RecipeRead, referenceScope?: string) {
+  const graph = traceGraph(recipe);
+  const stepIndex = (id: number) => recipe.step_ids.indexOf(id);
+  const references = new Map<number, string>();
+  for (const [id, uses] of graph.consumers) {
+    const action = recipe.step_actions[stepIndex(id)];
+    const allocated = recipe.step_actions.some((consumer) =>
+      consumer?.allocations?.some(
+        (a) => a.source === "result" && a.source_id === id,
+      ),
+    );
+    if (
+      stepIndex(id) >= 0 &&
+      (uses.size > 1 ||
+        allocated ||
+        /\breserv|\bset aside/i.test(action?.label ?? "") ||
+        /\breserv/i.test(action?.output_name ?? ""))
+    )
+      references.set(id, "");
+  }
+  [...references.keys()]
+    .sort((a, b) => stepIndex(a) - stepIndex(b))
+    .forEach((id, index) =>
+      references.set(
+        id,
+        referenceScope
+          ? `[${referenceScope}-${reserveReference(index).slice(1, -1)}]`
+          : reserveReference(index),
+      ),
+    );
+  return references;
+}
+
+export function allocationLabels(
+  recipe: RecipeRead,
+  action: RecipeActionRead,
+  multiplier: number,
+  quantityLabel: (
+    ingredient: Pick<RecipeIngredientRead, "quantity" | "unit">,
+    multiplier: number,
+  ) => string,
+) {
+  return (action.allocations ?? []).map((allocation) => {
+    const ingredient = recipe.ingredients.find(
+      (row) => row.id === allocation.source_id,
+    );
+    const sourceIndex = recipe.step_ids.indexOf(allocation.source_id);
+    const result = recipe.step_actions[sourceIndex];
+    const source =
+      allocation.source === "ingredient"
+        ? ingredient
+        : {
+            quantity: result?.output_quantity ?? null,
+            unit: result?.output_unit ?? null,
+          };
+    const name =
+      allocation.source === "ingredient"
+        ? (ingredient?.item ?? "Ingredient")
+        : (result?.output_name ?? "Result");
+    let portion = "To taste";
+    if (allocation.mode === "remainder") portion = "Remainder";
+    if (allocation.mode === "amount") {
+      portion =
+        quantityLabel(
+          {
+            quantity: allocation.amount,
+            unit: allocation.unit || source?.unit || null,
+          },
+          multiplier,
+        ) || "Amount unspecified";
+    }
+    if (allocation.mode === "proportion") {
+      const total = source?.quantity;
+      portion =
+        typeof total === "number" && typeof allocation.amount === "number"
+          ? quantityLabel(
+              {
+                quantity: total * allocation.amount,
+                unit: source?.unit ?? null,
+              },
+              multiplier,
+            )
+          : `${formatQuantity((allocation.amount ?? 0) * 100, null)}%`;
+    }
+    return {
+      key: `${allocation.source}:${allocation.source_id}`,
+      name,
+      portion,
+    };
+  });
 }
 
 export function EngineeringTable({
@@ -283,33 +375,7 @@ export function EngineeringTable({
     button?.scrollIntoView?.({ block: "nearest", inline: "center" });
     button?.focus({ preventScroll: true });
   };
-  const references = new Map<number, string>();
-  for (const [id, uses] of graph.consumers) {
-    const action = recipe.step_actions[stepIndex(id)];
-    const allocated = recipe.step_actions.some((consumer) =>
-      consumer?.allocations?.some(
-        (a) => a.source === "result" && a.source_id === id,
-      ),
-    );
-    if (
-      stepIndex(id) >= 0 &&
-      (uses.size > 1 ||
-        allocated ||
-        /\breserv|\bset aside/i.test(action?.label ?? "") ||
-        /\breserv/i.test(action?.output_name ?? ""))
-    )
-      references.set(id, "");
-  }
-  [...references.keys()]
-    .sort((a, b) => stepIndex(a) - stepIndex(b))
-    .forEach((id, index) =>
-      references.set(
-        id,
-        referenceScope
-          ? `[${referenceScope}-${reserveReference(index).slice(1, -1)}]`
-          : reserveReference(index),
-      ),
-    );
+  const references = resultReferences(recipe, referenceScope);
   const referenceFor = (id: number) => references.get(id) ?? null;
   const selectedName =
     selection?.kind === "ingredient"
@@ -375,55 +441,6 @@ export function EngineeringTable({
       ? (recipe.ingredients.find((row) => row.id === id)?.item ?? "Ingredient")
       : (recipe.step_actions[recipe.step_ids.indexOf(id)]?.output_name ??
         "Result");
-  const allocationLabels = (action: RecipeActionRead) =>
-    (action.allocations ?? []).map((allocation) => {
-      const ingredient = recipe.ingredients.find(
-        (row) => row.id === allocation.source_id,
-      );
-      const sourceIndex = recipe.step_ids.indexOf(allocation.source_id);
-      const result = recipe.step_actions[sourceIndex];
-      const source =
-        allocation.source === "ingredient"
-          ? ingredient
-          : {
-              quantity: result?.output_quantity ?? null,
-              unit: result?.output_unit ?? null,
-            };
-      const name =
-        allocation.source === "ingredient"
-          ? (ingredient?.item ?? "Ingredient")
-          : (result?.output_name ?? "Result");
-      let portion = "To taste";
-      if (allocation.mode === "remainder") portion = "Remainder";
-      if (allocation.mode === "amount") {
-        portion =
-          quantityLabel(
-            {
-              quantity: allocation.amount,
-              unit: allocation.unit || source?.unit || null,
-            },
-            multiplier,
-          ) || "Amount unspecified";
-      }
-      if (allocation.mode === "proportion") {
-        const total = source?.quantity;
-        portion =
-          typeof total === "number" && typeof allocation.amount === "number"
-            ? quantityLabel(
-                {
-                  quantity: total * allocation.amount,
-                  unit: source?.unit ?? null,
-                },
-                multiplier,
-              )
-            : `${formatQuantity((allocation.amount ?? 0) * 100, null)}%`;
-      }
-      return {
-        key: `${allocation.source}:${allocation.source_id}`,
-        name,
-        portion,
-      };
-    });
   const needsMethod = actions.some((action) => action.rows.has(-1));
   const rows = [
     ...ingredients.map((ingredient) => ({ id: ingredient.id, ingredient })),
@@ -669,7 +686,7 @@ export function EngineeringTable({
                         </small>
                       )}
                       {action.action &&
-                        allocationLabels(action.action).map((allocation) => (
+                        allocationLabels(recipe, action.action, multiplier, quantityLabel).map((allocation) => (
                           <small key={allocation.key}>
                             {allocation.name}: {allocation.portion}
                           </small>
