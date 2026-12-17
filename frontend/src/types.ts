@@ -136,13 +136,25 @@ export interface RecipeAllocation {
   unit?: string | null;
 }
 
-export type RecipeAllocationRead = Omit<RecipeAllocation, "source_id" | "source_position" | "amount" | "unit"> & {
+export type RecipeAllocationRead = Omit<
+  RecipeAllocation,
+  "source_id" | "source_position" | "amount" | "unit"
+> & {
   source_id: number;
   amount: number | null;
   unit: string | null;
 };
 
+export interface RecipeMention {
+  source: "ingredient" | "result";
+  source_id?: number;
+  source_position?: number;
+  start: number;
+  end: number;
+}
+
 export interface RecipeActionIn {
+  mentions?: RecipeMention[];
   allocations?: RecipeAllocation[];
   output_quantity?: number | null;
   output_unit?: string | null;
@@ -162,6 +174,7 @@ export interface RecipeActionIn {
 }
 
 export interface RecipeActionRead {
+  mentions: Array<RecipeMention & { source_id: number }>;
   allocations: RecipeAllocationRead[];
   output_quantity: number | null;
   output_unit: string | null;

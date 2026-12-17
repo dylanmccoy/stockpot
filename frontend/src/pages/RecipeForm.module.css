@@ -1,3 +1,18 @@
+.mentionList {
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.mentionList [role="option"] {
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+}
+.mentionActive {
+  background: var(--color-surface-alt);
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
 .page {
   display: flex;
   flex-direction: column;

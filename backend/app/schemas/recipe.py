@@ -37,11 +37,29 @@ class AllocationRead(BaseModel):
     unit: str | None = None
 
 
+class MentionIn(BaseModel):
+    """A text span linked to an action input, in UTF-16 code units."""
+    model_config = ConfigDict(extra="forbid")
+    source: Literal["ingredient", "result"]
+    source_id: Annotated[int, Field(gt=0, strict=True)] | None = None
+    source_position: Annotated[int, Field(ge=0, strict=True)] | None = None
+    start: Annotated[int, Field(ge=0, strict=True)]
+    end: Annotated[int, Field(gt=0, strict=True)]
+
+
+class MentionRead(BaseModel):
+    source: Literal["ingredient", "result"]
+    source_id: int
+    start: int
+    end: int
+
+
 class RecipeActionIn(BaseModel):
     """Optional action details. Positions can reference newly inserted ingredients."""
 
     model_config = ConfigDict(extra="forbid")
 
+    mentions: list[MentionIn] = []
     allocations: list[AllocationIn] = []
     output_quantity: PositiveQuantity | None = None
     output_unit: Annotated[str, Field(max_length=30)] | None = None
@@ -61,6 +79,7 @@ class RecipeActionIn(BaseModel):
 
 
 class RecipeActionRead(ORMModel):
+    mentions: list[MentionRead] = []
     allocations: list[AllocationRead] = []
     output_quantity: float | None = None
     output_unit: str | None = None

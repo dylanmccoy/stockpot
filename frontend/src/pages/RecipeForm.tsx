@@ -42,6 +42,9 @@ import {
   type ParsedIngredientLine,
 } from "../lib/parseIngredientLine";
 import styles from "./RecipeForm.module.css";
+import { MentionTextarea } from "./MentionTextarea";
+import { renameMentions } from "./stepMentions";
+import type { MentionDraft } from "./RecipeActionEditor";
 import {
   emptyAction,
   RecipeActionEditor,
@@ -91,6 +94,28 @@ export interface StepDraft {
   serverId: number | null;
   text: string;
   action?: ActionDraft | null;
+}
+
+function renameStepMentions(
+  step: StepDraft,
+  source: MentionDraft["source"],
+  id: string,
+  name: string,
+): StepDraft {
+  if (!step.action?.mentions?.some((m) => m.source === source && m.uid === id))
+    return step;
+  const renamed = renameMentions(
+    step.text,
+    step.action.mentions,
+    source,
+    id,
+    name,
+  );
+  return {
+    ...step,
+    text: renamed.text,
+    action: { ...step.action, mentions: renamed.mentions },
+  };
 }
 
 export interface RecipeFormState {
@@ -280,6 +305,15 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
                     ]
                   : [];
               }),
+              mentions: (action.mentions ?? []).flatMap((m) => {
+                const uid =
+                  m.source === "ingredient"
+                    ? ingredients.find((r) => r.serverId === m.source_id)?.uid
+                    : stepUids[recipe.step_ids.indexOf(m.source_id)];
+                return uid
+                  ? [{ source: m.source, uid, start: m.start, end: m.end }]
+                  : [];
+              }),
               label: action.label,
               repairNeeds: action.repair_needs ?? [],
               outputName: action.output_name ?? "",
@@ -418,6 +452,19 @@ export function buildRecipeCreate(state: RecipeFormState): RecipeUpdate {
             ...(s.serverId === null ? {} : { id: s.serverId }),
             text,
             action: {
+              mentions: (action.mentions ?? []).map((m) => ({
+                source: m.source,
+                source_position:
+                  m.source === "ingredient"
+                    ? ingredientRowsToSubmit(state).findIndex(
+                        (r) => r.uid === m.uid,
+                      )
+                    : state.steps
+                        .filter((step) => step.text.trim())
+                        .findIndex((step) => step.uid === m.uid),
+                start: m.start - (s.text.length - s.text.trimStart().length),
+                end: m.end - (s.text.length - s.text.trimStart().length),
+              })),
               output_quantity: numOrNull(action.outputQuantity ?? ""),
               output_unit: action.outputUnit?.trim() || null,
               allocations: (action.allocations ?? [])
@@ -615,6 +662,11 @@ function RecipeEditor({
       ingredients: s.ingredients.map((r) =>
         r.uid === rowUid ? { ...r, ...next, pristine: false } : r,
       ),
+      steps: !next.item?.trim()
+        ? s.steps
+        : s.steps.map((step) =>
+            renameStepMentions(step, "ingredient", rowUid, next.item!.trim()),
+          ),
     }));
   const addRow = () =>
     patch({ ingredients: [...state.ingredients, blankIngredient()] });
@@ -680,10 +732,34 @@ function RecipeEditor({
           )
             return { ...step, action: removal.actionAfter };
           if (!step.action || !affectedBy(step, removal)) return step;
+          const sourceKind =
+            removal.kind === "ingredient" ? "ingredient" : "result";
+          const replacementName =
+            sourceKind === "ingredient"
+              ? s.ingredients.find((r) => r.uid === replacement)?.item.trim()
+              : s.steps
+                  .find((r) => r.uid === replacement)
+                  ?.action?.outputName.trim();
+          const renamed =
+            mode === "remap" && replacementName
+              ? renameStepMentions(
+                  step,
+                  sourceKind,
+                  removal.uid,
+                  replacementName,
+                )
+              : step;
           return {
-            ...step,
+            ...renamed,
             action: {
               ...step.action,
+              mentions: (renamed.action?.mentions ?? []).flatMap((m) =>
+                m.source !== sourceKind || m.uid !== removal.uid
+                  ? [m]
+                  : mode === "remap"
+                    ? [{ ...m, uid: replacement }]
+                    : [],
+              ),
               ingredientUids:
                 removal.kind === "ingredient"
                   ? replace(step.action.ingredientUids)
@@ -758,10 +834,53 @@ function RecipeEditor({
   };
 
   // ── steps ──
-  const setStep = (stepUid: string, text: string) =>
+  const setStep = (
+    stepUid: string,
+    text: string,
+    mentions: MentionDraft[],
+    selected?: MentionDraft,
+  ) =>
     setState((s) => ({
       ...s,
-      steps: s.steps.map((st) => (st.uid === stepUid ? { ...st, text } : st)),
+      steps: s.steps.map((st, index) => {
+        if (st.uid !== stepUid) return st;
+        if (!st.action && !selected) return { ...st, text };
+        const action = st.action ?? {
+          ...emptyAction(),
+          label: `Step ${index + 1}`,
+        };
+        const removed = (action.mentions ?? []).filter(
+          (old) =>
+            !mentions.some((m) => m.source === old.source && m.uid === old.uid),
+        );
+        const keep = (source: MentionDraft["source"], id: string) =>
+          !removed.some((m) => m.source === source && m.uid === id);
+        const ingredientUids = action.ingredientUids.filter((id) =>
+          keep("ingredient", id),
+        );
+        const inputStepUids = action.inputStepUids.filter((id) =>
+          keep("result", id),
+        );
+        return {
+          ...st,
+          text,
+          action: {
+            ...action,
+            mentions,
+            ingredientUids:
+              selected?.source === "ingredient"
+                ? [...new Set([...ingredientUids, selected.uid])]
+                : ingredientUids,
+            inputStepUids:
+              selected?.source === "result"
+                ? [...new Set([...inputStepUids, selected.uid])]
+                : inputStepUids,
+            allocations: action.allocations?.filter((a) =>
+              keep(a.source, a.uid),
+            ),
+          },
+        };
+      }),
     }));
   const setAction = (stepUid: string, action: ActionDraft | null) => {
     const old = state.steps.find((s) => s.uid === stepUid)?.action;
@@ -783,9 +902,26 @@ function RecipeEditor({
     }
     setState((s) => ({
       ...s,
-      steps: s.steps.map((step) =>
-        step.uid === stepUid ? { ...step, action } : step,
-      ),
+      steps: s.steps.map((step) => {
+        if (step.uid === stepUid) {
+          const mentions = (action?.mentions ?? []).filter((m) =>
+            m.source === "ingredient"
+              ? action!.ingredientUids.includes(m.uid)
+              : action!.inputStepUids.includes(m.uid),
+          );
+          return { ...step, action: action ? { ...action, mentions } : null };
+        }
+        return action &&
+          old?.outputName !== action.outputName &&
+          action.outputName.trim()
+          ? renameStepMentions(
+              step,
+              "result",
+              stepUid,
+              action.outputName.trim(),
+            )
+          : step;
+      }),
     }));
   };
   const addStep = () => patch({ steps: [...state.steps, blankStep()] });
@@ -1073,15 +1209,18 @@ function RecipeEditor({
               );
               return (
                 <li key={step.uid} className={styles.stepRow}>
-                  <Textarea
-                    aria-label={`Step ${i + 1}`}
-                    aria-invalid={errors.text ? true : undefined}
-                    aria-describedby={
-                      errors.text ? `step-error-${step.uid}` : undefined
+                  <MentionTextarea
+                    step={step}
+                    number={i + 1}
+                    ingredients={state.ingredients}
+                    steps={state.steps}
+                    error={errors.text}
+                    onEdit={(text, mentions) =>
+                      setStep(step.uid, text, mentions)
                     }
-                    rows={2}
-                    value={step.text}
-                    onChange={(e) => setStep(step.uid, e.target.value)}
+                    onMention={(text, mentions, selected) =>
+                      setStep(step.uid, text, mentions, selected)
+                    }
                   />
                   {errors.text && (
                     <p

@@ -279,7 +279,14 @@ interface RecipeAllocation {
   amount?: number | null; unit?: string | null;
 }
 
+interface RecipeMention {
+  source: "ingredient" | "result";
+  source_id?: number; source_position?: number;
+  start: number; end: number; // UTF-16 offsets in the instruction, end exclusive
+}
+
 interface RecipeActionIn {
+  mentions?: RecipeMention[];
   allocations?: RecipeAllocation[];
   output_quantity?: number | null; output_unit?: string | null;
   label: string;                     // nonblank, <= 120
@@ -297,6 +304,7 @@ interface RecipeActionIn {
   passive_minutes?: number | null;
 }
 interface RecipeActionRead {
+  mentions: (RecipeMention & { source_id: number })[];
   allocations: RecipeAllocation[];
   output_quantity: number | null; output_unit: string | null;
   label: string; ingredient_ids: number[]; equipment: string[];
@@ -384,6 +392,7 @@ Ingredient build rules the client must respect:
   reference new rows. Duplicate or missing references are rejected with 422.
 - Omit action on a retained step to preserve its details. Send null to remove
   them. Unknown durations are null and zero is a valid duration.
+- Inline mentions reference the same inputs as selectors. Each mention has a nonoverlapping UTF-16 text span and one source ID or position. Ordinary text remains literal. Named results must precede their use.
 - Allocations reference an action's linked ingredient or result. Provide exactly one source ID or position. Amounts use compatible units, proportions are fractions of the source total, and a single remainder uses the balance. Saved drafts report allocation issues and per-step remaining quantities. Named results remain internal to the recipe.
 - raw_text may accompany a structured ingredient object to retain an untouched
   pasted line while keeping its identity.
