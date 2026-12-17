@@ -557,6 +557,8 @@ export interface CookingTimer {
 }
 
 export interface CookingDish {
+  component_parent_index: number | null;
+  component_path: string | null;
   recipe_id: number;
   title: string;
   recipe_created_at: string;
@@ -574,6 +576,7 @@ export interface CookingSchedule {
   finish: string | null;
   earliest_finish: string | null;
   incomplete: boolean;
+  optimal: boolean;
   delay_minutes: number;
   tasks: Array<{
     dish_index: number;
@@ -598,7 +601,8 @@ export interface CookingSession {
   progress: {
     status: "active" | "paused" | "abandoned";
     guidance: boolean;
-    schedule_request: { mode: "start_now" | "ready_by"; anchor: string; target: string | null } | null;
+    schedule_request: { mode: "start_now" | "ready_by"; anchor: string; target: string | null;
+      component_consumers: Record<string, number[]> } | null;
     checks: string[];
     timers: CookingTimer[];
     prepared_used?: string[];
@@ -626,6 +630,7 @@ export interface SessionChange {
   seconds?: number;
   schedule_mode?: "off" | "start_now" | "ready_by";
   ready_by?: string;
+  component_consumers?: Record<string, number[]>;
 }
 
 /** A private conversion preview, separate from the saved recipe. */

@@ -851,6 +851,16 @@ index and step ID. Each task includes its label, active and passive minutes, and
 start, active end and end timestamps. Unknown durations remain null. Switching
 scheduling off preserves checks and timers.
 
+Each snapshot dish includes nullable `component_parent_index`, the zero-based
+index of its parent in `snapshot.dishes`, and `component_path`, the full batch path
+from the root recipe. Root dishes have null values. The schedule action accepts
+`component_consumers`, a map from linked dish index to the consuming parent step
+IDs. All parent steps are treated as possible consumers when no selection is
+provided. The saved request includes the map so selections survive reload.
+The schedule's `optimal` flag indicates whether the planner proved the shortest
+finish. Larger plans can use a feasible estimate without that guarantee, in
+which case `earliest_finish` is null and `finish` describes the current plan.
+
 ## 6. Error model & catalog
 
 `api/client.ts` normalizes every non-2xx response into

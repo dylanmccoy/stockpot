@@ -81,7 +81,7 @@ def component_plan(db, recipe, multiplier=1, selections=None, prepared=None, pre
         issues.append(message)
         repairs.append({"recipe_id": owner.id, "message": message})
 
-    def visit(current, factor, path, choices):
+    def visit(current, factor, path, choices, parent_batch_index=None):
         nonlocal next_id, visited
         visited += 1
         if visited > 1000 or len(path) > 64:
@@ -129,12 +129,14 @@ def component_plan(db, recipe, multiplier=1, selections=None, prepared=None, pre
             if make <= 0:
                 continue
             make_factor = make / target.yield_quantity
-            batches.append({"path": label, "recipe_id": target.id, "title": target.title,
+            batch_index = len(batches)
+            batches.append({"path": label, "parent_batch_index": parent_batch_index,
+                            "recipe_id": target.id, "title": target.title,
                             "steps": target.steps, "yield_quantity": target.yield_quantity,
                             "yield_unit": target.yield_unit, "required_amount": make,
                             "multiplier": make_factor})
             ancestry.add(target.id)
-            visit(target, make_factor, (*path, name), {})
+            visit(target, make_factor, (*path, name), {}, batch_index)
             ancestry.remove(target.id)
 
     ancestry = {recipe.id}

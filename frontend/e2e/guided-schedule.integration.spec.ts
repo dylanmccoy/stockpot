@@ -38,3 +38,52 @@ test("guided schedule survives reload and returning to self-paced cooking", asyn
   await expect(page.getByLabel("Heat water", { exact: true })).toBeChecked();
   await expect(page.getByText("Soup timer", { exact: false })).toBeVisible();
 });
+
+test("linked preparation appears before its parent in the saved schedule", async ({ page, request }) => {
+  const credentials = { username: "linked_" + Math.random().toString(36).slice(2, 10), password: "correct-horse-battery" };
+  expect((await request.post("/api/auth/register", {
+    data: { ...credentials, code: E2E_REGISTRATION_CODE },
+  })).status()).toBe(201);
+  const { token } = await (await request.post("/api/auth/login", { data: credentials })).json();
+  const headers = { authorization: "Bearer " + token };
+  const sauceResponse = await request.post("/api/recipes", {
+    headers, data: { title: "Linked sauce", yield_quantity: 1, yield_unit: "unit",
+      steps: [{ text: "Simmer sauce", action: { label: "Simmer", active_minutes: 5, passive_minutes: 10 } }] },
+  });
+  expect(sauceResponse.status()).toBe(201);
+  const sauce = await sauceResponse.json();
+  const dinnerResponse = await request.post("/api/recipes", {
+    headers, data: { title: "Linked dinner", steps: [
+      { text: "Preheat oven", action: { label: "Preheat", active_minutes: 1, passive_minutes: 5 } },
+      { text: "Serve dinner", action: { label: "Serve", active_minutes: 3, passive_minutes: 0 } },
+    ], components: [{ recipe_id: sauce.id, recipe_created_at: sauce.created_at,
+      amount: 1, unit: "unit", batch: "Sauce" }] },
+  });
+  expect(dinnerResponse.status()).toBe(201);
+  const dinner = await dinnerResponse.json();
+  await page.addInitScript((value) => localStorage.setItem("recipe.token", value), token);
+  await page.goto("/recipes/" + dinner.id);
+  await page.getByRole("link", { name: "Start self-paced cooking" }).click();
+  await page.getByRole("button", { name: "Start cooking" }).click();
+  await expect(page.getByText("Linked preparation · Sauce for Linked dinner")).toBeVisible();
+  await page.getByRole("group", { name: "Use Sauce in Linked dinner at" })
+    .getByRole("checkbox", { name: "Preheat oven" }).uncheck();
+  await page.getByRole("button", { name: "Calculate schedule" }).click();
+  const schedule = page.getByRole("region", { name: "Guided schedule" });
+  await expect(schedule.getByText("Linked sauce · Sauce · Simmer")).toBeVisible();
+  await expect(schedule.getByText("Linked dinner · Serve")).toBeVisible();
+  await page.reload();
+  await expect(schedule.getByText("Linked sauce · Sauce · Simmer")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Use Sauce in Linked dinner at" })
+    .getByRole("checkbox", { name: "Preheat oven" })).not.toBeChecked();
+  const id = new URL(page.url()).pathname.split("/").at(-1);
+  const session = await (await request.get("/api/cooking-sessions/" + id, { headers })).json();
+  const tasks = session.schedule.tasks;
+  const sauceTask = tasks.find((task: { dish: string }) => task.dish === "Linked sauce · Sauce");
+  const dinnerTask = tasks.find((task: { dish: string; label: string }) =>
+    task.dish === "Linked dinner" && task.label === "Serve");
+  const preheat = tasks.find((task: { label: string }) => task.label === "Preheat");
+  expect(Date.parse(dinnerTask.start)).toBeGreaterThanOrEqual(Date.parse(sauceTask.end));
+  expect(Date.parse(preheat.start)).toBeLessThan(Date.parse(sauceTask.end));
+  expect(Object.keys(session.progress.schedule_request.component_consumers)).toHaveLength(1);
+});

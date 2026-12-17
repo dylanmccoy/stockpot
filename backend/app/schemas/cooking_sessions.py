@@ -38,6 +38,7 @@ class SessionChange(BaseModel):
     seconds: int | None = Field(default=None, gt=0, le=604800)
     schedule_mode: Literal["off", "start_now", "ready_by"] | None = None
     ready_by: AwareDatetime | None = None
+    component_consumers: dict[int, list[int]] | None = None
 
 
 class CookingStepRead(BaseModel):
@@ -55,6 +56,8 @@ class CookingDishRead(BaseModel):
     source: RecipeRead
     ingredients: list[RecipeIngredientRead]
     steps: list[CookingStepRead]
+    component_parent_index: int | None = None
+    component_path: str | None = None
 
 
 class CookingSnapshot(BaseModel):
@@ -76,6 +79,7 @@ class ScheduleRequest(BaseModel):
     mode: Literal["start_now", "ready_by"]
     anchor: datetime
     target: datetime | None = None
+    component_consumers: dict[str, list[int]] = Field(default_factory=dict)
 
 
 class ScheduledTask(BaseModel):
@@ -97,6 +101,7 @@ class CookingSchedule(BaseModel):
     finish: datetime | None
     earliest_finish: datetime | None
     incomplete: bool
+    optimal: bool
     delay_minutes: int
     tasks: list[ScheduledTask]
 
