@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatQuantity } from "../lib/format";
 import type {
   RecipeRead,
   RecipeIngredientRead,
@@ -12,33 +13,35 @@ type Category =
 // Labels are free text in the action contract. Use the instruction as a fallback.
 function category(label: string, instruction: string): Category {
   const classify = (text: string): Category | null => {
-    if (
-      /\b(rest\w*|cool\w*|chill\w*|proof\w*|rise|stand\w*|wait\w*|hold|soak\w*)\b/i.test(
-        text,
-      )
-    )
-      return "Resting";
-    if (
-      /\b(heat\w*|cook\w*|bake\w*|boil\w*|fry|frying|sear\w*|roast\w*|simmer\w*|toast\w*|preheat\w*|steam\w*)\b/i.test(
-        text,
-      )
-    )
-      return "Heating";
-    if (
-      /\b(mix\w*|fold\w*|combin\w*|whisk\w*|stir\w*|blend\w*|beat\w*|knead\w*)\b/i.test(
-        text,
-      )
-    )
-      return "Combining";
-    if (/\b(serv\w*|plat\w*|garnish\w*|finish\w*|drizzl\w*)\b/i.test(text))
-      return "Finishing";
-    if (
-      /\b(chop\w*|slic\w*|cut\w*|peel\w*|measur\w*|prepar\w*|dic\w*|grat\w*)\b/i.test(
-        text,
-      )
-    )
-      return "Preparation";
-    return null;
+    const patterns: Array<[Category, RegExp]> = [
+      [
+        "Resting",
+        /\b(rest\w*|cool\w*|chill\w*|proof\w*|rise|stand\w*|wait\w*|hold|soak\w*)\b/i,
+      ],
+      [
+        "Heating",
+        /\b(heat\w*|cook\w*|bake\w*|boil\w*|fry|frying|sear\w*|roast\w*|simmer\w*|toast\w*|preheat\w*|steam\w*)\b/i,
+      ],
+      [
+        "Combining",
+        /\b(mix\w*|fold\w*|combin\w*|whisk\w*|stir\w*|blend\w*|beat\w*|knead\w*|add)\b/i,
+      ],
+      ["Finishing", /\b(serv\w*|plat\w*|garnish\w*|finish\w*|drizzl\w*)\b/i],
+      [
+        "Preparation",
+        /\b(chop\w*|slic\w*|cut\w*|peel\w*|measur\w*|prepar\w*|dic\w*|grat\w*)\b/i,
+      ],
+    ];
+    let first: Category | null = null;
+    let position = Infinity;
+    for (const [name, pattern] of patterns) {
+      const match = pattern.exec(text);
+      if (match && match.index < position) {
+        first = name;
+        position = match.index;
+      }
+    }
+    return first;
   };
   return classify(label) ?? classify(instruction) ?? "Action";
 }
@@ -55,8 +58,11 @@ interface StageAction {
 function sourceRows(
   recipe: RecipeRead,
   index: number,
+  cache: Map<number, Set<number>>,
   seen = new Set<number>(),
 ): Set<number> {
+  const cached = cache.get(index);
+  if (cached) return cached;
   if (seen.has(index)) return new Set();
   const next = new Set(seen).add(index);
   const action = recipe.step_actions[index];
@@ -64,8 +70,9 @@ function sourceRows(
   for (const id of action?.input_step_ids ?? []) {
     const source = recipe.step_ids.indexOf(id);
     if (source >= 0)
-      for (const row of sourceRows(recipe, source, next)) rows.add(row);
+      for (const row of sourceRows(recipe, source, cache, next)) rows.add(row);
   }
+  cache.set(index, rows);
   return rows;
 }
 
@@ -76,20 +83,31 @@ function buildStages(
   ingredientIds: Set<number>,
 ): StageAction[][] {
   const stages: StageAction[][] = [];
+  const sourceCache = new Map<number, Set<number>>();
   const levels = new Map<number, number>();
   const lastUse = new Map<number, number>();
+  const lastImplicitUse = new Map<number, number>();
   let barrier = 0;
   for (let index = 0; index < recipe.steps.length; index++) {
     const action = recipe.step_actions[index] ?? null;
     const rows = new Set(
-      [...sourceRows(recipe, index)].filter((id) => ingredientIds.has(id)),
+      [...sourceRows(recipe, index, sourceCache)].filter((id) =>
+        ingredientIds.has(id),
+      ),
     );
     if (!rows.size) rows.add(-1);
     let level = barrier;
-    // Only direct ingredient uses constrain each other. Shared ancestry alone
-    // does not create a dependency between two consumers of a result.
-    for (const id of action?.ingredient_ids ?? [])
-      level = Math.max(level, (lastUse.get(id) ?? -1) + 1);
+    // Explicit portions are independent unless an earlier use consumed the
+    // full ingredient. Shared ancestry alone creates no dependency.
+    const portions = new Set(
+      (action?.allocations ?? [])
+        .filter((allocation) => allocation.source === "ingredient")
+        .map((allocation) => allocation.source_id),
+    );
+    for (const id of action?.ingredient_ids ?? []) {
+      const prior = portions.has(id) ? lastImplicitUse : lastUse;
+      level = Math.max(level, (prior.get(id) ?? -1) + 1);
+    }
     for (const id of [
       ...(action?.input_step_ids ?? []),
       ...(action?.prerequisite_step_ids ?? []),
@@ -111,7 +129,14 @@ function buildStages(
       category: category(action?.label ?? "", instruction),
     });
     levels.set(id, level);
-    for (const row of action?.ingredient_ids ?? []) lastUse.set(row, level);
+    for (const row of action?.ingredient_ids ?? []) {
+      lastUse.set(row, Math.max(lastUse.get(row) ?? -1, level));
+      if (!portions.has(row))
+        lastImplicitUse.set(
+          row,
+          Math.max(lastImplicitUse.get(row) ?? -1, level),
+        );
+    }
   }
   return stages;
 }
@@ -128,7 +153,7 @@ export function EngineeringTable({
   recipe: RecipeRead;
   multiplier: number;
   quantityLabel: (
-    ingredient: RecipeIngredientRead,
+    ingredient: Pick<RecipeIngredientRead, "quantity" | "unit">,
     multiplier: number,
   ) => string;
 }) {
@@ -147,6 +172,92 @@ export function EngineeringTable({
   const ingredients = [...original].sort(
     (a, b) => firstUse(a.id) - firstUse(b.id) || a.position - b.position,
   );
+  // Reduce breaks in merged cells by moving adjacent ingredient rows when
+  // doing so improves their grouping. Saved order remains the tie breaker.
+  const boundary = (a: boolean, b: boolean) => Number(a !== b);
+  for (let pass = 0; pass < ingredients.length; pass++) {
+    let moved = false;
+    for (let i = 0; i + 1 < ingredients.length; i++) {
+      const a = ingredients[i].id;
+      const b = ingredients[i + 1].id;
+      const before = ingredients[i - 1]?.id;
+      const after = ingredients[i + 2]?.id;
+      let difference = 0;
+      for (const action of actions) {
+        const left = before !== undefined && action.rows.has(before);
+        const right = after !== undefined && action.rows.has(after);
+        const hasA = action.rows.has(a);
+        const hasB = action.rows.has(b);
+        difference +=
+          boundary(left, hasB) +
+          boundary(hasA, right) -
+          boundary(left, hasA) -
+          boundary(hasB, right);
+      }
+      if (difference < 0) {
+        [ingredients[i], ingredients[i + 1]] = [
+          ingredients[i + 1],
+          ingredients[i],
+        ];
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  const sourceName = (source: "ingredient" | "result", id: number) =>
+    source === "ingredient"
+      ? (recipe.ingredients.find((row) => row.id === id)?.item ?? "Ingredient")
+      : (recipe.step_actions[recipe.step_ids.indexOf(id)]?.output_name ??
+        "Result");
+  const allocationLabels = (action: RecipeActionRead) =>
+    (action.allocations ?? []).map((allocation) => {
+      const ingredient = recipe.ingredients.find(
+        (row) => row.id === allocation.source_id,
+      );
+      const sourceIndex = recipe.step_ids.indexOf(allocation.source_id);
+      const result = recipe.step_actions[sourceIndex];
+      const source =
+        allocation.source === "ingredient"
+          ? ingredient
+          : {
+              quantity: result?.output_quantity ?? null,
+              unit: result?.output_unit ?? null,
+            };
+      const name =
+        allocation.source === "ingredient"
+          ? (ingredient?.item ?? "Ingredient")
+          : (result?.output_name ?? "Result");
+      let portion = "To taste";
+      if (allocation.mode === "remainder") portion = "Remainder";
+      if (allocation.mode === "amount") {
+        portion =
+          quantityLabel(
+            {
+              quantity: allocation.amount,
+              unit: allocation.unit || source?.unit || null,
+            },
+            multiplier,
+          ) || "Amount unspecified";
+      }
+      if (allocation.mode === "proportion") {
+        const total = source?.quantity;
+        portion =
+          typeof total === "number" && typeof allocation.amount === "number"
+            ? quantityLabel(
+                {
+                  quantity: total * allocation.amount,
+                  unit: source?.unit ?? null,
+                },
+                multiplier,
+              )
+            : `${formatQuantity((allocation.amount ?? 0) * 100, null)}%`;
+      }
+      return {
+        key: `${allocation.source}:${allocation.source_id}`,
+        name,
+        portion,
+      };
+    });
   const needsMethod = actions.some((action) => action.rows.has(-1));
   const rows = [
     ...ingredients.map((ingredient) => ({ id: ingredient.id, ingredient })),
@@ -175,6 +286,12 @@ export function EngineeringTable({
           <caption className="sr-only">
             Engineering table - ingredients and ordered cooking stages
           </caption>
+          <colgroup>
+            <col />
+          </colgroup>
+          {stages.map((stage, index) => (
+            <colgroup key={index} span={stage.length} />
+          ))}
           <thead>
             <tr>
               <th scope="col" className={styles.ingredientHead}>
@@ -257,8 +374,41 @@ export function EngineeringTable({
                       </strong>
                       <small>{action.category}</small>
                       {action.action?.output_name && (
-                        <small>Produces {action.action.output_name}</small>
+                        <small>
+                          Produces {action.action.output_name}
+                          {action.action.output_quantity !== null &&
+                            action.action.output_quantity !== undefined &&
+                            " - " +
+                              quantityLabel(
+                                {
+                                  quantity: action.action.output_quantity,
+                                  unit: action.action.output_unit ?? null,
+                                },
+                                multiplier,
+                              )}
+                        </small>
                       )}
+                      {action.action &&
+                        allocationLabels(action.action).map((allocation) => (
+                          <small key={allocation.key}>
+                            {allocation.name}: {allocation.portion}
+                          </small>
+                        ))}
+                      {(recipe.allocation_balances ?? [])
+                        .filter((balance) => balance.step_id === action.id)
+                        .map((balance) => (
+                          <small key={`${balance.source}:${balance.source_id}`}>
+                            {sourceName(balance.source, balance.source_id)}:{" "}
+                            {quantityLabel(
+                              {
+                                quantity: balance.remaining,
+                                unit: balance.unit,
+                              },
+                              multiplier,
+                            ) || "0 units"}{" "}
+                            remaining
+                          </small>
+                        ))}
                       {action.action?.input_step_ids.map((id) => {
                         const source = recipe.step_ids.indexOf(id);
                         return (

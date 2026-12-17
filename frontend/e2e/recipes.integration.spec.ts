@@ -1174,3 +1174,75 @@ test("engineering table keeps ingredients pinned across a long recipe", async ({
     page.getByRole("table", { name: /engineering table/i }),
   ).toBeVisible();
 });
+
+test("engineering table preserves scaled portions and balances after reload", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.goto("/");
+  const id = await createRecipe(request, page, {
+    title: "Divided butter reference",
+    ingredients: [{ item: "Butter", quantity: 100, unit: "g" }],
+    steps: [
+      {
+        text: "Melt 40 g butter.",
+        action: {
+          label: "Melt butter",
+          ingredient_positions: [0],
+          allocations: [
+            {
+              source: "ingredient",
+              source_position: 0,
+              mode: "amount",
+              amount: 40,
+              unit: "",
+            },
+          ],
+          output_name: "Melted butter",
+          output_quantity: 40,
+          output_unit: "g",
+        },
+      },
+      {
+        text: "Keep the remaining butter cold.",
+        action: {
+          label: "Keep cold",
+          ingredient_positions: [0],
+          allocations: [
+            { source: "ingredient", source_position: 0, mode: "remainder" },
+          ],
+        },
+      },
+      {
+        text: "Add the melted butter.",
+        action: {
+          label: "Add melted butter",
+          input_step_positions: [0],
+          allocations: [
+            { source: "result", source_position: 0, mode: "remainder" },
+          ],
+        },
+      },
+    ],
+  });
+  await page.goto("/recipes/" + id);
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await page
+    .getByRole("group", { name: "Multiplier" })
+    .getByRole("button", { name: "2", exact: true })
+    .click();
+  const table = page.getByRole("table", { name: /engineering table/i });
+  await expect(
+    table.getByRole("columnheader", { name: "Stage 1" }),
+  ).toHaveAttribute("colspan", "2");
+  await expect(table.getByText("Butter: 80 g", { exact: true })).toBeVisible();
+  await expect(
+    table.getByText("Butter: 120 g remaining", { exact: true }),
+  ).toBeVisible();
+  await expect(table.getByText("Produces Melted butter - 80 g")).toBeVisible();
+  await expect(table.getByText("Melted butter: Remainder")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await expect(table.getByText("Butter: 40 g", { exact: true })).toBeVisible();
+});
