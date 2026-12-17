@@ -4,10 +4,17 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** in-review
 
 **Parent:** Engineering recipes and coordinated meals · Stories 3, 4, 5, 8, 12
 
-- [ ] Show a fixed-width sticky ingredient and amount column, ordered logical stages, merged actions, shaded waiting cells and distinct explicit rests. Never imply an unrelated ingredient joins a merge.
-- [ ] Display compact action labels, available time, temperature and equipment. Distinguish preparation, combining, heating, resting and finishing with subtle tints and readable text cues.
-- [ ] Verify real pancake data, parallel branches and a long row in a browser. No checkpoint, cook record or conversion is required to read. Keep plain recipes readable.
+- [x] Show a fixed-width sticky ingredient and amount column, ordered logical stages, merged actions, shaded waiting cells and distinct explicit rests. Never imply an unrelated ingredient joins a merge.
+- [x] Display compact action labels, available time, temperature and equipment. Distinguish preparation, combining, heating, resting and finishing with subtle tints and readable text cues.
+- [x] Verify real pancake data, parallel branches and a long row in a browser. No checkpoint, cook record or conversion is required to read. Keep plain recipes readable.
+
+## Comments
+
+- Branch: `feat/engineering-recipes-and-meals-07`
+- Worktree: `C:\Users\dylan\.codex\worktrees\engineering-recipes-and-meals-07\recipe`
+- Verified frontend typecheck, lint, build, 381 unit tests, 18 browser integration tests and full backend pytest.
+- Independent standards and specification reviews informed the stage grouping, merge references, rest labels and browser coverage. Ingredient tracing and paired reserve navigation are tracked in ticket 09.
