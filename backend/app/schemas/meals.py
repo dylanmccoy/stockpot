@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 from app.schemas.auth import UserMini
 from app.schemas.common import IngredientSelections, ORMModel
 from app.schemas.recipe import PositiveQuantity, RecipeRead
+from app.schemas.prepared_stock import ComponentSource, PreparedLine
 
 
 class MealDishIn(ORMModel):
@@ -57,6 +58,7 @@ class MealRead(ORMModel):
 
 
 class MealRequirementsRequest(ORMModel):
+    component_sources: dict[str, ComponentSource] = {}
     # Portions are effective portions for this run, after whole-meal scaling.
     dishes: list[MealDishIn] = Field(min_length=1, max_length=100)
 
@@ -97,3 +99,4 @@ class MealRequirement(ORMModel):
 
 class MealRequirementsRead(ORMModel):
     requirements: list[MealRequirement]
+    components: list[PreparedLine] = []

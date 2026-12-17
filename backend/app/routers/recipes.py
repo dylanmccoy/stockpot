@@ -36,7 +36,8 @@ from app.security import CurrentUser, get_current_user
 from app.schemas.recipe import RecipeComponentPlan
 from app.services.recipe_access import RECIPE_OPTIONS, ensure_step_records as _ensure_step_records, get_recipe as _get_or_404
 from app.services.recipe_choices import resolve_ingredients, resolved_recipe
-from app.services.recipe_components import component_plan, expanded_requirements, save_composition
+from app.services.recipe_components import component_plan, planned_requirements, save_composition
+from app.services.prepared_stock import PreparedPlan
 from app.services.ingredient_parse import parse_ingredient
 from app.services.inventory_math import StockRow, check_availability, deduct_calc
 
@@ -557,8 +558,9 @@ def resolve_recipe(recipe_id: int, payload: RecipeSelectionRequest, db: SessionD
 @router.post("/{recipe_id}/availability", response_model=AvailabilityReport)
 def selected_recipe_availability(recipe_id: int, payload: RecipeSelectionRequest, db: SessionDep):
     recipe = _get_or_404(db, recipe_id)
-    lines = check_availability(expanded_requirements(db, recipe, payload.multiplier, payload.selections), _stock_rows(db))
-    return AvailabilityReport(recipe_id=recipe.id, multiplier=payload.multiplier, lines=lines,
+    prepared = PreparedPlan(db)
+    lines = check_availability(planned_requirements(db, recipe, payload.multiplier, payload.selections, prepared), _stock_rows(db))
+    return AvailabilityReport(recipe_id=recipe.id, multiplier=payload.multiplier, lines=lines, components=prepared.lines,
                               all_available=all(line.status == "ok" for line in lines if line.status != "to_taste"))
 
 
@@ -576,7 +578,8 @@ def recipe_availability(
     """
     recipe = _get_or_404(db, recipe_id)
 
-    lines = check_availability(expanded_requirements(db, recipe, multiplier, {}), _stock_rows(db))
+    prepared = PreparedPlan(db)
+    lines = check_availability(planned_requirements(db, recipe, multiplier, {}, prepared), _stock_rows(db))
     all_available = all(
         line.status == "ok" for line in lines if line.status != "to_taste"
     )
@@ -585,6 +588,7 @@ def recipe_availability(
         multiplier=multiplier,
         lines=lines,
         all_available=all_available,
+        components=prepared.lines,
     )
 
 
@@ -618,7 +622,8 @@ def cook_recipe(
         deductions=[],
     )
 
-    requirements = expanded_requirements(db, recipe, payload.multiplier, payload.selections)
+    prepared = PreparedPlan(db)
+    requirements = planned_requirements(db, recipe, payload.multiplier, payload.selections, prepared)
     if payload.deduct:
         proposal = deduct_calc(requirements, _stock_rows(db))
         now = _utcnow()
@@ -635,6 +640,17 @@ def cook_recipe(
 
     db.add(log)
     db.flush()  # populate id / cooked_at; TransactionRoute owns the commit
+    if payload.deduct:
+        from app.routers.prepared_stock import consume_prepared
+        from app.schemas.prepared_stock import PreparedUse
+        from hashlib import sha256
+
+        for line in prepared.lines:
+            if line["used"]:
+                key = sha256(line["key"].encode()).hexdigest()
+                consume_prepared(PreparedUse(request_key=f"cook:{log.id}:{key}",
+                                             stock_id=line["stock_id"], amount=line["used"],
+                                             unit=line["unit"]), current_user, db)
     return log
 
 

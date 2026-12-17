@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.common import IngredientSelections
 from app.schemas.meals import MealDishIn
+from app.schemas.prepared_stock import ComponentSource, PreparedLine
 from app.schemas.recipe import (
     PositiveQuantity, RecipeActionRead, RecipeIngredientRead, RecipeRead,
 )
@@ -20,13 +21,14 @@ class SessionStart(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     multiplier: PositiveQuantity = 1
     selections: IngredientSelections = {}
+    component_sources: dict[str, ComponentSource] = {}
 
 
 class SessionChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(gt=0)
     action: Literal[
-        "check", "uncheck", "pause", "resume", "abandon", "guidance",
+        "check", "uncheck", "pause", "resume", "abandon", "guidance", "prepared_use",
         "timer_start", "timer_pause", "timer_resume", "timer_cancel",
     ]
     item: str | None = None
@@ -57,6 +59,7 @@ class CookingSnapshot(BaseModel):
     title: str
     meal_id: int | None
     dishes: list[CookingDishRead]
+    components: list[PreparedLine] = []
 
 
 class CookingTimer(BaseModel):
@@ -72,6 +75,7 @@ class CookingProgress(BaseModel):
     guidance: bool
     checks: list[str]
     timers: list[CookingTimer]
+    prepared_used: list[str] = []
 
 
 class SessionRead(BaseModel):

@@ -5,6 +5,7 @@ import { useQueries } from "@tanstack/react-query";
 import { recipesApi } from "../api/recipes";
 import { formatQuantity } from "../lib/format";
 import type {
+  PreparedLine,
   IngredientSelections,
   RecipeActionRead,
   RecipeRead,
@@ -446,11 +447,13 @@ export function MealEngineeringReference({
   dishes,
   servingTime,
   printAvailable = true,
+  components = [],
 }: {
   name: string;
   dishes: MealReferenceInput[];
   servingTime: string;
   printAvailable?: boolean;
+  components?: PreparedLine[];
 }) {
   const queries = useQueries({
     queries: dishes.map((dish) => ({
@@ -480,11 +483,21 @@ export function MealEngineeringReference({
     },
   );
   return (
+    <>
+    {!!components.length && <section aria-label="Component sourcing for this run">
+      <h4>Component sourcing</h4>
+      <ul>{components.map((line) => <li key={line.key}>
+        {line.title} · Use {line.used} {line.unit} · Make {line.make} · Buy {line.purchase}
+        {!!line.make && !!line.steps?.length && <ol>{line.steps.map((step, index) =>
+          <li key={index}>{step}</li>)}</ol>}
+      </li>)}</ul>
+    </section>}
     <MealEngineeringTable
       name={name}
       dishes={resolved}
       servingTime={servingTime}
       printAvailable={printAvailable}
     />
+    </>
   );
 }

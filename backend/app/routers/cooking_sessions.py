@@ -64,13 +64,13 @@ def _snapshot_recipe(db, recipe_id, multiplier, selections, created_at=None):
     }
 
 
-def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None):
+def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, prepared=None, position=0):
     """Snapshot each linked preparation once at its resolved scale."""
     from app.services.recipe_components import component_plan
 
     root = _snapshot_recipe(db, recipe_id, multiplier, selections, created_at)
     recipe = get_recipe(db, recipe_id)
-    _, batches, issues, _ = component_plan(db, recipe, multiplier, selections)
+    _, batches, issues, _ = component_plan(db, recipe, multiplier, selections, prepared, (position,))
     if issues:
         raise HTTPException(status_code=409, detail="; ".join(issues))
     return [root, *[
@@ -83,8 +83,10 @@ def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None):
 def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionDep):
     if sum(value is not None for value in (payload.recipe_id, payload.meal_id, payload.dishes)) != 1:
         raise HTTPException(status_code=422, detail="Choose a recipe, meal, or dishes")
+    from app.services.prepared_stock import PreparedPlan
+    prepared = PreparedPlan(db, payload.component_sources)
     if payload.recipe_id is not None:
-        dishes = _snapshot_dishes(db, payload.recipe_id, payload.multiplier, payload.selections)
+        dishes = _snapshot_dishes(db, payload.recipe_id, payload.multiplier, payload.selections, prepared=prepared)
         title = dishes[0]["title"]
     else:
         if payload.meal_id is not None:
@@ -100,17 +102,21 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
         if not included:
             raise HTTPException(status_code=422, detail="Include at least one dish")
         dishes = []
-        for dish in included:
+        for position, dish in enumerate(inputs):
+            if not dish.included:
+                continue
             recipe = get_recipe(db, dish.recipe_id)
             scale = meal_serving_multiplier(recipe, dish)
             dishes.extend(_snapshot_dishes(
                 db, dish.recipe_id, scale * payload.multiplier, dish.selections,
-                dish.recipe_created_at,
+                dish.recipe_created_at, prepared, position,
             ))
+    prepared.validate_choices()
     now = _utcnow()
     session = CookingSession(
         created_by_id=current_user.id, created_at=now, updated_at=now, revision=1,
-        snapshot={"title": title, "meal_id": payload.meal_id, "dishes": dishes},
+        snapshot={"title": title, "meal_id": payload.meal_id, "dishes": dishes,
+                  "components": prepared.lines},
         progress={"status": "active", "guidance": False, "checks": [], "timers": []},
     )
     db.add(session)
@@ -144,8 +150,10 @@ def _valid_check(session, item):
 
 
 @router.patch("/{session_id}", response_model=SessionRead)
-def change_session(session_id: int, payload: SessionChange, db: SessionDep):
+def change_session(session_id: int, payload: SessionChange, current_user: CurrentUser, db: SessionDep):
     session = _get(db, session_id)
+    if payload.action == "prepared_use" and payload.item in session.progress.get("prepared_used", []):
+        return _read(session)
     if session.revision != payload.revision:
         return JSONResponse(status_code=409, content={
             "detail": "This session changed on another device. Reload and try again.",
@@ -156,7 +164,23 @@ def change_session(session_id: int, payload: SessionChange, db: SessionDep):
         raise HTTPException(status_code=409, detail="This session was abandoned.")
     now = _utcnow()
     action = payload.action
-    if action in ("check", "uncheck"):
+    if action == "prepared_use":
+        from hashlib import sha256
+        from app.routers.prepared_stock import consume_prepared
+        from app.schemas.prepared_stock import PreparedUse
+
+        line = next((line for line in session.snapshot.get("components", [])
+                     if line["key"] == payload.item), None)
+        if progress["status"] != "active" or not line or not line["stock_id"] or not line["used"]:
+            raise HTTPException(422, "Choose a prepared allocation in an active session.")
+        recorded = set(progress.get("prepared_used", []))
+        if payload.item not in recorded:
+            request_key = "session:" + str(session.id) + ":" + sha256(payload.item.encode()).hexdigest()
+            consume_prepared(PreparedUse(request_key=request_key, stock_id=line["stock_id"],
+                                         amount=line["used"], unit=line["unit"]), current_user, db)
+            recorded.add(payload.item)
+        progress["prepared_used"] = sorted(recorded)
+    elif action in ("check", "uncheck"):
         if progress["status"] != "active" or not _valid_check(session, payload.item):
             raise HTTPException(status_code=422, detail="Choose an item in an active session.")
         checks = set(progress["checks"])

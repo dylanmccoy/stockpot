@@ -245,11 +245,24 @@ function SessionView({ id }: { id: number }) {
       )}
       <Dialog open={confirmAbandon} onClose={() => setConfirmAbandon(false)} title="Abandon cooking session">
         <div className={styles.controls}>
-          <p>Abandon this session? Inventory and cooking history will stay unchanged.</p>
+          <p>Abandon this session? Recorded inventory use will remain recorded. Cooking history will stay unchanged.</p>
           <button disabled={disabled} onClick={() => act({ action: "abandon" })}>Confirm abandonment</button>
           <button onClick={() => setConfirmAbandon(false)}>Cancel</button>
         </div>
       </Dialog>
+      {!!snapshot.components?.length && <section className={styles.dish}>
+        <h2>Prepared components</h2>
+        <ul>{snapshot.components.map((line) => {
+          const recorded = progress.prepared_used?.includes(line.key);
+          return <li key={line.key}>
+            <strong>{line.title}</strong> · Use {line.used} {line.unit} · Make {line.make} · Buy {line.purchase}
+            {line.used > 0 && (recorded ? <span> · Use recorded</span> :
+              <button disabled={!active || disabled} onClick={() => act({ action: "prepared_use", item: line.key })}>
+                Record stock use
+              </button>)}
+          </li>;
+        })}</ul>
+      </section>}
       {snapshot.dishes.map((dish, dishIndex) => (
         <section key={dishIndex} className={styles.dish}>
           <h2>{dish.title}</h2>

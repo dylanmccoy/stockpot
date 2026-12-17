@@ -71,7 +71,7 @@ def _amount_in_yield_units(amount, unit, yield_unit):
     return amount
 
 
-def component_plan(db, recipe, multiplier=1, selections=None):
+def component_plan(db, recipe, multiplier=1, selections=None, prepared=None, prefix=()):
     """Return planned batches, issues and raw requirements, preserving provenance."""
     requirements, batches, issues, repairs = [], [], [], []
     next_id = 0
@@ -122,12 +122,19 @@ def component_plan(db, recipe, multiplier=1, selections=None):
                 if not any("too large" in issue for issue in issues):
                     problem("Linked recipe plan is too large. Reduce nesting or batches.", current)
                 break
+            required = sum(amounts) * factor
+            make = required
+            if prepared is not None:
+                make, _ = prepared.allocate(target, [*prefix, *path, name], required)
+            if make <= 0:
+                continue
+            make_factor = make / target.yield_quantity
             batches.append({"path": label, "recipe_id": target.id, "title": target.title,
                             "steps": target.steps, "yield_quantity": target.yield_quantity,
-                            "yield_unit": target.yield_unit, "required_amount": sum(amounts) * factor,
-                            "multiplier": count * factor})
+                            "yield_unit": target.yield_unit, "required_amount": make,
+                            "multiplier": make_factor})
             ancestry.add(target.id)
-            visit(target, count * factor, (*path, name), {})
+            visit(target, make_factor, (*path, name), {})
             ancestry.remove(target.id)
 
     ancestry = {recipe.id}
@@ -137,6 +144,13 @@ def component_plan(db, recipe, multiplier=1, selections=None):
 
 def expanded_requirements(db, recipe, multiplier, selections):
     requirements, _, issues, _ = component_plan(db, recipe, multiplier, selections)
+    if issues:
+        raise HTTPException(409, detail="; ".join(issues))
+    return requirements
+
+
+def planned_requirements(db, recipe, multiplier, selections, prepared, prefix=()):
+    requirements, _, issues, _ = component_plan(db, recipe, multiplier, selections, prepared, prefix)
     if issues:
         raise HTTPException(409, detail="; ".join(issues))
     return requirements
