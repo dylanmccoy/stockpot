@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.schemas.common import IngredientSelections
 from app.schemas.meals import MealDishIn
@@ -29,13 +29,15 @@ class SessionChange(BaseModel):
     revision: int = Field(gt=0)
     action: Literal[
         "check", "uncheck", "pause", "resume", "abandon", "guidance", "prepared_use",
-        "timer_start", "timer_pause", "timer_resume", "timer_cancel",
+        "timer_start", "timer_pause", "timer_resume", "timer_cancel", "schedule",
     ]
     item: str | None = None
     enabled: bool | None = None
     timer_id: str | None = None
     label: str | None = Field(default=None, min_length=1, max_length=120)
     seconds: int | None = Field(default=None, gt=0, le=604800)
+    schedule_mode: Literal["off", "start_now", "ready_by"] | None = None
+    ready_by: AwareDatetime | None = None
 
 
 class CookingStepRead(BaseModel):
@@ -70,12 +72,42 @@ class CookingTimer(BaseModel):
     remaining_seconds: int | None
 
 
+class ScheduleRequest(BaseModel):
+    mode: Literal["start_now", "ready_by"]
+    anchor: datetime
+    target: datetime | None = None
+
+
+class ScheduledTask(BaseModel):
+    dish_index: int
+    step_id: int
+    dish: str
+    label: str
+    active_minutes: int | None
+    passive_minutes: int | None
+    start: datetime | None
+    active_end: datetime | None
+    end: datetime | None
+
+
+class CookingSchedule(BaseModel):
+    mode: Literal["start_now", "ready_by"]
+    target: datetime | None
+    start: datetime
+    finish: datetime
+    earliest_finish: datetime
+    incomplete: bool
+    delay_minutes: int
+    tasks: list[ScheduledTask]
+
+
 class CookingProgress(BaseModel):
     status: Literal["active", "paused", "abandoned"]
     guidance: bool
     checks: list[str]
     timers: list[CookingTimer]
     prepared_used: list[str] = []
+    schedule_request: ScheduleRequest | None = None
 
 
 class SessionRead(BaseModel):
@@ -85,3 +117,4 @@ class SessionRead(BaseModel):
     updated_at: datetime
     snapshot: CookingSnapshot
     progress: CookingProgress
+    schedule: CookingSchedule | None = None

@@ -567,12 +567,34 @@ export interface CookingDish {
   steps: Array<{ id: number; text: string; action: RecipeRead["step_actions"][number] }>;
 }
 
+export interface CookingSchedule {
+  mode: "start_now" | "ready_by";
+  target: string | null;
+  start: string;
+  finish: string;
+  earliest_finish: string;
+  incomplete: boolean;
+  delay_minutes: number;
+  tasks: Array<{
+    dish_index: number;
+    step_id: number;
+    dish: string;
+    label: string;
+    active_minutes: number | null;
+    passive_minutes: number | null;
+    start: string | null;
+    active_end: string | null;
+    end: string | null;
+  }>;
+}
+
 export interface CookingSession {
   id: number;
   revision: number;
   created_at: string;
   updated_at: string;
   snapshot: { title: string; meal_id: number | null; dishes: CookingDish[]; components?: PreparedLine[] };
+  schedule?: CookingSchedule | null;
   progress: {
     status: "active" | "paused" | "abandoned";
     guidance: boolean;
@@ -595,12 +617,14 @@ export interface SessionStart {
 export interface SessionChange {
   revision: number;
   action: "prepared_use" | "check" | "uncheck" | "pause" | "resume" | "abandon" | "guidance" |
-    "timer_start" | "timer_pause" | "timer_resume" | "timer_cancel";
+    "timer_start" | "timer_pause" | "timer_resume" | "timer_cancel" | "schedule";
   item?: string;
   enabled?: boolean;
   timer_id?: string;
   label?: string;
   seconds?: number;
+  schedule_mode?: "off" | "start_now" | "ready_by";
+  ready_by?: string;
 }
 
 /** A private conversion preview, separate from the saved recipe. */

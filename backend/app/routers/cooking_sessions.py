@@ -1,6 +1,6 @@
 """Persistent, revisioned self-paced cooking sessions."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from math import ceil
 from uuid import uuid4
 
@@ -16,6 +16,7 @@ from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
 from app.services.recipe_access import get_recipe
 from app.services.cooking_snapshot import prune_snapshot_actions
+from app.services.cooking_schedule import plan_schedule
 from app.services.meal_requirements import meal_serving_multiplier
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_choices import resolved_recipe
@@ -32,6 +33,7 @@ def _read(session: CookingSession) -> SessionRead:
     return SessionRead(
         id=session.id, revision=session.revision, created_at=session.created_at,
         updated_at=session.updated_at, snapshot=session.snapshot, progress=session.progress,
+        schedule=plan_schedule(session.snapshot["dishes"], session.progress.get("schedule_request")),
     )
 
 
@@ -199,6 +201,23 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
         if payload.enabled is None:
             raise HTTPException(status_code=422, detail="Choose whether guidance is enabled.")
         progress["guidance"] = payload.enabled
+    elif action == "schedule":
+        if progress["status"] != "active" or payload.schedule_mode is None:
+            raise HTTPException(status_code=422, detail="Choose a schedule for an active session.")
+        if payload.schedule_mode == "off":
+            progress["schedule_request"] = None
+        else:
+            target = payload.ready_by
+            if payload.schedule_mode == "ready_by":
+                if target is None or abs((target - now).total_seconds()) > 366 * 86400:
+                    raise HTTPException(status_code=422, detail="Choose a ready-by date within a year.")
+                target = target.astimezone(timezone.utc)
+            elif target is not None:
+                raise HTTPException(status_code=422, detail="Start now does not accept a target.")
+            progress["schedule_request"] = {
+                "mode": payload.schedule_mode, "anchor": now.isoformat(),
+                "target": target.isoformat() if target else None,
+            }
     else:
         timers = [dict(timer) for timer in progress["timers"]]
         if action == "timer_start":

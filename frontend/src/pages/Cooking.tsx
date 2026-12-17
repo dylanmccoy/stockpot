@@ -8,6 +8,7 @@ import { Dialog } from "../components";
 import { type TraceSelection } from "./EngineeringTable";
 import { RecipeLayout } from "./RecipeLayout";
 import styles from "./Cooking.module.css";
+import { CookingSchedule } from "./CookingSchedule";
 
 function useWakeLock(active: boolean) {
   const [unavailable, setUnavailable] = useState(false);
@@ -263,6 +264,7 @@ function SessionView({ id }: { id: number }) {
           </li>;
         })}</ul>
       </section>}
+      {!abandoned && <CookingSchedule schedule={query.data.schedule} disabled={!active || disabled} onChange={act} />}
       {snapshot.dishes.map((dish, dishIndex) => (
         <section key={dishIndex} className={styles.dish}>
           <h2>{dish.title}</h2>
