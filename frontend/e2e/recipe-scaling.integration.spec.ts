@@ -39,6 +39,11 @@ test("scaled quantities reach the table, availability and shopping", async ({ pa
   await expect(page.getByText(/2 batches/)).toBeVisible();
   await expect(page.getByText(/75 C/)).toBeVisible();
   await expect(page.getByText(/200 ml remaining/)).toBeVisible();
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await page.getByRole("button", { name: "Trace pasta water" }).click();
+  await expect(page.getByText("In selected trace").first()).toBeVisible();
+  await expect(page.getByText(/300 ml/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Traditional", exact: true }).click();
   await expect(page.getByText("Check what you have", { exact: false })).toBeVisible();
   const groceryRequest = page.waitForResponse((r) => r.url().endsWith("/api/grocery") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Create grocery list" }).click();

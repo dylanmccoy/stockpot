@@ -10,6 +10,7 @@ const action = (
   fields: Partial<RecipeActionRead> = {},
 ): RecipeActionRead => ({
   label,
+  batch_count: 1,
   mentions: [],
   repair_needs: [],
   allocations: [],
