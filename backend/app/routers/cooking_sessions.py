@@ -15,7 +15,7 @@ from app.schemas.cooking_sessions import SessionChange, SessionRead, SessionStar
 from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
 from app.services.recipe_access import get_recipe
-from app.services.cooking_snapshot import resolve_snapshot_actions
+from app.services.cooking_snapshot import prune_snapshot_actions
 from app.services.meal_requirements import meal_serving_multiplier
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_choices import resolved_recipe
@@ -47,9 +47,9 @@ def _snapshot_recipe(db, recipe_id, multiplier, selections, created_at=None):
     if created_at is not None and recipe.created_at != created_at:
         raise HTTPException(status_code=409, detail="A source recipe changed. Review the meal before starting.")
     source = RecipeRead.model_validate(recipe).model_dump(mode="json")
-    step_ids = []
-    resolved = resolved_recipe(recipe, multiplier, selections, step_ids=step_ids).model_dump(mode="json")
-    actions = resolve_snapshot_actions(recipe, selections, multiplier, step_ids, resolved["step_actions"])
+    resolved = resolved_recipe(recipe, multiplier, selections).model_dump(mode="json")
+    step_ids = resolved["step_ids"]
+    actions = prune_snapshot_actions(step_ids, resolved["step_actions"])
     steps = [
         {"id": identity, "text": text, "action": action}
         for identity, text, action in zip(step_ids, resolved["steps"], actions, strict=True)
@@ -87,10 +87,7 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
         dishes = []
         for dish in included:
             recipe = get_recipe(db, dish.recipe_id)
-            if recipe.servings is None and dish.base_servings and not dish.base_servings_manual:
-                raise HTTPException(status_code=409, detail="A recipe needs a serving basis.")
-            baseline = (dish.base_servings if dish.base_servings_manual else recipe.servings) or recipe.servings or 1
-            scale = (dish.portions if dish.portions is not None else baseline) / baseline
+            scale = meal_serving_multiplier(recipe, dish)
             dishes.append(_snapshot_recipe(
                 db, dish.recipe_id, scale * payload.multiplier, dish.selections,
                 dish.recipe_created_at,

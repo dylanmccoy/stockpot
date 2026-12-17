@@ -5,6 +5,7 @@ import { cookingSessionsApi } from "../api/cookingSessions";
 import type { CookingDish, CookingSession, SessionChange, SessionStart, IngredientSelections } from "../types";
 import { formatQuantity } from "../lib/format";
 import { Dialog } from "../components";
+import { EngineeringTable } from "./EngineeringTable";
 import styles from "./Cooking.module.css";
 
 function useWakeLock(active: boolean) {
@@ -137,6 +138,30 @@ function ActionDetails({ dish, step }: { dish: CookingDish; step: CookingDish["s
   );
 }
 
+function snapshotTableRecipe(dish: CookingDish) {
+  const ids = dish.steps.map((step) => step.id);
+  const balances = (dish.source.allocation_balances ?? []).flatMap((balance) => {
+    if (!ids.includes(balance.step_id)) return [];
+    if (balance.source === "result") {
+      return ids.includes(balance.source_id)
+        ? [{ ...balance, remaining: balance.remaining * dish.multiplier }]
+        : [];
+    }
+    const original = dish.source.ingredients.find((row) => row.id === balance.source_id);
+    const chosen = dish.ingredients.find((row) => row.id === balance.source_id);
+    if (!original?.quantity || !chosen || chosen.quantity === null) return [];
+    return [{ ...balance, remaining: balance.remaining * chosen.quantity / original.quantity, unit: chosen.unit }];
+  });
+  return {
+    ...dish.source,
+    ingredients: dish.ingredients,
+    steps: dish.steps.map((step) => step.text),
+    step_ids: ids,
+    step_actions: dish.steps.map((step) => step.action),
+    allocation_balances: balances,
+  };
+}
+
 function SessionView({ id }: { id: number }) {
   const cache = useQueryClient();
   const query = useQuery({
@@ -147,6 +172,7 @@ function SessionView({ id }: { id: number }) {
   const [label, setLabel] = useState("");
   const [minutes, setMinutes] = useState("5");
   const [confirmAbandon, setConfirmAbandon] = useState(false);
+  const [showEngineering, setShowEngineering] = useState(false);
   const [pendingControl, setPendingControl] = useState<Omit<SessionChange, "revision"> | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusAfterAbandon = useRef(false);
@@ -224,6 +250,16 @@ function SessionView({ id }: { id: number }) {
         <section key={dishIndex} className={styles.dish}>
           <h2>{dish.title}</h2>
           <Link to={`/recipes/${dish.recipe_id}`}>Open current recipe</Link>
+          {dish.steps.some((step) => step.action) && (
+            <div>
+              <label><input type="checkbox" checked={showEngineering}
+                onChange={(event) => setShowEngineering(event.target.checked)} /> Show engineering table</label>
+              {showEngineering && <EngineeringTable recipe={snapshotTableRecipe(dish)} multiplier={1}
+                quantityLabel={(row, multiplier) => row.quantity === null ? "" :
+                  [formatQuantity(row.quantity * multiplier, row.unit),
+                    row.unit && !["unit", "each"].includes(row.unit) ? row.unit : null].filter(Boolean).join(" ")} />}
+            </div>
+          )}
           <h3>Ingredients</h3>
           <ul>{dish.ingredients.map((ingredient, index) => {
             const key = `${dishIndex}:ingredient:${index}`;

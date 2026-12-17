@@ -14,7 +14,7 @@ test("resume a saved cooking snapshot on another signed-in device", async ({
   const { token } = await login.json();
   const headers = { authorization: `Bearer ${token}` };
   const created = await request.post("/api/recipes", {
-    headers, data: { title: `Dough ${tag}`, ingredients: ["200 g flour"], steps: ["Mix", "Rest"] },
+    headers, data: { title: `Dough ${tag}`, ingredients: ["200 g flour"], steps: [{ text: "Mix", action: { label: "Mix", ingredient_positions: [0] } }, "Rest"] },
   });
   expect(created.status()).toBe(201);
   const recipe = await created.json();
@@ -24,6 +24,9 @@ test("resume a saved cooking snapshot on another signed-in device", async ({
   await page.getByRole("button", { name: "Start cooking" }).click();
   await expect(page.getByRole("heading", { name: recipe.title, level: 1 })).toBeVisible();
   const sessionUrl = page.url();
+  await page.getByLabel("Show engineering table").check();
+  await expect(page.getByRole("table")).toBeVisible();
+  await page.getByLabel("Show engineering table").uncheck();
   await page.getByLabel("Track optional checks").check();
   await page.getByLabel("Mix", { exact: true }).check();
   await page.getByLabel("Timer name").fill("Rest");
