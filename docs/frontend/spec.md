@@ -837,10 +837,19 @@ multiplier and ingredient selections. The response includes the immutable
 resolved dish snapshots, stable step identities, source revisions, progress and a revision number.
 
 `GET /api/cooking-sessions/{id}` resumes the snapshot. `PATCH` accepts the
-current revision and a check, uncheck, pause, resume, abandon, guidance or timer
+current revision and a check, uncheck, pause, resume, abandon, guidance, schedule or timer
 action. Actions accept `item` for checks, `enabled` for guidance, `label` and `seconds` to start a timer, and `timer_id` to control an existing timer. Running timers have absolute UTC deadlines. Explicitly paused timers
 store remaining seconds. A stale revision returns 409 with `detail` and the
 `current` session. The client can reload before retrying. Abandonment has no inventory or history effects.
+
+The `schedule` action accepts `schedule_mode` (`off`, `start_now`, or `ready_by`)
+and an offset-aware `ready_by` timestamp for the last mode. The response includes
+nullable `progress.schedule_request` and `schedule` fields. The request stores the
+mode, anchor and optional target. The schedule contains start, finish, earliest
+finish, target, delay in minutes, an incomplete flag and tasks identified by dish
+index and step ID. Each task includes its label, active and passive minutes, and
+start, active end and end timestamps. Unknown durations remain null. Switching
+scheduling off preserves checks and timers.
 
 ## 6. Error model & catalog
 

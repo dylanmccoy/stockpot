@@ -1,12 +1,7 @@
 import { useState } from "react";
 import type { CookingSchedule as Schedule, SessionChange } from "../types";
 import styles from "./Cooking.module.css";
-
-function displayInstant(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium", timeStyle: "short",
-  }).format(new Date(value));
-}
+import { formatDateTime } from "../lib/format";
 
 export function CookingSchedule({ schedule, disabled, onChange }: {
   schedule?: Schedule | null;
@@ -45,21 +40,21 @@ export function CookingSchedule({ schedule, disabled, onChange }: {
         </button>}
       </form>
       {schedule && <>
-        <p>Start {displayInstant(schedule.start)} · Estimated finish {displayInstant(schedule.finish)}</p>
-        {schedule.target && <p>Ready-by target {displayInstant(schedule.target)}</p>}
+        {schedule.start && schedule.finish && <p>Start {formatDateTime(schedule.start)} · Estimated finish {formatDateTime(schedule.finish)}</p>}
+        {schedule.target && <p>Ready-by target {formatDateTime(schedule.target)}</p>}
         {schedule.incomplete && <p role="status">Some durations or dependencies are missing. This estimate is incomplete.</p>}
-        {schedule.delay_minutes > 0 && <p role="status">
-          The target needs at least {schedule.delay_minutes} more minutes. Earliest estimated finish {displayInstant(schedule.earliest_finish)}.
+        {schedule.delay_minutes > 0 && schedule.earliest_finish && <p role="status">
+          The target needs at least {schedule.delay_minutes} more minutes. Earliest estimated finish {formatDateTime(schedule.earliest_finish)}.
         </p>}
         <ol>{schedule.tasks.map((task) => <li key={task.dish_index + ":" + task.step_id}>
           <strong>{task.dish} · {task.label}</strong>
-          {task.start && <span> · Start {displayInstant(task.start)}</span>}
+          {task.start && <span> · Start {formatDateTime(task.start)}</span>}
           {task.active_minutes === null ? <span> · Active duration unknown</span> :
             <span> · {task.active_minutes} min active</span>}
           {task.passive_minutes === null ? <span> · Passive duration unknown</span> :
             <span> · {task.passive_minutes} min passive</span>}
-          {task.end && <span> · Finish {displayInstant(task.end)}</span>}
-          {!task.start && <span> · Unable to schedule dependencies</span>}
+          {task.end && <span> · Finish {formatDateTime(task.end)}</span>}
+          {!task.start && !schedule.incomplete && <span> · Unable to schedule dependencies</span>}
         </li>)}</ol>
       </>}
     </section>

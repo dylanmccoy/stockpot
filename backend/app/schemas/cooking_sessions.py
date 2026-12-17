@@ -93,9 +93,9 @@ class ScheduledTask(BaseModel):
 class CookingSchedule(BaseModel):
     mode: Literal["start_now", "ready_by"]
     target: datetime | None
-    start: datetime
-    finish: datetime
-    earliest_finish: datetime
+    start: datetime | None
+    finish: datetime | None
+    earliest_finish: datetime | None
     incomplete: bool
     delay_minutes: int
     tasks: list[ScheduledTask]

@@ -42,6 +42,28 @@ def test_missing_durations_and_dependencies_are_visible():
     assert plan["incomplete"]
     assert plan["tasks"][0]["active_minutes"] is None
     assert plan["tasks"][1]["start"] is None
+    assert plan["finish"] is None
+    assert plan["earliest_finish"] is None
+
+
+def test_independent_branches_start_unattended_work_first():
+    dishes = [{"title": "Dinner", "steps": [step(1, 20, 0), step(2, 1, 30)]}]
+    plan = plan_schedule(dishes, {
+        "mode": "ready_by", "anchor": NOW.isoformat(),
+        "target": (NOW + timedelta(minutes=40)).isoformat(),
+    })
+    assert plan["delay_minutes"] == 0
+    assert datetime.fromisoformat(plan["earliest_finish"]) == NOW + timedelta(minutes=31)
+    tasks = {task["step_id"]: task for task in plan["tasks"]}
+    assert tasks[1]["start"] != tasks[2]["start"]
+
+
+def test_forward_prerequisite_does_not_create_an_implicit_cycle():
+    dishes = [{"title": "Dinner", "steps": [step(1, 5, 0, [2]), step(2, 3, 0)]}]
+    plan = plan_schedule(dishes, {"mode": "start_now", "anchor": NOW.isoformat()})
+    assert not plan["incomplete"]
+    tasks = {task["step_id"]: task for task in plan["tasks"]}
+    assert tasks[1]["start"] == tasks[2]["end"]
 
 
 def test_schedule_persists_and_toggling_preserves_checks_and_timers(auth_client, monkeypatch):

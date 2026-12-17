@@ -570,9 +570,9 @@ export interface CookingDish {
 export interface CookingSchedule {
   mode: "start_now" | "ready_by";
   target: string | null;
-  start: string;
-  finish: string;
-  earliest_finish: string;
+  start: string | null;
+  finish: string | null;
+  earliest_finish: string | null;
   incomplete: boolean;
   delay_minutes: number;
   tasks: Array<{
@@ -594,10 +594,11 @@ export interface CookingSession {
   created_at: string;
   updated_at: string;
   snapshot: { title: string; meal_id: number | null; dishes: CookingDish[]; components?: PreparedLine[] };
-  schedule?: CookingSchedule | null;
+  schedule: CookingSchedule | null;
   progress: {
     status: "active" | "paused" | "abandoned";
     guidance: boolean;
+    schedule_request: { mode: "start_now" | "ready_by"; anchor: string; target: string | null } | null;
     checks: string[];
     timers: CookingTimer[];
     prepared_used?: string[];
