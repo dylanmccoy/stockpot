@@ -1246,3 +1246,78 @@ test("engineering table preserves scaled portions and balances after reload", as
   await page.getByRole("button", { name: "Engineering", exact: true }).click();
   await expect(table.getByText("Butter: 40 g", { exact: true })).toBeVisible();
 });
+
+test("engineering view follows substitutions and omitted steps", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.goto("/");
+  const id = await createRecipe(request, page, {
+    title: "Choice-aware engineering reference",
+    ingredients: [
+      {
+        item: "Butter",
+        quantity: 20,
+        unit: "g",
+        alternatives: [{ item: "Oil", quantity: 15, unit: "ml" }],
+      },
+      { item: "Parsley", optional: true },
+    ],
+    steps: [
+      {
+        text: "Add 10 g Butter.",
+        action: {
+          label: "Add Butter",
+          ingredient_positions: [0],
+          allocations: [
+            {
+              source: "ingredient",
+              source_position: 0,
+              mode: "amount",
+              amount: 10,
+              unit: "g",
+            },
+          ],
+        },
+      },
+      {
+        text: "Add the remaining Butter.",
+        action: {
+          label: "Add remainder",
+          ingredient_positions: [0],
+          allocations: [
+            { source: "ingredient", source_position: 0, mode: "remainder" },
+          ],
+        },
+      },
+      {
+        text: "Garnish with Parsley.",
+        action: { label: "Garnish", ingredient_positions: [1] },
+      },
+    ],
+  });
+  await page.goto("/recipes/" + id);
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  const oil = await page
+    .getByLabel("Choice for Butter")
+    .locator("option", { hasText: "Oil" })
+    .getAttribute("value");
+  expect(oil).toBeTruthy();
+  await page.getByLabel("Choice for Butter").selectOption(oil!);
+  await page.getByLabel("Choice for Parsley").selectOption("omit");
+  await page
+    .getByRole("group", { name: "Multiplier" })
+    .getByRole("button", { name: "2", exact: true })
+    .click();
+  const table = page.getByRole("table", { name: /engineering table/i });
+  await expect(table.getByText("Oil: 15 ml", { exact: true })).toBeVisible();
+  await expect(
+    table.getByText("Oil: 15 ml remaining", { exact: true }),
+  ).toBeVisible();
+  await expect(table.getByText("Parsley", { exact: true })).toHaveCount(0);
+  await expect(table.getByText("Garnish", { exact: true })).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await expect(table.getByText("Oil: 7.5 ml", { exact: true })).toBeVisible();
+});

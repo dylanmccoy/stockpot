@@ -16,5 +16,6 @@
 
 - Branch: `feat/engineering-recipes-and-meals-07`
 - Worktree: `C:\Users\dylan\.codex\worktrees\engineering-recipes-and-meals-07\recipe`
-- Verified frontend typecheck, lint, build, 387 unit tests, 21 browser integration tests and full backend pytest on the rebased tree.
+- Verified frontend typecheck, lint, build, 393 unit tests, 24 browser integration tests and full backend pytest on the rebased tree.
 - Independent Standards and Spec reviews addressed ancestry caching, accessible column groups, portion formatting and balances, parallel divided ingredients, row grouping and action labels. Ingredient tracing and paired reserve navigation are tracked in ticket 09.
+- Rebased onto `112d124` and verified that substitutions, omitted steps and scaled portions appear in the engineering view.

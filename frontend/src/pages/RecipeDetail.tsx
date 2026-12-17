@@ -619,6 +619,46 @@ function RecipeDetailView({ id }: { id: number }) {
   const ingredients = [
     ...(hasChoices ? (resolved.data?.ingredients ?? []) : recipe.ingredients),
   ].sort((a, b) => a.position - b.position);
+  // The resolved response keeps the original step and ingredient identities,
+  // even when an optional step is omitted or an ingredient is substituted.
+  const displayRecipe: RecipeRead =
+    hasChoices && resolved.data
+      ? {
+          ...recipe,
+          ...resolved.data,
+          allocation_balances: (recipe.allocation_balances ?? []).flatMap(
+            (balance) => {
+              if (!resolved.data.step_ids.includes(balance.step_id)) return [];
+              if (balance.source === "result") {
+                return resolved.data.step_ids.includes(balance.source_id)
+                  ? [balance]
+                  : [];
+              }
+              const original = recipe.ingredients.find(
+                (row) => row.id === balance.source_id,
+              );
+              const chosen = resolved.data.ingredients.find(
+                (row) => row.id === balance.source_id,
+              );
+              if (!original || !chosen) return [];
+              if (
+                original.quantity === chosen.quantity &&
+                original.unit === chosen.unit
+              )
+                return [balance];
+              if (!original.quantity || chosen.quantity === null) return [];
+              return [
+                {
+                  ...balance,
+                  remaining:
+                    (balance.remaining / original.quantity) * chosen.quantity,
+                  unit: chosen.unit,
+                },
+              ];
+            },
+          ),
+        }
+      : recipe;
 
   const meta: Array<[string, string]> = [];
   if (recipe.cuisine) meta.push(["Cuisine", recipe.cuisine]);
@@ -633,9 +673,7 @@ function RecipeDetailView({ id }: { id: number }) {
   }
 
   return (
-    <section
-      className={cx(styles.page, showEngineering && styles.widePage)}
-    >
+    <section className={cx(styles.page, showEngineering && styles.widePage)}>
       <header className={styles.head}>
         <h1>{recipe.title}</h1>
         {recipe.step_actions?.some(
@@ -696,36 +734,36 @@ function RecipeDetailView({ id }: { id: number }) {
           </Button>
         </div>
       )}
-        {hasChoices && (
-          <>
-            <IngredientChoices
-              ingredients={recipe.ingredients}
-              selections={selections}
-              onChange={setSelections}
-            />
-            {Object.keys(selections).length > 0 && (
-              <Button
-                variant="secondary"
-                disabled={!resolved.isSuccess}
-                loading={saveDefaults.isPending}
-                onClick={() => saveDefaults.mutate()}
-              >
-                Save choices as recipe defaults
-              </Button>
-            )}
-          </>
-        )}
-        {hasChoices && resolved.isPending && (
-          <p role="status">Updating ingredient choices…</p>
-        )}
-        {hasChoices && resolved.isError && (
-          <div role="alert">
-            <p>Could not resolve these ingredient choices.</p>
-            <Button variant="secondary" onClick={() => setSelections({})}>
-              Restore current recipe defaults
+      {hasChoices && (
+        <>
+          <IngredientChoices
+            ingredients={recipe.ingredients}
+            selections={selections}
+            onChange={setSelections}
+          />
+          {Object.keys(selections).length > 0 && (
+            <Button
+              variant="secondary"
+              disabled={!resolved.isSuccess}
+              loading={saveDefaults.isPending}
+              onClick={() => saveDefaults.mutate()}
+            >
+              Save choices as recipe defaults
             </Button>
-          </div>
-        )}
+          )}
+        </>
+      )}
+      {hasChoices && resolved.isPending && (
+        <p role="status">Updating ingredient choices…</p>
+      )}
+      {hasChoices && resolved.isError && (
+        <div role="alert">
+          <p>Could not resolve these ingredient choices.</p>
+          <Button variant="secondary" onClick={() => setSelections({})}>
+            Restore current recipe defaults
+          </Button>
+        </div>
+      )}
       {showEngineering ? (
         <div className={styles.section}>
           <Stepper
@@ -733,11 +771,13 @@ function RecipeDetailView({ id }: { id: number }) {
             value={multiplier}
             onChange={setMultiplier}
           />
-          <EngineeringTable
-            recipe={recipe}
-            multiplier={multiplier}
-            quantityLabel={scaledQuantityLabel}
-          />
+          {(!hasChoices || resolved.isSuccess) && (
+            <EngineeringTable
+              recipe={displayRecipe}
+              multiplier={multiplier}
+              quantityLabel={scaledQuantityLabel}
+            />
+          )}
         </div>
       ) : (
         <section
@@ -809,71 +849,81 @@ function RecipeDetailView({ id }: { id: number }) {
           </ul>
         </section>
       )}
-      {!showEngineering && Boolean(
-        hasChoices ? resolved.data?.steps.length : recipe.steps.length,
-      ) && (
-        <section className={styles.section} aria-labelledby="steps-heading">
-          <h2 id="steps-heading">Steps</h2>
-          {(hasChoices
-            ? resolved.data?.step_actions
-            : recipe.step_actions
-          )?.some(Boolean) && (
-            <label>
-              <input
-                type="checkbox"
-                checked={showActions}
-                onChange={(e) => setShowActions(e.target.checked)}
-              />
-              Show action details
-            </label>
-          )}
-          <ol className={styles.steps}>
-            {(hasChoices ? (resolved.data?.steps ?? []) : recipe.steps).map(
-              (step, i) => {
-                const action = (
-                  hasChoices ? resolved.data?.step_actions : recipe.step_actions
-                )?.[i];
-                return (
-                  <li key={i}>
-                    {step}
-                    {(recipe.allocation_balances ?? [])
-                      .filter((balance) => balance.step_id === recipe.step_ids[i])
-                      .map((balance) => (
-                        <small key={balance.source + balance.source_id}>
-                          {" · "}
-                          {amountLabel(balance.remaining * multiplier, balance.unit) || "0 units"} remaining
-                        </small>
-                      ))}
-                    {showActions && action && (
-                      <p>
-                        {[
-                          action.label,
-                          ...action.ingredient_ids.flatMap((identity) => {
-                            const ingredient = ingredients.find(
-                              (row) => row.id === identity,
-                            );
-                            return ingredient ? [ingredient.item] : [];
-                          }),
-                          ...action.equipment,
-                          action.temperature,
-                          action.active_minutes === null
-                            ? null
-                            : `${action.active_minutes} min active`,
-                          action.passive_minutes === null
-                            ? null
-                            : `${action.passive_minutes} min waiting`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    )}
-                  </li>
-                );
-              },
+      {!showEngineering &&
+        Boolean(
+          hasChoices ? resolved.data?.steps.length : recipe.steps.length,
+        ) && (
+          <section className={styles.section} aria-labelledby="steps-heading">
+            <h2 id="steps-heading">Steps</h2>
+            {(hasChoices
+              ? resolved.data?.step_actions
+              : recipe.step_actions
+            )?.some(Boolean) && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={showActions}
+                  onChange={(e) => setShowActions(e.target.checked)}
+                />
+                Show action details
+              </label>
             )}
-          </ol>
-        </section>
-      )}
+            <ol className={styles.steps}>
+              {(hasChoices ? (resolved.data?.steps ?? []) : recipe.steps).map(
+                (step, i) => {
+                  const action = (
+                    hasChoices
+                      ? resolved.data?.step_actions
+                      : recipe.step_actions
+                  )?.[i];
+                  return (
+                    <li key={i}>
+                      {step}
+                      {(displayRecipe.allocation_balances ?? [])
+                        .filter(
+                          (balance) =>
+                            balance.step_id === displayRecipe.step_ids[i],
+                        )
+                        .map((balance) => (
+                          <small key={balance.source + balance.source_id}>
+                            {" · "}
+                            {amountLabel(
+                              balance.remaining * multiplier,
+                              balance.unit,
+                            ) || "0 units"}{" "}
+                            remaining
+                          </small>
+                        ))}
+                      {showActions && action && (
+                        <p>
+                          {[
+                            action.label,
+                            ...action.ingredient_ids.flatMap((identity) => {
+                              const ingredient = ingredients.find(
+                                (row) => row.id === identity,
+                              );
+                              return ingredient ? [ingredient.item] : [];
+                            }),
+                            ...action.equipment,
+                            action.temperature,
+                            action.active_minutes === null
+                              ? null
+                              : `${action.active_minutes} min active`,
+                            action.passive_minutes === null
+                              ? null
+                              : `${action.passive_minutes} min waiting`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      )}
+                    </li>
+                  );
+                },
+              )}
+            </ol>
+          </section>
+        )}
 
       {recipe.notes.trim() && (
         <section className={styles.section} aria-labelledby="notes-heading">

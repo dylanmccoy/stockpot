@@ -411,6 +411,7 @@ export function EngineeringTable({
                         ))}
                       {action.action?.input_step_ids.map((id) => {
                         const source = recipe.step_ids.indexOf(id);
+                        if (source < 0) return null;
                         return (
                           <small key={id}>
                             Uses{" "}
