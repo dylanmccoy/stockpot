@@ -10,6 +10,7 @@ const DESTINATIONS = [
   { to: "/groceries", label: "Groceries", icon: "🛒", end: false },
   { to: "/history", label: "History", icon: "📖", end: false },
   { to: "/meals", label: "Meals", icon: "🍽️", end: false },
+  { to: "/cooking", label: "Cooking", icon: "⏱️", end: false },
 ];
 
 export function AppShell() {
@@ -66,3 +67,4 @@ export function AppShell() {
     </div>
   );
 }
+
