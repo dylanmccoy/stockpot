@@ -487,6 +487,19 @@ class CookingSession(Base):
     progress: Mapped[dict] = mapped_column(JSON)
 
 
+class MealCompletion(Base):
+    """One immutable completion per cooking session, including its audit data."""
+
+    __tablename__ = "meal_completions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("cooking_sessions.id"), unique=True)
+    request_key: Mapped[str] = mapped_column(String(40), unique=True)
+    request: Mapped[dict] = mapped_column(JSON)
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)
+
+
 class UserFormatPreference(Base):
     """A reader's default recipe presentation."""
 

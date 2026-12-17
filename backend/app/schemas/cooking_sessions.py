@@ -107,7 +107,8 @@ class CookingSchedule(BaseModel):
 
 
 class CookingProgress(BaseModel):
-    status: Literal["active", "paused", "abandoned"]
+    status: Literal["active", "paused", "abandoned", "completed"]
+    completion_id: int | None = None
     guidance: bool
     checks: list[str]
     timers: list[CookingTimer]

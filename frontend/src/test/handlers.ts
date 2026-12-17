@@ -191,6 +191,7 @@ function readerFormats(request: Request): FormatPreferences {
 }
 
 export const handlers = [
+  http.get("/api/cooking-sessions/history", () => HttpResponse.json([])),
   http.post(
     "/api/conversion-drafts/manual-prompt/redact",
     async ({ request }) => {

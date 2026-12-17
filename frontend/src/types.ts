@@ -599,7 +599,7 @@ export interface CookingSession {
   snapshot: { title: string; meal_id: number | null; dishes: CookingDish[]; components?: PreparedLine[] };
   schedule: CookingSchedule | null;
   progress: {
-    status: "active" | "paused" | "abandoned";
+    status: "active" | "paused" | "abandoned" | "completed";
     guidance: boolean;
     schedule_request: { mode: "start_now" | "ready_by"; anchor: string; target: string | null;
       component_consumers: Record<string, number[]> } | null;
