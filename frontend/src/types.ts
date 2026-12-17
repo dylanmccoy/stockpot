@@ -211,6 +211,7 @@ export type RecipeUpdate = RecipeCreate & {
 export interface ResolvedRecipe {
   ingredients: RecipeIngredientRead[];
   steps: string[];
+  step_ids: number[];
   step_actions: Array<RecipeActionRead | null>;
 }
 

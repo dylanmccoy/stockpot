@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app.normalize import normalize_name
 from app.schemas.recipe import RecipeIngredientRead, ResolvedRecipe
 from app.services.inventory_math import ReqLine
+from app.units import bucket_of, to_base
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,32 @@ def _instruction(text, rows, selected):
     return result
 
 
+def _selected_allocation(allocation, selected):
+    """Keep an authored portion proportional when its ingredient is substituted."""
+    if allocation.get("source") != "ingredient":
+        return allocation
+    choice = selected.get(allocation.get("source_id"))
+    if choice is None:
+        return None
+    source = choice.source
+    if choice.quantity is None and allocation.get("mode") == "amount":
+        return {**allocation, "amount": None, "unit": None}
+    if (allocation.get("mode") != "amount" or source.quantity is None
+            or choice.quantity is None or allocation.get("amount") is None
+            or (source.quantity == choice.quantity and source.unit == choice.unit)):
+        return allocation
+    unit = allocation.get("unit") or source.unit
+    total = to_base(source.quantity, source.unit)
+    part = to_base(allocation["amount"], unit)
+    if total and part and total[1] == part[1]:
+        fraction = part[0] / total[0]
+    elif bucket_of(unit) == bucket_of(source.unit):
+        fraction = allocation["amount"] / source.quantity
+    else:
+        return allocation
+    return {**allocation, "amount": choice.quantity * fraction, "unit": choice.unit}
+
+
 def resolved_recipe(recipe, multiplier, selections):
     selected = resolve_ingredients(recipe, selections)
     by_id = {row.source.id: row for row in selected}
@@ -124,7 +151,7 @@ def resolved_recipe(recipe, multiplier, selections):
             "normalized_name": normalize_name(row.item),
         }) for row in selected
     ]
-    steps, actions = [], []
+    steps, actions, step_ids = [], [], []
     for step in recipe.step_records:
         action = dict(step.action.data) if step.action else None
         linked = action.get("ingredient_ids", []) if action else []
@@ -135,8 +162,20 @@ def resolved_recipe(recipe, multiplier, selections):
         if not instruction:
             continue
         steps.append(instruction)
+        step_ids.append(step.id)
         if action:
             action["label"] = _instruction(action["label"], rows, by_id) or action["label"]
             action["ingredient_ids"] = [identity for identity in linked if identity in by_id]
+            allocations = []
+            for allocation in action.get("allocations", []):
+                resolved = _selected_allocation(allocation, by_id)
+                if resolved is None:
+                    continue
+                if resolved.get("mode") == "amount" and resolved.get("amount") is not None:
+                    resolved = {**resolved, "amount": resolved["amount"] * multiplier}
+                allocations.append(resolved)
+            action["allocations"] = allocations
+            if action.get("output_quantity") is not None:
+                action["output_quantity"] *= multiplier
         actions.append(action)
-    return ResolvedRecipe(ingredients=ingredients, steps=steps, step_actions=actions)
+    return ResolvedRecipe(ingredients=ingredients, steps=steps, step_ids=step_ids, step_actions=actions)

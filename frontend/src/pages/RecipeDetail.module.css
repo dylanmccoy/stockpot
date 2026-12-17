@@ -195,3 +195,19 @@
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
+
+.widePage {
+  max-width: none;
+  min-width: 0;
+}
+
+.formatControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.formatControls button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  font-weight: 700;
+}

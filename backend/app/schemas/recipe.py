@@ -178,6 +178,7 @@ class ResolvedRecipe(BaseModel):
     ingredients: list[RecipeIngredientRead]
     steps: list[str]
     step_actions: list[RecipeActionRead | None]
+    step_ids: list[int]
 
 
 class RecipeBase(BaseModel):

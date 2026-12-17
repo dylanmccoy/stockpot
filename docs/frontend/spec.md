@@ -349,7 +349,9 @@ type RecipeRead = RecipeBase & {
 
 POST /api/recipes/{id}/resolve accepts
 `{ multiplier?: number; selections?: IngredientSelections }` and returns
-`{ ingredients: RecipeIngredientRead[]; steps: string[]; step_actions: (RecipeActionRead | null)[] }`.
+`{ ingredients: RecipeIngredientRead[]; steps: string[]; step_ids: number[]; step_actions: (RecipeActionRead | null)[] }`.
+Step IDs and actions remain parallel to the selected steps. Explicit ingredient
+portions are adjusted proportionally for a selected alternative.
 Amounts are scaled for the requested multiplier. POST to the availability
 endpoint accepts the same body. PATCH /api/recipes/{id}/ingredient-defaults
 accepts `{ updated_at: ISODateTime; selections: IngredientSelections }` and

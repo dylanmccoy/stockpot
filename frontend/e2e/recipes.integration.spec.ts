@@ -1022,3 +1022,302 @@ test("stale editors can reload and correct a structured recipe after another cli
   ]);
   expect(final.step_actions[0].ingredient_ids).toEqual([first.id]);
 });
+
+test("engineering table shows saved pancake branches without a cooking session", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 640, height: 800 });
+  await signIn(page, request);
+  await page.goto("/");
+  const id = await createRecipe(request, page, {
+    title: "Pancake engineering reference",
+    ingredients: [
+      { item: "Flour", quantity: 100, unit: "g" },
+      { item: "Egg", quantity: 2, unit: "each" },
+      { item: "Milk", quantity: 150, unit: "ml", note: "Warm" },
+      {
+        item: "Very finely ground whole wheat flour for the long row",
+        quantity: 10,
+        unit: "g",
+      },
+    ],
+    steps: [
+      {
+        text: "Mix flour.",
+        action: {
+          label: "Mix dry",
+          ingredient_positions: [0],
+          output_name: "Dry",
+        },
+      },
+      {
+        text: "Whisk egg and milk.",
+        action: {
+          label: "Whisk wet",
+          ingredient_positions: [1, 2],
+          output_name: "Wet",
+        },
+      },
+      {
+        text: "Fold together.",
+        action: {
+          label: "Fold",
+          input_step_positions: [0, 1],
+          output_name: "Batter",
+        },
+      },
+      {
+        text: "Rest batter.",
+        action: {
+          label: "Rest",
+          input_step_positions: [2],
+          passive_minutes: 10,
+        },
+      },
+      {
+        text: "Cook first batch.",
+        action: { label: "Cook first batch", prerequisite_step_positions: [3] },
+      },
+      {
+        text: "Cook second batch.",
+        action: {
+          label: "Cook second batch",
+          prerequisite_step_positions: [4],
+        },
+      },
+      {
+        text: "Serve warm.",
+        action: { label: "Serve warm", prerequisite_step_positions: [5] },
+      },
+    ],
+  });
+  await page.goto(`/recipes/${id}`);
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  const table = page.getByRole("table", { name: /engineering table/i });
+  await expect(table).toBeVisible();
+  await expect(table.getByText("Mix dry")).toBeVisible();
+  await expect(table.getByText("Whisk wet")).toBeVisible();
+  await expect(table.getByText("Fold", { exact: true })).toBeVisible();
+  await expect(table.getByText("Rest", { exact: true })).toBeVisible();
+  await expect(table.getByText("Passive 10 min")).toBeVisible();
+  await expect(
+    table.getByRole("columnheader", { name: "Stage 1" }),
+  ).toHaveAttribute("colspan", "2");
+  await expect(table.getByText("Warm", { exact: true })).toBeVisible();
+  const region = page.getByRole("region", {
+    name: "Scrollable engineering table",
+  });
+  const ingredient = table
+    .getByRole("rowheader", { name: /Flour 100 g/ })
+    .first();
+  const before = await ingredient.boundingBox();
+  await region.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  const after = await ingredient.boundingBox();
+  expect(await region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  expect(Math.abs((before?.x ?? 0) - (after?.x ?? 0))).toBeLessThan(2);
+  await region.evaluate((el) => {
+    el.scrollLeft = 0;
+  });
+  await table.getByText("Full instruction").first().click();
+  await expect(table.getByText("Mix flour.")).toBeVisible();
+  await page.getByLabel("Monochrome").check();
+  await page.getByRole("button", { name: "Traditional", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Steps" })).toContainText(
+    "Rest batter.",
+  );
+});
+
+test("engineering table keeps ingredients pinned across a long recipe", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.goto("/");
+  const id = await createRecipe(request, page, {
+    title: "Long engineering reference",
+    ingredients: [{ item: "Flour", quantity: 100, unit: "g" }],
+    steps: Array.from({ length: 12 }, (_, index) => ({
+      text: "Work the mixture " + (index + 1) + ".",
+      action: {
+        label: "Mix " + (index + 1),
+        output_name: "Mixture " + (index + 1),
+        ingredient_positions: index === 0 ? [0] : [],
+        input_step_positions: index === 0 ? [] : [index - 1],
+      },
+    })),
+  });
+  await page.goto("/recipes/" + id);
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  const scroll = page.getByRole("region", {
+    name: "Scrollable engineering table",
+  });
+  const ingredient = scroll.getByRole("rowheader", { name: /Flour/ });
+  await expect(ingredient).toBeVisible();
+  const before = await ingredient.boundingBox();
+  const overflow = await scroll.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+    return element.scrollWidth - element.clientWidth;
+  });
+  expect(overflow).toBeGreaterThan(0);
+  const after = await ingredient.boundingBox();
+  expect(before).not.toBeNull();
+  expect(after).not.toBeNull();
+  expect(Math.abs(after!.x - before!.x)).toBeLessThan(2);
+  await expect(scroll.getByText("Mix 12", { exact: true })).toBeInViewport();
+  await page.reload();
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await expect(
+    page.getByRole("table", { name: /engineering table/i }),
+  ).toBeVisible();
+});
+
+test("engineering table preserves scaled portions and balances after reload", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.goto("/");
+  const id = await createRecipe(request, page, {
+    title: "Divided butter reference",
+    ingredients: [{ item: "Butter", quantity: 100, unit: "g" }],
+    steps: [
+      {
+        text: "Melt 40 g butter.",
+        action: {
+          label: "Melt butter",
+          ingredient_positions: [0],
+          allocations: [
+            {
+              source: "ingredient",
+              source_position: 0,
+              mode: "amount",
+              amount: 40,
+              unit: "",
+            },
+          ],
+          output_name: "Melted butter",
+          output_quantity: 40,
+          output_unit: "g",
+        },
+      },
+      {
+        text: "Keep the remaining butter cold.",
+        action: {
+          label: "Keep cold",
+          ingredient_positions: [0],
+          allocations: [
+            { source: "ingredient", source_position: 0, mode: "remainder" },
+          ],
+        },
+      },
+      {
+        text: "Add the melted butter.",
+        action: {
+          label: "Add melted butter",
+          input_step_positions: [0],
+          allocations: [
+            { source: "result", source_position: 0, mode: "remainder" },
+          ],
+        },
+      },
+    ],
+  });
+  await page.goto("/recipes/" + id);
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await page
+    .getByRole("group", { name: "Multiplier" })
+    .getByRole("button", { name: "2", exact: true })
+    .click();
+  const table = page.getByRole("table", { name: /engineering table/i });
+  await expect(
+    table.getByRole("columnheader", { name: "Stage 1" }),
+  ).toHaveAttribute("colspan", "2");
+  await expect(table.getByText("Butter: 80 g", { exact: true })).toBeVisible();
+  await expect(
+    table.getByText("Butter: 120 g remaining", { exact: true }),
+  ).toBeVisible();
+  await expect(table.getByText("Produces Melted butter - 80 g")).toBeVisible();
+  await expect(table.getByText("Melted butter: Remainder")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await expect(table.getByText("Butter: 40 g", { exact: true })).toBeVisible();
+});
+
+test("engineering view follows substitutions and omitted steps", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.goto("/");
+  const id = await createRecipe(request, page, {
+    title: "Choice-aware engineering reference",
+    ingredients: [
+      {
+        item: "Butter",
+        quantity: 20,
+        unit: "g",
+        alternatives: [{ item: "Oil", quantity: 15, unit: "ml" }],
+      },
+      { item: "Parsley", optional: true },
+    ],
+    steps: [
+      {
+        text: "Add 10 g Butter.",
+        action: {
+          label: "Add Butter",
+          ingredient_positions: [0],
+          allocations: [
+            {
+              source: "ingredient",
+              source_position: 0,
+              mode: "amount",
+              amount: 10,
+              unit: "g",
+            },
+          ],
+        },
+      },
+      {
+        text: "Add the remaining Butter.",
+        action: {
+          label: "Add remainder",
+          ingredient_positions: [0],
+          allocations: [
+            { source: "ingredient", source_position: 0, mode: "remainder" },
+          ],
+        },
+      },
+      {
+        text: "Garnish with Parsley.",
+        action: { label: "Garnish", ingredient_positions: [1] },
+      },
+    ],
+  });
+  await page.goto("/recipes/" + id);
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  const oil = await page
+    .getByLabel("Choice for Butter")
+    .locator("option", { hasText: "Oil" })
+    .getAttribute("value");
+  expect(oil).toBeTruthy();
+  await page.getByLabel("Choice for Butter").selectOption(oil!);
+  await page.getByLabel("Choice for Parsley").selectOption("omit");
+  await page
+    .getByRole("group", { name: "Multiplier" })
+    .getByRole("button", { name: "2", exact: true })
+    .click();
+  const table = page.getByRole("table", { name: /engineering table/i });
+  await expect(table.getByText("Oil: 15 ml", { exact: true })).toBeVisible();
+  await expect(
+    table.getByText("Oil: 15 ml remaining", { exact: true }),
+  ).toBeVisible();
+  await expect(table.getByText("Parsley", { exact: true })).toHaveCount(0);
+  await expect(table.getByText("Garnish", { exact: true })).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await expect(table.getByText("Oil: 7.5 ml", { exact: true })).toBeVisible();
+});
