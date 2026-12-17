@@ -3,11 +3,17 @@ import { Button } from "../components";
 import { conversionPrompt } from "../lib/conversionPrompt";
 import styles from "./ConversionDrafts.module.css";
 
-export function ManualConversionPrompt({ source }: { source: string }) {
+export function ManualConversionPrompt({
+  source,
+  savedRecipe,
+}: {
+  source: string;
+  savedRecipe: boolean;
+}) {
   const [material, setMaterial] = useState(source);
   const [feedback, setFeedback] = useState("");
   const preview = useRef<HTMLTextAreaElement>(null);
-  const prompt = conversionPrompt(material);
+  const prompt = conversionPrompt(material, savedRecipe);
 
   async function copy() {
     try {
@@ -36,8 +42,9 @@ export function ManualConversionPrompt({ source }: { source: string }) {
     <section className={styles.form}>
       <h2>Manual AI prompt</h2>
       <p>
-        Review and remove any private details before sharing this material with
-        an external chat.
+        Common credentials are removed from the preview. Review and remove any
+        other private details before sharing this material with an external
+        chat.
       </p>
       <label>
         Material to include

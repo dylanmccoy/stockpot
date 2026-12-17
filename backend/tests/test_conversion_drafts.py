@@ -184,3 +184,76 @@ def test_conversion_preserves_ingredient_and_action_scaling(auth_client):
     action = resolved["step_actions"][0]
     assert action["output_quantity"] == 2
     assert action["active_minutes"] == 10
+
+def test_portable_response_preserves_saved_recipe_structure(auth_client):
+    created = auth_client.post("/api/recipes", json={
+        "title": "Egg bread", "prep_time": 12, "tags": ["breakfast"],
+        "ingredients": [{"item": "egg", "quantity": 1, "optional": True}],
+        "steps": [{"text": "Beat egg.", "action": {
+            "label": "Beat", "ingredient_positions": [0], "active_minutes": 3,
+        }}],
+    })
+    assert created.status_code == 201, created.text
+    original = created.json()
+    draft = auth_client.post("/api/conversion-drafts", json={"recipe_id": original["id"]}).json()
+    path = f"/api/conversion-drafts/{draft['id']}"
+    imported = auth_client.post(path + "/import", json={
+        "revision": draft["revision"],
+        "response": {"title": "Egg toast", "ingredients": [{"item": "egg", "quantity": None}], "steps": ["Beat egg."], "tags": [], "servings": None},
+    })
+    assert imported.status_code == 200, imported.text
+    proposal = imported.json()
+    assert proposal["proposal"]["ingredients"][0]["quantity"] == 1
+    assert proposal["proposal"]["ingredients"][0]["id"] == original["ingredients"][0]["id"]
+    assert proposal["proposal"]["steps"][0]["action"]["active_minutes"] == 3
+    assert proposal["proposal"]["prep_time"] == 12
+    edited = auth_client.patch(path, json={
+        "revision": proposal["revision"], "proposal": proposal["proposal"],
+        "reviewed_flags": list(range(len(proposal["flags"]))),
+    }).json()
+    approved = auth_client.post(path + "/approve", json={"revision": edited["revision"]})
+    assert approved.status_code == 200, approved.text
+    saved = auth_client.get(f"/api/recipes/{original['id']}").json()
+    assert saved["prep_time"] == 12
+    assert saved["tags"] == ["breakfast"]
+    assert saved["ingredients"][0]["optional"] is True
+    assert saved["step_actions"][0]["ingredient_ids"] == [original["ingredients"][0]["id"]]
+
+
+def test_ambiguous_portable_response_cannot_erase_saved_links(auth_client):
+    original = auth_client.post("/api/recipes", json={
+        "title": "Egg", "ingredients": ["1 egg"],
+        "steps": [{"text": "Beat egg.", "action": {"label": "Beat", "ingredient_positions": [0]}}],
+    }).json()
+    draft = auth_client.post("/api/conversion-drafts", json={"recipe_id": original["id"]}).json()
+    path = f"/api/conversion-drafts/{draft['id']}"
+    response = auth_client.post(path + "/import", json={
+        "revision": draft["revision"], "response": {"steps": ["Mix everything."]},
+    })
+    assert response.status_code == 422
+    assert "Keep their IDs" in response.json()["detail"]
+    assert auth_client.get(path).json()["revision"] == draft["revision"]
+    assert auth_client.get(f"/api/recipes/{original['id']}").json()["step_actions"] == original["step_actions"]
+
+def test_saved_recipe_invalid_import_can_be_retried_with_ids(auth_client):
+    recipe = auth_client.post("/api/recipes", json={
+        "title": "Egg", "ingredients": ["1 egg"],
+        "steps": [{"text": "Beat egg.", "action": {"label": "Beat", "ingredient_positions": [0]}}],
+    }).json()
+    draft = auth_client.post("/api/conversion-drafts", json={
+        "recipe_id": recipe["id"], "proposal": {"title": "Egg", "ingredients": None, "steps": [{"id": []}]},
+    }).json()
+    path = f"/api/conversion-drafts/{draft['id']}"
+    invalid = auth_client.post(path + "/import", json={
+        "revision": draft["revision"], "response": {"steps": None},
+    })
+    assert invalid.status_code == 422
+    retry = auth_client.post(path + "/import", json={
+        "revision": draft["revision"], "response": {
+            "ingredients": [{"id": recipe["ingredients"][0]["id"], "item": "egg"}],
+            "steps": [{"id": recipe["step_ids"][0], "text": "Whisk egg."}],
+        },
+    })
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["proposal"]["steps"][0]["action"]["label"] == "Beat"
+    assert retry.json()["proposal"]["ingredients"][0]["id"] == recipe["ingredients"][0]["id"]

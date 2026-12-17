@@ -41,8 +41,7 @@ def _flags(text: str) -> list[dict]:
     ]
 
 
-def _from_recipe(recipe: Recipe) -> tuple[str, dict, dict]:
-    read = RecipeRead.model_validate(recipe).model_dump(mode="json")
+def _proposal_from_read(read):
     ingredients = [
         {key: row[key] for key in (
             "id", "raw_text", "quantity", "unit", "item", "note", "scaling", "optional",
@@ -60,6 +59,13 @@ def _from_recipe(recipe: Recipe) -> tuple[str, dict, dict]:
         "title", "notes", "prep_time", "cook_time", "servings", "cuisine", "source_url", "tags",
     )}
     proposal.update(ingredients=ingredients, steps=steps)
+    return proposal
+
+
+def _from_recipe(recipe: Recipe) -> tuple[str, dict, dict]:
+    read = RecipeRead.model_validate(recipe).model_dump(mode="json")
+    proposal = _proposal_from_read(read)
+
     def ingredient_text(row):
         if row.raw_text:
             return row.raw_text
@@ -259,18 +265,95 @@ def _merge_import(base, current, incoming):
     return deepcopy(current)
 
 
+def _preserve_recipe_structure(base, response):
+    """Keep existing identities and details when a portable response omits them."""
+    result = {**deepcopy(base), **deepcopy(response)}
+    for field in ("notes", "prep_time", "cook_time", "servings", "cuisine", "source_url", "tags"):
+        if field in base and (response.get(field) is None or response.get(field) in ("", [])):
+            result[field] = deepcopy(base[field])
+    for field, key in (("ingredients", "item"), ("steps", "text")):
+        original = base.get(field, [])
+        if field in response and not isinstance(response[field], list):
+            raise HTTPException(status_code=422, detail=f"{field} must be a list. Correct the response and retry.")
+        if field not in response:
+            continue
+        if not isinstance(original, list):
+            original = []
+        identified = {
+            row["id"]: row for row in original
+            if isinstance(row, dict) and type(row.get("id")) is int and row["id"] > 0
+        }
+        if not identified:
+            continue
+        used = set()
+        rows = []
+        for incoming in response[field]:
+            value = incoming if isinstance(incoming, dict) else {key: incoming}
+            identity = value.get("id")
+            if identity is not None:
+                if type(identity) is not int or identity not in identified or identity in used:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Invalid or duplicate identity in {field}. Edit the draft JSON manually.",
+                    )
+                matches = [identity]
+            else:
+                name = value.get(key)
+                matches = [
+                    row_id for row_id, row in identified.items()
+                    if isinstance(name, str) and name.strip().casefold() in {
+                        str(row.get(key) or "").strip().casefold(),
+                        str(row.get("raw_text") or "").strip().casefold(),
+                    } and row_id not in used
+                ]
+            if len(matches) == 1 and matches[0] not in used:
+                identity = matches[0]
+                used.add(identity)
+                changes = {key: deepcopy(item) for key, item in value.items() if item is not None}
+                if isinstance(incoming, str) and key == "item" and incoming == identified[identity].get("raw_text"):
+                    changes = {}
+                rows.append({**deepcopy(identified[identity]), **changes})
+            else:
+                rows.append(deepcopy(incoming))
+        if used != set(identified):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Cannot safely match existing {field}. Keep their IDs in the response or edit the draft JSON manually.",
+            )
+        result[field] = rows
+    return result
+
+
 @router.post("/{draft_id}/import", response_model=DraftRead)
 def import_response(draft_id: int, payload: DraftImport, user: CurrentUser, db: SessionDep):
     draft = _get(db, draft_id, user)
     _editable(draft, payload.revision)
+    incoming = payload.response
+    if draft.source_recipe_id is not None:
+        structure = deepcopy(draft.baseline)
+        if draft.source_snapshot:
+            original = _proposal_from_read(draft.source_snapshot)
+            for field in ("ingredients", "steps"):
+                rows = structure.get(field)
+                original_rows = original.get(field, [])
+                original_ids = {
+                    row["id"] for row in original_rows if isinstance(row, dict) and row.get("id")
+                }
+                current_ids = {
+                    row["id"] for row in rows
+                    if isinstance(row, dict) and type(row.get("id")) is int
+                } if isinstance(rows, list) else set()
+                if not original_ids.issubset(current_ids):
+                    structure[field] = original_rows
+        incoming = _preserve_recipe_structure(structure, payload.response)
     proposal = _restore_edits(
-        _merge_import(draft.baseline, draft.proposal, payload.response),
+        _merge_import(draft.baseline, draft.proposal, incoming),
         draft.proposal, draft.manual_paths,
     )
     if proposal != draft.proposal:
         draft.reviewed_flags = []
     draft.proposal = proposal
-    draft.baseline = payload.response
+    draft.baseline = incoming
     draft.conversion_metadata = {
         "method": "structured_import", "imports": draft.conversion_metadata.get("imports", 0) + 1,
     }

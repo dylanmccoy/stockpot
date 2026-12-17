@@ -77,6 +77,7 @@ test("export a manual prompt and review its response without a provider", async 
   await expect(
     page.getByRole("heading", { name: "Manual toast" }),
   ).toBeVisible();
+  const recipeId = Number(new URL(page.url()).pathname.split("/").at(-1));
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Manual toast" }),
@@ -85,5 +86,19 @@ test("export a manual prompt and review its response without a provider", async 
   await expect(
     page.getByText("Toast bread", { exact: false }).first(),
   ).toBeVisible();
+  const updated = await request.put("/api/recipes/" + recipeId, {
+    headers,
+    data: {
+      title: "Updated toast",
+      ingredients: ["1 slice bread"],
+      steps: ["Toast bread."],
+    },
+  });
+  expect(updated.status()).toBe(200);
+  await page.goto("/conversions/new?recipe=" + recipeId);
+  await page.getByRole("button", { name: "Create review draft" }).click();
+  await expect(page.getByLabel("Portable prompt preview")).toHaveValue(
+    /Updated toast/,
+  );
   expect(external).toEqual([]);
 });

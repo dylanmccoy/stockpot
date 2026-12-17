@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -15,6 +15,7 @@ import { ApiError } from "../lib/apiError";
 import type { ConversionDraft } from "../types";
 import styles from "./ConversionDrafts.module.css";
 import { ManualConversionPrompt } from "./ManualConversionPrompt";
+import { recipePromptSource } from "../lib/conversionPrompt";
 
 function parseObject(text: string): Record<string, unknown> {
   let value: unknown;
@@ -129,6 +130,8 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
   const [reviewed, setReviewed] = useState(initial.reviewed_flags);
   const [importText, setImportText] = useState("");
   const [fileError, setFileError] = useState("");
+  const [fileLoading, setFileLoading] = useState(false);
+  const fileGeneration = useRef(0);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -277,43 +280,88 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
                 ))}
               </ul>
             )}
-            <ManualConversionPrompt source={draft.source_text} />
+            <ManualConversionPrompt
+              savedRecipe={!!draft.source_snapshot}
+              source={
+                draft.source_snapshot
+                  ? recipePromptSource(draft.source_snapshot)
+                  : draft.source_text
+              }
+            />
             <label>
               Import response file
               <input
                 type="file"
                 accept=".json,.txt,application/json,text/plain"
+                aria-invalid={!!fileError}
+                aria-describedby={
+                  fileError ? "conversion-file-error" : undefined
+                }
                 onChange={async (event) => {
                   const input = event.currentTarget;
                   const file = input.files?.[0];
                   if (!file) return;
+                  input.value = "";
+                  const generation = ++fileGeneration.current;
+                  if (action.variables === "import") action.reset();
+                  setFileError("");
+                  setFileLoading(true);
                   try {
                     if (file.size > 200000)
                       throw new Error("Response file is too large.");
                     const content = await file.text();
+                    if (generation !== fileGeneration.current) return;
                     parseObject(content);
                     setImportText(content);
-                    setFileError("");
                   } catch (error) {
-                    setFileError(errorText(error));
+                    if (generation === fileGeneration.current)
+                      setFileError(errorText(error));
                   } finally {
-                    input.value = "";
+                    if (generation === fileGeneration.current)
+                      setFileLoading(false);
                   }
                 }}
               />
             </label>
-            {fileError && <p role="alert">{fileError}</p>}
+            {fileError && (
+              <p id="conversion-file-error" role="alert">
+                {fileError}
+              </p>
+            )}
+            {fileLoading && <p role="status">Reading response file…</p>}
             <label>
               Import structured response JSON
               <textarea
                 className={styles.code}
                 value={importText}
-                onChange={(e) => setImportText(e.target.value)}
+                aria-invalid={action.isError && action.variables === "import"}
+                aria-describedby={
+                  action.isError && action.variables === "import"
+                    ? "conversion-import-error"
+                    : undefined
+                }
+                onChange={(e) => {
+                  ++fileGeneration.current;
+                  setFileLoading(false);
+                  setFileError("");
+                  setImportText(e.target.value);
+                  action.reset();
+                }}
               />
             </label>
+            {action.isError && action.variables === "import" && (
+              <p id="conversion-import-error" role="alert">
+                {errorText(action.error)}
+              </p>
+            )}
             <Button
               variant="secondary"
-              disabled={!importText.trim() || action.isPending}
+              disabled={
+                !importText.trim() ||
+                fileLoading ||
+                !!fileError ||
+                action.isPending
+              }
               onClick={() => action.mutate("import")}
             >
               Import or retry
@@ -350,7 +398,9 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
           Cancel conversion
         </Button>
       </div>
-      {action.error && <p role="alert">{errorText(action.error)}</p>}
+      {action.error && action.variables !== "import" && (
+        <p role="alert">{errorText(action.error)}</p>
+      )}
       {action.isSuccess && <p role="status">Draft updated.</p>}
     </section>
   );
