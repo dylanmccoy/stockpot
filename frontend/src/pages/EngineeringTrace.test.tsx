@@ -190,4 +190,33 @@ describe("ingredient tracing", () => {
       screen.getByRole("button", { name: "Trace use of Reserved water [2-A]" }),
     ).toBeInTheDocument();
   });
+  it("marks a single-use reserved result named by the author", () => {
+    const named = {
+      ...recipe,
+      step_actions: recipe.step_actions.map((step, index) =>
+        index === 0 && step
+          ? {
+              ...step,
+              label: "Set aside water",
+              output_name: "Reserved pasta water",
+            }
+          : step,
+      ),
+    };
+    render(
+      <EngineeringTable
+        recipe={named}
+        multiplier={1}
+        quantityLabel={scaledQuantityLabel}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Reserved pasta water [A]" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Trace use of Reserved pasta water [A]",
+      }),
+    ).toBeInTheDocument();
+  });
 });

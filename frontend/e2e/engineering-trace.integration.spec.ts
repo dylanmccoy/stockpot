@@ -64,7 +64,11 @@ test("trace independent reserves across a long scaled table and restore focus", 
         },
         {
           text: "Finish the sauce.",
-          action: { label: "Finish sauce", input_step_positions: [2] },
+          action: {
+            label: "Finish sauce",
+            input_step_positions: [2],
+            output_name: "Finished sauce",
+          },
         },
         {
           text: "Make gravy.",
@@ -80,7 +84,8 @@ test("trace independent reserves across a long scaled table and restore focus", 
           text: `Wait for stage ${i + 1}.`,
           action: {
             label: `Wait ${i + 1}`,
-            prerequisite_step_positions: [i + 4],
+            output_name: `Stage result ${i + 1}`,
+            input_step_positions: [i === 0 ? 3 : i + 4],
           },
         })),
       ],
@@ -115,6 +120,11 @@ test("trace independent reserves across a long scaled table and restore focus", 
   await expect(source).toHaveAttribute("aria-pressed", "true");
   await expect(use).toHaveAttribute("aria-pressed", "true");
   await expect(other).toHaveAttribute("aria-pressed", "false");
+  const farAction = table.getByRole("button", { name: "Details for Wait 8" });
+  await expect(farAction).not.toBeInViewport();
+  await panel.getByRole("button", { name: "Wait 8", exact: true }).click();
+  await expect(farAction).toBeFocused();
+  await expect(farAction).toBeInViewport();
   await panel.getByRole("button", { name: "Emulsify", exact: true }).click();
   await expect(
     table.getByText("Emulsify the sauce.", { exact: true }),
@@ -132,9 +142,12 @@ test("trace independent reserves across a long scaled table and restore focus", 
   await page.getByRole("button", { name: "Traditional", exact: true }).click();
   await page.getByRole("button", { name: "Engineering", exact: true }).click();
   await expect(source).toHaveAttribute("aria-pressed", "true");
-  await table.getByRole("button", { name: "Details for Wait 8" }).tap();
+  await panel.getByRole("button", { name: "Clear selection" }).click();
+  await expect(source).toBeFocused();
+  await use.tap();
+  await table.getByRole("button", { name: "Details for Make gravy" }).tap();
   await expect(source).toHaveAttribute("aria-pressed", "false");
-  await expect(panel.getByText("Wait for stage 8.")).toBeVisible();
+  await expect(panel.getByText("Make gravy.")).toBeVisible();
   const saved = await (
     await request.get(`/api/recipes/${recipe.id}`, {
       headers: { authorization: `Bearer ${token}` },

@@ -242,6 +242,7 @@ export function EngineeringTable({
   const selection =
     controlledSelection === undefined ? localSelection : controlledSelection;
   const setSelection = onSelectionChange ?? setLocalSelection;
+  const root = useRef<HTMLElement>(null);
   const panel = useRef<HTMLElement>(null);
   const revealPanel = useRef(false);
   const trigger = useRef<HTMLElement | null>(null);
@@ -292,7 +293,10 @@ export function EngineeringTable({
     );
     if (
       stepIndex(id) >= 0 &&
-      (uses.size > 1 || allocated || /\breserv/i.test(action?.label ?? ""))
+      (uses.size > 1 ||
+        allocated ||
+        /\breserv|\bset aside/i.test(action?.label ?? "") ||
+        /\breserv/i.test(action?.output_name ?? ""))
     )
       references.set(id, "");
   }
@@ -426,7 +430,11 @@ export function EngineeringTable({
     ...(needsMethod ? [{ id: -1, ingredient: null }] : []),
   ];
   return (
-    <section aria-labelledby="engineering-heading" className={styles.section}>
+    <section
+      ref={root}
+      aria-labelledby="engineering-heading"
+      className={styles.section}
+    >
       <div className={styles.controls}>
         <h2 id="engineering-heading">Engineering table</h2>
         <label>
@@ -465,7 +473,13 @@ export function EngineeringTable({
             onClick={() => {
               setSelection(null);
               setDetailId(null);
-              trigger.current?.focus();
+              const previous = trigger.current;
+              const restored = selection
+                ? root.current?.querySelector<HTMLButtonElement>(
+                    `button[data-trace-kind="${selection.kind}"][data-trace-id="${selection.id}"]`,
+                  )
+                : null;
+              (previous?.isConnected ? previous : restored)?.focus();
             }}
           >
             Clear selection
@@ -510,6 +524,8 @@ export function EngineeringTable({
                         type="button"
                         className={styles.traceButton}
                         aria-label={`Trace ${row.ingredient.item}`}
+                        data-trace-kind="ingredient"
+                        data-trace-id={row.id}
                         aria-pressed={
                           selection?.kind === "ingredient" &&
                           selection.id === row.id
@@ -594,6 +610,8 @@ export function EngineeringTable({
                         type="button"
                         className={styles.traceButton}
                         aria-label={`Details for ${action.action?.label || `Step ${action.index + 1}`}`}
+                        data-trace-kind="action"
+                        data-trace-id={action.id}
                         ref={(button) => {
                           if (button)
                             actionButtons.current.set(action.id, button);
@@ -616,6 +634,8 @@ export function EngineeringTable({
                             <button
                               type="button"
                               className={styles.traceButton}
+                              data-trace-kind="result"
+                              data-trace-id={action.id}
                               aria-pressed={
                                 selection?.kind === "result" &&
                                 selection.id === action.id
