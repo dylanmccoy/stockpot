@@ -1077,8 +1077,8 @@ test("engineering table shows saved pancake branches without a cooking session",
   await expect(table).toBeVisible();
   await expect(table.getByText("Mix dry")).toBeVisible();
   await expect(table.getByText("Whisk wet")).toBeVisible();
-  await expect(table.getByText("Fold")).toBeVisible();
-  await expect(table.getByText("Rest")).toBeVisible();
+  await expect(table.getByText("Fold", { exact: true })).toBeVisible();
+  await expect(table.getByText("Rest", { exact: true })).toBeVisible();
   await expect(table.getByText("Passive 10 min")).toBeVisible();
   await table.getByText("Full instruction").first().click();
   await expect(table.getByText("Mix flour.")).toBeVisible();
@@ -1087,4 +1087,49 @@ test("engineering table shows saved pancake branches without a cooking session",
   await expect(page.getByRole("region", { name: "Steps" })).toContainText(
     "Rest batter.",
   );
+});
+
+test("engineering table keeps ingredients pinned across a long recipe", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.goto("/");
+  const id = await createRecipe(request, page, {
+    title: "Long engineering reference",
+    ingredients: [{ item: "Flour", quantity: 100, unit: "g" }],
+    steps: Array.from({ length: 12 }, (_, index) => ({
+      text: "Work the mixture " + (index + 1) + ".",
+      action: {
+        label: "Mix " + (index + 1),
+        output_name: "Mixture " + (index + 1),
+        ingredient_positions: index === 0 ? [0] : [],
+        input_step_positions: index === 0 ? [] : [index - 1],
+      },
+    })),
+  });
+  await page.goto("/recipes/" + id);
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  const scroll = page.getByRole("region", {
+    name: "Scrollable engineering table",
+  });
+  const ingredient = scroll.getByRole("rowheader", { name: /Flour/ });
+  await expect(ingredient).toBeVisible();
+  const before = await ingredient.boundingBox();
+  const overflow = await scroll.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+    return element.scrollWidth - element.clientWidth;
+  });
+  expect(overflow).toBeGreaterThan(0);
+  const after = await ingredient.boundingBox();
+  expect(before).not.toBeNull();
+  expect(after).not.toBeNull();
+  expect(Math.abs(after!.x - before!.x)).toBeLessThan(2);
+  await expect(scroll.getByText("Mix 12", { exact: true })).toBeInViewport();
+  await page.reload();
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await expect(
+    page.getByRole("table", { name: /engineering table/i }),
+  ).toBeVisible();
 });

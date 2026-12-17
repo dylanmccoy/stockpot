@@ -114,7 +114,13 @@ describe("engineering table", () => {
     expect(
       within(row).queryByText("Combine flour and milk"),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Combine flour and milk", { selector: "strong" })).toBeInTheDocument();
-    expect(screen.getByText("Combine flour and milk (continued)", { selector: "strong" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Combine flour and milk", { selector: "strong" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Combine flour and milk (continued)", {
+        selector: "strong",
+      }),
+    ).toBeInTheDocument();
   });
 });
