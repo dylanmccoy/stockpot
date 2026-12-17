@@ -310,6 +310,9 @@ def _preserve_recipe_structure(base, response):
                 identity = matches[0]
                 used.add(identity)
                 changes = {key: deepcopy(item) for key, item in value.items() if item is not None}
+                if (field == "steps" and changes.get("text", identified[identity].get("text")) != identified[identity].get("text")
+                        and "action" not in changes and isinstance(identified[identity].get("action"), dict)):
+                    changes["action"] = {**deepcopy(identified[identity]["action"]), "mentions": []}
                 if isinstance(incoming, str) and key == "item" and incoming == identified[identity].get("raw_text"):
                     changes = {}
                 rows.append({**deepcopy(identified[identity]), **changes})
@@ -333,6 +336,9 @@ def import_response(draft_id: int, payload: DraftImport, user: CurrentUser, db: 
         structure = deepcopy(draft.baseline)
         if draft.source_snapshot:
             original = _proposal_from_read(draft.source_snapshot)
+            for key, value in original.items():
+                if key not in structure or structure[key] is None:
+                    structure[key] = deepcopy(value)
             for field in ("ingredients", "steps"):
                 rows = structure.get(field)
                 original_rows = original.get(field, [])
@@ -345,6 +351,23 @@ def import_response(draft_id: int, payload: DraftImport, user: CurrentUser, db: 
                 } if isinstance(rows, list) else set()
                 if not original_ids.issubset(current_ids):
                     structure[field] = original_rows
+                elif isinstance(rows, list):
+                    by_id = {row["id"]: row for row in original_rows if isinstance(row, dict) and row.get("id")}
+                    restored = []
+                    for row in rows:
+                        previous = by_id.get(row.get("id")) if isinstance(row, dict) and type(row.get("id")) is int else None
+                        if not previous:
+                            restored.append(row)
+                            continue
+                        merged = {**deepcopy(previous), **{k: v for k, v in row.items() if v is not None}}
+                        if isinstance(previous.get("action"), dict):
+                            current_action = row.get("action") if isinstance(row.get("action"), dict) else {}
+                            action = {**deepcopy(previous["action"]), **current_action}
+                            if merged.get("text") != previous.get("text") and not current_action.get("mentions"):
+                                action["mentions"] = []
+                            merged["action"] = action
+                        restored.append(merged)
+                    structure[field] = restored
         incoming = _preserve_recipe_structure(structure, payload.response)
     proposal = _restore_edits(
         _merge_import(draft.baseline, draft.proposal, incoming),

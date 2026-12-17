@@ -257,3 +257,31 @@ def test_saved_recipe_invalid_import_can_be_retried_with_ids(auth_client):
     assert retry.status_code == 200, retry.text
     assert retry.json()["proposal"]["steps"][0]["action"]["label"] == "Beat"
     assert retry.json()["proposal"]["ingredients"][0]["id"] == recipe["ingredients"][0]["id"]
+
+def test_saved_step_rewording_clears_inherited_mentions_and_restores_details(auth_client):
+    response = auth_client.post("/api/recipes", json={
+        "title": "Egg", "prep_time": 7,
+        "ingredients": [{"item": "egg", "quantity": 1, "optional": True}],
+        "steps": [{"text": "Beat egg.", "action": {
+            "label": "Beat", "ingredient_positions": [0],
+            "mentions": [{"source": "ingredient", "source_position": 0, "start": 5, "end": 8}],
+        }}],
+    })
+    assert response.status_code == 201, response.text
+    recipe = response.json()
+    draft = auth_client.post("/api/conversion-drafts", json={
+        "recipe_id": recipe["id"], "proposal": {
+            "title": "Egg", "ingredients": [{"id": recipe["ingredients"][0]["id"], "item": "egg"}],
+            "steps": [{"id": recipe["step_ids"][0], "text": "Beat egg."}],
+        },
+    }).json()
+    imported = auth_client.post(f"/api/conversion-drafts/{draft['id']}/import", json={
+        "revision": draft["revision"],
+        "response": {"steps": [{"id": recipe["step_ids"][0], "text": "Whisk egg."}]},
+    })
+    assert imported.status_code == 200, imported.text
+    proposal = imported.json()["proposal"]
+    assert proposal["prep_time"] == 7
+    assert proposal["ingredients"][0]["optional"] is True
+    assert proposal["steps"][0]["action"]["ingredient_ids"] == [recipe["ingredients"][0]["id"]]
+    assert proposal["steps"][0]["action"]["mentions"] == []

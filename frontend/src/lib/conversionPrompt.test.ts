@@ -22,6 +22,9 @@ it("removes common credentials from the exported preview", () => {
   expect(prompt).not.toContain("abc123");
   expect(prompt).not.toContain("secret-token");
   expect(prompt).not.toContain("user:pass");
+  expect(
+    conversionPrompt(JSON.stringify({ password: 'a"bsecret' })),
+  ).not.toContain("bsecret");
   expect(conversionPrompt('{"api_key":"json-secret"}')).not.toContain(
     "json-secret",
   );

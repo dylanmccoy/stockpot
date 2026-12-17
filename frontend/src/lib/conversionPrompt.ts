@@ -3,7 +3,7 @@ import type { RecipeRead } from "../types";
 function removeCredentials(source: string): string {
   return source
     .replace(
-      /(?:["'](?:api[_ -]?key|access[_ -]?token|password|secret)["']|\b(?:api[_ -]?key|access[_ -]?token|password|secret))\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
+      /(?:["'](?:api[_ -]?key|access[_ -]?token|password|secret)["']|\b(?:api[_ -]?key|access[_ -]?token|password|secret))\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;]+)/gi,
       "[credential removed]",
     )
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "[credential removed]")
@@ -56,8 +56,8 @@ export function recipePromptSource(recipe: RecipeRead): string {
   return [
     recipe.title,
     ...(recipe.servings ? [`Serves ${recipe.servings}`] : []),
-    ...(recipe.prep_time != null ? [`Prep ${recipe.prep_time} minutes`] : []),
-    ...(recipe.cook_time != null ? [`Cook ${recipe.cook_time} minutes`] : []),
+    ...(typeof recipe.prep_time === "number" ? [`Prep ${recipe.prep_time} minutes`] : []),
+    ...(typeof recipe.cook_time === "number" ? [`Cook ${recipe.cook_time} minutes`] : []),
     ...ingredients,
     ...recipe.steps.map((step, index) =>
       recipe.step_ids[index]
