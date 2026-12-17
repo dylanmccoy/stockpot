@@ -98,7 +98,7 @@ function sourceRows(
 
 // Group independent actions into stages. Each action has its own column within
 // the stage so parallel uses of the same result remain visible.
-function buildStages(
+export function buildStages(
   recipe: RecipeRead,
   ingredientIds: Set<number>,
 ): StageAction[][] {
