@@ -119,6 +119,12 @@ export interface RecipeAllocation {
   unit?: string | null;
 }
 
+export type RecipeAllocationRead = Omit<RecipeAllocation, "source_id" | "source_position" | "amount" | "unit"> & {
+  source_id: number;
+  amount: number | null;
+  unit: string | null;
+};
+
 export interface RecipeActionIn {
   allocations?: RecipeAllocation[];
   output_quantity?: number | null;
@@ -138,9 +144,9 @@ export interface RecipeActionIn {
 }
 
 export interface RecipeActionRead {
-  allocations?: RecipeAllocation[];
-  output_quantity?: number | null;
-  output_unit?: string | null;
+  allocations: RecipeAllocationRead[];
+  output_quantity: number | null;
+  output_unit: string | null;
   label: string;
   output_name: string | null;
   input_step_ids: number[];
@@ -183,8 +189,14 @@ export type RecipeUpdate = RecipeCreate & {
 };
 
 export type RecipeRead = RecipeBase & {
-  allocation_issues?: string[];
-  allocation_balances?: Array<{step_id: number; source: "ingredient" | "result"; source_id: number; remaining: number; unit: string | null}>;
+  allocation_issues: string[];
+  allocation_balances: Array<{
+    step_id: number;
+    source: "ingredient" | "result";
+    source_id: number;
+    remaining: number;
+    unit: string | null;
+  }>;
   step_actions: Array<RecipeActionRead | null>; // parallel to steps
   step_ids: number[]; // positional parallel to the legacy string steps
   id: number;

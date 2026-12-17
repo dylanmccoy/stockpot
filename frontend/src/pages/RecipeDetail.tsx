@@ -579,9 +579,16 @@ function RecipeDetailView({ id }: { id: number }) {
       <CookPanel id={id} multiplier={multiplier} />
 
       {!!recipe.allocation_issues?.length && (
-        <section className={styles.section} aria-label="Quantity allocation warnings">
+        <section
+          className={styles.section}
+          aria-label="Quantity allocation warnings"
+        >
           <h2>Quantity allocation warnings</h2>
-          <ul>{recipe.allocation_issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+          <ul>
+            {recipe.allocation_issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
         </section>
       )}
       {recipe.steps.length > 0 && (
@@ -595,7 +602,8 @@ function RecipeDetailView({ id }: { id: number }) {
                   .filter((balance) => balance.step_id === recipe.step_ids[i])
                   .map((balance) => (
                     <small key={balance.source + balance.source_id}>
-                      {" · "}{balance.remaining} {balance.unit ?? "units"} remaining
+                      {" · "}
+                      {amountLabel(balance.remaining * multiplier, balance.unit) || "0 units"} remaining
                     </small>
                   ))}
               </li>

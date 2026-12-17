@@ -202,13 +202,32 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
         text,
         action: action
           ? {
-              outputQuantity: action.output_quantity == null ? "" : String(action.output_quantity),
+              outputQuantity:
+                action.output_quantity === null ||
+                action.output_quantity === undefined
+                  ? ""
+                  : String(action.output_quantity),
               outputUnit: action.output_unit ?? "",
               allocations: (action.allocations ?? []).flatMap((a) => {
-                const uid = a.source === "ingredient"
-                  ? ingredients.find((row) => row.serverId === a.source_id)?.uid
-                  : stepUids[recipe.step_ids.indexOf(a.source_id ?? -1)];
-                return uid ? [{ source: a.source, uid, mode: a.mode, amount: a.amount == null ? "" : String(a.amount), unit: a.unit ?? "" }] : [];
+                const uid =
+                  a.source === "ingredient"
+                    ? ingredients.find((row) => row.serverId === a.source_id)
+                        ?.uid
+                    : stepUids[recipe.step_ids.indexOf(a.source_id ?? -1)];
+                return uid
+                  ? [
+                      {
+                        source: a.source,
+                        uid,
+                        mode: a.mode,
+                        amount:
+                          a.amount === null || a.amount === undefined
+                            ? ""
+                            : String(a.amount),
+                        unit: a.unit ?? "",
+                      },
+                    ]
+                  : [];
               }),
               label: action.label,
               outputName: action.output_name ?? "",
@@ -332,17 +351,29 @@ export function buildRecipeCreate(state: RecipeFormState): RecipeCreate {
             action: {
               output_quantity: numOrNull(action.outputQuantity ?? ""),
               output_unit: action.outputUnit?.trim() || null,
-              allocations: (action.allocations ?? []).filter((a) =>
-                a.source === "ingredient" ? action.ingredientUids.includes(a.uid) : action.inputStepUids.includes(a.uid)
-              ).map((a) => ({
-                source: a.source,
-                source_position: a.source === "ingredient"
-                  ? ingredientRowsToSubmit(state).findIndex((row) => row.uid === a.uid)
-                  : state.steps.filter((step) => step.text.trim()).findIndex((step) => step.uid === a.uid),
-                mode: a.mode,
-                amount: a.mode === "amount" || a.mode === "proportion" ? numOrNull(a.amount) : null,
-                unit: a.mode === "amount" ? a.unit.trim() || null : null,
-              })),
+              allocations: (action.allocations ?? [])
+                .filter((a) =>
+                  a.source === "ingredient"
+                    ? action.ingredientUids.includes(a.uid)
+                    : action.inputStepUids.includes(a.uid),
+                )
+                .map((a) => ({
+                  source: a.source,
+                  source_position:
+                    a.source === "ingredient"
+                      ? ingredientRowsToSubmit(state).findIndex(
+                          (row) => row.uid === a.uid,
+                        )
+                      : state.steps
+                          .filter((step) => step.text.trim())
+                          .findIndex((step) => step.uid === a.uid),
+                  mode: a.mode,
+                  amount:
+                    a.mode === "amount" || a.mode === "proportion"
+                      ? numOrNull(a.amount)
+                      : null,
+                  unit: a.mode === "amount" ? a.unit.trim() || null : null,
+                })),
               label: action.label.trim(),
               output_name: action.outputName.trim() || null,
               input_step_positions: action.inputStepUids.map((uid) =>
@@ -622,11 +653,20 @@ function RecipeEditor({
         issues.passive_minutes = "Enter a nonnegative whole number of minutes.";
       const invalidAmount = (value: string) =>
         !value.trim() || !Number.isFinite(Number(value)) || Number(value) <= 0;
-      if ((action.outputQuantity ?? "").trim() && invalidAmount(action.outputQuantity ?? ""))
+      if (
+        (action.outputQuantity ?? "").trim() &&
+        invalidAmount(action.outputQuantity ?? "")
+      )
         issues.output_quantity = "Enter a positive result amount.";
-      if ((action.allocations ?? []).some((a) =>
-        (a.mode === "amount" || a.mode === "proportion") && invalidAmount(a.amount)))
-        issues.allocations = "Enter a positive amount or proportion for each portion.";
+      if (
+        (action.allocations ?? []).some(
+          (a) =>
+            (a.mode === "amount" || a.mode === "proportion") &&
+            invalidAmount(a.amount),
+        )
+      )
+        issues.allocations =
+          "Enter a positive amount or proportion for each portion.";
       if (missingInput)
         issues.ingredient_ids = "Remove or repair missing ingredient links.";
       if (

@@ -282,8 +282,8 @@ interface RecipeActionIn {
   passive_minutes?: number | null;
 }
 interface RecipeActionRead {
-  allocations?: RecipeAllocation[];
-  output_quantity?: number | null; output_unit?: string | null;
+  allocations: RecipeAllocation[];
+  output_quantity: number | null; output_unit: string | null;
   label: string; ingredient_ids: number[]; equipment: string[];
   output_name: string | null; input_step_ids: number[]; prerequisite_step_ids: number[];
   temperature: string | null; active_minutes: number | null;
@@ -313,11 +313,11 @@ type RecipeCreate = Omit<RecipeBase, "steps"> & {
 type RecipeUpdate = RecipeCreate & { identity_mode?: "explicit" | null };
 
 type RecipeRead = RecipeBase & {
-  allocation_issues?: string[];
-  allocation_balances?: Array<{
+  allocation_issues: string[];
+  allocation_balances: {
     step_id: number; source: "ingredient" | "result"; source_id: number;
     remaining: number; unit: string | null;
-  }>;
+  }[];
   step_actions: (RecipeActionRead | null)[]; // parallel to steps
   step_ids: number[];          // stable IDs parallel to steps
   id: number; created_at: ISODateTime; updated_at: ISODateTime;
