@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cookingSessionsApi } from "../api/cookingSessions";
@@ -126,8 +126,8 @@ function ActionDetails({ dish, step }: { dish: CookingDish; step: CookingDish["s
       {action.allocations.length > 0 && <ul>{action.allocations.map((allocation) => (
         <li key={`${allocation.source}:${allocation.source_id}`}>
           {sourceName(allocation.source, allocation.source_id)} · {allocation.mode === "amount"
-            ? `${allocation.amount} ${allocation.unit ?? ""}`
-            : allocation.mode === "proportion" ? `${allocation.amount} proportion` : allocation.mode.replace("_", " ")}
+            ? `${formatQuantity(allocation.amount, allocation.unit)} ${allocation.unit ?? ""}`
+            : allocation.mode === "proportion" ? `${formatQuantity(allocation.amount, null)} proportion` : allocation.mode.replace("_", " ")}
         </li>
       ))}</ul>}
       {action.input_step_ids.length > 0 && <p>Uses {action.input_step_ids.map((id) => sourceName("result", id)).join(", ")}</p>}
@@ -147,8 +147,16 @@ function SessionView({ id }: { id: number }) {
   const [label, setLabel] = useState("");
   const [minutes, setMinutes] = useState("5");
   const [confirmAbandon, setConfirmAbandon] = useState(false);
-  const [optimistic, setOptimistic] = useState<CookingSession | null>(null);
-  useEffect(() => { setOptimistic(null); }, [query.data]);
+  const [pendingControl, setPendingControl] = useState<Omit<SessionChange, "revision"> | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusAfterAbandon = useRef(false);
+  useEffect(() => {
+    setPendingControl(null);
+    if (focusAfterAbandon.current && query.data?.progress.status === "abandoned") {
+      heading.current?.focus();
+      focusAfterAbandon.current = false;
+    }
+  }, [query.data]);
   const active = query.data?.progress.status === "active";
   const wakeUnavailable = useWakeLock(active);
   useEffect(() => {
@@ -158,36 +166,35 @@ function SessionView({ id }: { id: number }) {
   const change = useMutation({
     mutationFn: (body: Omit<SessionChange, "revision">) =>
       cookingSessionsApi.change(id, { ...body, revision: query.data!.revision }),
-    onError: () => setOptimistic(null),
+    onError: () => setPendingControl(null),
     onSuccess: (session: CookingSession) => {
+      if (session.progress.status === "abandoned") focusAfterAbandon.current = true;
       cache.setQueryData(["cooking-session", id], session);
       void cache.invalidateQueries({ queryKey: ["cooking-sessions"] });
       setConfirmAbandon(false);
     },
   });
   const act = (body: Omit<SessionChange, "revision">) => {
-    if (query.data && ["check", "uncheck", "guidance"].includes(body.action)) {
-      const progress = { ...query.data.progress };
-      if (body.action === "guidance") progress.guidance = body.enabled ?? false;
-      else if (body.item) {
-        progress.checks = body.action === "check"
-          ? [...progress.checks, body.item]
-          : progress.checks.filter((item) => item !== body.item);
-      }
-      setOptimistic({ ...query.data, progress });
-    }
+    if (["check", "uncheck", "guidance"].includes(body.action)) setPendingControl(body);
     change.mutate(body);
   };
   if (query.isPending) return <p role="status">Loading session…</p>;
   if (query.isError || !query.data) return <p role="alert">Could not load session. <button onClick={() => void query.refetch()}>Retry</button></p>;
-  const session = optimistic ?? query.data;
-  const { progress, snapshot } = session;
+  const { snapshot } = query.data;
+  const progress = { ...query.data.progress };
+  if (pendingControl?.action === "guidance") progress.guidance = pendingControl.enabled ?? false;
+  else if (pendingControl?.item) {
+    const item = pendingControl.item;
+    progress.checks = pendingControl.action === "check"
+      ? [...progress.checks, item]
+      : progress.checks.filter((entry) => entry !== item);
+  }
   const abandoned = progress.status === "abandoned";
   const disabled = change.isPending || abandoned;
   return (
     <section className={styles.page}>
       <p><Link to="/cooking">All cooking sessions</Link></p>
-      <h1>{snapshot.title}</h1>
+      <h1 ref={heading} tabIndex={-1}>{snapshot.title}</h1>
       <p role="status">Session {progress.status}</p>
       {wakeUnavailable && active && <p>Screen wake lock is unavailable on this device.</p>}
       {change.isError && (

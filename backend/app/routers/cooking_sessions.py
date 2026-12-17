@@ -15,6 +15,8 @@ from app.schemas.cooking_sessions import SessionChange, SessionRead, SessionStar
 from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
 from app.services.recipe_access import get_recipe
+from app.services.cooking_snapshot import resolve_snapshot_actions
+from app.services.meal_requirements import meal_serving_multiplier
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_choices import resolved_recipe
 
@@ -47,18 +49,11 @@ def _snapshot_recipe(db, recipe_id, multiplier, selections, created_at=None):
     source = RecipeRead.model_validate(recipe).model_dump(mode="json")
     step_ids = []
     resolved = resolved_recipe(recipe, multiplier, selections, step_ids=step_ids).model_dump(mode="json")
-    steps = []
-    for identity, text, action in zip(step_ids, resolved["steps"], resolved["step_actions"], strict=True):
-        if action:
-            action = dict(action)
-            action["allocations"] = [
-                {**allocation, "amount": allocation["amount"] * multiplier}
-                if allocation["mode"] == "amount" and allocation["amount"] is not None else allocation
-                for allocation in action["allocations"]
-            ]
-            if action.get("output_quantity") is not None:
-                action["output_quantity"] *= multiplier
-        steps.append({"id": identity, "text": text, "action": action})
+    actions = resolve_snapshot_actions(recipe, selections, multiplier, step_ids, resolved["step_actions"])
+    steps = [
+        {"id": identity, "text": text, "action": action}
+        for identity, text, action in zip(step_ids, resolved["steps"], actions, strict=True)
+    ]
     return {
         "recipe_id": recipe.id, "title": recipe.title,
         "recipe_created_at": recipe.created_at.isoformat(),

@@ -137,3 +137,34 @@ def test_scaled_structured_actions_keep_identities_and_amounts(auth_client):
     assert step["id"] == recipe["step_ids"][0]
     assert step["action"]["output_quantity"] == 180
     assert step["action"]["allocations"][0]["amount"] == 200
+
+def test_optional_and_substituted_allocations_match_resolved_ingredients(auth_client):
+    response = auth_client.post("/api/recipes", json={
+        "title": "Mix",
+        "ingredients": [
+            {"item": "water", "quantity": 100, "unit": "ml"},
+            {"item": "butter", "quantity": 20, "unit": "g", "optional": True,
+             "alternatives": [{"item": "oil", "quantity": 15, "unit": "ml"}]},
+        ],
+        "steps": [{"text": "Mix water and butter", "action": {
+            "label": "Mix", "ingredient_positions": [0, 1],
+            "allocations": [
+                {"source": "ingredient", "source_position": 0, "mode": "amount", "amount": 100, "unit": "ml"},
+                {"source": "ingredient", "source_position": 1, "mode": "amount", "amount": 10, "unit": "g"},
+            ],
+        }}],
+    })
+    assert response.status_code == 201, response.text
+    recipe = response.json()
+    butter = recipe["ingredients"][1]
+    omitted = auth_client.post("/api/cooking-sessions", json={
+        "recipe_id": recipe["id"], "selections": {str(butter["id"]): None},
+    }).json()["snapshot"]["dishes"][0]["steps"][0]["action"]
+    assert omitted["ingredient_ids"] == [recipe["ingredients"][0]["id"]]
+    assert len(omitted["allocations"]) == 1
+    selected = auth_client.post("/api/cooking-sessions", json={
+        "recipe_id": recipe["id"], "multiplier": 2,
+        "selections": {str(butter["id"]): butter["alternatives"][0]["id"]},
+    }).json()["snapshot"]["dishes"][0]["steps"][0]["action"]
+    assert selected["allocations"][1]["amount"] == 15
+    assert selected["allocations"][1]["unit"] == "ml"

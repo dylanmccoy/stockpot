@@ -701,8 +701,8 @@ resolved dish snapshots, stable step identities, source revisions, progress and 
 `GET /api/cooking-sessions/{id}` resumes the snapshot. `PATCH` accepts the
 current revision and a check, uncheck, pause, resume, abandon, guidance or timer
 action. Actions accept `item` for checks, `enabled` for guidance, `label` and `seconds` to start a timer, and `timer_id` to control an existing timer. Running timers have absolute UTC deadlines. Explicitly paused timers
-store remaining seconds. A stale revision returns 409 and the client reloads
-before retrying. Abandonment has no inventory or history effects.
+store remaining seconds. A stale revision returns 409 with `detail` and the
+`current` session. The client can reload before retrying. Abandonment has no inventory or history effects.
 
 ## 6. Error model & catalog
 
