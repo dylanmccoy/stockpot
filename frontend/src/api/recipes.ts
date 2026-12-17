@@ -11,6 +11,8 @@ import type {
   RecipeCreate,
   RecipeRead,
   RecipeUpdate,
+  IngredientSelections,
+  ResolvedRecipe,
 } from "../types";
 
 export const recipesApi = {
@@ -27,6 +29,28 @@ export const recipesApi = {
       `/recipes/${id}/availability?multiplier=${encodeURIComponent(multiplier)}`,
       signal,
     ),
+
+  resolve: (id: number, selections: IngredientSelections) =>
+    client.post<ResolvedRecipe>(`/recipes/${id}/resolve`, { selections }),
+  selectedAvailability: (
+    id: number,
+    multiplier: number,
+    selections: IngredientSelections,
+  ) =>
+    client.post<AvailabilityReport>(`/recipes/${id}/availability`, {
+      multiplier,
+      selections,
+    }),
+
+  saveIngredientDefaults: (
+    id: number,
+    updated_at: string,
+    selections: IngredientSelections,
+  ) =>
+    client.patch<RecipeRead>(`/recipes/${id}/ingredient-defaults`, {
+      updated_at,
+      selections,
+    }),
 
   cook: (id: number, body: CookRequest) =>
     client.post<CookLogRead>(`/recipes/${id}/cook`, body),

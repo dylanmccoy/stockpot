@@ -87,6 +87,15 @@ export interface LoginRequest {
 
 // ── Recipes — /api/recipes ─────────────────────────────────────────────────
 
+export interface IngredientAlternative {
+  id?: string;
+  item: string;
+  quantity?: number | null;
+  unit?: string | null;
+}
+
+export type IngredientSelections = Record<number, string | -1 | null>;
+
 export interface RecipeIngredientIn {
   id?: number; // retained ingredient occurrence; omitted for a new row
   raw_text?: string | null; // preserves an untouched pasted line during edits
@@ -94,6 +103,10 @@ export interface RecipeIngredientIn {
   unit?: string | null; // <= 30
   item?: string | null; // 1..200; REQUIRED for an object element
   note?: string | null; // <= 200
+  optional?: boolean;
+  default_included?: boolean;
+  default_alternative?: string | null;
+  alternatives?: IngredientAlternative[];
 }
 
 /** An `ingredients` element is either a structured object or a bare pasted line. */
@@ -108,6 +121,10 @@ export interface RecipeIngredientRead {
   note: string | null;
   normalized_name: string;
   raw_text: string | null; // set only for pasted-string rows
+  optional: boolean;
+  default_included: boolean;
+  default_alternative: string | null;
+  alternatives: Array<IngredientAlternative & { id: string }>;
 }
 
 export interface RecipeAllocation {
@@ -188,6 +205,12 @@ export type RecipeUpdate = RecipeCreate & {
   identity_mode?: "explicit" | null; // ID-less elements are newly inserted when explicit
 };
 
+export interface ResolvedRecipe {
+  ingredients: RecipeIngredientRead[];
+  steps: string[];
+  step_actions: Array<RecipeActionRead | null>;
+}
+
 export type RecipeRead = RecipeBase & {
   allocation_issues: string[];
   allocation_balances: Array<{
@@ -238,6 +261,7 @@ export interface AvailabilityReport {
 export interface CookRequest {
   multiplier?: number; // > 0 finite, default 1
   deduct?: boolean; // default true
+  selections?: IngredientSelections;
 }
 
 export type CookDeductionReason =
@@ -311,6 +335,7 @@ export interface InventoryItemRead {
 // ── Grocery — /api/grocery ────────────────────────────────────────────────
 
 export interface GroceryListCreate {
+  selections?: Record<number, IngredientSelections>;
   name?: string | null; // default "Groceries <UTC date>"
   recipe_ids: number[]; // non-empty, unique, all must exist => else 422
   multipliers?: Record<number, number>; // each > 0 finite; keys subset of recipe_ids => else 422
@@ -369,6 +394,7 @@ export type MealDishStatus = "ready" | "missing" | "incompatible";
 
 export interface MealDishIn {
   recipe_id: number;
+  selections?: IngredientSelections;
   recipe_created_at: string;
   portions: number | null; // > 0 when set
   included: boolean;
@@ -386,6 +412,8 @@ export interface MealDishRead {
   base_servings: number | null;
   base_servings_manual: boolean;
   included: boolean;
+  selections: IngredientSelections;
+  choices_incompatible: boolean;
   status: MealDishStatus;
   recipe: RecipeRead | null;
 }

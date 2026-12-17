@@ -4,8 +4,23 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/useAuth";
 import { mealsApi } from "../api/meals";
 import { recipesApi } from "../api/recipes";
-import type { MealCreate, MealDishRead, MealRead, RecipeRead } from "../types";
-import { Badge, Button, Card, Field, Input, Select, useToast } from "../components";
+import type {
+  IngredientSelections,
+  MealCreate,
+  MealDishRead,
+  MealRead,
+  RecipeRead,
+} from "../types";
+import { IngredientChoices } from "../components/IngredientChoices";
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Input,
+  Select,
+  useToast,
+} from "../components";
 import { formatQuantity } from "../lib/format";
 import styles from "./Meals.module.css";
 
@@ -19,6 +34,8 @@ type DraftDish = {
   baseServings: number | null;
   baseServingsOverride: number | null;
   included: boolean;
+  selections?: IngredientSelections;
+  choicesRepaired?: boolean;
 };
 
 type PersistedDraft = {
@@ -55,7 +72,10 @@ function readPersistedDraft(key: string | null): PersistedDraft | null {
     }
     return {
       ...parsed,
-      draft: parsed.draft.map((dish) => ({ ...dish, key: newDishKey() })),
+      draft: parsed.draft.map((dish) => ({
+        ...dish,
+        key: dish.key || newDishKey(),
+      })),
     };
   } catch {
     return null;
@@ -73,6 +93,7 @@ function draftFromMeal(meal: MealRead): DraftDish[] {
     baseServings: dish.base_servings ?? dish.recipe?.servings ?? null,
     baseServingsOverride: dish.base_servings_manual ? dish.base_servings : null,
     included: dish.included,
+    selections: dish.selections,
   }));
 }
 
@@ -219,10 +240,19 @@ function MealsEditor({ userId }: { userId: number | null }) {
                 dish.baseServingsOverride ?? dish.baseServings ?? undefined,
               base_servings_manual: dish.baseServingsOverride !== null,
               included: dish.included,
+              ...(dish.selections && Object.keys(dish.selections).length
+                ? { selections: dish.selections }
+                : {}),
             },
           ],
     ),
   });
+  const needsServingRepair = (saved: MealDishRead | undefined) =>
+    saved?.status === "incompatible" &&
+    (!saved.choices_incompatible ||
+      (saved.recipe?.servings === null &&
+        saved.base_servings !== null &&
+        !saved.base_servings_manual));
   const validDish = (dish: DraftDish) => {
     if (
       !Number.isFinite(dish.portions) ||
@@ -237,8 +267,10 @@ function MealsEditor({ userId }: { userId: number | null }) {
       !saved ||
       saved.status === "ready" ||
       (saved.status === "incompatible" &&
-        dish.baseServingsOverride !== null &&
-        dish.baseServingsOverride > 0)
+        (!saved.choices_incompatible || dish.choicesRepaired === true) &&
+        (!needsServingRepair(saved) ||
+          (dish.baseServingsOverride !== null &&
+            dish.baseServingsOverride > 0)))
     );
   };
   const canPrepare =
@@ -395,11 +427,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
                 Number.isFinite(multiplier) &&
                 multiplier > 0 &&
                 recipe !== null &&
-                (status === "ready" ||
-                  (status === "incompatible" &&
-                    dish.baseServingsOverride !== null &&
-                    dish.baseServingsOverride > 0) ||
-                  status === undefined);
+                validDish(dish);
               return (
                 <li key={dish.key} className={styles.dish}>
                   <div className={styles.dishControls}>
@@ -420,6 +448,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
                             portions: chosen?.servings ?? 1,
                             baseServings: chosen?.servings ?? null,
                             baseServingsOverride: null,
+                            selections: {},
                           });
                         }}
                       >
@@ -485,7 +514,28 @@ function MealsEditor({ userId }: { userId: number | null }) {
                       Remove
                     </Button>
                   </div>
-                  {status === "incompatible" && recipe && (
+                  {savedDish?.choices_incompatible &&
+                    !dish.choicesRepaired &&
+                    recipe && (
+                      <div className={styles.repair}>
+                        <p role="alert">
+                          A saved ingredient choice changed. Restore the current
+                          recipe defaults or choose again.
+                        </p>
+                        <Button
+                          variant="secondary"
+                          onClick={() =>
+                            setDish(dish.key, {
+                              selections: {},
+                              choicesRepaired: true,
+                            })
+                          }
+                        >
+                          Restore current ingredient defaults
+                        </Button>
+                      </div>
+                    )}
+                  {needsServingRepair(savedDish) && recipe && (
                     <div className={styles.repair}>
                       <p role={dish.baseServingsOverride ? "status" : "alert"}>
                         {dish.baseServingsOverride
@@ -519,9 +569,35 @@ function MealsEditor({ userId }: { userId: number | null }) {
                           ? `Effective portions: ${portionsLabel(dish.portions * mealMultiplier)}`
                           : "Skipped for this run"}
                       </span>
+                      {dish.included && (
+                        <IngredientChoices
+                          ingredients={recipe.ingredients}
+                          selections={dish.selections ?? {}}
+                          onChange={(selections) =>
+                            setDish(dish.key, {
+                              selections,
+                              choicesRepaired: true,
+                            })
+                          }
+                        />
+                      )}
                       {referenceUsable && (
                         <Link
-                          to={`/recipes/${recipe.id}?multiplier=${multiplier}`}
+                          to={`/recipes/${recipe.id}?multiplier=${multiplier}${
+                            dish.selections &&
+                            Object.keys(dish.selections).length
+                              ? "&selections=" +
+                                encodeURIComponent(
+                                  JSON.stringify(dish.selections),
+                                )
+                              : ""
+                          }${
+                            recipe.ingredients.some(
+                              (row) => row.optional || row.alternatives?.length,
+                            )
+                              ? "&mealDish=" + encodeURIComponent(dish.key)
+                              : ""
+                          }`}
                         >
                           Open traditional recipe at this scale
                         </Link>
@@ -595,15 +671,20 @@ function MealsEditor({ userId }: { userId: number | null }) {
                               ` · Have ${formatQuantity(line.display_have, line.display_unit)} ${line.display_unit}`}
                             {line.status === "have_uncertain" ? (
                               <>
-                                {" "}<Badge tone="warn">Check what you have</Badge>
-                                {" "}You have some, but in a unit we can’t compare.
+                                {" "}
+                                <Badge tone="warn">
+                                  Check what you have
+                                </Badge>{" "}
+                                You have some, but in a unit we can’t compare.
                               </>
                             ) : line.display_short !== null &&
-                              line.display_short > 0
-                              ? ` · Short ${formatQuantity(line.display_short, line.display_unit)} ${line.display_unit}`
-                              : line.status === "ok"
-                                ? " · Available"
-                                : ""}
+                              line.display_short > 0 ? (
+                              ` · Short ${formatQuantity(line.display_short, line.display_unit)} ${line.display_unit}`
+                            ) : line.status === "ok" ? (
+                              " · Available"
+                            ) : (
+                              ""
+                            )}
                           </span>
                         )}
                         <ul aria-label={`Sources for ${line.item}`}>

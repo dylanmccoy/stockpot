@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.auth import UserMini
-from app.schemas.common import ORMModel
+from app.schemas.common import AlternativeId, IngredientSelections, ORMModel
 
 # Constrained leaf types. Declared as `Annotated[...] | None` rather than
 # `X | None = Field(...)` so the constraint lands on the value, not on the
@@ -91,6 +91,15 @@ class RecipeStepIn(BaseModel):
         return action
 
 
+class IngredientAlternative(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: AlternativeId | None = None
+    item: Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")]
+    quantity: PositiveQuantity | None = None
+    unit: Annotated[str, Field(max_length=30)] | None = None
+
+
 class RecipeIngredientIn(BaseModel):
     """One requested ingredient, in structured (object) form.
 
@@ -112,6 +121,28 @@ class RecipeIngredientIn(BaseModel):
     # one.
     item: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     note: Annotated[str, Field(max_length=200)] | None = None
+    optional: bool = False
+    default_included: bool = True
+    default_alternative: AlternativeId | None = None
+    alternatives: Annotated[list[IngredientAlternative], Field(max_length=20, validate_default=True)] = []
+
+    @field_validator("default_included")
+    @classmethod
+    def validate_inclusion(cls, value, info):
+        if not info.data.get("optional", False) and not value:
+            raise ValueError("Only optional ingredients can be omitted by default")
+        return value
+
+    @field_validator("alternatives")
+    @classmethod
+    def validate_alternatives(cls, alternatives, info):
+        ids = [alt.id for alt in alternatives if alt.id is not None]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Alternative identities must be unique")
+        default = info.data.get("default_alternative")
+        if default is not None and default not in ids:
+            raise ValueError("Default alternative must refer to an existing alternative")
+        return alternatives
 
 
 class RecipeIngredientRead(ORMModel):
@@ -123,6 +154,28 @@ class RecipeIngredientRead(ORMModel):
     note: str | None
     normalized_name: str
     raw_text: str | None
+    optional: bool = False
+    default_included: bool = True
+    default_alternative: str | None = None
+    alternatives: list[IngredientAlternative] = []
+
+
+class RecipeSelectionRequest(BaseModel):
+    # Missing keys use the author default. -1 selects the original, null omits,
+    # and an alternative ID selects that alternative.
+    multiplier: PositiveQuantity = 1
+    selections: IngredientSelections = {}
+
+
+class RecipeDefaultsRequest(BaseModel):
+    updated_at: datetime
+    selections: IngredientSelections
+
+
+class ResolvedRecipe(BaseModel):
+    ingredients: list[RecipeIngredientRead]
+    steps: list[str]
+    step_actions: list[RecipeActionRead | None]
 
 
 class RecipeBase(BaseModel):

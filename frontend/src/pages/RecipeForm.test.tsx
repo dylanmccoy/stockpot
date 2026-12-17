@@ -242,6 +242,10 @@ describe("recipeToState", () => {
           note: null,
           normalized_name: "olive oil",
           raw_text: "2 tbsp olive oil",
+          optional: false,
+          default_included: true,
+          default_alternative: null,
+          alternatives: [],
         },
       ],
     });
@@ -277,6 +281,10 @@ describe("recipeToState", () => {
           note: "to taste",
           normalized_name: "salt",
           raw_text: null,
+          optional: false,
+          default_included: true,
+          default_alternative: null,
+          alternatives: [],
         },
       ],
     });
@@ -308,6 +316,10 @@ describe("recipeToState", () => {
           note: null,
           normalized_name: "flour",
           raw_text: null,
+          optional: false,
+          default_included: true,
+          default_alternative: null,
+          alternatives: [],
         },
       ],
     });
@@ -627,6 +639,10 @@ describe("RecipeForm edit flow", () => {
     note: null,
     normalized_name: "olive oil",
     raw_text: "2 tbsp olive oil",
+    optional: false,
+    default_included: true,
+    default_alternative: null,
+    alternatives: [],
   };
   const structuredRow: RecipeIngredientRead = {
     id: 21,
@@ -637,6 +653,10 @@ describe("RecipeForm edit flow", () => {
     note: "diced",
     normalized_name: "onion",
     raw_text: null,
+    optional: false,
+    default_included: true,
+    default_alternative: null,
+    alternatives: [],
   };
   const editable: RecipeRead = {
     ...sampleRecipe,
@@ -674,6 +694,10 @@ describe("RecipeForm edit flow", () => {
             note: p.note ?? null,
             normalized_name: p.item,
             raw_text: el,
+            optional: false,
+            default_included: true,
+            default_alternative: null,
+            alternatives: [],
           };
         }
         return {
@@ -685,6 +709,10 @@ describe("RecipeForm edit flow", () => {
           note: el.note ?? null,
           normalized_name: el.item ?? "",
           raw_text: null,
+          optional: false,
+          default_included: true,
+          default_alternative: null,
+          alternatives: [],
         };
       }),
     };

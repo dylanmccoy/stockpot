@@ -60,6 +60,17 @@ const uid = () => `r${++seq}`;
 export interface IngredientDraft {
   uid: string;
   serverId: number | null;
+  choices?: {
+    optional: boolean;
+    defaultIncluded: boolean;
+    defaultAlternative: string | null;
+    alternatives: Array<{
+      id: string;
+      item: string;
+      quantity: string;
+      unit: string;
+    }>;
+  };
   quantity: string;
   unit: string;
   item: string;
@@ -173,6 +184,20 @@ function ingredientReadToDraft(row: RecipeIngredientRead): IngredientDraft {
     origin: pasted ? "paste" : "manual",
     pristine: pasted,
     raw: row.raw_text ?? "",
+    choices:
+      row.optional || row.alternatives?.length
+        ? {
+            optional: row.optional ?? false,
+            defaultIncluded: row.default_included ?? true,
+            defaultAlternative: row.default_alternative ?? null,
+            alternatives: (row.alternatives ?? []).map((alt) => ({
+              id: alt.id,
+              item: alt.item,
+              quantity: numToField(alt.quantity ?? null),
+              unit: alt.unit ?? "",
+            })),
+          }
+        : undefined,
   };
 }
 
@@ -311,7 +336,12 @@ export function ingredientRowsToSubmit(
 function toIngredientElement(row: IngredientDraft): RecipeIngredientElement {
   // An untouched pasted row goes over as the raw line (server keeps
   // `raw_text` and re-parses); anything hand-entered or edited is an object.
-  if (row.origin === "paste" && row.pristine && row.serverId === null) {
+  if (
+    row.origin === "paste" &&
+    row.pristine &&
+    row.serverId === null &&
+    !row.choices
+  ) {
     return row.raw;
   }
 
@@ -324,6 +354,17 @@ function toIngredientElement(row: IngredientDraft): RecipeIngredientElement {
   if (u) el.unit = u;
   const n = row.note.trim();
   if (n) el.note = n;
+  if (row.choices) {
+    el.optional = row.choices.optional;
+    el.default_included = row.choices.defaultIncluded;
+    el.default_alternative = row.choices.defaultAlternative;
+    el.alternatives = row.choices.alternatives.map((alt) => ({
+      id: alt.id,
+      item: alt.item.trim(),
+      quantity: alt.quantity.trim() ? Number(alt.quantity) : null,
+      unit: alt.unit.trim() || null,
+    }));
+  }
   return el;
 }
 
@@ -445,6 +486,10 @@ interface ClientErrors {
   title?: string;
   /** keyed by ingredient row uid */
   rows: Record<string, string>;
+  alternatives?: Record<
+    string,
+    Record<number, Partial<Record<"item" | "quantity" | "unit", string>>>
+  >;
   steps?: Record<string, Record<string, string>>;
 }
 
@@ -512,6 +557,21 @@ function RecipeEditor({
     if (serverKey && fieldErrors[serverKey]) return fieldErrors[serverKey];
     if (field === "item") return clientErrors.rows[rowUid];
     return undefined;
+  }
+
+  function alternativeError(
+    rowUid: string,
+    index: number,
+    field: "item" | "quantity" | "unit",
+  ) {
+    const submittedIndex = submittedUidsRef.current.indexOf(rowUid);
+    return (
+      (submittedIndex >= 0
+        ? fieldErrors[
+            `ingredients.${submittedIndex}.alternatives.${index}.${field}`
+          ]
+        : undefined) ?? clientErrors.alternatives?.[rowUid]?.[index]?.[field]
+    );
   }
 
   // ── ingredient rows ──
@@ -631,6 +691,19 @@ function RecipeEditor({
       if (!row.item.trim()) {
         errors.rows[row.uid] = "An ingredient row needs an item.";
       }
+      row.choices?.alternatives.forEach((alt, index) => {
+        const issues: Partial<Record<"item" | "quantity" | "unit", string>> =
+          {};
+        if (!alt.item.trim()) issues.item = "Enter an alternative item.";
+        if (
+          alt.quantity.trim() &&
+          (!Number.isFinite(Number(alt.quantity)) || Number(alt.quantity) <= 0)
+        ) {
+          issues.quantity = "Enter a positive amount or leave it blank.";
+        }
+        if (Object.keys(issues).length)
+          ((errors.alternatives ??= {})[row.uid] ??= {})[index] = issues;
+      });
     }
     for (const step of state.steps) {
       if (!step.action) continue;
@@ -690,7 +763,8 @@ function RecipeEditor({
     }
     return errors.title ||
       Object.keys(errors.rows).length ||
-      Object.keys(errors.steps ?? {}).length
+      Object.keys(errors.steps ?? {}).length ||
+      Object.keys(errors.alternatives ?? {}).length
       ? errors
       : null;
   }
@@ -1059,6 +1133,160 @@ function RecipeEditor({
               </tbody>
             </table>
           </div>
+          {state.ingredients.map((row, i) => {
+            const choices = row.choices ?? {
+              optional: false,
+              defaultIncluded: true,
+              defaultAlternative: null,
+              alternatives: [],
+            };
+            const updateChoices = (next: typeof choices) =>
+              setState((current) => ({
+                ...current,
+                ingredients: current.ingredients.map((entry) =>
+                  entry.uid === row.uid ? { ...entry, choices: next } : entry,
+                ),
+              }));
+            return (
+              <details key={row.uid}>
+                <summary>
+                  Options for ingredient {i + 1}
+                  {row.item ? ` · ${row.item}` : ""}
+                </summary>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={choices.optional}
+                    onChange={(e) =>
+                      updateChoices({
+                        ...choices,
+                        optional: e.target.checked,
+                        defaultIncluded: true,
+                      })
+                    }
+                  />
+                  Optional ingredient
+                </label>
+                {choices.optional && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={choices.defaultIncluded}
+                      onChange={(e) =>
+                        updateChoices({
+                          ...choices,
+                          defaultIncluded: e.target.checked,
+                        })
+                      }
+                    />
+                    Include by default
+                  </label>
+                )}
+                {choices.alternatives.length > 0 && (
+                  <Field label={`Default input for ingredient ${i + 1}`}>
+                    <select
+                      value={choices.defaultAlternative ?? "original"}
+                      onChange={(e) =>
+                        updateChoices({
+                          ...choices,
+                          defaultAlternative:
+                            e.target.value === "original"
+                              ? null
+                              : e.target.value,
+                        })
+                      }
+                    >
+                      <option value="original">Original</option>
+                      {choices.alternatives.map((alt, j) => (
+                        <option key={alt.id} value={alt.id}>
+                          {alt.item || `Alternative ${j + 1}`}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+                {choices.alternatives.map((alt, j) => {
+                  const update = (patch: Partial<typeof alt>) =>
+                    updateChoices({
+                      ...choices,
+                      alternatives: choices.alternatives.map((a, k) =>
+                        k === j ? { ...a, ...patch } : a,
+                      ),
+                    });
+                  return (
+                    <div key={j} className={styles.scalars}>
+                      <Field
+                        label={`Alternative ${j + 1} item for ingredient ${i + 1}`}
+                        error={alternativeError(row.uid, j, "item")}
+                      >
+                        <Input
+                          value={alt.item}
+                          onChange={(e) => update({ item: e.target.value })}
+                        />
+                      </Field>
+                      <Field
+                        label={`Alternative ${j + 1} amount for ingredient ${i + 1}`}
+                        error={alternativeError(row.uid, j, "quantity")}
+                      >
+                        <Input
+                          inputMode="decimal"
+                          value={alt.quantity}
+                          onChange={(e) => update({ quantity: e.target.value })}
+                        />
+                      </Field>
+                      <Field
+                        label={`Alternative ${j + 1} unit for ingredient ${i + 1}`}
+                        error={alternativeError(row.uid, j, "unit")}
+                      >
+                        <Input
+                          value={alt.unit}
+                          onChange={(e) => update({ unit: e.target.value })}
+                        />
+                      </Field>
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          updateChoices({
+                            ...choices,
+                            defaultAlternative:
+                              choices.defaultAlternative === alt.id
+                                ? null
+                                : choices.defaultAlternative,
+                            alternatives: choices.alternatives.filter(
+                              (_, k) => k !== j,
+                            ),
+                          })
+                        }
+                      >
+                        Remove alternative
+                      </Button>
+                    </div>
+                  );
+                })}
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    updateChoices({
+                      ...choices,
+                      alternatives: [
+                        ...choices.alternatives,
+                        {
+                          id: Array.from({ length: 32 }, () =>
+                            Math.floor(Math.random() * 16).toString(16),
+                          ).join(""),
+                          item: "",
+                          quantity: "",
+                          unit: "",
+                        },
+                      ],
+                    })
+                  }
+                >
+                  Add alternative
+                </Button>
+              </details>
+            );
+          })}
           <div className={styles.rowButtons}>
             <Button variant="secondary" onClick={addRow}>
               Add ingredient

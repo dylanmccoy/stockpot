@@ -1,5 +1,7 @@
 """Recipe API route handlers."""
 
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
@@ -11,6 +13,7 @@ from app.models import (
     Recipe,
     RecipeIdentitySequence,
     RecipeIngredient,
+    RecipeIngredientOptions,
     RecipeStep,
     RecipeStepAction,
     _utcnow,
@@ -25,10 +28,14 @@ from app.schemas import (
     RecipeRead,
     RecipeStepIn,
     RecipeUpdate,
+    RecipeDefaultsRequest,
+    RecipeSelectionRequest,
+    ResolvedRecipe,
 )
 from app.security import CurrentUser, get_current_user
+from app.services.recipe_choices import recipe_requirements, resolve_ingredients, resolved_recipe
 from app.services.ingredient_parse import parse_ingredient
-from app.services.inventory_math import ReqLine, StockRow, check_availability, deduct_calc
+from app.services.inventory_math import StockRow, check_availability, deduct_calc
 
 router = APIRouter(
     prefix="/api/recipes",
@@ -44,7 +51,7 @@ router = APIRouter(
 _PASTED_LINE_MAX = 200
 
 _EAGER = (
-    selectinload(Recipe.ingredients),
+    selectinload(Recipe.ingredients).selectinload(RecipeIngredient.options),
     selectinload(Recipe.step_records).selectinload(RecipeStep.action),
     selectinload(Recipe.created_by),
 )
@@ -148,6 +155,30 @@ def _build_ingredients(elements: list[RecipeIngredientIn | str]) -> list[dict]:
                 }
             )
     return rows
+
+
+def _apply_ingredient_options(ingredients, elements):
+    rows = [element for element in elements if not isinstance(element, str) or element[:_PASTED_LINE_MAX].strip()]
+    for ingredient, element in zip(ingredients, rows, strict=True):
+        if not isinstance(element, RecipeIngredientIn):
+            continue
+        if not (element.model_fields_set & {"optional", "default_included", "default_alternative", "alternatives"}):
+            continue
+        data = {
+            "optional": element.optional,
+            "default_included": element.default_included,
+            "default_alternative": element.default_alternative,
+            "alternatives": [
+                {**alt.model_dump(), "id": alt.id or uuid4().hex}
+                for alt in element.alternatives
+            ],
+        }
+        if data == {"optional": False, "default_included": True, "default_alternative": None, "alternatives": []}:
+            ingredient.options = None
+        elif ingredient.options:
+            ingredient.options.data = data
+        else:
+            ingredient.options = RecipeIngredientOptions(data=data)
 
 
 def _ingredient_signature(values: dict) -> tuple:
@@ -393,25 +424,6 @@ def _apply_actions(
                 raise HTTPException(status_code=422, detail=f"Step {positions[identity] + 1} must follow step {positions[prerequisite] + 1}")
 
 
-def _req_lines(recipe: Recipe, multiplier: float) -> list[ReqLine]:
-    """Recipe ingredients → `ReqLine`s with `multiplier` already folded in.
-
-    A to-taste line stays `quantity=None` — never `None * multiplier` (R-1).
-    """
-    return [
-        ReqLine(
-            ingredient_id=ing.id,
-            item=ing.item,
-            normalized_name=ing.normalized_name,
-            quantity=(
-                None if ing.quantity is None else ing.quantity * multiplier
-            ),
-            unit=ing.unit,
-        )
-        for ing in recipe.ingredients
-    ]
-
-
 def _stock_rows(db: Session) -> list[StockRow]:
     """Every `inventory_items` row as an ORM-free `StockRow`."""
     return [
@@ -472,6 +484,7 @@ def create_recipe(
         RecipeStep(position=position, text=text)
         for position, text in enumerate(recipe.steps)
     ]
+    _apply_ingredient_options(recipe.ingredients, payload.ingredients)
     db.add(recipe)
     db.flush()
     _apply_actions(recipe.step_records, payload.steps, recipe.ingredients)
@@ -482,6 +495,45 @@ def create_recipe(
 @router.get("/{recipe_id}", response_model=RecipeRead)
 def get_recipe(recipe_id: int, db: SessionDep) -> Recipe:
     return _get_or_404(db, recipe_id, ensure_steps=True)
+
+
+@router.patch("/{recipe_id}/ingredient-defaults", response_model=RecipeRead)
+def save_ingredient_defaults(recipe_id: int, payload: RecipeDefaultsRequest, db: SessionDep):
+    recipe = _get_or_404(db, recipe_id)
+    if recipe.updated_at != payload.updated_at:
+        raise HTTPException(status_code=409, detail="Recipe changed. Reload before saving defaults.")
+    resolve_ingredients(recipe, payload.selections)
+    for row in recipe.ingredients:
+        if row.id not in payload.selections:
+            continue
+        choice = payload.selections[row.id]
+        data = {
+            "optional": row.optional,
+            "default_included": choice is not None,
+            "default_alternative": choice if isinstance(choice, str) else None,
+            "alternatives": row.alternatives,
+        }
+        if row.options:
+            row.options.data = data
+        else:
+            row.options = RecipeIngredientOptions(data=data)
+    recipe.updated_at = _utcnow()
+    db.flush()
+    return recipe
+
+
+@router.post("/{recipe_id}/resolve", response_model=ResolvedRecipe)
+def resolve_recipe(recipe_id: int, payload: RecipeSelectionRequest, db: SessionDep):
+    recipe = _get_or_404(db, recipe_id, ensure_steps=True)
+    return resolved_recipe(recipe, payload.multiplier, payload.selections)
+
+
+@router.post("/{recipe_id}/availability", response_model=AvailabilityReport)
+def selected_recipe_availability(recipe_id: int, payload: RecipeSelectionRequest, db: SessionDep):
+    recipe = _get_or_404(db, recipe_id)
+    lines = check_availability(recipe_requirements(recipe, payload.multiplier, payload.selections), _stock_rows(db))
+    return AvailabilityReport(recipe_id=recipe.id, multiplier=payload.multiplier, lines=lines,
+                              all_available=all(line.status == "ok" for line in lines if line.status != "to_taste"))
 
 
 @router.get("/{recipe_id}/availability", response_model=AvailabilityReport)
@@ -498,7 +550,7 @@ def recipe_availability(
     """
     recipe = _get_or_404(db, recipe_id)
 
-    lines = check_availability(_req_lines(recipe, multiplier), _stock_rows(db))
+    lines = check_availability(recipe_requirements(recipe, multiplier, {}), _stock_rows(db))
     all_available = all(
         line.status == "ok" for line in lines if line.status != "to_taste"
     )
@@ -540,10 +592,9 @@ def cook_recipe(
         deductions=[],
     )
 
+    requirements = recipe_requirements(recipe, payload.multiplier, payload.selections)
     if payload.deduct:
-        proposal = deduct_calc(
-            _req_lines(recipe, payload.multiplier), _stock_rows(db)
-        )
+        proposal = deduct_calc(requirements, _stock_rows(db))
         now = _utcnow()
         for row_update in proposal.row_updates:
             db.execute(
@@ -593,6 +644,7 @@ def update_recipe(
         explicit_identities=explicit_identities,
     )
 
+    _apply_ingredient_options(children, payload.ingredients)
 
     for key, value in payload.model_dump(
         exclude={"ingredients", "steps", "identity_mode"}

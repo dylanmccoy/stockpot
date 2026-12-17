@@ -145,10 +145,40 @@ class RecipeIngredient(Base):
     raw_text: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     recipe: Mapped[Recipe] = relationship(back_populates="ingredients")
+    options: Mapped["RecipeIngredientOptions | None"] = relationship(
+        cascade="all, delete-orphan", uselist=False, passive_deletes=True,
+    )
+
+    @property
+    def optional(self) -> bool:
+        return bool(self.options and self.options.data.get("optional", False))
+
+    @property
+    def default_included(self) -> bool:
+        return self.options.data.get("default_included", True) if self.options else True
+
+    @property
+    def default_alternative(self) -> str | None:
+        return self.options.data.get("default_alternative") if self.options else None
+
+    @property
+    def alternatives(self) -> list[dict]:
+        return self.options.data.get("alternatives", []) if self.options else []
 
     __table_args__ = (
         Index("ix_recipe_ingredients_recipe_position", "recipe_id", "position"),
     )
+
+
+class RecipeIngredientOptions(Base):
+    """Optional author choices kept in an additive table for existing databases."""
+
+    __tablename__ = "recipe_ingredient_options"
+
+    ingredient_id: Mapped[int] = mapped_column(
+        ForeignKey("recipe_ingredients.id", ondelete="CASCADE"), primary_key=True
+    )
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
 class RecipeStep(Base):

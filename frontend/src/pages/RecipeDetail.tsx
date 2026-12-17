@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { AuthContext } from "../auth/context";
 import {
   Link,
   useNavigate,
@@ -12,9 +13,15 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { recipesApi } from "../api/recipes";
+import { groceryApi } from "../api/grocery";
+import {
+  IngredientChoices,
+  parseIngredientSelections,
+} from "../components/IngredientChoices";
 import { cookLogsApi } from "../api/cookLogs";
 import type {
   AvailabilityLine,
+  IngredientSelections,
   AvailabilityReport,
   AvailabilityStatus,
   RecipeIngredientRead,
@@ -236,14 +243,24 @@ function availabilityBanner(report: AvailabilityReport): string {
 function AvailabilityPanel({
   id,
   multiplier,
+  selections,
 }: {
   id: number;
   multiplier: number;
+  selections?: IngredientSelections;
 }) {
   const query = useQuery({
-    queryKey: ["availability", id, multiplier],
-    queryFn: () => recipesApi.availability(id, multiplier),
-    placeholderData: keepPreviousData,
+    queryKey: [
+      "availability",
+      id,
+      multiplier,
+      ...(selections ? [selections] : []),
+    ],
+    queryFn: () =>
+      selections
+        ? recipesApi.selectedAvailability(id, multiplier, selections)
+        : recipesApi.availability(id, multiplier),
+    placeholderData: selections ? undefined : keepPreviousData,
   });
 
   return (
@@ -297,7 +314,17 @@ function AvailabilityPanel({
  *  current multiplier, so a double batch deducts twice the stock. Forward-only —
  *  there is no undo affordance (R-12). Built against the spec DTO through the
  *  recipes adapter; wired to real calls in ticket 17. */
-function CookPanel({ id, multiplier }: { id: number; multiplier: number }) {
+function CookPanel({
+  id,
+  multiplier,
+  selections,
+  ready,
+}: {
+  id: number;
+  multiplier: number;
+  selections?: IngredientSelections;
+  ready: boolean;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [deduct, setDeduct] = useState(true);
@@ -310,7 +337,12 @@ function CookPanel({ id, multiplier }: { id: number; multiplier: number }) {
   };
 
   const cook = useMutation({
-    mutationFn: () => recipesApi.cook(id, { multiplier, deduct }),
+    mutationFn: () =>
+      recipesApi.cook(id, {
+        multiplier,
+        deduct,
+        ...(selections ? { selections } : {}),
+      }),
     onSuccess: () => {
       // Every stock- and history-derived view is now stale (spec §10.4).
       invalidateStockViews();
@@ -335,7 +367,11 @@ function CookPanel({ id, multiplier }: { id: number; multiplier: number }) {
     <section className={styles.section} aria-labelledby="cook-heading">
       <h2 id="cook-heading">Cook</h2>
       <div className={styles.cookBar}>
-        <Button loading={cook.isPending} onClick={() => cook.mutate()}>
+        <Button
+          loading={cook.isPending}
+          disabled={!ready}
+          onClick={() => cook.mutate()}
+        >
           {deduct ? "Mark as cooked & update inventory" : "Mark as cooked"}
         </Button>
         <label className={styles.deductToggle}>
@@ -436,7 +472,42 @@ function RecipeDetailView({ id }: { id: number }) {
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const user = useContext(AuthContext)?.user;
+  const selections = parseIngredientSelections(searchParams.get("selections"));
+  const [showActions, setShowActions] = useState(false);
+  const setSelections = (next: IngredientSelections) => {
+    const dishKey = searchParams.get("mealDish");
+    if (user && dishKey) {
+      try {
+        const key = `recipe.meals.run.${user.id}`;
+        const stored = window.sessionStorage.getItem(key);
+        if (stored) {
+          const run = JSON.parse(stored) as {
+            draft: Array<{
+              key: string;
+              recipeId: number;
+              selections?: IngredientSelections;
+            }>;
+          };
+          const dish = run.draft.find(
+            (entry) => entry.key === dishKey && entry.recipeId === id,
+          );
+          if (dish) {
+            dish.selections = next;
+            window.sessionStorage.setItem(key, JSON.stringify(run));
+          }
+        }
+      } catch {
+        // The recipe can still be used if session storage is unavailable.
+      }
+    }
+    const params = new URLSearchParams(searchParams);
+    if (Object.keys(next).length)
+      params.set("selections", JSON.stringify(next));
+    else params.delete("selections");
+    setSearchParams(params, { replace: true });
+  };
   const requestedMultiplier = Number(searchParams.get("multiplier"));
   const [multiplier, setMultiplier] = useState(
     Number.isFinite(requestedMultiplier) && requestedMultiplier > 0
@@ -450,6 +521,48 @@ function RecipeDetailView({ id }: { id: number }) {
   const query = useQuery({
     queryKey: ["recipe", id],
     queryFn: () => recipesApi.get(id),
+  });
+
+  const hasChoices =
+    Object.keys(selections).length > 0 ||
+    !!query.data?.ingredients.some(
+      (row) => row.optional || row.alternatives?.length,
+    );
+  const resolved = useQuery({
+    queryKey: ["recipe-resolved", id, selections],
+    queryFn: () => recipesApi.resolve(id, selections),
+    enabled: hasChoices,
+  });
+  const saveDefaults = useMutation({
+    mutationFn: () =>
+      recipesApi.saveIngredientDefaults(id, query.data!.updated_at, selections),
+    onSuccess: async (recipe) => {
+      queryClient.setQueryData(["recipe", id], recipe);
+      await queryClient.invalidateQueries({
+        queryKey: ["recipe-resolved", id],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["availability", id] });
+      setSelections({});
+      toast.show("Recipe defaults saved.", { variant: "success" });
+    },
+    onError: () =>
+      toast.show("Could not save recipe defaults. Reload and try again.", {
+        variant: "error",
+      }),
+  });
+  const groceries = useMutation({
+    mutationFn: () =>
+      groceryApi.create({
+        recipe_ids: [id],
+        multipliers: { [id]: multiplier },
+        selections: { [id]: selections },
+      }),
+    onSuccess: (list) => {
+      void queryClient.invalidateQueries({ queryKey: ["grocery"] });
+      navigate(`/groceries/${list.id}`);
+    },
+    onError: () =>
+      toast.show("Could not create the grocery list.", { variant: "error" }),
   });
 
   const del = useMutation({
@@ -497,9 +610,9 @@ function RecipeDetailView({ id }: { id: number }) {
   const openUrl = asOpenableUrl(recipe.source_url);
   // The API returns ingredients ordered by position; sort defensively so the
   // screen still reads top-to-bottom if that ever slips (ticket: "in order").
-  const ingredients = [...recipe.ingredients].sort(
-    (a, b) => a.position - b.position,
-  );
+  const ingredients = [
+    ...(hasChoices ? (resolved.data?.ingredients ?? []) : recipe.ingredients),
+  ].sort((a, b) => a.position - b.position);
 
   const meta: Array<[string, string]> = [];
   if (recipe.cuisine) meta.push(["Cuisine", recipe.cuisine]);
@@ -554,6 +667,36 @@ function RecipeDetailView({ id }: { id: number }) {
             onChange={setMultiplier}
           />
         </div>
+        {hasChoices && (
+          <>
+            <IngredientChoices
+              ingredients={recipe.ingredients}
+              selections={selections}
+              onChange={setSelections}
+            />
+            {Object.keys(selections).length > 0 && (
+              <Button
+                variant="secondary"
+                disabled={!resolved.isSuccess}
+                loading={saveDefaults.isPending}
+                onClick={() => saveDefaults.mutate()}
+              >
+                Save choices as recipe defaults
+              </Button>
+            )}
+          </>
+        )}
+        {hasChoices && resolved.isPending && (
+          <p role="status">Updating ingredient choices…</p>
+        )}
+        {hasChoices && resolved.isError && (
+          <div role="alert">
+            <p>Could not resolve these ingredient choices.</p>
+            <Button variant="secondary" onClick={() => setSelections({})}>
+              Restore current recipe defaults
+            </Button>
+          </div>
+        )}
         <ul className={styles.ingredients}>
           {ingredients.map((ing) => {
             const qty = scaledQuantityLabel(ing, multiplier);
@@ -574,9 +717,28 @@ function RecipeDetailView({ id }: { id: number }) {
         </ul>
       </section>
 
-      <AvailabilityPanel id={id} multiplier={multiplier} />
+      <AvailabilityPanel
+        id={id}
+        multiplier={multiplier}
+        selections={hasChoices ? selections : undefined}
+      />
 
-      <CookPanel id={id} multiplier={multiplier} />
+      <CookPanel
+        id={id}
+        multiplier={multiplier}
+        selections={hasChoices ? selections : undefined}
+        ready={!hasChoices || resolved.isSuccess}
+      />
+      {hasChoices && (
+        <Button
+          variant="secondary"
+          disabled={!resolved.isSuccess}
+          loading={groceries.isPending}
+          onClick={() => groceries.mutate()}
+        >
+          Create grocery list
+        </Button>
+      )}
 
       {!!recipe.allocation_issues?.length && (
         <section
@@ -591,23 +753,68 @@ function RecipeDetailView({ id }: { id: number }) {
           </ul>
         </section>
       )}
-      {recipe.steps.length > 0 && (
+      {Boolean(
+        hasChoices ? resolved.data?.steps.length : recipe.steps.length,
+      ) && (
         <section className={styles.section} aria-labelledby="steps-heading">
           <h2 id="steps-heading">Steps</h2>
+          {(hasChoices
+            ? resolved.data?.step_actions
+            : recipe.step_actions
+          )?.some(Boolean) && (
+            <label>
+              <input
+                type="checkbox"
+                checked={showActions}
+                onChange={(e) => setShowActions(e.target.checked)}
+              />
+              Show action details
+            </label>
+          )}
           <ol className={styles.steps}>
-            {recipe.steps.map((step, i) => (
-              <li key={i}>
-                {step}
-                {(recipe.allocation_balances ?? [])
-                  .filter((balance) => balance.step_id === recipe.step_ids[i])
-                  .map((balance) => (
-                    <small key={balance.source + balance.source_id}>
-                      {" · "}
-                      {amountLabel(balance.remaining * multiplier, balance.unit) || "0 units"} remaining
-                    </small>
-                  ))}
-              </li>
-            ))}
+            {(hasChoices ? (resolved.data?.steps ?? []) : recipe.steps).map(
+              (step, i) => {
+                const action = (
+                  hasChoices ? resolved.data?.step_actions : recipe.step_actions
+                )?.[i];
+                return (
+                  <li key={i}>
+                    {step}
+                    {(recipe.allocation_balances ?? [])
+                      .filter((balance) => balance.step_id === recipe.step_ids[i])
+                      .map((balance) => (
+                        <small key={balance.source + balance.source_id}>
+                          {" · "}
+                          {amountLabel(balance.remaining * multiplier, balance.unit) || "0 units"} remaining
+                        </small>
+                      ))}
+                    {showActions && action && (
+                      <p>
+                        {[
+                          action.label,
+                          ...action.ingredient_ids.flatMap((identity) => {
+                            const ingredient = ingredients.find(
+                              (row) => row.id === identity,
+                            );
+                            return ingredient ? [ingredient.item] : [];
+                          }),
+                          ...action.equipment,
+                          action.temperature,
+                          action.active_minutes === null
+                            ? null
+                            : `${action.active_minutes} min active`,
+                          action.passive_minutes === null
+                            ? null
+                            : `${action.passive_minutes} min waiting`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    )}
+                  </li>
+                );
+              },
+            )}
           </ol>
         </section>
       )}

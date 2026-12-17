@@ -5,12 +5,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import SessionDep, TransactionRoute
-from app.models import GroceryList, GroceryListItem, InventoryItem, Meal, Recipe, _utcnow
+from app.models import GroceryList, GroceryListItem, InventoryItem, Meal, Recipe, RecipeIngredient, _utcnow
 from app.schemas import (
     GroceryListRead, MealCreate, MealRead, MealGroceryRequest,
     MealRequirementsRead, MealRequirementsRequest,
 )
 from app.services.meal_requirements import meal_requirements
+from app.services.recipe_choices import resolve_ingredients
 from app.security import CurrentUser, get_current_user
 
 router = APIRouter(
@@ -21,7 +22,10 @@ router = APIRouter(
 )
 
 _MEAL_OPTIONS = (selectinload(Meal.created_by),)
-_RECIPE_OPTIONS = (selectinload(Recipe.ingredients), selectinload(Recipe.created_by))
+_RECIPE_OPTIONS = (
+    selectinload(Recipe.ingredients).selectinload(RecipeIngredient.options),
+    selectinload(Recipe.created_by),
+)
 
 
 def _get_meal(db: Session, meal_id: int) -> Meal:
@@ -61,6 +65,12 @@ def _read(meal: Meal, db: Session) -> dict:
             and current_recipe.servings is None
             and not entry.get("base_servings_manual", False)
         )
+        choices_incompatible = False
+        if recipe is not None:
+            try:
+                resolve_ingredients(recipe, {int(key): value for key, value in entry.get("selections", {}).items()})
+            except HTTPException:
+                choices_incompatible = True
         dishes.append(
             {
                 "position": position,
@@ -71,11 +81,13 @@ def _read(meal: Meal, db: Session) -> dict:
                 "base_servings": entry.get("base_servings"),
                 "base_servings_manual": entry.get("base_servings_manual", False),
                 "included": entry["included"],
+                "selections": entry.get("selections", {}),
+                "choices_incompatible": choices_incompatible,
                 "status": (
                     "missing"
                     if recipe is None
                     else "incompatible"
-                    if incompatible
+                    if incompatible or choices_incompatible
                     else "ready"
                 ),
                 "recipe": recipe,
@@ -110,6 +122,8 @@ def _replace_dishes(db: Session, payload: MealCreate) -> list[dict]:
             status_code=409,
             detail="A recipe changed while this meal was being edited",
         )
+    for dish in payload.dishes:
+        resolve_ingredients(recipes[dish.recipe_id], dish.selections)
     return [
         {
             "recipe_id": dish.recipe_id,
@@ -129,6 +143,7 @@ def _replace_dishes(db: Session, payload: MealCreate) -> list[dict]:
                 dish.base_servings is not None and dish.base_servings_manual
             ),
             "included": dish.included,
+            "selections": {str(key): value for key, value in dish.selections.items()},
         }
         for dish in payload.dishes
     ]
@@ -202,7 +217,7 @@ def _calculate_requirements(db: Session, payload: MealRequirementsRequest):
         basis = dish.base_servings if dish.base_servings_manual else recipe.servings
         basis = basis or recipe.servings or 1
         portions = dish.portions if dish.portions is not None else basis
-        dishes.append((position, recipe, portions / basis))
+        dishes.append((position, recipe, portions / basis, dish.selections))
     stock = list(db.scalars(select(InventoryItem)))
     return meal_requirements(dishes, stock)
 

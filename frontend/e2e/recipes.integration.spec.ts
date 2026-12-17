@@ -173,6 +173,10 @@ test.describe("recipes · real backend", () => {
         position: 0,
         note: null,
         normalized_name: "olive oil",
+        optional: false,
+        default_included: true,
+        default_alternative: null,
+        alternatives: [],
       },
       // pasted row: server kept the raw line and re-parsed it ("cups" stays)
       {
@@ -184,6 +188,10 @@ test.describe("recipes · real backend", () => {
         position: 1,
         note: null,
         normalized_name: "flour",
+        optional: false,
+        default_included: true,
+        default_alternative: null,
+        alternatives: [],
       },
       {
         item: "salt",
@@ -194,6 +202,10 @@ test.describe("recipes · real backend", () => {
         position: 2,
         note: expect.anything(),
         normalized_name: "salt",
+        optional: false,
+        default_included: true,
+        default_alternative: null,
+        alternatives: [],
       },
     ]);
   });
