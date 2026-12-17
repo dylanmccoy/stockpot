@@ -137,7 +137,7 @@ def _apply_ingredient_options(ingredients, elements):
     for ingredient, element in zip(ingredients, rows, strict=True):
         if not isinstance(element, RecipeIngredientIn):
             continue
-        if not (element.model_fields_set & {"optional", "default_included", "default_alternative", "alternatives"}):
+        if not (element.model_fields_set & {"optional", "default_included", "default_alternative", "alternatives", "scaling"}):
             continue
         data = {
             "optional": element.optional,
@@ -148,6 +148,11 @@ def _apply_ingredient_options(ingredients, elements):
                 for alt in element.alternatives
             ],
         }
+        scaling = element.scaling.model_dump() if element.scaling else None
+        if "scaling" not in element.model_fields_set:
+            scaling = ingredient.scaling
+        if scaling:
+            data["scaling"] = scaling
         if data == {"optional": False, "default_included": True, "default_alternative": None, "alternatives": []}:
             ingredient.options = None
         elif ingredient.options:

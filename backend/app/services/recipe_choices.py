@@ -9,6 +9,7 @@ from app.normalize import normalize_name
 from app.schemas.recipe import RecipeIngredientRead, ResolvedRecipe
 from app.services.inventory_math import ReqLine
 from app.units import bucket_of, to_base
+from app.services.scaling import scale, scale_action
 
 
 @dataclass(frozen=True)
@@ -21,7 +22,7 @@ class SelectedIngredient:
     def requirement(self, multiplier: float) -> ReqLine:
         return ReqLine(
             self.source.id, self.item, normalize_name(self.item),
-            None if self.quantity is None else self.quantity * multiplier, self.unit,
+            scale(self.quantity, multiplier, self.source.scaling), self.unit,
         )
 
 
@@ -146,11 +147,16 @@ def resolved_recipe(recipe, multiplier, selections):
     ingredients = [
         RecipeIngredientRead.model_validate(row.source).model_copy(update={
             "item": row.item,
-            "quantity": None if row.quantity is None else row.quantity * multiplier,
+            "quantity": scale(row.quantity, multiplier, row.source.scaling),
             "unit": row.unit,
             "normalized_name": normalize_name(row.item),
         }) for row in selected
     ]
+    result_factors = {}
+    for step in recipe.step_records:
+        if step.action and step.action.data.get("output_quantity"):
+            action = step.action.data
+            result_factors[step.id] = scale(action["output_quantity"], multiplier, (action.get("scaling") or {}).get("output")) / action["output_quantity"]
     steps, actions, step_ids = [], [], []
     for step in recipe.step_records:
         action = dict(step.action.data) if step.action else None
@@ -166,16 +172,23 @@ def resolved_recipe(recipe, multiplier, selections):
         if action:
             action["label"] = _instruction(action["label"], rows, by_id) or action["label"]
             action["ingredient_ids"] = [identity for identity in linked if identity in by_id]
+            action = scale_action(action, multiplier)
             allocations = []
             for allocation in action.get("allocations", []):
                 resolved = _selected_allocation(allocation, by_id)
                 if resolved is None:
                     continue
                 if resolved.get("mode") == "amount" and resolved.get("amount") is not None:
-                    resolved = {**resolved, "amount": resolved["amount"] * multiplier}
+                    source_id = resolved.get("source_id")
+                    selected_row = by_id.get(source_id) if resolved.get("source") == "ingredient" else None
+                    if selected_row and selected_row.quantity:
+                        factor = scale(selected_row.quantity, multiplier, selected_row.source.scaling) / selected_row.quantity
+                    elif resolved.get("source") == "result":
+                        factor = result_factors.get(source_id, multiplier)
+                    else:
+                        factor = multiplier
+                    resolved = {**resolved, "amount": resolved["amount"] * factor}
                 allocations.append(resolved)
             action["allocations"] = allocations
-            if action.get("output_quantity") is not None:
-                action["output_quantity"] *= multiplier
         actions.append(action)
     return ResolvedRecipe(ingredients=ingredients, steps=steps, step_ids=step_ids, step_actions=actions)

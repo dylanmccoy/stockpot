@@ -103,7 +103,22 @@ export interface IngredientAlternative {
 
 export type IngredientSelections = Record<number, string | -1 | null>;
 
+export interface ScalingRule {
+  mode: "linear" | "fixed" | "adjusted" | "batch";
+  exponent?: number;
+  capacity?: number;
+}
+
+export interface ActionScaling {
+  output?: ScalingRule | null;
+  batch_capacity?: number | null;
+  active?: ScalingRule | null;
+  passive?: ScalingRule | null;
+  changes?: Array<{ from_multiplier: number; temperature?: string | null; equipment?: string[] | null }>;
+}
+
 export interface RecipeIngredientIn {
+  scaling?: ScalingRule | null;
   id?: number; // retained ingredient occurrence; omitted for a new row
   raw_text?: string | null; // preserves an untouched pasted line during edits
   quantity?: number | null; // > 0 when set, finite; null => to-taste
@@ -120,6 +135,7 @@ export interface RecipeIngredientIn {
 export type RecipeIngredientElement = RecipeIngredientIn | string;
 
 export interface RecipeIngredientRead {
+  scaling?: ScalingRule | null;
   id: number;
   position: number;
   quantity: number | null;
@@ -162,6 +178,7 @@ export interface RecipeMention {
 
 export interface RecipeActionIn {
   mentions?: RecipeMention[];
+  scaling?: ActionScaling | null;
   allocations?: RecipeAllocation[];
   output_quantity?: number | null;
   output_unit?: string | null;
@@ -182,6 +199,8 @@ export interface RecipeActionIn {
 
 export interface RecipeActionRead {
   mentions: Array<RecipeMention & { source_id: number }>;
+  scaling?: ActionScaling | null;
+  batch_count?: number;
   allocations: RecipeAllocationRead[];
   output_quantity: number | null;
   output_unit: string | null;

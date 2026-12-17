@@ -17,6 +17,30 @@ Tag = Annotated[str, Field(max_length=50)]
 Step = Annotated[str, Field(max_length=2000)]
 
 
+class ScalingRule(BaseModel):
+    """How a quantity changes relative to the authored batch."""
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["linear", "fixed", "adjusted", "batch"] = "linear"
+    exponent: Annotated[float, Field(ge=0, le=2, allow_inf_nan=False)] = 1
+    capacity: PositiveQuantity = 1
+
+
+class ScalingChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    from_multiplier: PositiveQuantity
+    temperature: Annotated[str, Field(max_length=120)] | None = None
+    equipment: list[Annotated[str, Field(min_length=1, max_length=120)]] | None = None
+
+
+class ActionScaling(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    output: ScalingRule | None = None
+    batch_capacity: PositiveQuantity | None = None
+    active: ScalingRule | None = None
+    passive: ScalingRule | None = None
+    changes: list[ScalingChange] = []
+
+
 class AllocationIn(BaseModel):
     """One use of a measured ingredient or named result."""
     model_config = ConfigDict(extra="forbid")
@@ -60,6 +84,7 @@ class RecipeActionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mentions: list[MentionIn] = []
+    scaling: ActionScaling | None = None
     allocations: list[AllocationIn] = []
     output_quantity: PositiveQuantity | None = None
     output_unit: Annotated[str, Field(max_length=30)] | None = None
@@ -80,6 +105,8 @@ class RecipeActionIn(BaseModel):
 
 class RecipeActionRead(ORMModel):
     mentions: list[MentionRead] = []
+    scaling: ActionScaling | None = None
+    batch_count: int = 1
     allocations: list[AllocationRead] = []
     output_quantity: float | None = None
     output_unit: str | None = None
@@ -142,6 +169,7 @@ class RecipeIngredientIn(BaseModel):
     # one.
     item: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     note: Annotated[str, Field(max_length=200)] | None = None
+    scaling: ScalingRule | None = None
     optional: bool = False
     default_included: bool = True
     default_alternative: AlternativeId | None = None
@@ -175,6 +203,7 @@ class RecipeIngredientRead(ORMModel):
     note: str | None
     normalized_name: str
     raw_text: str | None
+    scaling: ScalingRule | None = None
     optional: bool = False
     default_included: bool = True
     default_alternative: str | None = None

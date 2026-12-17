@@ -262,7 +262,20 @@ type IngredientSelections = Record<number, string | -1 | null>;
 // ingredient, and an alternative ID selects an alternative. Missing keys use
 // the recipe default.
 
+interface ScalingRule {
+  mode: "linear" | "fixed" | "adjusted" | "batch";
+  exponent?: number; // 0..2, used by adjusted scaling
+  capacity?: number; // positive capacity in original batches
+}
+interface ActionScaling {
+  output?: ScalingRule | null;
+  batch_capacity?: number | null;
+  active?: ScalingRule | null;
+  passive?: ScalingRule | null;
+  changes?: Array<{ from_multiplier: number; temperature?: string | null; equipment?: string[] | null }>;
+}
 interface RecipeIngredientIn {
+  scaling?: ScalingRule | null;
   id?: number;                 // existing occurrence identity on PUT
   raw_text?: string | null;    // preserve an untouched pasted line in an object
   quantity?: number | null;    // > 0 when set, finite
@@ -277,6 +290,7 @@ interface RecipeIngredientIn {
 type RecipeIngredientElement = RecipeIngredientIn | string; // string = pasted line
 
 interface RecipeIngredientRead {
+  scaling?: ScalingRule | null;
   id: number; position: number;
   quantity: number | null; unit: string | null; item: string; note: string | null;
   normalized_name: string;
@@ -301,6 +315,7 @@ interface RecipeMention {
 
 interface RecipeActionIn {
   mentions?: RecipeMention[];
+  scaling?: ActionScaling | null;
   allocations?: RecipeAllocation[];
   output_quantity?: number | null; output_unit?: string | null;
   label: string;                     // nonblank, <= 120
@@ -319,6 +334,7 @@ interface RecipeActionIn {
 }
 interface RecipeActionRead {
   mentions: (RecipeMention & { source_id: number })[];
+  scaling?: ActionScaling | null; batch_count: number;
   allocations: RecipeAllocation[];
   output_quantity: number | null; output_unit: string | null;
   label: string; ingredient_ids: number[]; equipment: string[];

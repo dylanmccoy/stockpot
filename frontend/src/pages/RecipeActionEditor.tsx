@@ -1,4 +1,6 @@
 import { Button, Field, Input } from "../components";
+import type { ActionScaling } from "../types";
+import { ScalingEditor } from "./ScalingEditor";
 import styles from "./RecipeForm.module.css";
 
 export interface AllocationDraft {
@@ -18,6 +20,7 @@ export interface MentionDraft {
 
 export interface ActionDraft {
   mentions?: MentionDraft[];
+  scaling?: ActionScaling | null;
   allocations?: AllocationDraft[];
   outputQuantity?: string;
   outputUnit?: string;
@@ -138,6 +141,40 @@ export function RecipeActionEditor({
             </Button>
           </p>
         ))}
+      <details>
+        <summary>Scaling rules for step {number}</summary>
+        <Field label="Batch capacity in original recipes">
+          <Input aria-label={`Batch capacity for step ${number}`} type="number" min="0.01" step="any"
+            value={action.scaling?.batch_capacity ?? ""}
+            onChange={(e) => patch({ scaling: { ...action.scaling, batch_capacity: e.target.value ? Number(e.target.value) : null } })} />
+        </Field>
+        <ScalingEditor label={`Result quantity scaling for step ${number}`} value={action.scaling?.output ?? { mode: "linear" }}
+          onChange={(output) => patch({ scaling: { ...action.scaling, output } })} />
+        <ScalingEditor label={`Active time scaling for step ${number}`} value={action.scaling?.active ?? { mode: "fixed" }}
+          onChange={(active) => patch({ scaling: { ...action.scaling, active: active ?? { mode: "linear" } } })} />
+        <ScalingEditor label={`Passive time scaling for step ${number}`} value={action.scaling?.passive ?? { mode: "fixed" }}
+          onChange={(passive) => patch({ scaling: { ...action.scaling, passive: passive ?? { mode: "linear" } } })} />
+        {(action.scaling?.changes ?? []).map((change, index) => (
+          <fieldset key={index}>
+            <legend>Change {index + 1}</legend>
+            <Field label="From multiplier">
+              <Input type="number" min="0.01" step="any" value={change.from_multiplier}
+                onChange={(e) => patch({ scaling: { ...action.scaling, changes: action.scaling?.changes?.map((c, i) => i === index ? { ...c, from_multiplier: Number(e.target.value) } : c) } })} />
+            </Field>
+            <Field label="Temperature override">
+              <Input value={change.temperature ?? ""} onChange={(e) => patch({ scaling: { ...action.scaling,
+                changes: action.scaling?.changes?.map((c, i) => i === index ? { ...c, temperature: e.target.value || null } : c) } })} />
+            </Field>
+            <Field label="Equipment override (comma separated)">
+              <Input value={change.equipment?.join(",") ?? ""} onChange={(e) => patch({ scaling: { ...action.scaling,
+                changes: action.scaling?.changes?.map((c, i) => i === index ? { ...c, equipment: e.target.value ? e.target.value.split(",").map((s) => s.trim()) : null } : c) } })} />
+            </Field>
+            <Button variant="ghost" onClick={() => patch({ scaling: { ...action.scaling, changes: action.scaling?.changes?.filter((_, i) => i !== index) } })}>Remove change</Button>
+          </fieldset>
+        ))}
+        <Button variant="secondary" onClick={() => patch({ scaling: { ...action.scaling,
+          changes: [...(action.scaling?.changes ?? []), { from_multiplier: 2 }] } })}>Add temperature or equipment change</Button>
+      </details>
       <Field label="Named result (optional)">
         <Input
           aria-label={`Result name for step ${number}`}
