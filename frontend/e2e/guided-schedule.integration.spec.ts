@@ -87,3 +87,42 @@ test("linked preparation appears before its parent in the saved schedule", async
   expect(Date.parse(preheat.start)).toBeLessThan(Date.parse(sauceTask.end));
   expect(Object.keys(session.progress.schedule_request.component_consumers)).toHaveLength(1);
 });
+
+test("guided scheduling respects prepared stock without consuming it", async ({ page, request }) => {
+  const credentials = { username: "stock_" + Math.random().toString(36).slice(2, 10), password: "correct-horse-battery" };
+  expect((await request.post("/api/auth/register", {
+    data: { ...credentials, code: E2E_REGISTRATION_CODE },
+  })).status()).toBe(201);
+  const { token } = await (await request.post("/api/auth/login", { data: credentials })).json();
+  const headers = { authorization: "Bearer " + token };
+  const sauceResponse = await request.post("/api/recipes", { headers, data: {
+    title: "Stored sauce", yield_quantity: 200, yield_unit: "g",
+    steps: [{ text: "Simmer", action: { label: "Simmer", active_minutes: 5, passive_minutes: 10 } }],
+  } });
+  expect(sauceResponse.status()).toBe(201);
+  const sauce = await sauceResponse.json();
+  expect((await request.post("/api/prepared-stock/yield", { headers, data: {
+    request_key: "browser-yield", recipe_id: sauce.id, recipe_created_at: sauce.created_at,
+    actual: 150, used_now: 0, retained: 150, unit: "g",
+  } })).status()).toBe(201);
+  const dinnerResponse = await request.post("/api/recipes", { headers, data: {
+    title: "Pasta with sauce", steps: [
+      { text: "Serve pasta", action: { label: "Serve", active_minutes: 3, passive_minutes: 0 } },
+    ], components: [{ recipe_id: sauce.id, recipe_created_at: sauce.created_at,
+      amount: 200, unit: "g", batch: "Sauce" }],
+  } });
+  expect(dinnerResponse.status()).toBe(201);
+  const dinner = await dinnerResponse.json();
+  await page.addInitScript((value) => localStorage.setItem("recipe.token", value), token);
+  await page.goto("/recipes/" + dinner.id);
+  await page.getByRole("link", { name: "Start self-paced cooking" }).click();
+  await page.getByRole("button", { name: "Start cooking" }).click();
+  await expect(page.getByRole("heading", { name: "Prepared components" })).toBeVisible();
+  await expect(page.getByText("Use 150 g", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Calculate schedule" }).click();
+  await expect(page.getByRole("region", { name: "Guided schedule" }).getByText("Stored sauce · Sauce · Simmer")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Record stock use" })).toBeVisible();
+  const stock = await (await request.get("/api/prepared-stock", { headers })).json();
+  expect(stock[0].quantity).toBe(150);
+});

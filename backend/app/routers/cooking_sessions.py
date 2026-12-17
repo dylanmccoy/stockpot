@@ -31,7 +31,7 @@ router = APIRouter(
 
 def _read(session: CookingSession) -> SessionRead:
     snapshot = session.snapshot
-    metadata = component_metadata(snapshot["dishes"])
+    metadata = component_metadata(snapshot["dishes"], snapshot.get("components"))
     if metadata is not None:
         parents, paths = metadata
         snapshot = {**snapshot, "dishes": [
@@ -40,7 +40,8 @@ def _read(session: CookingSession) -> SessionRead:
         ]}
     schedule = session.progress.get("schedule_result")
     if "schedule_result" not in session.progress or (schedule and "optimal" not in schedule):
-        schedule = plan_schedule(session.snapshot["dishes"], session.progress.get("schedule_request"))
+        schedule = plan_schedule(session.snapshot["dishes"], session.progress.get("schedule_request"),
+                                 session.snapshot.get("components"))
     return SessionRead(
         id=session.id, revision=session.revision, created_at=session.created_at,
         updated_at=session.updated_at, snapshot=snapshot, progress=session.progress,
@@ -232,7 +233,7 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
         else:
             target = payload.ready_by
             consumers = payload.component_consumers or {}
-            metadata = component_metadata(session.snapshot["dishes"])
+            metadata = component_metadata(session.snapshot["dishes"], session.snapshot.get("components"))
             if metadata is None:
                 raise HTTPException(status_code=422, detail="Linked preparation relationships are unavailable.")
             parents, _ = metadata
@@ -253,7 +254,8 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
                 "target": target.isoformat() if target else None,
                 "component_consumers": {str(child): list(dict.fromkeys(steps)) for child, steps in consumers.items()},
             }
-            progress["schedule_result"] = plan_schedule(session.snapshot["dishes"], progress["schedule_request"])
+            progress["schedule_result"] = plan_schedule(
+                session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"))
     else:
         timers = [dict(timer) for timer in progress["timers"]]
         if action == "timer_start":

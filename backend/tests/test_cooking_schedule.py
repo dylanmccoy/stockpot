@@ -175,6 +175,91 @@ def test_large_plan_does_not_claim_an_optimal_finish():
     assert plan["finish"] is not None and plan["earliest_finish"] is None
 
 
+def test_prepared_stock_only_schedules_the_batch_that_needs_making(auth_client, monkeypatch):
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: NOW)
+
+    def create(title, **fields):
+        response = auth_client.post("/api/recipes", json={"title": title, **fields})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    sauce = create("Sauce", yield_quantity=200, yield_unit="g", steps=[
+        {"text": "Simmer", "action": {"label": "Simmer", "active_minutes": 5, "passive_minutes": 10}},
+    ])
+    link = {"recipe_id": sauce["id"], "recipe_created_at": sauce["created_at"],
+            "amount": 200, "unit": "g", "batch": "Sauce"}
+    dinner = create("Pasta", components=[link], steps=[
+        {"text": "Serve", "action": {"label": "Serve", "active_minutes": 3, "passive_minutes": 0}},
+    ])
+    credit = auth_client.post("/api/prepared-stock/yield", json={
+        "request_key": "schedule-sauce", "recipe_id": sauce["id"],
+        "recipe_created_at": sauce["created_at"], "actual": 150,
+        "used_now": 0, "retained": 150, "unit": "g",
+    })
+    assert credit.status_code == 201, credit.text
+    response = auth_client.post("/api/cooking-sessions", json={"recipe_id": dinner["id"]})
+    assert response.status_code == 201, response.text
+    session = response.json()
+    assert [(d["title"], d["multiplier"], d["component_parent_index"])
+            for d in session["snapshot"]["dishes"]] == [("Pasta", 1, None), ("Sauce", 0.25, 0)]
+    assert session["snapshot"]["components"][0]["used"] == 150
+    scheduled = change_schedule(auth_client, session)
+    assert scheduled.status_code == 200, scheduled.text
+    tasks = {task["dish_index"]: task for task in scheduled.json()["schedule"]["tasks"]}
+    assert datetime.fromisoformat(tasks[0]["start"]) >= datetime.fromisoformat(tasks[1]["end"])
+    assert auth_client.get("/api/prepared-stock").json()[0]["quantity"] == 150
+
+    smaller = create("Small pasta", components=[{**link, "amount": 100}], steps=[
+        {"text": "Serve", "action": {"label": "Serve", "active_minutes": 3, "passive_minutes": 0}},
+    ])
+    session = auth_client.post("/api/cooking-sessions", json={"recipe_id": smaller["id"]}).json()
+    assert [dish["title"] for dish in session["snapshot"]["dishes"]] == ["Small pasta"]
+    assert len(change_schedule(auth_client, session).json()["schedule"]["tasks"]) == 1
+
+
+def test_legacy_nested_prepared_allocations_and_fractional_full_stock(auth_client, test_engine):
+    from sqlalchemy.orm import Session
+    from app.models import CookingSession
+
+    def create(title, **fields):
+        response = auth_client.post("/api/recipes", json={"title": title, **fields})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    sauce = create("Sauce", yield_quantity=1, yield_unit="lb")
+    filling = create("Filling", yield_quantity=1, yield_unit="unit", components=[{
+        "recipe_id": sauce["id"], "recipe_created_at": sauce["created_at"],
+        "amount": 0.93, "unit": "lb", "batch": "Sauce",
+    }], steps=[{"text": "Fill", "action": {"label": "Fill", "active_minutes": 3, "passive_minutes": 0}}])
+    dinner = create("Dinner", components=[{
+        "recipe_id": filling["id"], "recipe_created_at": filling["created_at"],
+        "amount": 1, "unit": "unit", "batch": "Filling",
+    }], steps=[{"text": "Serve", "action": {"label": "Serve", "active_minutes": 1, "passive_minutes": 0}}])
+    credit = auth_client.post("/api/prepared-stock/yield", json={
+        "request_key": "fractional-sauce", "recipe_id": sauce["id"],
+        "recipe_created_at": sauce["created_at"], "actual": 0.93,
+        "used_now": 0, "retained": 0.93, "unit": "lb",
+    })
+    assert credit.status_code == 201, credit.text
+    response = auth_client.post("/api/cooking-sessions", json={"recipe_id": dinner["id"]})
+    assert response.status_code == 201, response.text
+    session = response.json()
+    assert [dish["title"] for dish in session["snapshot"]["dishes"]] == ["Dinner", "Filling"]
+    assert session["snapshot"]["components"][1]["make"] == 0
+    with Session(test_engine) as db:
+        stored = db.get(CookingSession, session["id"])
+        snapshot = stored.snapshot
+        stored.snapshot = {**snapshot, "dishes": [
+            {k: v for k, v in dish.items() if k not in ("component_parent_index", "component_path")}
+            for dish in snapshot["dishes"]
+        ]}
+        db.commit()
+    scheduled = change_schedule(auth_client, session)
+    assert scheduled.status_code == 200, scheduled.text
+    assert [task["dish"] for task in scheduled.json()["schedule"]["tasks"]] == ["Filling · Filling", "Dinner"]
+    assert scheduled.json()["snapshot"]["dishes"][1]["component_parent_index"] == 0
+
+
 def change_schedule(client, session):
     return client.patch(f"/api/cooking-sessions/{session['id']}", json={
         "revision": session["revision"], "action": "schedule", "schedule_mode": "start_now",

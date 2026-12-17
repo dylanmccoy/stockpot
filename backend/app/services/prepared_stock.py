@@ -1,7 +1,7 @@
 """Plan prepared component use without changing inventory during previews."""
 
 import json
-from math import isfinite
+from math import isclose, isfinite
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -50,10 +50,12 @@ class PreparedPlan:
             if used > min(needed, available) + 1e-8:
                 raise HTTPException(409, "Prepared stock changed. Review the allocation.")
             used = min(used, needed, available)
+        if isclose(used, needed, rel_tol=1e-12, abs_tol=0):
+            used = needed
         if compatible:
-            self.remaining[compatible.id] -= used
+            self.remaining[compatible.id] = max(0, self.remaining[compatible.id] - used)
         scale = needed / amount
-        used_amount = used / scale
+        used_amount = amount if used == needed else used / scale
         balance = max(0, amount - used_amount)
         purchase = balance if mode == "buy_balance" else 0
         make = 0 if mode == "buy_balance" else balance

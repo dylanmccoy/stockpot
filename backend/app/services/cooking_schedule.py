@@ -3,6 +3,7 @@
 from collections import defaultdict, deque
 from datetime import datetime, timedelta
 from heapq import heappop, heappush
+import json
 from math import ceil
 
 
@@ -10,7 +11,7 @@ def _minutes(value):
     return value if isinstance(value, int) and 0 <= value <= 525600 else None
 
 
-def component_metadata(dishes):
+def component_metadata(dishes, prepared_lines=None):
     if all("component_parent_index" in dish for dish in dishes):
         return ([dish["component_parent_index"] for dish in dishes],
                 [dish.get("component_path") for dish in dishes])
@@ -19,33 +20,60 @@ def component_metadata(dishes):
     # their original links in source. Never consult the mutable recipe library.
     parents, paths = [], []
 
-    def visit(index, parent, path):
+    allocations = {}
+    for line in prepared_lines or []:
+        try:
+            key = tuple(json.loads(line["key"]))
+            allocations[key] = line
+        except (KeyError, TypeError, ValueError):
+            return None
+    last_position = -1
+
+    def visit(index, parent, path, position):
         if index >= len(dishes):
             raise ValueError
         parents.append(parent)
-        paths.append(path)
+        paths.append(" / ".join(path) if path else None)
         links = dishes[index].get("source", {}).get("components", [])
         batches = {}
         for link in links:
             batches.setdefault(link["batch"], link["recipe_id"])
         next_index = index + 1
         for batch, recipe_id in batches.items():
+            if allocations:
+                allocation = allocations.get((position, *path, batch))
+                if not allocation or allocation["recipe_id"] != recipe_id:
+                    raise ValueError
+                if allocation["make"] <= 0:
+                    continue
             if next_index >= len(dishes) or dishes[next_index]["recipe_id"] != recipe_id:
                 raise ValueError
-            next_index = visit(next_index, index, f"{path} / {batch}" if path else batch)
+            next_index = visit(next_index, index, (*path, batch), position)
         return next_index
 
     try:
         index = 0
         while index < len(dishes):
-            index = visit(index, None, None)
+            links = dishes[index].get("source", {}).get("components", [])
+            position = last_position + 1
+            if allocations and links:
+                first = links[0]
+                candidates = [key[0] for key, line in allocations.items()
+                              if len(key) == 2 and isinstance(key[0], int) and key[0] > last_position
+                              and key[1] == first["batch"] and line["recipe_id"] == first["recipe_id"]]
+                if not candidates:
+                    raise ValueError
+                position = min(candidates)
+            index = visit(index, None, (), position)
+            if links:
+                last_position = position
     except (KeyError, ValueError, RecursionError):
         return None
     return parents, paths
 
 
-def _tasks(dishes, consumers):
-    components = component_metadata(dishes)
+def _tasks(dishes, consumers, prepared_lines):
+    components = component_metadata(dishes, prepared_lines)
     if components is None:
         return None
     parents, paths = components
@@ -257,12 +285,12 @@ def _duration_lower_bound(tasks):
     return max(max(ends.values(), default=0), sum(task["active"] or 0 for task in tasks.values()))
 
 
-def plan_schedule(dishes, request):
+def plan_schedule(dishes, request, prepared_lines=None):
     if not request:
         return None
     anchor = datetime.fromisoformat(request["anchor"])
     target = datetime.fromisoformat(request["target"]) if request.get("target") else None
-    tasks = _tasks(dishes, request.get("component_consumers", {}))
+    tasks = _tasks(dishes, request.get("component_consumers", {}), prepared_lines)
     invalid = tasks is None
     tasks = tasks or {}
     missing = any(
