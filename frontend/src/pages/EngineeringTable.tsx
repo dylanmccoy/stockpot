@@ -1,3 +1,5 @@
+import { InventoryOverlay } from "./InventoryOverlay";
+import type { AvailabilityLine } from "../types";
 import { useEffect, useRef, useState } from "react";
 import { formatQuantity } from "../lib/format";
 import type {
@@ -324,8 +326,10 @@ export function EngineeringTable({
   selection: controlledSelection,
   onSelectionChange,
   referenceScope,
+  inventoryLines,
 }: {
   recipe: RecipeRead;
+  inventoryLines?: AvailabilityLine[];
   selection?: TraceSelection | null;
   onSelectionChange?: (selection: TraceSelection | null) => void;
   referenceScope?: string;
@@ -568,6 +572,9 @@ export function EngineeringTable({
                         {quantityLabel(row.ingredient, multiplier) ||
                           "To taste"}
                       </small>
+                      {inventoryLines && (
+                        <InventoryOverlay ingredientId={row.id} lines={inventoryLines} />
+                      )}
                       {row.ingredient.note && (
                         <small>{row.ingredient.note}</small>
                       )}

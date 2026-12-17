@@ -480,6 +480,7 @@ function RecipeDetailView({ id }: { id: number }) {
   const selections = parseIngredientSelections(searchParams.get("selections"));
   const [showActions, setShowActions] = useState(false);
   const [traceSelection, setTraceSelection] = useState<TraceSelection | null>(null);
+  const [showInventory, setShowInventory] = useState(false);
   const [recipeLayout, setRecipeLayout] = useState<RecipeLayoutChoice>("auto");
   const setSelections = (next: IngredientSelections) => {
     const dishKey = searchParams.get("mealDish");
@@ -543,6 +544,18 @@ function RecipeDetailView({ id }: { id: number }) {
     queryKey: ["recipe-resolved", id, selections, hasScaling ? multiplier : 1],
     queryFn: () => recipesApi.resolve(id, selections, hasScaling ? multiplier : 1),
     enabled: hasChoices || hasScaling,
+  });
+  const inventory = useQuery({
+    queryKey: ["availability", id, multiplier, ...(hasChoices ? [selections] : [])],
+    queryFn: () =>
+      hasChoices
+        ? recipesApi.selectedAvailability(id, multiplier, selections)
+        : recipesApi.availability(id, multiplier),
+    enabled:
+      format === "engineering" &&
+      !!query.data?.step_actions.some(Boolean) &&
+      showInventory &&
+      (!(hasChoices || hasScaling) || resolved.isSuccess),
   });
   const saveDefaults = useMutation({
     mutationFn: () =>
@@ -832,8 +845,24 @@ function RecipeDetailView({ id }: { id: number }) {
             value={multiplier}
             onChange={setMultiplier}
           />
+          <label>
+            <input
+              type="checkbox"
+              checked={showInventory}
+              onChange={(event) => setShowInventory(event.target.checked)}
+            />{" "}
+            Show inventory availability
+          </label>
+          {showInventory && inventory.isPending && <p role="status">Checking inventory...</p>}
+          {showInventory && inventory.isError && (
+            <p role="alert">
+              Could not check inventory.{" "}
+              <Button variant="secondary" onClick={() => inventory.refetch()}>Retry</Button>
+            </p>
+          )}
           {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
             <RecipeLayout
+              inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined}
               layout={recipeLayout}
               onLayoutChange={setRecipeLayout}
               recipe={displayRecipe}
@@ -878,11 +907,13 @@ function RecipeDetailView({ id }: { id: number }) {
         </section>
       )}
 
-      <AvailabilityPanel
-        id={id}
-        multiplier={multiplier}
-        selections={hasChoices ? selections : undefined}
-      />
+      {!showEngineering && (
+        <AvailabilityPanel
+          id={id}
+          multiplier={multiplier}
+          selections={hasChoices ? selections : undefined}
+        />
+      )}
 
       <CookPanel
         id={id}

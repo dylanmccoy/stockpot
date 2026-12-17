@@ -1,3 +1,5 @@
+import { InventoryOverlay } from "./InventoryOverlay";
+import type { AvailabilityLine } from "../types";
 import { useEffect, useRef, useState } from "react";
 import type { RecipeIngredientRead, RecipeRead } from "../types";
 import {
@@ -42,8 +44,10 @@ function VerticalStages({
   selection,
   onSelectionChange,
   referenceScope,
+  inventoryLines,
 }: {
   recipe: RecipeRead;
+  inventoryLines?: AvailabilityLine[];
   multiplier: number;
   quantityLabel: QuantityLabel;
   selection: TraceSelection | null;
@@ -116,6 +120,7 @@ function VerticalStages({
                 {row.item}
               </button>{" "}
               {quantityLabel(row, multiplier) || "To taste"}
+              {inventoryLines && <InventoryOverlay ingredientId={row.id} lines={inventoryLines} />}
               {row.note && <small>{row.note}</small>}
             </li>
           ))}
@@ -315,8 +320,10 @@ export function RecipeLayout({
   layout: controlledLayout,
   onLayoutChange,
   referenceScope,
+  inventoryLines,
 }: {
   recipe: RecipeRead;
+  inventoryLines?: AvailabilityLine[];
   multiplier: number;
   quantityLabel: QuantityLabel;
   selection?: TraceSelection | null;
@@ -366,6 +373,7 @@ export function RecipeLayout({
           selection={selection}
           onSelectionChange={setSelection}
           referenceScope={referenceScope}
+          inventoryLines={inventoryLines}
         />
       ) : (
         <EngineeringTable
@@ -375,6 +383,7 @@ export function RecipeLayout({
           selection={selection}
           onSelectionChange={setSelection}
           referenceScope={referenceScope}
+          inventoryLines={inventoryLines}
         />
       )}
     </div>
