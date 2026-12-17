@@ -1,0 +1,359 @@
+import { useState } from "react";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  conversionDraftsApi as api,
+  getConversionProvenance,
+} from "../api/conversionDrafts";
+import { Button } from "../components";
+import { ApiError } from "../lib/apiError";
+import type { ConversionDraft } from "../types";
+import styles from "./ConversionDrafts.module.css";
+
+function parseObject(text: string): Record<string, unknown> {
+  const value: unknown = JSON.parse(text);
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Enter a JSON object.");
+  }
+  return value as Record<string, unknown>;
+}
+
+function errorText(error: unknown) {
+  if (error instanceof ApiError && Array.isArray(error.detail)) {
+    return error.detail.map((issue) => issue.msg).join("; ");
+  }
+  return error instanceof Error
+    ? error.message
+    : "The request could not be completed.";
+}
+
+export function ConversionStart() {
+  const [params] = useSearchParams();
+  const recipeId = Number(params.get("recipe"));
+  const [source, setSource] = useState("");
+  const [url, setUrl] = useState("");
+  const [attribution, setAttribution] = useState("");
+  const navigate = useNavigate();
+  const drafts = useQuery({
+    queryKey: ["conversion-drafts"],
+    queryFn: api.list,
+  });
+  const start = useMutation({
+    mutationFn: api.start,
+    onSuccess: (draft) => navigate("/conversions/" + draft.id),
+  });
+  return (
+    <section className={styles.page}>
+      <h1>Convert a recipe</h1>
+      <p>Review a draft before changing any saved recipe.</p>
+      <form
+        className={styles.form}
+        onSubmit={(event) => {
+          event.preventDefault();
+          start.mutate(
+            recipeId > 0
+              ? { recipe_id: recipeId }
+              : {
+                  source_text: source,
+                  source_url: url || undefined,
+                  attribution: attribution || undefined,
+                },
+          );
+        }}
+      >
+        {recipeId > 0 ? (
+          <p>Convert saved recipe #{recipeId}.</p>
+        ) : (
+          <>
+            <label>
+              Source text
+              <textarea
+                required
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+              />
+            </label>
+            <label>
+              Source URL
+              <input value={url} onChange={(e) => setUrl(e.target.value)} />
+            </label>
+            <label>
+              Attribution
+              <input
+                value={attribution}
+                onChange={(e) => setAttribution(e.target.value)}
+              />
+            </label>
+          </>
+        )}
+        <Button type="submit" loading={start.isPending}>
+          Create review draft
+        </Button>
+        {start.error && <p role="alert">{errorText(start.error)}</p>}
+      </form>
+      <h2>Pending reviews</h2>
+      {drafts.isPending && <p role="status">Loading drafts…</p>}
+      {drafts.error && <p role="alert">{errorText(drafts.error)}</p>}
+      {drafts.data?.length === 0 && <p>No pending reviews.</p>}
+      <ul>
+        {drafts.data?.map((draft) => (
+          <li key={draft.id}>
+            <Link to={"/conversions/" + draft.id}>
+              {String(draft.proposal.title || "Untitled draft")}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function DraftReview({ initial }: { initial: ConversionDraft }) {
+  const [draft, setDraft] = useState(initial);
+  const [proposal, setProposal] = useState(
+    JSON.stringify(initial.proposal, null, 2),
+  );
+  const [reviewed, setReviewed] = useState(initial.reviewed_flags);
+  const [importText, setImportText] = useState("");
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
+  function apply(next: ConversionDraft) {
+    setDraft(next);
+    queryClient.setQueryData(["conversion-draft", next.id], next);
+    setProposal(JSON.stringify(next.proposal, null, 2));
+    setReviewed(next.reviewed_flags);
+    void queryClient.invalidateQueries({ queryKey: ["conversion-drafts"] });
+  }
+
+  async function save() {
+    return api.edit(draft.id, draft.revision, parseObject(proposal), reviewed);
+  }
+
+  const action = useMutation({
+    mutationFn: async (kind: "save" | "import" | "approve" | "cancel" | "reload") => {
+      if (kind === "reload") return api.get(draft.id);
+      if (kind === "cancel") return api.cancel(draft.id, draft.revision);
+      // Persist manual edits before importing or approving.
+      const response = kind === "import" ? parseObject(importText) : null;
+      const saved = await save();
+      apply(saved);
+      if (kind === "import" && response)
+        return api.importResponse(saved.id, saved.revision, response);
+      if (kind === "approve") return api.approve(saved.id, saved.revision);
+      return saved;
+    },
+    onSuccess: (next, kind) => {
+      apply(next);
+      if (kind === "import") setImportText("");
+      if (next.status === "approved" && next.recipe_id !== null) {
+        void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+        void queryClient.invalidateQueries({ queryKey: ["recipe", next.recipe_id] });
+        navigate("/recipes/" + next.recipe_id);
+      }
+    },
+  });
+
+  if (draft.status !== "review")
+    return (
+      <section className={styles.page}>
+        <h1>Conversion {draft.status}</h1>
+        {draft.recipe_id !== null && (
+          <Link to={"/recipes/" + draft.recipe_id}>Open saved recipe</Link>
+        )}
+        <Link to="/conversions/new">Back to conversions</Link>
+      </section>
+    );
+
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    parsed = parseObject(proposal);
+  } catch {
+    /* JSON can be incomplete while editing. */
+  }
+  const update = (key: string, value: unknown) => {
+    if (!parsed) return;
+    setProposal(JSON.stringify({ ...parsed, [key]: value }, null, 2));
+    setReviewed([]);
+  };
+  return (
+    <section className={styles.page}>
+      <h1>Review conversion</h1>
+      <p>
+        Compare the source and proposal. Save corrections or approve when ready.
+      </p>
+      <fieldset className={styles.editor} disabled={action.isPending}>
+      <legend className="sr-only">Conversion editor</legend>
+      <div className={styles.columns}>
+        <section className={styles.form}>
+          <h2>Source</h2>
+          <pre className={styles.source}>{draft.source_text}</pre>
+          {draft.source_url && <p>Source URL · {draft.source_url}</p>}
+          {draft.attribution && <p>Attribution · {draft.attribution}</p>}
+          <p>Conversion method · {draft.conversion_metadata.method}</p>
+          {draft.flags.length > 0 && (
+            <fieldset>
+              <legend>Review ambiguities</legend>
+              {draft.flags.map((flag, index) => (
+                <label className={styles.flag} key={index}>
+                  <input
+                    type="checkbox"
+                    checked={reviewed.includes(index)}
+                    onChange={(e) =>
+                      setReviewed(
+                        e.target.checked
+                          ? [...reviewed, index]
+                          : reviewed.filter((n) => n !== index),
+                      )
+                    }
+                  />
+                  <span>
+                    Line {flag.line} · {flag.kind} · {flag.text}
+                    <br />
+                    {flag.question}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </section>
+        <section className={styles.form}>
+          <h2>Proposed recipe</h2>
+          <label>
+            Title
+            <input
+              value={typeof parsed?.title === "string" ? parsed.title : ""}
+              disabled={!parsed}
+              onChange={(e) => update("title", e.target.value)}
+            />
+          </label>
+          <label>
+            Notes
+            <textarea
+              value={typeof parsed?.notes === "string" ? parsed.notes : ""}
+              disabled={!parsed}
+              onChange={(e) => update("notes", e.target.value)}
+            />
+          </label>
+          <label>
+            Structured recipe JSON
+            <textarea
+              className={styles.code}
+              value={proposal}
+              onChange={(e) => {
+                setProposal(e.target.value);
+                setReviewed([]);
+              }}
+            />
+          </label>
+          <p>
+            Use ingredients and steps to edit the structure. Preserve existing
+            IDs when changing linked entries.
+          </p>
+          {draft.validation_errors.length > 0 && (
+            <ul aria-label="Validation errors">
+              {draft.validation_errors.map((issue, index) => (
+                <li key={index}>
+                  {issue.path}: {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
+          <label>
+            Import structured response JSON
+            <textarea
+              className={styles.code}
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+            />
+          </label>
+          <Button
+            variant="secondary"
+            disabled={!importText.trim() || action.isPending}
+            onClick={() => action.mutate("import")}
+          >
+            Import or retry
+          </Button>
+        </section>
+      </div>
+      </fieldset>
+      <div className={styles.actions}>
+        <Button variant="secondary" disabled={action.isPending} onClick={() => action.mutate("reload")}>
+          Reload saved draft
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={action.isPending}
+          onClick={() => action.mutate("save")}
+        >
+          Save draft
+        </Button>
+        <Button
+          disabled={action.isPending || reviewed.length !== draft.flags.length}
+          onClick={() => action.mutate("approve")}
+        >
+          Approve recipe
+        </Button>
+        <Button
+          variant="danger"
+          disabled={action.isPending}
+          onClick={() => action.mutate("cancel")}
+        >
+          Cancel conversion
+        </Button>
+      </div>
+      {action.error && <p role="alert">{errorText(action.error)}</p>}
+      {action.isSuccess && <p role="status">Draft updated.</p>}
+    </section>
+  );
+}
+
+export function ConversionReview() {
+  const id = Number(useParams().id);
+  const query = useQuery({
+    queryKey: ["conversion-draft", id],
+    queryFn: () => api.get(id),
+    enabled: id > 0,
+    gcTime: 0,
+  });
+  if (!(id > 0)) return <p role="alert">Invalid draft.</p>;
+  if (query.isPending) return <p role="status">Loading draft…</p>;
+  if (query.error || !query.data)
+    return <p role="alert">{errorText(query.error)}</p>;
+  return <DraftReview key={id} initial={query.data} />;
+}
+
+export function ConversionProvenance() {
+  const id = Number(useParams().id);
+  const query = useQuery({
+    queryKey: ["conversion-provenance", id],
+    queryFn: () => getConversionProvenance(id),
+    enabled: id > 0,
+  });
+  if (!(id > 0)) return <p role="alert">Invalid recipe.</p>;
+  if (query.isPending) return <p role="status">Loading provenance…</p>;
+  if (query.error) return <p role="alert">{errorText(query.error)}</p>;
+  return (
+    <section className={styles.page}>
+      <h1>Conversion provenance</h1>
+      {query.data ? (
+        <>
+          <pre className={styles.source}>{query.data.source_text}</pre>
+          {query.data.source_url && <p>Source URL · {query.data.source_url}</p>}
+          {query.data.attribution && (
+            <p>Attribution · {query.data.attribution}</p>
+          )}
+          <p>Method · {query.data.conversion_metadata.method}</p>
+        </>
+      ) : (
+        <p>This recipe has no approved conversion.</p>
+      )}
+      <Link to={"/recipes/" + id}>Back to recipe</Link>
+    </section>
+  );
+}

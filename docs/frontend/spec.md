@@ -216,6 +216,39 @@ From `../spec.md` §0, §5.1, §3.4:
 TypeScript shapes for `src/types.ts`. **If this disagrees with `../spec.md`, the
 backend spec is right — fix this section and `types.ts` together (R-1).**
 
+### Conversion drafts — `/api/conversion-drafts`
+
+Private drafts retain source text, URL, attribution, source revision and conversion
+metadata alongside the editable proposal. Start with `POST /` using either
+`recipe_id` or `source_text`. List pending drafts with `GET /`, and read one
+with `GET /{id}`. `PATCH /{id}` accepts `revision`, `proposal` and
+`reviewed_flags`. `POST /{id}/import` accepts `revision` and a structured
+`response`, preserving manual changes on retry. `POST /{id}/cancel` and
+`POST /{id}/approve` accept `revision`. Approval validates the recipe graph
+and checks the source revision before saving. Repeated approval returns the
+original result. `GET /provenance/{recipe_id}` returns approved source
+provenance or null.
+
+```ts
+interface ConversionDraft {
+  id: number;
+  revision: number;
+  status: "review" | "cancelled" | "approved";
+  source_recipe_id: number | null;
+  source_updated_at: ISODateTime | null;
+  source_text: string;
+  source_url: string | null;
+  attribution: string | null;
+  source_snapshot: RecipeRead | null;
+  conversion_metadata: { method: string; imports: number };
+  proposal: Record<string, unknown>;
+  flags: Array<{ kind: string; line: number; text: string; question: string }>;
+  reviewed_flags: number[];
+  recipe_id: number | null;
+  validation_errors: Array<{ path: string; message: string }>;
+}
+```
+
 ### Shared
 
 ```ts

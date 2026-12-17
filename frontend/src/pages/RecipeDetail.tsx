@@ -711,6 +711,8 @@ function RecipeDetailView({ id }: { id: number }) {
         >
           Start self-paced cooking
         </Link>
+        <Link to={`/conversions/new?recipe=${id}`}>Review conversion</Link>
+        <Link to={`/recipes/${id}/provenance`}>Conversion provenance</Link>
         <Button variant="danger" onClick={() => setConfirmOpen(true)}>
           Delete recipe
         </Button>

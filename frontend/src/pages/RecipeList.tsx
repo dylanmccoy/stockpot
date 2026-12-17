@@ -300,6 +300,7 @@ export default function RecipeList() {
               {selectMode ? "Done" : "Select"}
             </Button>
           )}
+          <Link to="/conversions/new">Convert recipe</Link>
           <CtaLink>Add recipe</CtaLink>
         </div>
       </header>
