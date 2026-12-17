@@ -58,7 +58,7 @@ describe("ingredient options", () => {
       ingredients: expect.arrayContaining([
         expect.objectContaining({
           raw_text: "20 g butter",
-          alternatives: [{ item: "oil", quantity: 15, unit: "ml" }],
+          alternatives: [{ id: expect.any(String), item: "oil", quantity: 15, unit: "ml" }],
         }),
       ]),
     });
