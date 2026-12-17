@@ -35,6 +35,7 @@ type DraftDish = {
   baseServingsOverride: number | null;
   included: boolean;
   selections?: IngredientSelections;
+  choicesRepaired?: boolean;
 };
 
 type PersistedDraft = {
@@ -71,7 +72,10 @@ function readPersistedDraft(key: string | null): PersistedDraft | null {
     }
     return {
       ...parsed,
-      draft: parsed.draft.map((dish) => ({ ...dish, key: newDishKey() })),
+      draft: parsed.draft.map((dish) => ({
+        ...dish,
+        key: dish.key || newDishKey(),
+      })),
     };
   } catch {
     return null;
@@ -243,6 +247,12 @@ function MealsEditor({ userId }: { userId: number | null }) {
           ],
     ),
   });
+  const needsServingRepair = (saved: MealDishRead | undefined) =>
+    saved?.status === "incompatible" &&
+    (!saved.choices_incompatible ||
+      (saved.recipe?.servings === null &&
+        saved.base_servings !== null &&
+        !saved.base_servings_manual));
   const validDish = (dish: DraftDish) => {
     if (
       !Number.isFinite(dish.portions) ||
@@ -257,8 +267,10 @@ function MealsEditor({ userId }: { userId: number | null }) {
       !saved ||
       saved.status === "ready" ||
       (saved.status === "incompatible" &&
-        dish.baseServingsOverride !== null &&
-        dish.baseServingsOverride > 0)
+        (!saved.choices_incompatible || dish.choicesRepaired === true) &&
+        (!needsServingRepair(saved) ||
+          (dish.baseServingsOverride !== null &&
+            dish.baseServingsOverride > 0)))
     );
   };
   const canPrepare =
@@ -415,11 +427,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
                 Number.isFinite(multiplier) &&
                 multiplier > 0 &&
                 recipe !== null &&
-                (status === "ready" ||
-                  (status === "incompatible" &&
-                    dish.baseServingsOverride !== null &&
-                    dish.baseServingsOverride > 0) ||
-                  status === undefined);
+                validDish(dish);
               return (
                 <li key={dish.key} className={styles.dish}>
                   <div className={styles.dishControls}>
@@ -506,7 +514,28 @@ function MealsEditor({ userId }: { userId: number | null }) {
                       Remove
                     </Button>
                   </div>
-                  {status === "incompatible" && recipe && (
+                  {savedDish?.choices_incompatible &&
+                    !dish.choicesRepaired &&
+                    recipe && (
+                      <div className={styles.repair}>
+                        <p role="alert">
+                          A saved ingredient choice changed. Restore the current
+                          recipe defaults or choose again.
+                        </p>
+                        <Button
+                          variant="secondary"
+                          onClick={() =>
+                            setDish(dish.key, {
+                              selections: {},
+                              choicesRepaired: true,
+                            })
+                          }
+                        >
+                          Restore current ingredient defaults
+                        </Button>
+                      </div>
+                    )}
+                  {needsServingRepair(savedDish) && recipe && (
                     <div className={styles.repair}>
                       <p role={dish.baseServingsOverride ? "status" : "alert"}>
                         {dish.baseServingsOverride
@@ -545,7 +574,10 @@ function MealsEditor({ userId }: { userId: number | null }) {
                           ingredients={recipe.ingredients}
                           selections={dish.selections ?? {}}
                           onChange={(selections) =>
-                            setDish(dish.key, { selections })
+                            setDish(dish.key, {
+                              selections,
+                              choicesRepaired: true,
+                            })
                           }
                         />
                       )}
@@ -558,6 +590,12 @@ function MealsEditor({ userId }: { userId: number | null }) {
                                 encodeURIComponent(
                                   JSON.stringify(dish.selections),
                                 )
+                              : ""
+                          }${
+                            recipe.ingredients.some(
+                              (row) => row.optional || row.alternatives?.length,
+                            )
+                              ? "&mealDish=" + encodeURIComponent(dish.key)
                               : ""
                           }`}
                         >

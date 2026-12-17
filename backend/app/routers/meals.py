@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import SessionDep, TransactionRoute
-from app.models import GroceryList, GroceryListItem, InventoryItem, Meal, Recipe, _utcnow
+from app.models import GroceryList, GroceryListItem, InventoryItem, Meal, Recipe, RecipeIngredient, _utcnow
 from app.schemas import (
     GroceryListRead, MealCreate, MealRead, MealGroceryRequest,
     MealRequirementsRead, MealRequirementsRequest,
@@ -22,7 +22,10 @@ router = APIRouter(
 )
 
 _MEAL_OPTIONS = (selectinload(Meal.created_by),)
-_RECIPE_OPTIONS = (selectinload(Recipe.ingredients), selectinload(Recipe.created_by))
+_RECIPE_OPTIONS = (
+    selectinload(Recipe.ingredients).selectinload(RecipeIngredient.options),
+    selectinload(Recipe.created_by),
+)
 
 
 def _get_meal(db: Session, meal_id: int) -> Meal:
@@ -62,6 +65,12 @@ def _read(meal: Meal, db: Session) -> dict:
             and current_recipe.servings is None
             and not entry.get("base_servings_manual", False)
         )
+        choices_incompatible = False
+        if recipe is not None:
+            try:
+                resolve_ingredients(recipe, {int(key): value for key, value in entry.get("selections", {}).items()})
+            except HTTPException:
+                choices_incompatible = True
         dishes.append(
             {
                 "position": position,
@@ -73,11 +82,12 @@ def _read(meal: Meal, db: Session) -> dict:
                 "base_servings_manual": entry.get("base_servings_manual", False),
                 "included": entry["included"],
                 "selections": entry.get("selections", {}),
+                "choices_incompatible": choices_incompatible,
                 "status": (
                     "missing"
                     if recipe is None
                     else "incompatible"
-                    if incompatible
+                    if incompatible or choices_incompatible
                     else "ready"
                 ),
                 "recipe": recipe,

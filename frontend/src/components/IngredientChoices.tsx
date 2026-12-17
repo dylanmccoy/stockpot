@@ -15,7 +15,9 @@ export function parseIngredientSelections(
       Object.entries(parsed).filter(
         ([id, choice]) =>
           /^[1-9]\d*$/.test(id) &&
-          (choice === null || (Number.isInteger(choice) && choice >= -1)),
+          (choice === null ||
+            choice === -1 ||
+            (typeof choice === "string" && /^[0-9a-f]{32}$/.test(choice))),
       ),
     );
   } catch {
@@ -56,13 +58,17 @@ export function IngredientChoices({
                 onChange({
                   ...selections,
                   [row.id]:
-                    e.target.value === "omit" ? null : Number(e.target.value),
+                    e.target.value === "omit"
+                      ? null
+                      : e.target.value === "-1"
+                        ? -1
+                        : e.target.value,
                 })
               }
             >
               <option value="-1">{row.item}</option>
-              {(row.alternatives ?? []).map((alt, index) => (
-                <option key={index} value={index}>
+              {(row.alternatives ?? []).map((alt) => (
+                <option key={alt.id} value={alt.id}>
                   {alt.item}
                   {alt.quantity !== null && alt.quantity !== undefined
                     ? ` · ${alt.quantity} ${alt.unit ?? ""}`

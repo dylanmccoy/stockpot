@@ -158,7 +158,7 @@ class RecipeIngredient(Base):
         return self.options.data.get("default_included", True) if self.options else True
 
     @property
-    def default_alternative(self) -> int | None:
+    def default_alternative(self) -> str | None:
         return self.options.data.get("default_alternative") if self.options else None
 
     @property

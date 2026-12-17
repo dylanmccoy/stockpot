@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.auth import UserMini
-from app.schemas.common import ORMModel
+from app.schemas.common import IngredientSelections, ORMModel
 
 
 class CookRequest(BaseModel):
@@ -16,7 +16,7 @@ class CookRequest(BaseModel):
     # schemas' convention.
     multiplier: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 1
     deduct: bool = True
-    selections: dict[int, Annotated[int, Field(ge=-1, strict=True)] | None] = {}
+    selections: IngredientSelections = {}
 
 
 class CookDeductionRead(BaseModel):

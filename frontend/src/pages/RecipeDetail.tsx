@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { AuthContext } from "../auth/context";
 import {
   Link,
   useNavigate,
@@ -472,9 +473,35 @@ function RecipeDetailView({ id }: { id: number }) {
   const toast = useToast();
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const user = useContext(AuthContext)?.user;
   const selections = parseIngredientSelections(searchParams.get("selections"));
   const [showActions, setShowActions] = useState(false);
   const setSelections = (next: IngredientSelections) => {
+    const dishKey = searchParams.get("mealDish");
+    if (user && dishKey) {
+      try {
+        const key = `recipe.meals.run.${user.id}`;
+        const stored = window.sessionStorage.getItem(key);
+        if (stored) {
+          const run = JSON.parse(stored) as {
+            draft: Array<{
+              key: string;
+              recipeId: number;
+              selections?: IngredientSelections;
+            }>;
+          };
+          const dish = run.draft.find(
+            (entry) => entry.key === dishKey && entry.recipeId === id,
+          );
+          if (dish) {
+            dish.selections = next;
+            window.sessionStorage.setItem(key, JSON.stringify(run));
+          }
+        }
+      } catch {
+        // The recipe can still be used if session storage is unavailable.
+      }
+    }
     const params = new URLSearchParams(searchParams);
     if (Object.keys(next).length)
       params.set("selections", JSON.stringify(next));
@@ -496,9 +523,11 @@ function RecipeDetailView({ id }: { id: number }) {
     queryFn: () => recipesApi.get(id),
   });
 
-  const hasChoices = !!query.data?.ingredients.some(
-    (row) => row.optional || row.alternatives?.length,
-  );
+  const hasChoices =
+    Object.keys(selections).length > 0 ||
+    !!query.data?.ingredients.some(
+      (row) => row.optional || row.alternatives?.length,
+    );
   const resolved = useQuery({
     queryKey: ["recipe-resolved", id, selections],
     queryFn: () => recipesApi.resolve(id, selections),
@@ -661,10 +690,12 @@ function RecipeDetailView({ id }: { id: number }) {
           <p role="status">Updating ingredient choices…</p>
         )}
         {hasChoices && resolved.isError && (
-          <p role="alert">
-            Could not resolve these ingredient choices. Restore the recipe
-            defaults to continue.
-          </p>
+          <div role="alert">
+            <p>Could not resolve these ingredient choices.</p>
+            <Button variant="secondary" onClick={() => setSelections({})}>
+              Restore current recipe defaults
+            </Button>
+          </div>
         )}
         <ul className={styles.ingredients}>
           {ingredients.map((ing) => {
@@ -761,6 +792,12 @@ function RecipeDetailView({ id }: { id: number }) {
                       <p>
                         {[
                           action.label,
+                          ...action.ingredient_ids.flatMap((identity) => {
+                            const ingredient = ingredients.find(
+                              (row) => row.id === identity,
+                            );
+                            return ingredient ? [ingredient.item] : [];
+                          }),
                           ...action.equipment,
                           action.temperature,
                           action.active_minutes === null

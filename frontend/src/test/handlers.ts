@@ -55,6 +55,10 @@ export const sampleRecipe: RecipeRead = {
       note: null,
       normalized_name: "flour",
       raw_text: null,
+      optional: false,
+      default_included: true,
+      default_alternative: null,
+      alternatives: [],
     },
     {
       id: 11,
@@ -65,6 +69,10 @@ export const sampleRecipe: RecipeRead = {
       note: "to taste",
       normalized_name: "salt",
       raw_text: null,
+      optional: false,
+      default_included: true,
+      default_alternative: null,
+      alternatives: [],
     },
   ],
 };

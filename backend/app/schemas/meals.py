@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from app.schemas.auth import UserMini
-from app.schemas.common import ORMModel
+from app.schemas.common import IngredientSelections, ORMModel
 from app.schemas.recipe import PositiveQuantity, RecipeRead
 
 
@@ -15,7 +15,7 @@ class MealDishIn(ORMModel):
     recipe_created_at: datetime
     portions: PositiveQuantity | None = None
     included: bool = True
-    selections: dict[int, int | None] = {}
+    selections: IngredientSelections = {}
     # Explicit baseline for a recipe whose servings value was removed or changed.
     base_servings: PositiveQuantity | None = None
     base_servings_manual: bool = False
@@ -41,7 +41,8 @@ class MealDishRead(ORMModel):
     base_servings: float | None
     base_servings_manual: bool
     included: bool
-    selections: dict[int, int | None] = {}
+    selections: IngredientSelections = {}
+    choices_incompatible: bool = False
     status: Literal["ready", "missing", "incompatible"]
     recipe: RecipeRead | None
 

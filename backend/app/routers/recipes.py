@@ -1,5 +1,7 @@
 """Recipe API route handlers."""
 
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
@@ -26,9 +28,11 @@ from app.schemas import (
     RecipeRead,
     RecipeStepIn,
     RecipeUpdate,
+    RecipeDefaultsRequest,
+    RecipeSelectionRequest,
+    ResolvedRecipe,
 )
 from app.security import CurrentUser, get_current_user
-from app.schemas.recipe import RecipeDefaultsRequest, RecipeSelectionRequest, ResolvedRecipe
 from app.services.recipe_choices import recipe_requirements, resolve_ingredients, resolved_recipe
 from app.services.ingredient_parse import parse_ingredient
 from app.services.inventory_math import StockRow, check_availability, deduct_calc
@@ -164,7 +168,10 @@ def _apply_ingredient_options(ingredients, elements):
             "optional": element.optional,
             "default_included": element.default_included,
             "default_alternative": element.default_alternative,
-            "alternatives": [alt.model_dump() for alt in element.alternatives],
+            "alternatives": [
+                {**alt.model_dump(), "id": alt.id or uuid4().hex}
+                for alt in element.alternatives
+            ],
         }
         if data == {"optional": False, "default_included": True, "default_alternative": None, "alternatives": []}:
             ingredient.options = None
@@ -503,7 +510,7 @@ def save_ingredient_defaults(recipe_id: int, payload: RecipeDefaultsRequest, db:
         data = {
             "optional": row.optional,
             "default_included": choice is not None,
-            "default_alternative": choice if choice is not None and choice >= 0 else None,
+            "default_alternative": choice if isinstance(choice, str) else None,
             "alternatives": row.alternatives,
         }
         if row.options:

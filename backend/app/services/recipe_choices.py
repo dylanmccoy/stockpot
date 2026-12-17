@@ -30,24 +30,87 @@ def resolve_ingredients(recipe, selections):
         raise HTTPException(status_code=422, detail="Selection refers to an unknown ingredient")
     result = []
     for row in recipe.ingredients:
-        default = (row.default_alternative if row.default_alternative is not None else -1) if row.default_included else None
+        default = (row.default_alternative or -1) if row.default_included else None
         choice = selections.get(row.id, default)
         if choice is None:
             if not row.optional:
                 raise HTTPException(status_code=422, detail="Only optional ingredients can be omitted")
-            continue
-        if choice == -1:
+        elif choice == -1:
             result.append(SelectedIngredient(row, row.item, row.quantity, row.unit))
-        elif 0 <= choice < len(row.alternatives):
-            alt = row.alternatives[choice]
-            result.append(SelectedIngredient(row, alt["item"], alt.get("quantity"), alt.get("unit")))
         else:
-            raise HTTPException(status_code=422, detail="Selection refers to an unknown alternative")
+            alt = next((alt for alt in row.alternatives if alt["id"] == choice), None)
+            if alt is None:
+                raise HTTPException(status_code=422, detail="Selection refers to an unknown alternative")
+            result.append(SelectedIngredient(row, alt["item"], alt.get("quantity"), alt.get("unit")))
     return result
 
 
 def recipe_requirements(recipe, multiplier, selections):
     return [row.requirement(multiplier) for row in resolve_ingredients(recipe, selections)]
+
+
+def _instruction(text, rows, selected):
+    """Rewrite only the occurrences used by this action, including explicit amounts."""
+    groups = {}
+    for row in rows:
+        groups.setdefault(row.item.casefold(), []).append(row)
+    names = sorted(groups, key=len, reverse=True)
+    if not names:
+        return text
+    pattern = re.compile(
+        r"(?<!\w)(?:" + "|".join(
+            f"(?P<n{i}>{re.escape(groups[name][0].item)})" for i, name in enumerate(names)
+        ) + r")(?!\w)", re.IGNORECASE,
+    )
+    parts, cursor, ambiguous = [], 0, set()
+    for match in pattern.finditer(text):
+        candidates = groups[names[int(match.lastgroup[1:])]]
+        if len(candidates) > 1:
+            choices = [(selected.get(row.id).item if row.id in selected else None) for row in candidates]
+            if len(set(choices)) > 1:
+                ambiguous.update(row.id for row in candidates)
+                continue
+        source = candidates[0]
+        chosen = selected.get(source.id)
+        before = text[cursor:match.start()]
+        after = text[match.end():]
+        if chosen is None:
+            # Remove a standalone garnish or a joined ingredient from the instruction.
+            if re.fullmatch(r"\s*(?:add|garnish|sprinkle|top|finish)(?:\s+with)?\s*", text[:match.start()], re.I) and re.fullmatch(r"[.!]?\s*", after):
+                return ""
+            before = re.sub(r"\s+(?:with|and)\s*$", "", before, flags=re.I)
+            after_join = re.match(r"\s+and\s+", after, re.I)
+            if after_join:
+                cursor = match.end() + after_join.end()
+            else:
+                cursor = match.end()
+            parts.append(before)
+            continue
+        if (chosen.item, chosen.quantity, chosen.unit) != (source.item, source.quantity, source.unit):
+            # A written amount for the original is adjusted to the alternative's
+            # amount, retaining the fraction used when a step divides the input.
+            unit = re.escape(source.unit or "")
+            amount_pattern = r"(?<![\w.])(\d+(?:\.\d+)?)\s*" + (unit + r"\s+" if unit else r"\s+") + r"(?:of\s+)?$"
+            amount = re.search(amount_pattern, before, re.I)
+            if amount and source.quantity:
+                prefix = before[:amount.start()]
+                if chosen.quantity is not None:
+                    quantity = chosen.quantity * float(amount.group(1)) / source.quantity
+                    prefix += f"{quantity:g} " + (f"{chosen.unit} " if chosen.unit else "")
+                before = prefix
+            parts.append(before + chosen.item)
+        else:
+            parts.append(before + match.group())
+        cursor = match.end()
+    parts.append(text[cursor:])
+    result = "".join(parts)
+    if ambiguous:
+        details = [
+            f"ingredient {row.position + 1}: {selected[row.id].item if row.id in selected else 'omit'}"
+            for row in rows if row.id in ambiguous
+        ]
+        result += " (" + "; ".join(details) + ")"
+    return result
 
 
 def resolved_recipe(recipe, multiplier, selections):
@@ -67,25 +130,13 @@ def resolved_recipe(recipe, multiplier, selections):
         linked = action.get("ingredient_ids", []) if action else []
         if linked and not any(identity in by_id for identity in linked):
             continue
-        replacements = {
-            row.item: (by_id[row.id].item if row.id in by_id else "no " + row.item)
-            for row in recipe.ingredients
-            if row.id not in by_id or by_id[row.id].item != row.item
-        }
-        pattern = (
-            re.compile(r"(?<!\w)(" + "|".join(re.escape(name) for name in sorted(replacements, key=len, reverse=True)) + r")(?!\w)", re.I)
-            if replacements else None
-        )
-
-        def replace(text):
-            if not pattern or not text:
-                return text
-            lookup = {key.casefold(): value for key, value in replacements.items()}
-            return pattern.sub(lambda match: lookup[match.group().casefold()], text)
-
-        steps.append(replace(step.text))
+        rows = [row for row in recipe.ingredients if not linked or row.id in linked]
+        instruction = _instruction(step.text, rows, by_id)
+        if not instruction:
+            continue
+        steps.append(instruction)
         if action:
-            action["label"] = replace(action["label"])
+            action["label"] = _instruction(action["label"], rows, by_id) or action["label"]
             action["ingredient_ids"] = [identity for identity in linked if identity in by_id]
         actions.append(action)
     return ResolvedRecipe(ingredients=ingredients, steps=steps, step_actions=actions)

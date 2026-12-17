@@ -6,7 +6,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from app.schemas.auth import UserMini
-from app.schemas.common import ORMModel
+from app.schemas.common import IngredientSelections, ORMModel
 
 # `> 0` and finite. Declared as `Annotated[...] | None` so the constraint lands
 # on the value, not on the nullable union — same convention as the recipe /
@@ -27,7 +27,7 @@ class GroceryListCreate(BaseModel):
     name: Annotated[str, Field(max_length=200)] | None = None
     recipe_ids: Annotated[list[int], Field(min_length=1)]
     multipliers: dict[int, PositiveMultiplier] = {}
-    selections: dict[int, dict[int, int | None]] = {}
+    selections: dict[int, IngredientSelections] = {}
 
 
 class GroceryListItemIn(BaseModel):

@@ -241,11 +241,11 @@ interface ApiError { status: number; detail: string | ValidationIssue[]; }
 
 ~~~ts
 interface IngredientAlternative {
-  item: string; quantity?: number | null; unit?: string | null;
+  id?: string; item: string; quantity?: number | null; unit?: string | null;
 }
-type IngredientSelections = Record<number, number | null>;
+type IngredientSelections = Record<number, string | -1 | null>;
 // Keys are ingredient IDs. -1 selects the original, null omits an optional
-// ingredient, and a zero-based index selects an alternative. Missing keys use
+// ingredient, and an alternative ID selects an alternative. Missing keys use
 // the recipe default.
 
 interface RecipeIngredientIn {
@@ -257,7 +257,7 @@ interface RecipeIngredientIn {
   note?: string | null;        // <= 200
   optional?: boolean;
   default_included?: boolean; // false only for optional ingredients
-  default_alternative?: number | null;
+  default_alternative?: string | null;
   alternatives?: IngredientAlternative[];
 }
 type RecipeIngredientElement = RecipeIngredientIn | string; // string = pasted line
@@ -268,7 +268,7 @@ interface RecipeIngredientRead {
   normalized_name: string;
   raw_text: string | null;
   optional: boolean; default_included: boolean;
-  default_alternative: number | null; alternatives: IngredientAlternative[];
+  default_alternative: string | null; alternatives: (IngredientAlternative & { id: string })[];
 }
 
 interface RecipeAllocation {
@@ -608,6 +608,7 @@ interface MealDishRead {
   base_servings_manual: boolean;
   included: boolean;
   selections: IngredientSelections;
+  choices_incompatible: boolean;
   status: MealDishStatus;
   recipe: RecipeRead | null;
 }

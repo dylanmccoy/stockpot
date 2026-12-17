@@ -88,12 +88,13 @@ export interface LoginRequest {
 // ── Recipes — /api/recipes ─────────────────────────────────────────────────
 
 export interface IngredientAlternative {
+  id?: string;
   item: string;
   quantity?: number | null;
   unit?: string | null;
 }
 
-export type IngredientSelections = Record<number, number | null>;
+export type IngredientSelections = Record<number, string | -1 | null>;
 
 export interface RecipeIngredientIn {
   id?: number; // retained ingredient occurrence; omitted for a new row
@@ -104,7 +105,7 @@ export interface RecipeIngredientIn {
   note?: string | null; // <= 200
   optional?: boolean;
   default_included?: boolean;
-  default_alternative?: number | null;
+  default_alternative?: string | null;
   alternatives?: IngredientAlternative[];
 }
 
@@ -120,10 +121,10 @@ export interface RecipeIngredientRead {
   note: string | null;
   normalized_name: string;
   raw_text: string | null; // set only for pasted-string rows
-  optional?: boolean;
-  default_included?: boolean;
-  default_alternative?: number | null;
-  alternatives?: IngredientAlternative[];
+  optional: boolean;
+  default_included: boolean;
+  default_alternative: string | null;
+  alternatives: Array<IngredientAlternative & { id: string }>;
 }
 
 export interface RecipeAllocation {
@@ -411,7 +412,8 @@ export interface MealDishRead {
   base_servings: number | null;
   base_servings_manual: boolean;
   included: boolean;
-  selections?: IngredientSelections;
+  selections: IngredientSelections;
+  choices_incompatible: boolean;
   status: MealDishStatus;
   recipe: RecipeRead | null;
 }

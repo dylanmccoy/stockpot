@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -11,6 +11,59 @@ import { sampleRecipe } from "../test/handlers";
 import RecipeForm from "./RecipeForm";
 
 describe("ingredient options", () => {
+  it("preserves pasted text when adding options and identifies invalid alternatives", async () => {
+    const user = userEvent.setup();
+    let body: unknown;
+    server.use(
+      http.post("/api/recipes", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(sampleRecipe, { status: 201 });
+      }),
+    );
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <MemoryRouter>
+          <ToastProvider>
+            <RecipeForm mode="create" />
+          </ToastProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText(/^Title/), "Toast");
+    await user.click(screen.getByRole("button", { name: "Paste ingredients" }));
+    await user.type(screen.getByLabelText("Ingredient lines"), "20 g butter");
+    await user.click(screen.getByRole("button", { name: "Add 1 row" }));
+    const options = screen.getByText(/Options for ingredient .*butter/);
+    await user.click(options);
+    await user.click(
+      within(options.closest("details")!).getByRole("button", {
+        name: "Add alternative",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    const item = screen.getByLabelText(/Alternative 1 item for ingredient/);
+    expect(item).toHaveAttribute("aria-invalid", "true");
+    expect(item).toHaveAttribute("aria-describedby");
+    await user.type(item, "oil");
+    await user.type(
+      screen.getByLabelText(/Alternative 1 amount for ingredient/),
+      "15",
+    );
+    await user.type(
+      screen.getByLabelText(/Alternative 1 unit for ingredient/),
+      "ml",
+    );
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    expect(body).toMatchObject({
+      ingredients: expect.arrayContaining([
+        expect.objectContaining({
+          raw_text: "20 g butter",
+          alternatives: [{ item: "oil", quantity: 15, unit: "ml" }],
+        }),
+      ]),
+    });
+  });
+
   it("authors an optional ingredient and an alternative with its own amount", async () => {
     const user = userEvent.setup();
     let body: unknown;
