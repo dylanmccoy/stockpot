@@ -223,7 +223,11 @@ metadata alongside the editable proposal. Start with `POST /` using either
 `recipe_id` or `source_text`. List pending drafts with `GET /`, and read one
 with `GET /{id}`. `PATCH /{id}` accepts `revision`, `proposal` and
 `reviewed_flags`. `POST /{id}/import` accepts `revision` and a structured
-`response`, preserving manual changes on retry. `POST /{id}/cancel` and
+`response`, preserving manual changes on retry. For saved recipes, import
+retains existing identities and omitted details. It returns `422` for invalid
+collections or identities that cannot be safely matched. The portable prompt
+includes ingredient and step IDs for saved recipes. Correct the response or edit
+the draft manually before retrying. `POST /{id}/cancel` and
 `POST /{id}/approve` accept `revision`. Approval validates the recipe graph
 and checks the source revision before saving. Repeated approval returns the
 original result. `GET /provenance/{recipe_id}` returns approved source
