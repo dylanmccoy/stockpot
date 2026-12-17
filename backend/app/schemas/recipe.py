@@ -79,6 +79,8 @@ class MentionRead(BaseModel):
 
 
 class RecipeActionIn(BaseModel):
+    # Computed read value accepted on round trips and ignored on writes.
+    batch_count: Annotated[int, Field(ge=1)] | None = None
     """Optional action details. Positions can reference newly inserted ingredients."""
 
     model_config = ConfigDict(extra="forbid")

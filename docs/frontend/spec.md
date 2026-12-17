@@ -315,6 +315,7 @@ interface RecipeMention {
 
 interface RecipeActionIn {
   mentions?: RecipeMention[];
+  batch_count?: number | null; // ignored on writes for read/modify/write compatibility
   scaling?: ActionScaling | null;
   allocations?: RecipeAllocation[];
   output_quantity?: number | null; output_unit?: string | null;

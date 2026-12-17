@@ -64,6 +64,7 @@ const uid = () => `r${++seq}`;
 
 export interface IngredientDraft {
   scaling?: ScalingRule | null;
+  scalingChanged?: boolean;
   uid: string;
   serverId: number | null;
   choices?: {
@@ -411,7 +412,8 @@ function toIngredientElement(row: IngredientDraft): RecipeIngredientElement {
     return row.raw;
   }
 
-  const el: RecipeIngredientIn = { item: row.item.trim(), scaling: row.scaling ?? null };
+  const el: RecipeIngredientIn = { item: row.item.trim() };
+  if (row.scaling || row.scalingChanged) el.scaling = row.scaling ?? null;
   if (row.serverId !== null) el.id = row.serverId;
   if (row.origin === "paste" && row.pristine) el.raw_text = row.raw;
   const q = row.quantity.trim();
@@ -642,6 +644,12 @@ function RecipeEditor({
     if (serverKey && fieldErrors[serverKey]) return fieldErrors[serverKey];
     if (field === "item") return clientErrors.rows[rowUid];
     return undefined;
+  }
+
+  function scalingError(rowUid: string) {
+    const index = submittedUidsRef.current.indexOf(rowUid);
+    const prefix = `ingredients.${index}.scaling`;
+    return Object.entries(fieldErrors).find(([key]) => index >= 0 && key.startsWith(prefix))?.[1];
   }
 
   function alternativeError(
@@ -1442,7 +1450,7 @@ function RecipeEditor({
                   Options for ingredient {i + 1}
                   {row.item ? ` · ${row.item}` : ""}
                 </summary>
-                <ScalingEditor label={`Scaling for ingredient ${i + 1}`} value={row.scaling} onChange={(scaling) => setRow(row.uid, { scaling })} />
+                <ScalingEditor label={`Scaling for ingredient ${i + 1}`} error={scalingError(row.uid)} value={row.scaling} onChange={(scaling) => setRow(row.uid, { scaling, scalingChanged: true })} />
                 <label>
                   <input
                     type="checkbox"

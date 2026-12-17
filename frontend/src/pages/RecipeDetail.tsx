@@ -884,7 +884,7 @@ function RecipeDetailView({ id }: { id: number }) {
         selections={hasChoices ? selections : undefined}
         ready={!hasChoices || resolved.isSuccess}
       />
-      {hasChoices && (
+      {(hasChoices || hasScaling) && (
         <Button
           variant="secondary"
           disabled={!resolved.isSuccess}
@@ -909,15 +909,10 @@ function RecipeDetailView({ id }: { id: number }) {
         </section>
       )}
       {!showEngineering &&
-        Boolean(
-          hasChoices ? resolved.data?.steps.length : recipe.steps.length,
-        ) && (
+        Boolean(displayRecipe.steps.length) && (
           <section className={styles.section} aria-labelledby="steps-heading">
             <h2 id="steps-heading">Steps</h2>
-            {(hasChoices
-              ? resolved.data?.step_actions
-              : recipe.step_actions
-            )?.some(Boolean) && (
+            {displayRecipe.step_actions?.some(Boolean) && (
               <label>
                 <input
                   type="checkbox"
@@ -928,13 +923,9 @@ function RecipeDetailView({ id }: { id: number }) {
               </label>
             )}
             <ol className={styles.steps}>
-              {(hasChoices ? (resolved.data?.steps ?? []) : recipe.steps).map(
+              {displayRecipe.steps.map(
                 (step, i) => {
-                  const action = (
-                    hasChoices
-                      ? resolved.data?.step_actions
-                      : recipe.step_actions
-                  )?.[i];
+                  const action = displayRecipe.step_actions?.[i];
                   return (
                     <li key={i}>
                       {step}
@@ -947,7 +938,7 @@ function RecipeDetailView({ id }: { id: number }) {
                           <small key={balance.source + balance.source_id}>
                             {" · "}
                             {amountLabel(
-                              balance.remaining * multiplier,
+                              balance.remaining * (hasScaling ? 1 : multiplier),
                               balance.unit,
                             ) || "0 units"}{" "}
                             remaining
@@ -965,6 +956,7 @@ function RecipeDetailView({ id }: { id: number }) {
                             }),
                             ...action.equipment,
                             action.temperature,
+                            (action.batch_count ?? 1) > 1 ? `${action.batch_count} batches` : null,
                             action.active_minutes === null
                               ? null
                               : `${action.active_minutes} min active`,

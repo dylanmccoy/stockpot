@@ -69,3 +69,46 @@ def test_incompatible_allocations_and_fractional_scaling(auth_client):
         {"item": "salt", "quantity": 1, "unit": "g", "scaling": {"mode": "batch", "capacity": 0}}
     ]})
     assert bad.status_code == 422
+
+def test_fixed_outputs_and_choices_survive_default_and_scaling_edits(auth_client):
+    c = auth_client
+    response = c.post("/api/recipes", json={"title": "Stock", "ingredients": [
+        {"item": "salt", "quantity": 2, "unit": "g", "scaling": {"mode": "fixed"},
+         "optional": True, "alternatives": [{"item": "sea salt", "quantity": 3, "unit": "g"}]},
+    ], "steps": [
+        {"text": "Reserve salt", "action": {"label": "Reserve", "ingredient_positions": [0],
+         "output_name": "Salt mix", "output_quantity": 2, "output_unit": "g",
+         "scaling": {"output": {"mode": "fixed"}}}},
+        {"text": "Use mix", "action": {"label": "Use", "input_step_positions": [0],
+         "allocations": [{"source": "result", "source_position": 0, "mode": "amount", "amount": 2, "unit": "g"}]}},
+    ]})
+    assert response.status_code == 201
+    r = response.json()
+    row = r["ingredients"][0]
+    url = f"/api/recipes/{r['id']}"
+    saved = c.patch(url + "/ingredient-defaults", json={"updated_at": r["updated_at"], "selections": {str(row["id"]): row["alternatives"][0]["id"]}})
+    assert saved.status_code == 200
+    assert saved.json()["ingredients"][0]["scaling"]["mode"] == "fixed"
+    updated = c.put(url, json={"title": "Stock", "identity_mode": "explicit",
+        "ingredients": [{"id": row["id"], "item": "salt", "quantity": 2, "unit": "g", "scaling": {"mode": "fixed"}}],
+        "steps": [{"id": i, "text": text} for i, text in zip(r["step_ids"], r["steps"])]})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["ingredients"][0]["alternatives"] == row["alternatives"]
+    resolved = c.post(url + "/resolve", json={"multiplier": 2}).json()
+    assert resolved["ingredients"][0]["quantity"] == 3
+    assert resolved["step_actions"][0]["output_quantity"] == 2
+    assert resolved["step_actions"][1]["allocations"][0]["amount"] == 2
+
+def test_scaled_requirements_keep_incompatible_stock_uncertain(auth_client):
+    c = auth_client
+    recipe = c.post("/api/recipes", json={"title": "Seasoning", "ingredients": [
+        {"item": "salt", "quantity": 2, "unit": "g", "scaling": {"mode": "fixed"}},
+    ]}).json()
+    assert c.post("/api/inventory", json={"item": "salt", "quantity": 1, "unit": "cup"}).status_code == 201
+    report = c.post(f"/api/recipes/{recipe['id']}/availability", json={"multiplier": 2}).json()
+    assert report["lines"][0]["status"] == "have_uncertain"
+    assert report["lines"][0]["need"] == 2
+    grocery = c.post("/api/grocery", json={"recipe_ids": [recipe["id"]], "multipliers": {str(recipe["id"]): 2}})
+    assert grocery.status_code == 201
+    assert grocery.json()["items"][0]["quantity"] == 2
+    assert not grocery.json()["items"][0]["nettable"]

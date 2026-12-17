@@ -10,6 +10,7 @@ const action = (
 ): RecipeActionRead => ({
   label,
   mentions: [],
+  batch_count: 1,
   repair_needs: [],
   allocations: [],
   output_quantity: null,

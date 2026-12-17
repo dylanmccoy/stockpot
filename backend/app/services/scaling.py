@@ -1,9 +1,10 @@
 """Scale authored quantities before rounding for display."""
+from fractions import Fraction
 from math import ceil
 
 
 def batch_count(multiplier: float, capacity: float) -> int:
-    return max(1, ceil(multiplier / capacity - 1e-12))
+    return max(1, ceil(Fraction(str(multiplier)) / Fraction(str(capacity))))
 
 
 def scale(value: float | None, multiplier: float, rule: dict | None = None) -> float | None:

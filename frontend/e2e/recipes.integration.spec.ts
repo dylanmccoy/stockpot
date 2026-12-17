@@ -177,6 +177,7 @@ test.describe("recipes · real backend", () => {
         default_included: true,
         default_alternative: null,
         alternatives: [],
+        scaling: null,
       },
       // pasted row: server kept the raw line and re-parsed it ("cups" stays)
       {
@@ -192,6 +193,7 @@ test.describe("recipes · real backend", () => {
         default_included: true,
         default_alternative: null,
         alternatives: [],
+        scaling: null,
       },
       {
         item: "salt",
@@ -206,6 +208,7 @@ test.describe("recipes · real backend", () => {
         default_included: true,
         default_alternative: null,
         alternatives: [],
+        scaling: null,
       },
     ]);
   });

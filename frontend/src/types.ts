@@ -178,6 +178,7 @@ export interface RecipeMention {
 
 export interface RecipeActionIn {
   mentions?: RecipeMention[];
+  batch_count?: number | null;
   scaling?: ActionScaling | null;
   allocations?: RecipeAllocation[];
   output_quantity?: number | null;
@@ -200,7 +201,7 @@ export interface RecipeActionIn {
 export interface RecipeActionRead {
   mentions: Array<RecipeMention & { source_id: number }>;
   scaling?: ActionScaling | null;
-  batch_count?: number;
+  batch_count: number;
   allocations: RecipeAllocationRead[];
   output_quantity: number | null;
   output_unit: string | null;
