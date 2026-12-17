@@ -121,7 +121,7 @@ describe("structured recipe actions", () => {
           text: "Fold in dry mix.",
           action: {
             input_step_positions: [],
-            repair_needs: ["Replace step or result: Dry mix"],
+            repair_needs: ["Replace result: Dry mix"],
           },
         },
       ],

@@ -166,7 +166,7 @@ export interface RecipeActionRead {
   output_quantity: number | null;
   output_unit: string | null;
   label: string;
-  repair_needs?: string[];
+  repair_needs: string[];
   output_name: string | null;
   input_step_ids: number[];
   prerequisite_step_ids: number[];
@@ -223,7 +223,7 @@ export type RecipeRead = RecipeBase & {
     remaining: number;
     unit: string | null;
   }>;
-  structure_complete?: boolean;
+  structure_complete: boolean;
   step_actions: Array<RecipeActionRead | null>; // parallel to steps
   step_ids: number[]; // positional parallel to the legacy string steps
   id: number;

@@ -114,16 +114,21 @@ type Removal = {
 };
 
 function affectedBy(step: StepDraft, removal: Removal): boolean {
+  return affectedConnections(step, removal).length > 0;
+}
+
+function affectedConnections(step: StepDraft, removal: Removal): string[] {
   const action = step.action;
   if (!action || (step.uid === removal.uid && removal.kind !== "ingredient"))
-    return false;
+    return [];
   if (removal.kind === "ingredient")
-    return action.ingredientUids.includes(removal.uid);
-  return (
-    action.inputStepUids.includes(removal.uid) ||
-    ((removal.kind === "step" || removal.kind === "stepAction") &&
-      action.prerequisiteUids.includes(removal.uid))
-  );
+    return action.ingredientUids.includes(removal.uid) ? ["ingredient"] : [];
+  return [
+    ...(action.inputStepUids.includes(removal.uid) ? ["result"] : []),
+    ...(removal.kind === "step" && action.prerequisiteUids.includes(removal.uid)
+      ? ["prerequisite"]
+      : []),
+  ];
 }
 
 const blankIngredient = (): IngredientDraft => ({
@@ -688,14 +693,19 @@ function RecipeEditor({
                   ? replace(step.action.inputStepUids)
                   : step.action.inputStepUids,
               prerequisiteUids:
-                removal.kind === "step" || removal.kind === "stepAction"
+                removal.kind === "step"
                   ? replace(step.action.prerequisiteUids)
                   : step.action.prerequisiteUids,
               repairNeeds:
                 mode === "repair"
                   ? [
                       ...(step.action.repairNeeds ?? []),
-                      `Replace ${removal.kind === "ingredient" ? "ingredient" : "step or result"}: ${source || "unnamed"}`,
+                      ...affectedConnections(step, removal).map(
+                        (kind) =>
+                          `Replace ${kind}: ${Array.from(source || "unnamed")
+                            .slice(0, 240)
+                            .join("")}`,
+                      ),
                     ]
                   : step.action.repairNeeds,
             },
@@ -747,10 +757,8 @@ function RecipeEditor({
       old &&
       (action === null ||
         (old.outputName.trim() && !action.outputName.trim())) &&
-      state.steps.some(
-        (step) =>
-          affectedBy(step, { kind: "output", uid: stepUid }) ||
-          (action === null && affectedBy(step, { kind: "step", uid: stepUid })),
+      state.steps.some((step) =>
+        affectedBy(step, { kind: "output", uid: stepUid }),
       )
     ) {
       setReplacement("");
@@ -1468,7 +1476,8 @@ function RecipeEditor({
                 pendingRemoval &&
                 affectedBy(step, pendingRemoval) && (
                   <li key={step.uid}>
-                    Step {index + 1} — {step.text || step.action?.label}
+                    Step {index + 1} — {step.text || step.action?.label} (
+                    {affectedConnections(step, pendingRemoval).join(", ")})
                   </li>
                 ),
             )}
@@ -1678,7 +1687,7 @@ function EditForm() {
     );
   }
 
-  if (query.status === "error") {
+  if (query.status === "error" && !query.data) {
     const notFound =
       query.error instanceof ApiError && query.error.status === 404;
     return (
@@ -1747,6 +1756,11 @@ function EditForm() {
         }
       >
         <p>Your unsaved edits will be discarded.</p>
+        {query.isError && (
+          <p role="alert">
+            Could not reload the recipe. Your edits are still available.
+          </p>
+        )}
       </Dialog>
     </>
   );
