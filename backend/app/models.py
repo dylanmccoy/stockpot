@@ -110,12 +110,41 @@ class Recipe(Base):
         passive_deletes=True,
     )
 
+    composition: Mapped["RecipeComposition | None"] = relationship(
+        cascade="all, delete-orphan", uselist=False, passive_deletes=True,
+    )
+
+    @property
+    def yield_quantity(self):
+        return self.composition.yield_quantity if self.composition else None
+
+    @property
+    def yield_unit(self):
+        return self.composition.yield_unit if self.composition else None
+
+    @property
+    def components(self):
+        return self.composition.components if self.composition else []
+
     # No cascade: a cook log outlives its recipe. `ON DELETE SET NULL` +
     # `passive_deletes` lets the DB null `recipe_id` on delete; the
     # `recipe_title` snapshot keeps the history readable (spec.md §1).
     cook_logs: Mapped[list["CookLog"]] = relationship(
         back_populates="recipe", passive_deletes=True
     )
+
+
+class RecipeComposition(Base):
+    """Optional yield and linked component batches for a recipe."""
+    __tablename__ = "recipe_compositions"
+
+    recipe_id: Mapped[int] = mapped_column(
+        ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True,
+    )
+    yield_quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    yield_unit: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # Creation times identify references after a deletion and ID reuse.
+    components: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
 
 
 class RecipeIngredient(Base):

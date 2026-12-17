@@ -16,6 +16,7 @@ import { recipesApi } from "../api/recipes";
 import type {
   ScalingRule,
   RecipeCreate,
+  RecipeComponent,
   RecipeIngredientElement,
   RecipeIngredientIn,
   RecipeIngredientRead,
@@ -47,6 +48,7 @@ import { MentionTextarea } from "./MentionTextarea";
 import { renameMentions } from "./stepMentions";
 import type { MentionDraft } from "./RecipeActionEditor";
 import { ScalingEditor } from "./ScalingEditor";
+import { RecipeComponentsEditor } from "./RecipeComponentsEditor";
 import {
   emptyAction,
   RecipeActionEditor,
@@ -124,6 +126,10 @@ function renameStepMentions(
 
 export interface RecipeFormState {
   revision?: string;
+  recipeId?: number;
+  yieldQuantity?: string;
+  yieldUnit?: string;
+  components?: RecipeComponent[];
   title: string;
   cuisine: string;
   servings: string;
@@ -267,6 +273,12 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
   const stepUids = recipe.steps.map(() => uid());
   return {
     revision: recipe.updated_at,
+    recipeId: recipe.id,
+    ...(recipe.components !== undefined ? {
+      yieldQuantity: numToField(recipe.yield_quantity ?? null),
+      yieldUnit: recipe.yield_unit ?? "",
+      components: recipe.components,
+    } : {}),
     title: recipe.title,
     cuisine: recipe.cuisine ?? "",
     servings: numToField(recipe.servings),
@@ -441,6 +453,11 @@ function toIngredientElement(row: IngredientDraft): RecipeIngredientElement {
 export function buildRecipeCreate(state: RecipeFormState): RecipeUpdate {
   return {
     ...(state.revision ? { expected_updated_at: state.revision } : {}),
+    ...(state.components !== undefined ? {
+      yield_quantity: numOrNull(state.yieldQuantity ?? ""),
+      yield_unit: state.yieldUnit?.trim() || null,
+      components: state.components,
+    } : {}),
     title: state.title.trim(),
     notes: state.notes,
     cuisine: state.cuisine.trim() || null,
@@ -1108,6 +1125,15 @@ function RecipeEditor({
               Reload latest recipe
             </Button>
           )}
+
+        <RecipeComponentsEditor
+          recipeId={state.recipeId}
+          yieldQuantity={state.yieldQuantity ?? ""}
+          yieldUnit={state.yieldUnit ?? ""}
+          components={state.components ?? []}
+          onChange={(next) => patch(next)}
+          errors={Object.entries(fieldErrors).filter(([key]) => key.startsWith("components.") || key.startsWith("yield_")).map(([key, message]) => `${key}: ${message}`)}
+        />
 
         <div className={styles.scalars}>
           <Field label="Title" error={titleError} required>

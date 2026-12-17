@@ -9,6 +9,7 @@ import type {
   CookLogRead,
   CookRequest,
   RecipeCreate,
+  RecipeComponentPlan,
   RecipeRead,
   RecipeUpdate,
   IngredientSelections,
@@ -54,6 +55,9 @@ export const recipesApi = {
 
   cook: (id: number, body: CookRequest) =>
     client.post<CookLogRead>(`/recipes/${id}/cook`, body),
+
+  components: (id: number) =>
+    client.get<RecipeComponentPlan>(`/recipes/${id}/components`),
 
   // Per-recipe cook history lives on `cookLogsApi.byRecipe` (one adapter home
   // per concern — R-2); see `api/cookLogs.ts`.

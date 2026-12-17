@@ -527,6 +527,12 @@ function RecipeDetailView({ id }: { id: number }) {
     queryFn: () => recipesApi.get(id),
   });
 
+  const componentPlan = useQuery({
+    queryKey: ["recipe-components", id],
+    queryFn: () => recipesApi.components(id),
+    enabled: Boolean(query.data?.components?.length),
+  });
+
   const hasScaling = !!query.data && (
     query.data.ingredients.some((row) => row.scaling && row.scaling.mode !== "linear") ||
     query.data.step_actions.some((action) => action?.scaling)
@@ -862,6 +868,21 @@ function RecipeDetailView({ id }: { id: number }) {
             Retry format preferences
           </Button>
         </p>
+      )}
+      {!!recipe.components?.length && (
+        <section className={styles.section} aria-label="Linked recipes">
+          <h2>Linked recipes</h2>
+          {componentPlan.isError && <p role="alert">Could not load linked recipes. <Button variant="secondary" onClick={() => void componentPlan.refetch()}>Retry</Button></p>}
+          {componentPlan.data?.repairs.map((repair) => <p role="alert" key={repair.message}>{repair.message} <Link to={`/recipes/${repair.recipe_id}/edit`}>Repair recipe</Link></p>)}
+          {componentPlan.data?.batches.map((batch) => (
+            <details key={batch.path}>
+              <summary>{batch.path} · {batch.title} · {Number((batch.required_amount * multiplier).toPrecision(6))} {batch.yield_unit} required</summary>
+              <p>Recipe yield: {batch.yield_quantity} {batch.yield_unit}</p>
+              <Link to={`/recipes/${batch.recipe_id}?multiplier=${batch.multiplier * multiplier}`}>Open linked method</Link>
+              <ol>{batch.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+            </details>
+          ))}
+        </section>
       )}
       {format === "engineering" && !hasEngineering && (
         <section

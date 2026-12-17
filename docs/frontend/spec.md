@@ -412,7 +412,18 @@ interface RecipeStepIn {
 }
 type RecipeStepElement = string | RecipeStepIn;
 
+interface RecipeComponent {
+  recipe_id: number;
+  recipe_created_at: ISODateTime;
+  amount: number;
+  unit: string | null;
+  batch: string;
+}
+
 interface RecipeBase {
+  yield_quantity?: number | null;
+  yield_unit?: string | null;
+  components?: RecipeComponent[];
   title: string;              // 1..200
   notes: string;              // default ""
   prep_time: number | null;   // >= 0 minutes
@@ -423,6 +434,14 @@ interface RecipeBase {
   tags: string[];             // <= 100 items, each <= 50; stored as-sent
   steps: string[];            // <= 100 items, each <= 2000; ordered
 }
+
+// GET /api/recipes/{id}/components returns the resolved batches and repair issues.
+// Equal batch names share a preparation. Links retain creation timestamps to detect replaced recipes.
+interface PlannedRecipeComponent {
+  path: string; recipe_id: number; title: string; steps: string[];
+  yield_quantity: number; yield_unit: string; required_amount: number; multiplier: number;
+}
+interface RecipeComponentPlan { batches: PlannedRecipeComponent[]; issues: string[]; repairs: { recipe_id: number; message: string }[] }
 
 type RecipeCreate = Omit<RecipeBase, "steps"> & {
   steps: RecipeStepElement[];

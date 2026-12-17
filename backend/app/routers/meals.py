@@ -214,7 +214,7 @@ def _calculate_requirements(db: Session, payload: MealRequirementsRequest):
             raise HTTPException(status_code=409, detail="A meal recipe is missing or replaced")
         dishes.append((position, recipe, meal_serving_multiplier(recipe, dish), dish.selections))
     stock = list(db.scalars(select(InventoryItem)))
-    return meal_requirements(dishes, stock)
+    return meal_requirements(dishes, stock, db)
 
 
 @router.post("/requirements", response_model=MealRequirementsRead)
