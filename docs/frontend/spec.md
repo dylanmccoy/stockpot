@@ -237,6 +237,20 @@ interface ApiError { status: number; detail: string | ValidationIssue[]; }
 | `POST /logout` | — (auth) | `204` |
 | `GET /me` | — (auth) | `200 UserRead` |
 
+### Recipe presentation preferences — /api/preferences
+
+| Call | Request | Response |
+|---|---|---|
+| `GET /formats` | authenticated | `200 { default_format, recipe_overrides }` |
+| `PUT /formats` | `{ default_format: RecipeFormat }` | `200 FormatPreferences` |
+| `PUT /formats/recipes/{id}` | `{ format: RecipeFormat }` | `200 FormatPreferences` · `404` missing recipe |
+| `DELETE /formats/recipes/{id}` | authenticated | `200 FormatPreferences` · `404` missing recipe |
+
+`RecipeFormat` is `"traditional"` or `"engineering"`.
+`recipe_overrides` maps recipe IDs to formats for the authenticated reader.
+An absent override uses the reader's default, initially traditional. Switching
+formats leaves recipe content unchanged.
+
 ### Recipes — /api/recipes
 
 ~~~ts

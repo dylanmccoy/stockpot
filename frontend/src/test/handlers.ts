@@ -177,6 +177,18 @@ export const handlers = [
   http.get("/api/health", () => HttpResponse.json({ status: "ok" })),
 
   // auth
+  http.get("/api/preferences/formats", () =>
+    HttpResponse.json({ default_format: "traditional", recipe_overrides: {} }),
+  ),
+  http.put("/api/preferences/formats", () =>
+    HttpResponse.json({ default_format: "traditional", recipe_overrides: {} }),
+  ),
+  http.put("/api/preferences/formats/recipes/:id", () =>
+    HttpResponse.json({ default_format: "traditional", recipe_overrides: {} }),
+  ),
+  http.delete("/api/preferences/formats/recipes/:id", () =>
+    HttpResponse.json({ default_format: "traditional", recipe_overrides: {} }),
+  ),
   http.post("/api/auth/register", () =>
     HttpResponse.json(tokenResponse, { status: 201 }),
   ),

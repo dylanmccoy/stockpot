@@ -85,6 +85,13 @@ export interface LoginRequest {
 // not mirrored here — matching docs/frontend/spec.md §5, which omits it too
 // (R-1: this file and §5 stay in lockstep).
 
+export type RecipeFormat = "traditional" | "engineering";
+
+export interface FormatPreferences {
+  default_format: RecipeFormat;
+  recipe_overrides: Record<number, RecipeFormat>;
+}
+
 // ── Recipes — /api/recipes ─────────────────────────────────────────────────
 
 export interface IngredientAlternative {

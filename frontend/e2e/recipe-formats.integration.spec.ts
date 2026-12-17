@@ -1,0 +1,95 @@
+import { expect, test } from "@playwright/test";
+import { E2E_REGISTRATION_CODE } from "./integration.env";
+
+test("format preferences survive reload and stay personal", async ({
+  page,
+  request,
+}) => {
+  async function register() {
+    const response = await request.post("/api/auth/register", {
+      data: {
+        username: `format_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        password: "correct-horse-battery",
+        code: E2E_REGISTRATION_CODE,
+      },
+    });
+    expect(response.status()).toBe(201);
+    return ((await response.json()) as { token: string }).token;
+  }
+
+  const first = await register();
+  const second = await register();
+  const headers = { authorization: `Bearer ${first}` };
+  const created = await request.post("/api/recipes", {
+    headers,
+    data: {
+      title: "Format pancakes",
+      ingredients: [{ item: "flour", quantity: 100, unit: "g" }],
+      steps: [
+        {
+          text: "Mix flour",
+          action: { label: "Mix", ingredient_positions: [0] },
+        },
+      ],
+    },
+  });
+  expect(created.status()).toBe(201);
+  const recipe = (await created.json()) as { id: number; updated_at: string };
+  const setReader = async (token: string) => {
+    await page.evaluate(
+      (value) => localStorage.setItem("recipe.token", value),
+      token,
+    );
+    await page.reload();
+  };
+  await page.goto("/login");
+  await page.evaluate(
+    (value) => localStorage.setItem("recipe.token", value),
+    first,
+  );
+  await page.goto(`/recipes/${recipe.id}`);
+  await expect(
+    page.getByRole("heading", { name: "Ingredients" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "2", exact: true }).click();
+  await page.getByRole("button", { name: "Engineering" }).click();
+  await expect(
+    page.getByRole("table", { name: /engineering table/i }),
+  ).toContainText("200 g");
+  await expect
+    .poll(async () => {
+      const response = await request.get("/api/preferences/formats", {
+        headers,
+      });
+      return (await response.json()).recipe_overrides[String(recipe.id)];
+    })
+    .toBe("engineering");
+  await page.reload();
+  await expect(
+    page.getByRole("table", { name: /engineering table/i }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Use default for this recipe" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Ingredients" }),
+  ).toBeVisible();
+  await expect
+    .poll(async () => {
+      const response = await request.get("/api/preferences/formats", {
+        headers,
+      });
+      return (await response.json()).recipe_overrides[String(recipe.id)];
+    })
+    .toBeUndefined();
+  await setReader(second);
+  await expect(
+    page.getByRole("heading", { name: "Ingredients" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Engineering" }).click();
+  await expect(
+    page.getByRole("table", { name: /engineering table/i }),
+  ).toBeVisible();
+  const unchanged = await request.get(`/api/recipes/${recipe.id}`, { headers });
+  expect((await unchanged.json()).updated_at).toBe(recipe.updated_at);
+});
