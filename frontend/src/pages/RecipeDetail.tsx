@@ -47,6 +47,7 @@ import {
 import type { BadgeTone, Column } from "../components";
 import styles from "./RecipeDetail.module.css";
 import { type TraceSelection } from "./EngineeringTable";
+import { KitchenReference } from "./KitchenReference";
 import { RecipeLayout, type RecipeLayoutChoice } from "./RecipeLayout";
 import { useRecipeFormat } from "./useRecipeFormat";
 
@@ -696,6 +697,39 @@ function RecipeDetailView({ id }: { id: number }) {
     <section className={cx(styles.page, showEngineering && styles.widePage)}>
       <header className={styles.head}>
         <h1>{recipe.title}</h1>
+        {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
+          <KitchenReference title={recipe.title}>
+            {(monochrome) => <>
+              {showEngineering ? (
+                <RecipeLayout
+                  referenceMode
+                  monochrome={monochrome}
+                  layout={recipeLayout}
+                  onLayoutChange={setRecipeLayout}
+                  recipe={displayRecipe}
+                  selection={traceSelection}
+                  onSelectionChange={setTraceSelection}
+                  multiplier={hasScaling ? 1 : multiplier}
+                  quantityLabel={scaledQuantityLabel}
+                />
+              ) : (
+                <section aria-label="Recipe instructions">
+                  <h2>Ingredients</h2>
+                  <ul>{ingredients.map((ing) => (
+                    <li key={ing.id}>
+                      {[scaledQuantityLabel(ing, hasScaling ? 1 : multiplier) || "To taste", ing.item, ing.note].filter(Boolean).join(" · ")}
+                    </li>
+                  ))}</ul>
+                  <h2>Steps</h2>
+                  <ol>{displayRecipe.steps.map((step, index) => (
+                    <li key={displayRecipe.step_ids[index] ?? index}>{step}</li>
+                  ))}</ol>
+                </section>
+              )}
+              {recipe.notes.trim() && <section><h2>Notes</h2><p>{recipe.notes}</p></section>}
+            </>}
+          </KitchenReference>
+        )}
         {recipe.step_actions?.some(
           (action) => action?.repair_needs?.length,
         ) && (
