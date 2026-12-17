@@ -49,6 +49,7 @@ import styles from "./RecipeDetail.module.css";
 import { type TraceSelection } from "./EngineeringTable";
 import { KitchenReference } from "./KitchenReference";
 import { RecipeLayout, type RecipeLayoutChoice } from "./RecipeLayout";
+import { RecipePrintSheet } from "./RecipePrintSheet";
 import { useRecipeFormat } from "./useRecipeFormat";
 
 // RecipeDetail — body + multiplier (spec §10.4, body Phase 3), the availability
@@ -695,8 +696,18 @@ function RecipeDetailView({ id }: { id: number }) {
 
   return (
     <section className={cx(styles.page, showEngineering && styles.widePage)}>
+      {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
+        <RecipePrintSheet sheets={[{
+          recipe: displayRecipe,
+          multiplier: hasScaling ? 1 : multiplier,
+          servings: recipe.servings === null ? null : recipe.servings * multiplier,
+          format: showEngineering ? "engineering" : "traditional",
+        }]} />
+      )}
       <header className={styles.head}>
         <h1>{recipe.title}</h1>
+        <Button variant="secondary" disabled={Boolean((hasChoices || hasScaling) && !resolved.isSuccess)}
+          onClick={() => window.print()}>Print or save PDF</Button>
         {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
           <KitchenReference title={recipe.title}>
             {(monochrome) => <>

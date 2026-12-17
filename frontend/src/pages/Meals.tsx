@@ -668,7 +668,8 @@ function MealsEditor({ userId }: { userId: number | null }) {
               <Field label="Serving time for this run">
                 <Input type="time" value={servingTime} onChange={(event) => setServingTime(event.target.value)} />
               </Field>
-              <MealEngineeringReference name={name} dishes={referenceDishes} servingTime={servingTime} />
+              <MealEngineeringReference name={name} dishes={referenceDishes} servingTime={servingTime}
+                printAvailable={referenceDishes.length === includedCount} />
             </>}
             <Button disabled={!canPrepare || startCooking.isPending} onClick={() => startCooking.mutate()}>
               Start self-paced cooking

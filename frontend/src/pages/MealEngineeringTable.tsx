@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RecipePrintSheet, printResolvedRecipe } from "./RecipePrintSheet";
 import { Link } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
 import { recipesApi } from "../api/recipes";
@@ -9,7 +10,7 @@ import type {
   RecipeRead,
   ResolvedRecipe,
 } from "../types";
-import { actionRowSpan, buildStages } from "./EngineeringTable";
+import { actionRowSpan, buildStages, mealStepReference } from "./EngineeringTable";
 import tableStyles from "./EngineeringTable.module.css";
 import styles from "./MealEngineeringTable.module.css";
 
@@ -120,7 +121,7 @@ function DishRows({ dish, width }: { dish: DisplayDish; width: number }) {
     rows.push({ id: -1, ingredient: null });
   const reference = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
-    return index < 0 ? "" : `[D${dish.number}-${index + 1}]`;
+    return index < 0 ? "" : mealStepReference(dish.number, index);
   };
   const actionName = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
@@ -364,12 +365,16 @@ export function MealEngineeringTable({
   name,
   dishes,
   servingTime = "",
+  printAvailable = true,
 }: {
   name: string;
   dishes: Array<MealReferenceDish | PendingDish>;
   servingTime?: string;
+  printAvailable?: boolean;
 }) {
   const [grouped, setGrouped] = useState(false);
+  const [printFormat, setPrintFormat] = useState<"traditional" | "engineering">("engineering");
+  const canPrint = printAvailable && dishes.length > 0 && dishes.every((dish) => dish.resolved !== null);
   const numbered = dishes.map((dish, index) => ({
     ...dish,
     number: dish.number ?? index + 1,
@@ -381,7 +386,27 @@ export function MealEngineeringTable({
         Common serving point: {name || "Meal"} ·{" "}
         {servingTime || "Serve together"}
       </p>
+      {canPrint && (
+        <RecipePrintSheet title={name || "Meal"} sheets={numbered.flatMap((dish) =>
+          dish.resolved ? [{
+            recipe: printResolvedRecipe(dish.recipe, dish.resolved),
+            multiplier: 1,
+            servings: dish.portions,
+            dishNumber: dish.number,
+            format: printFormat,
+          }] : []
+        )} />
+      )}
       <div className={styles.controls}>
+        <label>Print format{" "}
+          <select value={printFormat} onChange={(event) =>
+            setPrintFormat(event.target.value as "traditional" | "engineering")}>
+            <option value="engineering">Engineering</option>
+            <option value="traditional">Traditional</option>
+          </select>
+        </label>
+        <button type="button" disabled={!canPrint}
+          onClick={() => window.print()}>Print or save meal PDF</button>
         <button
           type="button"
           aria-pressed={!grouped}
@@ -420,10 +445,12 @@ export function MealEngineeringReference({
   name,
   dishes,
   servingTime,
+  printAvailable = true,
 }: {
   name: string;
   dishes: MealReferenceInput[];
   servingTime: string;
+  printAvailable?: boolean;
 }) {
   const queries = useQueries({
     queries: dishes.map((dish) => ({
@@ -457,6 +484,7 @@ export function MealEngineeringReference({
       name={name}
       dishes={resolved}
       servingTime={servingTime}
+      printAvailable={printAvailable}
     />
   );
 }

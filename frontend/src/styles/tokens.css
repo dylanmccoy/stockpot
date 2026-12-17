@@ -102,3 +102,11 @@
   --shell-topbar-h: 56px;
   --shell-tabbar-h: 56px;
 }
+
+/* Fixed monochrome print palette, independent of the selected screen theme. */
+:root {
+  --color-print-paper: #ffffff;
+  --color-print-ink: #000000;
+  --color-print-rule: #444444;
+  --color-print-muted: #555555;
+}
