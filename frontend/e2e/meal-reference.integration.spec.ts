@@ -131,11 +131,13 @@ test("read a saved steak dinner and a temporary variation without starting cooki
   await expect(table).toBeVisible();
   await page.setViewportSize({ width: 768, height: 1024 });
   await expect(table).toBeVisible();
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      ),
+    )
+    .toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
     page.getByRole("heading", { name: "Vertical stages" }),
@@ -144,7 +146,11 @@ test("read a saved steak dinner and a temporary variation without starting cooki
   await expect(page.getByRole("heading", { name: "Instructions" })).toHaveCount(
     3,
   );
-  await expect(page.getByRole("region", { name: "Meal reference" }).getByText(/Roasted asparagus/)).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("region", { name: "Meal reference" })
+      .getByText(/Roasted asparagus/),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Engineering", exact: true }).click();
   await page.getByRole("button", { name: "Table", exact: true }).click();
   const scrollRegion = page.getByRole("region", {
@@ -196,7 +202,11 @@ test("read a saved steak dinner and a temporary variation without starting cooki
     "table-header-group",
   );
   await expect(sheet).not.toContainText("Roasted asparagus");
-  const pdf = await page.pdf({ path: testInfo.outputPath("steak-dinner.pdf"), format: "A4", preferCSSPageSize: true });
+  const pdf = await page.pdf({
+    path: testInfo.outputPath("steak-dinner.pdf"),
+    format: "A4",
+    preferCSSPageSize: true,
+  });
   expect(
     (pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length,
   ).toBeGreaterThanOrEqual(3);
