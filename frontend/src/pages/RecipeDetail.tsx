@@ -33,7 +33,7 @@ import {
   STOCK_CONFLICT_MESSAGE,
   isStockConflict,
 } from "../lib/apiError";
-import { formatDateTime, formatQuantity } from "../lib/format";
+import { formatAmount, formatDateTime } from "../lib/format";
 import { cx } from "../lib/cx";
 import {
   Badge,
@@ -72,17 +72,6 @@ export function asOpenableUrl(raw: string | null): string | null {
   }
 }
 
-/** Count units carry no unit word — the label is just the number (spec §7.2). */
-const COUNT_UNITS: ReadonlySet<string | null> = new Set([null, "unit", "each"]);
-
-/** Append the unit word to an already-formatted amount, except for count units
- *  which carry none (spec §7.2). Empty in → empty out. */
-function withUnitWord(formatted: string, unit: string | null): string {
-  if (!formatted) return "";
-  if (COUNT_UNITS.has(unit)) return formatted;
-  return [formatted, unit].filter(Boolean).join(" ");
-}
-
 /** A recipe row's quantity, scaled by the multiplier and run through
  *  `formatQuantity` (spec §7.2), with its unit appended — never a raw float.
  *  `null` quantity (to-taste) → `""`; the caller renders "to taste" itself. */
@@ -92,13 +81,13 @@ export function scaledQuantityLabel(
 ): string {
   const { quantity, unit } = ingredient;
   if (quantity === null) return "";
-  return withUnitWord(formatQuantity(quantity * multiplier, unit), unit);
+  return formatAmount(quantity * multiplier, unit);
 }
 
 /** A bare amount + unit for availability copy (spec §7.2); `null`/non-finite
  *  → `""`. */
 export function amountLabel(value: number | null, unit: string | null): string {
-  return withUnitWord(formatQuantity(value, unit), unit);
+  return formatAmount(value, unit);
 }
 
 interface StatusMeta {
@@ -240,6 +229,20 @@ function availabilityBanner(report: AvailabilityReport): string {
   return `Missing ${missing} ${missing === 1 ? "item" : "items"}`;
 }
 
+function availabilityOptions(
+  id: number,
+  multiplier: number,
+  selections?: IngredientSelections,
+) {
+  return {
+    queryKey: ["availability", id, multiplier, ...(selections ? [selections] : [])],
+    queryFn: () =>
+      selections
+        ? recipesApi.selectedAvailability(id, multiplier, selections)
+        : recipesApi.availability(id, multiplier),
+  };
+}
+
 /** Availability table (spec §10.4). Driven by the same multiplier as the
  *  ingredient list; `["availability", id, multiplier]` re-runs on each change,
  *  keeping the last result on screen while the next loads. */
@@ -253,16 +256,7 @@ function AvailabilityPanel({
   selections?: IngredientSelections;
 }) {
   const query = useQuery({
-    queryKey: [
-      "availability",
-      id,
-      multiplier,
-      ...(selections ? [selections] : []),
-    ],
-    queryFn: () =>
-      selections
-        ? recipesApi.selectedAvailability(id, multiplier, selections)
-        : recipesApi.availability(id, multiplier),
+    ...availabilityOptions(id, multiplier, selections),
     placeholderData: selections ? undefined : keepPreviousData,
   });
 
@@ -480,6 +474,7 @@ function RecipeDetailView({ id }: { id: number }) {
   const selections = parseIngredientSelections(searchParams.get("selections"));
   const [showActions, setShowActions] = useState(false);
   const [traceSelection, setTraceSelection] = useState<TraceSelection | null>(null);
+  const [showInventory, setShowInventory] = useState(false);
   const [recipeLayout, setRecipeLayout] = useState<RecipeLayoutChoice>("auto");
   const setSelections = (next: IngredientSelections) => {
     const dishKey = searchParams.get("mealDish");
@@ -543,6 +538,14 @@ function RecipeDetailView({ id }: { id: number }) {
     queryKey: ["recipe-resolved", id, selections, hasScaling ? multiplier : 1],
     queryFn: () => recipesApi.resolve(id, selections, hasScaling ? multiplier : 1),
     enabled: hasChoices || hasScaling,
+  });
+  const inventory = useQuery({
+    ...availabilityOptions(id, multiplier, hasChoices ? selections : undefined),
+    enabled:
+      format === "engineering" &&
+      !!query.data?.step_actions.some(Boolean) &&
+      showInventory &&
+      (!(hasChoices || hasScaling) || resolved.isSuccess),
   });
   const saveDefaults = useMutation({
     mutationFn: () =>
@@ -832,8 +835,24 @@ function RecipeDetailView({ id }: { id: number }) {
             value={multiplier}
             onChange={setMultiplier}
           />
+          <label>
+            <input
+              type="checkbox"
+              checked={showInventory}
+              onChange={(event) => setShowInventory(event.target.checked)}
+            />{" "}
+            Show inventory availability
+          </label>
+          {showInventory && inventory.isLoading && <p role="status">Checking inventory...</p>}
+          {showInventory && inventory.isError && (
+            <p role="alert">
+              Could not check inventory.{" "}
+              <Button variant="secondary" onClick={() => inventory.refetch()}>Retry</Button>
+            </p>
+          )}
           {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
             <RecipeLayout
+              inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined}
               layout={recipeLayout}
               onLayoutChange={setRecipeLayout}
               recipe={displayRecipe}
@@ -878,11 +897,13 @@ function RecipeDetailView({ id }: { id: number }) {
         </section>
       )}
 
-      <AvailabilityPanel
-        id={id}
-        multiplier={multiplier}
-        selections={hasChoices ? selections : undefined}
-      />
+      {!showEngineering && (
+        <AvailabilityPanel
+          id={id}
+          multiplier={multiplier}
+          selections={hasChoices ? selections : undefined}
+        />
+      )}
 
       <CookPanel
         id={id}
