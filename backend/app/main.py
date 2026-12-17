@@ -177,4 +177,3 @@ def create_app(settings: Settings, engine: Engine) -> FastAPI:
 
 # Module-level app for `uvicorn app.main:app`.
 app = create_app(default_settings, default_engine)
-

@@ -55,7 +55,7 @@ export function AppRouter() {
         <Route path="/history" element={<History />} />
         <Route path="/meals" element={<Meals />} />
         <Route path="/cooking" element={<Cooking />} />
-        
+
         <Route path="/cooking/:sessionId" element={<Cooking />} />
       </Route>
 
@@ -63,4 +63,3 @@ export function AppRouter() {
     </Routes>
   );
 }
-
