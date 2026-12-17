@@ -2,6 +2,23 @@ import { client } from "./client";
 import type { ConversionDraft } from "../types";
 
 export const conversionDraftsApi = {
+  localProviders: () =>
+    client.get<Array<{ name: string; endpoint: string; model: string }>>(
+      "/conversion-drafts/local-ai/providers",
+    ),
+  testLocalProvider: (name: string) =>
+    client.post<{ available: boolean }>(
+      "/conversion-drafts/local-ai/providers/" + encodeURIComponent(name) + "/test",
+      {},
+    ),
+  localPreview: (id: number, name: string) =>
+    client.get<{ endpoint: string; model: string; prompt: string }>(
+      "/conversion-drafts/" + id + "/local-ai/preview?provider=" + encodeURIComponent(name),
+    ),
+  localConvert: (id: number, revision: number, provider: string) =>
+    client.post<ConversionDraft>("/conversion-drafts/" + id + "/local-ai", {
+      revision, provider,
+    }),
   list: () => client.get<ConversionDraft[]>("/conversion-drafts"),
   get: (id: number) => client.get<ConversionDraft>(`/conversion-drafts/${id}`),
   start: (body: {

@@ -233,6 +233,13 @@ and checks the source revision before saving. Repeated approval returns the
 original result. `GET /provenance/{recipe_id}` returns approved source
 provenance or null.
 
+Local conversion is opt-in. `GET /local-ai/providers` lists configured
+loopback providers. `POST /local-ai/providers/{name}/test` checks the model.
+`GET /{id}/local-ai/preview?provider={name}` returns the destination, model
+and exact prompt. `POST /{id}/local-ai` accepts `revision` and `provider`.
+It updates the review draft through the shared import logic. Failures leave
+the draft unchanged and manual editing available. Approval remains explicit.
+
 ```ts
 interface ConversionDraft {
   id: number;

@@ -1,7 +1,37 @@
 """Application configuration loaded from environment variables."""
 
-from pydantic import Field
+from ipaddress import ip_address
+from typing import Annotated
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class LocalAIProvider(BaseModel):
+    """An explicitly configured Ollama endpoint on this machine."""
+
+    endpoint: str
+    model: str = Field(min_length=1, max_length=200)
+    timeout_seconds: int = Field(default=30, ge=1, le=120)
+
+    @field_validator("endpoint")
+    @classmethod
+    def validate_loopback(cls, value: str) -> str:
+        try:
+            url = urlsplit(value)
+            address = ip_address(url.hostname or "")
+            port = url.port
+        except ValueError as error:
+            raise ValueError("Use a numeric loopback HTTP address") from error
+        if (
+            url.scheme != "http" or not address.is_loopback
+            or url.username is not None or url.password is not None
+            or url.path not in ("", "/") or url.query or url.fragment
+            or "%" in value or port == 0
+        ):
+            raise ValueError("Use a numeric loopback HTTP address")
+        return value.rstrip("/")
 
 
 class Settings(BaseSettings):
@@ -10,6 +40,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="RECIPE_", env_file=".env", extra="ignore"
     )
+
+    local_ai_providers: dict[Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$")], LocalAIProvider] = Field(default_factory=dict)
 
     database_url: str = "sqlite:///./recipe.db"
     cors_origins: list[str] = ["http://localhost:5173"]
