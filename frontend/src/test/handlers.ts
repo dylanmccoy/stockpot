@@ -191,6 +191,13 @@ function readerFormats(request: Request): FormatPreferences {
 }
 
 export const handlers = [
+  http.post(
+    "/api/conversion-drafts/manual-prompt/redact",
+    async ({ request }) => {
+      const body = (await request.json()) as { source: string };
+      return HttpResponse.json(body);
+    },
+  ),
   // health
   http.get("/api/health", () => HttpResponse.json({ status: "ok" })),
 

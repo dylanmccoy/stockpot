@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class DraftStart(BaseModel):
@@ -32,6 +32,22 @@ class DraftImport(DraftRevision):
 class LocalDraftRequest(DraftRevision):
     provider: str = Field(min_length=1, max_length=200)
     preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class HostedDraftRequest(LocalDraftRequest):
+    consent: Literal[True]
+
+    @field_validator("consent", mode="before")
+    @classmethod
+    def require_boolean_consent(cls, value):
+        if value is not True:
+            raise ValueError("Explicit consent is required")
+        return value
+
+
+class ManualPromptSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: str = Field(max_length=100000)
 
 
 class DraftFlag(BaseModel):

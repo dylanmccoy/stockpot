@@ -71,8 +71,12 @@ def generate(provider: LocalAIProvider, prompt: str) -> tuple[dict, list[dict]]:
     response = _request(provider, "/api/generate", {
         "model": provider.model, "prompt": prompt, "stream": False, "format": "json",
     })
+    return parse_result(response.get("response"))
+
+
+def parse_result(content: str) -> tuple[dict, list[dict]]:
     try:
-        envelope = json.loads(response["response"])
+        envelope = json.loads(content)
         result = envelope["recipe"]
         uncertainties = envelope["uncertainties"]
         if not isinstance(uncertainties, list) or len(uncertainties) > 100:
@@ -92,4 +96,4 @@ def generate(provider: LocalAIProvider, prompt: str) -> tuple[dict, list[dict]]:
             raise ValueError("Missing ingredients or steps")
         return result, uncertainties
     except (KeyError, TypeError, ValueError) as error:
-        raise LocalAIError("Local provider returned an incomplete or invalid recipe. Retry or continue manually.", 422) from error
+        raise LocalAIError("Provider returned an incomplete or invalid recipe. Retry or continue manually.", 422) from error

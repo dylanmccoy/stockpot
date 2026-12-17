@@ -233,6 +233,18 @@ and checks the source revision before saving. Repeated approval returns the
 original result. `GET /provenance/{recipe_id}` returns approved source
 provenance or null.
 
+`POST /manual-prompt/redact` accepts selected `source` text and returns it with
+configured credentials and common credential patterns removed. The manual
+prompt preview and export use this result. This endpoint never contacts a provider.
+
+Hosted conversion is disabled by default. Configured, enabled providers appear in
+`GET /hosted-ai/providers`. `GET /{id}/hosted-ai/preview?provider={name}`
+returns the HTTPS destination, exact JSON payload and preview token without
+contacting the provider. `POST /{id}/hosted-ai` requires `revision`,
+`provider`, `preview_token` and `consent: true`. The server sends only the
+previewed payload after consent. Credentials remain on the server. Results enter
+the same review and approval flow. Failure leaves manual editing available.
+
 Local conversion is opt-in. `GET /local-ai/providers` lists configured
 loopback providers. `POST /local-ai/providers/{name}/test` checks the model.
 `GET /{id}/local-ai/preview?provider={name}` returns the destination, model
@@ -242,6 +254,8 @@ the draft unchanged and manual editing available. Approval remains explicit.
 
 ```ts
 interface LocalAIProvider { name: string; endpoint: string; model: string; }
+interface HostedAIPreview { endpoint: string; payload: Record<string, unknown>; token: string; }
+interface HostedAIRequest extends LocalAIRequest { consent: true; }
 interface LocalAIPreview { endpoint: string; model: string; prompt: string; token: string; }
 interface LocalAIRequest { revision: number; provider: string; preview_token: string; }
 interface LocalAITest { available: boolean; }

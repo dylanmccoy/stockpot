@@ -14,10 +14,10 @@ from app.database import SessionDep, TransactionRoute
 from app.models import ConversionDraft, Recipe
 from app.routers.recipes import create_recipe, update_recipe
 from app.schemas.recipe import RecipeCreate, RecipeRead, RecipeUpdate
-from app.schemas.conversion_drafts import DraftEdit, DraftImport, DraftRead, DraftRevision, DraftStart, LocalDraftRequest
+from app.schemas.conversion_drafts import DraftEdit, DraftImport, DraftRead, DraftRevision, DraftStart, LocalDraftRequest, HostedDraftRequest, ManualPromptSource
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_access import get_recipe
-from app.services import local_ai
+from app.services import hosted_ai, local_ai
 
 router = APIRouter(
     prefix="/api/conversion-drafts", tags=["conversion-drafts"],
@@ -549,8 +549,12 @@ def local_convert(draft_id: int, payload: LocalDraftRequest, request: Request, u
         _local_error(error)
     draft = _get(db, draft_id, user)
     _editable(draft, payload.revision)
+    return _finish_ai(draft, response, uncertainties, "local_ai")
+
+
+def _finish_ai(draft, response, uncertainties, method):
     if _validation_errors(response):
-        raise HTTPException(status_code=422, detail="Local provider returned an invalid recipe. Retry or continue manually.")
+        raise HTTPException(status_code=422, detail="Provider returned an invalid recipe. Retry or continue manually.")
     flags = _flags(draft.source_text)
     for flag in uncertainties:
         line = next((index for index, text in enumerate(draft.source_text.splitlines(), 1)
@@ -558,8 +562,72 @@ def local_convert(draft_id: int, payload: LocalDraftRequest, request: Request, u
         item = {"kind": flag["kind"], "line": line, "text": flag["text"], "question": flag["question"]}
         if item not in flags:
             flags.append(item)
-    _apply_response(draft, response, "local_ai")
+    _apply_response(draft, response, method)
     if draft.flags != flags:
         draft.flags = flags
         draft.reviewed_flags = []
     return _read(draft)
+
+
+
+@router.post("/manual-prompt/redact")
+def redact_manual_prompt(payload: ManualPromptSource, request: Request, user: CurrentUser):
+    source = payload.source
+    for provider in request.app.state.settings.hosted_ai_providers.values():
+        source = source.replace(provider.api_key.get_secret_value(), "[credential removed]")
+    return {"source": _redact_local_source(source)}
+
+
+def _hosted_provider(request: Request, name: str):
+    provider = request.app.state.settings.hosted_ai_providers.get(name)
+    if provider is None or not provider.enabled:
+        raise HTTPException(status_code=404, detail="Hosted provider is not enabled. Continue manually.")
+    return provider
+
+
+def _hosted_preview(draft, name, provider, request):
+    prompt = _local_prompt(draft)
+    for configured in request.app.state.settings.hosted_ai_providers.values():
+        key = configured.api_key.get_secret_value()
+        prompt = prompt.replace(key, "[credential removed]")
+    body = hosted_ai.request_body(provider, prompt)
+    for configured in request.app.state.settings.hosted_ai_providers.values():
+        if hosted_ai._contains_key(body, configured.api_key.get_secret_value()):
+            raise HTTPException(status_code=422, detail="Remove credentials from the selected material.")
+    material = json.dumps([draft.id, name, provider.endpoint, body], sort_keys=True)
+    token = hashlib.sha256(material.encode()).hexdigest()
+    return {"endpoint": provider.endpoint, "payload": body, "token": token}
+
+
+@router.get("/hosted-ai/providers")
+def hosted_providers(request: Request, user: CurrentUser):
+    return [
+        {"name": name, "endpoint": provider.endpoint, "model": provider.model}
+        for name, provider in request.app.state.settings.hosted_ai_providers.items()
+        if provider.enabled
+    ]
+
+
+@router.get("/{draft_id}/hosted-ai/preview")
+def hosted_preview(draft_id: int, provider: str, request: Request, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    configured = _hosted_provider(request, provider)
+    return _hosted_preview(draft, provider, configured, request)
+
+
+@router.post("/{draft_id}/hosted-ai", response_model=DraftRead)
+def hosted_convert(draft_id: int, payload: HostedDraftRequest, request: Request, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    _editable(draft, payload.revision)
+    provider = _hosted_provider(request, payload.provider)
+    preview = _hosted_preview(draft, payload.provider, provider, request)
+    if not secrets.compare_digest(payload.preview_token, preview["token"]):
+        raise HTTPException(status_code=409, detail="Hosted request preview changed. Reload the preview and retry.")
+    db.rollback()
+    try:
+        response, uncertainties = hosted_ai.generate(provider, preview["payload"])
+    except local_ai.LocalAIError as error:
+        _local_error(error)
+    draft = _get(db, draft_id, user)
+    _editable(draft, payload.revision)
+    return _finish_ai(draft, response, uncertainties, "hosted_ai")

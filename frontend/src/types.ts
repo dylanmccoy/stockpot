@@ -585,6 +585,16 @@ export interface ConversionDraft {
   validation_errors: Array<{ path: string; message: string }>;
 }
 
+export interface HostedAIPreview {
+  endpoint: string;
+  payload: Record<string, unknown>;
+  token: string;
+}
+
+export interface HostedAIRequest extends LocalAIRequest {
+  consent: true;
+}
+
 export interface LocalAIProvider {
   name: string;
   endpoint: string;
