@@ -14,9 +14,17 @@ import { Button } from "../components";
 import { ApiError } from "../lib/apiError";
 import type { ConversionDraft } from "../types";
 import styles from "./ConversionDrafts.module.css";
+import { ManualConversionPrompt } from "./ManualConversionPrompt";
 
 function parseObject(text: string): Record<string, unknown> {
-  const value: unknown = JSON.parse(text);
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error(
+      "Enter valid JSON. Check quotes, commas and brackets, then try again.",
+    );
+  }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Enter a JSON object.");
   }
@@ -120,6 +128,7 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
   );
   const [reviewed, setReviewed] = useState(initial.reviewed_flags);
   const [importText, setImportText] = useState("");
+  const [fileError, setFileError] = useState("");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -136,7 +145,9 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
   }
 
   const action = useMutation({
-    mutationFn: async (kind: "save" | "import" | "approve" | "cancel" | "reload") => {
+    mutationFn: async (
+      kind: "save" | "import" | "approve" | "cancel" | "reload",
+    ) => {
       if (kind === "reload") return api.get(draft.id);
       if (kind === "cancel") return api.cancel(draft.id, draft.revision);
       // Persist manual edits before importing or approving.
@@ -153,7 +164,9 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       if (kind === "import") setImportText("");
       if (next.status === "approved" && next.recipe_id !== null) {
         void queryClient.invalidateQueries({ queryKey: ["recipes"] });
-        void queryClient.invalidateQueries({ queryKey: ["recipe", next.recipe_id] });
+        void queryClient.invalidateQueries({
+          queryKey: ["recipe", next.recipe_id],
+        });
         navigate("/recipes/" + next.recipe_id);
       }
     },
@@ -188,102 +201,132 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
         Compare the source and proposal. Save corrections or approve when ready.
       </p>
       <fieldset className={styles.editor} disabled={action.isPending}>
-      <legend className="sr-only">Conversion editor</legend>
-      <div className={styles.columns}>
-        <section className={styles.form}>
-          <h2>Source</h2>
-          <pre className={styles.source}>{draft.source_text}</pre>
-          {draft.source_url && <p>Source URL · {draft.source_url}</p>}
-          {draft.attribution && <p>Attribution · {draft.attribution}</p>}
-          <p>Conversion method · {draft.conversion_metadata.method}</p>
-          {draft.flags.length > 0 && (
-            <fieldset>
-              <legend>Review ambiguities</legend>
-              {draft.flags.map((flag, index) => (
-                <label className={styles.flag} key={index}>
-                  <input
-                    type="checkbox"
-                    checked={reviewed.includes(index)}
-                    onChange={(e) =>
-                      setReviewed(
-                        e.target.checked
-                          ? [...reviewed, index]
-                          : reviewed.filter((n) => n !== index),
-                      )
-                    }
-                  />
-                  <span>
-                    Line {flag.line} · {flag.kind} · {flag.text}
-                    <br />
-                    {flag.question}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-        </section>
-        <section className={styles.form}>
-          <h2>Proposed recipe</h2>
-          <label>
-            Title
-            <input
-              value={typeof parsed?.title === "string" ? parsed.title : ""}
-              disabled={!parsed}
-              onChange={(e) => update("title", e.target.value)}
-            />
-          </label>
-          <label>
-            Notes
-            <textarea
-              value={typeof parsed?.notes === "string" ? parsed.notes : ""}
-              disabled={!parsed}
-              onChange={(e) => update("notes", e.target.value)}
-            />
-          </label>
-          <label>
-            Structured recipe JSON
-            <textarea
-              className={styles.code}
-              value={proposal}
-              onChange={(e) => {
-                setProposal(e.target.value);
-                setReviewed([]);
-              }}
-            />
-          </label>
-          <p>
-            Use ingredients and steps to edit the structure. Preserve existing
-            IDs when changing linked entries.
-          </p>
-          {draft.validation_errors.length > 0 && (
-            <ul aria-label="Validation errors">
-              {draft.validation_errors.map((issue, index) => (
-                <li key={index}>
-                  {issue.path}: {issue.message}
-                </li>
-              ))}
-            </ul>
-          )}
-          <label>
-            Import structured response JSON
-            <textarea
-              className={styles.code}
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-            />
-          </label>
-          <Button
-            variant="secondary"
-            disabled={!importText.trim() || action.isPending}
-            onClick={() => action.mutate("import")}
-          >
-            Import or retry
-          </Button>
-        </section>
-      </div>
+        <legend className="sr-only">Conversion editor</legend>
+        <div className={styles.columns}>
+          <section className={styles.form}>
+            <h2>Source</h2>
+            <pre className={styles.source}>{draft.source_text}</pre>
+            {draft.source_url && <p>Source URL · {draft.source_url}</p>}
+            {draft.attribution && <p>Attribution · {draft.attribution}</p>}
+            <p>Conversion method · {draft.conversion_metadata.method}</p>
+            {draft.flags.length > 0 && (
+              <fieldset>
+                <legend>Review ambiguities</legend>
+                {draft.flags.map((flag, index) => (
+                  <label className={styles.flag} key={index}>
+                    <input
+                      type="checkbox"
+                      checked={reviewed.includes(index)}
+                      onChange={(e) =>
+                        setReviewed(
+                          e.target.checked
+                            ? [...reviewed, index]
+                            : reviewed.filter((n) => n !== index),
+                        )
+                      }
+                    />
+                    <span>
+                      Line {flag.line} · {flag.kind} · {flag.text}
+                      <br />
+                      {flag.question}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </section>
+          <section className={styles.form}>
+            <h2>Proposed recipe</h2>
+            <label>
+              Title
+              <input
+                value={typeof parsed?.title === "string" ? parsed.title : ""}
+                disabled={!parsed}
+                onChange={(e) => update("title", e.target.value)}
+              />
+            </label>
+            <label>
+              Notes
+              <textarea
+                value={typeof parsed?.notes === "string" ? parsed.notes : ""}
+                disabled={!parsed}
+                onChange={(e) => update("notes", e.target.value)}
+              />
+            </label>
+            <label>
+              Structured recipe JSON
+              <textarea
+                className={styles.code}
+                value={proposal}
+                onChange={(e) => {
+                  setProposal(e.target.value);
+                  setReviewed([]);
+                }}
+              />
+            </label>
+            <p>
+              Use ingredients and steps to edit the structure. Preserve existing
+              IDs when changing linked entries.
+            </p>
+            {draft.validation_errors.length > 0 && (
+              <ul aria-label="Validation errors">
+                {draft.validation_errors.map((issue, index) => (
+                  <li key={index}>
+                    {issue.path}: {issue.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <ManualConversionPrompt source={draft.source_text} />
+            <label>
+              Import response file
+              <input
+                type="file"
+                accept=".json,.txt,application/json,text/plain"
+                onChange={async (event) => {
+                  const input = event.currentTarget;
+                  const file = input.files?.[0];
+                  if (!file) return;
+                  try {
+                    if (file.size > 200000)
+                      throw new Error("Response file is too large.");
+                    const content = await file.text();
+                    parseObject(content);
+                    setImportText(content);
+                    setFileError("");
+                  } catch (error) {
+                    setFileError(errorText(error));
+                  } finally {
+                    input.value = "";
+                  }
+                }}
+              />
+            </label>
+            {fileError && <p role="alert">{fileError}</p>}
+            <label>
+              Import structured response JSON
+              <textarea
+                className={styles.code}
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+              />
+            </label>
+            <Button
+              variant="secondary"
+              disabled={!importText.trim() || action.isPending}
+              onClick={() => action.mutate("import")}
+            >
+              Import or retry
+            </Button>
+          </section>
+        </div>
       </fieldset>
       <div className={styles.actions}>
-        <Button variant="secondary" disabled={action.isPending} onClick={() => action.mutate("reload")}>
+        <Button
+          variant="secondary"
+          disabled={action.isPending}
+          onClick={() => action.mutate("reload")}
+        >
           Reload saved draft
         </Button>
         <Button
