@@ -701,7 +701,21 @@ function RecipeDetailView({ id }: { id: number }) {
           <KitchenReference title={recipe.title}>
             {(monochrome) => <>
               {showEngineering ? (
+                <>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={showInventory}
+                    onChange={(event) => setShowInventory(event.target.checked)}
+                  />{" "}
+                  Show inventory availability
+                </label>
+                {showInventory && inventory.isLoading && <p role="status">Checking inventory...</p>}
+                {showInventory && inventory.isError && (
+                  <p role="alert">Could not check inventory. <Button variant="secondary" onClick={() => inventory.refetch()}>Retry</Button></p>
+                )}
                 <RecipeLayout
+                  inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined}
                   referenceMode
                   monochrome={monochrome}
                   layout={recipeLayout}
@@ -712,6 +726,7 @@ function RecipeDetailView({ id }: { id: number }) {
                   multiplier={hasScaling ? 1 : multiplier}
                   quantityLabel={scaledQuantityLabel}
                 />
+                </>
               ) : (
                 <section aria-label="Recipe instructions">
                   <h2>Ingredients</h2>

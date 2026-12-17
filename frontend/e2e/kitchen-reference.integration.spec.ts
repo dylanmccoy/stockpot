@@ -49,6 +49,8 @@ test("kitchen reference displays both formats without recording cooking", async 
   await page.getByRole("button", { name: "Engineering" }).click();
   await page.getByRole("button", { name: "Kitchen reference" }).tap();
   await expect(kitchen.getByRole("table", { name: /engineering table/i })).toBeVisible();
+  await kitchen.getByLabel("Show inventory availability").check();
+  await expect(kitchen.getByText(/compatible on hand/i)).toBeVisible();
   await expect(kitchen.getByText("Whisk the flour thoroughly.")).toBeVisible();
   await kitchen.getByRole("button", { name: "Exit kitchen reference" }).focus();
   await page.keyboard.press("Tab");
@@ -58,6 +60,8 @@ test("kitchen reference displays both formats without recording cooking", async 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Kitchen reference" }).click();
   await expect(kitchen.getByRole("table", { name: /engineering table/i })).toBeVisible();
+  await expect(kitchen.getByLabel("Show inventory availability")).toBeChecked();
+  await expect(kitchen.getByText(/compatible on hand/i)).toBeVisible();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
   await page.evaluate(() => document.exitFullscreen());
   await expect(kitchen).toBeHidden();
