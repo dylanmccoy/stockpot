@@ -528,15 +528,19 @@ function RecipeDetailView({ id }: { id: number }) {
     queryFn: () => recipesApi.get(id),
   });
 
+  const hasScaling = !!query.data && (
+    query.data.ingredients.some((row) => row.scaling && row.scaling.mode !== "linear") ||
+    query.data.step_actions.some((action) => action?.scaling)
+  );
   const hasChoices =
     Object.keys(selections).length > 0 ||
     !!query.data?.ingredients.some(
       (row) => row.optional || row.alternatives?.length,
     );
   const resolved = useQuery({
-    queryKey: ["recipe-resolved", id, selections],
-    queryFn: () => recipesApi.resolve(id, selections),
-    enabled: hasChoices,
+    queryKey: ["recipe-resolved", id, selections, hasScaling ? multiplier : 1],
+    queryFn: () => recipesApi.resolve(id, selections, hasScaling ? multiplier : 1),
+    enabled: hasChoices || hasScaling,
   });
   const saveDefaults = useMutation({
     mutationFn: () =>
@@ -622,12 +626,12 @@ function RecipeDetailView({ id }: { id: number }) {
   // The API returns ingredients ordered by position; sort defensively so the
   // screen still reads top-to-bottom if that ever slips (ticket: "in order").
   const ingredients = [
-    ...(hasChoices ? (resolved.data?.ingredients ?? []) : recipe.ingredients),
+    ...((hasChoices || hasScaling) ? (resolved.data?.ingredients ?? []) : recipe.ingredients),
   ].sort((a, b) => a.position - b.position);
   // The resolved response keeps the original step and ingredient identities,
   // even when an optional step is omitted or an ingredient is substituted.
   const displayRecipe: RecipeRead =
-    hasChoices && resolved.data
+    (hasChoices || hasScaling) && resolved.data
       ? {
           ...recipe,
           ...resolved.data,
@@ -636,7 +640,13 @@ function RecipeDetailView({ id }: { id: number }) {
               if (!resolved.data.step_ids.includes(balance.step_id)) return [];
               if (balance.source === "result") {
                 return resolved.data.step_ids.includes(balance.source_id)
-                  ? [balance]
+                  ? [hasScaling ? {
+                      ...balance,
+                      remaining: balance.remaining * (
+                        (resolved.data.step_actions[resolved.data.step_ids.indexOf(balance.source_id)]?.output_quantity ?? 0) /
+                        (recipe.step_actions[recipe.step_ids.indexOf(balance.source_id)]?.output_quantity || 1)
+                      ),
+                    } : balance]
                   : [];
               }
               const original = recipe.ingredients.find(
@@ -800,10 +810,10 @@ function RecipeDetailView({ id }: { id: number }) {
           )}
         </>
       )}
-      {hasChoices && resolved.isPending && (
+      {(hasChoices || hasScaling) && resolved.isPending && (
         <p role="status">Updating ingredient choices…</p>
       )}
-      {hasChoices && resolved.isError && (
+      {(hasChoices || hasScaling) && resolved.isError && (
         <div role="alert">
           <p>Could not resolve these ingredient choices.</p>
           <Button variant="secondary" onClick={() => setSelections({})}>
@@ -818,12 +828,12 @@ function RecipeDetailView({ id }: { id: number }) {
             value={multiplier}
             onChange={setMultiplier}
           />
-          {(!hasChoices || resolved.isSuccess) && (
+          {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
             <EngineeringTable
               recipe={displayRecipe}
               selection={traceSelection}
               onSelectionChange={setTraceSelection}
-              multiplier={multiplier}
+              multiplier={hasScaling ? 1 : multiplier}
               quantityLabel={scaledQuantityLabel}
             />
           )}
@@ -843,7 +853,7 @@ function RecipeDetailView({ id }: { id: number }) {
           </div>
           <ul className={styles.ingredients}>
             {ingredients.map((ing) => {
-              const qty = scaledQuantityLabel(ing, multiplier);
+              const qty = scaledQuantityLabel(ing, hasScaling ? 1 : multiplier);
               const note = ing.note?.trim();
               return (
                 <li key={ing.id} className={styles.ingredient}>
@@ -874,7 +884,7 @@ function RecipeDetailView({ id }: { id: number }) {
         selections={hasChoices ? selections : undefined}
         ready={!hasChoices || resolved.isSuccess}
       />
-      {hasChoices && (
+      {(hasChoices || hasScaling) && (
         <Button
           variant="secondary"
           disabled={!resolved.isSuccess}
@@ -899,15 +909,10 @@ function RecipeDetailView({ id }: { id: number }) {
         </section>
       )}
       {!showEngineering &&
-        Boolean(
-          hasChoices ? resolved.data?.steps.length : recipe.steps.length,
-        ) && (
+        Boolean(displayRecipe.steps.length) && (
           <section className={styles.section} aria-labelledby="steps-heading">
             <h2 id="steps-heading">Steps</h2>
-            {(hasChoices
-              ? resolved.data?.step_actions
-              : recipe.step_actions
-            )?.some(Boolean) && (
+            {displayRecipe.step_actions?.some(Boolean) && (
               <label>
                 <input
                   type="checkbox"
@@ -918,13 +923,9 @@ function RecipeDetailView({ id }: { id: number }) {
               </label>
             )}
             <ol className={styles.steps}>
-              {(hasChoices ? (resolved.data?.steps ?? []) : recipe.steps).map(
+              {displayRecipe.steps.map(
                 (step, i) => {
-                  const action = (
-                    hasChoices
-                      ? resolved.data?.step_actions
-                      : recipe.step_actions
-                  )?.[i];
+                  const action = displayRecipe.step_actions?.[i];
                   return (
                     <li key={i}>
                       {step}
@@ -937,7 +938,7 @@ function RecipeDetailView({ id }: { id: number }) {
                           <small key={balance.source + balance.source_id}>
                             {" · "}
                             {amountLabel(
-                              balance.remaining * multiplier,
+                              balance.remaining * (hasScaling ? 1 : multiplier),
                               balance.unit,
                             ) || "0 units"}{" "}
                             remaining
@@ -955,6 +956,7 @@ function RecipeDetailView({ id }: { id: number }) {
                             }),
                             ...action.equipment,
                             action.temperature,
+                            (action.batch_count ?? 1) > 1 ? `${action.batch_count} batches` : null,
                             action.active_minutes === null
                               ? null
                               : `${action.active_minutes} min active`,

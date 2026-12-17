@@ -9,6 +9,7 @@ from app.services.inventory_math import (
 from app.units import Dimension, from_base
 from app.normalize import normalize_name
 from app.services.recipe_choices import resolve_ingredients
+from app.services.scaling import scale
 
 
 def meal_requirements(dishes, stock):
@@ -24,7 +25,7 @@ def meal_requirements(dishes, stock):
         for ing in resolve_ingredients(recipe, selections):
             # Occurrences can repeat across dishes, so assign a unique request ID.
             key = len(sources)
-            quantity = None if ing.quantity is None else ing.quantity * multiplier
+            quantity = scale(ing.quantity, multiplier, ing.source.scaling)
             line = ReqLine(key, ing.item, normalize_name(ing.item), quantity, ing.unit)
             lines.append(line)
             sources[key] = {

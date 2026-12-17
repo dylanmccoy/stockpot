@@ -150,6 +150,10 @@ class RecipeIngredient(Base):
     )
 
     @property
+    def scaling(self) -> dict | None:
+        return self.options.data.get("scaling") if self.options else None
+
+    @property
     def optional(self) -> bool:
         return bool(self.options and self.options.data.get("optional", False))
 

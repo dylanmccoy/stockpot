@@ -13,6 +13,7 @@ import RecipeDetail from "./RecipeDetail";
 import type { FormatPreferences, RecipeActionRead } from "../types";
 
 const action: RecipeActionRead = {
+  batch_count: 1,
   mentions: [],
   label: "Mix flour",
   allocations: [],

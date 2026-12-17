@@ -143,8 +143,10 @@ function snapshotTableRecipe(dish: CookingDish) {
   const balances = (dish.source.allocation_balances ?? []).flatMap((balance) => {
     if (!ids.includes(balance.step_id)) return [];
     if (balance.source === "result") {
+      const original = dish.source.step_actions[dish.source.step_ids.indexOf(balance.source_id)]?.output_quantity;
+      const chosen = dish.steps.find((step) => step.id === balance.source_id)?.action?.output_quantity;
       return ids.includes(balance.source_id)
-        ? [{ ...balance, remaining: balance.remaining * dish.multiplier }]
+        ? [{ ...balance, remaining: balance.remaining * (original && chosen !== null && chosen !== undefined ? chosen / original : dish.multiplier) }]
         : [];
     }
     const original = dish.source.ingredients.find((row) => row.id === balance.source_id);

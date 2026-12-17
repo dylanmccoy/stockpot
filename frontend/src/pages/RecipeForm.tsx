@@ -14,6 +14,7 @@ import {
 } from "@tanstack/react-query";
 import { recipesApi } from "../api/recipes";
 import type {
+  ScalingRule,
   RecipeCreate,
   RecipeIngredientElement,
   RecipeIngredientIn,
@@ -45,6 +46,7 @@ import styles from "./RecipeForm.module.css";
 import { MentionTextarea } from "./MentionTextarea";
 import { renameMentions } from "./stepMentions";
 import type { MentionDraft } from "./RecipeActionEditor";
+import { ScalingEditor } from "./ScalingEditor";
 import {
   emptyAction,
   RecipeActionEditor,
@@ -61,6 +63,8 @@ let seq = 0;
 const uid = () => `r${++seq}`;
 
 export interface IngredientDraft {
+  scaling?: ScalingRule | null;
+  scalingChanged?: boolean;
   uid: string;
   serverId: number | null;
   choices?: {
@@ -224,6 +228,7 @@ function ingredientReadToDraft(row: RecipeIngredientRead): IngredientDraft {
   return {
     uid: uid(),
     serverId: row.id,
+    scaling: row.scaling,
     // exact stored value — the paste preview's short formatter would round a
     // high-precision quantity (e.g. 0.123456789) and a later PUT full-replace
     // would silently persist the rounded number (spec §10.3).
@@ -316,6 +321,7 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
               }),
               label: action.label,
               repairNeeds: action.repair_needs ?? [],
+              scaling: action.scaling,
               outputName: action.output_name ?? "",
               inputStepUids: (action.input_step_ids ?? []).flatMap((id) => {
                 const index = recipe.step_ids.indexOf(id);
@@ -401,12 +407,13 @@ function toIngredientElement(row: IngredientDraft): RecipeIngredientElement {
     row.origin === "paste" &&
     row.pristine &&
     row.serverId === null &&
-    !row.choices
+    !row.choices && !row.scaling
   ) {
     return row.raw;
   }
 
   const el: RecipeIngredientIn = { item: row.item.trim() };
+  if (row.scaling || row.scalingChanged) el.scaling = row.scaling ?? null;
   if (row.serverId !== null) el.id = row.serverId;
   if (row.origin === "paste" && row.pristine) el.raw_text = row.raw;
   const q = row.quantity.trim();
@@ -490,6 +497,7 @@ export function buildRecipeCreate(state: RecipeFormState): RecipeUpdate {
                       : null,
                   unit: a.mode === "amount" ? a.unit.trim() || null : null,
                 })),
+              scaling: action.scaling ?? null,
               label: action.label.trim(),
               repair_needs: action.repairNeeds ?? [],
               output_name: action.outputName.trim() || null,
@@ -636,6 +644,12 @@ function RecipeEditor({
     if (serverKey && fieldErrors[serverKey]) return fieldErrors[serverKey];
     if (field === "item") return clientErrors.rows[rowUid];
     return undefined;
+  }
+
+  function scalingError(rowUid: string) {
+    const index = submittedUidsRef.current.indexOf(rowUid);
+    const prefix = `ingredients.${index}.scaling`;
+    return Object.entries(fieldErrors).find(([key]) => index >= 0 && key.startsWith(prefix))?.[1];
   }
 
   function alternativeError(
@@ -1436,6 +1450,7 @@ function RecipeEditor({
                   Options for ingredient {i + 1}
                   {row.item ? ` · ${row.item}` : ""}
                 </summary>
+                <ScalingEditor label={`Scaling for ingredient ${i + 1}`} error={scalingError(row.uid)} value={row.scaling} onChange={(scaling) => setRow(row.uid, { scaling, scalingChanged: true })} />
                 <label>
                   <input
                     type="checkbox"

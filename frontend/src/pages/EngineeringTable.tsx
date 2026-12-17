@@ -603,6 +603,7 @@ export function EngineeringTable({
                           : ""}
                       </strong>
                       <small>{action.category}</small>
+                      {(action.action?.batch_count ?? 1) > 1 && <small>{action.action?.batch_count} batches</small>}
                       {traced.has(action.id) && (
                         <small>In selected trace</small>
                       )}

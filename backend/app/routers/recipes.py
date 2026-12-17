@@ -137,9 +137,11 @@ def _apply_ingredient_options(ingredients, elements):
     for ingredient, element in zip(ingredients, rows, strict=True):
         if not isinstance(element, RecipeIngredientIn):
             continue
-        if not (element.model_fields_set & {"optional", "default_included", "default_alternative", "alternatives"}):
+        if not (element.model_fields_set & {"optional", "default_included", "default_alternative", "alternatives", "scaling"}):
             continue
-        data = {
+        previous = dict(ingredient.options.data) if ingredient.options else {}
+        choice_fields = {"optional", "default_included", "default_alternative", "alternatives"}
+        data = previous.copy() if not (element.model_fields_set & choice_fields) else {
             "optional": element.optional,
             "default_included": element.default_included,
             "default_alternative": element.default_alternative,
@@ -148,6 +150,12 @@ def _apply_ingredient_options(ingredients, elements):
                 for alt in element.alternatives
             ],
         }
+        scaling = element.scaling.model_dump() if element.scaling else None
+        if "scaling" not in element.model_fields_set:
+            scaling = ingredient.scaling
+        data.pop("scaling", None)
+        if scaling:
+            data["scaling"] = scaling
         if data == {"optional": False, "default_included": True, "default_alternative": None, "alternatives": []}:
             ingredient.options = None
         elif ingredient.options:
@@ -322,7 +330,7 @@ def _apply_actions(
         if len(ids) != len(set(ids)) or not set(ids) <= valid_ids:
             raise _identity_error("Action ingredient")
         data = action.model_dump(exclude={
-            "ingredient_ids", "ingredient_positions", "input_step_ids",
+            "batch_count", "ingredient_ids", "ingredient_positions", "input_step_ids",
             "input_step_positions", "prerequisite_step_ids", "prerequisite_step_positions", "allocations", "mentions",
         })
         data["ingredient_ids"] = ids
@@ -519,6 +527,8 @@ def save_ingredient_defaults(recipe_id: int, payload: RecipeDefaultsRequest, db:
             "default_alternative": choice if isinstance(choice, str) else None,
             "alternatives": row.alternatives,
         }
+        if row.scaling:
+            data["scaling"] = row.scaling
         if row.options:
             row.options.data = data
         else:

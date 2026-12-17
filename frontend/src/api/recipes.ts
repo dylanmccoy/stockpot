@@ -30,8 +30,8 @@ export const recipesApi = {
       signal,
     ),
 
-  resolve: (id: number, selections: IngredientSelections) =>
-    client.post<ResolvedRecipe>(`/recipes/${id}/resolve`, { selections }),
+  resolve: (id: number, selections: IngredientSelections, multiplier = 1) =>
+    client.post<ResolvedRecipe>(`/recipes/${id}/resolve`, { selections, multiplier }),
   selectedAvailability: (
     id: number,
     multiplier: number,
