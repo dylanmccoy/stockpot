@@ -9,7 +9,7 @@ export function LocalConversion({
   onGenerate,
 }: {
   draftId: number;
-  onGenerate: (provider: string) => Promise<void>;
+  onGenerate: (provider: string, token: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [provider, setProvider] = useState("");
@@ -29,7 +29,10 @@ export function LocalConversion({
     onSuccess: (_result, name) => setTested(name),
     onError: () => setTested(""),
   });
-  const generate = useMutation({ mutationFn: onGenerate });
+  const generate = useMutation({
+    mutationFn: (request: { provider: string; token: string }) =>
+      onGenerate(request.provider, request.token),
+  });
 
   if (!open)
     return (
@@ -41,9 +44,18 @@ export function LocalConversion({
   return (
     <section className={styles.form}>
       <h2>Local AI conversion</h2>
-      <p>Choose a configured local provider. Manual editing remains available.</p>
+      <p>
+        Choose a configured local provider. Manual editing remains available.
+      </p>
       {providers.isPending && <p role="status">Loading local providers…</p>}
-      {providers.error && <p role="alert">{providers.error.message}</p>}
+      {providers.error && (
+        <div>
+          <p role="alert">{providers.error.message}</p>
+          <Button variant="secondary" onClick={() => void providers.refetch()}>
+            Retry providers
+          </Button>
+        </div>
+      )}
       {providers.data?.length === 0 && <p>No local providers configured.</p>}
       {!!providers.data?.length && (
         <label>
@@ -60,7 +72,9 @@ export function LocalConversion({
           >
             <option value="">Choose a provider</option>
             {providers.data.map((item) => (
-              <option key={item.name} value={item.name}>{item.name} · {item.model}</option>
+              <option key={item.name} value={item.name}>
+                {item.name} · {item.model}
+              </option>
             ))}
           </select>
         </label>
@@ -68,13 +82,40 @@ export function LocalConversion({
       {provider && (
         <>
           {preview.isPending && <p role="status">Loading request preview…</p>}
-          {preview.error && <p role="alert">{preview.error.message}</p>}
+          {preview.error && (
+            <div>
+              <p role="alert">{preview.error.message}</p>
+              <Button
+                variant="secondary"
+                onClick={() => void preview.refetch()}
+              >
+                Retry preview
+              </Button>
+            </div>
+          )}
+          <Button
+            variant="secondary"
+            disabled={preview.isFetching || generate.isPending}
+            onClick={() => {
+              setTested("");
+              generate.reset();
+              void preview.refetch();
+            }}
+          >
+            Refresh preview
+          </Button>
           {preview.data && (
             <>
-              <p>Destination · {preview.data.endpoint} · {preview.data.model}</p>
+              <p>
+                Destination · {preview.data.endpoint} · {preview.data.model}
+              </p>
               <label>
                 Material to send
-                <textarea className={styles.code} readOnly value={preview.data.prompt} />
+                <textarea
+                  className={styles.code}
+                  readOnly
+                  value={preview.data.prompt}
+                />
               </label>
             </>
           )}
@@ -82,19 +123,34 @@ export function LocalConversion({
             <Button
               variant="secondary"
               disabled={test.isPending || generate.isPending}
-              onClick={() => { setTested(""); test.mutate(provider); }}
+              onClick={() => {
+                setTested("");
+                test.mutate(provider);
+              }}
             >
               Test local provider
             </Button>
             <Button
-              disabled={tested !== provider || !preview.data || test.isPending || generate.isPending}
+              disabled={
+                tested !== provider ||
+                !preview.data ||
+                preview.isError ||
+                preview.isFetching ||
+                test.isPending ||
+                generate.isPending
+              }
               loading={generate.isPending}
-              onClick={() => generate.mutate(provider)}
+              onClick={() => {
+                if (preview.data)
+                  generate.mutate({ provider, token: preview.data.token });
+              }}
             >
               Request local draft
             </Button>
           </div>
-          {tested === provider && <p role="status">Local provider is available.</p>}
+          {tested === provider && (
+            <p role="status">Local provider is available.</p>
+          )}
           {test.error && <p role="alert">{test.error.message}</p>}
           {generate.error && <p role="alert">{generate.error.message}</p>}
         </>

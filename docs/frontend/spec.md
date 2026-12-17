@@ -236,11 +236,16 @@ provenance or null.
 Local conversion is opt-in. `GET /local-ai/providers` lists configured
 loopback providers. `POST /local-ai/providers/{name}/test` checks the model.
 `GET /{id}/local-ai/preview?provider={name}` returns the destination, model
-and exact prompt. `POST /{id}/local-ai` accepts `revision` and `provider`.
+and exact prompt with a preview token. `POST /{id}/local-ai` accepts `revision`, `provider` and `preview_token`.
 It updates the review draft through the shared import logic. Failures leave
 the draft unchanged and manual editing available. Approval remains explicit.
 
 ```ts
+interface LocalAIProvider { name: string; endpoint: string; model: string; }
+interface LocalAIPreview { endpoint: string; model: string; prompt: string; token: string; }
+interface LocalAIRequest { revision: number; provider: string; preview_token: string; }
+interface LocalAITest { available: boolean; }
+
 interface ConversionDraft {
   id: number;
   revision: number;

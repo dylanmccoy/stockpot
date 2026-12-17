@@ -23,6 +23,7 @@ import { E2E_REGISTRATION_CODE } from "./e2e/integration.env";
 
 const BACKEND_PORT = Number(process.env.RECIPE_E2E_BACKEND_PORT ?? 8971);
 const FRONTEND_PORT = Number(process.env.RECIPE_E2E_FRONTEND_PORT ?? 5273);
+const LOCAL_AI_PORT = BACKEND_PORT + 1000;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -38,6 +39,13 @@ export default defineConfig({
   projects: [{ name: "integration", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
+      command: "node e2e/local-ai-provider.cjs",
+      url: "http://127.0.0.1:" + LOCAL_AI_PORT + "/health",
+      env: { LOCAL_AI_PORT: String(LOCAL_AI_PORT) },
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+    {
       // Isolated backend: its own port + a throwaway DB file wiped per run
       // (never the developer's `backend/recipe.db`). Registration is opened
       // behind a code so the specs can seed users and drive sign-up.
@@ -48,6 +56,12 @@ export default defineConfig({
         RECIPE_DATABASE_URL: "sqlite:///./e2e-integration.db",
         RECIPE_ALLOW_REGISTRATION: "1",
         RECIPE_REGISTRATION_CODE: E2E_REGISTRATION_CODE,
+        RECIPE_LOCAL_AI_PROVIDERS: JSON.stringify({
+          kitchen: {
+            endpoint: "http://127.0.0.1:" + LOCAL_AI_PORT,
+            model: "cook:local",
+          },
+        }),
       },
       reuseExistingServer: !process.env.CI,
       stdout: "pipe",

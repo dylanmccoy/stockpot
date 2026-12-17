@@ -48,7 +48,17 @@ def _request(provider: LocalAIProvider, path: str, body: dict | None = None) -> 
         connection.close()
 
 
+def _require_local_only(provider: LocalAIProvider) -> None:
+    status = _request(provider, "/api/status")
+    cloud = status.get("cloud")
+    if not isinstance(cloud, dict) or cloud.get("disabled") is not True:
+        raise LocalAIError(
+            "Disable Ollama cloud features with OLLAMA_NO_CLOUD=1 and restart the local provider."
+        )
+
+
 def test_provider(provider: LocalAIProvider) -> None:
+    _require_local_only(provider)
     models = _request(provider, "/api/tags").get("models", [])
     if not isinstance(models, list) or not any(
         isinstance(model, dict) and model.get("name") == provider.model for model in models
@@ -56,16 +66,30 @@ def test_provider(provider: LocalAIProvider) -> None:
         raise LocalAIError("Configured model was not found on the local provider.")
 
 
-def generate(provider: LocalAIProvider, prompt: str) -> dict:
+def generate(provider: LocalAIProvider, prompt: str) -> tuple[dict, list[dict]]:
+    _require_local_only(provider)
     response = _request(provider, "/api/generate", {
         "model": provider.model, "prompt": prompt, "stream": False, "format": "json",
     })
     try:
-        result = json.loads(response["response"])
+        envelope = json.loads(response["response"])
+        result = envelope["recipe"]
+        uncertainties = envelope["uncertainties"]
+        if not isinstance(uncertainties, list) or len(uncertainties) > 100:
+            raise ValueError("Invalid uncertainties")
+        for flag in uncertainties:
+            if (
+                not isinstance(flag, dict)
+                or flag.get("kind") not in {"ingredient", "quantity", "allocation", "dependency", "timing", "yield", "link"}
+                or not isinstance(flag.get("text"), str) or not flag["text"].strip()
+                or not isinstance(flag.get("question"), str) or not flag["question"].strip()
+                or len(flag["text"]) > 500 or len(flag["question"]) > 500
+            ):
+                raise ValueError("Invalid uncertainty")
         if not isinstance(result, dict) or not isinstance(result.get("title"), str) or not result["title"].strip():
             raise ValueError("Missing title")
         if not all(isinstance(result.get(key), list) and result[key] for key in ("ingredients", "steps")):
             raise ValueError("Missing ingredients or steps")
-        return result
+        return result, uncertainties
     except (KeyError, TypeError, ValueError) as error:
         raise LocalAIError("Local provider returned an incomplete or invalid recipe. Retry or continue manually.", 422) from error

@@ -14,7 +14,9 @@ from app.schemas.preferences import (
     RecipeFormat,
     RecipeFormatUpdate,
 )
-from app.schemas.conversion_drafts import DraftEdit, DraftImport, DraftRead, DraftRevision, DraftStart
+from app.schemas.conversion_drafts import (
+    DraftEdit, DraftImport, DraftRead, DraftRevision, DraftStart, LocalDraftRequest,
+)
 from app.schemas.common import ORMModel
 from app.schemas.cook_logs import (
     CookDeductionRead,
@@ -64,7 +66,7 @@ from app.schemas.recipe import (
 
 __all__ = [
     # Conversion drafts
-    "DraftEdit", "DraftImport", "DraftRead", "DraftRevision", "DraftStart",
+    "DraftEdit", "DraftImport", "DraftRead", "DraftRevision", "DraftStart", "LocalDraftRequest",
     # Common
     "ORMModel",
     # Auth
