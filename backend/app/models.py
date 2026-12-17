@@ -452,3 +452,28 @@ class CookingSession(Base):
     revision: Mapped[int] = mapped_column(Integer, default=1)
     snapshot: Mapped[dict] = mapped_column(JSON)
     progress: Mapped[dict] = mapped_column(JSON)
+
+
+class UserFormatPreference(Base):
+    """A reader's default recipe presentation."""
+
+    __tablename__ = "user_format_preferences"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    format: Mapped[str] = mapped_column(String(20), nullable=False)
+
+
+class RecipeFormatOverride(Base):
+    """A reader's presentation choice for a single recipe."""
+
+    __tablename__ = "recipe_format_overrides"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    recipe_id: Mapped[int] = mapped_column(
+        ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True
+    )
+    format: Mapped[str] = mapped_column(String(20), nullable=False)

@@ -8,6 +8,12 @@ from app.schemas.auth import (
     UserMini,
     UserRead,
 )
+from app.schemas.preferences import (
+    DefaultFormatUpdate,
+    FormatPreferences,
+    RecipeFormat,
+    RecipeFormatUpdate,
+)
 from app.schemas.common import ORMModel
 from app.schemas.cook_logs import (
     CookDeductionRead,
@@ -65,6 +71,11 @@ __all__ = [
     "UserMini",
     "UserRead",
     "TokenResponse",
+    # Preferences
+    "RecipeFormat",
+    "FormatPreferences",
+    "DefaultFormatUpdate",
+    "RecipeFormatUpdate",
     # Recipe
     "RecipeActionIn",
     "RecipeActionRead",

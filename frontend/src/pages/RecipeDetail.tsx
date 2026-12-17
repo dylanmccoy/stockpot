@@ -47,6 +47,7 @@ import {
 import type { BadgeTone, Column } from "../components";
 import styles from "./RecipeDetail.module.css";
 import { EngineeringTable } from "./EngineeringTable";
+import { useRecipeFormat } from "./useRecipeFormat";
 
 // RecipeDetail — body + multiplier (spec §10.4, body Phase 3), the availability
 // table (Phase 4), the cook action (Phase 5), and the per-recipe made-history
@@ -516,9 +517,8 @@ function RecipeDetailView({ id }: { id: number }) {
       : 1,
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [format, setFormat] = useState<"traditional" | "engineering">(
-    "traditional",
-  );
+  const presentation = useRecipeFormat(id, user?.id);
+  const format = presentation.format;
 
   // One query per screen; request cancellation buys nothing here, so the
   // adapter's optional `signal` is left unused (matches RecipeList).
@@ -610,6 +610,10 @@ function RecipeDetailView({ id }: { id: number }) {
     );
   }
 
+  if (presentation.loading) {
+    return <p role="status">Loading format preferences…</p>;
+  }
+
   const recipe: RecipeRead = query.data;
   const hasEngineering = recipe.step_actions.some(Boolean);
   const showEngineering = format === "engineering" && hasEngineering;
@@ -684,7 +688,18 @@ function RecipeDetailView({ id }: { id: number }) {
             them.
           </p>
         )}
-        <Link to={{ pathname: "/cooking/new", search: new URLSearchParams({ recipe: String(id), multiplier: String(multiplier), selections: JSON.stringify(selections) }).toString() }}>Start self-paced cooking</Link>
+        <Link
+          to={{
+            pathname: "/cooking/new",
+            search: new URLSearchParams({
+              recipe: String(id),
+              multiplier: String(multiplier),
+              selections: JSON.stringify(selections),
+            }).toString(),
+          }}
+        >
+          Start self-paced cooking
+        </Link>
         <Button variant="danger" onClick={() => setConfirmOpen(true)}>
           Delete recipe
         </Button>
@@ -713,27 +728,57 @@ function RecipeDetailView({ id }: { id: number }) {
         </p>
       )}
 
-      {hasEngineering && (
-        <div
-          className={styles.formatControls}
-          role="group"
-          aria-label="Recipe format"
+      <div
+        className={styles.formatControls}
+        role="group"
+        aria-label="Recipe format"
+      >
+        <Button
+          variant="secondary"
+          aria-pressed={format === "traditional"}
+          onClick={() => presentation.select("traditional")}
         >
-          <Button
-            variant="secondary"
-            aria-pressed={format === "traditional"}
-            onClick={() => setFormat("traditional")}
-          >
-            Traditional
+          Traditional
+        </Button>
+        <Button
+          variant="secondary"
+          aria-pressed={format === "engineering"}
+          onClick={() => presentation.select("engineering")}
+        >
+          Engineering
+        </Button>
+      </div>
+      {presentation.canSave && (
+        <div className={styles.formatControls}>
+          <Button variant="secondary" onClick={presentation.setDefault}>
+            Set as my default
           </Button>
-          <Button
-            variant="secondary"
-            aria-pressed={format === "engineering"}
-            onClick={() => setFormat("engineering")}
-          >
-            Engineering
-          </Button>
+          {presentation.override && (
+            <Button variant="secondary" onClick={presentation.clear}>
+              Use default for this recipe
+            </Button>
+          )}
         </div>
+      )}
+      {presentation.loadError && (
+        <p role="alert">
+          Could not load format preferences.{" "}
+          <Button variant="secondary" onClick={() => void presentation.retry()}>
+            Retry format preferences
+          </Button>
+        </p>
+      )}
+      {format === "engineering" && !hasEngineering && (
+        <section
+          className={styles.section}
+          aria-label="Set up engineering view"
+        >
+          <p>
+            This recipe has no linked actions yet. Its traditional instructions
+            remain available.
+          </p>
+          <Link to={`/recipes/${id}/edit`}>Link steps manually</Link>
+        </section>
       )}
       {hasChoices && (
         <>
