@@ -37,7 +37,14 @@ test("read a saved steak dinner and a temporary variation without starting cooki
     },
     {
       title: "Peppercorn sauce",
-      ingredients: [{ item: "butter", quantity: 10, unit: "g", alternatives: [{ item: "olive oil", quantity: 15, unit: "ml" }] }],
+      ingredients: [
+        {
+          item: "butter",
+          quantity: 10,
+          unit: "g",
+          alternatives: [{ item: "olive oil", quantity: 15, unit: "ml" }],
+        },
+      ],
       action: "Simmer sauce",
     },
   ];
@@ -105,7 +112,9 @@ test("read a saved steak dinner and a temporary variation without starting cooki
   await expect(table.getByText("1350 g")).toBeVisible();
   await expect(table.getByText("120 g")).toBeVisible();
   await expect(table.getByText("10 g")).toBeVisible();
-  await page.getByLabel("Choice for butter").selectOption({ label: "olive oil · 15 ml" });
+  await page
+    .getByLabel("Choice for butter")
+    .selectOption({ label: "olive oil · 15 ml" });
   await expect(table.getByText("15 ml")).toBeVisible();
   await page.getByLabel("Choice for butter").selectOption("-1");
   await expect(table.getByText("10 g")).toBeVisible();
@@ -118,6 +127,22 @@ test("read a saved steak dinner and a temporary variation without starting cooki
   await expect(page.getByText("120 g")).toBeVisible();
   await page.getByRole("button", { name: "Full table" }).click();
   await expect(table).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const scrollRegion = page.getByRole("region", {
+    name: "Scrollable Meal engineering table",
+  });
+  await expect(scrollRegion).toBeVisible();
+  await expect(table.getByText("120 g")).toBeVisible();
+  expect(
+    await scrollRegion.evaluate(
+      (element) => getComputedStyle(element).overflowX,
+    ),
+  ).toBe("auto");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
 
   const savedAgain = await (
     await request.get(`/api/meals/${meal.id}`, { headers })
