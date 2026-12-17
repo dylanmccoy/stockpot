@@ -27,38 +27,53 @@ export function orderedRows<T extends { id: number }>(rows: T[], order: number[]
 export function arrangeBranches<T extends DiagramAction>(
   automatic: T[][], layout: DiagramLayout,
 ): T[][] {
-  const stages = automatic.map((stage) => [...stage]);
-  for (const saved of layout.branches) {
-    for (const id of saved) {
-      const stage = stages.find((group) => group.some((action) => action.id === id));
-      if (stage) {
-        const index = stage.findIndex((action) => action.id === id);
-        stage.push(...stage.splice(index, 1));
+  if (!layout.branches.length) return automatic;
+  const preferred = new Map<number, { stage: number; position: number }>();
+  layout.branches.forEach((group, stage) => group.forEach((id, position) => {
+    if (!preferred.has(id)) preferred.set(id, { stage, position });
+  }));
+  const placed: Array<{ action: T; originalStage: number; stage: number; position: number }> = [];
+  // The automatic stages are already in dependency order. Preserve constraints
+  // between stages while applying the saved position to each surviving action.
+  automatic.forEach((group, originalStage) => {
+    group.forEach((action, originalPosition) => {
+      const saved = preferred.get(action.id);
+      let stage = saved?.stage ?? originalStage;
+      for (const prior of placed) {
+        if (prior.originalStage < originalStage && !canSwapStages([prior.action], [action]))
+          stage = Math.max(stage, prior.stage + 1);
       }
-    }
+      placed.push({ action, originalStage, stage, position: saved?.position ?? originalPosition });
+    });
+  });
+  const groups = new Map<number, typeof placed>();
+  for (const item of placed) {
+    const group = groups.get(item.stage) ?? [];
+    group.push(item);
+    groups.set(item.stage, group);
   }
-  // Replay adjacent stage moves only when they cannot cross a dependency or
-  // an ingredient use. Changed or deleted elements fall back to automatic.
-  const desired = layout.branches.map((group) => group[0]);
-  const rank = new Map(desired.map((id, index) => [id, index]));
-  for (let pass = 0; pass < stages.length; pass++) {
-    for (let i = 0; i + 1 < stages.length; i++) {
-      const left = stages[i], right = stages[i + 1];
-      const stageRank = (group: T[]) => Math.min(...group.map((a) => rank.get(a.id) ?? Infinity));
-      if (stageRank(left) > stageRank(right) && canSwapStages(left, right))
-        [stages[i], stages[i + 1]] = [right, left];
-    }
-  }
-  return stages;
+  return [...groups.entries()].sort(([a], [b]) => a - b).map(([, group]) =>
+    group.sort((a, b) => a.position - b.position).map((item) => item.action)
+  );
 }
 
 export function canSwapStages<T extends DiagramAction>(left: T[], right: T[]): boolean {
   return left.every((a) => right.every((b) => {
     if (!a.action || !b.action) return false;
-    if ([...a.rows].some((id) => b.rows.has(id))) return false;
     const depends = (x: T, y: T) =>
-      [...(x.action?.input_step_ids ?? []), ...(x.action?.prerequisite_step_ids ?? [])].includes(y.id);
-    return !depends(a, b) && !depends(b, a);
+      [...(x.action?.input_step_ids ?? []), ...(x.action?.prerequisite_step_ids ?? []),
+       ...(x.action?.allocations ?? []).filter((link) => link.source === "result").map((link) => link.source_id),
+       ...(x.action?.mentions ?? []).filter((link) => link.source === "result").map((link) => link.source_id)].includes(y.id);
+    if (depends(a, b) || depends(b, a)) return false;
+    const ingredients = (x: T) => new Set([
+      ...(x.action?.ingredient_ids ?? []),
+      ...(x.action?.allocations ?? []).filter((link) => link.source === "ingredient").map((link) => link.source_id),
+      ...(x.action?.mentions ?? []).filter((link) => link.source === "ingredient").map((link) => link.source_id),
+    ]);
+    const allocated = (x: T, id: number) =>
+      (x.action?.allocations ?? []).some((link) => link.source === "ingredient" && link.source_id === id);
+    const other = ingredients(b);
+    return ![...ingredients(a)].some((id) => other.has(id) && !(allocated(a, id) && allocated(b, id)));
   }));
 }
 

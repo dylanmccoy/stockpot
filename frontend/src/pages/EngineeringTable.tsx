@@ -563,7 +563,7 @@ export function EngineeringTable({
                 Ingredient / amount
               </th>
               {stages.map((stage, index) => (
-                <th scope="colgroup" colSpan={stage.length} key={index}>
+                <th scope="colgroup" colSpan={stage.length} key={index} data-width={stage.length === 1 ? refinements.widths[stage[0].id] : undefined}>
                   Stage {index + 1}
                 </th>
               ))}

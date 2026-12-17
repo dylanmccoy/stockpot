@@ -8,7 +8,7 @@ import {
 const action = (id: number, rows: number[], dependencies: number[] = []) => ({
   id,
   rows: new Set(rows),
-  action: { input_step_ids: dependencies, prerequisite_step_ids: [] } as unknown as RecipeActionRead,
+  action: { input_step_ids: dependencies, prerequisite_step_ids: [], ingredient_ids: rows, allocations: [], mentions: [] } as unknown as RecipeActionRead,
 });
 
 describe("diagram refinements", () => {
@@ -28,6 +28,22 @@ describe("diagram refinements", () => {
       ...emptyDiagramLayout(), branches: [[9, 3, 2]],
     });
     expect(stages[0].map((a) => a.id)).toEqual([3, 2]);
+  });
+
+  it("retains surviving stage positions after deletion and moves independent branches", () => {
+    const a = action(10, [1]), b = action(20, [2]), c = action(30, [3], [10]);
+    const moved = arrangeBranches([[a, b], [c]], {
+      ...emptyDiagramLayout(), branches: [[10], [30], [20]],
+    });
+    expect(moved.map((group) => group.map((item) => item.id))).toEqual([[10], [30], [20]]);
+    const deleted = arrangeBranches([[b], [c]], {
+      ...emptyDiagramLayout(), branches: [[20, 99], [10], [30]],
+    });
+    expect(deleted.flat().map((item) => item.id)).toEqual([20, 30]);
+    const invalid = arrangeBranches([[a], [c]], {
+      ...emptyDiagramLayout(), branches: [[30], [10]],
+    });
+    expect(invalid.flat().map((item) => item.id)).toEqual([10, 30]);
   });
 
   it("persists widths and order and recovers from invalid stored data", () => {
