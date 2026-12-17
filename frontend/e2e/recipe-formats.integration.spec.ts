@@ -100,11 +100,16 @@ test("format preferences survive reload and stay personal", async ({
   await page.getByLabel("Timer name").fill("Rest");
   await page.getByLabel("Minutes").fill("2");
   await page.getByRole("button", { name: "Start timer" }).click();
-  await page.getByLabel("Show engineering table").check();
+  await page.getByLabel("Show engineering view").check();
   await expect(
     page.getByRole("table", { name: /engineering table/i }),
   ).toBeVisible();
-  await page.getByLabel("Show engineering table").uncheck();
+  await page.getByRole("button", { name: "Vertical", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+  await expect(page.getByLabel("Mix flour", { exact: true })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Pause timer" })).toBeVisible();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await page.getByLabel("Show engineering view").uncheck();
   await expect(page.getByLabel("Mix flour", { exact: true })).toBeChecked();
   await expect(page.getByRole("button", { name: "Pause timer" })).toBeVisible();
   await expect(page.getByText("Session active")).toBeVisible();

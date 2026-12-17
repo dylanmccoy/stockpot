@@ -95,6 +95,7 @@ test("trace independent reserves across a long scaled table and restore focus", 
   const recipe = await response.json();
   await page.goto(`/recipes/${recipe.id}`);
   await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
   const table = page.getByRole("table", { name: /engineering table/i });
   const source = table.getByRole("button", {
     name: "Reserved water [A]",

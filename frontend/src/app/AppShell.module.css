@@ -1,4 +1,5 @@
 .shell {
+  container-type: inline-size;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -168,6 +169,53 @@
 
   .main {
     padding-bottom: calc(var(--shell-tabbar-h) + var(--space-5));
+  }
+}
+
+/* Reflow navigation when enlarged text leaves too little room for a tab bar. */
+@container (max-width: 24rem) {
+  .topbar {
+    height: auto;
+    min-height: var(--shell-topbar-h);
+    flex-wrap: wrap;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .nav {
+    position: static;
+    order: 2;
+    width: 100%;
+    height: auto;
+    background: transparent;
+  }
+
+  .nav ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1);
+  }
+
+  .navlink {
+    height: auto;
+    flex-direction: row;
+    justify-content: flex-start;
+    overflow-wrap: anywhere;
+  }
+
+  .userMenu {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .userTrigger {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .main {
+    min-width: 0;
+    padding-bottom: var(--space-5);
   }
 }
 
