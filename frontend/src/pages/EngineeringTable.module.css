@@ -162,3 +162,16 @@
     outline: none;
   }
 }
+
+.scroll td[data-width="compact"],
+.scroll th[data-width="compact"] {
+  min-width: 7rem;
+  width: 7rem;
+  max-width: 7rem;
+}
+.scroll td[data-width="wide"],
+.scroll th[data-width="wide"] {
+  min-width: 20rem;
+  width: 20rem;
+  max-width: 20rem;
+}

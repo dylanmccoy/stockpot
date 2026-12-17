@@ -1160,6 +1160,9 @@ test("engineering table keeps ingredients pinned across a long recipe", async ({
     name: "Scrollable engineering table",
   });
   const ingredient = scroll.getByRole("rowheader", { name: /Flour/ });
+  // Position the table vertically before testing horizontal scrolling. Page
+  // controls above it can leave the final action below the browser viewport.
+  await scroll.evaluate((element) => element.scrollIntoView({ block: "center", inline: "nearest" }));
   await expect(ingredient).toBeVisible();
   const before = await ingredient.boundingBox();
   const overflow = await scroll.evaluate((element) => {

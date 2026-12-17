@@ -1,3 +1,6 @@
+import { foodSources } from "./foodSources";
+import { DiagramRefinement } from "./DiagramRefinement";
+import { arrangeBranches, orderedRows, readDiagramLayout, saveDiagramLayout, type DiagramLayout } from "./diagramLayout";
 import { InventoryOverlay } from "./InventoryOverlay";
 import type { AvailabilityLine } from "../types";
 import { useEffect, useId, useRef, useState } from "react";
@@ -57,25 +60,7 @@ interface StageAction {
   category: Category;
 }
 
-export function foodSources(
-  action: RecipeActionRead | null | undefined,
-  source: "ingredient" | "result",
-): number[] {
-  if (!action) return [];
-  return [
-    ...new Set([
-      ...(source === "ingredient"
-        ? action.ingredient_ids
-        : action.input_step_ids),
-      ...(action.allocations ?? [])
-        .filter((link) => link.source === source)
-        .map((link) => link.source_id),
-      ...(action.mentions ?? [])
-        .filter((link) => link.source === source)
-        .map((link) => link.source_id),
-    ]),
-  ];
-}
+export { foodSources } from "./foodSources";
 
 function sourceRows(
   recipe: RecipeRead,
@@ -348,6 +333,13 @@ export function EngineeringTable({
   ) => string;
 }) {
   const headingId = useId();
+  const layoutKey = `recipe.diagram-layout.${recipe.id}`;
+  const [refinements, setRefinements] = useState(() => readDiagramLayout(layoutKey));
+  useEffect(() => setRefinements(readDiagramLayout(layoutKey)), [layoutKey]);
+  const updateRefinements = (next: DiagramLayout) => {
+    setRefinements(next);
+    saveDiagramLayout(layoutKey, next);
+  };
   const [localMonochrome, setMonochrome] = useState(false);
   const monochrome = forcedMonochrome ?? localMonochrome;
   const [localSelection, setLocalSelection] = useState<TraceSelection | null>(
@@ -415,7 +407,7 @@ export function EngineeringTable({
   const original = [...recipe.ingredients].sort(
     (a, b) => a.position - b.position,
   );
-  const stages = buildStages(recipe, new Set(original.map((i) => i.id)));
+  const stages = arrangeBranches(buildStages(recipe, new Set(original.map((i) => i.id))), refinements);
   const actions = stages.flat();
   // Place ingredients used together near each other, retaining their saved
   // order for ties. Remaining noncontiguous inputs use a matching reference.
@@ -464,8 +456,9 @@ export function EngineeringTable({
       : (recipe.step_actions[recipe.step_ids.indexOf(id)]?.output_name ??
         "Result");
   const needsMethod = actions.some((action) => action.rows.has(-1));
+  const arrangedIngredients = orderedRows(ingredients, refinements.rows);
   const rows = [
-    ...ingredients.map((ingredient) => ({ id: ingredient.id, ingredient })),
+    ...arrangedIngredients.map((ingredient) => ({ id: ingredient.id, ingredient })),
     ...(needsMethod ? [{ id: -1, ingredient: null }] : []),
   ];
   return (
@@ -485,6 +478,12 @@ export function EngineeringTable({
           Monochrome
         </label>}
       </div>
+      {!referenceMode && <DiagramRefinement
+        rows={arrangedIngredients}
+        stages={stages}
+        layout={refinements}
+        onChange={updateRefinements}
+      />}
       {selection && (
         <section
           ref={panel}
@@ -547,7 +546,7 @@ export function EngineeringTable({
                 Ingredient / amount
               </th>
               {stages.map((stage, index) => (
-                <th scope="colgroup" colSpan={stage.length} key={index}>
+                <th scope="colgroup" colSpan={stage.length} key={index} data-width={stage.length === 1 ? refinements.widths[stage[0].id] : undefined}>
                   Stage {index + 1}
                 </th>
               ))}
@@ -599,7 +598,7 @@ export function EngineeringTable({
                       .slice(actionIndex + 1)
                       .some((a) => a.rows.has(row.id));
                     return (
-                      <td key={action.id} className={styles.waiting}>
+                      <td key={action.id} className={styles.waiting} data-width={refinements.widths[action.id]}>
                         {future ? (
                           <span className="sr-only">Waiting</span>
                         ) : (
@@ -617,6 +616,7 @@ export function EngineeringTable({
                         key={action.id}
                         rowSpan={span}
                         className={styles.action}
+                        data-width={refinements.widths[action.id]}
                         data-traced={traced.has(action.id) ? "true" : undefined}
                       >
                         See {reference(action.index)}
@@ -627,6 +627,7 @@ export function EngineeringTable({
                       key={action.id}
                       rowSpan={span}
                       className={styles.action}
+                      data-width={refinements.widths[action.id]}
                       data-category={action.category}
                       data-traced={traced.has(action.id) ? "true" : undefined}
                     >
