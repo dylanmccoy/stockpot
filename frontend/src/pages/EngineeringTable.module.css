@@ -119,3 +119,43 @@
 .monochrome .action {
   background: var(--color-surface);
 }
+
+.traceButton {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+}
+
+.traceButton[aria-pressed="true"],
+.action[data-traced="true"] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.traceButton:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.tracePanel {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+@media print {
+  .tracePanel,
+  .traceButton[aria-label^="Details for"] {
+    display: none;
+  }
+  .traceButton {
+    text-decoration: none;
+    outline: none;
+  }
+}

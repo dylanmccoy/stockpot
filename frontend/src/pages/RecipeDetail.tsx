@@ -46,7 +46,7 @@ import {
 } from "../components";
 import type { BadgeTone, Column } from "../components";
 import styles from "./RecipeDetail.module.css";
-import { EngineeringTable } from "./EngineeringTable";
+import { EngineeringTable, type TraceSelection } from "./EngineeringTable";
 import { useRecipeFormat } from "./useRecipeFormat";
 
 // RecipeDetail — body + multiplier (spec §10.4, body Phase 3), the availability
@@ -478,6 +478,7 @@ function RecipeDetailView({ id }: { id: number }) {
   const user = useContext(AuthContext)?.user;
   const selections = parseIngredientSelections(searchParams.get("selections"));
   const [showActions, setShowActions] = useState(false);
+  const [traceSelection, setTraceSelection] = useState<TraceSelection | null>(null);
   const setSelections = (next: IngredientSelections) => {
     const dishKey = searchParams.get("mealDish");
     if (user && dishKey) {
@@ -820,6 +821,8 @@ function RecipeDetailView({ id }: { id: number }) {
           {(!hasChoices || resolved.isSuccess) && (
             <EngineeringTable
               recipe={displayRecipe}
+              selection={traceSelection}
+              onSelectionChange={setTraceSelection}
               multiplier={multiplier}
               quantityLabel={scaledQuantityLabel}
             />
