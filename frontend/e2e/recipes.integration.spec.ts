@@ -1349,6 +1349,11 @@ test("inline mentions and selectors share identities after editing", async ({
     page.getByRole("heading", { name: "Mention batter" }),
   ).toBeVisible();
   const id = Number(new URL(page.url()).pathname.split("/").pop());
+  await page.getByRole("button", { name: "Engineering", exact: true }).press("Enter");
+  const table = page.getByRole("table", { name: /engineering table/i });
+  await expect(table.getByText("Uses batter", { exact: true })).toBeVisible();
+  await table.locator("details").filter({ hasText: "Fold batter" }).getByText("Full instruction").press("Enter");
+  await expect(table.getByText("Fold batter", { exact: true })).toBeVisible();
   await page.goto(`/recipes/${id}/edit`);
   await expect(page.getByLabel("Step 2", { exact: true })).toHaveValue("Fold batter");
   await expect(
