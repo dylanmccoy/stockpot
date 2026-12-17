@@ -717,13 +717,30 @@ function RecipeDetailView({ id }: { id: number }) {
                   <h2>Ingredients</h2>
                   <ul>{ingredients.map((ing) => (
                     <li key={ing.id}>
-                      {[scaledQuantityLabel(ing, hasScaling ? 1 : multiplier) || "To taste", ing.item, ing.note].filter(Boolean).join(" · ")}
+                      {[scaledQuantityLabel(ing, hasScaling ? 1 : multiplier) || "To taste", ing.item, ing.note?.trim().toLowerCase() !== "to taste" ? ing.note : null].filter(Boolean).join(" · ")}
                     </li>
                   ))}</ul>
                   <h2>Steps</h2>
-                  <ol>{displayRecipe.steps.map((step, index) => (
-                    <li key={displayRecipe.step_ids[index] ?? index}>{step}</li>
-                  ))}</ol>
+                  <ol>{displayRecipe.steps.map((step, index) => {
+                    const action = displayRecipe.step_actions[index];
+                    return (
+                      <li key={displayRecipe.step_ids[index] ?? index}>
+                        {step}
+                        {action && <p>{[
+                          action.label, ...action.equipment, action.temperature,
+                          action.active_minutes === null ? null : `${action.active_minutes} min active`,
+                          action.passive_minutes === null ? null : `${action.passive_minutes} min waiting`,
+                        ].filter(Boolean).join(" · ")}</p>}
+                        {(displayRecipe.allocation_balances ?? [])
+                          .filter(balance => balance.step_id === displayRecipe.step_ids[index])
+                          .map(balance => (
+                            <small key={balance.source + balance.source_id}> · {amountLabel(
+                              balance.remaining * (hasScaling ? 1 : multiplier), balance.unit
+                            ) || "0 units"} remaining</small>
+                          ))}
+                      </li>
+                    );
+                  })}</ol>
                 </section>
               )}
               {recipe.notes.trim() && <section><h2>Notes</h2><p>{recipe.notes}</p></section>}

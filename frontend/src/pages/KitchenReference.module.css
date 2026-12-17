@@ -19,12 +19,13 @@
 .content { margin-top: var(--space-4); }
 .content li { margin-block: var(--space-3); }
 .panel[data-density="compact"] .content li { margin-block: var(--space-1); }
-.panel[data-size="large"] .content { font-size: 1.25rem; }
-.panel[data-size="extra"] .content { font-size: 1.5rem; }
+.panel[data-density="compact"] .content :global(td),
+.panel[data-density="compact"] .content :global(th) { padding: var(--space-1); }
+.panel[data-size="large"] .content { font-size: 1.25rem; --font-size-sm: 1.125rem; }
+.panel[data-size="extra"] .content { font-size: 1.5rem; --font-size-sm: 1.35rem; }
 .panel[data-mono="true"] {
   --color-accent: var(--color-text);
   --color-ok: var(--color-muted);
   --color-warn: var(--color-muted);
 }
-.panel[data-mono="true"] .content :global(td) { background: var(--color-surface); }
 @media print { .panel { display: none; } }

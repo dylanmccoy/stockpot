@@ -60,6 +60,10 @@ export function KitchenReference({ title, children }: {
     if (!open) return;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const siblings = Array.from(document.body.children).filter(
+      (element) => element !== panel.current && !element.hasAttribute("inert")
+    );
+    siblings.forEach((element) => element.setAttribute("inert", ""));
     const onFullscreen = () => {
       if (document.fullscreenElement === panel.current) native.current = true;
       else if (native.current) close();
@@ -73,19 +77,19 @@ export function KitchenReference({ title, children }: {
       const elements = [...panel.current.querySelectorAll<HTMLElement>(
         'button:not([disabled]), select:not([disabled]), input:not([disabled]), a[href], summary, [tabindex="0"]'
       )].filter((element) => element.getClientRects().length > 0);
+      event.preventDefault();
       if (!elements.length) return;
-      if (event.shiftKey && document.activeElement === elements[0]) {
-        event.preventDefault();
-        elements[elements.length - 1].focus();
-      } else if (!event.shiftKey && document.activeElement === elements[elements.length - 1]) {
-        event.preventDefault();
-        elements[0].focus();
-      }
+      const index = elements.indexOf(document.activeElement as HTMLElement);
+      const next = event.shiftKey
+        ? elements[index <= 0 ? elements.length - 1 : index - 1]
+        : elements[index < 0 || index === elements.length - 1 ? 0 : index + 1];
+      next.focus();
     };
     document.addEventListener("fullscreenchange", onFullscreen);
     document.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = overflow;
+      siblings.forEach((element) => element.removeAttribute("inert"));
       document.removeEventListener("fullscreenchange", onFullscreen);
       document.removeEventListener("keydown", onKey);
     };
