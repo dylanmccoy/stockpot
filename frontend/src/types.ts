@@ -237,7 +237,38 @@ export interface RecipeBase {
   steps: string[]; // <= 100 items, each <= 2000; ordered
 }
 
-export type RecipeCreate = Omit<RecipeBase, "steps"> & {
+export interface RecipeComponent {
+  recipe_id: number;
+  recipe_created_at: ISODateTime;
+  amount: number;
+  unit: string | null;
+  batch: string;
+}
+
+export interface PlannedRecipeComponent {
+  path: string;
+  recipe_id: number;
+  title: string;
+  steps: string[];
+  yield_quantity: number;
+  yield_unit: string;
+  required_amount: number;
+  multiplier: number;
+}
+
+export interface RecipeComponentPlan {
+  batches: PlannedRecipeComponent[];
+  issues: string[];
+  repairs: Array<{ recipe_id: number; message: string }>;
+}
+
+export interface RecipeComposition {
+  yield_quantity?: number | null;
+  yield_unit?: string | null;
+  components?: RecipeComponent[];
+}
+
+export type RecipeCreate = Omit<RecipeBase, "steps"> & RecipeComposition & {
   steps: RecipeStepElement[];
   ingredients: RecipeIngredientElement[];
 };
@@ -255,7 +286,7 @@ export interface ResolvedRecipe {
   step_actions: Array<RecipeActionRead | null>;
 }
 
-export type RecipeRead = RecipeBase & {
+export type RecipeRead = RecipeBase & RecipeComposition & {
   allocation_issues: string[];
   allocation_balances: Array<{
     step_id: number;

@@ -64,12 +64,27 @@ def _snapshot_recipe(db, recipe_id, multiplier, selections, created_at=None):
     }
 
 
+def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None):
+    """Snapshot each linked preparation once at its resolved scale."""
+    from app.services.recipe_components import component_plan
+
+    root = _snapshot_recipe(db, recipe_id, multiplier, selections, created_at)
+    recipe = get_recipe(db, recipe_id)
+    _, batches, issues, _ = component_plan(db, recipe, multiplier, selections)
+    if issues:
+        raise HTTPException(status_code=409, detail="; ".join(issues))
+    return [root, *[
+        _snapshot_recipe(db, batch["recipe_id"], batch["multiplier"], {})
+        for batch in batches
+    ]]
+
+
 @router.post("", response_model=SessionRead, status_code=status.HTTP_201_CREATED)
 def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionDep):
     if sum(value is not None for value in (payload.recipe_id, payload.meal_id, payload.dishes)) != 1:
         raise HTTPException(status_code=422, detail="Choose a recipe, meal, or dishes")
     if payload.recipe_id is not None:
-        dishes = [_snapshot_recipe(db, payload.recipe_id, payload.multiplier, payload.selections)]
+        dishes = _snapshot_dishes(db, payload.recipe_id, payload.multiplier, payload.selections)
         title = dishes[0]["title"]
     else:
         if payload.meal_id is not None:
@@ -88,7 +103,7 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
         for dish in included:
             recipe = get_recipe(db, dish.recipe_id)
             scale = meal_serving_multiplier(recipe, dish)
-            dishes.append(_snapshot_recipe(
+            dishes.extend(_snapshot_dishes(
                 db, dish.recipe_id, scale * payload.multiplier, dish.selections,
                 dish.recipe_created_at,
             ))

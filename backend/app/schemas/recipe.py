@@ -231,7 +231,42 @@ class ResolvedRecipe(BaseModel):
     step_ids: list[int]
 
 
+class RecipeComponent(BaseModel):
+    """One use of a saved recipe. Equal batch names share a preparation."""
+    model_config = ConfigDict(extra="forbid")
+    recipe_id: Annotated[int, Field(gt=0)]
+    recipe_created_at: datetime
+    amount: PositiveQuantity
+    unit: Annotated[str, Field(max_length=30)] | None = None
+    batch: Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S")]
+
+
+class PlannedRecipeComponent(BaseModel):
+    path: str
+    recipe_id: int
+    title: str
+    steps: list[str]
+    yield_quantity: float
+    yield_unit: str
+    required_amount: float
+    multiplier: float
+
+
+class ComponentRepair(BaseModel):
+    recipe_id: int
+    message: str
+
+
+class RecipeComponentPlan(BaseModel):
+    batches: list[PlannedRecipeComponent]
+    issues: list[str]
+    repairs: list[ComponentRepair]
+
+
 class RecipeBase(BaseModel):
+    yield_quantity: PositiveQuantity | None = None
+    yield_unit: Annotated[str, Field(max_length=30)] | None = None
+    components: Annotated[list[RecipeComponent], Field(max_length=100)] = []
     title: Annotated[str, Field(min_length=1, max_length=200)]
     notes: str = ""
     prep_time: NonNegativeMinutes | None = None

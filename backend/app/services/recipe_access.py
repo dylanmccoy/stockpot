@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models import Recipe, RecipeIngredient, RecipeStep
 
 RECIPE_OPTIONS = (
+    selectinload(Recipe.composition),
     selectinload(Recipe.ingredients).selectinload(RecipeIngredient.options),
     selectinload(Recipe.step_records).selectinload(RecipeStep.action),
     selectinload(Recipe.created_by),

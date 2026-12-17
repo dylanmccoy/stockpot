@@ -33,8 +33,10 @@ from app.schemas import (
     ResolvedRecipe,
 )
 from app.security import CurrentUser, get_current_user
+from app.schemas.recipe import RecipeComponentPlan
 from app.services.recipe_access import RECIPE_OPTIONS, ensure_step_records as _ensure_step_records, get_recipe as _get_or_404
-from app.services.recipe_choices import recipe_requirements, resolve_ingredients, resolved_recipe
+from app.services.recipe_choices import resolve_ingredients, resolved_recipe
+from app.services.recipe_components import component_plan, expanded_requirements, save_composition
 from app.services.ingredient_parse import parse_ingredient
 from app.services.inventory_math import StockRow, check_availability, deduct_calc
 
@@ -473,7 +475,7 @@ def create_recipe(
     # microseconds behind `updated_at` (spec.md §1, §7).
     now = _utcnow()
     recipe = Recipe(
-        **payload.model_dump(exclude={"ingredients", "steps"}),
+        **payload.model_dump(exclude={"ingredients", "steps", "yield_quantity", "yield_unit", "components"}),
         steps=[text for _, text in _step_values(payload.steps)],
         created_at=now,
         updated_at=now,
@@ -501,6 +503,7 @@ def create_recipe(
     _apply_ingredient_options(recipe.ingredients, payload.ingredients)
     db.add(recipe)
     db.flush()
+    save_composition(db, recipe, payload)
     _apply_actions(recipe.step_records, payload.steps, recipe.ingredients)
     db.flush()  # populate ids / positions; TransactionRoute owns the commit
     return recipe
@@ -538,6 +541,13 @@ def save_ingredient_defaults(recipe_id: int, payload: RecipeDefaultsRequest, db:
     return recipe
 
 
+@router.get("/{recipe_id}/components", response_model=RecipeComponentPlan)
+def get_component_plan(recipe_id: int, db: SessionDep):
+    recipe = _get_or_404(db, recipe_id)
+    _, batches, issues, repairs = component_plan(db, recipe)
+    return {"batches": batches, "issues": issues, "repairs": repairs}
+
+
 @router.post("/{recipe_id}/resolve", response_model=ResolvedRecipe)
 def resolve_recipe(recipe_id: int, payload: RecipeSelectionRequest, db: SessionDep):
     recipe = _get_or_404(db, recipe_id, ensure_steps=True)
@@ -547,7 +557,7 @@ def resolve_recipe(recipe_id: int, payload: RecipeSelectionRequest, db: SessionD
 @router.post("/{recipe_id}/availability", response_model=AvailabilityReport)
 def selected_recipe_availability(recipe_id: int, payload: RecipeSelectionRequest, db: SessionDep):
     recipe = _get_or_404(db, recipe_id)
-    lines = check_availability(recipe_requirements(recipe, payload.multiplier, payload.selections), _stock_rows(db))
+    lines = check_availability(expanded_requirements(db, recipe, payload.multiplier, payload.selections), _stock_rows(db))
     return AvailabilityReport(recipe_id=recipe.id, multiplier=payload.multiplier, lines=lines,
                               all_available=all(line.status == "ok" for line in lines if line.status != "to_taste"))
 
@@ -566,7 +576,7 @@ def recipe_availability(
     """
     recipe = _get_or_404(db, recipe_id)
 
-    lines = check_availability(recipe_requirements(recipe, multiplier, {}), _stock_rows(db))
+    lines = check_availability(expanded_requirements(db, recipe, multiplier, {}), _stock_rows(db))
     all_available = all(
         line.status == "ok" for line in lines if line.status != "to_taste"
     )
@@ -608,7 +618,7 @@ def cook_recipe(
         deductions=[],
     )
 
-    requirements = recipe_requirements(recipe, payload.multiplier, payload.selections)
+    requirements = expanded_requirements(db, recipe, payload.multiplier, payload.selections)
     if payload.deduct:
         proposal = deduct_calc(requirements, _stock_rows(db))
         now = _utcnow()
@@ -665,9 +675,10 @@ def update_recipe(
     _apply_ingredient_options(children, payload.ingredients)
 
     for key, value in payload.model_dump(
-        exclude={"ingredients", "steps", "identity_mode", "expected_updated_at"}
+        exclude={"ingredients", "steps", "identity_mode", "expected_updated_at", "yield_quantity", "yield_unit", "components"}
     ).items():
         setattr(recipe, key, value)
+    save_composition(db, recipe, payload)
     recipe.ingredients = children
     recipe.step_records = step_records
     db.flush()

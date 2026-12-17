@@ -7,12 +7,10 @@ from app.services.inventory_math import (
     generate_lines,
 )
 from app.units import Dimension, from_base
-from app.normalize import normalize_name
-from app.services.recipe_choices import resolve_ingredients
-from app.services.scaling import scale
+from app.services.recipe_components import expanded_requirements
 
 
-def meal_requirements(dishes, stock):
+def meal_requirements(dishes, stock, db):
     """Return canonical requirements with per-dish sources and grocery shortfalls.
 
     Each dish supplies its title, multiplier and ordered recipe ingredients.
@@ -22,17 +20,16 @@ def meal_requirements(dishes, stock):
     sources = {}
     for position, recipe, multiplier, selections in dishes:
         lines = []
-        for ing in resolve_ingredients(recipe, selections):
-            # Occurrences can repeat across dishes, so assign a unique request ID.
+        resolved = expanded_requirements(db, recipe, multiplier, selections)
+        for ing in resolved:
             key = len(sources)
-            quantity = scale(ing.quantity, multiplier, ing.source.scaling)
-            line = ReqLine(key, ing.item, normalize_name(ing.item), quantity, ing.unit)
+            line = ReqLine(key, ing.item, ing.normalized_name, ing.quantity, ing.unit)
             lines.append(line)
             sources[key] = {
                 "dish_position": position,
                 "dish_title": recipe.title,
-                "ingredient_id": ing.source.id,
-                "quantity": quantity,
+                "ingredient_id": ing.ingredient_id,
+                "quantity": ing.quantity,
                 "unit": ing.unit,
             }
         requests.append(lines)

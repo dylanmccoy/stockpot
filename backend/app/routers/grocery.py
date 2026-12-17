@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.database import SessionDep, TransactionRoute
 from app.models import GroceryList, GroceryListItem, InventoryItem, Recipe, _utcnow
 from app.normalize import normalize_name
-from app.services.recipe_choices import recipe_requirements
+from app.services.recipe_components import expanded_requirements
 from app.schemas import (
     GroceryListCreate,
     GroceryListItemIn,
@@ -139,7 +139,7 @@ def create_grocery_list(
     if not set(payload.selections).issubset(payload.recipe_ids):
         raise HTTPException(status_code=422, detail="selections keys must be a subset of recipe_ids")
     reqs_by_recipe = [
-        recipe_requirements(recipes[rid], payload.multipliers.get(rid, 1), payload.selections.get(rid, {}))
+        expanded_requirements(db, recipes[rid], payload.multipliers.get(rid, 1), payload.selections.get(rid, {}))
         for rid in payload.recipe_ids
     ]
 
