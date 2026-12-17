@@ -29,6 +29,11 @@ class DraftImport(DraftRevision):
     response: dict[str, Any]
 
 
+class LocalDraftRequest(DraftRevision):
+    provider: str = Field(min_length=1, max_length=200)
+    preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class DraftFlag(BaseModel):
     kind: str
     line: int

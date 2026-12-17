@@ -584,3 +584,26 @@ export interface ConversionDraft {
   recipe_id: number | null;
   validation_errors: Array<{ path: string; message: string }>;
 }
+
+export interface LocalAIProvider {
+  name: string;
+  endpoint: string;
+  model: string;
+}
+
+export interface LocalAIPreview {
+  endpoint: string;
+  model: string;
+  prompt: string;
+  token: string;
+}
+
+export interface LocalAIRequest {
+  revision: number;
+  provider: string;
+  preview_token: string;
+}
+
+export interface LocalAITest {
+  available: boolean;
+}

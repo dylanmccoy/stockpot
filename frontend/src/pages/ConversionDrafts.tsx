@@ -15,6 +15,7 @@ import { ApiError } from "../lib/apiError";
 import type { ConversionDraft } from "../types";
 import styles from "./ConversionDrafts.module.css";
 import { ManualConversionPrompt } from "./ManualConversionPrompt";
+import { LocalConversion } from "./LocalConversion";
 import { recipePromptSource } from "../lib/conversionPrompt";
 
 function parseObject(text: string): Record<string, unknown> {
@@ -147,6 +148,26 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
     return api.edit(draft.id, draft.revision, parseObject(proposal), reviewed);
   }
 
+  async function saveAndApply() {
+    const saved = await save();
+    apply(saved);
+    return saved;
+  }
+
+  const localAction = useMutation({
+    mutationFn: async ({
+      provider,
+      token,
+    }: {
+      provider: string;
+      token: string;
+    }) => {
+      const saved = await saveAndApply();
+      return api.localConvert(saved.id, saved.revision, provider, token);
+    },
+    onSuccess: apply,
+  });
+
   const action = useMutation({
     mutationFn: async (
       kind: "save" | "import" | "approve" | "cancel" | "reload",
@@ -155,8 +176,7 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       if (kind === "cancel") return api.cancel(draft.id, draft.revision);
       // Persist manual edits before importing or approving.
       const response = kind === "import" ? parseObject(importText) : null;
-      const saved = await save();
-      apply(saved);
+      const saved = await saveAndApply();
       if (kind === "import" && response)
         return api.importResponse(saved.id, saved.revision, response);
       if (kind === "approve") return api.approve(saved.id, saved.revision);
@@ -203,7 +223,10 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       <p>
         Compare the source and proposal. Save corrections or approve when ready.
       </p>
-      <fieldset className={styles.editor} disabled={action.isPending}>
+      <fieldset
+        className={styles.editor}
+        disabled={action.isPending || localAction.isPending}
+      >
         <legend className="sr-only">Conversion editor</legend>
         <div className={styles.columns}>
           <section className={styles.form}>
@@ -280,6 +303,12 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
                 ))}
               </ul>
             )}
+            <LocalConversion
+              draftId={draft.id}
+              onGenerate={async (provider, token) => {
+                await localAction.mutateAsync({ provider, token });
+              }}
+            />
             <ManualConversionPrompt
               savedRecipe={!!draft.source_snapshot}
               source={
@@ -372,27 +401,31 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       <div className={styles.actions}>
         <Button
           variant="secondary"
-          disabled={action.isPending}
+          disabled={action.isPending || localAction.isPending}
           onClick={() => action.mutate("reload")}
         >
           Reload saved draft
         </Button>
         <Button
           variant="secondary"
-          disabled={action.isPending}
+          disabled={action.isPending || localAction.isPending}
           onClick={() => action.mutate("save")}
         >
           Save draft
         </Button>
         <Button
-          disabled={action.isPending || reviewed.length !== draft.flags.length}
+          disabled={
+            action.isPending ||
+            localAction.isPending ||
+            reviewed.length !== draft.flags.length
+          }
           onClick={() => action.mutate("approve")}
         >
           Approve recipe
         </Button>
         <Button
           variant="danger"
-          disabled={action.isPending}
+          disabled={action.isPending || localAction.isPending}
           onClick={() => action.mutate("cancel")}
         >
           Cancel conversion
