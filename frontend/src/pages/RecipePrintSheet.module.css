@@ -1,0 +1,89 @@
+.root {
+  display: none;
+}
+@page kitchen-landscape {
+  size: landscape;
+  margin: 12mm;
+}
+@page {
+  margin: 12mm;
+}
+@media print {
+  :global(body):has(.root) > :not(.root) {
+    display: none !important;
+  }
+  :global(html),
+  :global(body) {
+    color-scheme: light !important;
+    background: var(--color-print-paper) !important;
+    color: var(--color-print-ink) !important;
+    margin: 0 !important;
+    min-height: 0 !important;
+  }
+  .root[hidden] {
+    display: block !important;
+    color: var(--color-print-ink);
+    background: var(--color-print-paper);
+    font:
+      11pt/1.35 Arial,
+      sans-serif;
+    overflow-wrap: anywhere;
+  }
+  .landscape {
+    page: kitchen-landscape;
+  }
+  .root h1 {
+    font-size: 18pt;
+    margin: 0 0 8pt;
+  }
+  .root h2 {
+    font-size: 13pt;
+    margin: 12pt 0 5pt;
+    break-after: avoid;
+  }
+  .root p,
+  .root li {
+    white-space: pre-wrap;
+  }
+  .root li {
+    margin-bottom: 4pt;
+  }
+  .root li small {
+    display: block;
+  }
+  .recipe + .recipe {
+    break-before: page;
+  }
+  .table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin: 8pt 0;
+    font-size: 10pt;
+  }
+  .table thead {
+    display: table-header-group;
+  }
+  .table th,
+  .table td {
+    border: 0.6pt solid var(--color-print-rule);
+    padding: 5pt;
+    vertical-align: top;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .table th:first-child {
+    width: 22%;
+  }
+  .table tr {
+    break-inside: avoid;
+  }
+  .table small {
+    display: block;
+    font-size: 9pt;
+    margin-top: 2pt;
+  }
+  .waiting {
+    color: var(--color-print-muted);
+  }
+}

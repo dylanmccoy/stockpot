@@ -171,6 +171,10 @@ export function buildStages(
   return stages;
 }
 
+export function mealStepReference(dishNumber: number, stepIndex: number): string {
+  return "[D" + dishNumber + "-" + (stepIndex + 1) + "]";
+}
+
 function reference(index: number): string {
   return `[${index + 1}]`;
 }
