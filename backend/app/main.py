@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.config import Settings, settings as default_settings
 from app.database import Base, engine as default_engine, make_session_factory
-from app.routers import auth, cook_logs, cooking_sessions, conversion_drafts, grocery, inventory, meals, preferences, recipes
+from app.routers import auth, cook_logs, cooking_sessions, conversion_drafts, grocery, inventory, meals, preferences, recipes, website_import
 
 
 def get_settings(request: Request) -> Settings:
@@ -159,6 +159,7 @@ def create_app(settings: Settings, engine: Engine) -> FastAPI:
         preferences.router,
         recipes.router,
         conversion_drafts.router,
+        website_import.router,
         meals.router,
         cooking_sessions.router,
         inventory.router,

@@ -136,6 +136,10 @@ def _read(draft):
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=DraftRead)
 def start(payload: DraftStart, user: CurrentUser, db: SessionDep):
+    return create_draft(payload, user, db)
+
+
+def create_draft(payload, user, db, metadata=None, extra_flags=None):
     if (payload.recipe_id is None) == (payload.source_text is None):
         raise HTTPException(status_code=422, detail="Choose an existing recipe or source text")
     snapshot = None
@@ -167,8 +171,8 @@ def start(payload: DraftStart, user: CurrentUser, db: SessionDep):
         owner_id=user.id, source_recipe_id=payload.recipe_id,
         source_updated_at=source_updated_at, source_text=source, source_url=source_url,
         attribution=attribution, source_snapshot=snapshot,
-        conversion_metadata={"method": "manual", "imports": 0},
-        proposal=proposal, baseline=deepcopy(proposal), flags=_flags(source),
+        conversion_metadata=metadata or {"method": "manual", "imports": 0},
+        proposal=proposal, baseline=deepcopy(proposal), flags=_flags(source) + (extra_flags or []),
         reviewed_flags=[], revision=1, status="review",
     )
     db.add(draft)

@@ -16,6 +16,11 @@ class DraftStart(BaseModel):
     proposal: dict[str, Any] | None = None
 
 
+class WebsiteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=1, max_length=500)
+
+
 class DraftRevision(BaseModel):
     revision: int = Field(ge=1)
 

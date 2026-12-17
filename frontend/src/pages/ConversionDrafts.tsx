@@ -46,6 +46,7 @@ function errorText(error: unknown) {
 export function ConversionStart() {
   const [params] = useSearchParams();
   const recipeId = Number(params.get("recipe"));
+  const [websiteUrl, setWebsiteUrl] = useState("");
   const [source, setSource] = useState("");
   const [url, setUrl] = useState("");
   const [attribution, setAttribution] = useState("");
@@ -58,10 +59,51 @@ export function ConversionStart() {
     mutationFn: api.start,
     onSuccess: (draft) => navigate("/conversions/" + draft.id),
   });
+  const website = useMutation({
+    mutationFn: api.websitePreview,
+    onSuccess: (draft) => navigate("/conversions/" + draft.id),
+    onError: (_error, submitted) => setUrl((current) => current || submitted),
+  });
   return (
     <section className={styles.page}>
       <h1>Convert a recipe</h1>
       <p>Review a draft before changing any saved recipe.</p>
+      {recipeId <= 0 && (
+        <form
+          className={styles.form}
+          onSubmit={(event) => {
+            event.preventDefault();
+            website.mutate(websiteUrl);
+          }}
+        >
+          <h2>Import from a website</h2>
+          <label>
+            Public recipe URL
+            <input
+              type="url"
+              aria-invalid={website.isError}
+              aria-describedby={
+                website.isError ? "website-import-error" : undefined
+              }
+              required
+              value={websiteUrl}
+              onChange={(event) => {
+                setWebsiteUrl(event.target.value);
+                website.reset();
+              }}
+            />
+          </label>
+          <Button type="submit" loading={website.isPending}>
+            Preview website recipe
+          </Button>
+          {website.error && (
+            <p id="website-import-error" role="alert">
+              {errorText(website.error)} Paste the source below to continue
+              manually.
+            </p>
+          )}
+        </form>
+      )}
       <form
         className={styles.form}
         onSubmit={(event) => {
@@ -269,7 +311,8 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
                       }
                     />
                     <span>
-                      Line {flag.line} · {flag.kind} · {flag.text}
+                      {flag.line > 0 && <>Line {flag.line} · </>}
+                      {flag.kind} · {flag.text}
                       <br />
                       {flag.question}
                     </span>
