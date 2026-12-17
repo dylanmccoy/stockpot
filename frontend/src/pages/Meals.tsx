@@ -4,8 +4,23 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/useAuth";
 import { mealsApi } from "../api/meals";
 import { recipesApi } from "../api/recipes";
-import type { MealCreate, MealDishRead, MealRead, RecipeRead } from "../types";
-import { Badge, Button, Card, Field, Input, Select, useToast } from "../components";
+import type {
+  IngredientSelections,
+  MealCreate,
+  MealDishRead,
+  MealRead,
+  RecipeRead,
+} from "../types";
+import { IngredientChoices } from "../components/IngredientChoices";
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Input,
+  Select,
+  useToast,
+} from "../components";
 import { formatQuantity } from "../lib/format";
 import styles from "./Meals.module.css";
 
@@ -19,6 +34,7 @@ type DraftDish = {
   baseServings: number | null;
   baseServingsOverride: number | null;
   included: boolean;
+  selections?: IngredientSelections;
 };
 
 type PersistedDraft = {
@@ -73,6 +89,7 @@ function draftFromMeal(meal: MealRead): DraftDish[] {
     baseServings: dish.base_servings ?? dish.recipe?.servings ?? null,
     baseServingsOverride: dish.base_servings_manual ? dish.base_servings : null,
     included: dish.included,
+    selections: dish.selections,
   }));
 }
 
@@ -219,6 +236,9 @@ function MealsEditor({ userId }: { userId: number | null }) {
                 dish.baseServingsOverride ?? dish.baseServings ?? undefined,
               base_servings_manual: dish.baseServingsOverride !== null,
               included: dish.included,
+              ...(dish.selections && Object.keys(dish.selections).length
+                ? { selections: dish.selections }
+                : {}),
             },
           ],
     ),
@@ -420,6 +440,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
                             portions: chosen?.servings ?? 1,
                             baseServings: chosen?.servings ?? null,
                             baseServingsOverride: null,
+                            selections: {},
                           });
                         }}
                       >
@@ -519,9 +540,26 @@ function MealsEditor({ userId }: { userId: number | null }) {
                           ? `Effective portions: ${portionsLabel(dish.portions * mealMultiplier)}`
                           : "Skipped for this run"}
                       </span>
+                      {dish.included && (
+                        <IngredientChoices
+                          ingredients={recipe.ingredients}
+                          selections={dish.selections ?? {}}
+                          onChange={(selections) =>
+                            setDish(dish.key, { selections })
+                          }
+                        />
+                      )}
                       {referenceUsable && (
                         <Link
-                          to={`/recipes/${recipe.id}?multiplier=${multiplier}`}
+                          to={`/recipes/${recipe.id}?multiplier=${multiplier}${
+                            dish.selections &&
+                            Object.keys(dish.selections).length
+                              ? "&selections=" +
+                                encodeURIComponent(
+                                  JSON.stringify(dish.selections),
+                                )
+                              : ""
+                          }`}
                         >
                           Open traditional recipe at this scale
                         </Link>
@@ -595,15 +633,20 @@ function MealsEditor({ userId }: { userId: number | null }) {
                               ` · Have ${formatQuantity(line.display_have, line.display_unit)} ${line.display_unit}`}
                             {line.status === "have_uncertain" ? (
                               <>
-                                {" "}<Badge tone="warn">Check what you have</Badge>
-                                {" "}You have some, but in a unit we can’t compare.
+                                {" "}
+                                <Badge tone="warn">
+                                  Check what you have
+                                </Badge>{" "}
+                                You have some, but in a unit we can’t compare.
                               </>
                             ) : line.display_short !== null &&
-                              line.display_short > 0
-                              ? ` · Short ${formatQuantity(line.display_short, line.display_unit)} ${line.display_unit}`
-                              : line.status === "ok"
-                                ? " · Available"
-                                : ""}
+                              line.display_short > 0 ? (
+                              ` · Short ${formatQuantity(line.display_short, line.display_unit)} ${line.display_unit}`
+                            ) : line.status === "ok" ? (
+                              " · Available"
+                            ) : (
+                              ""
+                            )}
                           </span>
                         )}
                         <ul aria-label={`Sources for ${line.item}`}>

@@ -21,8 +21,8 @@ import { E2E_REGISTRATION_CODE } from "./e2e/integration.env";
  * concern locked by `src/pages/Login.test.tsx`.
  */
 
-const BACKEND_PORT = 8971;
-const FRONTEND_PORT = 5273;
+const BACKEND_PORT = Number(process.env.RECIPE_E2E_BACKEND_PORT ?? 8971);
+const FRONTEND_PORT = Number(process.env.RECIPE_E2E_FRONTEND_PORT ?? 5273);
 
 export default defineConfig({
   testDir: "./e2e",

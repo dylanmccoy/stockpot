@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.database import SessionDep, TransactionRoute
 from app.models import GroceryList, GroceryListItem, InventoryItem, Recipe, _utcnow
 from app.normalize import normalize_name
+from app.services.recipe_choices import recipe_requirements
 from app.schemas import (
     GroceryListCreate,
     GroceryListItemIn,
@@ -24,7 +25,6 @@ from app.schemas import (
 )
 from app.security import CurrentUser, get_current_user
 from app.services.inventory_math import (
-    ReqLine,
     StockRow,
     add_to_inventory_calc,
     generate_lines,
@@ -136,25 +136,12 @@ def create_grocery_list(
             detail="multipliers keys must be a subset of recipe_ids",
         )
 
-    reqs_by_recipe: list[list[ReqLine]] = []
-    for rid in payload.recipe_ids:
-        multiplier = payload.multipliers.get(rid, 1)
-        reqs_by_recipe.append(
-            [
-                ReqLine(
-                    ingredient_id=ing.id,
-                    item=ing.item,
-                    normalized_name=ing.normalized_name,
-                    # A to-taste ingredient stays `None` — never
-                    # `None * multiplier` (R-1).
-                    quantity=None
-                    if ing.quantity is None
-                    else ing.quantity * multiplier,
-                    unit=ing.unit,
-                )
-                for ing in recipes[rid].ingredients
-            ]
-        )
+    if not set(payload.selections).issubset(payload.recipe_ids):
+        raise HTTPException(status_code=422, detail="selections keys must be a subset of recipe_ids")
+    reqs_by_recipe = [
+        recipe_requirements(recipes[rid], payload.multipliers.get(rid, 1), payload.selections.get(rid, {}))
+        for rid in payload.recipe_ids
+    ]
 
     lines = generate_lines(reqs_by_recipe, _stock_rows(db))
 

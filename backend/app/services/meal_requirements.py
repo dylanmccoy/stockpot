@@ -7,6 +7,8 @@ from app.services.inventory_math import (
     generate_lines,
 )
 from app.units import Dimension, from_base
+from app.normalize import normalize_name
+from app.services.recipe_choices import resolve_ingredients
 
 
 def meal_requirements(dishes, stock):
@@ -17,18 +19,18 @@ def meal_requirements(dishes, stock):
     """
     requests = []
     sources = {}
-    for position, recipe, multiplier in dishes:
+    for position, recipe, multiplier, selections in dishes:
         lines = []
-        for ing in recipe.ingredients:
+        for ing in resolve_ingredients(recipe, selections):
             # Occurrences can repeat across dishes, so assign a unique request ID.
             key = len(sources)
             quantity = None if ing.quantity is None else ing.quantity * multiplier
-            line = ReqLine(key, ing.item, ing.normalized_name, quantity, ing.unit)
+            line = ReqLine(key, ing.item, normalize_name(ing.item), quantity, ing.unit)
             lines.append(line)
             sources[key] = {
                 "dish_position": position,
                 "dish_title": recipe.title,
-                "ingredient_id": ing.id,
+                "ingredient_id": ing.source.id,
                 "quantity": quantity,
                 "unit": ing.unit,
             }

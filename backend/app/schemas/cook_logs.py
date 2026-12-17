@@ -16,6 +16,7 @@ class CookRequest(BaseModel):
     # schemas' convention.
     multiplier: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 1
     deduct: bool = True
+    selections: dict[int, Annotated[int, Field(ge=-1, strict=True)] | None] = {}
 
 
 class CookDeductionRead(BaseModel):

@@ -91,6 +91,14 @@ class RecipeStepIn(BaseModel):
         return action
 
 
+class IngredientAlternative(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item: Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")]
+    quantity: PositiveQuantity | None = None
+    unit: Annotated[str, Field(max_length=30)] | None = None
+
+
 class RecipeIngredientIn(BaseModel):
     """One requested ingredient, in structured (object) form.
 
@@ -112,6 +120,18 @@ class RecipeIngredientIn(BaseModel):
     # one.
     item: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     note: Annotated[str, Field(max_length=200)] | None = None
+    optional: bool = False
+    default_included: bool = True
+    default_alternative: Annotated[int, Field(ge=0, strict=True)] | None = None
+    alternatives: Annotated[list[IngredientAlternative], Field(max_length=20)] = []
+
+    @model_validator(mode="after")
+    def validate_default(self):
+        if not self.optional and not self.default_included:
+            raise ValueError("Only optional ingredients can be omitted by default")
+        if self.default_alternative is not None and self.default_alternative >= len(self.alternatives):
+            raise ValueError("Default alternative must refer to an existing alternative")
+        return self
 
 
 class RecipeIngredientRead(ORMModel):
@@ -123,6 +143,28 @@ class RecipeIngredientRead(ORMModel):
     note: str | None
     normalized_name: str
     raw_text: str | None
+    optional: bool = False
+    default_included: bool = True
+    default_alternative: int | None = None
+    alternatives: list[IngredientAlternative] = []
+
+
+class RecipeSelectionRequest(BaseModel):
+    # Missing keys use the author default. -1 selects the original, null omits,
+    # and a zero-based index selects an alternative.
+    multiplier: PositiveQuantity = 1
+    selections: dict[int, Annotated[int, Field(ge=-1, strict=True)] | None] = {}
+
+
+class RecipeDefaultsRequest(BaseModel):
+    updated_at: datetime
+    selections: dict[int, Annotated[int, Field(ge=-1, strict=True)] | None]
+
+
+class ResolvedRecipe(BaseModel):
+    ingredients: list[RecipeIngredientRead]
+    steps: list[str]
+    step_actions: list[RecipeActionRead | None]
 
 
 class RecipeBase(BaseModel):

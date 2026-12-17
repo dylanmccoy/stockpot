@@ -11,6 +11,7 @@ from app.schemas import (
     MealRequirementsRead, MealRequirementsRequest,
 )
 from app.services.meal_requirements import meal_requirements
+from app.services.recipe_choices import resolve_ingredients
 from app.security import CurrentUser, get_current_user
 
 router = APIRouter(
@@ -71,6 +72,7 @@ def _read(meal: Meal, db: Session) -> dict:
                 "base_servings": entry.get("base_servings"),
                 "base_servings_manual": entry.get("base_servings_manual", False),
                 "included": entry["included"],
+                "selections": entry.get("selections", {}),
                 "status": (
                     "missing"
                     if recipe is None
@@ -110,6 +112,8 @@ def _replace_dishes(db: Session, payload: MealCreate) -> list[dict]:
             status_code=409,
             detail="A recipe changed while this meal was being edited",
         )
+    for dish in payload.dishes:
+        resolve_ingredients(recipes[dish.recipe_id], dish.selections)
     return [
         {
             "recipe_id": dish.recipe_id,
@@ -129,6 +133,7 @@ def _replace_dishes(db: Session, payload: MealCreate) -> list[dict]:
                 dish.base_servings is not None and dish.base_servings_manual
             ),
             "included": dish.included,
+            "selections": {str(key): value for key, value in dish.selections.items()},
         }
         for dish in payload.dishes
     ]
@@ -202,7 +207,7 @@ def _calculate_requirements(db: Session, payload: MealRequirementsRequest):
         basis = dish.base_servings if dish.base_servings_manual else recipe.servings
         basis = basis or recipe.servings or 1
         portions = dish.portions if dish.portions is not None else basis
-        dishes.append((position, recipe, portions / basis))
+        dishes.append((position, recipe, portions / basis, dish.selections))
     stock = list(db.scalars(select(InventoryItem)))
     return meal_requirements(dishes, stock)
 

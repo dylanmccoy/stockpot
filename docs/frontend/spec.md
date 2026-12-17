@@ -240,6 +240,14 @@ interface ApiError { status: number; detail: string | ValidationIssue[]; }
 ### Recipes — /api/recipes
 
 ~~~ts
+interface IngredientAlternative {
+  item: string; quantity?: number | null; unit?: string | null;
+}
+type IngredientSelections = Record<number, number | null>;
+// Keys are ingredient IDs. -1 selects the original, null omits an optional
+// ingredient, and a zero-based index selects an alternative. Missing keys use
+// the recipe default.
+
 interface RecipeIngredientIn {
   id?: number;                 // existing occurrence identity on PUT
   raw_text?: string | null;    // preserve an untouched pasted line in an object
@@ -247,6 +255,10 @@ interface RecipeIngredientIn {
   unit?: string | null;        // <= 30
   item?: string | null;        // 1..200; REQUIRED for an object element
   note?: string | null;        // <= 200
+  optional?: boolean;
+  default_included?: boolean; // false only for optional ingredients
+  default_alternative?: number | null;
+  alternatives?: IngredientAlternative[];
 }
 type RecipeIngredientElement = RecipeIngredientIn | string; // string = pasted line
 
@@ -255,6 +267,8 @@ interface RecipeIngredientRead {
   quantity: number | null; unit: string | null; item: string; note: string | null;
   normalized_name: string;
   raw_text: string | null;
+  optional: boolean; default_included: boolean;
+  default_alternative: number | null; alternatives: IngredientAlternative[];
 }
 
 interface RecipeAllocation {
@@ -326,6 +340,15 @@ type RecipeRead = RecipeBase & {
   ingredients: RecipeIngredientRead[]; // ordered by position; IDs survive PUT
 };
 ~~~
+
+POST /api/recipes/{id}/resolve accepts
+`{ multiplier?: number; selections?: IngredientSelections }` and returns
+`{ ingredients: RecipeIngredientRead[]; steps: string[]; step_actions: (RecipeActionRead | null)[] }`.
+Amounts are scaled for the requested multiplier. POST to the availability
+endpoint accepts the same body. PATCH /api/recipes/{id}/ingredient-defaults
+accepts `{ updated_at: ISODateTime; selections: IngredientSelections }` and
+returns the updated RecipeRead. A stale revision returns 409. Choices are
+validated against the recipe and invalid selections return 422.
 
 | Call | Success | Errors |
 |---|---|---|
@@ -407,7 +430,7 @@ a group header. Summing per-line `need` recovers `group_need`.
 ### Cook + history — `/api/recipes/{id}/cook`, `/api/recipes/{id}/cook-logs`, `/api/cook-logs`
 
 ```ts
-interface CookRequest { multiplier?: number; deduct?: boolean; }  // > 0 finite, default 1; deduct default true
+interface CookRequest { multiplier?: number; deduct?: boolean; selections?: IngredientSelections; }  // > 0 finite, default 1; deduct default true
 
 type CookDeductionReason =
   | "ok" | "clamped to 0" | "to taste"
@@ -500,6 +523,7 @@ interface GroceryListCreate {
   name?: string | null;                // default "Groceries <UTC date>"
   recipe_ids: number[];                // non-empty, unique, all must exist => else 422
   multipliers?: Record<number, number>;  // each > 0 finite; keys subset of recipe_ids => else 422
+  selections?: Record<number, IngredientSelections>; // keyed by recipe ID
 }
 
 interface GroceryListItemIn {           // POST .../items (manual)
@@ -569,6 +593,7 @@ interface MealDishIn {
   recipe_created_at: ISODateTime; // expected identity of the selected recipe
   portions: number | null; // > 0 when set
   included: boolean;
+  selections?: IngredientSelections; // saved defaults for this dish or working choices
   base_servings?: number | null; // saved or explicit repair baseline
   base_servings_manual?: boolean; // true only after explicit repair
 }
@@ -582,6 +607,7 @@ interface MealDishRead {
   base_servings: number | null;
   base_servings_manual: boolean;
   included: boolean;
+  selections: IngredientSelections;
   status: MealDishStatus;
   recipe: RecipeRead | null;
 }

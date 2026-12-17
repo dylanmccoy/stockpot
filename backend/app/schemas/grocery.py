@@ -27,6 +27,7 @@ class GroceryListCreate(BaseModel):
     name: Annotated[str, Field(max_length=200)] | None = None
     recipe_ids: Annotated[list[int], Field(min_length=1)]
     multipliers: dict[int, PositiveMultiplier] = {}
+    selections: dict[int, dict[int, int | None]] = {}
 
 
 class GroceryListItemIn(BaseModel):
