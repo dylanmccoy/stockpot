@@ -15,6 +15,8 @@ import type {
   InventoryItemRead,
   MealRead,
   RecipeRead,
+  FormatPreferences,
+  RecipeFormat,
   TokenResponse,
   UserMini,
   UserRead,
@@ -172,23 +174,52 @@ export const sampleGroceryList: GroceryListRead = {
 
 const noContent = () => new HttpResponse(null, { status: 204 });
 
+const formatPreferences = new Map<string, FormatPreferences>();
+
+export function resetFormatPreferences() {
+  formatPreferences.clear();
+}
+
+function readerFormats(request: Request): FormatPreferences {
+  const reader = request.headers.get("Authorization") ?? "anonymous";
+  let preferences = formatPreferences.get(reader);
+  if (!preferences) {
+    preferences = { default_format: "traditional", recipe_overrides: {} };
+    formatPreferences.set(reader, preferences);
+  }
+  return preferences;
+}
+
 export const handlers = [
   // health
   http.get("/api/health", () => HttpResponse.json({ status: "ok" })),
 
+  // Recipe format preferences
+  http.get("/api/preferences/formats", ({ request }) =>
+    HttpResponse.json(readerFormats(request)),
+  ),
+  http.put("/api/preferences/formats", async ({ request }) => {
+    const body = (await request.json()) as { default_format: RecipeFormat };
+    const preferences = readerFormats(request);
+    preferences.default_format = body.default_format;
+    return HttpResponse.json(preferences);
+  }),
+  http.put(
+    "/api/preferences/formats/recipes/:id",
+    async ({ request, params }) => {
+      const body = (await request.json()) as { format: RecipeFormat };
+      const preferences = readerFormats(request);
+      preferences.recipe_overrides[Number(params.id)] = body.format;
+      return HttpResponse.json(preferences);
+    },
+  ),
+  http.delete("/api/preferences/formats/recipes/:id", ({ request, params }) => {
+    const preferences = readerFormats(request);
+    delete preferences.recipe_overrides[Number(params.id)];
+    return HttpResponse.json(preferences);
+  }),
+
   // auth
-  http.get("/api/preferences/formats", () =>
-    HttpResponse.json({ default_format: "traditional", recipe_overrides: {} }),
-  ),
-  http.put("/api/preferences/formats", () =>
-    HttpResponse.json({ default_format: "traditional", recipe_overrides: {} }),
-  ),
-  http.put("/api/preferences/formats/recipes/:id", () =>
-    HttpResponse.json({ default_format: "traditional", recipe_overrides: {} }),
-  ),
-  http.delete("/api/preferences/formats/recipes/:id", () =>
-    HttpResponse.json({ default_format: "traditional", recipe_overrides: {} }),
-  ),
   http.post("/api/auth/register", () =>
     HttpResponse.json(tokenResponse, { status: 201 }),
   ),

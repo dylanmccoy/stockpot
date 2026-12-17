@@ -610,6 +610,10 @@ function RecipeDetailView({ id }: { id: number }) {
     );
   }
 
+  if (presentation.loading) {
+    return <p role="status">Loading format preferences…</p>;
+  }
+
   const recipe: RecipeRead = query.data;
   const hasEngineering = recipe.step_actions.some(Boolean);
   const showEngineering = format === "engineering" && hasEngineering;
@@ -684,7 +688,18 @@ function RecipeDetailView({ id }: { id: number }) {
             them.
           </p>
         )}
-        <Link to={{ pathname: "/cooking/new", search: new URLSearchParams({ recipe: String(id), multiplier: String(multiplier), selections: JSON.stringify(selections) }).toString() }}>Start self-paced cooking</Link>
+        <Link
+          to={{
+            pathname: "/cooking/new",
+            search: new URLSearchParams({
+              recipe: String(id),
+              multiplier: String(multiplier),
+              selections: JSON.stringify(selections),
+            }).toString(),
+          }}
+        >
+          Start self-paced cooking
+        </Link>
         <Button variant="danger" onClick={() => setConfirmOpen(true)}>
           Delete recipe
         </Button>

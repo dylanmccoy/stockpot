@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { AuthContext } from "../auth/context";
 import { ToastProvider } from "../components";
 import { makeQueryClient } from "../test/helpers";
@@ -13,6 +13,7 @@ import RecipeDetail from "./RecipeDetail";
 import type { FormatPreferences, RecipeActionRead } from "../types";
 
 const action: RecipeActionRead = {
+  mentions: [],
   label: "Mix flour",
   allocations: [],
   repair_needs: [],
@@ -103,6 +104,85 @@ describe("recipe presentation preferences", () => {
     render(<Reader id={2} />);
     await screen.findByRole("heading", { name: "Ingredients" });
     expect(prefs["2"].recipe_overrides[1]).toBeUndefined();
+  });
+
+  it("sets a personal default for other recipes", async () => {
+    server.use(
+      http.get("/api/recipes/:id", () => HttpResponse.json(structured)),
+    );
+    const user = userEvent.setup();
+    const view = render(<Reader />);
+    await screen.findByRole("button", { name: "Set as my default" });
+    await user.click(screen.getByRole("button", { name: "Engineering" }));
+    await screen.findByRole("button", { name: "Use default for this recipe" });
+    await user.click(screen.getByRole("button", { name: "Set as my default" }));
+    await waitFor(async () => {
+      const response = await fetch("/api/preferences/formats");
+      expect((await response.json()).default_format).toBe("engineering");
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Use default for this recipe" }),
+    );
+    await waitFor(async () => {
+      const response = await fetch("/api/preferences/formats");
+      expect((await response.json()).recipe_overrides[1]).toBeUndefined();
+    });
+    view.unmount();
+    render(<Reader />);
+    await screen.findByRole("table", { name: /engineering table/i });
+  });
+
+  it("keeps switching available when preferences cannot be loaded or saved", async () => {
+    server.use(
+      http.get("/api/recipes/:id", () => HttpResponse.json(structured)),
+      http.get(
+        "/api/preferences/formats",
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    const view = render(<Reader />);
+    await screen.findByText(/could not load format preferences/i);
+    await user.click(screen.getByRole("button", { name: "Engineering" }));
+    await screen.findByRole("table", { name: /engineering table/i });
+    view.unmount();
+
+    server.use(
+      http.get("/api/preferences/formats", () =>
+        HttpResponse.json({
+          default_format: "traditional",
+          recipe_overrides: {},
+        }),
+      ),
+      http.put(
+        "/api/preferences/formats/recipes/:id",
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    );
+    render(<Reader />);
+    await screen.findByRole("button", { name: "Set as my default" });
+    await user.click(screen.getByRole("button", { name: "Engineering" }));
+    await screen.findByText(/could not save format preferences/i);
+    expect(
+      screen.getByRole("table", { name: /engineering table/i }),
+    ).toBeVisible();
+  });
+
+  it("waits for the saved format before presenting a recipe", async () => {
+    server.use(
+      http.get("/api/recipes/:id", () => HttpResponse.json(structured)),
+      http.get("/api/preferences/formats", async () => {
+        await delay(150);
+        return HttpResponse.json({
+          default_format: "engineering",
+          recipe_overrides: {},
+        });
+      }),
+    );
+    render(<Reader />);
+    await screen.findByText(/loading format preferences/i);
+    expect(screen.queryByRole("heading", { name: "Ingredients" })).toBeNull();
+    await screen.findByRole("table", { name: /engineering table/i });
   });
 
   it("offers manual linking for a legacy recipe without rewriting it", async () => {

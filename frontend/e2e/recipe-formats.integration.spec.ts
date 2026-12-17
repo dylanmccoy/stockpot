@@ -92,4 +92,20 @@ test("format preferences survive reload and stay personal", async ({
   ).toBeVisible();
   const unchanged = await request.get(`/api/recipes/${recipe.id}`, { headers });
   expect((await unchanged.json()).updated_at).toBe(recipe.updated_at);
+
+  await page.getByRole("link", { name: "Start self-paced cooking" }).click();
+  await page.getByRole("button", { name: "Start cooking" }).click();
+  await page.getByLabel("Track optional checks").check();
+  await page.getByLabel("Mix flour", { exact: true }).check();
+  await page.getByLabel("Timer name").fill("Rest");
+  await page.getByLabel("Minutes").fill("2");
+  await page.getByRole("button", { name: "Start timer" }).click();
+  await page.getByLabel("Show engineering table").check();
+  await expect(
+    page.getByRole("table", { name: /engineering table/i }),
+  ).toBeVisible();
+  await page.getByLabel("Show engineering table").uncheck();
+  await expect(page.getByLabel("Mix flour", { exact: true })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Pause timer" })).toBeVisible();
+  await expect(page.getByText("Session active")).toBeVisible();
 });

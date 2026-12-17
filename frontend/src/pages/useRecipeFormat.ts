@@ -4,6 +4,10 @@ import { preferencesApi } from "../api/preferences";
 import { useToast } from "../components";
 import type { RecipeFormat } from "../types";
 
+type FormatChange =
+  | { kind: "recipe" | "default"; format: RecipeFormat; sequence: number }
+  | { kind: "clear"; sequence: number };
+
 export function useRecipeFormat(id: number, userId: number | undefined) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -17,11 +21,7 @@ export function useRecipeFormat(id: number, userId: number | undefined) {
   const sequence = useRef(0);
   const save = useMutation({
     scope: { id: `format-preferences-${userId}` },
-    mutationFn: (change: {
-      kind: "recipe" | "default" | "clear";
-      format: RecipeFormat;
-      sequence: number;
-    }) => {
+    mutationFn: (change: FormatChange) => {
       if (change.kind === "recipe")
         return preferencesApi.setRecipe(id, change.format);
       if (change.kind === "default")
@@ -37,11 +37,13 @@ export function useRecipeFormat(id: number, userId: number | undefined) {
     },
     onError: (_error, change) => {
       if (change.sequence === sequence.current) {
-        setPreview(null);
         void queryClient.invalidateQueries({ queryKey: key });
-        toast.show("Could not save format preferences. Try again.", {
-          variant: "error",
-        });
+        toast.show(
+          "Could not save format preferences. Your current view is still available.",
+          {
+            variant: "error",
+          },
+        );
       }
     },
   });
@@ -54,13 +56,19 @@ export function useRecipeFormat(id: number, userId: number | undefined) {
     setPreview(next);
     if (userId === undefined) return;
     if (preferences.isError) {
-      setPreview(null);
-      toast.show("Could not load format preferences. Try again.", {
-        variant: "error",
-      });
+      toast.show(
+        "Could not save format preferences. Your current view is still available.",
+        {
+          variant: "error",
+        },
+      );
       return;
     }
-    save.mutate({ kind, format: next, sequence: current });
+    save.mutate(
+      kind === "clear"
+        ? { kind, sequence: current }
+        : { kind, format: next, sequence: current },
+    );
   }
 
   return {
@@ -70,6 +78,7 @@ export function useRecipeFormat(id: number, userId: number | undefined) {
     clear: () => change("clear", defaultFormat),
     override,
     canSave: userId !== undefined && preferences.isSuccess,
+    loading: userId !== undefined && preferences.isPending && preview === null,
     loadError: userId !== undefined && preferences.isError,
     retry: preferences.refetch,
   };

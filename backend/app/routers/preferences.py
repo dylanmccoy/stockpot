@@ -1,34 +1,16 @@
 """Authenticated recipe presentation preferences."""
 
-from typing import Literal
-
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.database import SessionDep, TransactionRoute
 from app.models import Recipe, RecipeFormatOverride, UserFormatPreference
 from app.security import CurrentUser
+from app.schemas.preferences import DefaultFormatUpdate, FormatPreferences, RecipeFormatUpdate
 
 router = APIRouter(
     prefix="/api/preferences", tags=["preferences"], route_class=TransactionRoute
 )
-
-RecipeFormat = Literal["traditional", "engineering"]
-
-
-class FormatPreferences(BaseModel):
-    default_format: RecipeFormat
-    recipe_overrides: dict[int, RecipeFormat]
-
-
-class DefaultFormatUpdate(BaseModel):
-    default_format: RecipeFormat
-
-
-class RecipeFormatUpdate(BaseModel):
-    format: RecipeFormat
-
 
 def read_preferences(db: SessionDep, user_id: int) -> FormatPreferences:
     default = db.get(UserFormatPreference, user_id)
