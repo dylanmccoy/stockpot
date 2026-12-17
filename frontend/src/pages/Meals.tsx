@@ -301,7 +301,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
           },
     ),
   };
-  const referenceDishes: MealReferenceInput[] = canPrepare ? draft.flatMap((dish) => {
+  const referenceDishes: MealReferenceInput[] = validScale ? draft.flatMap((dish, index) => {
     const recipe = dish.recipeId === null ? undefined : recipesById.get(dish.recipeId);
     if (!dish.included || !recipe || !validDish(dish)) return [];
     const multiplier = effectiveMultiplier(dish, recipe, mealMultiplier);
@@ -309,7 +309,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
     const query = new URLSearchParams({ multiplier: String(multiplier) });
     if (Object.keys(selections).length) query.set("selections", JSON.stringify(selections));
     return [{
-      key: dish.key, title: recipe.title, portions: dish.portions * mealMultiplier,
+      key: dish.key, number: index + 1, title: recipe.title, portions: dish.portions * mealMultiplier,
       recipe, multiplier, selections, href: `/recipes/${recipe.id}?${query}`,
     }];
   }) : [];
@@ -660,10 +660,11 @@ function MealsEditor({ userId }: { userId: number | null }) {
             className={styles.requirements}
           >
             <h3 id="meal-requirements-heading">Meal requirements</h3>
-            <Button variant="secondary" disabled={!canPrepare} onClick={() => setShowReference((shown) => !shown)}>
+            <Button variant="secondary" disabled={!validScale || !includedCount} onClick={() => setShowReference((shown) => !shown)}>
               {showReference ? "Hide meal reference" : "View meal engineering table"}
             </Button>
-            {showReference && canPrepare && <>
+            {showReference && validScale && includedCount > 0 && <>
+              {referenceDishes.length < includedCount && <p role="alert">Some dishes need repair before they can appear in the reference. Other dishes remain available.</p>}
               <Field label="Serving time for this run">
                 <Input type="time" value={servingTime} onChange={(event) => setServingTime(event.target.value)} />
               </Field>

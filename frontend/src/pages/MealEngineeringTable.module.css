@@ -27,5 +27,35 @@
   background: var(--color-surface-alt);
 }
 @media print {
-  .controls { display: none; }
+  .controls {
+    display: none;
+  }
+}
+
+.related {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+.loading::before {
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: var(--space-2);
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  vertical-align: middle;
+  animation: loading-spin 0.8s linear infinite;
+}
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading::before {
+    animation: none;
+  }
 }
