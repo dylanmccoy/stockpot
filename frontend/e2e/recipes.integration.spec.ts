@@ -760,27 +760,61 @@ test("pancake results connect branches and survive a rejected cyclic edit", asyn
   await page.getByLabel("Use result Batter from step 3 in step 5").check();
   await page.getByLabel("Step 4 must precede step 5").check();
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByRole("heading", { name: "Pancake dependencies" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Pancake dependencies" }),
+  ).toBeVisible();
   const id = Number(new URL(page.url()).pathname.split("/").pop());
-  const token = await page.evaluate((key) => localStorage.getItem(key), TOKEN_KEY);
+  const token = await page.evaluate(
+    (key) => localStorage.getItem(key),
+    TOKEN_KEY,
+  );
   const headers = { authorization: `Bearer ${token}` };
-  const saved = await (await request.get(`/api/recipes/${id}`, { headers })).json();
-  expect(saved.step_actions[2].input_step_ids).toEqual(saved.step_ids.slice(0, 2));
+  const saved = await (
+    await request.get(`/api/recipes/${id}`, { headers })
+  ).json();
+  expect(saved.step_actions[2].input_step_ids).toEqual(
+    saved.step_ids.slice(0, 2),
+  );
   expect(saved.step_actions[4].input_step_ids).toEqual([saved.step_ids[2]]);
   const stepsWithCycle = saved.steps.map((text: string, i: number) => ({
-    id: saved.step_ids[i], text, action: saved.step_actions[i],
+    id: saved.step_ids[i],
+    text,
+    action: saved.step_actions[i],
   }));
   stepsWithCycle[0].action = {
-    ...stepsWithCycle[0].action, input_step_ids: [saved.step_ids[2]],
+    ...stepsWithCycle[0].action,
+    input_step_ids: [saved.step_ids[2]],
   };
   const failed = await request.put(`/api/recipes/${id}`, {
-    headers, data: { title: saved.title, identity_mode: "explicit", steps: stepsWithCycle },
+    headers,
+    data: {
+      title: saved.title,
+      identity_mode: "explicit",
+      steps: stepsWithCycle,
+    },
   });
   expect(failed.status()).toBe(422);
   expect(await failed.text()).toMatch(/cycle/i);
+  await page.goto(`/recipes/${id}/edit`);
+  await page.getByLabel("Use result Batter from step 3 in step 1").check();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: /cycle/i }),
+  ).toBeVisible();
   await page.reload();
-  await page.getByRole("link", { name: /edit recipe/i }).click();
   await expect(page.getByLabel("Result name for step 3")).toHaveValue("Batter");
-  await expect(page.getByLabel("Use result Dry from step 1 in step 3")).toBeChecked();
+  await expect(
+    page.getByLabel("Use result Dry from step 1 in step 3"),
+  ).toBeChecked();
   await expect(page.getByLabel("Step 4 must precede step 5")).toBeChecked();
+  await page.getByLabel("Remove step 1").click();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: /result is no longer available/i }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Remove unavailable result" }).click();
+  await expect(
+    page.getByLabel("Use result Wet from step 1 in step 2"),
+  ).toBeChecked();
 });

@@ -286,15 +286,15 @@ def _apply_actions(
     valid_ids = {row.id for row in ingredients}
     step_ids = {step.id for step in steps}
 
-    def resolve(ids: list[int], positions: list[int]) -> list[int]:
+    def resolve(ids: list[int], positions: list[int], consumer: int, kind: str) -> list[int]:
         if any(pos >= len(steps) for pos in positions):
-            raise HTTPException(status_code=422, detail="Unknown step position")
+            raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown {kind} position")
         result = ids + [steps[pos].id for pos in positions]
         if len(result) != len(set(result)) or not set(result) <= step_ids:
-            raise HTTPException(status_code=422, detail="Unknown or repeated step reference")
+            raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown or repeated {kind}")
         return result
 
-    for step, element in zip(steps, elements, strict=True):
+    for consumer, (step, element) in enumerate(zip(steps, elements, strict=True), start=1):
         supplied = isinstance(element, RecipeStepIn) and "action" in element.model_fields_set
         if not supplied:
             continue
@@ -314,9 +314,9 @@ def _apply_actions(
             "input_step_positions", "prerequisite_step_ids", "prerequisite_step_positions",
         })
         data["ingredient_ids"] = ids
-        data["input_step_ids"] = resolve(action.input_step_ids, action.input_step_positions)
+        data["input_step_ids"] = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
         data["prerequisite_step_ids"] = resolve(
-            action.prerequisite_step_ids, action.prerequisite_step_positions
+            action.prerequisite_step_ids, action.prerequisite_step_positions, consumer, "prerequisite"
         )
         if step.action is None:
             step.action = RecipeStepAction(data=data)

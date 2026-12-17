@@ -50,9 +50,55 @@ export function RecipeActionEditor({
     onChange({ ...action, ...next });
   return (
     <div className={styles.actionEditor}>
+      {action.inputStepUids
+        .filter(
+          (id) =>
+            !steps.some(
+              (step) => step.uid === id && step.text.trim() && step.action?.outputName.trim(),
+            ),
+        )
+        .map((id) => (
+          <p key={id} role="alert">
+            This result is no longer available.{" "}
+            <Button
+              variant="ghost"
+              onClick={() =>
+                patch({
+                  inputStepUids: action.inputStepUids.filter(
+                    (uid) => uid !== id,
+                  ),
+                })
+              }
+            >
+              Remove unavailable result
+            </Button>
+          </p>
+        ))}
+      {action.prerequisiteUids
+        .filter(
+          (id) => !steps.some((step) => step.uid === id && step.text.trim()),
+        )
+        .map((id) => (
+          <p key={id} role="alert">
+            This prerequisite is no longer available.{" "}
+            <Button
+              variant="ghost"
+              onClick={() =>
+                patch({
+                  prerequisiteUids: action.prerequisiteUids.filter(
+                    (uid) => uid !== id,
+                  ),
+                })
+              }
+            >
+              Remove unavailable prerequisite
+            </Button>
+          </p>
+        ))}
       <Field label="Named result (optional)">
         <Input
           aria-label={`Result name for step ${number}`}
+          maxLength={120}
           value={action.outputName}
           onChange={(e) => patch({ outputName: e.target.value })}
         />
@@ -60,17 +106,19 @@ export function RecipeActionEditor({
       <fieldset>
         <legend>Results used by step {number}</legend>
         {steps.map((step, index) =>
-          step.uid !== stepUid && step.action?.outputName.trim() ? (
+          step.uid !== stepUid && step.text.trim() && step.action?.outputName.trim() ? (
             <label key={step.uid}>
               <input
                 type="checkbox"
                 aria-label={`Use result ${step.action.outputName} from step ${index + 1} in step ${number}`}
                 checked={action.inputStepUids.includes(step.uid)}
-                onChange={(e) => patch({
-                  inputStepUids: e.target.checked
-                    ? [...action.inputStepUids, step.uid]
-                    : action.inputStepUids.filter((id) => id !== step.uid),
-                })}
+                onChange={(e) =>
+                  patch({
+                    inputStepUids: e.target.checked
+                      ? [...action.inputStepUids, step.uid]
+                      : action.inputStepUids.filter((id) => id !== step.uid),
+                  })
+                }
               />
               Step {index + 1} — {step.action.outputName}
             </label>
@@ -86,11 +134,13 @@ export function RecipeActionEditor({
                 type="checkbox"
                 aria-label={`Step ${index + 1} must precede step ${number}`}
                 checked={action.prerequisiteUids.includes(step.uid)}
-                onChange={(e) => patch({
-                  prerequisiteUids: e.target.checked
-                    ? [...action.prerequisiteUids, step.uid]
-                    : action.prerequisiteUids.filter((id) => id !== step.uid),
-                })}
+                onChange={(e) =>
+                  patch({
+                    prerequisiteUids: e.target.checked
+                      ? [...action.prerequisiteUids, step.uid]
+                      : action.prerequisiteUids.filter((id) => id !== step.uid),
+                  })
+                }
               />
               Step {index + 1} — {step.text}
             </label>

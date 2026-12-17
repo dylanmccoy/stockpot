@@ -127,9 +127,9 @@ export interface RecipeActionIn {
 
 export interface RecipeActionRead {
   label: string;
-  output_name?: string | null;
-  input_step_ids?: number[];
-  prerequisite_step_ids?: number[];
+  output_name: string | null;
+  input_step_ids: number[];
+  prerequisite_step_ids: number[];
   ingredient_ids: number[];
   equipment: string[];
   temperature: string | null;

@@ -208,10 +208,12 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
                 const index = recipe.step_ids.indexOf(id);
                 return index < 0 ? [] : [stepUids[index]];
               }),
-              prerequisiteUids: (action.prerequisite_step_ids ?? []).flatMap((id) => {
-                const index = recipe.step_ids.indexOf(id);
-                return index < 0 ? [] : [stepUids[index]];
-              }),
+              prerequisiteUids: (action.prerequisite_step_ids ?? []).flatMap(
+                (id) => {
+                  const index = recipe.step_ids.indexOf(id);
+                  return index < 0 ? [] : [stepUids[index]];
+                },
+              ),
               ingredientUids: action.ingredient_ids.flatMap((id) => {
                 const row = ingredients.find((item) => item.serverId === id);
                 return row ? [row.uid] : [];
@@ -322,8 +324,16 @@ export function buildRecipeCreate(state: RecipeFormState): RecipeCreate {
             action: {
               label: action.label.trim(),
               output_name: action.outputName.trim() || null,
-              input_step_positions: action.inputStepUids.map((uid) => state.steps.filter((step) => step.text.trim()).findIndex((step) => step.uid === uid)),
-              prerequisite_step_positions: action.prerequisiteUids.map((uid) => state.steps.filter((step) => step.text.trim()).findIndex((step) => step.uid === uid)),
+              input_step_positions: action.inputStepUids.map((uid) =>
+                state.steps
+                  .filter((step) => step.text.trim())
+                  .findIndex((step) => step.uid === uid),
+              ),
+              prerequisite_step_positions: action.prerequisiteUids.map((uid) =>
+                state.steps
+                  .filter((step) => step.text.trim())
+                  .findIndex((step) => step.uid === uid),
+              ),
               ingredient_positions: action.ingredientUids.map((uid) =>
                 ingredientRowsToSubmit(state).findIndex(
                   (row) => row.uid === uid,
@@ -591,6 +601,23 @@ function RecipeEditor({
         issues.passive_minutes = "Enter a nonnegative whole number of minutes.";
       if (missingInput)
         issues.ingredient_ids = "Remove or repair missing ingredient links.";
+      if (
+        action.inputStepUids.some(
+          (id) =>
+            !state.steps.some(
+              (s) =>
+                s.uid === id && s.text.trim() && s.action?.outputName.trim(),
+            ),
+        )
+      )
+        issues.input_step_ids = "Remove or repair unavailable results.";
+      if (
+        action.prerequisiteUids.some(
+          (id) => !state.steps.some((s) => s.uid === id && s.text.trim()),
+        )
+      )
+        issues.prerequisite_step_ids =
+          "Remove or repair unavailable prerequisites.";
       if (Object.keys(issues).length) (errors.steps ??= {})[step.uid] = issues;
     }
     return errors.title ||
@@ -813,6 +840,27 @@ function RecipeEditor({
                       Remove
                     </Button>
                   </div>
+                  {state.steps.some(
+                    (other) =>
+                      other.uid !== step.uid &&
+                      (other.action?.inputStepUids.includes(step.uid) ||
+                        other.action?.prerequisiteUids.includes(step.uid)),
+                  ) && (
+                    <p className={styles.muted}>
+                      Used by steps{" "}
+                      {state.steps
+                        .flatMap((other, index) =>
+                          other.uid !== step.uid &&
+                          (other.action?.inputStepUids.includes(step.uid) ||
+                            other.action?.prerequisiteUids.includes(step.uid))
+                            ? [index + 1]
+                            : [],
+                        )
+                        .join(", ")}
+                      . Removing this step or its result requires repairing
+                      those links.
+                    </p>
+                  )}
                   {step.action && (
                     <RecipeActionEditor
                       number={i + 1}
