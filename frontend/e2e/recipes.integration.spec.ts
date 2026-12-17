@@ -820,15 +820,24 @@ test("pancake results connect branches and survive a rejected cyclic edit", asyn
   ).toBeChecked();
   await expect(page.getByLabel("Step 4 must precede step 5")).toBeChecked();
   await page.getByLabel("Remove step 1").click();
+  await expect(page.getByRole("dialog")).toContainText("Step 3");
+  await page.getByRole("button", { name: "Cancel removal" }).click();
+  await page.getByLabel("Remove step 1").click();
+  await page
+    .getByRole("button", { name: "Remove and mark for repair" })
+    .click();
   await expect(
-    page
-      .getByRole("alert")
-      .filter({ hasText: /result is no longer available/i }),
+    page.getByRole("alert").filter({ hasText: /Repair needed.*Dry/i }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Remove unavailable result" }).click();
   await expect(
     page.getByLabel("Use result Wet from step 1 in step 2"),
   ).toBeChecked();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/links that need repair/i)).toBeVisible();
+  await page.goto(`/recipes/${id}/edit`);
+  await expect(
+    page.getByRole("alert").filter({ hasText: /Repair needed.*Dry/i }),
+  ).toBeVisible();
 });
 
 test("divided butter survives editor reload", async ({ page, request }) => {

@@ -94,6 +94,7 @@ export interface StepDraft {
 }
 
 export interface RecipeFormState {
+  revision?: string;
   title: string;
   cuisine: string;
   servings: string;
@@ -104,6 +105,25 @@ export interface RecipeFormState {
   tags: string[];
   steps: StepDraft[];
   ingredients: IngredientDraft[];
+}
+
+type Removal = {
+  kind: "ingredient" | "step" | "output" | "stepAction";
+  uid: string;
+  actionAfter?: ActionDraft | null;
+};
+
+function affectedBy(step: StepDraft, removal: Removal): boolean {
+  const action = step.action;
+  if (!action || (step.uid === removal.uid && removal.kind !== "ingredient"))
+    return false;
+  if (removal.kind === "ingredient")
+    return action.ingredientUids.includes(removal.uid);
+  return (
+    action.inputStepUids.includes(removal.uid) ||
+    ((removal.kind === "step" || removal.kind === "stepAction") &&
+      action.prerequisiteUids.includes(removal.uid))
+  );
 }
 
 const blankIngredient = (): IngredientDraft => ({
@@ -211,6 +231,7 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
     : [blankIngredient()];
   const stepUids = recipe.steps.map(() => uid());
   return {
+    revision: recipe.updated_at,
     title: recipe.title,
     cuisine: recipe.cuisine ?? "",
     servings: numToField(recipe.servings),
@@ -255,6 +276,7 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
                   : [];
               }),
               label: action.label,
+              repairNeeds: action.repair_needs ?? [],
               outputName: action.output_name ?? "",
               inputStepUids: (action.input_step_ids ?? []).flatMap((id) => {
                 const index = recipe.step_ids.indexOf(id);
@@ -370,8 +392,9 @@ function toIngredientElement(row: IngredientDraft): RecipeIngredientElement {
 
 /** Draft → `RecipeCreate`. Hand-entered / edited rows serialize as object
  *  elements; untouched pasted rows as bare strings (`toIngredientElement`). */
-export function buildRecipeCreate(state: RecipeFormState): RecipeCreate {
+export function buildRecipeCreate(state: RecipeFormState): RecipeUpdate {
   return {
+    ...(state.revision ? { expected_updated_at: state.revision } : {}),
     title: state.title.trim(),
     notes: state.notes,
     cuisine: state.cuisine.trim() || null,
@@ -416,6 +439,7 @@ export function buildRecipeCreate(state: RecipeFormState): RecipeCreate {
                   unit: a.mode === "amount" ? a.unit.trim() || null : null,
                 })),
               label: action.label.trim(),
+              repair_needs: action.repairNeeds ?? [],
               output_name: action.outputName.trim() || null,
               input_step_positions: action.inputStepUids.map((uid) =>
                 state.steps
@@ -503,6 +527,7 @@ interface RecipeEditorProps {
   pending: boolean;
   /** the last save's rejection, for `useFormErrors` */
   saveError: unknown;
+  onReload?: () => void;
   onSave: (body: RecipeCreate) => void;
 }
 
@@ -513,6 +538,7 @@ function RecipeEditor({
   initialState,
   pending,
   saveError,
+  onReload,
   onSave,
 }: RecipeEditorProps) {
   const [state, setState] = useState<RecipeFormState>(() => initialState);
@@ -523,7 +549,8 @@ function RecipeEditor({
   // `ingredients[N]` error back to the row that produced it.
   const submittedUidsRef = useRef<string[]>([]);
   const submittedStepUidsRef = useRef<string[]>([]);
-  const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<Removal | null>(null);
+  const [replacement, setReplacement] = useState("");
 
   function stepErrors(uid: string): Record<string, string> {
     const index = submittedStepUidsRef.current.indexOf(uid);
@@ -586,12 +613,12 @@ function RecipeEditor({
     }));
   const addRow = () =>
     patch({ ingredients: [...state.ingredients, blankIngredient()] });
-  const removeRow = (rowUid: string, removeLinks = false) => {
+  const removeRow = (rowUid: string) => {
     if (
-      !removeLinks &&
       state.steps.some((step) => step.action?.ingredientUids.includes(rowUid))
     ) {
-      setPendingRemoval(rowUid);
+      setReplacement("");
+      setPendingRemoval({ kind: "ingredient", uid: rowUid });
       return;
     }
     setState((s) => {
@@ -616,6 +643,68 @@ function RecipeEditor({
     });
     setPendingRemoval(null);
   };
+  function applyRemoval(mode: "remove" | "repair" | "remap") {
+    if (!pendingRemoval) return;
+    const removal = pendingRemoval;
+    const source =
+      removal.kind === "ingredient"
+        ? state.ingredients.find((r) => r.uid === removal.uid)?.item
+        : state.steps.find((s) => s.uid === removal.uid)?.action?.outputName ||
+          state.steps.find((s) => s.uid === removal.uid)?.text;
+    const replace = (ids: string[]) => [
+      ...new Set(
+        ids.flatMap((id) =>
+          id !== removal.uid ? [id] : mode === "remap" ? [replacement] : [],
+        ),
+      ),
+    ];
+    setState((s) => ({
+      ...s,
+      ingredients:
+        removal.kind === "ingredient"
+          ? s.ingredients.filter((r) => r.uid !== removal.uid).length
+            ? s.ingredients.filter((r) => r.uid !== removal.uid)
+            : [blankIngredient()]
+          : s.ingredients,
+      steps: s.steps
+        .filter((step) => removal.kind !== "step" || step.uid !== removal.uid)
+        .map((step) => {
+          if (
+            (removal.kind === "output" || removal.kind === "stepAction") &&
+            step.uid === removal.uid
+          )
+            return { ...step, action: removal.actionAfter };
+          if (!step.action || !affectedBy(step, removal)) return step;
+          return {
+            ...step,
+            action: {
+              ...step.action,
+              ingredientUids:
+                removal.kind === "ingredient"
+                  ? replace(step.action.ingredientUids)
+                  : step.action.ingredientUids,
+              inputStepUids:
+                removal.kind !== "ingredient"
+                  ? replace(step.action.inputStepUids)
+                  : step.action.inputStepUids,
+              prerequisiteUids:
+                removal.kind === "step" || removal.kind === "stepAction"
+                  ? replace(step.action.prerequisiteUids)
+                  : step.action.prerequisiteUids,
+              repairNeeds:
+                mode === "repair"
+                  ? [
+                      ...(step.action.repairNeeds ?? []),
+                      `Replace ${removal.kind === "ingredient" ? "ingredient" : "step or result"}: ${source || "unnamed"}`,
+                    ]
+                  : step.action.repairNeeds,
+            },
+          };
+        }),
+    }));
+    setPendingRemoval(null);
+    setReplacement("");
+  }
   const moveRow = (index: number, delta: number) =>
     patch({ ingredients: move(state.ingredients, index, delta) });
 
@@ -652,16 +741,44 @@ function RecipeEditor({
       ...s,
       steps: s.steps.map((st) => (st.uid === stepUid ? { ...st, text } : st)),
     }));
-  const setAction = (stepUid: string, action: ActionDraft | null) =>
+  const setAction = (stepUid: string, action: ActionDraft | null) => {
+    const old = state.steps.find((s) => s.uid === stepUid)?.action;
+    if (
+      old &&
+      (action === null ||
+        (old.outputName.trim() && !action.outputName.trim())) &&
+      state.steps.some(
+        (step) =>
+          affectedBy(step, { kind: "output", uid: stepUid }) ||
+          (action === null && affectedBy(step, { kind: "step", uid: stepUid })),
+      )
+    ) {
+      setReplacement("");
+      setPendingRemoval({
+        kind: action === null ? "stepAction" : "output",
+        uid: stepUid,
+        actionAfter: action,
+      });
+      return;
+    }
     setState((s) => ({
       ...s,
       steps: s.steps.map((step) =>
         step.uid === stepUid ? { ...step, action } : step,
       ),
     }));
+  };
   const addStep = () => patch({ steps: [...state.steps, blankStep()] });
-  const removeStep = (stepUid: string) =>
-    patch({ steps: state.steps.filter((st) => st.uid !== stepUid) });
+  const removeStep = (stepUid: string) => {
+    if (
+      state.steps.some((step) =>
+        affectedBy(step, { kind: "step", uid: stepUid }),
+      )
+    ) {
+      setReplacement("");
+      setPendingRemoval({ kind: "step", uid: stepUid });
+    } else patch({ steps: state.steps.filter((st) => st.uid !== stepUid) });
+  };
   const moveStep = (index: number, delta: number) =>
     patch({ steps: move(state.steps, index, delta) });
 
@@ -814,6 +931,13 @@ function RecipeEditor({
             {formError}
           </p>
         )}
+        {saveError instanceof ApiError &&
+          saveError.status === 409 &&
+          onReload && (
+            <Button variant="secondary" onClick={onReload}>
+              Reload latest recipe
+            </Button>
+          )}
 
         <div className={styles.scalars}>
           <Field label="Title" error={titleError} required>
@@ -1300,37 +1424,96 @@ function RecipeEditor({
         <Dialog
           open={pendingRemoval !== null}
           onClose={() => setPendingRemoval(null)}
-          title="Remove linked ingredient?"
+          title={
+            pendingRemoval?.kind === "ingredient"
+              ? "Remove linked ingredient?"
+              : "Remove linked step or result?"
+          }
           footer={
             <>
               <Button variant="ghost" onClick={() => setPendingRemoval(null)}>
                 Cancel removal
               </Button>
+              <Button variant="danger" onClick={() => applyRemoval("remove")}>
+                {pendingRemoval?.kind === "ingredient"
+                  ? "Remove ingredient and links"
+                  : "Remove affected links"}
+              </Button>
               <Button
-                variant="danger"
-                onClick={() =>
-                  pendingRemoval && removeRow(pendingRemoval, true)
-                }
+                variant="secondary"
+                onClick={() => applyRemoval("repair")}
               >
-                Remove ingredient and links
+                Remove and mark for repair
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={!replacement}
+                onClick={() => applyRemoval("remap")}
+              >
+                Remap affected links
               </Button>
             </>
           }
         >
           <p>
-            These steps use this ingredient. Removing it also removes their
-            links.
+            These steps use the selected{" "}
+            {pendingRemoval?.kind === "ingredient"
+              ? "ingredient"
+              : "step or result"}
+            . Choose how to handle their links.
           </p>
           <ul>
             {state.steps.map(
               (step, index) =>
-                step.action?.ingredientUids.includes(pendingRemoval ?? "") && (
+                pendingRemoval &&
+                affectedBy(step, pendingRemoval) && (
                   <li key={step.uid}>
-                    Step {index + 1} — {step.text || step.action.label}
+                    Step {index + 1} — {step.text || step.action?.label}
                   </li>
                 ),
             )}
           </ul>
+          <label>
+            Replacement for affected links
+            <select
+              value={replacement}
+              onChange={(e) => setReplacement(e.target.value)}
+            >
+              <option value="">Choose a replacement</option>
+              {pendingRemoval?.kind === "ingredient"
+                ? state.ingredients
+                    .filter(
+                      (r) => r.uid !== pendingRemoval.uid && r.item.trim(),
+                    )
+                    .map((r) => (
+                      <option key={r.uid} value={r.uid}>
+                        {r.item} (ingredient {state.ingredients.indexOf(r) + 1})
+                      </option>
+                    ))
+                : state.steps
+                    .filter(
+                      (candidate, index) =>
+                        candidate.uid !== pendingRemoval?.uid &&
+                        candidate.text.trim() &&
+                        state.steps.every(
+                          (consumer, consumerIndex) =>
+                            !pendingRemoval ||
+                            !affectedBy(consumer, pendingRemoval) ||
+                            (index < consumerIndex &&
+                              (!consumer.action?.inputStepUids.includes(
+                                pendingRemoval.uid,
+                              ) ||
+                                !!candidate.action?.outputName.trim())),
+                        ),
+                    )
+                    .map((step) => (
+                      <option key={step.uid} value={step.uid}>
+                        Step {state.steps.indexOf(step) + 1} —{" "}
+                        {step.action?.outputName || step.text}
+                      </option>
+                    ))}
+            </select>
+          </label>
         </Dialog>
         <Dialog
           open={pasteOpen}
@@ -1468,6 +1651,8 @@ function CreateForm() {
 function EditForm() {
   const { id: idParam } = useParams();
   const id = Number(idParam);
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const [confirmReload, setConfirmReload] = useState(false);
 
   const query = useQuery({
     queryKey: ["recipe", id],
@@ -1522,16 +1707,48 @@ function EditForm() {
   if (!initialState) return null;
 
   return (
-    <RecipeEditor
-      key={id}
-      heading="Edit recipe"
-      submitLabel="Save changes"
-      cancelHref={`/recipes/${id}`}
-      initialState={initialState}
-      pending={mutation.isPending}
-      saveError={mutation.error}
-      onSave={(body) => mutation.mutate({ ...body, identity_mode: "explicit" })}
-    />
+    <>
+      <RecipeEditor
+        key={`${id}-${reloadVersion}`}
+        heading="Edit recipe"
+        submitLabel="Save changes"
+        cancelHref={`/recipes/${id}`}
+        initialState={initialState}
+        pending={mutation.isPending}
+        saveError={mutation.error}
+        onReload={() => setConfirmReload(true)}
+        onSave={(body) =>
+          mutation.mutate({ ...body, identity_mode: "explicit" })
+        }
+      />
+      <Dialog
+        open={confirmReload}
+        onClose={() => setConfirmReload(false)}
+        title="Reload latest recipe?"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmReload(false)}>
+              Keep editing
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                const result = await query.refetch();
+                if (result.isSuccess) {
+                  mutation.reset();
+                  setReloadVersion((v) => v + 1);
+                  setConfirmReload(false);
+                }
+              }}
+            >
+              Discard edits and reload
+            </Button>
+          </>
+        }
+      >
+        <p>Your unsaved edits will be discarded.</p>
+      </Dialog>
+    </>
   );
 }
 

@@ -1508,3 +1508,41 @@ def test_remainder_can_precede_an_independent_portion(auth_client: TestClient) -
     assert response.status_code == 201, response.text
     assert response.json()["allocation_issues"] == []
     assert [b["remaining"] for b in response.json()["allocation_balances"]] == [20, 0]
+def test_incomplete_structure_and_stale_edit_are_preserved(auth_client: TestClient) -> None:
+    created = auth_client.post("/api/recipes", json={
+        "title": "Bread",
+        "ingredients": [{"item": "flour"}],
+        "steps": [{"text": "Mix flour", "action": {
+            "label": "Mix", "ingredient_positions": [0],
+        }}],
+    }).json()
+    assert created["structure_complete"] is True
+    path = f"/api/recipes/{created['id']}"
+    repaired = auth_client.put(path, json={
+        "identity_mode": "explicit",
+        "expected_updated_at": created["updated_at"],
+        "title": "Bread",
+        "steps": [{"id": created["step_ids"][0], "text": "Mix flour", "action": {
+            "label": "Mix", "repair_needs": ["Replace ingredient: flour"],
+        }}],
+    })
+    assert repaired.status_code == 200, repaired.text
+    body = repaired.json()
+    assert body["structure_complete"] is False
+    assert auth_client.get(path).json()["step_actions"][0]["repair_needs"] == [
+        "Replace ingredient: flour"
+    ]
+    stale = auth_client.put(path, json={
+        "expected_updated_at": created["updated_at"], "title": "Stale edit",
+    })
+    assert stale.status_code == 409
+    assert auth_client.get(path).json()["title"] == "Bread"
+    fixed = auth_client.put(path, json={
+        "expected_updated_at": body["updated_at"], "identity_mode": "explicit",
+        "title": "Bread", "ingredients": [{"item": "water"}],
+        "steps": [{"id": body["step_ids"][0], "text": "Mix flour", "action": {
+            "label": "Mix", "ingredient_positions": [0],
+        }}],
+    })
+    assert fixed.status_code == 200, fixed.text
+    assert fixed.json()["structure_complete"] is True

@@ -53,6 +53,7 @@ class RecipeActionIn(BaseModel):
     input_step_positions: list[Annotated[int, Field(ge=0, strict=True)]] = []
     prerequisite_step_ids: list[Annotated[int, Field(gt=0, strict=True)]] = []
     prerequisite_step_positions: list[Annotated[int, Field(ge=0, strict=True)]] = []
+    repair_needs: list[Annotated[str, Field(min_length=1, max_length=300, pattern=r"\S")]] = []
     equipment: list[Annotated[str, Field(min_length=1, max_length=120)]] = []
     temperature: Annotated[str, Field(max_length=120)] | None = None
     active_minutes: Annotated[int, Field(ge=0, le=9007199254740991, strict=True)] | None = None
@@ -68,6 +69,7 @@ class RecipeActionRead(ORMModel):
     output_name: str | None = None
     input_step_ids: list[int] = []
     prerequisite_step_ids: list[int] = []
+    repair_needs: list[str] = []
     equipment: list[str]
     temperature: str | None
     active_minutes: int | None
@@ -204,6 +206,7 @@ class RecipeUpdate(RecipeCreate):
     # The current editor sets this so an ID-less repeated value is a new row.
     # Omitted means a legacy client that can only round-trip values by position.
     identity_mode: Literal["explicit"] | None = None
+    expected_updated_at: datetime | None = None
 
 
 class RecipeRead(RecipeBase, ORMModel):
@@ -212,6 +215,7 @@ class RecipeRead(RecipeBase, ORMModel):
     step_actions: list[RecipeActionRead | None]
     allocation_issues: list[str] = []
     allocation_balances: list[dict] = []
+    structure_complete: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -223,7 +227,7 @@ class RecipeRead(RecipeBase, ORMModel):
         data = {
             name: getattr(value, name)
             for name in cls.model_fields
-            if name not in {"steps", "step_ids", "step_actions", "allocation_issues", "allocation_balances"}
+            if name not in {"steps", "step_ids", "step_actions", "allocation_issues", "allocation_balances", "structure_complete"}
         }
         if records:
             data["steps"] = [step.text for step in records]
@@ -237,6 +241,10 @@ class RecipeRead(RecipeBase, ORMModel):
         from app.services.allocations import allocation_balances, allocation_issues
         data["allocation_balances"] = allocation_balances(value.ingredients, records)
         data["allocation_issues"] = allocation_issues(value.ingredients, records)
+        data["structure_complete"] = bool(records) and all(
+            step.action is not None and not step.action.data.get("repair_needs")
+            for step in records
+        )
         return data
     id: int
     created_at: datetime

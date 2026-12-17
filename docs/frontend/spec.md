@@ -283,6 +283,7 @@ interface RecipeActionIn {
   allocations?: RecipeAllocation[];
   output_quantity?: number | null; output_unit?: string | null;
   label: string;                     // nonblank, <= 120
+  repair_needs?: string[];            // unresolved references, retained until repaired
   ingredient_ids?: number[];        // retained ingredient IDs in this replacement
   ingredient_positions?: number[];   // zero-based positions, including new rows
   output_name?: string | null;         // named result of this action
@@ -299,6 +300,7 @@ interface RecipeActionRead {
   allocations: RecipeAllocation[];
   output_quantity: number | null; output_unit: string | null;
   label: string; ingredient_ids: number[]; equipment: string[];
+  repair_needs: string[];
   output_name: string | null; input_step_ids: number[]; prerequisite_step_ids: number[];
   temperature: string | null; active_minutes: number | null;
   passive_minutes: number | null;
@@ -324,7 +326,10 @@ type RecipeCreate = Omit<RecipeBase, "steps"> & {
   steps: RecipeStepElement[];
   ingredients: RecipeIngredientElement[];
 };
-type RecipeUpdate = RecipeCreate & { identity_mode?: "explicit" | null };
+type RecipeUpdate = RecipeCreate & {
+  identity_mode?: "explicit" | null;
+  expected_updated_at?: ISODateTime; // stale revisions return 409
+};
 
 type RecipeRead = RecipeBase & {
   allocation_issues: string[];
@@ -332,6 +337,7 @@ type RecipeRead = RecipeBase & {
     step_id: number; source: "ingredient" | "result"; source_id: number;
     remaining: number; unit: string | null;
   }[];
+  structure_complete: boolean; // false while any action needs repair
   step_actions: (RecipeActionRead | null)[]; // parallel to steps
   step_ids: number[];          // stable IDs parallel to steps
   id: number; created_at: ISODateTime; updated_at: ISODateTime;
