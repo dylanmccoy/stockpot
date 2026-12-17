@@ -47,6 +47,7 @@ import {
 import type { BadgeTone, Column } from "../components";
 import styles from "./RecipeDetail.module.css";
 import { type TraceSelection } from "./EngineeringTable";
+import { KitchenReference } from "./KitchenReference";
 import { RecipeLayout, type RecipeLayoutChoice } from "./RecipeLayout";
 import { useRecipeFormat } from "./useRecipeFormat";
 
@@ -696,6 +697,71 @@ function RecipeDetailView({ id }: { id: number }) {
     <section className={cx(styles.page, showEngineering && styles.widePage)}>
       <header className={styles.head}>
         <h1>{recipe.title}</h1>
+        {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
+          <KitchenReference title={recipe.title}>
+            {(monochrome) => <>
+              {showEngineering ? (
+                <>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={showInventory}
+                    onChange={(event) => setShowInventory(event.target.checked)}
+                  />{" "}
+                  Show inventory availability
+                </label>
+                {showInventory && inventory.isLoading && <p role="status">Checking inventory...</p>}
+                {showInventory && inventory.isError && (
+                  <p role="alert">Could not check inventory. <Button variant="secondary" onClick={() => inventory.refetch()}>Retry</Button></p>
+                )}
+                <RecipeLayout
+                  inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined}
+                  referenceMode
+                  monochrome={monochrome}
+                  layout={recipeLayout}
+                  onLayoutChange={setRecipeLayout}
+                  recipe={displayRecipe}
+                  selection={traceSelection}
+                  onSelectionChange={setTraceSelection}
+                  multiplier={hasScaling ? 1 : multiplier}
+                  quantityLabel={scaledQuantityLabel}
+                />
+                </>
+              ) : (
+                <section aria-label="Recipe instructions">
+                  <h2>Ingredients</h2>
+                  <ul>{ingredients.map((ing) => (
+                    <li key={ing.id}>
+                      {[scaledQuantityLabel(ing, hasScaling ? 1 : multiplier) || "To taste", ing.item, ing.note?.trim().toLowerCase() !== "to taste" ? ing.note : null].filter(Boolean).join(" · ")}
+                    </li>
+                  ))}</ul>
+                  <h2>Steps</h2>
+                  <ol>{displayRecipe.steps.map((step, index) => {
+                    const action = displayRecipe.step_actions[index];
+                    return (
+                      <li key={displayRecipe.step_ids[index] ?? index}>
+                        {step}
+                        {action && <p>{[
+                          action.label, ...action.equipment, action.temperature,
+                          action.active_minutes === null ? null : `${action.active_minutes} min active`,
+                          action.passive_minutes === null ? null : `${action.passive_minutes} min waiting`,
+                        ].filter(Boolean).join(" · ")}</p>}
+                        {(displayRecipe.allocation_balances ?? [])
+                          .filter(balance => balance.step_id === displayRecipe.step_ids[index])
+                          .map(balance => (
+                            <small key={balance.source + balance.source_id}> · {amountLabel(
+                              balance.remaining * (hasScaling ? 1 : multiplier), balance.unit
+                            ) || "0 units"} remaining</small>
+                          ))}
+                      </li>
+                    );
+                  })}</ol>
+                </section>
+              )}
+              {recipe.notes.trim() && <section><h2>Notes</h2><p>{recipe.notes}</p></section>}
+            </>}
+          </KitchenReference>
+        )}
         {recipe.step_actions?.some(
           (action) => action?.repair_needs?.length,
         ) && (

@@ -1,6 +1,6 @@
 import { InventoryOverlay } from "./InventoryOverlay";
 import type { AvailabilityLine } from "../types";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { formatQuantity } from "../lib/format";
 import type {
   RecipeRead,
@@ -327,19 +327,25 @@ export function EngineeringTable({
   onSelectionChange,
   referenceScope,
   inventoryLines,
+  referenceMode = false,
+  monochrome: forcedMonochrome,
 }: {
   recipe: RecipeRead;
   inventoryLines?: AvailabilityLine[];
   selection?: TraceSelection | null;
   onSelectionChange?: (selection: TraceSelection | null) => void;
   referenceScope?: string;
+  referenceMode?: boolean;
+  monochrome?: boolean;
   multiplier: number;
   quantityLabel: (
     ingredient: Pick<RecipeIngredientRead, "quantity" | "unit">,
     multiplier: number,
   ) => string;
 }) {
-  const [monochrome, setMonochrome] = useState(false);
+  const headingId = useId();
+  const [localMonochrome, setMonochrome] = useState(false);
+  const monochrome = forcedMonochrome ?? localMonochrome;
   const [localSelection, setLocalSelection] = useState<TraceSelection | null>(
     null,
   );
@@ -461,19 +467,19 @@ export function EngineeringTable({
   return (
     <section
       ref={root}
-      aria-labelledby="engineering-heading"
+      aria-labelledby={headingId}
       className={styles.section}
     >
       <div className={styles.controls}>
-        <h2 id="engineering-heading">Engineering table</h2>
-        <label>
+        <h2 id={headingId}>Engineering table</h2>
+        {!referenceMode && <label>
           <input
             type="checkbox"
             checked={monochrome}
             onChange={(e) => setMonochrome(e.target.checked)}
           />{" "}
           Monochrome
-        </label>
+        </label>}
       </div>
       {selection && (
         <section
@@ -766,7 +772,7 @@ export function EngineeringTable({
                           Equipment {action.action.equipment.join(", ")}
                         </small>
                       )}
-                      <details>
+                      <details open={referenceMode || undefined}>
                         <summary>Full instruction</summary>
                         <p>{action.instruction}</p>
                       </details>

@@ -1,6 +1,6 @@
 import { InventoryOverlay } from "./InventoryOverlay";
 import type { AvailabilityLine } from "../types";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { RecipeIngredientRead, RecipeRead } from "../types";
 import {
   EngineeringTable,
@@ -45,6 +45,7 @@ function VerticalStages({
   onSelectionChange,
   referenceScope,
   inventoryLines,
+  referenceMode = false,
 }: {
   recipe: RecipeRead;
   inventoryLines?: AvailabilityLine[];
@@ -53,7 +54,10 @@ function VerticalStages({
   selection: TraceSelection | null;
   onSelectionChange: (selection: TraceSelection | null) => void;
   referenceScope?: string;
+  referenceMode?: boolean;
 }) {
+  const stepPrefix = useId();
+  const stepAnchor = (id: number) => referenceMode ? `${stepPrefix}-step-${id}` : `vertical-step-${id}`;
   const root = useRef<HTMLElement>(null);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -150,7 +154,7 @@ function VerticalStages({
               .filter((id) => traced.has(id))
               .map((id) => (
                 <li key={id}>
-                  <a href={`#vertical-step-${id}`}>
+                  <a href={`#${stepAnchor(id)}`}>
                     {result(id)?.label ||
                       `Step ${recipe.step_ids.indexOf(id) + 1}`}
                   </a>
@@ -189,7 +193,7 @@ function VerticalStages({
           return (
             <li
               key={id}
-              id={`vertical-step-${id}`}
+              id={stepAnchor(id)}
               tabIndex={-1}
               className={styles.stage}
               data-traced={traced.has(id) ? "true" : undefined}
@@ -301,7 +305,7 @@ function VerticalStages({
               {(action?.batch_count ?? 1) > 1 && (
                 <p>{action?.batch_count} batches</p>
               )}
-              <details>
+              <details open={referenceMode || undefined}>
                 <summary>Full instruction</summary>
                 <p>{instruction}</p>
               </details>
@@ -323,6 +327,8 @@ export function RecipeLayout({
   onLayoutChange,
   referenceScope,
   inventoryLines,
+  referenceMode = false,
+  monochrome = false,
 }: {
   recipe: RecipeRead;
   inventoryLines?: AvailabilityLine[];
@@ -333,6 +339,8 @@ export function RecipeLayout({
   layout?: RecipeLayoutChoice;
   onLayoutChange?: (layout: RecipeLayoutChoice) => void;
   referenceScope?: string;
+  referenceMode?: boolean;
+  monochrome?: boolean;
 }) {
   const narrow = useNarrowLayout();
   const [localLayout, setLocalLayout] = useState<RecipeLayoutChoice>("auto");
@@ -347,7 +355,7 @@ export function RecipeLayout({
   const vertical = layout === "vertical" || (layout === "auto" && narrow);
   return (
     <div className={styles.layout}>
-      <div
+      {!referenceMode && <div
         className={styles.controls}
         role="group"
         aria-label="Engineering layout"
@@ -366,7 +374,7 @@ export function RecipeLayout({
                 : "Vertical"}
           </button>
         ))}
-      </div>
+      </div>}
       {vertical ? (
         <VerticalStages
           recipe={recipe}
@@ -376,6 +384,7 @@ export function RecipeLayout({
           onSelectionChange={setSelection}
           referenceScope={referenceScope}
           inventoryLines={inventoryLines}
+          referenceMode={referenceMode}
         />
       ) : (
         <EngineeringTable
@@ -386,6 +395,8 @@ export function RecipeLayout({
           onSelectionChange={setSelection}
           referenceScope={referenceScope}
           inventoryLines={inventoryLines}
+          referenceMode={referenceMode}
+          monochrome={referenceMode ? monochrome : undefined}
         />
       )}
     </div>
