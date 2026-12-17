@@ -16,6 +16,7 @@ import type { ConversionDraft } from "../types";
 import styles from "./ConversionDrafts.module.css";
 import { ManualConversionPrompt } from "./ManualConversionPrompt";
 import { LocalConversion } from "./LocalConversion";
+import { HostedConversion } from "./HostedConversion";
 import { recipePromptSource } from "../lib/conversionPrompt";
 
 function parseObject(text: string): Record<string, unknown> {
@@ -168,6 +169,14 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
     onSuccess: apply,
   });
 
+  const hostedAction = useMutation({
+    mutationFn: async ({ provider, token }: { provider: string; token: string }) => {
+      const saved = await saveAndApply();
+      return api.hostedConvert(saved.id, saved.revision, provider, token);
+    },
+    onSuccess: apply,
+  });
+
   const action = useMutation({
     mutationFn: async (
       kind: "save" | "import" | "approve" | "cancel" | "reload",
@@ -225,7 +234,7 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       </p>
       <fieldset
         className={styles.editor}
-        disabled={action.isPending || localAction.isPending}
+        disabled={action.isPending || localAction.isPending || hostedAction.isPending}
       >
         <legend className="sr-only">Conversion editor</legend>
         <div className={styles.columns}>
@@ -309,6 +318,9 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
                 await localAction.mutateAsync({ provider, token });
               }}
             />
+            <HostedConversion draftId={draft.id} onGenerate={async (provider, token) => {
+              await hostedAction.mutateAsync({ provider, token });
+            }} />
             <ManualConversionPrompt
               savedRecipe={!!draft.source_snapshot}
               source={
@@ -401,14 +413,14 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       <div className={styles.actions}>
         <Button
           variant="secondary"
-          disabled={action.isPending || localAction.isPending}
+          disabled={action.isPending || localAction.isPending || hostedAction.isPending}
           onClick={() => action.mutate("reload")}
         >
           Reload saved draft
         </Button>
         <Button
           variant="secondary"
-          disabled={action.isPending || localAction.isPending}
+          disabled={action.isPending || localAction.isPending || hostedAction.isPending}
           onClick={() => action.mutate("save")}
         >
           Save draft
@@ -417,6 +429,7 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
           disabled={
             action.isPending ||
             localAction.isPending ||
+            hostedAction.isPending ||
             reviewed.length !== draft.flags.length
           }
           onClick={() => action.mutate("approve")}
@@ -425,7 +438,7 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
         </Button>
         <Button
           variant="danger"
-          disabled={action.isPending || localAction.isPending}
+          disabled={action.isPending || localAction.isPending || hostedAction.isPending}
           onClick={() => action.mutate("cancel")}
         >
           Cancel conversion

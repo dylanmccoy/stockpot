@@ -17,7 +17,7 @@ infrastructure choices live in [`features.md`](features.md).
 | LAN-only deployment | No in-app HTTPS, email flow, or third-party identity provider | The initial household deployment has at most a couple of trusted users. |
 | Shared household | Every authenticated member has full access; creator IDs are attribution only | Per-resource authorization is unnecessary for the initial deployment. |
 | SQLite and `create_all()` | No Alembic until the first schema change after v1 | There is no valuable production data to migrate yet. |
-| No AI services | Parsing and later research/OCR remain deterministic or on-device | This is an explicit product constraint. |
+| No AI services in v1 | Parsing and later research/OCR remain deterministic or on-device | The engineering conversion feature permits explicitly configured, user-approved hosted requests only. Manual workflows remain independent. |
 | v1 de-scope, 2026-08-31 | Photo upload, URL import, recipe research, per-cook reviews, and receipt OCR moved to v2 | They add independent dependencies and failure surfaces without strengthening the core loop. |
 
 The full pre-trim plan is preserved at `git show 5144c25:docs/plan.md`.

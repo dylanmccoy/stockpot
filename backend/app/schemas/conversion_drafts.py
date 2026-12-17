@@ -34,6 +34,10 @@ class LocalDraftRequest(DraftRevision):
     preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class HostedDraftRequest(LocalDraftRequest):
+    consent: Literal[True]
+
+
 class DraftFlag(BaseModel):
     kind: str
     line: int

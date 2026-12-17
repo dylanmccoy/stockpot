@@ -7,6 +7,16 @@ import type {
 } from "../types";
 
 export const conversionDraftsApi = {
+  hostedProviders: () =>
+    client.get<LocalAIProvider[]>("/conversion-drafts/hosted-ai/providers"),
+  hostedPreview: (id: number, name: string) =>
+    client.get<{ endpoint: string; payload: Record<string, unknown>; token: string }>(
+      "/conversion-drafts/" + id + "/hosted-ai/preview?provider=" + encodeURIComponent(name),
+    ),
+  hostedConvert: (id: number, revision: number, provider: string, previewToken: string) =>
+    client.post<ConversionDraft>("/conversion-drafts/" + id + "/hosted-ai", {
+      revision, provider, preview_token: previewToken, consent: true,
+    }),
   localProviders: () =>
     client.get<LocalAIProvider[]>("/conversion-drafts/local-ai/providers"),
   testLocalProvider: (name: string) =>
