@@ -120,7 +120,9 @@ function VerticalStages({
                 {row.item}
               </button>{" "}
               {quantityLabel(row, multiplier) || "To taste"}
-              {inventoryLines && <InventoryOverlay ingredientId={row.id} lines={inventoryLines} />}
+              {inventoryLines && (
+                <div><InventoryOverlay ingredientId={row.id} lines={inventoryLines} /></div>
+              )}
               {row.note && <small>{row.note}</small>}
             </li>
           ))}

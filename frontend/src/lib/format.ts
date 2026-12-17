@@ -64,3 +64,10 @@ export function formatDateTime(iso: string): string {
     minute: "2-digit",
   });
 }
+
+/** Format an amount with its unit, omitting the word for count units. */
+export function formatAmount(value: number | null, unit: string | null): string {
+  const formatted = formatQuantity(value, unit);
+  if (!formatted || unit === null || unit === "unit" || unit === "each") return formatted;
+  return formatted + " " + unit;
+}
