@@ -13,6 +13,7 @@ import type {
   RecipeRead,
 } from "../types";
 import { IngredientChoices } from "../components/IngredientChoices";
+import { MealEngineeringReference, type MealReferenceInput } from "./MealEngineeringTable";
 import {
   Badge,
   Button,
@@ -44,6 +45,7 @@ type PersistedDraft = {
   name: string;
   draft: DraftDish[];
   mealMultiplier: number;
+  servingTime?: string;
 };
 
 const newDishKey = () =>
@@ -137,6 +139,8 @@ function MealsEditor({ userId }: { userId: number | null }) {
   const [mealMultiplier, setMealMultiplier] = useState(1);
   const [draftHydrated, setDraftHydrated] = useState(false);
   const [showRequirements, setShowRequirements] = useState(false);
+  const [showReference, setShowReference] = useState(false);
+  const [servingTime, setServingTime] = useState("");
 
   useEffect(() => {
     const saved = readPersistedDraft(storageKey);
@@ -145,6 +149,7 @@ function MealsEditor({ userId }: { userId: number | null }) {
       setName(saved.name);
       setDraft(saved.draft);
       setMealMultiplier(saved.mealMultiplier);
+      setServingTime(saved.servingTime ?? "");
     }
     setDraftHydrated(true);
   }, [storageKey]);
@@ -157,9 +162,9 @@ function MealsEditor({ userId }: { userId: number | null }) {
     }
     window.sessionStorage.setItem(
       storageKey,
-      JSON.stringify({ mealId, name, draft, mealMultiplier }),
+      JSON.stringify({ mealId, name, draft, mealMultiplier, servingTime }),
     );
-  }, [draftHydrated, storageKey, mealId, name, draft, mealMultiplier]);
+  }, [draftHydrated, storageKey, mealId, name, draft, mealMultiplier, servingTime]);
 
   const recipesById = useMemo(
     () => new Map((recipes.data ?? []).map((recipe) => [recipe.id, recipe])),
@@ -213,6 +218,8 @@ function MealsEditor({ userId }: { userId: number | null }) {
 
   const openOneOff = () => {
     setShowRequirements(false);
+    setShowReference(false);
+    setServingTime("");
     grocery.reset();
     setMealId(null);
     setName("Tonight's dinner");
@@ -221,6 +228,8 @@ function MealsEditor({ userId }: { userId: number | null }) {
   };
   const openMeal = (meal: MealRead) => {
     setShowRequirements(false);
+    setShowReference(false);
+    setServingTime("");
     grocery.reset();
     setMealId(meal.id);
     setName(meal.name);
@@ -292,6 +301,18 @@ function MealsEditor({ userId }: { userId: number | null }) {
           },
     ),
   };
+  const referenceDishes: MealReferenceInput[] = validScale ? draft.flatMap((dish, index) => {
+    const recipe = dish.recipeId === null ? undefined : recipesById.get(dish.recipeId);
+    if (!dish.included || !recipe || !validDish(dish)) return [];
+    const multiplier = effectiveMultiplier(dish, recipe, mealMultiplier);
+    const selections = dish.selections ?? {};
+    const query = new URLSearchParams({ multiplier: String(multiplier) });
+    if (Object.keys(selections).length) query.set("selections", JSON.stringify(selections));
+    return [{
+      key: dish.key, number: index + 1, title: recipe.title, portions: dish.portions * mealMultiplier,
+      recipe, multiplier, selections, href: `/recipes/${recipe.id}?${query}`,
+    }];
+  }) : [];
   const navigate = useNavigate();
   const startCooking = useMutation({
     mutationFn: () => cookingSessionsApi.start({ dishes: plan.dishes, title: name.trim() || "Cooking session" }),
@@ -639,6 +660,16 @@ function MealsEditor({ userId }: { userId: number | null }) {
             className={styles.requirements}
           >
             <h3 id="meal-requirements-heading">Meal requirements</h3>
+            <Button variant="secondary" disabled={!validScale || !includedCount} onClick={() => setShowReference((shown) => !shown)}>
+              {showReference ? "Hide meal reference" : "View meal engineering table"}
+            </Button>
+            {showReference && validScale && includedCount > 0 && <>
+              {referenceDishes.length < includedCount && <p role="alert">Some dishes need repair before they can appear in the reference. Other dishes remain available.</p>}
+              <Field label="Serving time for this run">
+                <Input type="time" value={servingTime} onChange={(event) => setServingTime(event.target.value)} />
+              </Field>
+              <MealEngineeringReference name={name} dishes={referenceDishes} servingTime={servingTime} />
+            </>}
             <Button disabled={!canPrepare || startCooking.isPending} onClick={() => startCooking.mutate()}>
               Start self-paced cooking
             </Button>

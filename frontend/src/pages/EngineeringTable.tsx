@@ -96,9 +96,17 @@ function sourceRows(
   return rows;
 }
 
+// Merge adjacent ingredient rows and mark later, nonadjacent uses as references.
+export function actionRowSpan(rows: Array<{ id: number }>, index: number, actionRows: Set<number>) {
+  if (index > 0 && actionRows.has(rows[index - 1].id)) return null;
+  let span = 1;
+  while (index + span < rows.length && actionRows.has(rows[index + span].id)) span++;
+  return { span, continued: rows.slice(0, index).some((row) => actionRows.has(row.id)) };
+}
+
 // Group independent actions into stages. Each action has its own column within
 // the stage so parallel uses of the same result remain visible.
-function buildStages(
+export function buildStages(
   recipe: RecipeRead,
   ingredientIds: Set<number>,
 ): StageAction[][] {
@@ -583,17 +591,9 @@ export function EngineeringTable({
                       </td>
                     );
                   }
-                  if (rowIndex > 0 && action.rows.has(rows[rowIndex - 1].id))
-                    return null;
-                  let span = 1;
-                  while (
-                    rowIndex + span < rows.length &&
-                    action.rows.has(rows[rowIndex + span].id)
-                  )
-                    span++;
-                  const continued = rows
-                    .slice(0, rowIndex)
-                    .some((r) => action.rows.has(r.id));
+                  const placement = actionRowSpan(rows, rowIndex, action.rows);
+                  if (!placement) return null;
+                  const { span, continued } = placement;
                   if (continued)
                     return (
                       <td
