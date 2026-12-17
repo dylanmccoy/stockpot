@@ -1022,3 +1022,69 @@ test("stale editors can reload and correct a structured recipe after another cli
   ]);
   expect(final.step_actions[0].ingredient_ids).toEqual([first.id]);
 });
+
+test("engineering table shows saved pancake branches without a cooking session", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  await page.goto("/");
+  const id = await createRecipe(request, page, {
+    title: "Pancake engineering reference",
+    ingredients: [
+      { item: "Flour", quantity: 100, unit: "g" },
+      { item: "Egg", quantity: 2, unit: "each" },
+      { item: "Milk", quantity: 150, unit: "ml" },
+    ],
+    steps: [
+      {
+        text: "Mix flour.",
+        action: {
+          label: "Mix dry",
+          ingredient_positions: [0],
+          output_name: "Dry",
+        },
+      },
+      {
+        text: "Whisk egg and milk.",
+        action: {
+          label: "Whisk wet",
+          ingredient_positions: [1, 2],
+          output_name: "Wet",
+        },
+      },
+      {
+        text: "Fold together.",
+        action: {
+          label: "Fold",
+          input_step_positions: [0, 1],
+          output_name: "Batter",
+        },
+      },
+      {
+        text: "Rest batter.",
+        action: {
+          label: "Rest",
+          input_step_positions: [2],
+          passive_minutes: 10,
+        },
+      },
+    ],
+  });
+  await page.goto(`/recipes/${id}`);
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  const table = page.getByRole("table", { name: /engineering table/i });
+  await expect(table).toBeVisible();
+  await expect(table.getByText("Mix dry")).toBeVisible();
+  await expect(table.getByText("Whisk wet")).toBeVisible();
+  await expect(table.getByText("Fold")).toBeVisible();
+  await expect(table.getByText("Rest")).toBeVisible();
+  await expect(table.getByText("Passive 10 min")).toBeVisible();
+  await table.getByText("Full instruction").first().click();
+  await expect(table.getByText("Mix flour.")).toBeVisible();
+  await page.getByLabel("Monochrome").check();
+  await page.getByRole("button", { name: "Traditional", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Steps" })).toContainText(
+    "Rest batter.",
+  );
+});

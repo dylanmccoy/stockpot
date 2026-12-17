@@ -46,6 +46,7 @@ import {
 } from "../components";
 import type { BadgeTone, Column } from "../components";
 import styles from "./RecipeDetail.module.css";
+import { EngineeringTable } from "./EngineeringTable";
 
 // RecipeDetail — body + multiplier (spec §10.4, body Phase 3), the availability
 // table (Phase 4), the cook action (Phase 5), and the per-recipe made-history
@@ -515,6 +516,9 @@ function RecipeDetailView({ id }: { id: number }) {
       : 1,
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [format, setFormat] = useState<"traditional" | "engineering">(
+    "traditional",
+  );
 
   // One query per screen; request cancellation buys nothing here, so the
   // adapter's optional `signal` is left unused (matches RecipeList).
@@ -607,6 +611,8 @@ function RecipeDetailView({ id }: { id: number }) {
   }
 
   const recipe: RecipeRead = query.data;
+  const hasEngineering = recipe.step_actions.some(Boolean);
+  const showEngineering = format === "engineering" && hasEngineering;
   const openUrl = asOpenableUrl(recipe.source_url);
   // The API returns ingredients ordered by position; sort defensively so the
   // screen still reads top-to-bottom if that ever slips (ticket: "in order").
@@ -627,7 +633,9 @@ function RecipeDetailView({ id }: { id: number }) {
   }
 
   return (
-    <section className={styles.page}>
+    <section
+      className={cx(styles.page, showEngineering && styles.widePage)}
+    >
       <header className={styles.head}>
         <h1>{recipe.title}</h1>
         {recipe.step_actions?.some(
@@ -666,15 +674,28 @@ function RecipeDetailView({ id }: { id: number }) {
         </p>
       )}
 
-      <section className={styles.section} aria-labelledby="ingredients-heading">
-        <div className={styles.sectionHead}>
-          <h2 id="ingredients-heading">Ingredients</h2>
-          <Stepper
-            label="Multiplier"
-            value={multiplier}
-            onChange={setMultiplier}
-          />
+      {hasEngineering && (
+        <div
+          className={styles.formatControls}
+          role="group"
+          aria-label="Recipe format"
+        >
+          <Button
+            variant="secondary"
+            aria-pressed={format === "traditional"}
+            onClick={() => setFormat("traditional")}
+          >
+            Traditional
+          </Button>
+          <Button
+            variant="secondary"
+            aria-pressed={format === "engineering"}
+            onClick={() => setFormat("engineering")}
+          >
+            Engineering
+          </Button>
         </div>
+      )}
         {hasChoices && (
           <>
             <IngredientChoices
@@ -705,25 +726,52 @@ function RecipeDetailView({ id }: { id: number }) {
             </Button>
           </div>
         )}
-        <ul className={styles.ingredients}>
-          {ingredients.map((ing) => {
-            const qty = scaledQuantityLabel(ing, multiplier);
-            const note = ing.note?.trim();
-            return (
-              <li key={ing.id} className={styles.ingredient}>
-                {qty && <span className={styles.qty}>{qty}</span>}
-                <span className={styles.item}>{ing.item}</span>
-                {ing.quantity === null && (
-                  <span className={styles.note}>to taste</span>
-                )}
-                {note && note.toLowerCase() !== "to taste" && (
-                  <span className={styles.note}>{note}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+      {showEngineering ? (
+        <div className={styles.section}>
+          <Stepper
+            label="Multiplier"
+            value={multiplier}
+            onChange={setMultiplier}
+          />
+          <EngineeringTable
+            recipe={recipe}
+            multiplier={multiplier}
+            quantityLabel={scaledQuantityLabel}
+          />
+        </div>
+      ) : (
+        <section
+          className={styles.section}
+          aria-labelledby="ingredients-heading"
+        >
+          <div className={styles.sectionHead}>
+            <h2 id="ingredients-heading">Ingredients</h2>
+            <Stepper
+              label="Multiplier"
+              value={multiplier}
+              onChange={setMultiplier}
+            />
+          </div>
+          <ul className={styles.ingredients}>
+            {ingredients.map((ing) => {
+              const qty = scaledQuantityLabel(ing, multiplier);
+              const note = ing.note?.trim();
+              return (
+                <li key={ing.id} className={styles.ingredient}>
+                  {qty && <span className={styles.qty}>{qty}</span>}
+                  <span className={styles.item}>{ing.item}</span>
+                  {ing.quantity === null && (
+                    <span className={styles.note}>to taste</span>
+                  )}
+                  {note && note.toLowerCase() !== "to taste" && (
+                    <span className={styles.note}>{note}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <AvailabilityPanel
         id={id}
@@ -761,7 +809,7 @@ function RecipeDetailView({ id }: { id: number }) {
           </ul>
         </section>
       )}
-      {Boolean(
+      {!showEngineering && Boolean(
         hasChoices ? resolved.data?.steps.length : recipe.steps.length,
       ) && (
         <section className={styles.section} aria-labelledby="steps-heading">

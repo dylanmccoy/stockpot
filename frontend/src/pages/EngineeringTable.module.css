@@ -1,0 +1,121 @@
+.section,
+.controls {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.section {
+  flex-direction: column;
+  min-width: 0;
+}
+
+.controls {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.controls label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.scroll {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  isolation: isolate;
+}
+
+.scroll:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+  text-align: left;
+}
+
+.scroll th,
+.scroll td {
+  border-right: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  padding: var(--space-3);
+  vertical-align: top;
+}
+
+.scroll th {
+  background: var(--color-surface);
+}
+
+.scroll .ingredientHead {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 11rem;
+  min-width: 11rem;
+  max-width: 11rem;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.scroll td,
+.scroll th:not(.ingredientHead) {
+  min-width: 10rem;
+  max-width: 15rem;
+  box-sizing: border-box;
+}
+
+.scroll small,
+.scroll strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.scroll small {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.waiting {
+  background: var(--color-surface-alt);
+}
+
+.action {
+  background: var(--color-surface);
+}
+
+.action[data-category="Preparation"] {
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface));
+}
+.action[data-category="Combining"] {
+  background: color-mix(in srgb, var(--color-ok) 10%, var(--color-surface));
+}
+.action[data-category="Heating"] {
+  background: color-mix(in srgb, var(--color-warn) 13%, var(--color-surface));
+}
+.action[data-category="Resting"] {
+  background: color-mix(in srgb, var(--color-muted) 13%, var(--color-surface));
+}
+.action[data-category="Finishing"] {
+  background: color-mix(in srgb, var(--color-accent) 15%, var(--color-surface));
+}
+
+.action summary {
+  cursor: pointer;
+  margin-top: var(--space-2);
+}
+
+.action p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.monochrome .action {
+  background: var(--color-surface);
+}
