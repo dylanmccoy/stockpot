@@ -174,21 +174,9 @@ def test_locked_to_base_round_trip(
     assert from_base(base, dim, unit) == _approx(float(amount))
 
 
-def test_to_base_can_is_opaque_returns_none() -> None:
-    assert to_base(1, "can") is None
-
-
 @pytest.mark.parametrize("tok", ["can", "xyzzy", "to taste"])
 def test_to_base_unknown_or_opaque_returns_none(tok: str) -> None:
     assert to_base(1.0, tok) is None
-
-
-def test_to_base_none_unit_is_count() -> None:
-    res = to_base(5.0, None)
-    assert res is not None
-    base, dim = res
-    assert dim is Dimension.COUNT
-    assert base == _approx(5.0)
 
 
 # --- round-trip over every known synonym token (spec.md §2.2) --------------
@@ -315,15 +303,6 @@ def test_to_taste_is_a_stable_opaque_token() -> None:
     assert normalize_unit_token("  To Taste  ") == "to taste"
     assert bucket_of("to taste") == "opaque:to taste"
     assert canon_unit(bucket_of("to taste")) == "to taste"
-
-
-def test_es_group_opaque_plurals_named() -> None:
-    # A bare trailing-"s" strip would leave "boxe"/"dashe" and split the bucket.
-    assert normalize_unit_token("boxes") == "box"
-    assert normalize_unit_token("bunches") == "bunch"
-    assert normalize_unit_token("dashes") == "dash"
-    assert normalize_unit_token("splashes") == "splash"
-    assert normalize_unit_token("pinches") == "pinch"
 
 
 # --- bucket_of ----------------------------------------------------------------

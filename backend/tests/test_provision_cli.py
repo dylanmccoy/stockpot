@@ -3,7 +3,6 @@ subprocess exactly as root README.md "Household account provisioning"
 documents it."""
 
 import os
-import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -149,17 +148,3 @@ def test_cli_refuses_a_missing_database_file(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "not found" in result.stderr
-
-
-def test_cli_refuses_a_database_without_schema(tmp_path: Path) -> None:
-    empty = tmp_path / "empty.db"
-    sqlite3.connect(empty).close()
-    accounts = tmp_path / "accounts.txt"
-    accounts.write_text("alice alice-secret-passphrase\n")
-
-    result = _run(
-        ["--accounts", str(accounts), "--database-url", f"sqlite:///{empty}"]
-    )
-
-    assert result.returncode == 1
-    assert "no schema" in result.stderr

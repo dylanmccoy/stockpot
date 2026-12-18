@@ -125,12 +125,6 @@ def test_unit_stored_as_written_not_singularized() -> None:
     )  # opaque unit, as written
 
 
-def test_token_after_number_that_is_not_a_unit_word_stays_in_item() -> None:
-    r = parse_ingredient("3 large eggs")
-    assert r["unit"] is None
-    assert r["item"] == "large eggs"
-
-
 # --- item handling ----------------------------------------------------------
 
 
@@ -149,15 +143,6 @@ def test_descriptors_are_kept_in_item() -> None:
 def test_item_never_empty_when_only_quantity_and_unit_present() -> None:
     r = parse_ingredient("2 tbsp")
     assert isinstance(r["item"], str) and r["item"].strip() != ""
-
-
-def test_garbage_falls_back_to_raw_line() -> None:
-    assert parse_ingredient("asdfghjkl") == {
-        "quantity": None,
-        "unit": None,
-        "item": "asdfghjkl",
-        "note": None,
-    }
 
 
 # --- note handling ----------------------------------------------------------

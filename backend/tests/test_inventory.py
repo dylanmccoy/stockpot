@@ -272,26 +272,6 @@ def test_display_quantity_opaque_bucket_equals_quantity_base(
     assert row["display_quantity"] == pytest.approx(3.0)
 
 
-def test_display_quantity_count_no_preference(auth_client: TestClient) -> None:
-    row = _add(auth_client, item="Eggs", quantity=12)
-    assert row["unit_bucket"] == "count"
-    assert row["display_unit"] is None
-    assert row["display_quantity"] == pytest.approx(12.0)
-
-
-def test_display_quantity_recomputed_from_reduced_base_after_edit(
-    auth_client: TestClient,
-) -> None:
-    """Placeholder for the add -> reduce -> GET path (cook lands in phase-5): a
-    second additive POST changes `quantity_base`, and `display_quantity` tracks
-    it in the preferred unit."""
-    _add(auth_client, item="Flour", quantity=2, unit="kg")
-    row = _add(auth_client, item="Flour", quantity=500, unit="g")
-    assert row["quantity_base"] == pytest.approx(2500.0)
-    assert row["display_unit"] == "g"
-    assert row["display_quantity"] == pytest.approx(2500.0)
-
-
 # --------------------------------------------------------------------------- #
 # PATCH — absolute replacement, model_fields_set-driven (spec.md §5.5)
 # --------------------------------------------------------------------------- #

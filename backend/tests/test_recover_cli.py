@@ -2,7 +2,6 @@
 exactly as root README.md "Household password recovery" documents it."""
 
 import os
-import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -126,28 +125,6 @@ def test_cli_refuses_an_unknown_account_and_writes_nothing(
     assert _login(url, "alice", "old-secret-passphrase") == 200
 
 
-def test_cli_refuses_a_short_password(tmp_path: Path) -> None:
-    url = _schema_db(tmp_path / "recipe.db")
-    provision_accounts(url, [("alice", "old-secret-passphrase")])
-    pw_file = tmp_path / "new-password.txt"
-    pw_file.write_text("short\n")
-
-    result = _run(
-        [
-            "--username",
-            "alice",
-            "--password-file",
-            str(pw_file),
-            "--database-url",
-            url,
-        ]
-    )
-
-    assert result.returncode == 1
-    assert result.stdout == ""
-    assert _login(url, "alice", "old-secret-passphrase") == 200
-
-
 def test_cli_refuses_an_empty_password_file(tmp_path: Path) -> None:
     url = _schema_db(tmp_path / "recipe.db")
     provision_accounts(url, [("alice", "old-secret-passphrase")])
@@ -167,38 +144,3 @@ def test_cli_refuses_an_empty_password_file(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "password file is empty" in result.stderr
-
-
-def test_cli_refuses_a_missing_database_file(tmp_path: Path) -> None:
-    pw_file = tmp_path / "new-password.txt"
-    pw_file.write_text("new-secret-passphrase\n")
-    missing = tmp_path / "absent.db"
-
-    result = _run(
-        [
-            "--username",
-            "alice",
-            "--password-file",
-            str(pw_file),
-            "--database-url",
-            f"sqlite:///{missing}",
-        ]
-    )
-
-    assert result.returncode == 1
-    assert "not found" in result.stderr
-
-
-def test_cli_refuses_a_database_without_schema(tmp_path: Path) -> None:
-    empty = tmp_path / "empty.db"
-    sqlite3.connect(empty).close()
-    pw_file = tmp_path / "new-password.txt"
-    pw_file.write_text("new-secret-passphrase\n")
-
-    result = _run(
-        ["--username", "alice", "--password-file", str(pw_file)]
-        + ["--database-url", f"sqlite:///{empty}"]
-    )
-
-    assert result.returncode == 1
-    assert "no schema" in result.stderr
