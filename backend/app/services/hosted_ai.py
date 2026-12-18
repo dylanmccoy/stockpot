@@ -15,13 +15,14 @@ def request_body(provider: HostedAIProvider, prompt: str) -> dict:
     }
 
 
-def _contains_key(value, key: str) -> bool:
+def contains_key(value, key: str) -> bool:
+    """Return True if a secret key appears anywhere inside nested JSON-like data."""
     if isinstance(value, str):
         return key in value
     if isinstance(value, dict):
-        return any(_contains_key(k, key) or _contains_key(v, key) for k, v in value.items())
+        return any(contains_key(k, key) or contains_key(v, key) for k, v in value.items())
     if isinstance(value, list):
-        return any(_contains_key(item, key) for item in value)
+        return any(contains_key(item, key) for item in value)
     return False
 
 
@@ -46,7 +47,7 @@ def generate(provider: HostedAIProvider, body: dict) -> tuple[dict, list[dict]]:
         if not isinstance(content, str) or key in content:
             raise ValueError("Invalid content")
         result, flags = parse_result(content)
-        if _contains_key([result, flags], key):
+        if contains_key([result, flags], key):
             raise ValueError("Invalid content")
         return result, flags
     except TimeoutError as error:

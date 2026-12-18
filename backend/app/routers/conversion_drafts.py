@@ -593,23 +593,46 @@ def local_preview(draft_id: int, provider: str, request: Request, user: CurrentU
             "token": _preview_token(draft.id, provider, configured, prompt)}
 
 
-@router.post("/{draft_id}/local-ai", response_model=DraftRead)
-def local_convert(draft_id: int, payload: LocalDraftRequest, request: Request, user: CurrentUser, db: SessionDep):
+def _run_ai_conversion(
+    db: SessionDep,
+    draft_id: int,
+    user: CurrentUser,
+    revision: int,
+    method: str,
+    prepare_request,
+    generate_fn,
+):
     draft = _get(db, draft_id, user)
-    _editable(draft, payload.revision)
-    provider = _provider(request, payload.provider)
-    prompt = _local_prompt(draft)
-    if not secrets.compare_digest(payload.preview_token, _preview_token(draft.id, payload.provider, provider, prompt)):
-        raise HTTPException(status_code=409, detail="Local request preview changed. Reload the preview and retry.")
-    # Release SQLite's transaction while waiting for the local service.
+    _editable(draft, revision)
+    provider, request_arg = prepare_request(draft)
+    # Release SQLite's transaction while waiting for the external AI service.
     db.rollback()
     try:
-        response, uncertainties = local_ai.generate(provider, prompt)
+        response, uncertainties = generate_fn(provider, request_arg)
     except local_ai.LocalAIError as error:
         _local_error(error)
     draft = _get(db, draft_id, user)
-    _editable(draft, payload.revision)
-    return _finish_ai(draft, response, uncertainties, "local_ai")
+    _editable(draft, revision)
+    return _finish_ai(draft, response, uncertainties, method)
+
+
+@router.post("/{draft_id}/local-ai", response_model=DraftRead)
+def local_convert(draft_id: int, payload: LocalDraftRequest, request: Request, user: CurrentUser, db: SessionDep):
+    def prepare(draft):
+        provider = _provider(request, payload.provider)
+        prompt = _local_prompt(draft)
+        if not secrets.compare_digest(
+            payload.preview_token, _preview_token(draft.id, payload.provider, provider, prompt),
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Local request preview changed. Reload the preview and retry.",
+            )
+        return provider, prompt
+
+    return _run_ai_conversion(
+        db, draft_id, user, payload.revision, "local_ai", prepare, local_ai.generate,
+    )
 
 
 def _finish_ai(draft, response, uncertainties, method):
@@ -634,12 +657,15 @@ def _finish_ai(draft, response, uncertainties, method):
 
 
 
+def _redact_hosted_keys(text: str, request: Request) -> str:
+    for provider in request.app.state.settings.hosted_ai_providers.values():
+        text = text.replace(provider.api_key.get_secret_value(), "[credential removed]")
+    return text
+
+
 @router.post("/manual-prompt/redact")
 def redact_manual_prompt(payload: ManualPromptSource, request: Request, user: CurrentUser):
-    source = payload.source
-    for provider in request.app.state.settings.hosted_ai_providers.values():
-        source = source.replace(provider.api_key.get_secret_value(), "[credential removed]")
-    return {"source": _redact_local_source(source)}
+    return {"source": _redact_local_source(_redact_hosted_keys(payload.source, request))}
 
 
 def _hosted_provider(request: Request, name: str):
@@ -650,13 +676,10 @@ def _hosted_provider(request: Request, name: str):
 
 
 def _hosted_preview(draft, name, provider, request):
-    prompt = _local_prompt(draft)
-    for configured in request.app.state.settings.hosted_ai_providers.values():
-        key = configured.api_key.get_secret_value()
-        prompt = prompt.replace(key, "[credential removed]")
+    prompt = _redact_hosted_keys(_local_prompt(draft), request)
     body = hosted_ai.request_body(provider, prompt)
     for configured in request.app.state.settings.hosted_ai_providers.values():
-        if hosted_ai._contains_key(body, configured.api_key.get_secret_value()):
+        if hosted_ai.contains_key(body, configured.api_key.get_secret_value()):
             raise HTTPException(status_code=422, detail="Remove credentials from the selected material.")
     material = json.dumps([draft.id, name, provider.endpoint, body], sort_keys=True)
     token = hashlib.sha256(material.encode()).hexdigest()
@@ -681,17 +704,16 @@ def hosted_preview(draft_id: int, provider: str, request: Request, user: Current
 
 @router.post("/{draft_id}/hosted-ai", response_model=DraftRead)
 def hosted_convert(draft_id: int, payload: HostedDraftRequest, request: Request, user: CurrentUser, db: SessionDep):
-    draft = _get(db, draft_id, user)
-    _editable(draft, payload.revision)
-    provider = _hosted_provider(request, payload.provider)
-    preview = _hosted_preview(draft, payload.provider, provider, request)
-    if not secrets.compare_digest(payload.preview_token, preview["token"]):
-        raise HTTPException(status_code=409, detail="Hosted request preview changed. Reload the preview and retry.")
-    db.rollback()
-    try:
-        response, uncertainties = hosted_ai.generate(provider, preview["payload"])
-    except local_ai.LocalAIError as error:
-        _local_error(error)
-    draft = _get(db, draft_id, user)
-    _editable(draft, payload.revision)
-    return _finish_ai(draft, response, uncertainties, "hosted_ai")
+    def prepare(draft):
+        provider = _hosted_provider(request, payload.provider)
+        preview = _hosted_preview(draft, payload.provider, provider, request)
+        if not secrets.compare_digest(payload.preview_token, preview["token"]):
+            raise HTTPException(
+                status_code=409,
+                detail="Hosted request preview changed. Reload the preview and retry.",
+            )
+        return provider, preview["payload"]
+
+    return _run_ai_conversion(
+        db, draft_id, user, payload.revision, "hosted_ai", prepare, hosted_ai.generate,
+    )
