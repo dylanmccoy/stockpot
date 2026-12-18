@@ -4,10 +4,14 @@
 
 **Blocked by:** 16
 
-**Status:** ready-for-agent
+**Status:** in-review
 
 **Parent:** Engineering recipes and coordinated meals · Stories 24, 25, 26
 
-- [ ] Preview the selected source, validate supported inputs and show uncertain readings beside the original. Allow manual correction before mapping ingredients and steps.
-- [ ] Identify any configured processing destination before submission. Provide manual fallback for unreadable pages or unavailable recognition. Preserve source and attribution on approval.
-- [ ] Use controlled image fixtures for a clear recipe, a misread fraction and an unsupported file. Confirm cancellation and retry neither overwrite edits nor duplicate recipes.
+- [x] Preview the selected source, validate supported inputs and show uncertain readings beside the original. Allow manual correction before mapping ingredients and steps.
+- [x] Identify any configured processing destination before submission. Provide manual fallback for unreadable pages or unavailable recognition. Preserve source and attribution on approval.
+- [x] Use controlled image fixtures for a clear recipe, a misread fraction and an unsupported file. Confirm cancellation and retry neither overwrite edits nor duplicate recipes.
+
+## Comments
+
+Branch `codex/engineering-recipes-and-meals-21` in `C:/Users/dylan/.codex/worktrees/engineering-recipes-and-meals-21/recipe`. Local Tesseract is optional; manual transcription works without it. Standards and Spec reviews were addressed. Backend, frontend and Chromium checks are recorded in the PR.

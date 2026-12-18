@@ -216,19 +216,27 @@ From `../spec.md` §0, §5.1, §3.4:
 TypeScript shapes for `src/types.ts`. **If this disagrees with `../spec.md`, the
 backend spec is right — fix this section and `types.ts` together (R-1).**
 
+### Image import — `/api/image-import`
+
+`POST /preview` accepts a base64 PNG, JPEG or WebP (`data`, `media_type`,
+`filename`), optional `source_text`, `source_url` and `attribution`. The app
+runs optional local Tesseract recognition on explicit submission. Manual
+transcription works without Tesseract. Images are limited to 4 MB and 12 MP.
+The original image is retained with the draft and approved provenance.
+
 ### Conversion drafts — `/api/conversion-drafts`
 
 Private drafts retain source text, URL, attribution, source revision and conversion
 metadata alongside the editable proposal. Start with `POST /` using either
 `recipe_id` or `source_text`. List pending drafts with `GET /`, and read one
-with `GET /{id}`. `PATCH /{id}` accepts `revision`, `proposal` and
-`reviewed_flags`. `POST /{id}/import` accepts `revision` and a structured
+with `GET /{id}`. Use `GET /?state=cancelled` to find cancelled drafts for resumption. `PATCH /{id}` accepts `revision`, `proposal` and
+`reviewed_flags`. Image drafts also accept a corrected `source_text`. `POST /{id}/import` accepts `revision` and a structured
 `response`, preserving manual changes on retry. For saved recipes, import
 retains existing identities and omitted details. It returns `422` for invalid
 collections or identities that cannot be safely matched. The portable prompt
 includes ingredient and step IDs for saved recipes. Correct the response or edit
 the draft manually before retrying. `POST /{id}/cancel` and
-`POST /{id}/approve` accept `revision`. Approval validates the recipe graph
+`POST /{id}/approve` accept `revision`. `POST /{id}/resume` reopens a cancelled draft, and `POST /{id}/image-map` maps an image transcription with Ingredients and Instructions headings. Both accept `revision`. Approval validates the recipe graph
 and checks the source revision before saving. Repeated approval returns the
 original result. `GET /provenance/{recipe_id}` returns approved source
 provenance or null.
@@ -270,7 +278,7 @@ interface ConversionDraft {
   source_url: string | null;
   attribution: string | null;
   source_snapshot: RecipeRead | null;
-  conversion_metadata: { method: string; imports: number };
+  conversion_metadata: { method: string; imports: number; source_image?: { data: string; media_type: string; filename: string } };
   proposal: Record<string, unknown>;
   flags: Array<{ kind: string; line: number; text: string; question: string }>;
   reviewed_flags: number[];

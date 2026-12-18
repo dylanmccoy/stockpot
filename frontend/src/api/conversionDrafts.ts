@@ -8,6 +8,22 @@ import type {
 } from "../types";
 
 export const conversionDraftsApi = {
+  imagePreview: (body: {
+    data: string;
+    media_type: string;
+    filename: string;
+    source_text?: string;
+    source_url?: string;
+    attribution?: string;
+  }) => client.post<ConversionDraft>("/image-import/preview", body),
+  mapImage: (id: number, revision: number) =>
+    client.post<ConversionDraft>(`/conversion-drafts/${id}/image-map`, {
+      revision,
+    }),
+  resume: (id: number, revision: number) =>
+    client.post<ConversionDraft>(`/conversion-drafts/${id}/resume`, {
+      revision,
+    }),
   websitePreview: (url: string) =>
     client.post<ConversionDraft>("/website-import/preview", { url }),
   redactManualSource: (source: string) =>
@@ -63,6 +79,8 @@ export const conversionDraftsApi = {
       preview_token: previewToken,
     }),
   list: () => client.get<ConversionDraft[]>("/conversion-drafts"),
+  cancelled: () =>
+    client.get<ConversionDraft[]>("/conversion-drafts?state=cancelled"),
   get: (id: number) => client.get<ConversionDraft>(`/conversion-drafts/${id}`),
   start: (body: {
     recipe_id?: number;
@@ -75,11 +93,13 @@ export const conversionDraftsApi = {
     revision: number,
     proposal: Record<string, unknown>,
     reviewed_flags: number[],
+    source_text?: string,
   ) =>
     client.patch<ConversionDraft>(`/conversion-drafts/${id}`, {
       revision,
       proposal,
       reviewed_flags,
+      source_text,
     }),
   importResponse: (
     id: number,
@@ -104,7 +124,7 @@ export interface ConversionProvenance {
   source_text: string;
   source_url: string | null;
   attribution: string | null;
-  conversion_metadata: { method: string; imports: number };
+  conversion_metadata: ConversionDraft["conversion_metadata"];
 }
 
 export const getConversionProvenance = (recipeId: number) =>
