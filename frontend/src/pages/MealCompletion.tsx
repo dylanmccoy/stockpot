@@ -46,10 +46,16 @@ export function MealCompletionDialog({ id, onClose, onRecorded, onConflict }: {
       }
     },
     onSuccess: () => {
-      void cache.invalidateQueries({ queryKey: ["cooking-session", id] });
-      void cache.invalidateQueries({ queryKey: ["cooking-sessions"] });
-      void cache.invalidateQueries({ queryKey: ["meal-history"] });
-      void cache.invalidateQueries({ queryKey: ["inventory"] });
+      for (const key of [
+        ["cooking-session", id],
+        ["cooking-sessions"],
+        ["completion-review", id],
+        ["meal-history"],
+        ["inventory"],
+        ["prepared-stock"],
+      ]) {
+        void cache.invalidateQueries({ queryKey: key });
+      }
       onRecorded();
     },
   });
