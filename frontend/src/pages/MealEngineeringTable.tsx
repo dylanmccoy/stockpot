@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { InventoryOverlay } from "./InventoryOverlay";
 import { useNarrowLayout } from "./RecipeLayout";
 import {
   arrangeBranches,
@@ -14,6 +15,7 @@ import { recipesApi } from "../api/recipes";
 import { formatQuantity } from "../lib/format";
 import type {
   PreparedLine,
+  AvailabilityLine,
   IngredientSelections,
   RecipeActionRead,
   RecipeRead,
@@ -23,6 +25,7 @@ import {
   actionRowSpan,
   buildStages,
   mealStepReference,
+  traceGraph,
 } from "./EngineeringTable";
 import tableStyles from "./EngineeringTable.module.css";
 import styles from "./MealEngineeringTable.module.css";
@@ -35,6 +38,8 @@ export interface MealReferenceDish {
   resolved: ResolvedRecipe;
   href: string;
   number?: number;
+  labelKind?: "component" | "assembly";
+  inventoryLines?: AvailabilityLine[];
 }
 
 export interface MealReferenceInput extends Omit<
@@ -82,7 +87,9 @@ function DishRows({
   );
   const selected = selection[dish.key] ?? null;
   const setSelected = (id: number | null) => select(dish.key, id);
-  const title = `D${dish.number} · ${dish.title} · ${formatQuantity(dish.portions, null)} portions`;
+  const title = dish.labelKind === "assembly" ? "Final assembly · " + dish.title :
+    dish.labelKind === "component" ? "C" + dish.number + " · " + dish.title :
+    `D${dish.number} · ${dish.title} · ${formatQuantity(dish.portions, null)} portions`;
   const heading = (
     <tr>
       <th scope="rowgroup" className={styles.dishHeading} colSpan={width}>
@@ -114,6 +121,9 @@ function DishRows({
       </tbody>
     );
   const recipe = { ...dish.recipe, ...dish.resolved };
+  const tracedActions = dish.labelKind && selected !== null
+    ? traceGraph(recipe).downstream({ kind: selected < 0 ? "ingredient" : "action", id: Math.abs(selected) })
+    : new Set<number>();
   if (!dish.recipe.structure_complete)
     return (
       <tbody>
@@ -158,7 +168,7 @@ function DishRows({
     rows.push({ id: -1, ingredient: null });
   const reference = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
-    return index < 0 ? "" : mealStepReference(dish.number, index);
+    return index < 0 ? "" : dish.labelKind ? "[" + (dish.labelKind === "assembly" ? "A" : "C" + dish.number) + "-" + (index + 1) + "]" : mealStepReference(dish.number, index);
   };
   const actionName = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
@@ -216,7 +226,14 @@ function DishRows({
           <th scope="row" className={tableStyles.ingredientHead}>
             {row.ingredient ? (
               <>
-                {row.ingredient.item}
+                {dish.labelKind ? (
+                  <button type="button" className={tableStyles.traceButton}
+                    aria-label={"Trace " + row.ingredient.item} aria-pressed={selected === -row.id}
+                    onClick={() => setSelected(selected === -row.id ? null : -row.id)}>
+                    {row.ingredient.item}
+                  </button>
+                ) : row.ingredient.item}
+                {dish.inventoryLines && <InventoryOverlay ingredientId={row.id} lines={dish.inventoryLines} />}
                 <small>
                   {amountLabel(row.ingredient.quantity, row.ingredient.unit)}
                 </small>
@@ -241,7 +258,7 @@ function DishRows({
             const { span, continued } = placement;
             const sources = resultSources(action.action);
             const traced =
-              selected === action.id ||
+              tracedActions.has(action.id) || selected === action.id ||
               (selected !== null &&
                 (sources.includes(selected) ||
                   resultSources(
@@ -364,7 +381,7 @@ function DishRows({
   );
 }
 
-function UnifiedTable({
+export function UnifiedTable({
   dishes,
   title = "Meal engineering table",
   monochrome = false,

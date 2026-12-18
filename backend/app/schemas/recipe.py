@@ -242,6 +242,7 @@ class RecipeComponent(BaseModel):
 
 
 class PlannedRecipeComponent(BaseModel):
+    parent_batch_index: int | None = None
     path: str
     recipe_id: int
     title: str

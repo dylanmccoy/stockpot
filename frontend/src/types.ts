@@ -246,6 +246,7 @@ export interface RecipeComponent {
 }
 
 export interface PlannedRecipeComponent {
+  parent_batch_index: number | null;
   path: string;
   recipe_id: number;
   title: string;
