@@ -16,8 +16,8 @@ test("review a conversion before saving and retain provenance after reload", asy
   await page.evaluate((value) => localStorage.setItem("recipe.token", value), token);
   await page.goto("/conversions/new");
   await page.getByLabel("Source text").fill("Soup");
-  await page.getByLabel("Source URL").fill("https://example.org/soup");
-  await page.getByLabel("Attribution").fill("A cook");
+  await page.getByLabel("Source URL", { exact: true }).fill("https://example.org/soup");
+  await page.getByLabel("Attribution", { exact: true }).fill("A cook");
   await page.getByRole("button", { name: "Create review draft" }).click();
   await expect(page.getByRole("heading", { name: "Review conversion" })).toBeVisible();
   await page.getByLabel("Title", { exact: true }).fill(title);

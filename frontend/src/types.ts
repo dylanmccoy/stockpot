@@ -722,7 +722,7 @@ export interface ConversionDraft {
   source_url: string | null;
   attribution: string | null;
   source_snapshot: RecipeRead | null;
-  conversion_metadata: { method: string; imports: number };
+  conversion_metadata: { method: string; imports: number; source_image?: { data: string; media_type: string; filename: string } };
   proposal: Record<string, unknown>;
   flags: Array<{ kind: string; line: number; text: string; question: string }>;
   reviewed_flags: number[];

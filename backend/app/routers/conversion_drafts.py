@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 from copy import deepcopy
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ValidationError
@@ -18,6 +19,7 @@ from app.schemas.conversion_drafts import DraftEdit, DraftImport, DraftRead, Dra
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_access import get_recipe
 from app.services import hosted_ai, local_ai
+from app.services.image_recipe_mapping import map_transcription
 
 router = APIRouter(
     prefix="/api/conversion-drafts", tags=["conversion-drafts"],
@@ -181,9 +183,9 @@ def create_draft(payload, user, db, metadata=None, extra_flags=None):
 
 
 @router.get("", response_model=list[DraftRead])
-def list_drafts(user: CurrentUser, db: SessionDep):
+def list_drafts(user: CurrentUser, db: SessionDep, state: Literal["review", "cancelled"] = "review"):
     return [_read(d) for d in db.scalars(select(ConversionDraft).where(
-        ConversionDraft.owner_id == user.id, ConversionDraft.status == "review",
+        ConversionDraft.owner_id == user.id, ConversionDraft.status == state,
     ).order_by(ConversionDraft.id.desc()))]
 
 
@@ -201,6 +203,32 @@ def edit(draft_id: int, payload: DraftEdit, user: CurrentUser, db: SessionDep):
         or any(i >= len(draft.flags) for i in payload.reviewed_flags)
     ):
         raise HTTPException(status_code=422, detail="Unknown review flag")
+    if payload.source_text is not None and payload.source_text != draft.source_text:
+        if not draft.conversion_metadata.get("source_image") or not payload.source_text.strip():
+            raise HTTPException(status_code=422, detail="Only image transcriptions can be corrected.")
+        draft.source_text = payload.source_text
+        lines = payload.source_text.splitlines()
+        retained = []
+        line_matches = {}
+        used_lines = set()
+        for flag in draft.flags:
+            old_line = flag["line"]
+            if flag["kind"] != "recognition" or not old_line:
+                continue
+            if old_line not in line_matches:
+                matches = [index for index, line in enumerate(lines, 1)
+                           if index not in used_lines and flag["text"].casefold() in line.casefold()]
+                line_matches[old_line] = min(matches, key=lambda index: abs(index - old_line)) if matches else None
+                if line_matches[old_line] is not None:
+                    used_lines.add(line_matches[old_line])
+            if line_matches[old_line] is not None:
+                retained.append({**flag, "line": line_matches[old_line]})
+        draft.flags = _flags(payload.source_text) + retained + [{
+            "kind": "recognition", "line": 0, "text": "Corrected transcription",
+            "question": "Confirm the corrected transcription against the original image.",
+        }]
+        draft.reviewed_flags = []
+        payload.reviewed_flags = None
     if draft.proposal != payload.proposal:
         draft.manual_paths = _combine_paths(
             draft.manual_paths, _changed_paths(draft.proposal, payload.proposal)
@@ -390,8 +418,32 @@ def _apply_response(draft, response, method):
     draft.proposal = proposal
     draft.baseline = incoming
     draft.conversion_metadata = {
+        **draft.conversion_metadata,
         "method": method, "imports": draft.conversion_metadata.get("imports", 0) + 1,
     }
+    draft.revision += 1
+    return _read(draft)
+
+
+@router.post("/{draft_id}/image-map", response_model=DraftRead)
+def map_image(draft_id: int, payload: DraftRevision, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    _editable(draft, payload.revision)
+    if not draft.conversion_metadata.get("source_image"):
+        raise HTTPException(status_code=422, detail="This draft has no source image.")
+    try:
+        proposal = map_transcription(draft.source_text)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _apply_response(draft, proposal, "image_mapping")
+
+
+@router.post("/{draft_id}/resume", response_model=DraftRead)
+def resume(draft_id: int, payload: DraftRevision, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    if draft.status != "cancelled" or draft.revision != payload.revision:
+        raise HTTPException(status_code=409, detail="Draft changed or is not cancelled")
+    draft.status = "review"
     draft.revision += 1
     return _read(draft)
 
@@ -420,6 +472,10 @@ def approve(draft_id: int, payload: DraftRevision, user: CurrentUser, db: Sessio
             {"loc": ["body", key], "msg": "Unknown recipe field", "type": "extra_forbidden"}
             for key in unknown
         ])
+    if draft.conversion_metadata.get("source_image") and not all(
+        isinstance(proposal.get(key), list) and proposal[key] for key in ("ingredients", "steps")
+    ):
+        raise HTTPException(status_code=422, detail="Map or enter ingredients and steps before approval.")
     if draft.source_url and not proposal.get("source_url"):
         proposal["source_url"] = draft.source_url
     try:
@@ -560,6 +616,10 @@ def _finish_ai(draft, response, uncertainties, method):
     if _validation_errors(response):
         raise HTTPException(status_code=422, detail="Provider returned an invalid recipe. Retry or continue manually.")
     flags = _flags(draft.source_text)
+    if draft.conversion_metadata.get("source_image"):
+        for flag in draft.flags:
+            if flag["kind"] == "recognition" and flag not in flags:
+                flags.append(flag)
     for flag in uncertainties:
         line = next((index for index, text in enumerate(draft.source_text.splitlines(), 1)
                      if flag["text"].casefold() in text.casefold()), 0)

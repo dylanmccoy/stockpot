@@ -26,6 +26,7 @@ class DraftRevision(BaseModel):
 
 
 class DraftEdit(DraftRevision):
+    source_text: str | None = Field(default=None, min_length=1, max_length=100000)
     proposal: dict[str, Any]
     reviewed_flags: list[Annotated[int, Field(ge=0)]] | None = None
 

@@ -16,6 +16,7 @@ import type { ConversionDraft } from "../types";
 import styles from "./ConversionDrafts.module.css";
 import { ManualConversionPrompt } from "./ManualConversionPrompt";
 import { LocalConversion } from "./LocalConversion";
+import { ImageImport } from "./ImageImport";
 import { HostedConversion } from "./HostedConversion";
 import { recipePromptSource } from "../lib/conversionPrompt";
 
@@ -51,6 +52,12 @@ export function ConversionStart() {
   const [url, setUrl] = useState("");
   const [attribution, setAttribution] = useState("");
   const navigate = useNavigate();
+  const [showCancelled, setShowCancelled] = useState(false);
+  const cancelled = useQuery({
+    queryKey: ["conversion-drafts", "cancelled"],
+    queryFn: api.cancelled,
+    enabled: showCancelled,
+  });
   const drafts = useQuery({
     queryKey: ["conversion-drafts"],
     queryFn: api.list,
@@ -104,6 +111,7 @@ export function ConversionStart() {
           )}
         </form>
       )}
+      {recipeId <= 0 && <ImageImport />}
       <form
         className={styles.form}
         onSubmit={(event) => {
@@ -162,12 +170,37 @@ export function ConversionStart() {
           </li>
         ))}
       </ul>
+      <Button
+        variant="secondary"
+        onClick={() => setShowCancelled(!showCancelled)}
+      >
+        {showCancelled ? "Hide cancelled drafts" : "Show cancelled drafts"}
+      </Button>
+      {showCancelled && (
+        <>
+          {cancelled.isPending && (
+            <p role="status">Loading cancelled drafts…</p>
+          )}
+          {cancelled.error && <p role="alert">{errorText(cancelled.error)}</p>}
+          {cancelled.data?.length === 0 && <p>No cancelled drafts.</p>}
+          <ul>
+            {cancelled.data?.map((draft) => (
+              <li key={draft.id}>
+                <Link to={"/conversions/" + draft.id}>
+                  {String(draft.proposal.title || "Untitled draft")}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }
 
 function DraftReview({ initial }: { initial: ConversionDraft }) {
   const [draft, setDraft] = useState(initial);
+  const [sourceText, setSourceText] = useState(initial.source_text);
   const [proposal, setProposal] = useState(
     JSON.stringify(initial.proposal, null, 2),
   );
@@ -181,6 +214,7 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
 
   function apply(next: ConversionDraft) {
     setDraft(next);
+    setSourceText(next.source_text);
     queryClient.setQueryData(["conversion-draft", next.id], next);
     setProposal(JSON.stringify(next.proposal, null, 2));
     setReviewed(next.reviewed_flags);
@@ -188,7 +222,13 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
   }
 
   async function save() {
-    return api.edit(draft.id, draft.revision, parseObject(proposal), reviewed);
+    return api.edit(
+      draft.id,
+      draft.revision,
+      parseObject(proposal),
+      reviewed,
+      draft.conversion_metadata.source_image ? sourceText : undefined,
+    );
   }
 
   async function saveAndApply() {
@@ -227,13 +267,16 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
 
   const action = useMutation({
     mutationFn: async (
-      kind: "save" | "import" | "approve" | "cancel" | "reload",
+      kind:
+        "save" | "import" | "approve" | "cancel" | "reload" | "map" | "resume",
     ) => {
       if (kind === "reload") return api.get(draft.id);
-      if (kind === "cancel") return api.cancel(draft.id, draft.revision);
+      if (kind === "resume") return api.resume(draft.id, draft.revision);
       // Persist manual edits before importing or approving.
       const response = kind === "import" ? parseObject(importText) : null;
       const saved = await saveAndApply();
+      if (kind === "cancel") return api.cancel(saved.id, saved.revision);
+      if (kind === "map") return api.mapImage(saved.id, saved.revision);
       if (kind === "import" && response)
         return api.importResponse(saved.id, saved.revision, response);
       if (kind === "approve") return api.approve(saved.id, saved.revision);
@@ -256,6 +299,15 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
     return (
       <section className={styles.page}>
         <h1>Conversion {draft.status}</h1>
+        {draft.status === "cancelled" && (
+          <Button
+            loading={action.isPending}
+            onClick={() => action.mutate("resume")}
+          >
+            Resume draft
+          </Button>
+        )}
+        {action.error && <p role="alert">{errorText(action.error)}</p>}
         {draft.recipe_id !== null && (
           <Link to={"/recipes/" + draft.recipe_id}>Open saved recipe</Link>
         )}
@@ -290,7 +342,44 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
         <div className={styles.columns}>
           <section className={styles.form}>
             <h2>Source</h2>
-            <pre className={styles.source}>{draft.source_text}</pre>
+            {draft.conversion_metadata.source_image && (
+              <img
+                src={`data:${draft.conversion_metadata.source_image.media_type};base64,${draft.conversion_metadata.source_image.data}`}
+                alt={draft.conversion_metadata.source_image.filename}
+                className={styles.sourceImage}
+              />
+            )}
+            {draft.conversion_metadata.source_image ? (
+              <label>
+                Source transcription
+                <textarea
+                  value={sourceText}
+                  onChange={(event) => {
+                    setSourceText(event.target.value);
+                    setReviewed([]);
+                  }}
+                />
+              </label>
+            ) : (
+              <pre className={styles.source}>{draft.source_text}</pre>
+            )}
+            {draft.conversion_metadata.source_image && (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => action.mutate("map")}
+                >
+                  Map transcription
+                </Button>
+                <p>
+                  Use Ingredients and Instructions headings to map the corrected
+                  transcription.
+                </p>
+                {action.isError && action.variables === "map" && (
+                  <p role="alert">{errorText(action.error)}</p>
+                )}
+              </>
+            )}
             {draft.source_url && <p>Source URL · {draft.source_url}</p>}
             {draft.attribution && <p>Attribution · {draft.attribution}</p>}
             <p>Conversion method · {draft.conversion_metadata.method}</p>
@@ -380,7 +469,9 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
               source={
                 draft.source_snapshot
                   ? recipePromptSource(draft.source_snapshot)
-                  : draft.source_text
+                  : draft.conversion_metadata.source_image
+                    ? sourceText
+                    : draft.source_text
               }
             />
             <label>
@@ -542,6 +633,13 @@ export function ConversionProvenance() {
       <h1>Conversion provenance</h1>
       {query.data ? (
         <>
+          {query.data.conversion_metadata.source_image && (
+            <img
+              className={styles.sourceImage}
+              alt={query.data.conversion_metadata.source_image.filename}
+              src={`data:${query.data.conversion_metadata.source_image.media_type};base64,${query.data.conversion_metadata.source_image.data}`}
+            />
+          )}
           <pre className={styles.source}>{query.data.source_text}</pre>
           {query.data.source_url && <p>Source URL · {query.data.source_url}</p>}
           {query.data.attribution && (

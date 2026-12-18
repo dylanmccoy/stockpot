@@ -36,11 +36,11 @@ test("unsafe website import offers manual review without saving or contacting a 
   await page.getByLabel("Public recipe URL").fill("http://127.0.0.1/private");
   await page.getByRole("button", { name: "Preview website recipe" }).click();
   await expect(page.getByRole("alert")).toContainText("Paste the source");
-  await expect(page.getByLabel("Source URL")).toHaveValue(
+  await expect(page.getByLabel("Source URL", { exact: true })).toHaveValue(
     "http://127.0.0.1/private",
   );
   await page.getByLabel("Source text").fill("Toast");
-  await page.getByLabel("Attribution").fill("A cook");
+  await page.getByLabel("Attribution", { exact: true }).fill("A cook");
   await page.getByRole("button", { name: "Create review draft" }).click();
   await expect(
     page.getByRole("heading", { name: "Review conversion" }),

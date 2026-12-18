@@ -13,6 +13,12 @@ export function ManualConversionPrompt({
   savedRecipe: boolean;
 }) {
   const [material, setMaterial] = useState(source);
+  const previousSource = useRef(source);
+  useEffect(() => {
+    const previous = previousSource.current;
+    previousSource.current = source;
+    setMaterial((current) => (current === previous ? source : current));
+  }, [source]);
   const [feedback, setFeedback] = useState("");
   const preview = useRef<HTMLTextAreaElement>(null);
   const [requested, setRequested] = useState(material);
