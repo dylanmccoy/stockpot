@@ -55,7 +55,12 @@ def transcribe(data: bytes) -> tuple[str, list[dict]]:
     if len(result.stdout) > 1_000_000:
         raise ImageImportError("Recognition output is too large. Enter the source text manually.")
     lines = {}
-    for row in csv.DictReader(io.StringIO(result.stdout.decode("utf-8", errors="replace")), delimiter="\t"):
+    reader = csv.DictReader(
+        io.StringIO(result.stdout.decode("utf-8", errors="replace")),
+        delimiter="\t",
+        quoting=csv.QUOTE_NONE,
+    )
+    for row in reader:
         try:
             word = (row.get("text") or "").strip()
             confidence = float(row.get("conf") or -1)
