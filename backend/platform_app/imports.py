@@ -1,0 +1,184 @@
+"""Durable capture and review. Source bytes and draft history are independent."""
+
+import hashlib
+import json
+import zlib
+from datetime import datetime, timezone
+from urllib.parse import urlsplit, urlunsplit
+
+from fastapi import HTTPException
+from pydantic import Field
+
+from platform_app.capture import MAX_BYTES, extract
+from platform_app.database import one, write_transaction
+from platform_app.observations import Observation, record
+from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, save_recipe, uid
+
+
+class Review(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
+    revision: str = Field(min_length=1, max_length=128)
+
+
+class Correction(Review):
+    document: Document
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def origin_url(value):
+    if not value:
+        return None
+    if len(value) > 2048:
+        raise HTTPException(422, "Origin is too long")
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError()
+        _ = parsed.port
+    except ValueError as exc:
+        raise HTTPException(422, "Origin must be an HTTP(S) URL without credentials") from exc
+    # Query strings and fragments commonly contain private tokens.
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+
+
+def operation(engine, actor, key, payload, action):
+    if not key or len(key) > 128:
+        raise HTTPException(422, "A valid operation key is required")
+    fingerprint = hashlib.sha256(encode(payload).encode()).hexdigest()
+    with write_transaction(engine) as connection:
+        prior = one(connection, """SELECT payload_hash, response FROM import_operations
+            WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
+        if prior:
+            if prior["payload_hash"] != fingerprint:
+                raise HTTPException(409, "Operation key was used for different input")
+            receipt = json.loads(prior["response"])
+            current = read_import(connection, actor, receipt["id"])
+            snapshot = one(connection, """SELECT document FROM import_drafts
+                WHERE id = :revision AND import_id = :id""",
+                revision=receipt["revision"], id=receipt["id"])
+            return {**current, **receipt, "document": json.loads(snapshot["document"])}
+        result = action(connection)
+        execute(connection, """INSERT INTO import_operations VALUES (:actor, :key, :hash, :response)""",
+                actor=actor["id"], key=key, hash=fingerprint,
+                response=encode({k: result[k] for k in ("id", "revision", "state", "recipe_id")}))
+        return result
+
+
+def read_import(connection, actor, import_id):
+    row = one(connection, """SELECT i.id, i.state, i.head_id, i.recipe_id, s.id AS source_id,
+        s.digest, s.origin, s.method, s.encoding, s.captured_at, d.document
+        FROM imports i JOIN import_sources s ON s.id = i.source_id
+        JOIN import_drafts d ON d.id = i.head_id
+        WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
+        id=import_id, household=actor["household_id"])
+    if not row:
+        raise HTTPException(404, "Import not found")
+    run = one(connection, "SELECT evidence FROM import_runs WHERE import_id = :id", id=import_id)
+    initial = one(connection, """SELECT id, document FROM import_drafts
+        WHERE import_id = :id AND parent_id IS NULL""", id=import_id)
+    return {"id": row["id"], "state": row["state"], "revision": row["head_id"],
+            "recipe_id": row["recipe_id"], "document": json.loads(row["document"]),
+            "original_document": json.loads(initial["document"]), "original_revision": initial["id"],
+            "source": {k: row[k] for k in ("source_id", "digest", "origin", "method", "encoding", "captured_at")},
+            "evidence": json.loads(run["evidence"])}
+
+
+def capture(engine, actor, key, raw, media_type, method, origin):
+    if not raw or len(raw) > MAX_BYTES:
+        raise HTTPException(422, "Source must contain between 1 byte and 20 MB")
+    if media_type not in ("text/plain", "text/html"):
+        raise HTTPException(415, "Use UTF-8 plain text or HTML")
+    origin = origin_url(origin)
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        document, evidence = extract(raw, media_type)
+        document = normalize(Document.model_validate(document), None)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    compressed = zlib.compress(raw)
+    def action(connection):
+        source_id, import_id, revision = uid(), uid(), uid()
+        timestamp = now().isoformat()
+        execute(connection, """INSERT OR IGNORE INTO source_blobs VALUES (:household, :digest, :blob, :size)""",
+                household=actor["household_id"], digest=digest, blob=compressed, size=len(raw))
+        execute(connection, """INSERT INTO import_sources VALUES
+            (:id, :household, :digest, :origin, :method, 'utf-8', :time, 'recipe-source')""",
+                id=source_id, household=actor["household_id"], digest=digest, origin=origin,
+                method=method, time=timestamp)
+        execute(connection, """INSERT INTO imports (id, household_id, source_id, state)
+            VALUES (:id, :household, :source, 'review')""",
+                id=import_id, household=actor["household_id"], source=source_id)
+        execute(connection, """INSERT INTO import_drafts VALUES
+            (:id, :import, NULL, :document, :actor, :time, 'extraction')""",
+                id=revision, **{"import": import_id}, document=encode(document), actor=actor["id"], time=timestamp)
+        execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=import_id)
+        execute(connection, "INSERT INTO import_runs VALUES (:id, :import, :version, :evidence)",
+                id=uid(), **{"import": import_id}, version=evidence["version"], evidence=encode(evidence))
+        return read_import(connection, actor, import_id)
+    return operation(engine, actor, key, ["capture", digest, media_type, method, origin], action)
+
+
+def review(engine, actor, import_id, payload, kind):
+    def action(connection):
+        current = read_import(connection, actor, import_id)
+        if current["state"] == "approved" and kind == "approve" and current["revision"] == payload.revision:
+            return current
+        if current["revision"] != payload.revision or current["state"] != "review":
+            raise HTTPException(409, {"message": "Import changed", "current_revision": current["revision"]})
+        if kind == "edit":
+            document = normalize(payload.document, current["document"])
+            if document != current["document"]:
+                revision, timestamp = uid(), now()
+                execute(connection, "INSERT INTO import_drafts VALUES (:id, :import, :parent, :doc, :actor, :time, 'correction')",
+                        id=revision, **{"import": import_id}, parent=payload.revision, doc=encode(document),
+                        actor=actor["id"], time=timestamp.isoformat())
+                execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=import_id)
+                record(connection, payload.operation_id, "import.corrected", Observation(
+                    actor_id=actor["id"], household_id=actor["household_id"], time=timestamp,
+                    action="import.corrected", source=import_id, revision=revision,
+                    result="correction", choice="deliberate"))
+        elif kind == "approve":
+            # The recipe, decision and observation commit together under the same write lock.
+            # Saved recipes own fresh line identities. The reviewed snapshot remains immutable.
+            copied = json.loads(encode(current["document"]))
+            for field in ("ingredients", "steps"):
+                for line in copied[field]:
+                    line["id"] = None
+            document = Document.model_validate(copied)
+            saved = save_recipe(engine, actor, Save(operation_id="import-save:" + import_id,
+                                                   document=document), connection=connection)
+            execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
+                    recipe=saved["id"], id=import_id)
+            record(connection, payload.operation_id, "import.approved", Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=now(),
+                action="import.approved", source=import_id, revision=payload.revision,
+                result=saved["id"], choice="deliberate"))
+        else:
+            execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
+            record(connection, payload.operation_id, "import.rejected", Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=now(),
+                action="import.rejected", source=import_id, revision=payload.revision,
+                result="rejected", choice="deliberate"))
+        return read_import(connection, actor, import_id)
+    return operation(engine, actor, payload.operation_id,
+                     [kind, import_id, payload.model_dump(exclude={"operation_id"})], action)
+
+
+def list_imports(connection, actor):
+    rows = execute(connection, "SELECT id, state, source_id FROM imports WHERE household_id = :household ORDER BY rowid DESC",
+                   household=actor["household_id"]).mappings()
+    return [dict(row) for row in rows]
+
+
+def source_bytes(connection, actor, import_id):
+    row = one(connection, """SELECT b.compressed FROM imports i
+        JOIN import_sources s ON s.id = i.source_id
+        JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
+        WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
+        id=import_id, household=actor["household_id"])
+    if not row:
+        raise HTTPException(404, "Import not found")
+    return zlib.decompress(row["compressed"])

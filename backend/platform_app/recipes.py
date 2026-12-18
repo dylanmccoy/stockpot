@@ -1,5 +1,6 @@
 """Immutable traditional recipe documents and atomic revision updates."""
 
+from contextlib import nullcontext
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -77,11 +78,11 @@ def read_recipe(connection, actor, recipe_id):
             "number": row["number"], "document": json.loads(row["document"])}
 
 
-def save_recipe(engine, actor, payload, recipe_id=None):
+def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None):
     fingerprint = hashlib.sha256(encode({
         "recipe_id": recipe_id, **payload.model_dump()
     }).encode()).hexdigest()
-    with write_transaction(engine) as connection:
+    with (write_transaction(engine) if connection is None else nullcontext(connection)) as connection:
         prior = one(connection, """SELECT payload_hash, response FROM operations
             WHERE actor_id = :actor AND operation_id = :operation""",
             actor=actor["id"], operation=payload.operation_id)

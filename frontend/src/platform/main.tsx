@@ -1,64 +1,15 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./platform.css";
+import { request, RequestError, type Document, type Recipe } from "./api";
+import { ImportWorkspace } from "./ImportWorkspace";
 
-type Line = { id: string | null; text: string };
-type Document = {
-  version: 1;
-  title: string;
-  ingredients: Line[];
-  steps: Line[];
-};
-type Recipe = {
-  id: string;
-  revision_id: string;
-  number: number;
-  document: Document;
-};
 const empty = (): Document => ({
   version: 1,
   title: "",
   ingredients: [],
   steps: [],
 });
-
-class RequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
-
-async function request<T>(
-  path: string,
-  method = "GET",
-  body?: unknown,
-  code?: string,
-): Promise<T> {
-  const token = sessionStorage.getItem("platform-token");
-  const response = await fetch("/api" + path, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-      ...(code ? { "X-Registration-Code": code } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = await response.json();
-  if (!response.ok)
-    throw new RequestError(
-      response.status === 409
-        ? "This recipe changed. Your edits are preserved. Reopen the latest version to continue."
-        : typeof data.detail === "string"
-          ? data.detail
-          : "Request failed",
-      response.status,
-    );
-  return data as T;
-}
 
 export function App() {
   const [signedIn, setSignedIn] = useState(
@@ -76,11 +27,13 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const pending = useRef<{ signature: string; id: string } | null>(null);
+  const [importing, setImporting] = useState(false);
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [lines, setLines] = useState("");
 
   function clearDraft() {
     setDocument(null);
+    setImporting(false);
     setLatest(null);
     setPaste(null);
     setLines("");
@@ -250,7 +203,14 @@ export function App() {
           {!loaded && (
             <button onClick={() => void run(list)}>Load library</button>
           )}
-          {document ? (
+          {importing ? (
+            <ImportWorkspace
+              onClose={() => {
+                setImporting(false);
+                void run(list);
+              }}
+            />
+          ) : document ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -465,6 +425,14 @@ export function App() {
                 }}
               >
                 New recipe
+              </button>
+              <button
+                onClick={() => {
+                  clearDraft();
+                  setImporting(true);
+                }}
+              >
+                Import recipe
               </button>
               <ul>
                 {recipes.map((r) => (

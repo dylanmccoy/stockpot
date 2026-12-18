@@ -1,0 +1,391 @@
+import { useRef, useState } from "react";
+import { request, RequestError, type Document } from "./api";
+
+type ImportItem = { id: string; state: "review" | "approved" | "rejected" };
+type ImportDraft = ImportItem & {
+  revision: string;
+  recipe_id: string | null;
+  document: Document;
+  original_document: Document;
+  source: {
+    digest: string;
+    origin: string | null;
+    method: string;
+    captured_at: string;
+  };
+  evidence: {
+    spans: { locator: number; kind: string; text: string }[];
+    warnings: string[];
+  };
+};
+
+export function ImportWorkspace({ onClose }: { onClose: () => void }) {
+  const [items, setItems] = useState<ImportItem[] | null>(null);
+  const [draft, setDraft] = useState<ImportDraft | null>(null);
+  const [document, setDocument] = useState<Document | null>(null);
+  const [source, setSource] = useState("");
+  const [format, setFormat] = useState<"text/plain" | "text/html">(
+    "text/plain",
+  );
+  const [file, setFile] = useState<File | null>(null);
+  const [origin, setOrigin] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const keys = useRef(new Map<string, string>());
+  const [latest, setLatest] = useState<ImportDraft | null>(null);
+
+  function key(signature: string) {
+    let value = keys.current.get(signature);
+    if (!value) {
+      value = crypto.randomUUID();
+      keys.current.set(signature, value);
+    }
+    return value;
+  }
+  async function run(action: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Import failed");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  async function list() {
+    setItems(await request<ImportItem[]>("/imports"));
+    setDraft(null);
+    setDocument(null);
+    setLatest(null);
+  }
+  async function open(id: string) {
+    const value = await request<ImportDraft>("/imports/" + id);
+    setDraft(value);
+    setDocument(value.document);
+    setLatest(null);
+  }
+  async function capture() {
+    const body = file ?? new Blob([source], { type: format });
+    if (!body.size || body.size > 20 * 1024 * 1024)
+      throw new Error("Choose or enter a source of up to 20 MB.");
+    const bytes = await body.arrayBuffer();
+    const digest = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    )
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join("");
+    const media = file ? "text/html" : format;
+    const method = file ? "upload" : "paste";
+    const response = await fetch("/api/imports", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + sessionStorage.getItem("platform-token"),
+        "Content-Type": media,
+        "X-Import-Key": key(
+          JSON.stringify(["capture", digest, media, method, origin]),
+        ),
+        "X-Source-Method": method,
+        ...(origin ? { "X-Source-Origin": origin } : {}),
+      },
+      body: bytes,
+    });
+    const result = await response.json();
+    if (!response.ok)
+      throw new Error(
+        typeof result.detail === "string" ? result.detail : "Capture failed",
+      );
+    setDraft(result);
+    setDocument(result.document);
+    setSource("");
+    setFile(null);
+    setOrigin("");
+  }
+  async function persist() {
+    if (!draft || !document) throw new Error("No draft");
+    if (JSON.stringify(document) === JSON.stringify(draft.document))
+      return draft;
+    const signature = JSON.stringify([
+      "edit",
+      draft.id,
+      draft.revision,
+      document,
+    ]);
+    try {
+      const result = await request<ImportDraft>("/imports/" + draft.id, "PUT", {
+        operation_id: key(signature),
+        revision: draft.revision,
+        document,
+      });
+      setDraft(result);
+      setDocument(result.document);
+      return result;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 409)
+        setLatest(await request<ImportDraft>("/imports/" + draft.id));
+      throw e;
+    }
+  }
+  async function decide(kind: "approve" | "reject") {
+    const current = kind === "approve" ? await persist() : draft;
+    if (!current) return;
+    const result = await request<ImportDraft>(
+      "/imports/" + current.id + "/" + kind,
+      "POST",
+      {
+        operation_id: key(JSON.stringify([kind, current.id, current.revision])),
+        revision: current.revision,
+      },
+    );
+    setDraft(result);
+    setDocument(result.document);
+  }
+  function changeLine(
+    field: "ingredients" | "steps",
+    index: number,
+    value: string,
+  ) {
+    if (document)
+      setDocument({
+        ...document,
+        [field]: document[field].map((line, i) =>
+          i === index ? { ...line, text: value } : line,
+        ),
+      });
+  }
+  return (
+    <fieldset disabled={busy}>
+      <legend>Import recipe</legend>
+      {error && <p role="alert">{error}</p>}
+      <button type="button" onClick={onClose}>
+        Back to library
+      </button>
+      {!draft ? (
+        <>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(capture);
+            }}
+          >
+            <label>
+              Source format
+              <select
+                value={format}
+                onChange={(e) => setFormat(e.target.value as typeof format)}
+              >
+                <option value="text/plain">Plain text</option>
+                <option value="text/html">HTML</option>
+              </select>
+            </label>
+            <label>
+              Paste source
+              <textarea
+                value={source}
+                onChange={(e) => {
+                  setSource(e.target.value);
+                  setFile(null);
+                }}
+              />
+            </label>
+            <label>
+              Upload HTML
+              <input
+                type="file"
+                accept=".html,.htm,text/html"
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] ?? null);
+                  if (e.target.files?.[0]) setSource("");
+                }}
+              />
+            </label>
+            <label>
+              Origin URL (optional)
+              <input
+                type="url"
+                value={origin}
+                onChange={(e) => setOrigin(e.target.value)}
+              />
+            </label>
+            <button>Capture for review</button>
+          </form>
+          <button type="button" onClick={() => void run(list)}>
+            Load saved imports
+          </button>
+          <ul>
+            {items?.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => void run(() => open(item.id))}
+                >
+                  Import {item.id.slice(0, 8)} · {item.state}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <>
+          <h2>Review {draft.document.title}</h2>
+          <p>Status · {draft.state}</p>
+          <p>Source digest · {draft.source.digest}</p>
+          {draft.source.origin && <p>Origin · {draft.source.origin}</p>}
+          <details>
+            <summary>Original source text</summary>
+            <ol>
+              {draft.evidence.spans.map((span) => (
+                <li key={span.locator}>{span.text}</li>
+              ))}
+            </ol>
+          </details>
+          <details>
+            <summary>Initial extraction</summary>
+            <p>{draft.original_document.title}</p>
+            <ul>
+              {draft.original_document.ingredients.map((l) => (
+                <li key={l.id}>{l.text}</li>
+              ))}
+            </ul>
+            <ol>
+              {draft.original_document.steps.map((l) => (
+                <li key={l.id}>{l.text}</li>
+              ))}
+            </ol>
+          </details>
+          {draft.state === "review" && document && (
+            <>
+              {!document.steps.length && (
+                <p role="status">
+                  Steps are missing. Add steps or explicitly save an incomplete
+                  recipe.
+                </p>
+              )}
+              {!document.ingredients.length && (
+                <p role="status">Ingredients are missing.</p>
+              )}
+              <label>
+                Reviewed title
+                <input
+                  value={document.title}
+                  maxLength={300}
+                  onChange={(e) =>
+                    setDocument({ ...document, title: e.target.value })
+                  }
+                />
+              </label>
+              {(["ingredients", "steps"] as const).map((field) => (
+                <fieldset key={field}>
+                  <legend>
+                    {field === "ingredients"
+                      ? "Reviewed ingredients"
+                      : "Reviewed steps"}
+                  </legend>
+                  {document[field].map((line, index) => (
+                    <div key={line.id ?? "new-" + index}>
+                      <label>
+                        {field === "ingredients" ? "Ingredient" : "Step"}{" "}
+                        {index + 1}
+                        <textarea
+                          value={line.text}
+                          onChange={(e) =>
+                            changeLine(field, index, e.target.value)
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDocument({
+                            ...document,
+                            [field]: document[field].filter(
+                              (_, i) => i !== index,
+                            ),
+                          })
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDocument({
+                        ...document,
+                        [field]: [...document[field], { id: null, text: "" }],
+                      })
+                    }
+                  >
+                    Add line
+                  </button>
+                </fieldset>
+              ))}
+              {latest && (
+                <section>
+                  <h3>Newer review available</h3>
+                  <p>{latest.document.title}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraft(latest);
+                      const preserve = (field: "ingredients" | "steps") => {
+                        const ids = new Set(
+                          latest.document[field].map((l) => l.id),
+                        );
+                        return document[field].map((l) => ({
+                          ...l,
+                          id: ids.has(l.id) ? l.id : null,
+                        }));
+                      };
+                      setDocument({
+                        ...document,
+                        ingredients: preserve("ingredients"),
+                        steps: preserve("steps"),
+                      });
+                      setLatest(null);
+                      setError("");
+                    }}
+                  >
+                    Keep my edits against latest review
+                  </button>
+                </section>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  void run(async () => {
+                    await persist();
+                  })
+                }
+              >
+                Save review corrections
+              </button>
+              <button
+                type="button"
+                onClick={() => void run(() => decide("approve"))}
+              >
+                {!document.steps.length || !document.ingredients.length
+                  ? "Save incomplete recipe"
+                  : "Approve and save recipe"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void run(() => decide("reject"))}
+              >
+                Reject import
+              </button>
+            </>
+          )}
+          <button type="button" onClick={() => void run(list)}>
+            Saved imports
+          </button>
+        </>
+      )}
+    </fieldset>
+  );
+}

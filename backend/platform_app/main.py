@@ -6,13 +6,16 @@ import secrets
 import time
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pwdlib import PasswordHash
 from pydantic import Field
 from sqlalchemy.exc import IntegrityError
 
+from platform_app.capture import MAX_BYTES
+from platform_app.imports import Correction, Review, capture, list_imports, read_import, review, source_bytes
 from platform_app.database import one, open_database, write_transaction
 from platform_app.recipes import Save, StrictModel, execute, read_recipe, save_recipe, uid
 
@@ -102,6 +105,51 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     @app.put("/api/recipes/{recipe_id}")
     def edit_recipe(recipe_id: str, payload: Save, actor=Depends(authenticate)):
         return save_recipe(engine, actor, payload, recipe_id)
+
+    @app.post("/api/imports", status_code=201)
+    async def start_import(request: Request, x_import_key: str = Header(),
+                           x_source_origin: str | None = Header(default=None),
+                           x_source_method: str = Header(default="paste"), actor=Depends(authenticate)):
+        if x_source_method not in ("paste", "upload"):
+            raise HTTPException(422, "Invalid acquisition method")
+        media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_BYTES:
+                raise HTTPException(413, "Source exceeds 20 MB")
+            data.extend(chunk)
+        return await run_in_threadpool(capture, engine, actor, x_import_key, bytes(data),
+                                       media_type, x_source_method, x_source_origin)
+
+    @app.get("/api/imports")
+    def imports_list(actor=Depends(authenticate)):
+        with engine.connect() as connection:
+            return list_imports(connection, actor)
+
+    @app.get("/api/imports/{import_id}")
+    def import_detail(import_id: str, actor=Depends(authenticate)):
+        with engine.connect() as connection:
+            return read_import(connection, actor, import_id)
+
+    @app.get("/api/imports/{import_id}/source")
+    def import_source(import_id: str, actor=Depends(authenticate)):
+        with engine.connect() as connection:
+            data = source_bytes(connection, actor, import_id)
+        return Response(data, media_type="application/octet-stream", headers={
+            "Content-Disposition": 'attachment; filename="source.bin"',
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+    @app.put("/api/imports/{import_id}")
+    def correct_import(import_id: str, payload: Correction, actor=Depends(authenticate)):
+        return review(engine, actor, import_id, payload, "edit")
+
+    @app.post("/api/imports/{import_id}/approve")
+    def approve_import(import_id: str, payload: Review, actor=Depends(authenticate)):
+        return review(engine, actor, import_id, payload, "approve")
+
+    @app.post("/api/imports/{import_id}/reject")
+    def reject_import(import_id: str, payload: Review, actor=Depends(authenticate)):
+        return review(engine, actor, import_id, payload, "reject")
 
     if frontend_dist is not None:
         if not (frontend_dist / "platform.html").is_file():
