@@ -1,6 +1,6 @@
 """Persistent, revisioned self-paced cooking sessions."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from math import ceil
 from uuid import uuid4
 
@@ -16,6 +16,7 @@ from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
 from app.services.recipe_access import get_recipe
 from app.services.cooking_snapshot import prune_snapshot_actions
+from app.services.cooking_schedule import component_metadata, plan_schedule
 from app.services.meal_requirements import meal_serving_multiplier
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_choices import resolved_recipe
@@ -29,9 +30,22 @@ router = APIRouter(
 
 
 def _read(session: CookingSession) -> SessionRead:
+    snapshot = session.snapshot
+    metadata = component_metadata(snapshot["dishes"], snapshot.get("components"))
+    if metadata is not None:
+        parents, paths = metadata
+        snapshot = {**snapshot, "dishes": [
+            {**dish, "component_parent_index": parents[index], "component_path": paths[index]}
+            for index, dish in enumerate(snapshot["dishes"])
+        ]}
+    schedule = session.progress.get("schedule_result")
+    if "schedule_result" not in session.progress or (schedule and "optimal" not in schedule):
+        schedule = plan_schedule(session.snapshot["dishes"], session.progress.get("schedule_request"),
+                                 session.snapshot.get("components"))
     return SessionRead(
         id=session.id, revision=session.revision, created_at=session.created_at,
-        updated_at=session.updated_at, snapshot=session.snapshot, progress=session.progress,
+        updated_at=session.updated_at, snapshot=snapshot, progress=session.progress,
+        schedule=schedule,
     )
 
 
@@ -73,10 +87,16 @@ def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, pre
     _, batches, issues, _ = component_plan(db, recipe, multiplier, selections, prepared, (position,))
     if issues:
         raise HTTPException(status_code=409, detail="; ".join(issues))
-    return [root, *[
-        _snapshot_recipe(db, batch["recipe_id"], batch["multiplier"], {})
-        for batch in batches
-    ]]
+    root["component_parent_index"] = None
+    root["component_path"] = None
+    dishes = [root]
+    for batch in batches:
+        dish = _snapshot_recipe(db, batch["recipe_id"], batch["multiplier"], {})
+        parent = batch["parent_batch_index"]
+        dish["component_parent_index"] = 0 if parent is None else parent + 1
+        dish["component_path"] = batch["path"]
+        dishes.append(dish)
+    return dishes
 
 
 @router.post("", response_model=SessionRead, status_code=status.HTTP_201_CREATED)
@@ -107,10 +127,15 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
                 continue
             recipe = get_recipe(db, dish.recipe_id)
             scale = meal_serving_multiplier(recipe, dish)
-            dishes.extend(_snapshot_dishes(
+            group = _snapshot_dishes(
                 db, dish.recipe_id, scale * payload.multiplier, dish.selections,
                 dish.recipe_created_at, prepared, position,
-            ))
+            )
+            offset = len(dishes)
+            for member in group:
+                if member["component_parent_index"] is not None:
+                    member["component_parent_index"] += offset
+            dishes.extend(group)
     prepared.validate_choices()
     now = _utcnow()
     session = CookingSession(
@@ -199,6 +224,38 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
         if payload.enabled is None:
             raise HTTPException(status_code=422, detail="Choose whether guidance is enabled.")
         progress["guidance"] = payload.enabled
+    elif action == "schedule":
+        if progress["status"] != "active" or payload.schedule_mode is None:
+            raise HTTPException(status_code=422, detail="Choose a schedule for an active session.")
+        if payload.schedule_mode == "off":
+            progress["schedule_request"] = None
+            progress["schedule_result"] = None
+        else:
+            target = payload.ready_by
+            consumers = payload.component_consumers or {}
+            metadata = component_metadata(session.snapshot["dishes"], session.snapshot.get("components"))
+            if metadata is None:
+                raise HTTPException(status_code=422, detail="Linked preparation relationships are unavailable.")
+            parents, _ = metadata
+            for child, step_ids in consumers.items():
+                if (child < 0 or child >= len(parents) or parents[child] is None
+                        or not step_ids or not set(step_ids) <= {
+                            step["id"] for step in session.snapshot["dishes"][parents[child]]["steps"]
+                        }):
+                    raise HTTPException(status_code=422, detail="Choose a step in the linked preparation's parent.")
+            if payload.schedule_mode == "ready_by":
+                if target is None or abs((target - now).total_seconds()) > 366 * 86400:
+                    raise HTTPException(status_code=422, detail="Choose a ready-by date within a year.")
+                target = target.astimezone(timezone.utc)
+            elif target is not None:
+                raise HTTPException(status_code=422, detail="Start now does not accept a target.")
+            progress["schedule_request"] = {
+                "mode": payload.schedule_mode, "anchor": now.isoformat(),
+                "target": target.isoformat() if target else None,
+                "component_consumers": {str(child): list(dict.fromkeys(steps)) for child, steps in consumers.items()},
+            }
+            progress["schedule_result"] = plan_schedule(
+                session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"))
     else:
         timers = [dict(timer) for timer in progress["timers"]]
         if action == "timer_start":
