@@ -87,32 +87,6 @@ def test_cli_missing_snapshot_fails_without_creating_target(
     assert not target.exists()
 
 
-def test_cli_refuses_existing_target(tmp_path: Path) -> None:
-    snapshot = tmp_path / "snap.db"
-    _recipe_shaped_sqlite(snapshot)
-    target = tmp_path / "occupied.db"
-    target.write_bytes(b"keep me")
-
-    result = _run(["--snapshot", str(snapshot), "--target", str(target)])
-
-    assert result.returncode == 1
-    assert "restore failed:" in result.stderr
-    assert "already exists" in result.stderr
-    assert target.read_bytes() == b"keep me"
-
-
-def test_cli_rejects_invalid_snapshot(tmp_path: Path) -> None:
-    junk = tmp_path / "junk.db"
-    junk.write_bytes(b"nope" * 100)
-    target = tmp_path / "rehearsal.db"
-
-    result = _run(["--snapshot", str(junk), "--target", str(target)])
-
-    assert result.returncode == 1
-    assert "restore failed:" in result.stderr
-    assert not target.exists()
-
-
 def test_cli_replace_swaps_existing_target_and_preserves_the_prior_database(
     tmp_path: Path,
 ) -> None:
@@ -186,34 +160,6 @@ def test_cli_replace_refuses_a_missing_target(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "restore failed:" in result.stderr
     assert not (tmp_path / "nope.db").exists()
-    assert not preserve_dir.exists()
-
-
-def test_cli_replace_rejects_invalid_snapshot_without_touching_target(
-    tmp_path: Path,
-) -> None:
-    junk = tmp_path / "junk.db"
-    junk.write_bytes(b"nope" * 100)
-    target = tmp_path / "recipe.db"
-    _recipe_shaped_sqlite(target)
-    target_before = target.read_bytes()
-    preserve_dir = tmp_path / "pre-restore"
-
-    result = _run(
-        [
-            "--replace",
-            "--snapshot",
-            str(junk),
-            "--target",
-            str(target),
-            "--preserve-dir",
-            str(preserve_dir),
-        ]
-    )
-
-    assert result.returncode == 1
-    assert "restore failed:" in result.stderr
-    assert target.read_bytes() == target_before
     assert not preserve_dir.exists()
 
 

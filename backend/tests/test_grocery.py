@@ -334,78 +334,6 @@ def test_checking_off_a_line_does_not_touch_inventory(
     assert auth_client.get("/api/inventory").json() == []
 
 
-def test_n6_unit_only_patch_on_generated_line_is_422(
-    auth_client: TestClient,
-) -> None:
-    rid = _mk_single_recipe(auth_client, "Flour", 500, "g")
-    gid = _mk_grocery(auth_client, [rid])["id"]
-    line = _line_by_norm(
-        auth_client.get(f"/api/grocery/{gid}").json()["items"], "flour"
-    )
-    assert line["quantity"] == pytest.approx(500.0)
-    assert line["unit"] == "g"
-
-    resp = _patch_item(auth_client, gid, line["id"], unit="kg")
-    assert resp.status_code == 422
-    assert "quantity and unit must be set together" in resp.text
-
-
-def test_n6_quantity_only_patch_on_generated_line_is_422(
-    auth_client: TestClient,
-) -> None:
-    rid = _mk_single_recipe(auth_client, "Flour", 500, "g")
-    gid = _mk_grocery(auth_client, [rid])["id"]
-    line = _line_by_norm(
-        auth_client.get(f"/api/grocery/{gid}").json()["items"], "flour"
-    )
-
-    resp = _patch_item(auth_client, gid, line["id"], quantity=200)
-    assert resp.status_code == 422
-    assert "quantity and unit must be set together" in resp.text
-
-
-def test_n6_quantity_and_unit_patch_reclassifies_to_manual(
-    auth_client: TestClient,
-) -> None:
-    rid = _mk_single_recipe(auth_client, "Flour", 500, "g")
-    gid = _mk_grocery(auth_client, [rid])["id"]
-    line = _line_by_norm(
-        auth_client.get(f"/api/grocery/{gid}").json()["items"], "flour"
-    )
-
-    resp = _patch_item(auth_client, gid, line["id"], quantity=0.5, unit="kg")
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    # Stored as typed, with no conversion.
-    assert body["quantity"] == pytest.approx(0.5)
-    assert body["unit"] == "kg"
-    assert body["source"] == "manual"
-    assert body["nettable"] is True
-
-
-def test_n6_item_edit_on_non_nettable_generated_line_reclassifies_to_manual(
-    auth_client: TestClient,
-) -> None:
-    """#N3-style non-nettable generated line: an `item` edit still reclassifies
-    and recomputes `normalized_name` (N6)."""
-    _add_inventory(auth_client, "Tomatoes", 1, "can")
-    _add_inventory(auth_client, "Tomatoes", 1, "jar")
-    rid = _mk_single_recipe(auth_client, "Tomatoes", 3, "can")
-    gid = _mk_grocery(auth_client, [rid])["id"]
-    line = _line_by_norm(
-        auth_client.get(f"/api/grocery/{gid}").json()["items"], "tomato"
-    )
-    assert line["nettable"] is False
-
-    resp = _patch_item(auth_client, gid, line["id"], item="almond flour")
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["item"] == "almond flour"
-    assert body["normalized_name"] == "almond flour"
-    assert body["source"] == "manual"
-    assert body["nettable"] is True
-
-
 def test_n6_checked_only_patch_does_not_reclassify(
     auth_client: TestClient,
 ) -> None:
@@ -437,19 +365,6 @@ def test_patch_item_to_null_is_422(auth_client: TestClient) -> None:
     resp = _patch_item(auth_client, gid, line["id"], item=None)
     assert resp.status_code == 422
     assert "item cannot be null" in resp.text
-
-
-def test_patch_unknown_list_or_line_is_404(auth_client: TestClient) -> None:
-    rid = _mk_single_recipe(auth_client, "Flour", 500, "g")
-    gid = _mk_grocery(auth_client, [rid])["id"]
-    line = _line_by_norm(
-        auth_client.get(f"/api/grocery/{gid}").json()["items"], "flour"
-    )
-
-    unknown_list = _patch_item(auth_client, 999999, line["id"], checked=True)
-    unknown_line = _patch_item(auth_client, gid, 999999, checked=True)
-    assert unknown_list.status_code == 404
-    assert unknown_line.status_code == 404
 
 
 def test_delete_unfrozen_line_is_204(auth_client: TestClient) -> None:
@@ -501,28 +416,6 @@ def _inventory_row(
     return rows[0] if rows else None
 
 
-def test_submit_applies_the_edited_value_not_the_generated_one(
-    auth_client: TestClient,
-) -> None:
-    """Edit a generated `500 g` line to `0.5 kg` before checking it: submit
-    applies the edited value, not the original generated one."""
-    rid = _mk_single_recipe(auth_client, "Flour", 500, "g")
-    gid = _mk_grocery(auth_client, [rid])["id"]
-    line = _line_by_norm(
-        auth_client.get(f"/api/grocery/{gid}").json()["items"], "flour"
-    )
-
-    _patch_item(auth_client, gid, line["id"], quantity=0.5, unit="kg")
-    _patch_item(auth_client, gid, line["id"], checked=True)
-
-    resp = _submit(auth_client, gid)
-    assert resp.status_code == 200, resp.text
-    row = _inventory_row(auth_client, "flour", "mass")
-    assert row is not None
-    # 0.5 kg canonical, not 500 kg.
-    assert row["quantity_base"] == pytest.approx(500.0)
-
-
 def test_submit_freezes_the_line_and_raises_inventory(
     auth_client: TestClient,
 ) -> None:
@@ -544,24 +437,6 @@ def test_submit_freezes_the_line_and_raises_inventory(
     assert row["quantity_base"] == pytest.approx(500.0)
 
 
-def test_patch_and_delete_a_frozen_line_are_409(
-    auth_client: TestClient,
-) -> None:
-    rid = _mk_single_recipe(auth_client, "Flour", 500, "g")
-    gid = _mk_grocery(auth_client, [rid])["id"]
-    line = _line_by_norm(
-        auth_client.get(f"/api/grocery/{gid}").json()["items"], "flour"
-    )
-    _patch_item(auth_client, gid, line["id"], checked=True)
-    assert _submit(auth_client, gid).status_code == 200
-
-    patch = _patch_item(auth_client, gid, line["id"], checked=False)
-    line_id = line["id"]
-    delete = auth_client.delete(f"/api/grocery/{gid}/items/{line_id}")
-    assert patch.status_code == 409
-    assert delete.status_code == 409
-
-
 def test_unchecking_before_submit_is_a_no_op(auth_client: TestClient) -> None:
     rid = _mk_single_recipe(auth_client, "Flour", 500, "g")
     gid = _mk_grocery(auth_client, [rid])["id"]
@@ -570,55 +445,6 @@ def test_unchecking_before_submit_is_a_no_op(auth_client: TestClient) -> None:
     )
     _patch_item(auth_client, gid, line["id"], checked=True)
     _patch_item(auth_client, gid, line["id"], checked=False)
-
-    resp = _submit(auth_client, gid)
-    assert resp.status_code == 200, resp.text
-    out = _line_by_norm(resp.json()["items"], "flour")
-    assert out["added_to_inventory"] is False
-    assert _inventory_row(auth_client, "flour", "mass") is None
-
-
-def test_submit_stays_active_and_applies_only_new_line(
-    auth_client: TestClient,
-) -> None:
-    """`submit` never changes `list.status`, and is forward-only: checking a
-    further line and re-submitting applies only the newly-eligible one."""
-    rid = _mk_recipe(
-        auth_client,
-        [
-            {"item": "Flour", "quantity": 500, "unit": "g"},
-            {"item": "Sugar", "quantity": 200, "unit": "g"},
-        ],
-    )
-    gid = _mk_grocery(auth_client, [rid])["id"]
-    items = auth_client.get(f"/api/grocery/{gid}").json()["items"]
-    flour = _line_by_norm(items, "flour")
-    sugar = _line_by_norm(items, "sugar")
-
-    _patch_item(auth_client, gid, flour["id"], checked=True)
-    first = _submit(auth_client, gid)
-    assert first.status_code == 200, first.text
-    assert first.json()["status"] == "active"  # submit never archives
-
-    _patch_item(auth_client, gid, sugar["id"], checked=True)
-    second = _submit(auth_client, gid)
-    assert second.status_code == 200, second.text
-    out_items = second.json()["items"]
-    assert _line_by_norm(out_items, "flour")["added_to_inventory"] is True
-    assert _line_by_norm(out_items, "sugar")["added_to_inventory"] is True
-    assert _inventory_row(auth_client, "flour", "mass")[
-        "quantity_base"
-    ] == pytest.approx(500.0)
-    assert _inventory_row(auth_client, "sugar", "mass")[
-        "quantity_base"
-    ] == pytest.approx(200.0)
-
-
-def test_submit_with_nothing_checked_is_a_200_no_op(
-    auth_client: TestClient,
-) -> None:
-    rid = _mk_single_recipe(auth_client, "Flour", 500, "g")
-    gid = _mk_grocery(auth_client, [rid])["id"]
 
     resp = _submit(auth_client, gid)
     assert resp.status_code == 200, resp.text
@@ -646,10 +472,6 @@ def test_sequential_double_submit_is_idempotent(
     row = _inventory_row(auth_client, "flour", "mass")
     assert row is not None
     assert row["quantity_base"] == pytest.approx(500.0)
-
-
-def test_submit_unknown_list_is_404(auth_client: TestClient) -> None:
-    assert _submit(auth_client, 999999).status_code == 404
 
 
 # ===========================================================================

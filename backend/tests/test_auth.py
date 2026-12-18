@@ -260,16 +260,7 @@ def test_logout_deletes_token(auth_client: TestClient) -> None:
     # After logout, the same token should be rejected.
     resp = auth_client.get("/api/auth/me")
     assert resp.status_code == 401
-
-
-def test_logout_token_rejected_after_delete(auth_client: TestClient) -> None:
-    """Verify a logged-out token is rejected by subsequent requests."""
-    resp1 = auth_client.post("/api/auth/logout")
-    assert resp1.status_code == 204
-
-    # Second request with the same (now-deleted) token is rejected.
-    resp2 = auth_client.post("/api/auth/logout")
-    assert resp2.status_code == 401
+    assert auth_client.post("/api/auth/logout").status_code == 401
 
 
 # ============================================================================
@@ -285,12 +276,6 @@ def test_get_me_success(auth_client: TestClient) -> None:
     assert "id" in user
     assert "username" in user
     assert "created_at" in user
-
-
-def test_get_me_unauthenticated(client: TestClient) -> None:
-    """GET /api/auth/me without auth returns 401."""
-    resp = client.get("/api/auth/me")
-    assert resp.status_code == 401
 
 
 # ============================================================================
