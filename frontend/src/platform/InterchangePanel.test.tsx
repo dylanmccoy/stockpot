@@ -1,0 +1,158 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import { InterchangePanel } from "./InterchangePanel";
+
+test("invalid preview shows field path and hint and preserves failed input", async () => {
+  const requestFn = vi.fn().mockResolvedValueOnce({
+    valid: false,
+    errors: [
+      {
+        path: "ingredients[0].group",
+        message: "Unknown ingredient group 'g999'.",
+        hint: "Add a group with id 'g999' to ingredient_groups or remove this reference.",
+      },
+    ],
+  });
+  const onSaved = vi.fn();
+  const onCancel = vi.fn();
+  const badYaml =
+    "version: 1\ntitle: Bad\ningredients:\n  - id: i1\n    group: g999\n    original: Salt\n";
+
+  const user = userEvent.setup();
+  render(
+    <InterchangePanel
+      mode="import"
+      initialFormat="yaml"
+      initialContent={badYaml}
+      requestFn={requestFn}
+      onSaved={onSaved}
+      onCancel={onCancel}
+    />,
+  );
+
+  const approve = screen.getByRole("button", { name: "Approve import" });
+  expect(approve).toBeDisabled();
+
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  await screen.findByText("ingredients[0].group");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Unknown ingredient group 'g999'.",
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent("Hint:");
+  expect(
+    (screen.getByLabelText("Recipe YAML document") as HTMLTextAreaElement)
+      .value,
+  ).toBe(badYaml);
+  expect(approve).toBeDisabled();
+  expect(onSaved).not.toHaveBeenCalled();
+});
+
+test("valid edit preview enables approve and no-op message appears", async () => {
+  const savedRecipe = { id: "r1", revision_id: "rev1", number: 1 };
+  const requestFn = vi
+    .fn()
+    .mockResolvedValueOnce({
+      valid: true,
+      errors: [],
+      mode: "edit",
+      conflict: false,
+      summary: {
+        title: "Soup",
+        unchanged: true,
+        ingredient_groups: { added: 0, removed: 0, kept: 0 },
+        ingredients: { added: 0, removed: 0, kept: 1 },
+        instruction_groups: { added: 0, removed: 0, kept: 0 },
+        steps: { added: 0, removed: 0, kept: 1 },
+        unresolved_count: 0,
+      },
+    })
+    .mockResolvedValueOnce(savedRecipe);
+  const onSaved = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+
+  render(
+    <InterchangePanel
+      mode="edit"
+      initialFormat="yaml"
+      initialContent="version: 1\ntitle: Soup\n"
+      recipeId="r1"
+      baseRevision="rev1"
+      requestFn={requestFn}
+      onSaved={onSaved}
+      onCancel={vi.fn()}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  await screen.findByText(/will not create a new revision/i);
+  await user.click(screen.getByRole("button", { name: "Approve save" }));
+  expect(onSaved).toHaveBeenCalledWith(savedRecipe);
+});
+
+test("stale 409 conflict preserves edited content", async () => {
+  const edited = "version: 1\ntitle: My local edit\n";
+  const requestFn = vi
+    .fn()
+    .mockResolvedValueOnce({
+      valid: true,
+      errors: [],
+      mode: "edit",
+      conflict: false,
+      summary: {
+        title: "My local edit",
+        unchanged: false,
+        ingredient_groups: { added: 0, removed: 0, kept: 0 },
+        ingredients: { added: 0, removed: 0, kept: 0 },
+        instruction_groups: { added: 0, removed: 0, kept: 0 },
+        steps: { added: 0, removed: 0, kept: 0 },
+        unresolved_count: 0,
+      },
+    })
+    .mockRejectedValueOnce(
+      Object.assign(new Error("Recipe changed"), { status: 409 }),
+    );
+  const user = userEvent.setup();
+
+  render(
+    <InterchangePanel
+      mode="edit"
+      initialFormat="yaml"
+      initialContent={edited}
+      recipeId="r1"
+      baseRevision="rev1"
+      requestFn={requestFn}
+      onSaved={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  await user.click(screen.getByRole("button", { name: "Approve save" }));
+  await screen.findByText(/Your edits are preserved/i);
+  expect(
+    (screen.getByLabelText("Recipe YAML document") as HTMLTextAreaElement)
+      .value,
+  ).toBe(edited);
+});
+
+test("cancel invokes callback without saving", async () => {
+  const requestFn = vi.fn();
+  const onCancel = vi.fn();
+  const user = userEvent.setup();
+
+  render(
+    <InterchangePanel
+      mode="import"
+      initialFormat="json"
+      initialContent='{"version": 1, "title": "Cancel me"}'
+      requestFn={requestFn}
+      onSaved={vi.fn()}
+      onCancel={onCancel}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(requestFn).not.toHaveBeenCalled();
+});

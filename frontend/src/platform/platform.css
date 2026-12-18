@@ -54,6 +54,50 @@ fieldset {
   overflow-wrap: anywhere;
 }
 
-fieldset {
-  overflow-wrap: anywhere;
+select {
+  display: block;
+  font: inherit;
+  padding: 0.45rem;
+  margin-top: 0.25rem;
+}
+
+.interchange-editor {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.interchange-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.75rem;
+}
+
+.interchange-errors,
+.interchange-conflict {
+  border-left: 4px solid #9b1c1c;
+  background: #fef2f2;
+  padding: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.interchange-hint {
+  display: block;
+  color: #4b5563;
+  font-size: 0.9rem;
+}
+
+.interchange-preview {
+  border-left: 4px solid #285b9e;
+  background: #eff6ff;
+  padding: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.unresolved-tag,
+.optional-tag {
+  font-size: 0.85rem;
+  color: #4b5563;
 }

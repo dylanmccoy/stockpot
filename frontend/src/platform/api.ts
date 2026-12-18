@@ -1,8 +1,11 @@
-export type Line = { id: string | null; text: string };
+export type Group = { id: string | null; title: string };
+export type Line = { id: string | null; text: string; group?: string | null; unresolved?: boolean; optional?: boolean };
 export type Document = {
   version: 1;
   title: string;
+  ingredient_groups?: Group[];
   ingredients: Line[];
+  instruction_groups?: Group[];
   steps: Line[];
 };
 export type Recipe = {
@@ -17,6 +20,7 @@ export class RequestError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly detail?: unknown,
   ) {
     super(message);
   }
@@ -47,6 +51,7 @@ export async function request<T>(
           ? data.detail
           : "Request failed",
       response.status,
+      data.detail,
     );
   return data as T;
 }
