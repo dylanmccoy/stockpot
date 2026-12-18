@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "../lib/apiError";
+import { sendRecording } from "../api/recordingRetry";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { mealCompletionApi } from "../api/mealCompletion";
 import { Dialog } from "../components";
@@ -20,8 +21,8 @@ export function completionKey() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export function MealCompletionDialog({ id, onClose, onRecorded }: {
-  id: number; onClose: () => void; onRecorded: () => void;
+export function MealCompletionDialog({ id, onClose, onRecorded, onConflict }: {
+  id: number; onClose: () => void; onRecorded: () => void; onConflict: (message: string) => void;
 }) {
   const [deduct, setDeduct] = useState(true);
   const [key] = useState(completionKey);
@@ -31,17 +32,17 @@ export function MealCompletionDialog({ id, onClose, onRecorded }: {
   useEffect(() => {
     if (query.error instanceof ApiError && query.error.status === 409) {
       void cache.invalidateQueries({ queryKey: ["cooking-session", id] });
-      onClose();
+      onConflict(query.error.message);
     }
-  }, [query.error, cache, id, onClose]);
+  }, [query.error, cache, id, onConflict]);
   const record = useMutation({
-    mutationFn: () => mealCompletionApi.record(id, {
+    mutationFn: () => sendRecording(id, { kind: "full", body: {
       request_key: key, revision: query.data!.revision, deduct,
-    }),
+    } }),
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409) {
         void cache.invalidateQueries({ queryKey: ["cooking-session", id] });
-        void query.refetch();
+        onConflict(error.message);
       }
     },
     onSuccess: () => {
@@ -78,9 +79,9 @@ export function MealCompletionDialog({ id, onClose, onRecorded }: {
         </li>)}</ul></>}
       <label><input type="checkbox" checked={deduct} onChange={(e) => setDeduct(e.target.checked)} />
         Deduct available stock</label>
-      {record.isError && <p role="alert">{record.error.message}
+      {record.isError && <p role="alert">{record.error.message} {record.error instanceof ApiError && (record.error.status === 0 || record.error.status >= 500) && "Close this dialog to recover the recording."}
         <button onClick={() => { record.reset(); void query.refetch(); }}>Refresh review</button></p>}
-      <p><button disabled={record.isPending || query.fetchStatus !== "idle" || query.isError} onClick={() => record.mutate()}>Confirm recording</button>
+      <p><button disabled={record.isPending || (record.isError && record.error instanceof ApiError && (record.error.status === 0 || record.error.status >= 500)) || query.fetchStatus !== "idle" || query.isError} onClick={() => record.mutate()}>Confirm recording</button>
         <button disabled={record.isPending} onClick={onClose}>Cancel</button></p>
     </>}
   </Dialog>;

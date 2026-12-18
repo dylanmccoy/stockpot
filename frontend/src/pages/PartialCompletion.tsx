@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../lib/apiError";
+import { sendRecording } from "../api/recordingRetry";
 import { mealCompletionApi } from "../api/mealCompletion";
 import { Dialog } from "../components";
 import { completionKey } from "./MealCompletion";
@@ -25,9 +26,9 @@ function initial(component: RecordableComponent): Draft {
   };
 }
 
-function PartialForm({ id, revision, components, review, fresh, onClose, onRecorded }: {
+function PartialForm({ id, revision, components, review, fresh, onClose, onRecorded, onConflict }: {
   id: number; revision: number; components: RecordableComponent[]; review: CompletionReview;
-  fresh: boolean; onClose: () => void; onRecorded: () => void;
+  fresh: boolean; onClose: () => void; onRecorded: () => void; onConflict: (message: string) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
     Object.fromEntries(components.map((component) => [component.key, initial(component)])));
@@ -87,7 +88,7 @@ function PartialForm({ id, revision, components, review, fresh, onClose, onRecor
     if (line.stock_id !== null && line.compatible) stockRemaining.set(line.stock_id, Math.max(0, have - line.need_base));
   }
   const mutation = useMutation({
-    mutationFn: () => mealCompletionApi.partial(id, {
+    mutationFn: () => sendRecording(id, { kind: "partial", body: {
       request_key: requestKey, revision, deduct,
       components: selected.map((component) => {
         const draft = drafts[component.key];
@@ -100,7 +101,7 @@ function PartialForm({ id, revision, components, review, fresh, onClose, onRecor
           } : {}),
         };
       }),
-    }),
+    } }),
     onSuccess: () => {
       for (const key of [["cooking-session", id], ["cooking-sessions"], ["completion-review", id], ["meal-history"], ["inventory"], ["prepared-stock"]]) {
         void cache.invalidateQueries({ queryKey: key });
@@ -110,6 +111,7 @@ function PartialForm({ id, revision, components, review, fresh, onClose, onRecor
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409) {
         void cache.invalidateQueries({ queryKey: ["cooking-session", id] });
+        onConflict(error.message);
       }
     },
   });
@@ -164,14 +166,14 @@ function PartialForm({ id, revision, components, review, fresh, onClose, onRecor
     {revision !== initialRevision && <p role="alert">This session changed. Close and reopen the review to use the current state.</p>}
     {selected.length > 0 && !valid && <p role="alert">Check input quantities and ensure used plus retained does not exceed actual yield.</p>}
     <label><input type="checkbox" checked={deduct} onChange={(event) => setDeduct(event.target.checked)} /> Deduct available stock</label>
-    {mutation.isError && <p role="alert">{mutation.error.message} <button onClick={onClose}>Close and reload</button></p>}
-    <p><button disabled={!valid || !fresh || revision !== initialRevision || mutation.isPending} onClick={() => mutation.mutate()}>Confirm partial recording</button>
+    {mutation.isError && <p role="alert">{mutation.error.message} {mutation.error instanceof ApiError && (mutation.error.status === 0 || mutation.error.status >= 500) && "Close this dialog to recover the recording."} <button onClick={onClose}>Close and reload</button></p>}
+    <p><button disabled={!valid || !fresh || revision !== initialRevision || mutation.isPending || (mutation.isError && mutation.error instanceof ApiError && (mutation.error.status === 0 || mutation.error.status >= 500))} onClick={() => mutation.mutate()}>Confirm partial recording</button>
       <button disabled={mutation.isPending} onClick={onClose}>Cancel</button></p>
   </>;
 }
 
-export function PartialCompletionDialog({ id, onClose, onRecorded }: {
-  id: number; onClose: () => void; onRecorded: () => void;
+export function PartialCompletionDialog({ id, onClose, onRecorded, onConflict }: {
+  id: number; onClose: () => void; onRecorded: () => void; onConflict: (message: string) => void;
 }) {
   const query = useQuery({ queryKey: ["completion-review", id],
     queryFn: ({ signal }) => mealCompletionApi.review(id, signal), staleTime: 0 });
@@ -179,7 +181,7 @@ export function PartialCompletionDialog({ id, onClose, onRecorded }: {
     {query.isPending && <p role="status">Loading components…</p>}
     {query.isError && <p role="alert">{query.error.message} <button onClick={() => void query.refetch()}>Retry</button></p>}
     {query.data && !query.isFetchedAfterMount && <p role="status">Refreshing components…</p>}
-    {query.data && query.isFetchedAfterMount && <PartialForm key={id} id={id} revision={query.data.revision}
+    {query.data && query.isFetchedAfterMount && <PartialForm key={id} id={id} revision={query.data.revision} onConflict={onConflict}
       components={query.data.components ?? []} review={query.data} fresh={query.fetchStatus === "idle" && !query.isError}
       onClose={onClose} onRecorded={onRecorded} />}
   </Dialog>;
