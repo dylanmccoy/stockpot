@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cookingSessionsApi } from "../api/cookingSessions";
 import type { CookingDish, CookingSession, SessionChange, SessionStart, IngredientSelections } from "../types";
-import { formatQuantity } from "../lib/format";
+import { formatAmount, formatQuantity } from "../lib/format";
 import { Dialog } from "../components";
 import { type TraceSelection } from "./EngineeringTable";
 import { RecipeLayout } from "./RecipeLayout";
@@ -173,6 +173,168 @@ function snapshotTableRecipe(dish: CookingDish) {
   };
 }
 
+function PreparedComponentsSection({
+  snapshot,
+  progress,
+  active,
+  disabled,
+  onAct,
+}: {
+  snapshot: CookingSession["snapshot"];
+  progress: CookingSession["progress"];
+  active: boolean;
+  disabled: boolean;
+  onAct: (body: Omit<SessionChange, "revision">) => void;
+}) {
+  if (!snapshot.components?.length) return null;
+  return (
+    <section className={styles.dish}>
+      <h2>Prepared components</h2>
+      <ul>
+        {snapshot.components.map((line) => {
+          const recorded =
+            progress.prepared_used?.includes(line.key) ||
+            snapshot.recordable?.some(
+              (component) =>
+                component.stock_keys.includes(line.key) &&
+                progress.recorded_components?.includes(component.key),
+            );
+          return (
+            <li key={line.key}>
+              <strong>{line.title}</strong> · Use {line.used} {line.unit} · Make{" "}
+              {line.make} · Buy {line.purchase}
+              {line.used > 0 &&
+                (recorded ? (
+                  <span> · Use recorded</span>
+                ) : (
+                  <button
+                    disabled={!active || disabled}
+                    onClick={() =>
+                      onAct({ action: "prepared_use", item: line.key })
+                    }
+                  >
+                    Record stock use
+                  </button>
+                ))}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function TimersSection({
+  timers,
+  now,
+  closed,
+  active,
+  disabled,
+  onAct,
+}: {
+  timers: CookingSession["progress"]["timers"];
+  now: number;
+  closed: boolean;
+  active: boolean;
+  disabled: boolean;
+  onAct: (body: Omit<SessionChange, "revision">) => void;
+}) {
+  const [label, setLabel] = useState("");
+  const [minutes, setMinutes] = useState("5");
+  return (
+    <section className={styles.dish}>
+      <h2>Timers</h2>
+      {!closed && (
+        <form
+          className={styles.controls}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const seconds = Math.round(Number(minutes) * 60);
+            if (
+              label.trim() &&
+              Number.isInteger(seconds) &&
+              seconds > 0 &&
+              seconds <= 604800
+            )
+              onAct({ action: "timer_start", label: label.trim(), seconds });
+          }}
+        >
+          <label>
+            Timer name{" "}
+            <input
+              required
+              maxLength={120}
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+          </label>
+          <label>
+            Minutes{" "}
+            <input
+              required
+              type="number"
+              min="0.02"
+              max="10080"
+              step="any"
+              value={minutes}
+              onChange={(e) => setMinutes(e.target.value)}
+            />
+          </label>
+          <button disabled={!active || disabled} type="submit">
+            Start timer
+          </button>
+        </form>
+      )}
+      <ul>
+        {timers.map((timer) => {
+          const seconds =
+            timer.status === "paused"
+              ? timer.remaining_seconds ?? 0
+              : remaining(timer.deadline, now);
+          return (
+            <li key={timer.id}>
+              <strong>{timer.label}</strong>
+              {" · "}
+              {timer.status === "running" && seconds === 0
+                ? "Elapsed"
+                : clockLabel(seconds)}
+              {timer.status === "paused" && " (paused)"}
+              {!closed && (
+                <span className={styles.controls}>
+                  <button
+                    disabled={disabled}
+                    onClick={() =>
+                      onAct({
+                        action:
+                          timer.status === "running"
+                            ? "timer_pause"
+                            : "timer_resume",
+                        timer_id: timer.id,
+                      })
+                    }
+                  >
+                    {timer.status === "running"
+                      ? "Pause timer"
+                      : "Resume timer"}
+                  </button>
+                  <button
+                    disabled={disabled}
+                    onClick={() =>
+                      onAct({ action: "timer_cancel", timer_id: timer.id })
+                    }
+                  >
+                    Cancel timer
+                  </button>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function SessionView({ id }: { id: number }) {
   const cache = useQueryClient();
   const query = useQuery({
@@ -180,8 +342,6 @@ function SessionView({ id }: { id: number }) {
     queryFn: ({ signal }) => cookingSessionsApi.get(id, signal),
   });
   const [now, setNow] = useState(Date.now);
-  const [label, setLabel] = useState("");
-  const [minutes, setMinutes] = useState("5");
   const [recordingNotice, setRecordingNotice] = useState("");
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
@@ -232,6 +392,21 @@ function SessionView({ id }: { id: number }) {
   }
   const closed = progress.status === "abandoned" || progress.status === "completed";
   const disabled = change.isPending || closed;
+  const completionDialogProps = (close: () => void, focusHeading = false) => ({
+    id,
+    onClose: close,
+    onConflict: (message: string) => {
+      setRecordingNotice(message + " Session refreshed.");
+      close();
+      void query.refetch();
+    },
+    onRecorded: () => {
+      setRecordingNotice("Recording saved.");
+      if (focusHeading) focusAfterClose.current = true;
+      close();
+      void query.refetch();
+    },
+  });
   return (
     <section className={styles.page}>
       <p><Link to="/cooking">All cooking sessions</Link></p>
@@ -258,10 +433,16 @@ function SessionView({ id }: { id: number }) {
           <button disabled={disabled} onClick={() => { setRecordingNotice(""); setConfirmComplete(true); }}>Mark as cooked</button>
         </div>
       )}
-      {confirmPartial && <PartialCompletionDialog id={id} onConflict={(message) => { setRecordingNotice(message + " Session refreshed."); setConfirmPartial(false); void query.refetch(); }} onClose={() => setConfirmPartial(false)}
-        onRecorded={() => { setRecordingNotice("Recording saved."); setConfirmPartial(false); void query.refetch(); }} />}
-      {confirmComplete && <MealCompletionDialog id={id} onConflict={(message) => { setRecordingNotice(message + " Session refreshed."); setConfirmComplete(false); void query.refetch(); }} onClose={() => setConfirmComplete(false)}
-        onRecorded={() => { setRecordingNotice("Recording saved."); focusAfterClose.current = true; setConfirmComplete(false); void query.refetch(); }} />}
+      {confirmPartial && (
+        <PartialCompletionDialog
+          {...completionDialogProps(() => setConfirmPartial(false))}
+        />
+      )}
+      {confirmComplete && (
+        <MealCompletionDialog
+          {...completionDialogProps(() => setConfirmComplete(false), true)}
+        />
+      )}
       <Dialog open={confirmAbandon} onClose={() => setConfirmAbandon(false)} title="Abandon cooking session">
         <div className={styles.controls}>
           <p>Abandon this session? Recorded inventory use will remain recorded. Cooking history will stay unchanged.</p>
@@ -269,21 +450,13 @@ function SessionView({ id }: { id: number }) {
           <button onClick={() => setConfirmAbandon(false)}>Cancel</button>
         </div>
       </Dialog>
-      {!!snapshot.components?.length && <section className={styles.dish}>
-        <h2>Prepared components</h2>
-        <ul>{snapshot.components.map((line) => {
-          const recorded = progress.prepared_used?.includes(line.key) ||
-            snapshot.recordable?.some((component) => component.stock_keys.includes(line.key) &&
-              progress.recorded_components?.includes(component.key));
-          return <li key={line.key}>
-            <strong>{line.title}</strong> · Use {line.used} {line.unit} · Make {line.make} · Buy {line.purchase}
-            {line.used > 0 && (recorded ? <span> · Use recorded</span> :
-              <button disabled={!active || disabled} onClick={() => act({ action: "prepared_use", item: line.key })}>
-                Record stock use
-              </button>)}
-          </li>;
-        })}</ul>
-      </section>}
+      <PreparedComponentsSection
+        snapshot={snapshot}
+        progress={progress}
+        active={active}
+        disabled={disabled}
+        onAct={act}
+      />
       {!closed && <CookingSchedule schedule={query.data.schedule} dishes={snapshot.dishes}
         request={progress.schedule_request} timings={progress.task_timings}
         disabled={!active || disabled} onChange={act} />}
@@ -302,17 +475,15 @@ function SessionView({ id }: { id: number }) {
                 selection={traceSelections[dishIndex] ?? null}
                 onSelectionChange={(selection) => setTraceSelections((current) => ({ ...current, [dishIndex]: selection }))}
                 referenceScope={snapshot.dishes.length > 1 ? String(dishIndex + 1) : undefined}
-                quantityLabel={(row, multiplier) => row.quantity === null ? "" :
-                  [formatQuantity(row.quantity * multiplier, row.unit),
-                    row.unit && !["unit", "each"].includes(row.unit) ? row.unit : null].filter(Boolean).join(" ")} />}
+                quantityLabel={(row, multiplier) => row.quantity === null ? "" : formatAmount(row.quantity * multiplier, row.unit)} />}
             </div>
           )}
           <h3>Ingredients</h3>
           <ul>{dish.ingredients.map((ingredient, index) => {
             const key = `${dishIndex}:ingredient:${index}`;
             const checked = progress.checks.includes(key);
-            const text = [ingredient.quantity === null ? "to taste" : formatQuantity(ingredient.quantity, ingredient.unit),
-              ingredient.unit && !["unit", "each"].includes(ingredient.unit) ? ingredient.unit : null, ingredient.item, ingredient.note].filter(Boolean).join(" ");
+            const text = [ingredient.quantity === null ? "to taste" : formatAmount(ingredient.quantity, ingredient.unit),
+              ingredient.item, ingredient.note].filter(Boolean).join(" ");
             return <li key={key}>{progress.guidance ? (
               <label><input type="checkbox" checked={checked} disabled={!active || disabled}
                 onChange={() => act({ action: checked ? "uncheck" : "check", item: key })} /> {text}</label>
@@ -331,35 +502,14 @@ function SessionView({ id }: { id: number }) {
           })}</ol>
         </section>
       ))}
-      <section className={styles.dish}>
-        <h2>Timers</h2>
-        {!closed && (
-          <form className={styles.controls} onSubmit={(event) => {
-            event.preventDefault();
-            const seconds = Math.round(Number(minutes) * 60);
-            if (label.trim() && Number.isInteger(seconds) && seconds > 0 && seconds <= 604800)
-              act({ action: "timer_start", label: label.trim(), seconds });
-          }}>
-            <label>Timer name <input required maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} /></label>
-            <label>Minutes <input required type="number" min="0.02" max="10080" step="any" value={minutes} onChange={(e) => setMinutes(e.target.value)} /></label>
-            <button disabled={!active || disabled} type="submit">Start timer</button>
-          </form>
-        )}
-        <ul>{progress.timers.map((timer) => {
-          const seconds = timer.status === "paused" ? timer.remaining_seconds ?? 0 : remaining(timer.deadline, now);
-          return <li key={timer.id}>
-            <strong>{timer.label}</strong>{" · "}
-            {timer.status === "running" && seconds === 0 ? "Elapsed" : clockLabel(seconds)}
-            {timer.status === "paused" && " (paused)"}
-            {!closed && <span className={styles.controls}>
-              <button disabled={disabled} onClick={() => act({ action: timer.status === "running" ? "timer_pause" : "timer_resume", timer_id: timer.id })}>
-                {timer.status === "running" ? "Pause timer" : "Resume timer"}
-              </button>
-              <button disabled={disabled} onClick={() => act({ action: "timer_cancel", timer_id: timer.id })}>Cancel timer</button>
-            </span>}
-          </li>;
-        })}</ul>
-      </section>
+      <TimersSection
+        timers={progress.timers}
+        now={now}
+        closed={closed}
+        active={active}
+        disabled={disabled}
+        onAct={act}
+      />
     </section>
   );
 }
