@@ -102,3 +102,21 @@ def test_low_confidence_words_are_flagged(monkeypatch):
     assert source == "Soup\n1/3 cup"
     assert flags[0]["line"] == 2
     assert flags[0]["text"] == "1/3 cup"
+
+
+def test_transcribe_preserves_lines_after_unclosed_quote(monkeypatch):
+    tsv = (
+        "page_num\tblock_num\tpar_num\tline_num\tconf\ttext\n"
+        "1\t1\t1\t1\t98\t\"Grandma's\n"
+        "1\t1\t1\t1\t96\tSoup\n"
+        "1\t1\t1\t2\t45\t1/3\n"
+        "1\t1\t1\t2\t99\tcup\n"
+        "1\t1\t1\t2\t95\tbutter\n"
+    )
+    monkeypatch.setattr(image_import.subprocess, "run", lambda *_a, **_kw:
+                        subprocess.CompletedProcess([], 0, stdout=tsv.encode()))
+    source, flags = image_import.transcribe(base64.b64decode(image_fixture()))
+    assert source == "\"Grandma's Soup\n1/3 cup butter"
+    assert len(flags) == 1
+    assert flags[0]["line"] == 2
+    assert flags[0]["text"] == "1/3 cup butter"
