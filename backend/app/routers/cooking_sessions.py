@@ -240,7 +240,8 @@ def list_sessions(db: SessionDep, recipe_id: int | None = Query(default=None, gt
 def completion_history(db: SessionDep):
     full = list(db.scalars(select(MealCompletion)))
     partial = list(db.scalars(select(PartialMealCompletion)))
-    return [row.result for row in sorted([*full, *partial], key=lambda row: (row.created_at, row.id), reverse=True)]
+    return [{**row.result, "session_id": row.session_id} for row in sorted(
+        [*full, *partial], key=lambda row: (row.created_at, row.id), reverse=True)]
 
 
 @router.get("/{session_id}/completion", response_model=CompletionReview)

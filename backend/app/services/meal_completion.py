@@ -7,7 +7,7 @@ import json
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import InventoryItem, MealCompletion, PreparedEvent, PreparedStock, _utcnow
+from app.models import InventoryItem, MealCompletion, PartialMealCompletion, PreparedEvent, PreparedStock, _utcnow
 from app.services.inventory_math import ReqLine, StockRow, check_availability, deduct_calc
 from app.units import bucket_of, canon_unit
 from app.services.prepared_stock import base_amount
@@ -230,7 +230,8 @@ def complete(session, payload, user, db):
         raise HTTPException(409, "This session has already been recorded.")
     if session.revision != payload.revision or session.progress["status"] not in ("active", "paused"):
         raise HTTPException(409, "This session changed on another device. Reload and try again.")
-    if db.scalar(select(MealCompletion).where(MealCompletion.request_key == str(payload.request_key))):
+    if (db.scalar(select(MealCompletion).where(MealCompletion.request_key == str(payload.request_key)))
+            or db.scalar(select(PartialMealCompletion).where(PartialMealCompletion.request_key == str(payload.request_key)))):
         raise HTTPException(409, "This completion identity was already used.")
     groups, reqs = _requirements(session)
     stock_keys = remaining_stock_keys(session)

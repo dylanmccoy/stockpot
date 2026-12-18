@@ -5,7 +5,7 @@ from math import isfinite
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import PartialMealCompletion, PreparedStock, _utcnow
+from app.models import MealCompletion, PartialMealCompletion, PreparedStock, _utcnow
 from app.services.meal_completion import (
     _attributed, _requirements, apply_recording, recordable_components,
 )
@@ -81,7 +81,9 @@ def record_partial(session, payload, user, db):
         PartialMealCompletion.request_key == str(payload.request_key)))
     if prior:
         if prior.session_id == session.id and prior.request == request:
-            return prior.result
+            return {**prior.result, "session_id": prior.session_id}
+        raise HTTPException(409, "This recording identity was already used.")
+    if db.scalar(select(MealCompletion).where(MealCompletion.request_key == str(payload.request_key))):
         raise HTTPException(409, "This recording identity was already used.")
     if session.revision != payload.revision or session.progress["status"] not in ("active", "paused"):
         raise HTTPException(409, "This session changed on another device. Reload and try again.")

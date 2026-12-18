@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cookingSessionsApi } from "../api/cookingSessions";
@@ -11,6 +11,8 @@ import styles from "./Cooking.module.css";
 import { CookingSchedule } from "./CookingSchedule";
 import { MealCompletionDialog } from "./MealCompletion";
 import { PartialCompletionDialog } from "./PartialCompletion";
+import { RecordingRecovery } from "./RecordingRecovery";
+import { pendingRecordingIds, subscribeRecording } from "../api/recordingRetry";
 
 function useWakeLock(active: boolean) {
   const [unavailable, setUnavailable] = useState(false);
@@ -47,6 +49,7 @@ function useWakeLock(active: boolean) {
 }
 
 function SessionList() {
+  const pending = useSyncExternalStore(subscribeRecording, () => pendingRecordingIds().join(","), () => "");
   const query = useQuery({
     queryKey: ["cooking-sessions"],
     queryFn: ({ signal }) => cookingSessionsApi.list(signal),
@@ -54,6 +57,8 @@ function SessionList() {
   return (
     <section className={styles.page}>
       <h1>Cooking sessions</h1>
+      {pending && <section><h2>Pending recordings</h2><ul>{pending.split(",").map((id) =>
+        <li key={id}><Link to={`/cooking/${id}`}>Recover recording for session {id}</Link></li>)}</ul></section>}
       {query.isPending && <p role="status">Loading sessions…</p>}
       {query.isError && <p role="alert">Could not load sessions. <button onClick={() => void query.refetch()}>Retry</button></p>}
       {query.data && (query.data.length ? (
@@ -177,6 +182,7 @@ function SessionView({ id }: { id: number }) {
   const [now, setNow] = useState(Date.now);
   const [label, setLabel] = useState("");
   const [minutes, setMinutes] = useState("5");
+  const [recordingNotice, setRecordingNotice] = useState("");
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [confirmPartial, setConfirmPartial] = useState(false);
@@ -231,6 +237,8 @@ function SessionView({ id }: { id: number }) {
       <p><Link to="/cooking">All cooking sessions</Link></p>
       <h1 ref={heading} tabIndex={-1}>{snapshot.title}</h1>
       <p role="status">Session {progress.status}</p>
+      {recordingNotice && <p role="status">{recordingNotice}</p>}
+      <RecordingRecovery id={id} onRecovered={() => { setRecordingNotice("Recording recovered."); heading.current?.focus(); void query.refetch(); }} />
       {wakeUnavailable && active && <p>Screen wake lock is unavailable on this device.</p>}
       {change.isError && (
         <div role="alert">
@@ -246,14 +254,14 @@ function SessionView({ id }: { id: number }) {
           <label><input type="checkbox" checked={progress.guidance} disabled={disabled}
             onChange={(event) => act({ action: "guidance", enabled: event.target.checked })} /> Track optional checks</label>
           <button disabled={disabled} onClick={() => setConfirmAbandon(true)}>Abandon session</button>
-          <button disabled={disabled} onClick={() => setConfirmPartial(true)}>Record finished components</button>
-          <button disabled={disabled} onClick={() => setConfirmComplete(true)}>Mark as cooked</button>
+          <button disabled={disabled} onClick={() => { setRecordingNotice(""); setConfirmPartial(true); }}>Record finished components</button>
+          <button disabled={disabled} onClick={() => { setRecordingNotice(""); setConfirmComplete(true); }}>Mark as cooked</button>
         </div>
       )}
-      {confirmPartial && <PartialCompletionDialog id={id} onClose={() => setConfirmPartial(false)}
-        onRecorded={() => { setConfirmPartial(false); void query.refetch(); }} />}
-      {confirmComplete && <MealCompletionDialog id={id} onClose={() => setConfirmComplete(false)}
-        onRecorded={() => { focusAfterClose.current = true; setConfirmComplete(false); void query.refetch(); }} />}
+      {confirmPartial && <PartialCompletionDialog id={id} onConflict={(message) => { setRecordingNotice(message + " Session refreshed."); setConfirmPartial(false); void query.refetch(); }} onClose={() => setConfirmPartial(false)}
+        onRecorded={() => { setRecordingNotice("Recording saved."); setConfirmPartial(false); void query.refetch(); }} />}
+      {confirmComplete && <MealCompletionDialog id={id} onConflict={(message) => { setRecordingNotice(message + " Session refreshed."); setConfirmComplete(false); void query.refetch(); }} onClose={() => setConfirmComplete(false)}
+        onRecorded={() => { setRecordingNotice("Recording saved."); focusAfterClose.current = true; setConfirmComplete(false); void query.refetch(); }} />}
       <Dialog open={confirmAbandon} onClose={() => setConfirmAbandon(false)} title="Abandon cooking session">
         <div className={styles.controls}>
           <p>Abandon this session? Recorded inventory use will remain recorded. Cooking history will stay unchanged.</p>
