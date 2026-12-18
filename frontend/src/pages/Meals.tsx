@@ -195,54 +195,45 @@ function MealsEditor({ userId }: { userId: number | null }) {
       : undefined;
   };
 
-  const finishSave = () => {
+  const finishSave = (savedMealId?: number) => {
+    if (savedMealId !== undefined) setMealId(savedMealId);
+    setDraft((current) =>
+      current.map((dish, position) => ({ ...dish, savedPosition: position })),
+    );
     void queryClient.invalidateQueries({ queryKey: ["meals"] });
     toast.show("Meal saved.", { variant: "success" });
   };
+  const onSaveError = () =>
+    toast.show("Could not save this meal.", { variant: "error" });
   const create = useMutation({
     mutationFn: (body: MealCreate) => mealsApi.create(body),
-    onSuccess: (meal) => {
-      setMealId(meal.id);
-      setDraft((current) =>
-        current.map((dish, position) => ({ ...dish, savedPosition: position })),
-      );
-      finishSave();
-    },
-    onError: () =>
-      toast.show("Could not save this meal.", { variant: "error" }),
+    onSuccess: (meal) => finishSave(meal.id),
+    onError: onSaveError,
   });
   const update = useMutation({
     mutationFn: (body: MealCreate) => mealsApi.update(mealId!, body),
-    onSuccess: () => {
-      setDraft((current) =>
-        current.map((dish, position) => ({ ...dish, savedPosition: position })),
-      );
-      finishSave();
-    },
-    onError: () =>
-      toast.show("Could not save this meal.", { variant: "error" }),
+    onSuccess: () => finishSave(),
+    onError: onSaveError,
   });
 
-  const openOneOff = () => {
+  const resetMealRun = (
+    nextMealId: number | null,
+    nextName: string,
+    nextDraft: DraftDish[],
+  ) => {
     setShowRequirements(false);
     setShowReference(false);
     setServingTime("");
     grocery.reset();
-    setMealId(null);
-    setName("Tonight's dinner");
-    setDraft([blankDish()]);
+    setMealId(nextMealId);
+    setName(nextName);
+    setDraft(nextDraft);
     setMealMultiplier(1);
   };
-  const openMeal = (meal: MealRead) => {
-    setShowRequirements(false);
-    setShowReference(false);
-    setServingTime("");
-    grocery.reset();
-    setMealId(meal.id);
-    setName(meal.name);
-    setDraft(draftFromMeal(meal));
-    setMealMultiplier(1);
-  };
+  const openOneOff = () =>
+    resetMealRun(null, "Tonight's dinner", [blankDish()]);
+  const openMeal = (meal: MealRead) =>
+    resetMealRun(meal.id, meal.name, draftFromMeal(meal));
   const body = (): MealCreate => ({
     name: name.trim(),
     dishes: draft.flatMap((dish) =>
@@ -759,95 +750,25 @@ function MealsEditor({ userId }: { userId: number | null }) {
             >
               {showRequirements ? "Hide availability" : "Check availability"}
             </Button>
-            {showRequirements && !canPrepare && (
-              <p>Complete the included dishes to check stock.</p>
-            )}
-            {showRequirements && canPrepare && requirements.isPending && (
-              <p role="status">Checking stock…</p>
-            )}
-            {showRequirements && canPrepare && requirements.isError && (
-              <div role="alert">
-                <p>{requirements.error instanceof Error ? requirements.error.message : "Could not check meal availability."}</p>
-                {Object.keys(choices).length > 0 && <button type="button"
-                  onClick={() => setSourceDraft({ signature, choices: {} })}>Reset component choices</button>}
-              </div>
-            )}
-            {showRequirements && canPrepare && requirements.data && (
-              <>
-                {!!requirements.data.components?.length && <section aria-label="Prepared components">
-                  <h4>Prepared components</h4>
-                  {requirements.data.components.map((component) => <PreparedSourceControl
-                    key={component.key + ":" + component.used + ":" + component.mode}
-                    component={component} choice={choices[component.key]}
-                    onChange={(choice) => changeSource(component.key, choice)} />)}
-                </section>}
-                {requirements.data.requirements.length ? (
-                  <ul>
-                    {requirements.data.requirements.map((line, index) => (
-                      <li key={index}>
-                        <strong>{line.item}</strong>{" "}
-                        {line.status === "to_taste" ? (
-                          "To taste"
-                        ) : (
-                          <span>
-                            Need{" "}
-                            {formatQuantity(
-                              line.display_need,
-                              line.display_unit,
-                            )}{" "}
-                            {line.display_unit}
-                            {line.status !== "have_uncertain" &&
-                              line.display_have !== null &&
-                              ` · Have ${formatQuantity(line.display_have, line.display_unit)} ${line.display_unit}`}
-                            {line.status === "have_uncertain" ? (
-                              <>
-                                {" "}
-                                <Badge tone="warn">
-                                  Check what you have
-                                </Badge>{" "}
-                                You have some, but in a unit we can’t compare.
-                              </>
-                            ) : line.display_short !== null &&
-                              line.display_short > 0 ? (
-                              ` · Short ${formatQuantity(line.display_short, line.display_unit)} ${line.display_unit}`
-                            ) : line.status === "ok" ? (
-                              " · Available"
-                            ) : (
-                              ""
-                            )}
-                          </span>
-                        )}
-                        <ul aria-label={`Sources for ${line.item}`}>
-                          {line.sources.map((source, sourceIndex) => (
-                            <li key={sourceIndex}>
-                              {source.dish_title} ·{" "}
-                              {source.quantity === null
-                                ? "to taste"
-                                : `${formatQuantity(source.quantity, source.unit)} ${source.unit ?? "unit"}`}
-                            </li>
-                          ))}
-                        </ul>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No ingredients in the included dishes.</p>
-                )}
-                <Button
-                  disabled={grocery.isPending || requirements.isFetching}
-                  onClick={() => grocery.mutate({ plan, name: name.trim() })}
-                >
-                  Create grocery list
-                </Button>
-                {grocery.data &&
-                  JSON.stringify(grocery.variables) ===
-                    JSON.stringify({ plan, name: name.trim() }) && (
-                    <Link to={`/groceries/${grocery.data.id}`}>
-                      Open created grocery list
-                    </Link>
-                  )}
-              </>
-            )}
+            <MealAvailabilitySection
+              show={showRequirements}
+              canPrepare={canPrepare}
+              requirements={requirements}
+              choices={choices}
+              onResetChoices={() => setSourceDraft({ signature, choices: {} })}
+              onChangeChoice={changeSource}
+              groceryPending={grocery.isPending}
+              createdGrocery={
+                grocery.data &&
+                JSON.stringify(grocery.variables) ===
+                  JSON.stringify({ plan, name: name.trim() })
+                  ? grocery.data.id
+                  : null
+              }
+              onCreateGrocery={() =>
+                grocery.mutate({ plan, name: name.trim() })
+              }
+            />
           </section>
           <div className={styles.saveActions}>
             {mealId && (
@@ -872,6 +793,143 @@ function MealsEditor({ userId }: { userId: number | null }) {
         </Card>
       )}
     </section>
+  );
+}
+
+
+function MealAvailabilitySection({
+  show,
+  canPrepare,
+  requirements,
+  choices,
+  onResetChoices,
+  onChangeChoice,
+  groceryPending,
+  createdGrocery,
+  onCreateGrocery,
+}: {
+  show: boolean;
+  canPrepare: boolean;
+  requirements: {
+    isPending: boolean;
+    isError: boolean;
+    isFetching: boolean;
+    error: unknown;
+    data?: {
+      components?: PreparedLine[];
+      requirements: Array<{
+        item: string;
+        status: string;
+        display_need: number | null;
+        display_have: number | null;
+        display_short: number | null;
+        display_unit: string;
+        sources: Array<{
+          dish_title: string;
+          quantity: number | null;
+          unit: string | null;
+        }>;
+      }>;
+    };
+  };
+  choices: Record<string, ComponentSource>;
+  onResetChoices: () => void;
+  onChangeChoice: (key: string, choice: ComponentSource) => void;
+  groceryPending: boolean;
+  createdGrocery: number | null;
+  onCreateGrocery: () => void;
+}) {
+  if (!show) return null;
+  if (!canPrepare) return <p>Complete the included dishes to check stock.</p>;
+  if (requirements.isPending) return <p role="status">Checking stock…</p>;
+  if (requirements.isError)
+    return (
+      <div role="alert">
+        <p>
+          {requirements.error instanceof Error
+            ? requirements.error.message
+            : "Could not check meal availability."}
+        </p>
+        {Object.keys(choices).length > 0 && (
+          <button type="button" onClick={onResetChoices}>
+            Reset component choices
+          </button>
+        )}
+      </div>
+    );
+  if (!requirements.data) return null;
+  return (
+    <>
+      {!!requirements.data.components?.length && (
+        <section aria-label="Prepared components">
+          <h4>Prepared components</h4>
+          {requirements.data.components.map((component) => (
+            <PreparedSourceControl
+              key={component.key + ":" + component.used + ":" + component.mode}
+              component={component}
+              choice={choices[component.key]}
+              onChange={(choice) => onChangeChoice(component.key, choice)}
+            />
+          ))}
+        </section>
+      )}
+      {requirements.data.requirements.length ? (
+        <ul>
+          {requirements.data.requirements.map((line, index) => (
+            <li key={index}>
+              <strong>{line.item}</strong>{" "}
+              {line.status === "to_taste" ? (
+                "To taste"
+              ) : (
+                <span>
+                  Need {formatQuantity(line.display_need, line.display_unit)}{" "}
+                  {line.display_unit}
+                  {line.status !== "have_uncertain" &&
+                    line.display_have !== null &&
+                    ` · Have ${formatQuantity(line.display_have, line.display_unit)} ${line.display_unit}`}
+                  {line.status === "have_uncertain" ? (
+                    <>
+                      {" "}
+                      <Badge tone="warn">Check what you have</Badge> You have
+                      some, but in a unit we can’t compare.
+                    </>
+                  ) : line.display_short !== null && line.display_short > 0 ? (
+                    ` · Short ${formatQuantity(line.display_short, line.display_unit)} ${line.display_unit}`
+                  ) : line.status === "ok" ? (
+                    " · Available"
+                  ) : (
+                    ""
+                  )}
+                </span>
+              )}
+              <ul aria-label={`Sources for ${line.item}`}>
+                {line.sources.map((source, sourceIndex) => (
+                  <li key={sourceIndex}>
+                    {source.dish_title} ·{" "}
+                    {source.quantity === null
+                      ? "to taste"
+                      : `${formatQuantity(source.quantity, source.unit)} ${source.unit ?? "unit"}`}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No ingredients in the included dishes.</p>
+      )}
+      <Button
+        disabled={groceryPending || requirements.isFetching}
+        onClick={onCreateGrocery}
+      >
+        Create grocery list
+      </Button>
+      {createdGrocery !== null && (
+        <Link to={`/groceries/${createdGrocery}`}>
+          Open created grocery list
+        </Link>
+      )}
+    </>
   );
 }
 
