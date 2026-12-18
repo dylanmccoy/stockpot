@@ -124,3 +124,33 @@ it("scales remaining balances with the resolved source quantity", () => {
     },
   ]);
 });
+
+it("updates remaining balance units when an ingredient is substituted", () => {
+  const original = {
+    ...recipe,
+    allocation_balances: [
+      {
+        step_id: 20,
+        source: "ingredient" as const,
+        source_id: 10,
+        remaining: 25,
+        unit: "g",
+      },
+    ],
+  };
+  const resolved = {
+    ...recipe,
+    ingredients: [
+      { ...recipe.ingredients[0], item: "Almond flour", quantity: 1, unit: "cup" },
+    ],
+  };
+  expect(printResolvedRecipe(original, resolved).allocation_balances).toEqual([
+    {
+      step_id: 20,
+      source: "ingredient",
+      source_id: 10,
+      remaining: 0.25,
+      unit: "cup",
+    },
+  ]);
+});

@@ -26,33 +26,45 @@ export function printResolvedRecipe(
   recipe: RecipeRead,
   resolved: ResolvedRecipe,
 ): RecipeRead {
-  const quantity = (
+  const sourceInfo = (
     source: "ingredient" | "result",
     id: number,
     data: RecipeRead | ResolvedRecipe,
-  ) =>
-    source === "ingredient"
-      ? data.ingredients.find((row) => row.id === id)?.quantity
-      : data.step_actions[data.step_ids.indexOf(id)]?.output_quantity;
+  ) => {
+    if (source === "ingredient") {
+      const row = data.ingredients.find((item) => item.id === id);
+      return row ? { quantity: row.quantity, unit: row.unit } : undefined;
+    }
+    const action = data.step_actions[data.step_ids.indexOf(id)];
+    return action
+      ? { quantity: action.output_quantity, unit: action.output_unit }
+      : undefined;
+  };
   return {
     ...recipe,
     ...resolved,
     allocation_balances: (recipe.allocation_balances ?? []).flatMap(
       (balance) => {
         if (!resolved.step_ids.includes(balance.step_id)) return [];
-        const original = quantity(balance.source, balance.source_id, recipe);
-        const scaled = quantity(balance.source, balance.source_id, resolved);
+        const original = sourceInfo(balance.source, balance.source_id, recipe);
+        const scaled = sourceInfo(balance.source, balance.source_id, resolved);
         if (
-          original === undefined ||
-          scaled === undefined ||
-          scaled === null ||
-          original === null
+          original?.quantity === undefined ||
+          scaled?.quantity === undefined ||
+          scaled.quantity === null ||
+          original.quantity === null
         )
           return [];
         return [
           {
             ...balance,
-            remaining: original ? (balance.remaining * scaled) / original : 0,
+            remaining: original.quantity
+              ? (balance.remaining * scaled.quantity) / original.quantity
+              : 0,
+            unit:
+              balance.source === "ingredient"
+                ? scaled.unit
+                : (scaled.unit ?? balance.unit),
           },
         ];
       },
