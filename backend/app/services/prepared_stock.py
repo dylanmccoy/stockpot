@@ -98,7 +98,9 @@ def consume_prepared(payload, current_user, db):
     if not stock or stock.unit_bucket != bucket_of(payload.unit):
         raise HTTPException(422, "Prepared stock and a compatible unit are required.")
     amount = base_amount(payload.amount, payload.unit)
-    if amount > stock.quantity_base:
+    if amount > stock.quantity_base and not isclose(
+        amount, stock.quantity_base, rel_tol=1e-9, abs_tol=0
+    ):
         raise HTTPException(409, "There is insufficient prepared stock.")
-    stock.quantity_base -= amount
+    stock.quantity_base = max(0.0, stock.quantity_base - amount)
     return _record(db, current_user, stock, data)
