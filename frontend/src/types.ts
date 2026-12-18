@@ -579,6 +579,8 @@ export interface CookingSchedule {
   optimal: boolean;
   delay_minutes: number;
   original_finish?: string | null;
+  serve_at?: string | null;
+  serving?: Array<{ dish_index: number; dish: string; ready_at: string | null; hold_minutes: number | null }>;
   warnings?: Array<{ equipment: string; reason: string; tasks: string[] }>;
   tasks: Array<{
     dish_index: number;
@@ -681,6 +683,7 @@ export interface CookingSession {
 }
 
 export interface SessionStart {
+  initial_schedule?: { mode: "start_now" | "ready_by"; ready_by?: string };
   component_sources?: Record<string, ComponentSource>;
   recipe_id?: number;
   meal_id?: number;

@@ -13,6 +13,12 @@ from app.schemas.recipe import (
 )
 
 
+class InitialSchedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["start_now", "ready_by"]
+    ready_by: AwareDatetime | None = None
+
+
 class SessionStart(BaseModel):
     model_config = ConfigDict(extra="forbid")
     recipe_id: int | None = Field(default=None, gt=0)
@@ -22,6 +28,7 @@ class SessionStart(BaseModel):
     multiplier: PositiveQuantity = 1
     selections: IngredientSelections = {}
     component_sources: dict[str, ComponentSource] = {}
+    initial_schedule: InitialSchedule | None = None
 
 
 class SessionChange(BaseModel):
@@ -114,6 +121,13 @@ class EquipmentWarning(BaseModel):
     tasks: list[str]
 
 
+class DishServing(BaseModel):
+    dish_index: int
+    dish: str
+    ready_at: datetime | None
+    hold_minutes: int | None
+
+
 class CookingSchedule(BaseModel):
     mode: Literal["start_now", "ready_by"]
     target: datetime | None
@@ -126,6 +140,8 @@ class CookingSchedule(BaseModel):
     tasks: list[ScheduledTask]
     original_finish: datetime | None = None
     warnings: list[EquipmentWarning] = []
+    serve_at: datetime | None = None
+    serving: list[DishServing] = []
 
 
 class CookingProgress(BaseModel):
