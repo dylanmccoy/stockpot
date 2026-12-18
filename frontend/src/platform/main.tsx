@@ -101,8 +101,15 @@ export function App() {
   }
 
   async function signOut() {
-    await request("/logout", "POST");
-    clearSession();
+    try {
+      await request("/logout", "POST");
+    } catch {
+      throw new Error(
+        "Signed out on this device. Server session revocation could not be confirmed.",
+      );
+    } finally {
+      clearSession();
+    }
   }
 
   async function run(action: () => Promise<void>) {

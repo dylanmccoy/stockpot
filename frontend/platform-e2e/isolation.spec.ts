@@ -32,7 +32,8 @@ test("private drafts and conflicts clear on cancel and sign out", async ({
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).click();
   await page.getByRole("button", { name: "Private A" }).click();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await page.getByRole("button", { name: "Edit recipe" }).focus();
+  await page.keyboard.press("Enter");
   await page.getByLabel("Title").fill("Local A");
   const changed = await page.request.put("/api/recipes/" + first.id, {
     headers,
