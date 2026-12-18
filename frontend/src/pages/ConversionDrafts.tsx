@@ -237,30 +237,20 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
     return saved;
   }
 
-  const localAction = useMutation({
+  const aiConvert = useMutation({
     mutationFn: async ({
+      kind,
       provider,
       token,
     }: {
+      kind: "local" | "hosted";
       provider: string;
       token: string;
     }) => {
       const saved = await saveAndApply();
-      return api.localConvert(saved.id, saved.revision, provider, token);
-    },
-    onSuccess: apply,
-  });
-
-  const hostedAction = useMutation({
-    mutationFn: async ({
-      provider,
-      token,
-    }: {
-      provider: string;
-      token: string;
-    }) => {
-      const saved = await saveAndApply();
-      return api.hostedConvert(saved.id, saved.revision, provider, token);
+      return kind === "local"
+        ? api.localConvert(saved.id, saved.revision, provider, token)
+        : api.hostedConvert(saved.id, saved.revision, provider, token);
     },
     onSuccess: apply,
   });
@@ -315,6 +305,29 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       </section>
     );
 
+  const busy = action.isPending || aiConvert.isPending;
+
+  async function handleResponseFile(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = "";
+    const generation = ++fileGeneration.current;
+    if (action.variables === "import") action.reset();
+    setFileError("");
+    setFileLoading(true);
+    try {
+      if (file.size > 200000) throw new Error("Response file is too large.");
+      const content = await file.text();
+      if (generation !== fileGeneration.current) return;
+      parseObject(content);
+      setImportText(content);
+    } catch (error) {
+      if (generation === fileGeneration.current) setFileError(errorText(error));
+    } finally {
+      if (generation === fileGeneration.current) setFileLoading(false);
+    }
+  }
+
   let parsed: Record<string, unknown> | null = null;
   try {
     parsed = parseObject(proposal);
@@ -332,84 +345,29 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       <p>
         Compare the source and proposal. Save corrections or approve when ready.
       </p>
-      <fieldset
-        className={styles.editor}
-        disabled={
-          action.isPending || localAction.isPending || hostedAction.isPending
-        }
-      >
+      <fieldset className={styles.editor} disabled={busy}>
         <legend className="sr-only">Conversion editor</legend>
         <div className={styles.columns}>
-          <section className={styles.form}>
-            <h2>Source</h2>
-            {draft.conversion_metadata.source_image && (
-              <img
-                src={`data:${draft.conversion_metadata.source_image.media_type};base64,${draft.conversion_metadata.source_image.data}`}
-                alt={draft.conversion_metadata.source_image.filename}
-                className={styles.sourceImage}
-              />
-            )}
-            {draft.conversion_metadata.source_image ? (
-              <label>
-                Source transcription
-                <textarea
-                  value={sourceText}
-                  onChange={(event) => {
-                    setSourceText(event.target.value);
-                    setReviewed([]);
-                  }}
-                />
-              </label>
-            ) : (
-              <pre className={styles.source}>{draft.source_text}</pre>
-            )}
-            {draft.conversion_metadata.source_image && (
-              <>
-                <Button
-                  variant="secondary"
-                  onClick={() => action.mutate("map")}
-                >
-                  Map transcription
-                </Button>
-                <p>
-                  Use Ingredients and Instructions headings to map the corrected
-                  transcription.
-                </p>
-                {action.isError && action.variables === "map" && (
-                  <p role="alert">{errorText(action.error)}</p>
-                )}
-              </>
-            )}
-            {draft.source_url && <p>Source URL · {draft.source_url}</p>}
-            {draft.attribution && <p>Attribution · {draft.attribution}</p>}
-            <p>Conversion method · {draft.conversion_metadata.method}</p>
-            {draft.flags.length > 0 && (
-              <fieldset>
-                <legend>Review ambiguities</legend>
-                {draft.flags.map((flag, index) => (
-                  <label className={styles.flag} key={index}>
-                    <input
-                      type="checkbox"
-                      checked={reviewed.includes(index)}
-                      onChange={(e) =>
-                        setReviewed(
-                          e.target.checked
-                            ? [...reviewed, index]
-                            : reviewed.filter((n) => n !== index),
-                        )
-                      }
-                    />
-                    <span>
-                      {flag.line > 0 && <>Line {flag.line} · </>}
-                      {flag.kind} · {flag.text}
-                      <br />
-                      {flag.question}
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-            )}
-          </section>
+          <DraftSourceSection
+            draft={draft}
+            sourceText={sourceText}
+            reviewed={reviewed}
+            mapError={
+              action.isError && action.variables === "map" ? action.error : null
+            }
+            onSourceChange={(value) => {
+              setSourceText(value);
+              setReviewed([]);
+            }}
+            onMap={() => action.mutate("map")}
+            onToggleFlag={(index, checked) =>
+              setReviewed(
+                checked
+                  ? [...reviewed, index]
+                  : reviewed.filter((n) => n !== index),
+              )
+            }
+          />
           <section className={styles.form}>
             <h2>Proposed recipe</h2>
             <label>
@@ -455,13 +413,13 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
             <LocalConversion
               draftId={draft.id}
               onGenerate={async (provider, token) => {
-                await localAction.mutateAsync({ provider, token });
+                await aiConvert.mutateAsync({ kind: "local", provider, token });
               }}
             />
             <HostedConversion
               draftId={draft.id}
               onGenerate={async (provider, token) => {
-                await hostedAction.mutateAsync({ provider, token });
+                await aiConvert.mutateAsync({ kind: "hosted", provider, token });
               }}
             />
             <ManualConversionPrompt
@@ -483,30 +441,7 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
                 aria-describedby={
                   fileError ? "conversion-file-error" : undefined
                 }
-                onChange={async (event) => {
-                  const input = event.currentTarget;
-                  const file = input.files?.[0];
-                  if (!file) return;
-                  input.value = "";
-                  const generation = ++fileGeneration.current;
-                  if (action.variables === "import") action.reset();
-                  setFileError("");
-                  setFileLoading(true);
-                  try {
-                    if (file.size > 200000)
-                      throw new Error("Response file is too large.");
-                    const content = await file.text();
-                    if (generation !== fileGeneration.current) return;
-                    parseObject(content);
-                    setImportText(content);
-                  } catch (error) {
-                    if (generation === fileGeneration.current)
-                      setFileError(errorText(error));
-                  } finally {
-                    if (generation === fileGeneration.current)
-                      setFileLoading(false);
-                  }
-                }}
+                onChange={(event) => void handleResponseFile(event.currentTarget)}
               />
             </label>
             {fileError && (
@@ -558,38 +493,27 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       <div className={styles.actions}>
         <Button
           variant="secondary"
-          disabled={
-            action.isPending || localAction.isPending || hostedAction.isPending
-          }
+          disabled={busy}
           onClick={() => action.mutate("reload")}
         >
           Reload saved draft
         </Button>
         <Button
           variant="secondary"
-          disabled={
-            action.isPending || localAction.isPending || hostedAction.isPending
-          }
+          disabled={busy}
           onClick={() => action.mutate("save")}
         >
           Save draft
         </Button>
         <Button
-          disabled={
-            action.isPending ||
-            localAction.isPending ||
-            hostedAction.isPending ||
-            reviewed.length !== draft.flags.length
-          }
+          disabled={busy || reviewed.length !== draft.flags.length}
           onClick={() => action.mutate("approve")}
         >
           Approve recipe
         </Button>
         <Button
           variant="danger"
-          disabled={
-            action.isPending || localAction.isPending || hostedAction.isPending
-          }
+          disabled={busy}
           onClick={() => action.mutate("cancel")}
         >
           Cancel conversion
@@ -599,6 +523,83 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
         <p role="alert">{errorText(action.error)}</p>
       )}
       {action.isSuccess && <p role="status">Draft updated.</p>}
+    </section>
+  );
+}
+
+function DraftSourceSection({
+  draft,
+  sourceText,
+  reviewed,
+  mapError,
+  onSourceChange,
+  onMap,
+  onToggleFlag,
+}: {
+  draft: ConversionDraft;
+  sourceText: string;
+  reviewed: number[];
+  mapError: unknown;
+  onSourceChange: (value: string) => void;
+  onMap: () => void;
+  onToggleFlag: (index: number, checked: boolean) => void;
+}) {
+  return (
+    <section className={styles.form}>
+      <h2>Source</h2>
+      {draft.conversion_metadata.source_image && (
+        <img
+          src={`data:${draft.conversion_metadata.source_image.media_type};base64,${draft.conversion_metadata.source_image.data}`}
+          alt={draft.conversion_metadata.source_image.filename}
+          className={styles.sourceImage}
+        />
+      )}
+      {draft.conversion_metadata.source_image ? (
+        <label>
+          Source transcription
+          <textarea
+            value={sourceText}
+            onChange={(event) => onSourceChange(event.target.value)}
+          />
+        </label>
+      ) : (
+        <pre className={styles.source}>{draft.source_text}</pre>
+      )}
+      {draft.conversion_metadata.source_image && (
+        <>
+          <Button variant="secondary" onClick={onMap}>
+            Map transcription
+          </Button>
+          <p>
+            Use Ingredients and Instructions headings to map the corrected
+            transcription.
+          </p>
+          {mapError !== null && <p role="alert">{errorText(mapError)}</p>}
+        </>
+      )}
+      {draft.source_url && <p>Source URL · {draft.source_url}</p>}
+      {draft.attribution && <p>Attribution · {draft.attribution}</p>}
+      <p>Conversion method · {draft.conversion_metadata.method}</p>
+      {draft.flags.length > 0 && (
+        <fieldset>
+          <legend>Review ambiguities</legend>
+          {draft.flags.map((flag, index) => (
+            <label className={styles.flag} key={index}>
+              <input
+                type="checkbox"
+                checked={reviewed.includes(index)}
+                onChange={(e) => onToggleFlag(index, e.target.checked)}
+              />
+              <span>
+                {flag.line > 0 && <>Line {flag.line} · </>}
+                {flag.kind} · {flag.text}
+                <br />
+                {flag.question}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
     </section>
   );
 }
