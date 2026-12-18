@@ -156,4 +156,18 @@ describe("api/client", () => {
     expect(err).toBeInstanceOf(ApiError);
     expect(err.status).toBe(0);
   });
+
+  it("accepts a browser AbortSignal and propagates aborts", async () => {
+    server.use(http.get("/api/ping", () => HttpResponse.json({ ok: true })));
+    const active = new AbortController();
+    await expect(client.get("/ping", active.signal)).resolves.toEqual({
+      ok: true,
+    });
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(client.get("/ping", aborted.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
 });
