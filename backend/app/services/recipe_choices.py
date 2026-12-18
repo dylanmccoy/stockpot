@@ -191,4 +191,23 @@ def resolved_recipe(recipe, multiplier, selections):
                 allocations.append(resolved)
             action["allocations"] = allocations
         actions.append(action)
+    visible = set(step_ids)
+    for action in actions:
+        if action is None:
+            continue
+        action["input_step_ids"] = [
+            identity for identity in action.get("input_step_ids", []) if identity in visible
+        ]
+        action["prerequisite_step_ids"] = [
+            identity for identity in action.get("prerequisite_step_ids", []) if identity in visible
+        ]
+        action["allocations"] = [
+            allocation for allocation in action.get("allocations", [])
+            if allocation.get("source") != "result" or allocation.get("source_id") in visible
+        ]
+        action["mentions"] = [
+            mention for mention in action.get("mentions", [])
+            if (mention.get("source") == "ingredient" and mention.get("source_id") in by_id)
+            or (mention.get("source") == "result" and mention.get("source_id") in visible)
+        ]
     return ResolvedRecipe(ingredients=ingredients, steps=steps, step_ids=step_ids, step_actions=actions)

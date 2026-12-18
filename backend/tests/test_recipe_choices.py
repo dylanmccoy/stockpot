@@ -141,3 +141,57 @@ def test_saved_meal_flags_removed_alternative_and_keeps_reordered_identity(auth_
     reopened = client.get(f"/api/meals/{meal['id']}").json()["dishes"][0]
     assert reopened["status"] == "incompatible"
     assert reopened["choices_incompatible"] is True
+
+
+def test_resolved_recipe_prunes_references_to_omitted_steps_and_ingredients(auth_client):
+    client = auth_client
+    created = client.post("/api/recipes", json={
+        "title": "Herb bread",
+        "ingredients": [
+            {"item": "flour", "quantity": 100, "unit": "g"},
+            {"item": "parsley", "quantity": 5, "unit": "g", "optional": True},
+        ],
+        "steps": [
+            {
+                "text": "Chop parsley.",
+                "action": {
+                    "label": "Chop",
+                    "ingredient_positions": [1],
+                    "output_name": "Chopped parsley",
+                },
+            },
+            {
+                "text": "Mix flour and chopped parsley with parsley.",
+                "action": {
+                    "label": "Mix",
+                    "ingredient_positions": [0, 1],
+                    "input_step_positions": [0],
+                    "prerequisite_step_positions": [0],
+                    "allocations": [{"source": "result", "source_position": 0, "mode": "to_taste"}],
+                    "mentions": [
+                        {"source": "ingredient", "source_position": 0, "start": 4, "end": 9},
+                        {"source": "result", "source_position": 0, "start": 14, "end": 29},
+                        {"source": "ingredient", "source_position": 1, "start": 35, "end": 42},
+                    ],
+                },
+            },
+        ],
+    })
+    assert created.status_code == 201, created.text
+    recipe = created.json()
+    flour_id, parsley_id = [row["id"] for row in recipe["ingredients"]]
+    resolved = client.post(
+        f"/api/recipes/{recipe['id']}/resolve",
+        json={"selections": {str(parsley_id): None}},
+    )
+    assert resolved.status_code == 200, resolved.text
+    data = resolved.json()
+    assert len(data["step_ids"]) == 1
+    action = data["step_actions"][0]
+    assert action["ingredient_ids"] == [flour_id]
+    assert action["input_step_ids"] == []
+    assert action["prerequisite_step_ids"] == []
+    assert action["allocations"] == []
+    assert action["mentions"] == [
+        {"source": "ingredient", "source_id": flour_id, "start": 4, "end": 9}
+    ]
