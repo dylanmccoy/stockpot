@@ -1,5 +1,6 @@
 import { Button, Field, Input } from "../components";
 import type { ActionScaling } from "../types";
+import { canAddDependency } from "./diagramConnectionRules";
 import { ScalingEditor } from "./ScalingEditor";
 import styles from "./RecipeForm.module.css";
 
@@ -197,6 +198,7 @@ export function RecipeActionEditor({
                 type="checkbox"
                 aria-label={`Use result ${step.action.outputName} from step ${index + 1} in step ${number}`}
                 checked={action.inputStepUids.includes(step.uid)}
+                disabled={!action.inputStepUids.includes(step.uid) && !canAddDependency(steps, step.uid, stepUid)}
                 onChange={(e) =>
                   patch({
                     inputStepUids: e.target.checked
@@ -219,6 +221,7 @@ export function RecipeActionEditor({
                 type="checkbox"
                 aria-label={`Step ${index + 1} must precede step ${number}`}
                 checked={action.prerequisiteUids.includes(step.uid)}
+                disabled={!action.prerequisiteUids.includes(step.uid) && !canAddDependency(steps, step.uid, stepUid)}
                 onChange={(e) =>
                   patch({
                     prerequisiteUids: e.target.checked
