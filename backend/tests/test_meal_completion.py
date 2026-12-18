@@ -89,7 +89,7 @@ def test_prepared_and_raw_are_distinct_and_failure_rolls_back(auth_client, monke
     stock(auth_client, "Tomato", 100)
     stock(auth_client, "Pasta", 100)
     session = start(auth_client, [parent])
-    from app.routers import prepared_stock
+    from app.services import prepared_stock
 
     original = prepared_stock.consume_prepared
 

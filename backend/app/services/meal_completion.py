@@ -56,6 +56,33 @@ def review(session, db):
             "availability": [asdict(line) for line in available], "prepared": prepared}
 
 
+def _attributed(groups, deductions, deduct):
+    """Allocate each group's actual draw to dishes in snapshot order."""
+    from app.units import to_base
+
+    actual = {}
+    for entry in deductions:
+        if entry["normalized_name"] and entry["deducted"] is not None:
+            key = (entry["normalized_name"], bucket_of(entry["deducted_unit"]))
+            actual[key] = actual.get(key, 0) + entry["deducted"]
+    result = []
+    for group in groups:
+        lines = []
+        for line in group["lines"]:
+            bucket = bucket_of(line["unit"])
+            value = line["quantity"]
+            converted = to_base(value, line["unit"]) if value is not None else None
+            needed = converted[0] if converted else value
+            key = (line["normalized_name"], bucket)
+            taken = min(needed, actual.get(key, 0)) if deduct and needed is not None else None
+            if taken is not None:
+                actual[key] = max(0, actual.get(key, 0) - taken)
+            lines.append({**line, "requested_base": needed, "deducted_base": taken,
+                          "base_unit": canon_unit(bucket)})
+        result.append({**group, "lines": lines})
+    return result
+
+
 def complete(session, payload, user, db):
     prior = db.scalar(select(MealCompletion).where(MealCompletion.session_id == session.id))
     request = payload.model_dump(mode="json")
@@ -82,7 +109,7 @@ def complete(session, payload, user, db):
     prepared_records = []
     if payload.deduct:
         from hashlib import sha256
-        from app.routers.prepared_stock import consume_prepared
+        from app.services.prepared_stock import consume_prepared
         from app.schemas.prepared_stock import PreparedUse
 
         for line in session.snapshot.get("components", []):
@@ -113,7 +140,7 @@ def complete(session, payload, user, db):
     db.flush()
     result = {"id": record.id, "session_id": session.id, "title": session.snapshot["title"],
               "meal_id": session.snapshot.get("meal_id"), "deducted": payload.deduct,
-              "created_at": now.isoformat(), "dishes": groups, "deductions": deductions,
+              "created_at": now.isoformat(), "dishes": _attributed(groups, deductions, payload.deduct), "deductions": deductions,
               "prepared": prepared_records, "prepared_used": session.progress.get("prepared_used", [])}
     record.result = result
     session.progress = {**session.progress, "status": "completed", "completion_id": record.id}

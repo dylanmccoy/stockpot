@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 
 from app.database import SessionDep, TransactionRoute
-from app.models import PreparedEvent, PreparedStock, Recipe
+from app.models import PreparedStock, Recipe
 from app.schemas import PreparedEventRead, PreparedStockRead, PreparedUse, PreparedYield
 from app.security import CurrentUser, get_current_user
-from app.services.prepared_stock import base_amount
+from app.services.prepared_stock import base_amount, _retry, _record, consume_prepared
 from app.units import Dimension, bucket_of, from_base
 
 router = APIRouter(
@@ -32,22 +32,6 @@ def list_prepared(db: SessionDep):
          "quantity_base": row.quantity_base, "quantity": _display_quantity(row)}
         for row in db.scalars(select(PreparedStock).order_by(PreparedStock.title, PreparedStock.id))
     ]
-
-
-def _retry(db, payload, kind):
-    data = {"kind": kind, **payload.model_dump(mode="json")}
-    event = db.scalar(select(PreparedEvent).where(PreparedEvent.request_key == payload.request_key))
-    if event and event.data != data:
-        raise HTTPException(409, "This request key was already used for a different event.")
-    return event, data
-
-
-def _record(db, current_user, stock, data):
-    event = PreparedEvent(request_key=data["request_key"], data=data,
-                          stock_id=stock.id if stock else None, created_by_id=current_user.id)
-    db.add(event)
-    db.flush()
-    return {"event_id": event.id, "stock_id": event.stock_id, "record": event.data}
 
 
 @router.post("/yield", status_code=201, response_model=PreparedEventRead)
@@ -85,15 +69,3 @@ def use_prepared(payload: PreparedUse, current_user: CurrentUser, db: SessionDep
     return consume_prepared(payload, current_user, db)
 
 
-def consume_prepared(payload, current_user, db):
-    event, data = _retry(db, payload, "use")
-    if event:
-        return {"event_id": event.id, "stock_id": event.stock_id, "record": event.data}
-    stock = db.get(PreparedStock, payload.stock_id)
-    if not stock or stock.unit_bucket != bucket_of(payload.unit):
-        raise HTTPException(422, "Prepared stock and a compatible unit are required.")
-    amount = base_amount(payload.amount, payload.unit)
-    if amount > stock.quantity_base:
-        raise HTTPException(409, "There is insufficient prepared stock.")
-    stock.quantity_base -= amount
-    return _record(db, current_user, stock, data)
