@@ -155,3 +155,49 @@ def test_purchase_is_not_netted_against_unrelated_raw_stock(auth_client):
     response = auth_client.post("/api/meals/grocery", json=body)
     assert response.status_code == 201, response.text
     assert response.json()["items"][0]["quantity"] == 200
+
+
+def test_full_prepared_stock_survives_unit_roundtrip_precision(auth_client):
+    sauce = create(auth_client, "Sauce", yield_quantity=40, yield_unit="tbsp")
+    parent = create(auth_client, "Pasta", components=[link(sauce, 40, "tbsp")])
+    first_credit = credit(
+        auth_client,
+        sauce,
+        key="yield-roundtrip-1",
+        actual=0.5,
+        used_now=0,
+        retained=0.5,
+        unit="l",
+    )
+    assert first_credit.status_code == 201
+
+    session = auth_client.post(
+        "/api/cooking-sessions", json={"recipe_id": parent["id"]}
+    ).json()
+    line = session["snapshot"]["components"][0]
+    used = auth_client.patch(
+        f"/api/cooking-sessions/{session['id']}",
+        json={
+            "revision": session["revision"],
+            "action": "prepared_use",
+            "item": line["key"],
+        },
+    )
+    assert used.status_code == 200, used.text
+    assert auth_client.get("/api/prepared-stock").json()[0]["quantity"] == 0
+
+    second_credit = credit(
+        auth_client,
+        sauce,
+        key="yield-roundtrip-2",
+        actual=0.5,
+        used_now=0,
+        retained=0.5,
+        unit="l",
+    )
+    assert second_credit.status_code == 201
+    cooked = auth_client.post(
+        f"/api/recipes/{parent['id']}/cook", json={"deduct": True}
+    )
+    assert cooked.status_code == 201, cooked.text
+    assert auth_client.get("/api/prepared-stock").json()[0]["quantity"] == 0
