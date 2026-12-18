@@ -718,8 +718,13 @@ function MealsEditor({ userId }: { userId: number | null }) {
                 <Input type="time" value={servingTime} onChange={(event) => setServingTime(event.target.value)} />
               </Field>
               <MealEngineeringReference name={name} dishes={referenceDishes} servingTime={servingTime}
-                components={requirements.data?.components ?? []}
-                printAvailable={referenceDishes.length === includedCount} />
+                components={requirements.isPlaceholderData ? [] : requirements.data?.components ?? []}
+                printAvailable={referenceDishes.length === includedCount && requirements.isSuccess &&
+                  !requirements.isPlaceholderData && !requirements.isFetching} />
+              {canPrepare && (requirements.isFetching || requirements.isPlaceholderData) &&
+                <p role="status">Preparing meal requirements for printing…</p>}
+              {requirements.isError && <p role="alert">Could not prepare meal requirements for printing.{" "}
+                <button type="button" onClick={() => void requirements.refetch()}>Retry</button></p>}
             </>}
             <Button disabled={!canPrepare || startCooking.isPending} onClick={() => beginCooking(false)}>
               Start self-paced cooking

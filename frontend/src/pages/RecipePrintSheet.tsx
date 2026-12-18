@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { RecipeRead, ResolvedRecipe } from "../types";
+import type { PreparedLine, RecipeRead, ResolvedRecipe } from "../types";
 import { formatAmount, formatQuantity } from "../lib/format";
 import {
   actionRowSpan,
@@ -12,12 +12,14 @@ import {
 } from "./EngineeringTable";
 import styles from "./RecipePrintSheet.module.css";
 
-type Sheet = {
+export type PrintSheet = {
   recipe: RecipeRead;
   multiplier: number;
   format: "traditional" | "engineering";
   servings?: number | null;
   dishNumber?: number;
+  referenceScope?: string;
+  heading?: string;
 };
 
 // Resolved quantities and actions are already scaled. Match balance quantities
@@ -26,33 +28,35 @@ export function printResolvedRecipe(
   recipe: RecipeRead,
   resolved: ResolvedRecipe,
 ): RecipeRead {
-  const quantity = (
+  const sourceAmount = (
     source: "ingredient" | "result",
     id: number,
     data: RecipeRead | ResolvedRecipe,
-  ) =>
-    source === "ingredient"
-      ? data.ingredients.find((row) => row.id === id)?.quantity
-      : data.step_actions[data.step_ids.indexOf(id)]?.output_quantity;
+  ) => {
+    if (source === "ingredient") return data.ingredients.find((row) => row.id === id);
+    const action = data.step_actions[data.step_ids.indexOf(id)];
+    return action && { quantity: action.output_quantity, unit: action.output_unit };
+  };
   return {
     ...recipe,
     ...resolved,
     allocation_balances: (recipe.allocation_balances ?? []).flatMap(
       (balance) => {
         if (!resolved.step_ids.includes(balance.step_id)) return [];
-        const original = quantity(balance.source, balance.source_id, recipe);
-        const scaled = quantity(balance.source, balance.source_id, resolved);
+        const original = sourceAmount(balance.source, balance.source_id, recipe);
+        const scaled = sourceAmount(balance.source, balance.source_id, resolved);
         if (
-          original === undefined ||
-          scaled === undefined ||
-          scaled === null ||
-          original === null
+          !original ||
+          !scaled ||
+          scaled.quantity === null ||
+          original.quantity === null
         )
           return [];
         return [
           {
             ...balance,
-            remaining: original ? (balance.remaining * scaled) / original : 0,
+            remaining: original.quantity ? (balance.remaining * scaled.quantity) / original.quantity : 0,
+            unit: scaled.unit,
           },
         ];
       },
@@ -66,7 +70,9 @@ function PrintRecipe({
   format,
   servings,
   dishNumber,
-}: Sheet) {
+  referenceScope,
+  heading,
+}: PrintSheet) {
   const amount = (
     row: { quantity: number | null; unit: string | null },
     scale: number,
@@ -88,13 +94,13 @@ function PrintRecipe({
   }));
   if (stages.some((action) => action.rows.has(-1)) || !rows.length)
     rows.push({ id: -1, ingredient: null });
-  const refs = resultReferences(recipe);
+  const refs = resultReferences(recipe, referenceScope);
   const reference = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
     if (index < 0) return "";
     return dishNumber !== undefined
       ? mealStepReference(dishNumber, index)
-      : (refs.get(id) ?? "[" + (index + 1) + "]");
+      : (refs.get(id) ?? "[" + (referenceScope ? referenceScope + "-" : "") + (index + 1) + "]");
   };
   const stepName = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
@@ -168,7 +174,7 @@ function PrintRecipe({
       : servings;
   return (
     <article className={styles.recipe}>
-      <h1>{recipe.title}</h1>
+      <h1>{heading ?? recipe.title}</h1>
       {printedServings !== null && (
         <p>Servings {formatQuantity(printedServings, null)}</p>
       )}
@@ -317,9 +323,11 @@ function PrintRecipe({
 export function RecipePrintSheet({
   sheets,
   title,
+  componentSources = [],
 }: {
-  sheets: Sheet[];
+  sheets: PrintSheet[];
   title?: string;
+  componentSources?: PreparedLine[];
 }) {
   const [printing, setPrinting] = useState(false);
   useEffect(() => {
@@ -344,11 +352,18 @@ export function RecipePrintSheet({
       className={styles.root + (wide ? " " + styles.landscape : "")}
     >
       {title && <h1>{title}</h1>}
+      {componentSources.length > 0 && <section>
+        <h2>Component sourcing</h2>
+        <ul>{componentSources.map((line) => <li key={line.key}>
+          {line.title} · Required {formatAmount(line.required, line.unit)} · Use {formatAmount(line.used, line.unit)}
+          {" · Make "}{formatAmount(line.make, line.unit)}{" · Buy "}{formatAmount(line.purchase, line.unit)}
+        </li>)}</ul>
+      </section>}
       {sheets.map((sheet, index) => (
         <PrintRecipe
           key={sheet.recipe.id + ":" + index}
           {...sheet}
-          dishNumber={sheet.dishNumber ?? (title ? index + 1 : undefined)}
+          dishNumber={sheet.referenceScope ? undefined : sheet.dishNumber ?? (title ? index + 1 : undefined)}
         />
       ))}
     </div>,

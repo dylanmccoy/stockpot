@@ -38,6 +38,12 @@ test("guided schedule survives reload and returning to self-paced cooking", asyn
   await schedule.getByRole("button", { name: "Refresh estimates" }).click();
   await page.reload();
   await expect(schedule.getByText("5 min active")).toBeVisible();
+  await page.getByLabel("Show engineering view").check();
+  await expect(page.getByRole("table", { name: /engineering table/i })).toBeVisible();
+  await expect(schedule.getByRole("button", { name: /Finish task:/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pause timer" })).toBeVisible();
+  await page.getByLabel("Show engineering view").uncheck();
+  await expect(page.getByLabel("Heat water", { exact: true })).toBeChecked();
   await schedule.getByRole("button", { name: /Finish task:/ }).click();
   await expect(schedule.getByRole("button", { name: /Completed:/ })).toBeVisible();
   await page.getByRole("button", { name: "Return to self-paced cooking" }).click();
@@ -131,5 +137,5 @@ test("guided scheduling respects prepared stock without consuming it", async ({ 
   await page.reload();
   await expect(page.getByRole("button", { name: "Record stock use" })).toBeVisible();
   const stock = await (await request.get("/api/prepared-stock", { headers })).json();
-  expect(stock[0].quantity).toBe(150);
+  expect(stock.find((row: { recipe_id: number }) => row.recipe_id === sauce.id)?.quantity).toBe(150);
 });

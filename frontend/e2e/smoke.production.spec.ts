@@ -53,6 +53,13 @@ test.describe("production smoke · built frontend + real backend", () => {
     ).not.toBeNull();
   });
 
+  test("the development component gallery is absent from the production build", async ({ page }) => {
+    for (const path of ["/dev/components", "/dev/recipe-prototype"]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    }
+  });
+
   test("a wrong password is rejected inline", async ({ page }) => {
     await page.goto("/");
     await logIn(page, "not-the-password");

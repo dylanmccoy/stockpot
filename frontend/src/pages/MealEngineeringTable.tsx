@@ -8,7 +8,8 @@ import {
 } from "./diagramLayout";
 import { KitchenReference } from "./KitchenReference";
 import { MealDishPresentation } from "./MealPresentationViews";
-import { RecipePrintSheet, printResolvedRecipe } from "./RecipePrintSheet";
+import { RecipePrintSheet, printResolvedRecipe, type PrintSheet } from "./RecipePrintSheet";
+import { useMealComponentPrintSheets } from "./ComponentPrintSheets";
 import { Link } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
 import { recipesApi } from "../api/recipes";
@@ -456,11 +457,15 @@ export function MealEngineeringTable({
   dishes,
   servingTime = "",
   printAvailable = true,
+  componentSheets = [],
+  componentSources = [],
 }: {
   name: string;
   dishes: Array<MealReferenceDish | PendingDish>;
   servingTime?: string;
   printAvailable?: boolean;
+  componentSheets?: PrintSheet[];
+  componentSources?: PreparedLine[];
 }) {
   const [grouped, setGrouped] = useState(false);
   const [selection, setSelection] = useState<Record<string, number | null>>({});
@@ -619,7 +624,9 @@ export function MealEngineeringTable({
       {canPrint && (
         <RecipePrintSheet
           title={name || "Meal"}
-          sheets={numbered.flatMap((dish) =>
+          componentSources={componentSources}
+          sheets={[...componentSheets.map((sheet) => ({ ...sheet, format: printFormat ?? format })),
+            ...numbered.flatMap((dish) =>
             dish.resolved
               ? [
                   {
@@ -631,7 +638,7 @@ export function MealEngineeringTable({
                   },
                 ]
               : [],
-          )}
+          )]}
         />
       )}
       <div className={styles.controls}>
@@ -703,6 +710,7 @@ export function MealEngineeringReference({
         recipesApi.resolve(dish.recipe.id, dish.selections, dish.multiplier),
     })),
   });
+  const componentPrint = useMealComponentPrintSheets(components);
   const resolved = dishes.map(
     (dish, index): MealReferenceDish | PendingDish => {
       const query = queries[index];
@@ -726,11 +734,16 @@ export function MealEngineeringReference({
           <li key={index}>{step}</li>)}</ol>}
       </li>)}</ul>
     </section>}
+    {!componentPrint.ready && !componentPrint.failed && <p role="status">Preparing linked methods for printing…</p>}
+    {componentPrint.failed && <p role="alert">Could not load linked methods for printing.{" "}
+      <button type="button" onClick={componentPrint.retry}>Retry</button></p>}
     <MealEngineeringTable
       name={name}
       dishes={resolved}
       servingTime={servingTime}
-      printAvailable={printAvailable}
+      printAvailable={printAvailable && componentPrint.ready}
+      componentSheets={componentPrint.sheets}
+      componentSources={components}
     />
     </>
   );
