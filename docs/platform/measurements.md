@@ -1,0 +1,120 @@
+# Recipe document and measurement contract
+
+[Plan](README.md) · [Product behavior](spec.md)
+
+## Interchange v1
+
+One Pydantic contract accepts JSON and a safe YAML subset. Use ordered lists, strings, booleans and finite numbers. Accept positive fraction strings for exact ratios. Reject duplicate keys, custom constructors, aliases, excessive nesting, oversized collections, nonfinite values, invalid relationships and unsupported versions before saving. No arbitrary expressions. Report paths and repair hints. Preserve the input on failure. Validate references and household ownership again at approval. Import external IDs in a fresh namespace with internal references remapped. Resolve food names or portable keys to local candidates, never trust foreign database IDs.
+
+Only version and title are required in a document. Empty lists are valid. Abbreviated plain ingredient and step strings expand to occurrences and steps with fresh IDs. Emit stable IDs on full export. An occurrence owns original wording, optional source spans, a group and zero or more interpreted requirements. A requirement has one or more choices, of which one is used. Independent requirements on one line all apply. A choice may carry food, amount, size, state, form constraint, preparation sequence, purpose, notes and measurement relationships. Unknown meanings stay in unresolved evidence and are excluded from math.
+
+The user chooses the operation explicitly. External import creates a new recipe and remaps identifiers. In-place editing checks the expected base revision and preserves IDs belonging to that recipe, including step and action references. Assign new IDs only to additions. Preview removals and affected links. Reject duplicates, foreign references and stale edits. Formatting changes alone create no revision. A variant has its own identity and lineage. Restoring a revision preserves its internal links.
+
+```yaml
+version: 1
+title: Chickpea skillet
+yield: {value: 2, unit: serving}
+convention: us_customary
+ingredient_groups:
+  - {id: g1, title: Skillet}
+ingredients:
+  - id: i1
+    group: g1
+    original: "1 × 400 g can chickpeas, drained (240 g drained)"
+    requirements:
+      - id: r1
+        choices:
+          - id: c1
+            food: Canned chickpeas
+            amount: {value: 1, unit: can}
+            package: {value: 400, unit: g}
+            preparation: [drain]
+            yield: {value: 240, unit: g, state: drained}
+  - id: i2
+    group: g1
+    original: "2–3 large cloves garlic, minced, or 1 tsp garlic powder"
+    requirements:
+      - id: r2
+        choices:
+          - id: c2
+            food: Garlic
+            amount: {min: 2, max: 3, unit: clove}
+            size: large
+            preparation: [mince]
+          - id: c3
+            food: Garlic powder
+            amount: {value: 1, unit: tsp}
+  - id: i3
+    original: "Salt and pepper to taste (optional)"
+    requirements:
+      - id: r3
+        optional: true
+        choices:
+          - {id: c4, food: Salt, amount: {kind: to_taste}}
+      - id: r4
+        optional: true
+        choices:
+          - {id: c5, food: Pepper, amount: {kind: to_taste}}
+instruction_groups:
+  - {id: m1, title: Finish}
+steps:
+  - {id: s1, group: m1, text: "Warm the drained chickpeas with the garlic."}
+  - {id: s2, group: m1, text: "Season to taste, if desired.", optional: true}
+```
+
+Optional metadata includes source attribution, author, URL, yield wording, servings, prep/cook/total time ranges, equipment, notes, tags, cuisine and language. Preserve ranges and qualifiers. Keep missing timing separate from zero. Source references point to a snapshot and ordered element IDs or text spans. An imported line with no trustworthy parse remains usable with its original text. Optional engineering data references these same IDs. Full portable export includes approved structure and attribution, with private history and observations excluded by default.
+
+### Other valid choice fragments
+
+```yaml
+- food: All-purpose flour
+  amount: {value: 1, unit: cup}
+  equivalents: [{value: 120, unit: g, source: author}]
+- food: Milk
+  amount:
+    sum: [{value: 1, unit: cup}, {value: 2, unit: tbsp}]
+- food: Feta
+  amount: {value: "1/2", unit: block}
+  package: {value: 200, unit: g}
+- food: Chicken breast
+  amount: {value: 3, unit: unit}
+  per_item: {value: 200, unit: g, approximate: true}
+  form_constraint: whole
+- food: Chocolate
+  amount: {value: 2, unit: box}
+  package: {value: 6, unit: bar, package: {value: 50, unit: g}}
+- food: Olive oil
+  amount: {value: 2, unit: tbsp}
+  additional: [{kind: as_needed, purpose: greasing}]
+```
+
+Keep alternative measurement labels separate from alternative foods. Support one of value, ordered bounds, sum, or an amount kind such as to_taste, as_needed or unspecified. Approximation qualifies any measured amount. Treat a pinch or handful as an informal contextual unit. For a divided amount, set a divided marker on the requirement. Link allocations later. Only a total is counted for purchasing.
+
+## Calculation rules
+
+1. Resolve convention from explicit source, then supported contextual evidence, then configurable fallback. Show an inferred convention and allow correction. Keep the author's token and exact fraction. Version the regional table including US customary, metric and applicable UK measures. Distinguish mass ounces, fluid ounces and regional spoon definitions. Do not infer historical conventions from language alone.
+2. Normalize to g, ml, count or an opaque token. Use consistent decimal or rational factors and preserve precision until presentation. Derive related measures from a consistent definition so rounding cannot accumulate. Convert temperatures independently of scaling. Keep compatible bucket math separate from food-dependent conversion.
+3. Package and per-item factors multiply, including nested factors. Sum only compatible terms. Equivalent measurements represent one amount. A yield describes a change of state. Label each value with basis, provenance, version and certainty. An opaque package count cannot imply a particular net weight without evidence. Separate stock with distinct unknown package sizes.
+4. Resolve purchase, consumption and usable amounts independently when the source distinguishes them. Prefer exact compatible conversion, applicable author equivalence, known package fact, verified household measurement, reviewed reference, then derived comparable estimate. AI-only suggestions require review. Prefer direct paths, prevent cycles, propagate uncertainty and flag conflicting evidence. Do not translate a drained weight back into packaged stock without applicable yield evidence.
+5. Collect explicit recipe equivalences as candidate observations by source family, food, form, preparation stage and convention. Deduplicate syndicated copies. Track before/after chopping and cooked/raw distinctions. Repeated confirmation of a proposed estimate supplies no new measurement. Keep assumptions inspectable. Do not rewrite historical deductions after changing a factor.
+6. Scale requirements and allocations before rounding. Preserve practical rounding suggestions independently. Keep package contents fixed while scaling the number needed. A fractional egg remains fractional even if the suggested purchase is two. Fixed/custom scaling is available for incidental ingredients, equipment and batches. Times and temperatures stay fixed by default.
+7. Account in a preferred unit per food when justified. Preserve the source bucket when conversion is uncertain. Avoid storing two spendable balances for equivalent representations. Display original, personal, metric, US or weight-first measurements. A temporary compatible choice changes only presentation. Remember on request per activity and food, then fall back through category and personal defaults. Mark estimates and offer the evidence behind them. Cumulative scale targets are a future cooking enhancement.
+
+## Required examples
+
+P14 verifies the measurement relationships and calculations in isolation. P17 verifies shortages and package suggestions, P18 verifies actual credits, P19 verifies consumption, and R01 checks the full sequence.
+
+| Input | Expected behavior |
+| --- | --- |
+| Two 400 g cans, 500 g purchase size, empty stock | Need 800 g, propose two purchases, retain 200 g after consumption |
+| Half a 200 g block | Require 100 g and suggest one block if absent |
+| 1 cup flour (120 g) | Use one equivalent once. Double to 240 g. A conflicting 500 g equivalent triggers review |
+| 1 cup plus 2 tbsp | Add once under a single convention. Preserve both expressions |
+| 3 whole chicken breasts around 200 g each | Approximate 600 g cannot establish three stuffable pieces |
+| 400 g can, 240 g drained | One can consumed or 240 g compatible drained stock. Never charge both |
+| 2 boxes of 6 bars of 50 g | 12 bars or 600 g total |
+| 2–3 cloves with 1, 2 or 3 available | Short, minimum met or fully covered. Plan to upper bound and confirm actual use |
+| Oil plus extra for greasing | Deduct only a known or confirmed amount. Preserve additional unquantified use |
+| Small wineglass of stock | Preserve size and count, abstain from ml conversion |
+| 1 tsp each cumin and coriander | Two requirements with one teaspoon each |
+| 100 g butter, use some then remainder | One requirement. No invented split. An explicit 60 g first allocation leaves 40 g |

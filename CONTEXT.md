@@ -2,7 +2,7 @@
 
 A household app for storing recipes with structured ingredients, tracking
 food on hand, checking a recipe against stock, recording cooking, and building
-grocery lists from what is missing. The unit of work is "make this recipe now."
+grocery lists from what is missing. A cook may prepare one recipe or a coordinated meal.
 
 ## Language
 
@@ -16,8 +16,7 @@ _Avoid_: account (when referring to the whole household)
 
 ### Units and quantities
 
-Three distinct concepts in this codebase are all casually called "unit". They
-are never interchangeable.
+These terms distinguish the author's wording, accounting and presentation.
 
 **Author's unit**:
 The word an ingredient was written with, kept verbatim apart from casing and a
@@ -25,14 +24,12 @@ trailing period (`cups`, `tbsp`, `can`). Display only — it never drives math.
 _Avoid_: unit (unqualified), raw unit
 
 **Canonical unit**:
-The one unit every quantity in a bucket is measured and reported in — `g`,
-`ml`, `unit`, or the opaque token itself. All stored amounts and all API-visible
-quantities outside a recipe body are in canonical units.
+The common unit used for arithmetic within a bucket, such as grams or millilitres.
 _Avoid_: base unit, normalized unit
 
 **Display unit**:
-A per-inventory-row *preference* for how to render that row's amount back to a
-human. Never a source of truth; the canonical amount is.
+A preference for showing an amount in a particular activity, such as
+shopping in kilograms and cooking in grams.
 _Avoid_: preferred unit, user unit
 
 **Unit bucket**:
@@ -42,6 +39,51 @@ Amounts in different buckets are never combined.
 _Avoid_: dimension (that is the narrower mass/volume/count enum), unit type
 
 **Opaque unit**:
-A real-world unit deliberately left unconvertible — `can`, `clove`, `bunch`.
-It sums against itself and against nothing else.
+A unit such as can, clove or bunch with no universal conversion. A particular
+package or food may supply a conversion for a specific use.
 _Avoid_: unknown unit, custom unit
+
+**Accounting unit**:
+The household's preferred way of tracking a particular food when a suitable
+measurement exists. An accounting preference supplies no conversion evidence.
+
+### Recipes
+
+**Recipe core**:
+The title, ingredient lines, complete ordered instructions, headings and available
+metadata that let someone read a recipe independently of structured cooking guidance.
+
+**Ingredient occurrence**:
+One appearance in the ingredient list. Two mentions of butter in different
+groups are distinct occurrences even when they refer to the same food.
+
+**Requirement**:
+One food need implied by an occurrence. Salt and pepper imply two needs.
+Butter or oil offers two choices for a single need.
+
+**Allocation**:
+The part of a requirement or prepared output used by an action, including
+a reserved amount or the remainder.
+
+**Revision**:
+A saved state of one recipe, including its approved interpretations.
+
+**Variant**:
+An independently editable recipe descended from a particular revision.
+
+**Working plan**:
+The chosen dishes, scaled amounts, substitutions and sourcing decisions for one cook.
+
+### Food and stock
+
+**Food identity**:
+The household's shared meaning for a food across recipes, purchases and stock,
+independent of how much is on hand.
+_Avoid_: inventory row
+
+**Recalibration**:
+A physical check that establishes the new working balance or presence state.
+
+**Prepared output**:
+A result of cooking that can be consumed in the same plan or explicitly retained
+as food on hand.
