@@ -17,7 +17,7 @@ export function PreparedInventory() {
   const [unit, setUnit] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const suggested = actual && Number.isFinite(Number(actual) - Number(used))
-    ? String(Math.max(0, Number(actual) - Number(used))) : "";
+    ? String(Number(Math.max(0, Number(actual) - Number(used)).toPrecision(12))) : "";
   const retainedValue = retained || suggested;
   const request = useRef<{ key: string; body: string } | null>(null);
   const record = useMutation({
@@ -37,7 +37,7 @@ export function PreparedInventory() {
     const recipe = eligible.find((r) => r.id === Number(recipeId));
     const quantities = [Number(actual), Number(used), Number(retainedValue)];
     if (!recipe || !unit.trim() || !actual || quantities.some((n) => !Number.isFinite(n) || n < 0)
-      || quantities[0] <= 0 || quantities[1] + quantities[2] > quantities[0]) return;
+      || quantities[0] <= 0 || quantities[1] + quantities[2] > quantities[0] + 1e-9) return;
     const body = {
       recipe_id: recipe.id, recipe_created_at: recipe.created_at,
       actual: quantities[0], used_now: quantities[1], retained: quantities[2], unit: unit.trim(),
@@ -68,8 +68,8 @@ export function PreparedInventory() {
         </Select>
       </Field>
       <Field label="Actual yield" error={submitted && (!actual || Number(actual) <= 0) ? "Enter a positive yield." : undefined}><Input type="number" min="0" step="any" value={actual} onChange={(e) => setActual(e.target.value)} /></Field>
-      <Field label="Used now" error={submitted && (Number(used) < 0 || Number(used) > Number(actual)) ? "Check the used amount." : undefined}><Input type="number" min="0" step="any" value={used} onChange={(e) => setUsed(e.target.value)} /></Field>
-      <Field label="Retained for inventory" error={submitted && Number(used) + Number(retainedValue) > Number(actual) ? "Used and retained amounts exceed the yield." : undefined}><Input type="number" min="0" step="any" value={retainedValue} onChange={(e) => setRetained(e.target.value)} /></Field>
+      <Field label="Used now" error={submitted && (Number(used) < 0 || Number(used) > Number(actual) + 1e-9) ? "Check the used amount." : undefined}><Input type="number" min="0" step="any" value={used} onChange={(e) => setUsed(e.target.value)} /></Field>
+      <Field label="Retained for inventory" error={submitted && Number(used) + Number(retainedValue) > Number(actual) + 1e-9 ? "Used and retained amounts exceed the yield." : undefined}><Input type="number" min="0" step="any" value={retainedValue} onChange={(e) => setRetained(e.target.value)} /></Field>
       <Field label="Yield unit" error={submitted && !unit.trim() ? "Enter a unit." : undefined}><Input value={unit} onChange={(e) => setUnit(e.target.value)} /></Field>
       <Button type="submit" disabled={record.isPending}>Record yield</Button>
     </form>

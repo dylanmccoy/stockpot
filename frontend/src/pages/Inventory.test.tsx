@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { server } from "../test/server";
 import { makeQueryClient } from "../test/helpers";
-import { sampleInventoryItem } from "../test/handlers";
+import { sampleInventoryItem, sampleRecipe } from "../test/handlers";
 import { ToastProvider } from "../components";
 import type { InventoryItemRead } from "../types";
 import Inventory, {
@@ -736,5 +736,73 @@ describe("Inventory edit panel", () => {
       screen.queryByRole("region", { name: "Edit Flour" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit Flour" })).toHaveFocus();
+  });
+});
+
+describe("PreparedInventory", () => {
+  it("accepts decimal yields whose used and retained amounts sum to actual within float precision", async () => {
+    const user = userEvent.setup();
+    let posted: Record<string, unknown> | null = null;
+    server.use(
+      http.get("/api/recipes", () =>
+        HttpResponse.json([
+          {
+            ...sampleRecipe,
+            id: 7,
+            title: "Tomato Sauce",
+            yield_quantity: 1,
+            yield_unit: "l",
+          },
+        ]),
+      ),
+      http.post("/api/prepared-stock/yield", async ({ request }) => {
+        posted = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          { event_id: 1, stock_id: 1, record: posted },
+          { status: 201 },
+        );
+      }),
+    );
+
+    renderInventory();
+
+    const select = await screen.findByLabelText("Source recipe");
+    await waitFor(() =>
+      expect(within(select).getByRole("option", { name: "Tomato Sauce" })).toBeInTheDocument(),
+    );
+    await user.selectOptions(select, "7");
+    await user.type(screen.getByLabelText("Actual yield"), "1.7");
+    await user.type(screen.getByLabelText("Used now"), "0.6");
+    await user.click(screen.getByRole("button", { name: "Record yield" }));
+
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted).toMatchObject({
+      recipe_id: 7,
+      actual: 1.7,
+      used_now: 0.6,
+      retained: 1.1,
+      unit: "l",
+    });
+    expect(
+      screen.queryByText("Used and retained amounts exceed the yield."),
+    ).not.toBeInTheDocument();
+
+    posted = null;
+    await user.type(screen.getByLabelText("Retained for inventory"), "0.2");
+    await user.type(screen.getByLabelText("Actual yield"), "0.3");
+    await user.type(screen.getByLabelText("Used now"), "0.1");
+    await user.click(screen.getByRole("button", { name: "Record yield" }));
+
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted).toMatchObject({
+      recipe_id: 7,
+      actual: 0.3,
+      used_now: 0.1,
+      retained: 0.2,
+      unit: "l",
+    });
+    expect(
+      screen.queryByText("Used and retained amounts exceed the yield."),
+    ).not.toBeInTheDocument();
   });
 });
