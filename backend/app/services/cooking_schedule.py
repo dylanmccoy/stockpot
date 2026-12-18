@@ -440,6 +440,62 @@ def equipment_warnings(dishes, tasks):
     return warnings
 
 
+def _instant(value):
+    return datetime.fromisoformat(value) if value else None
+
+
+def _next_available_start(start, active, intervals):
+    if active:
+        for occupied_start, occupied_end in sorted(intervals):
+            if start < occupied_end and start + timedelta(minutes=active) > occupied_start:
+                start = occupied_end
+    return start
+
+
+def _schedule_task_row(row, start):
+    active_end = start + timedelta(minutes=row["active_minutes"])
+    end = active_end + timedelta(minutes=row["passive_minutes"])
+    updated = {
+        **row,
+        "start": start.isoformat(),
+        "active_end": active_end.isoformat(),
+        "end": end.isoformat(),
+    }
+    return updated, active_end, end
+
+
+def _apply_recorded_timings(rows, timings, now):
+    """Fix started or finished task intervals before scheduling remaining work."""
+    ends, planned, active_intervals = {}, {}, []
+    for key, row in rows.items():
+        timing = timings.get(f"{key[0]}:{key[1]}")
+        if not timing:
+            continue
+        start = _instant(timing["started_at"])
+        finish = _instant(timing.get("finished_at"))
+        active = row["active_minutes"]
+        passive = row["passive_minutes"]
+        active_end = start + timedelta(minutes=active) if active is not None else None
+        if finish and active_end:
+            active_end = min(active_end, finish)
+        end = finish or (
+            max(now, start + timedelta(minutes=active + passive))
+            if active is not None and passive is not None
+            else None
+        )
+        row.update(
+            start=start.isoformat(),
+            active_end=active_end.isoformat() if active_end else None,
+            end=end.isoformat() if end else None,
+        )
+        planned[key] = row
+        if end:
+            ends[key] = end
+        if active_end and active_end > start:
+            active_intervals.append((start, min(active_end, finish) if finish else active_end))
+    return ends, planned, active_intervals
+
+
 def adaptive_schedule(dishes, request, prepared_lines=None, timings=None, now=None, baseline=None):
     """Recalculate against the original plan, retaining actual task times and slack."""
     baseline = baseline or plan_schedule(dishes, request, prepared_lines)
@@ -452,7 +508,6 @@ def adaptive_schedule(dishes, request, prepared_lines=None, timings=None, now=No
     if not rows:
         return baseline
 
-    ends, planned, active_intervals = {}, {}, []
     def dependencies(key, seen=None):
         seen = set() if seen is None else seen
         if key in seen:
@@ -466,30 +521,7 @@ def adaptive_schedule(dishes, request, prepared_lines=None, timings=None, now=No
                 result.add(dep)
         return result
 
-    def instant(value):
-        return datetime.fromisoformat(value) if value else None
-
-    # Actual intervals are fixed before scheduling any remaining work.
-    for key, row in rows.items():
-        timing = timings.get(f"{key[0]}:{key[1]}")
-        if not timing:
-            continue
-        start = instant(timing["started_at"])
-        finish = instant(timing.get("finished_at"))
-        active = row["active_minutes"]
-        passive = row["passive_minutes"]
-        active_end = start + timedelta(minutes=active) if active is not None else None
-        if finish and active_end:
-            active_end = min(active_end, finish)
-        end = finish or (max(now, start + timedelta(minutes=active + passive))
-                         if active is not None and passive is not None else None)
-        row.update(start=start.isoformat(), active_end=active_end.isoformat() if active_end else None,
-                   end=end.isoformat() if end else None)
-        planned[key] = row
-        if end:
-            ends[key] = end
-        if active_end and active_end > start:
-            active_intervals.append((start, min(active_end, finish) if finish else active_end))
+    ends, planned, active_intervals = _apply_recorded_timings(rows, timings, now)
 
     waiting = set(rows) - set(planned)
     children = defaultdict(list)
@@ -511,7 +543,7 @@ def adaptive_schedule(dishes, request, prepared_lines=None, timings=None, now=No
         return value
 
     priorities = {key: tail(key) for key in rows}
-    earliest_start = instant(baseline["start"]) if request["mode"] == "ready_by" else None
+    earliest_start = _instant(baseline["start"]) if request["mode"] == "ready_by" else None
     best_rows, best_ends, best_finish = {}, {}, None
     visits = 0
 
@@ -533,10 +565,7 @@ def adaptive_schedule(dishes, request, prepared_lines=None, timings=None, now=No
             if active is None or passive is None or not deps <= finished.keys():
                 continue
             start = max(now, earliest_start or now, *(finished[d] for d in deps))
-            if active:
-                for occupied_start, occupied_end in sorted(intervals):
-                    if start < occupied_end and start + timedelta(minutes=active) > occupied_start:
-                        start = occupied_end
+            start = _next_available_start(start, active, intervals)
             choices.append((-priorities[key], start, key))
         if not choices:
             # Keep the most complete feasible partial result when timing is missing.
@@ -545,14 +574,15 @@ def adaptive_schedule(dishes, request, prepared_lines=None, timings=None, now=No
             return
         for _, start, key in sorted(choices):
             row = rows[key]
-            active, passive = row["active_minutes"], row["passive_minutes"]
-            active_end = start + timedelta(minutes=active)
-            end = active_end + timedelta(minutes=passive)
+            updated, active_end, end = _schedule_task_row(row, start)
             if best_finish is not None and end >= best_finish:
                 continue
-            updated = {**row, "start": start.isoformat(), "active_end": active_end.isoformat(), "end": end.isoformat()}
-            search(remaining - {key}, {**current, key: updated}, {**finished, key: end},
-                   [*intervals, (start, active_end)] if active else intervals)
+            search(
+                remaining - {key},
+                {**current, key: updated},
+                {**finished, key: end},
+                [*intervals, (start, active_end)] if row["active_minutes"] else intervals,
+            )
             if visits > 12000:
                 break
 
@@ -569,16 +599,12 @@ def adaptive_schedule(dishes, request, prepared_lines=None, timings=None, now=No
                     (rows[k]["start"] is None, rows[k]["start"] or "", -priorities[k], k)
                     if use_baseline else (-priorities[k], k)))
                 row = rows[key]
-                active, passive = row["active_minutes"], row["passive_minutes"]
                 start = max(now, earliest_start or now, *(finished[d] for d in dependencies(key)))
-                if active:
-                    for a, b in sorted(intervals):
-                        if start < b and start + timedelta(minutes=active) > a:
-                            start = b
-                    intervals.append((start, start + timedelta(minutes=active)))
-                active_end = start + timedelta(minutes=active)
-                end = active_end + timedelta(minutes=passive)
-                current[key] = {**row, "start": start.isoformat(), "active_end": active_end.isoformat(), "end": end.isoformat()}
+                start = _next_available_start(start, row["active_minutes"], intervals)
+                updated, active_end, end = _schedule_task_row(row, start)
+                if row["active_minutes"]:
+                    intervals.append((start, active_end))
+                current[key] = updated
                 finished[key] = end
                 remaining.remove(key)
             return current, finished
@@ -602,9 +628,9 @@ def adaptive_schedule(dishes, request, prepared_lines=None, timings=None, now=No
     if len(ends) == len(rows):
         result["incomplete"] = False
         finish = max(ends.values(), default=now)
-        target = instant(request.get("target")) or instant(baseline["finish"])
+        target = _instant(request.get("target")) or _instant(baseline["finish"])
         result["finish"] = finish.isoformat()
-        result["start"] = min((instant(r["start"]) for r in result["tasks"] if r["start"]), default=now).isoformat()
+        result["start"] = min((_instant(r["start"]) for r in result["tasks"] if r["start"]), default=now).isoformat()
         result["delay_minutes"] = max(0, ceil((finish - target).total_seconds() / 60)) if target else 0
     result["warnings"] = equipment_warnings(dishes, result["tasks"])
     return result
