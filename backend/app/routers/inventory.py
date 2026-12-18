@@ -4,6 +4,8 @@
 absolute replacement driven by ``body.model_fields_set``.
 """
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -14,8 +16,12 @@ from app.models import InventoryItem, _utcnow
 from app.normalize import normalize_name
 from app.schemas import InventoryItemCreate, InventoryItemRead, InventoryItemUpdate
 from app.security import CurrentUser, get_current_user
-from app.services.inventory_math import add_to_inventory_calc
-from app.units import bucket_of, normalize_unit_token, to_base
+from app.services.inventory_math import (
+    InventoryDelta,
+    add_to_inventory_calc,
+    canonical_quantity_base,
+)
+from app.units import bucket_of, normalize_unit_token
 
 router = APIRouter(
     prefix="/api/inventory",
@@ -43,27 +49,15 @@ def list_inventory(db: SessionDep) -> list[InventoryItem]:
     return list(db.scalars(stmt))
 
 
-@router.post(
-    "",
-    response_model=InventoryItemRead,
-    status_code=status.HTTP_201_CREATED,
-)
-def add_inventory(
-    payload: InventoryItemCreate, current_user: CurrentUser, db: SessionDep
-) -> InventoryItem:
-    delta = add_to_inventory_calc(
-        payload.match_name, payload.item, payload.quantity, payload.unit
-    )
-    if not delta.match_name:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="match_name normalizes to empty",
-        )
+def upsert_inventory_delta(
+    db: Session, delta: InventoryDelta, user_id: int, now: datetime
+) -> None:
+    """Apply an additive upsert on ``(match_name, unit_bucket)``.
 
-    # One `_utcnow()` binds `updated_at` on both the insert and the conflict
-    # branch: `INSERT ... ON CONFLICT` bypasses the ORM's `onupdate`, and
-    # SQLite's `CURRENT_TIMESTAMP` is naive and second-precision (spec.md §5.5).
-    now = _utcnow()
+    One ``_utcnow()`` binds ``updated_at`` on both the insert and conflict
+    branch because ``INSERT ... ON CONFLICT`` bypasses ORM ``onupdate`` and
+    SQLite's ``CURRENT_TIMESTAMP`` is naive and second-precision (spec.md §5.5).
+    """
     stmt = sqlite_insert(InventoryItem).values(
         item=delta.item,
         normalized_name=delta.normalized_name,
@@ -71,7 +65,7 @@ def add_inventory(
         unit_bucket=delta.unit_bucket,
         quantity_base=delta.add_base,
         display_unit=delta.display_unit,
-        created_by_id=current_user.id,
+        created_by_id=user_id,
         updated_at=now,
     )
     stmt = stmt.on_conflict_do_update(
@@ -89,6 +83,26 @@ def add_inventory(
         },
     )
     db.execute(stmt)
+
+
+@router.post(
+    "",
+    response_model=InventoryItemRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_inventory(
+    payload: InventoryItemCreate, current_user: CurrentUser, db: SessionDep
+) -> InventoryItem:
+    delta = add_to_inventory_calc(
+        payload.match_name, payload.item, payload.quantity, payload.unit
+    )
+    if not delta.match_name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="match_name normalizes to empty",
+        )
+
+    upsert_inventory_delta(db, delta, current_user.id, _utcnow())
 
     # Re-read rather than `RETURNING *`: the row was never loaded into this
     # session's identity map, so a plain SELECT is the row the upsert just
@@ -160,16 +174,9 @@ def update_inventory(
 
     # ---- apply (all within the single BEGIN IMMEDIATE transaction) ----
     if "quantity" in fields_set:
-        amount = max(payload.quantity, 0.0)
-        if (
-            row.unit_bucket.startswith("opaque:")
-            or normalize_unit_token(payload.unit) is None
-        ):
-            # Opaque token / no unit keeps the raw amount.
-            row.quantity_base = amount
-        else:
-            # Absolute replacement in the canonical unit.
-            row.quantity_base = to_base(amount, payload.unit)[0]
+        _, row.quantity_base = canonical_quantity_base(
+            payload.quantity, payload.unit
+        )
     if "unit" in fields_set:
         row.display_unit = payload.unit  # display preference only, never math
     if "match_name" in fields_set:
