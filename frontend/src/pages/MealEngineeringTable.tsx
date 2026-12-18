@@ -28,6 +28,7 @@ import {
   mealStepReference,
   traceGraph,
 } from "./EngineeringTable";
+import { foodSources } from "./foodSources";
 import tableStyles from "./EngineeringTable.module.css";
 import styles from "./MealEngineeringTable.module.css";
 
@@ -69,8 +70,42 @@ type MealTraceProps = {
   select: (key: string, id: number | null) => void;
 };
 
+type ColumnWidth = "compact" | "normal" | "wide";
+
+type DishLayout = {
+  recipe: RecipeRead;
+  refinements: ReturnType<typeof readDiagramLayout>;
+  actions: Array<ReturnType<typeof buildStages>[number][number] & { stage: number }>;
+  rows: Array<{ id: number; ingredient: RecipeRead["ingredients"][number] | null }>;
+};
+
+function buildDishLayout(dish: DisplayDish): DishLayout | null {
+  if (!dish.resolved || !dish.recipe.structure_complete) return null;
+  const recipe = { ...dish.recipe, ...dish.resolved };
+  const refinements = readDiagramLayout("recipe.diagram-layout." + dish.recipe.id);
+  const stages = arrangeBranches(
+    buildStages(recipe, new Set(recipe.ingredients.map((row) => row.id))),
+    refinements,
+  );
+  const actions = stages.flatMap((stage, stageIndex) =>
+    stage.map((action) => ({ ...action, stage: stageIndex + 1 })),
+  );
+  const rows = orderedRows(
+    [...recipe.ingredients].sort((a, b) => a.position - b.position),
+    refinements.rows,
+  ).map((ingredient) => ({
+    id: ingredient.id,
+    ingredient: ingredient as RecipeRead["ingredients"][number] | null,
+  }));
+  if (actions.some((action) => action.rows.has(-1)) || !rows.length) {
+    rows.push({ id: -1, ingredient: null });
+  }
+  return { recipe, refinements, actions, rows };
+}
+
 function DishRows({
   dish,
+  layout,
   width,
   columnWidths,
   referenceMode = false,
@@ -78,14 +113,12 @@ function DishRows({
   select,
 }: MealTraceProps & {
   dish: DisplayDish;
+  layout: DishLayout | null;
   width: number;
-  columnWidths: Array<"compact" | "normal" | "wide">;
+  columnWidths: ColumnWidth[];
   referenceMode?: boolean;
 }) {
   const scope = useId();
-  const refinements = readDiagramLayout(
-    "recipe.diagram-layout." + dish.recipe.id,
-  );
   const selected = selection[dish.key] ?? null;
   const setSelected = (id: number | null) => select(dish.key, id);
   const title = dish.labelKind === "assembly" ? "Final assembly · " + dish.title :
@@ -121,11 +154,8 @@ function DishRows({
         </tr>
       </tbody>
     );
-  const recipe = { ...dish.recipe, ...dish.resolved };
-  const tracedActions = dish.labelKind && selected !== null
-    ? traceGraph(recipe).downstream({ kind: selected < 0 ? "ingredient" : "action", id: Math.abs(selected) })
-    : new Set<number>();
-  if (!dish.recipe.structure_complete)
+  if (!layout) {
+    const recipe = { ...dish.recipe, ...dish.resolved };
     return (
       <tbody>
         {heading}
@@ -150,23 +180,16 @@ function DishRows({
         </tr>
       </tbody>
     );
+  }
 
-  const stages = arrangeBranches(
-    buildStages(recipe, new Set(recipe.ingredients.map((row) => row.id))),
-    refinements,
-  );
-  const actions = stages.flatMap((stage, stageIndex) =>
-    stage.map((action) => ({ ...action, stage: stageIndex + 1 })),
-  );
-  const rows = orderedRows(
-    [...recipe.ingredients].sort((a, b) => a.position - b.position),
-    refinements.rows,
-  ).map((ingredient) => ({
-    id: ingredient.id,
-    ingredient: ingredient as typeof ingredient | null,
-  }));
-  if (actions.some((action) => action.rows.has(-1)) || !rows.length)
-    rows.push({ id: -1, ingredient: null });
+  const { recipe, actions, rows } = layout;
+  const tracedActions =
+    dish.labelKind && selected !== null
+      ? traceGraph(recipe).downstream({
+          kind: selected < 0 ? "ingredient" : "action",
+          id: Math.abs(selected),
+        })
+      : new Set<number>();
   const reference = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
     return index < 0 ? "" : dish.labelKind ? "[" + (dish.labelKind === "assembly" ? "A" : "C" + dish.number) + "-" + (index + 1) + "]" : mealStepReference(dish.number, index);
@@ -179,22 +202,30 @@ function DishRows({
     );
   };
   const resultSources = (action: RecipeActionRead | null) =>
-    [
-      ...new Set([
-        ...(action?.input_step_ids ?? []),
-        ...(action?.allocations ?? [])
-          .filter((a) => a.source === "result")
-          .map((a) => a.source_id),
-        ...(action?.mentions ?? [])
-          .filter((a) => a.source === "result")
-          .map((a) => a.source_id),
-      ]),
-    ].filter((id) => recipe.step_ids.includes(id));
+    foodSources(action, "result").filter((id) => recipe.step_ids.includes(id));
+  const selectedSources =
+    selected === null
+      ? []
+      : resultSources(
+          recipe.step_actions[recipe.step_ids.indexOf(selected)] ?? null,
+        );
   const goToAction = (id: number) => {
     setSelected(id);
     const target = document.getElementById(`${scope}-step-${id}`);
     target?.scrollIntoView?.({ block: "nearest", inline: "center" });
     target?.focus({ preventScroll: true });
+  };
+  const formatAllocation = (allocation: RecipeActionRead["allocations"][number]) => {
+    switch (allocation.mode) {
+      case "amount":
+        return amountLabel(allocation.amount, allocation.unit);
+      case "proportion":
+        return `${(allocation.amount ?? 0) * 100}%`;
+      case "remainder":
+        return "Remainder";
+      default:
+        return "To taste";
+    }
   };
   const allocations = (action: RecipeActionRead) =>
     action.allocations.map((allocation, index) => {
@@ -205,17 +236,9 @@ function DishRows({
           : recipe.step_actions[recipe.step_ids.indexOf(allocation.source_id)]
               ?.output_name || actionName(allocation.source_id);
       if (!source) return null;
-      const quantity =
-        allocation.mode === "amount"
-          ? amountLabel(allocation.amount, allocation.unit)
-          : allocation.mode === "proportion"
-            ? `${(allocation.amount ?? 0) * 100}%`
-            : allocation.mode === "remainder"
-              ? "Remainder"
-              : "To taste";
       return (
         <small key={index}>
-          {source} · {quantity}
+          {source} · {formatAllocation(allocation)}
         </small>
       );
     });
@@ -262,10 +285,7 @@ function DishRows({
               tracedActions.has(action.id) || selected === action.id ||
               (selected !== null &&
                 (sources.includes(selected) ||
-                  resultSources(
-                    recipe.step_actions[recipe.step_ids.indexOf(selected)] ??
-                      null,
-                  ).includes(action.id)));
+                  selectedSources.includes(action.id)));
             const consumers = actions.filter((candidate) =>
               resultSources(candidate.action).includes(action.id),
             );
@@ -396,21 +416,16 @@ export function UnifiedTable({
   referenceMode?: boolean;
 }) {
   const rank = { compact: 0, normal: 1, wide: 2 };
-  const columnWidths: Array<"compact" | "normal" | "wide"> = [];
-  for (const dish of dishes) {
-    if (!dish.recipe.structure_complete || !dish.resolved) continue;
-    const recipe = { ...dish.recipe, ...dish.resolved };
-    const refinements = readDiagramLayout("recipe.diagram-layout." + recipe.id);
-    const actions = arrangeBranches(
-      buildStages(recipe, new Set(recipe.ingredients.map((row) => row.id))),
-      refinements,
-    ).flat();
-    actions.forEach((action, index) => {
-      const width = refinements.widths[action.id] ?? "normal";
+  const columnWidths: ColumnWidth[] = [];
+  const entries = dishes.map((dish) => {
+    const layout = buildDishLayout(dish);
+    layout?.actions.forEach((action, index) => {
+      const width = layout.refinements.widths[action.id] ?? "normal";
       if (!columnWidths[index] || rank[width] > rank[columnWidths[index]])
         columnWidths[index] = width;
     });
-  }
+    return { dish, layout };
+  });
   const width = columnWidths.length + 1;
   return (
     <div
@@ -433,10 +448,11 @@ export function UnifiedTable({
             ))}
           </tr>
         </thead>
-        {dishes.map((dish) => (
+        {entries.map(({ dish, layout }) => (
           <DishRows
             key={dish.key}
             dish={dish}
+            layout={layout}
             width={width}
             columnWidths={columnWidths}
             referenceMode={referenceMode}
