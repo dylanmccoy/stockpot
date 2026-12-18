@@ -1,5 +1,6 @@
 """Recipe API route handlers."""
 
+from hashlib import sha256
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -33,7 +34,9 @@ from app.schemas import (
     ResolvedRecipe,
 )
 from app.security import CurrentUser, get_current_user
+from app.schemas.prepared_stock import PreparedUse
 from app.schemas.recipe import RecipeComponentPlan
+from app.services import prepared_stock
 from app.services.recipe_access import RECIPE_OPTIONS, ensure_step_records as _ensure_step_records, get_recipe as _get_or_404
 from app.services.recipe_choices import resolve_ingredients, resolved_recipe
 from app.services.recipe_components import component_plan, planned_requirements, save_composition
@@ -173,6 +176,35 @@ def _ingredient_signature(values: dict) -> tuple:
     )
 
 
+def _prepare_reconciliation(
+    reserved: list[int], existing: dict[int, object], kind: str
+) -> tuple[set[int], set[int]]:
+    if len(reserved) != len(set(reserved)) or any(
+        identity not in existing for identity in reserved
+    ):
+        raise _identity_error(kind)
+    return set(reserved), set(existing)
+
+
+def _match_reconciled_row(
+    identity: int | None,
+    existing: dict[int, object],
+    unused: set[int],
+    kind: str,
+    fallback,
+):
+    if identity is not None:
+        row = existing.get(identity)
+        if row is None or identity not in unused:
+            raise _identity_error(kind)
+        unused.remove(identity)
+        return row
+    row = fallback()
+    if row is not None:
+        unused.remove(row.id)
+    return row
+
+
 def _reconcile_ingredients(
     recipe: Recipe,
     elements: list[RecipeIngredientIn | str],
@@ -183,44 +215,40 @@ def _reconcile_ingredients(
     desired = _build_ingredients(elements)
     existing = {row.id: row for row in recipe.ingredients}
     reserved = [values["id"] for values in desired if values["id"] is not None]
-    if len(reserved) != len(set(reserved)) or any(
-        identity not in existing for identity in reserved
-    ):
-        raise _identity_error("Ingredient")
-    reserved_ids = set(reserved)
-    unused = set(existing)
+    reserved_ids, unused = _prepare_reconciliation(reserved, existing, "Ingredient")
     result: list[RecipeIngredient] = []
     for position, values in enumerate(desired):
-        row = None
         identity = values.pop("id")
-        if identity is not None:
-            row = existing.get(identity)
-            if row is None or identity not in unused:
-                raise _identity_error("Ingredient")
-            unused.remove(identity)
-        elif not explicit_identities:
-            signature = _ingredient_signature(values)
-            row = next(
-                (
-                    candidate
-                    for candidate in recipe.ingredients
-                    if candidate.id in unused
-                    and candidate.id not in reserved_ids
-                    and _ingredient_signature(
-                        {
-                            "quantity": candidate.quantity,
-                            "unit": candidate.unit,
-                            "item": candidate.item,
-                            "note": candidate.note,
-                            "raw_text": candidate.raw_text,
-                        }
-                    )
-                    == signature
-                ),
-                None,
-            )
-            if row is not None:
-                unused.remove(row.id)
+        signature = _ingredient_signature(values)
+        row = _match_reconciled_row(
+            identity,
+            existing,
+            unused,
+            "Ingredient",
+            lambda sig=signature: (
+                None
+                if explicit_identities
+                else next(
+                    (
+                        candidate
+                        for candidate in recipe.ingredients
+                        if candidate.id in unused
+                        and candidate.id not in reserved_ids
+                        and _ingredient_signature(
+                            {
+                                "quantity": candidate.quantity,
+                                "unit": candidate.unit,
+                                "item": candidate.item,
+                                "note": candidate.note,
+                                "raw_text": candidate.raw_text,
+                            }
+                        )
+                        == sig
+                    ),
+                    None,
+                )
+            ),
+        )
         if row is None:
             row = RecipeIngredient(
                 id=_next_ingredient_id(id_sequence),
@@ -254,35 +282,32 @@ def _reconcile_steps(
     explicit_identities: bool,
 ) -> list[RecipeStep]:
     existing = {step.id: step for step in recipe.step_records}
-    reserved = [identity for identity, _ in _step_values(elements) if identity is not None]
-    if len(reserved) != len(set(reserved)) or any(
-        identity not in existing for identity in reserved
-    ):
-        raise _identity_error("Step")
-    reserved_ids = set(reserved)
-    unused = set(existing)
+    values = _step_values(elements)
+    reserved = [identity for identity, _ in values if identity is not None]
+    reserved_ids, unused = _prepare_reconciliation(reserved, existing, "Step")
     result: list[RecipeStep] = []
     texts: list[str] = []
-    for position, (identity, text) in enumerate(_step_values(elements)):
-        step = None
-        if identity is not None:
-            step = existing.get(identity)
-            if step is None or identity not in unused:
-                raise _identity_error("Step")
-            unused.remove(identity)
-        elif not explicit_identities:
-            step = next(
-                (
-                    candidate
-                    for candidate in recipe.step_records
-                    if candidate.id in unused
-                    and candidate.id not in reserved_ids
-                    and candidate.text == text
-                ),
-                None,
-            )
-            if step is not None:
-                unused.remove(step.id)
+    for position, (identity, text) in enumerate(values):
+        step = _match_reconciled_row(
+            identity,
+            existing,
+            unused,
+            "Step",
+            lambda target=text: (
+                None
+                if explicit_identities
+                else next(
+                    (
+                        candidate
+                        for candidate in recipe.step_records
+                        if candidate.id in unused
+                        and candidate.id not in reserved_ids
+                        and candidate.text == target
+                    ),
+                    None,
+                )
+            ),
+        )
         if step is None:
             step = RecipeStep(position=position, text=text)
         else:
@@ -300,6 +325,190 @@ def _reconcile_steps(
     return result
 
 
+def _resolve_step_links(
+    steps: list[RecipeStep],
+    step_ids: set[int],
+    ids: list[int],
+    positions: list[int],
+    consumer: int,
+    kind: str,
+) -> list[int]:
+    if any(pos >= len(steps) for pos in positions):
+        raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown {kind} position")
+    result = ids + [steps[pos].id for pos in positions]
+    if len(result) != len(set(result)) or not set(result) <= step_ids:
+        raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown or repeated {kind}")
+    return result
+
+
+def _resolve_action_source(
+    entry,
+    *,
+    consumer: int,
+    kind: str,
+    ingredients: list[RecipeIngredient],
+    steps: list[RecipeStep],
+    ingredient_ids: list[int],
+    result_ids: list[int],
+) -> tuple[int | None, list[int]]:
+    if (entry.source_id is None) == (entry.source_position is None):
+        raise HTTPException(status_code=422, detail=f"Step {consumer}: choose one {kind} source")
+    pool, allowed = (
+        (ingredients, ingredient_ids)
+        if entry.source == "ingredient"
+        else (steps, result_ids)
+    )
+    identity = entry.source_id
+    if entry.source_position is not None:
+        if entry.source_position >= len(pool):
+            raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown {kind} source")
+        identity = pool[entry.source_position].id
+    return identity, allowed
+
+
+def _resolve_allocations(
+    action,
+    *,
+    consumer: int,
+    ingredients: list[RecipeIngredient],
+    steps: list[RecipeStep],
+    ingredient_ids: list[int],
+    result_ids: list[int],
+) -> list[dict]:
+    resolved_allocations = []
+    seen_allocations = set()
+    for allocation in action.allocations:
+        identity, allowed = _resolve_action_source(
+            allocation,
+            consumer=consumer,
+            kind="allocation",
+            ingredients=ingredients,
+            steps=steps,
+            ingredient_ids=ingredient_ids,
+            result_ids=result_ids,
+        )
+        key = (allocation.source, identity)
+        if identity not in allowed or key in seen_allocations:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Step {consumer}: invalid or repeated allocation source",
+            )
+        if allocation.mode in ("remainder", "to_taste") and allocation.amount is not None:
+            raise HTTPException(status_code=422, detail=f"Step {consumer}: unexpected allocation amount")
+        if allocation.mode in ("amount", "proportion") and allocation.amount is None:
+            raise HTTPException(status_code=422, detail=f"Step {consumer}: allocation amount required")
+        seen_allocations.add(key)
+        resolved_allocations.append(
+            allocation.model_dump(exclude={"source_position"}) | {"source_id": identity}
+        )
+    return resolved_allocations
+
+
+def _resolve_mentions(
+    action,
+    step: RecipeStep,
+    *,
+    consumer: int,
+    ingredients: list[RecipeIngredient],
+    steps: list[RecipeStep],
+    ingredient_ids: list[int],
+    result_ids: list[int],
+) -> list[dict]:
+    mentions = []
+    previous_end = 0
+    encoded = step.text.encode("utf-16-le")
+    prior_step_ids = {s.id for s in steps[: consumer - 1]}
+    for mention in sorted(action.mentions, key=lambda m: m.start):
+        identity, allowed = _resolve_action_source(
+            mention,
+            consumer=consumer,
+            kind="mention",
+            ingredients=ingredients,
+            steps=steps,
+            ingredient_ids=ingredient_ids,
+            result_ids=result_ids,
+        )
+        if mention.source == "result" and identity not in prior_step_ids:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Step {consumer}: move the result before this step or remove its mention",
+            )
+        if identity not in allowed or not previous_end <= mention.start < mention.end <= len(encoded) // 2:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Step {consumer}: invalid mention; repair the linked input",
+            )
+        try:
+            encoded[mention.start * 2 : mention.end * 2].decode("utf-16-le")
+        except UnicodeDecodeError:
+            raise HTTPException(status_code=422, detail=f"Step {consumer}: invalid mention span") from None
+        mentions.append(
+            {"source": mention.source, "source_id": identity, "start": mention.start, "end": mention.end}
+        )
+        previous_end = mention.end
+    return mentions
+
+
+def _validate_step_graph(steps: list[RecipeStep], valid_ingredient_ids: set[int]) -> None:
+    by_id = {step.id: step for step in steps}
+    positions = {step.id: index for index, step in enumerate(steps)}
+    edges: dict[int, list[int]] = {}
+    for step in steps:
+        if not step.action:
+            edges[step.id] = []
+            continue
+        data = step.action.data
+        if not step.text.strip():
+            raise HTTPException(status_code=422, detail="A structured action requires a full instruction")
+        if not set(data["ingredient_ids"]) <= valid_ingredient_ids:
+            raise _identity_error("Action ingredient")
+        inputs = data.get("input_step_ids", [])
+        dependencies = inputs + data.get("prerequisite_step_ids", [])
+        for ref in dependencies:
+            if ref not in by_id:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Step {positions[step.id] + 1} references a missing step",
+                )
+        for ref in inputs:
+            if not by_id[ref].action or not by_id[ref].action.data.get("output_name"):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Step {positions[step.id] + 1} requires a named output from step {positions[ref] + 1}",
+                )
+        edges[step.id] = dependencies
+
+    visiting: set[int] = set()
+    visited: set[int] = set()
+
+    def visit(identity: int) -> None:
+        if identity in visiting:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Dependency cycle involving step {positions[identity] + 1}",
+            )
+        if identity in visited:
+            return
+        visiting.add(identity)
+        for prerequisite in edges[identity]:
+            visit(prerequisite)
+        visiting.remove(identity)
+        visited.add(identity)
+
+    for step in steps:
+        visit(step.id)
+    for identity, dependencies in edges.items():
+        for prerequisite in dependencies:
+            if positions[prerequisite] >= positions[identity]:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Step {positions[identity] + 1} must follow step "
+                        f"{positions[prerequisite] + 1}; reorder or remove the link"
+                    ),
+                )
+
+
 def _apply_actions(
     steps: list[RecipeStep],
     elements: list[str | RecipeStepIn],
@@ -309,17 +518,8 @@ def _apply_actions(
     valid_ids = {row.id for row in ingredients}
     step_ids = {step.id for step in steps}
 
-    def resolve(ids: list[int], positions: list[int], consumer: int, kind: str) -> list[int]:
-        if any(pos >= len(steps) for pos in positions):
-            raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown {kind} position")
-        result = ids + [steps[pos].id for pos in positions]
-        if len(result) != len(set(result)) or not set(result) <= step_ids:
-            raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown or repeated {kind}")
-        return result
-
     for consumer, (step, element) in enumerate(zip(steps, elements, strict=True), start=1):
-        supplied = isinstance(element, RecipeStepIn) and "action" in element.model_fields_set
-        if not supplied:
+        if not (isinstance(element, RecipeStepIn) and "action" in element.model_fields_set):
             continue
         action = element.action
         if action is None:
@@ -337,108 +537,41 @@ def _apply_actions(
             "input_step_positions", "prerequisite_step_ids", "prerequisite_step_positions", "allocations", "mentions",
         })
         data["ingredient_ids"] = ids
-        result_ids = resolve(action.input_step_ids, action.input_step_positions, consumer, "result")
-        resolved_allocations = []
-        seen_allocations = set()
-        for allocation in action.allocations:
-            if (allocation.source_id is None) == (allocation.source_position is None):
-                raise HTTPException(status_code=422, detail=f"Step {consumer}: choose one allocation source")
-            if allocation.source == "ingredient":
-                pool = ingredients
-                allowed = ids
-            else:
-                pool = steps
-                allowed = result_ids
-            identity = allocation.source_id
-            if allocation.source_position is not None:
-                if allocation.source_position >= len(pool):
-                    raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown allocation source")
-                identity = pool[allocation.source_position].id
-            key = (allocation.source, identity)
-            if identity not in allowed or key in seen_allocations:
-                raise HTTPException(status_code=422, detail=f"Step {consumer}: invalid or repeated allocation source")
-            if allocation.mode in ("remainder", "to_taste") and allocation.amount is not None:
-                raise HTTPException(status_code=422, detail=f"Step {consumer}: unexpected allocation amount")
-            if allocation.mode in ("amount", "proportion") and allocation.amount is None:
-                raise HTTPException(status_code=422, detail=f"Step {consumer}: allocation amount required")
-            seen_allocations.add(key)
-            resolved_allocations.append(allocation.model_dump(exclude={"source_position"}) | {"source_id": identity})
-        data["allocations"] = resolved_allocations
-        mentions = []
-        previous_end = 0
-        encoded = step.text.encode("utf-16-le")
-        for mention in sorted(action.mentions, key=lambda m: m.start):
-            pool = ingredients if mention.source == "ingredient" else steps
-            allowed = ids if mention.source == "ingredient" else result_ids
-            if (mention.source_id is None) == (mention.source_position is None):
-                raise HTTPException(status_code=422, detail=f"Step {consumer}: choose one mention source")
-            identity = mention.source_id
-            if mention.source_position is not None:
-                if mention.source_position >= len(pool):
-                    raise HTTPException(status_code=422, detail=f"Step {consumer}: unknown mention source")
-                identity = pool[mention.source_position].id
-            if mention.source == "result" and identity not in {s.id for s in steps[:consumer - 1]}:
-                raise HTTPException(status_code=422, detail=f"Step {consumer}: move the result before this step or remove its mention")
-            if identity not in allowed or not previous_end <= mention.start < mention.end <= len(encoded) // 2:
-                raise HTTPException(status_code=422, detail=f"Step {consumer}: invalid mention; repair the linked input")
-            try:
-                encoded[mention.start * 2:mention.end * 2].decode("utf-16-le")
-            except UnicodeDecodeError:
-                raise HTTPException(status_code=422, detail=f"Step {consumer}: invalid mention span") from None
-            mentions.append({"source": mention.source, "source_id": identity, "start": mention.start, "end": mention.end})
-            previous_end = mention.end
-        data["mentions"] = mentions
+        result_ids = _resolve_step_links(
+            steps, step_ids, action.input_step_ids, action.input_step_positions, consumer, "result"
+        )
+        data["allocations"] = _resolve_allocations(
+            action,
+            consumer=consumer,
+            ingredients=ingredients,
+            steps=steps,
+            ingredient_ids=ids,
+            result_ids=result_ids,
+        )
+        data["mentions"] = _resolve_mentions(
+            action,
+            step,
+            consumer=consumer,
+            ingredients=ingredients,
+            steps=steps,
+            ingredient_ids=ids,
+            result_ids=result_ids,
+        )
         data["input_step_ids"] = result_ids
-        data["prerequisite_step_ids"] = resolve(
-            action.prerequisite_step_ids, action.prerequisite_step_positions, consumer, "prerequisite"
+        data["prerequisite_step_ids"] = _resolve_step_links(
+            steps,
+            step_ids,
+            action.prerequisite_step_ids,
+            action.prerequisite_step_positions,
+            consumer,
+            "prerequisite",
         )
         if step.action is None:
             step.action = RecipeStepAction(data=data)
         else:
             step.action.data = data
 
-    by_id = {step.id: step for step in steps}
-    positions = {step.id: index for index, step in enumerate(steps)}
-    edges: dict[int, list[int]] = {}
-    for step in steps:
-        if not step.action:
-            edges[step.id] = []
-            continue
-        data = step.action.data
-        if not step.text.strip():
-            raise HTTPException(status_code=422, detail="A structured action requires a full instruction")
-        if not set(data["ingredient_ids"]) <= valid_ids:
-            raise _identity_error("Action ingredient")
-        inputs = data.get("input_step_ids", [])
-        dependencies = inputs + data.get("prerequisite_step_ids", [])
-        for ref in dependencies:
-            if ref not in by_id:
-                raise HTTPException(status_code=422, detail=f"Step {positions[step.id] + 1} references a missing step")
-        for ref in inputs:
-            if not by_id[ref].action or not by_id[ref].action.data.get("output_name"):
-                raise HTTPException(status_code=422, detail=f"Step {positions[step.id] + 1} requires a named output from step {positions[ref] + 1}")
-        edges[step.id] = dependencies
-
-    visiting: set[int] = set()
-    visited: set[int] = set()
-
-    def visit(identity: int) -> None:
-        if identity in visiting:
-            raise HTTPException(status_code=422, detail=f"Dependency cycle involving step {positions[identity] + 1}")
-        if identity in visited:
-            return
-        visiting.add(identity)
-        for prerequisite in edges[identity]:
-            visit(prerequisite)
-        visiting.remove(identity)
-        visited.add(identity)
-
-    for step in steps:
-        visit(step.id)
-    for identity, dependencies in edges.items():
-        for prerequisite in dependencies:
-            if positions[prerequisite] >= positions[identity]:
-                raise HTTPException(status_code=422, detail=f"Step {positions[identity] + 1} must follow step {positions[prerequisite] + 1}; reorder or remove the link")
+    _validate_step_graph(steps, valid_ids)
 
 
 def _stock_rows(db: Session) -> list[StockRow]:
@@ -641,16 +774,19 @@ def cook_recipe(
     db.add(log)
     db.flush()  # populate id / cooked_at; TransactionRoute owns the commit
     if payload.deduct:
-        from app.routers.prepared_stock import consume_prepared
-        from app.schemas.prepared_stock import PreparedUse
-        from hashlib import sha256
-
         for line in prepared.lines:
             if line["used"]:
                 key = sha256(line["key"].encode()).hexdigest()
-                consume_prepared(PreparedUse(request_key=f"cook:{log.id}:{key}",
-                                             stock_id=line["stock_id"], amount=line["used"],
-                                             unit=line["unit"]), current_user, db)
+                prepared_stock.consume_prepared(
+                    PreparedUse(
+                        request_key=f"cook:{log.id}:{key}",
+                        stock_id=line["stock_id"],
+                        amount=line["used"],
+                        unit=line["unit"],
+                    ),
+                    current_user,
+                    db,
+                )
     return log
 
 
