@@ -9,6 +9,7 @@ import { type TraceSelection } from "./EngineeringTable";
 import { RecipeLayout } from "./RecipeLayout";
 import styles from "./Cooking.module.css";
 import { CookingSchedule } from "./CookingSchedule";
+import { MealCompletionDialog } from "./MealCompletion";
 
 function useWakeLock(active: boolean) {
   const [unavailable, setUnavailable] = useState(false);
@@ -176,16 +177,17 @@ function SessionView({ id }: { id: number }) {
   const [label, setLabel] = useState("");
   const [minutes, setMinutes] = useState("5");
   const [confirmAbandon, setConfirmAbandon] = useState(false);
+  const [confirmComplete, setConfirmComplete] = useState(false);
   const [showEngineering, setShowEngineering] = useState(false);
   const [traceSelections, setTraceSelections] = useState<Record<number, TraceSelection | null>>({});
   const [pendingControl, setPendingControl] = useState<Omit<SessionChange, "revision"> | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const focusAfterAbandon = useRef(false);
+  const focusAfterClose = useRef(false);
   useEffect(() => {
     setPendingControl(null);
-    if (focusAfterAbandon.current && query.data?.progress.status === "abandoned") {
+    if (focusAfterClose.current && (query.data?.progress.status === "abandoned" || query.data?.progress.status === "completed")) {
       heading.current?.focus();
-      focusAfterAbandon.current = false;
+      focusAfterClose.current = false;
     }
   }, [query.data]);
   const active = query.data?.progress.status === "active";
@@ -199,7 +201,7 @@ function SessionView({ id }: { id: number }) {
       cookingSessionsApi.change(id, { ...body, revision: query.data!.revision }),
     onError: () => setPendingControl(null),
     onSuccess: (session: CookingSession) => {
-      if (session.progress.status === "abandoned") focusAfterAbandon.current = true;
+      if (session.progress.status === "abandoned") focusAfterClose.current = true;
       cache.setQueryData(["cooking-session", id], session);
       void cache.invalidateQueries({ queryKey: ["cooking-sessions"] });
       setConfirmAbandon(false);
@@ -220,8 +222,8 @@ function SessionView({ id }: { id: number }) {
       ? [...progress.checks, item]
       : progress.checks.filter((entry) => entry !== item);
   }
-  const abandoned = progress.status === "abandoned";
-  const disabled = change.isPending || abandoned;
+  const closed = progress.status === "abandoned" || progress.status === "completed";
+  const disabled = change.isPending || closed;
   return (
     <section className={styles.page}>
       <p><Link to="/cooking">All cooking sessions</Link></p>
@@ -234,7 +236,7 @@ function SessionView({ id }: { id: number }) {
           <button onClick={() => { change.reset(); void query.refetch(); }}>Reload session</button>
         </div>
       )}
-      {!abandoned && (
+      {!closed && (
         <div className={styles.controls}>
           <button disabled={disabled} onClick={() => act({ action: active ? "pause" : "resume" })}>
             {active ? "Pause session" : "Resume session"}
@@ -242,8 +244,11 @@ function SessionView({ id }: { id: number }) {
           <label><input type="checkbox" checked={progress.guidance} disabled={disabled}
             onChange={(event) => act({ action: "guidance", enabled: event.target.checked })} /> Track optional checks</label>
           <button disabled={disabled} onClick={() => setConfirmAbandon(true)}>Abandon session</button>
+          <button disabled={disabled} onClick={() => setConfirmComplete(true)}>Mark as cooked</button>
         </div>
       )}
+      {confirmComplete && <MealCompletionDialog id={id} onClose={() => setConfirmComplete(false)}
+        onRecorded={() => { focusAfterClose.current = true; setConfirmComplete(false); void query.refetch(); }} />}
       <Dialog open={confirmAbandon} onClose={() => setConfirmAbandon(false)} title="Abandon cooking session">
         <div className={styles.controls}>
           <p>Abandon this session? Recorded inventory use will remain recorded. Cooking history will stay unchanged.</p>
@@ -264,7 +269,7 @@ function SessionView({ id }: { id: number }) {
           </li>;
         })}</ul>
       </section>}
-      {!abandoned && <CookingSchedule schedule={query.data.schedule} dishes={snapshot.dishes}
+      {!closed && <CookingSchedule schedule={query.data.schedule} dishes={snapshot.dishes}
         request={progress.schedule_request}
         disabled={!active || disabled} onChange={act} />}
       {snapshot.dishes.map((dish, dishIndex) => (
@@ -312,7 +317,7 @@ function SessionView({ id }: { id: number }) {
       ))}
       <section className={styles.dish}>
         <h2>Timers</h2>
-        {progress.status !== "abandoned" && (
+        {!closed && (
           <form className={styles.controls} onSubmit={(event) => {
             event.preventDefault();
             const seconds = Math.round(Number(minutes) * 60);
@@ -330,7 +335,7 @@ function SessionView({ id }: { id: number }) {
             <strong>{timer.label}</strong>{" · "}
             {timer.status === "running" && seconds === 0 ? "Elapsed" : clockLabel(seconds)}
             {timer.status === "paused" && " (paused)"}
-            {!abandoned && <span className={styles.controls}>
+            {!closed && <span className={styles.controls}>
               <button disabled={disabled} onClick={() => act({ action: timer.status === "running" ? "timer_pause" : "timer_resume", timer_id: timer.id })}>
                 {timer.status === "running" ? "Pause timer" : "Resume timer"}
               </button>

@@ -5,6 +5,7 @@ import { cookLogsApi } from "../api/cookLogs";
 import { Button, CookLogRow } from "../components";
 import type { CookLogRead } from "../types";
 import styles from "./History.module.css";
+import { MealHistory } from "./MealHistory";
 
 // Global household activity log (spec §10.8): every cook across all recipes,
 // newest first, paged in on demand with a running "showing X of total". Each
@@ -54,6 +55,7 @@ export default function History() {
         <h1>History</h1>
       </header>
 
+      <MealHistory />
       {query.isPending && (
         <p role="status" className={styles.muted}>
           Loading history…

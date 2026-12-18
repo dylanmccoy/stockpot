@@ -6,7 +6,7 @@ from math import isclose, isfinite
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import PreparedStock
+from app.models import PreparedEvent, PreparedStock
 from app.normalize import normalize_name
 from app.services.inventory_math import ReqLine
 from app.units import bucket_of, to_base
@@ -72,3 +72,33 @@ class PreparedPlan:
     def validate_choices(self):
         if self.choices.keys() - self.used_choices:
             raise HTTPException(409, "A component allocation changed. Review the plan.")
+
+
+def _retry(db, payload, kind):
+    data = {"kind": kind, **payload.model_dump(mode="json")}
+    event = db.scalar(select(PreparedEvent).where(PreparedEvent.request_key == payload.request_key))
+    if event and event.data != data:
+        raise HTTPException(409, "This request key was already used for a different event.")
+    return event, data
+
+
+def _record(db, current_user, stock, data):
+    event = PreparedEvent(request_key=data["request_key"], data=data,
+                          stock_id=stock.id if stock else None, created_by_id=current_user.id)
+    db.add(event)
+    db.flush()
+    return {"event_id": event.id, "stock_id": event.stock_id, "record": event.data}
+
+
+def consume_prepared(payload, current_user, db):
+    event, data = _retry(db, payload, "use")
+    if event:
+        return {"event_id": event.id, "stock_id": event.stock_id, "record": event.data}
+    stock = db.get(PreparedStock, payload.stock_id)
+    if not stock or stock.unit_bucket != bucket_of(payload.unit):
+        raise HTTPException(422, "Prepared stock and a compatible unit are required.")
+    amount = base_amount(payload.amount, payload.unit)
+    if amount > stock.quantity_base:
+        raise HTTPException(409, "There is insufficient prepared stock.")
+    stock.quantity_base -= amount
+    return _record(db, current_user, stock, data)

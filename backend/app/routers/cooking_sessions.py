@@ -12,6 +12,9 @@ from app.models import CookingSession, Meal
 from app.database import SessionDep, TransactionRoute
 from app.models import _utcnow
 from app.schemas.cooking_sessions import SessionChange, SessionRead, SessionStart
+from app.schemas.meal_completion import CompletionRead, CompletionRequest, CompletionReview
+from app.models import MealCompletion
+from app.services.meal_completion import complete, review
 from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
 from app.services.recipe_access import get_recipe
@@ -78,15 +81,23 @@ def _snapshot_recipe(db, recipe_id, multiplier, selections, created_at=None):
     }
 
 
-def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, prepared=None, position=0):
+def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, prepared=None, position=0, groups=None):
     """Snapshot each linked preparation once at its resolved scale."""
     from app.services.recipe_components import component_plan
 
     root = _snapshot_recipe(db, recipe_id, multiplier, selections, created_at)
     recipe = get_recipe(db, recipe_id)
-    _, batches, issues, _ = component_plan(db, recipe, multiplier, selections, prepared, (position,))
+    requirements, batches, issues, _ = component_plan(db, recipe, multiplier, selections, prepared, (position,))
     if issues:
         raise HTTPException(status_code=409, detail="; ".join(issues))
+    if groups is not None:
+        from dataclasses import asdict
+        lines = []
+        for requirement in requirements:
+            row = asdict(requirement)
+            row['ingredient_id'] = 1 + sum(len(group['lines']) for group in groups) + len(lines)
+            lines.append(row)
+        groups.append({'recipe_id': recipe_id, 'title': root['title'], 'position': position, 'lines': lines})
     root["component_parent_index"] = None
     root["component_path"] = None
     dishes = [root]
@@ -105,8 +116,9 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
         raise HTTPException(status_code=422, detail="Choose a recipe, meal, or dishes")
     from app.services.prepared_stock import PreparedPlan
     prepared = PreparedPlan(db, payload.component_sources)
+    groups = []
     if payload.recipe_id is not None:
-        dishes = _snapshot_dishes(db, payload.recipe_id, payload.multiplier, payload.selections, prepared=prepared)
+        dishes = _snapshot_dishes(db, payload.recipe_id, payload.multiplier, payload.selections, prepared=prepared, groups=groups)
         title = dishes[0]["title"]
     else:
         if payload.meal_id is not None:
@@ -129,7 +141,7 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
             scale = meal_serving_multiplier(recipe, dish)
             group = _snapshot_dishes(
                 db, dish.recipe_id, scale * payload.multiplier, dish.selections,
-                dish.recipe_created_at, prepared, position,
+                dish.recipe_created_at, prepared, position, groups,
             )
             offset = len(dishes)
             for member in group:
@@ -141,7 +153,7 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
     session = CookingSession(
         created_by_id=current_user.id, created_at=now, updated_at=now, revision=1,
         snapshot={"title": title, "meal_id": payload.meal_id, "dishes": dishes,
-                  "components": prepared.lines},
+                  "components": prepared.lines, "requirements": groups},
         progress={"status": "active", "guidance": False, "checks": [], "timers": []},
     )
     db.add(session)
@@ -154,9 +166,38 @@ def list_sessions(db: SessionDep, recipe_id: int | None = Query(default=None, gt
     rows = db.scalars(select(CookingSession).order_by(CookingSession.updated_at.desc(), CookingSession.id.desc()))
     return [
         _read(row) for row in rows
-        if row.progress["status"] != "abandoned"
+        if row.progress["status"] not in ("abandoned", "completed")
         and (recipe_id is None or any(d["recipe_id"] == recipe_id for d in row.snapshot["dishes"]))
     ]
+
+
+@router.get("/history", response_model=list[CompletionRead])
+def completion_history(db: SessionDep):
+    return [row.result for row in db.scalars(
+        select(MealCompletion).order_by(MealCompletion.created_at.desc(), MealCompletion.id.desc())
+    )]
+
+
+@router.get("/{session_id}/completion", response_model=CompletionReview)
+def review_completion(session_id: int, db: SessionDep):
+    session = _get(db, session_id)
+    if session.progress["status"] not in ("active", "paused"):
+        raise HTTPException(409, "This session is closed.")
+    return review(session, db)
+
+
+@router.post("/{session_id}/completion", status_code=201, response_model=CompletionRead)
+def record_completion(session_id: int, payload: CompletionRequest, current_user: CurrentUser, db: SessionDep):
+    session = _get(db, session_id)
+    try:
+        return complete(session, payload, current_user, db)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        db.rollback()
+        return JSONResponse(status_code=409, content={
+            "detail": exc.detail, "current": _read(session).model_dump(mode="json"),
+        })
 
 
 @router.get("/{session_id}", response_model=SessionRead)
@@ -185,8 +226,8 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
             "current": _read(session).model_dump(mode="json"),
         })
     progress = dict(session.progress)
-    if progress["status"] == "abandoned":
-        raise HTTPException(status_code=409, detail="This session was abandoned.")
+    if progress["status"] in ("abandoned", "completed"):
+        raise HTTPException(status_code=409, detail="This session is closed.")
     now = _utcnow()
     action = payload.action
     if action == "prepared_use":

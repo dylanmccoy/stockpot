@@ -105,6 +105,10 @@ __all__ = [
     "CookDeductionRead",
     "CookLogRead",
     "CookLogList",
+    # Meal completion
+    "CompletionRead",
+    "CompletionRequest",
+    "CompletionReview",
     # Meals
     "MealGroceryRequest",
     "MealRequirement",
@@ -128,3 +132,4 @@ __all__ = [
 ]
 
 from app.schemas.cooking_sessions import SessionChange, SessionRead, SessionStart
+from app.schemas.meal_completion import CompletionRead, CompletionRequest, CompletionReview
