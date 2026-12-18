@@ -29,9 +29,11 @@ test("export a manual prompt and review its response without a provider", async 
     .getByLabel("Source text")
     .fill("Toast bread\n1 slice bread\nToast bread.");
   await page
-    .getByLabel("Source URL")
+    .getByLabel("Source URL", { exact: true })
     .fill("https://example.org/private-source");
-  await page.getByLabel("Attribution").fill("Private household name");
+  await page
+    .getByLabel("Attribution", { exact: true })
+    .fill("Private household name");
   await page.getByRole("button", { name: "Create review draft" }).click();
   const preview = page.getByLabel("Portable prompt preview");
   await expect(preview).toBeVisible();
