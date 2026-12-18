@@ -67,5 +67,3 @@ def record_yield(payload: PreparedYield, current_user: CurrentUser, db: SessionD
 @router.post("/use", status_code=201, response_model=PreparedEventRead)
 def use_prepared(payload: PreparedUse, current_user: CurrentUser, db: SessionDep):
     return consume_prepared(payload, current_user, db)
-
-
