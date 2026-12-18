@@ -591,6 +591,45 @@ export interface CookingSchedule {
   }>;
 }
 
+export interface CompletionRequirement {
+  ingredient_id: number;
+  item: string;
+  normalized_name: string;
+  quantity: number | null;
+  unit: string | null;
+  requested_base?: number | null;
+  deducted_base?: number | null;
+  base_unit?: string | null;
+}
+export interface DishRequirements {
+  position?: number | null;
+  recipe_id: number;
+  title: string;
+  lines: CompletionRequirement[];
+}
+export interface CompletionReview {
+  session_id: number;
+  revision: number;
+  title: string;
+  dishes: DishRequirements[];
+  availability: AvailabilityLine[];
+  prepared: Array<{ dish_title?: string | null; key: string; title: string; unit: string; requested: number; need_base: number;
+    have_base: number; compatible: boolean; base_unit: string; stock_id: number | null }>;
+}
+export interface MealCompletion {
+  id: number;
+  session_id: number;
+  meal_id: number | null;
+  title: string;
+  deducted: boolean;
+  created_at: string;
+  dishes: DishRequirements[];
+  deductions: CookDeductionRead[];
+  prepared_used: string[];
+  prepared: Array<{ dish_title?: string | null; key: string; title: string; unit: string; requested: number; deducted: number;
+    before: number | null; after: number | null; event_id: number | null; reason: string }>;
+}
+
 export interface CookingSession {
   id: number;
   revision: number;
@@ -606,6 +645,7 @@ export interface CookingSession {
     checks: string[];
     timers: CookingTimer[];
     prepared_used?: string[];
+    completion_id?: number | null;
   };
 }
 

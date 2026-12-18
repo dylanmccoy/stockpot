@@ -12,7 +12,7 @@ from app.models import CookingSession, Meal
 from app.database import SessionDep, TransactionRoute
 from app.models import _utcnow
 from app.schemas.cooking_sessions import SessionChange, SessionRead, SessionStart
-from app.schemas.meal_completion import CompletionRequest
+from app.schemas.meal_completion import CompletionRead, CompletionRequest, CompletionReview
 from app.models import MealCompletion
 from app.services.meal_completion import complete, review
 from app.schemas.recipe import RecipeRead
@@ -97,7 +97,7 @@ def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, pre
             row = asdict(requirement)
             row['ingredient_id'] = 1 + sum(len(group['lines']) for group in groups) + len(lines)
             lines.append(row)
-        groups.append({'recipe_id': recipe_id, 'title': root['title'], 'lines': lines})
+        groups.append({'recipe_id': recipe_id, 'title': root['title'], 'position': position, 'lines': lines})
     root["component_parent_index"] = None
     root["component_path"] = None
     dishes = [root]
@@ -171,14 +171,14 @@ def list_sessions(db: SessionDep, recipe_id: int | None = Query(default=None, gt
     ]
 
 
-@router.get("/history")
+@router.get("/history", response_model=list[CompletionRead])
 def completion_history(db: SessionDep):
     return [row.result for row in db.scalars(
         select(MealCompletion).order_by(MealCompletion.created_at.desc(), MealCompletion.id.desc())
     )]
 
 
-@router.get("/{session_id}/completion")
+@router.get("/{session_id}/completion", response_model=CompletionReview)
 def review_completion(session_id: int, db: SessionDep):
     session = _get(db, session_id)
     if session.progress["status"] not in ("active", "paused"):
@@ -186,9 +186,18 @@ def review_completion(session_id: int, db: SessionDep):
     return review(session, db)
 
 
-@router.post("/{session_id}/completion", status_code=201)
+@router.post("/{session_id}/completion", status_code=201, response_model=CompletionRead)
 def record_completion(session_id: int, payload: CompletionRequest, current_user: CurrentUser, db: SessionDep):
-    return complete(_get(db, session_id), payload, current_user, db)
+    session = _get(db, session_id)
+    try:
+        return complete(session, payload, current_user, db)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        db.rollback()
+        return JSONResponse(status_code=409, content={
+            "detail": exc.detail, "current": _read(session).model_dump(mode="json"),
+        })
 
 
 @router.get("/{session_id}", response_model=SessionRead)

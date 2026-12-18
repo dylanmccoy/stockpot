@@ -182,12 +182,12 @@ function SessionView({ id }: { id: number }) {
   const [traceSelections, setTraceSelections] = useState<Record<number, TraceSelection | null>>({});
   const [pendingControl, setPendingControl] = useState<Omit<SessionChange, "revision"> | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const focusAfterAbandon = useRef(false);
+  const focusAfterClose = useRef(false);
   useEffect(() => {
     setPendingControl(null);
-    if (focusAfterAbandon.current && query.data?.progress.status === "abandoned") {
+    if (focusAfterClose.current && (query.data?.progress.status === "abandoned" || query.data?.progress.status === "completed")) {
       heading.current?.focus();
-      focusAfterAbandon.current = false;
+      focusAfterClose.current = false;
     }
   }, [query.data]);
   const active = query.data?.progress.status === "active";
@@ -201,7 +201,7 @@ function SessionView({ id }: { id: number }) {
       cookingSessionsApi.change(id, { ...body, revision: query.data!.revision }),
     onError: () => setPendingControl(null),
     onSuccess: (session: CookingSession) => {
-      if (session.progress.status === "abandoned") focusAfterAbandon.current = true;
+      if (session.progress.status === "abandoned") focusAfterClose.current = true;
       cache.setQueryData(["cooking-session", id], session);
       void cache.invalidateQueries({ queryKey: ["cooking-sessions"] });
       setConfirmAbandon(false);
@@ -248,7 +248,7 @@ function SessionView({ id }: { id: number }) {
         </div>
       )}
       {confirmComplete && <MealCompletionDialog id={id} onClose={() => setConfirmComplete(false)}
-        onRecorded={() => { setConfirmComplete(false); void query.refetch(); }} />}
+        onRecorded={() => { focusAfterClose.current = true; setConfirmComplete(false); void query.refetch(); }} />}
       <Dialog open={confirmAbandon} onClose={() => setConfirmAbandon(false)} title="Abandon cooking session">
         <div className={styles.controls}>
           <p>Abandon this session? Recorded inventory use will remain recorded. Cooking history will stay unchanged.</p>
@@ -269,7 +269,7 @@ function SessionView({ id }: { id: number }) {
           </li>;
         })}</ul>
       </section>}
-      {!abandoned && <CookingSchedule schedule={query.data.schedule} dishes={snapshot.dishes}
+      {!closed && <CookingSchedule schedule={query.data.schedule} dishes={snapshot.dishes}
         request={progress.schedule_request}
         disabled={!active || disabled} onChange={act} />}
       {snapshot.dishes.map((dish, dishIndex) => (

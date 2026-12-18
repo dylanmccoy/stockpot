@@ -861,6 +861,12 @@ The schedule's `optimal` flag indicates whether the planner proved the shortest
 finish. Larger plans can use a feasible estimate without that guarantee, in
 which case `earliest_finish` is null and `finish` describes the current plan.
 
+### Meal completion
+
+`GET /api/cooking-sessions/{id}/completion` returns the frozen dish requirements and current raw and prepared stock review. `POST` accepts a UUID `request_key`, session `revision` and `deduct` flag. The server rechecks stock in the transaction, clamps deductions and records one completion per session. Repeating the same request returns the original record. Conflicts return 409 with `detail` and `current` session.
+
+`GET /api/cooking-sessions/history` returns completion records with dish requirements, canonical requested and deducted amounts, inventory changes and prepared-stock events. Previously recorded prepared use is identified without deducting it again. Completed sessions have status `completed` and may include `completion_id`.
+
 ## 6. Error model & catalog
 
 `api/client.ts` normalizes every non-2xx response into

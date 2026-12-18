@@ -3,6 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { mealCompletionApi } from "../api/mealCompletion";
 import { formatQuantity, formatDateTime } from "../lib/format";
 
+function amount(value: number | null | undefined, unit: string | null | undefined) {
+  return value === null || value === undefined ? "—" : [formatQuantity(value, unit ?? null), unit].filter(Boolean).join(" ");
+}
+
 export function MealHistory() {
   const query = useQuery({ queryKey: ["meal-history"], queryFn: ({ signal }) => mealCompletionApi.history(signal) });
   if (query.isPending) return <p role="status">Loading meal history…</p>;
@@ -16,16 +20,20 @@ export function MealHistory() {
         <p><Link to={`/cooking/${record.session_id}`}>View recorded session</Link></p>
         <h3>Dishes</h3>
         <ul>{record.dishes.map((dish, index) => <li key={index}>{dish.title}
-          <ul>{dish.lines.map((line) => <li key={line.ingredient_id}>{line.quantity === null ? "To taste" : formatQuantity(line.quantity, line.unit)} {line.unit} {line.item}</li>)}</ul>
+          <ul>{dish.lines.map((line) => <li key={line.ingredient_id}>
+            {line.item} · {line.quantity === null ? "To taste" : amount(line.requested_base, line.base_unit)}
+            {record.deducted && line.deducted_base !== null && line.deducted_base !== undefined && ` · deducted ${amount(line.deducted_base, line.base_unit)}`}
+          </li>)}</ul>
         </li>)}</ul>
         <h3>Inventory changes</h3>
         <ul>{record.deductions.map((line, index) => <li key={index}>
-          {line.item} · requested {line.requested ?? "—"} {line.requested_unit} · deducted {line.deducted ?? 0} {line.deducted_unit}
-          {line.before !== null && ` · ${line.before} → ${line.after}`} · {line.reason}
+          {line.item} · requested {amount(line.requested, line.requested_unit)} · deducted {amount(line.deducted, line.deducted_unit)}
+          {line.before !== null && ` · ${amount(line.before, line.inventory_unit)} → ${amount(line.after, line.inventory_unit)}`} · {line.reason}
         </li>)}</ul>
-        {record.prepared.length > 0 && <ul>{record.prepared.map((line, index) => <li key={index}>
-          {line.title} · {line.requested} {line.unit} · {line.before} → {line.after}
-        </li>)}</ul>}
+        {record.prepared.length > 0 && <><h3>Prepared stock</h3><ul>{record.prepared.map((line, index) => <li key={index}>
+          {line.title}{line.dish_title && ` for ${line.dish_title}`} · requested {amount(line.requested, line.unit)} · deducted {amount(line.deducted, line.unit)}
+          {line.before !== null && ` · ${amount(line.before, line.unit)} → ${amount(line.after, line.unit)}`} · {line.reason}
+        </li>)}</ul></>}
       </details>
     </li>)}</ul>
   </section>;

@@ -48,6 +48,7 @@ def test_review_rechecks_and_attributes_frozen_dishes(auth_client):
     assert result.status_code == 201, result.text
     record = result.json()
     assert [d["title"] for d in record["dishes"]] == ["Pasta", "Bread"]
+    assert [d["lines"][0]["deducted_base"] for d in record["dishes"]] == [100, 175]
     assert record["deductions"][0]["requested"] == 300
     assert record["deductions"][0]["deducted"] == 275
     assert record["deductions"][0]["before"] == 275
@@ -73,7 +74,10 @@ def test_record_without_deduction_and_stale_revision(auth_client):
         "revision": session["revision"], "action": "pause"
     })
     assert changed.status_code == 200
-    assert auth_client.post(endpoint(session), json=body).status_code == 409
+    conflict = auth_client.post(endpoint(session), json=body)
+    assert conflict.status_code == 409
+    assert conflict.json()["current"]["revision"] == changed.json()["revision"]
+    assert isinstance(conflict.json()["detail"], str)
     body["revision"] = changed.json()["revision"]
     result = auth_client.post(endpoint(session), json=body)
     assert result.status_code == 201, result.text
@@ -138,3 +142,58 @@ def test_concurrent_completion_is_once_on_file_database(tmp_path):
 def test_completion_requires_authentication(client):
     assert client.get("/api/cooking-sessions/history").status_code == 401
     assert client.post("/api/cooking-sessions/1/completion", json={}).status_code == 401
+
+
+def test_prepared_shortfall_in_converted_units_and_recorded_use(auth_client):
+    from app.services.prepared_stock import base_amount
+
+    sauce = create(auth_client, "Sauce", yield_quantity=9, yield_unit="tsp")
+    parent = create(auth_client, "Pasta", components=[link(sauce, 9, "tsp")])
+    credit_response = auth_client.post("/api/prepared-stock/yield", json={
+        "request_key": "sauce-yield", "recipe_id": sauce["id"],
+        "recipe_created_at": sauce["created_at"], "actual": 9, "used_now": 0,
+        "retained": 9, "unit": "tsp",
+    })
+    assert credit_response.status_code == 201, credit_response.text
+    stock_id = credit_response.json()["stock_id"]
+    session = start(auth_client, [parent])
+    used = auth_client.post("/api/prepared-stock/use", json={
+        "request_key": "other-use", "stock_id": stock_id,
+        "amount": base_amount(9, "tsp") - 7, "unit": "ml",
+    })
+    assert used.status_code == 201, used.text
+    review = auth_client.get(endpoint(session)).json()
+    assert review["prepared"][0]["have_base"] == 7
+    assert review["prepared"][0]["dish_title"] == "Pasta"
+    result = auth_client.post(endpoint(session), json=request(session))
+    assert result.status_code == 201, result.text
+    record = result.json()["prepared"][0]
+    assert record["deducted"] == 7
+    assert record["before"] == 7
+    assert record["after"] == 0
+    assert record["reason"] == "clamped to 0"
+    assert record["dish_title"] == "Pasta"
+
+
+def test_already_recorded_prepared_use_is_not_deducted_twice(auth_client):
+    sauce = create(auth_client, "Sauce", yield_quantity=200, yield_unit="g")
+    parent = create(auth_client, "Pasta", components=[link(sauce, 100)])
+    assert credit(auth_client, sauce).status_code == 201
+    session = start(auth_client, [parent])
+    key = session["snapshot"]["components"][0]["key"]
+    used = auth_client.patch(f"/api/cooking-sessions/{session['id']}", json={
+        "revision": session["revision"], "action": "prepared_use", "item": key,
+    })
+    assert used.status_code == 200, used.text
+    session = used.json()
+    result = auth_client.post(endpoint(session), json=request(session, True))
+    assert result.status_code == 201, result.text
+    assert result.json()["prepared"][0]["reason"] == "recorded earlier"
+    assert auth_client.get("/api/prepared-stock").json()[0]["quantity_base"] == 50
+
+
+def test_legacy_snapshot_does_not_guess_prepared_parent():
+    from app.services.meal_completion import _parent_title
+
+    assert _parent_title("[1,\"Sauce\"]", [{"title": "Pasta"}, {"title": "Linked sauce"}]) is None
+    assert _parent_title("[3,\"Sauce\"]", [{"title": "Pasta", "position": 3}]) == "Pasta"

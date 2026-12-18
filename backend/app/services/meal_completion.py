@@ -1,11 +1,13 @@
 """Review and record a frozen cooking session in one request transaction."""
 
 from dataclasses import asdict
+from hashlib import sha256
+import json
 
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import InventoryItem, MealCompletion, PreparedStock, _utcnow
+from app.models import InventoryItem, MealCompletion, PreparedEvent, PreparedStock, _utcnow
 from app.services.inventory_math import ReqLine, StockRow, check_availability, deduct_calc
 from app.units import bucket_of, canon_unit
 from app.services.prepared_stock import base_amount
@@ -33,6 +35,11 @@ def _stock(db):
             for row in db.scalars(select(InventoryItem).order_by(InventoryItem.id))]
 
 
+def _parent_title(key, groups):
+    position = json.loads(key)[0]
+    return next((group["title"] for group in groups if group.get("position") == position), None)
+
+
 def review(session, db):
     groups, reqs = _requirements(session)
     available = check_availability(reqs, _stock(db))
@@ -47,6 +54,7 @@ def review(session, db):
         have = remaining.get(line["stock_id"], row.quantity_base if row else 0)
         compatible = bool(row and row.unit_bucket == bucket_of(line["unit"]))
         prepared.append({"key": line["key"], "title": line["title"], "unit": line["unit"],
+                         "dish_title": _parent_title(line["key"], groups),
                          "requested": line["used"], "need_base": needed, "have_base": have,
                          "base_unit": canon_unit(bucket_of(line["unit"])),
                          "compatible": compatible, "stock_id": line["stock_id"]})
@@ -91,9 +99,7 @@ def complete(session, payload, user, db):
             return prior.result
         raise HTTPException(409, "This session has already been recorded.")
     if session.revision != payload.revision or session.progress["status"] not in ("active", "paused"):
-        raise HTTPException(409, {"message": "This session changed. Reload and review before recording.",
-            "current": {"id": session.id, "revision": session.revision,
-                        "snapshot": session.snapshot, "progress": session.progress}})
+        raise HTTPException(409, "This session changed on another device. Reload and try again.")
     if db.scalar(select(MealCompletion).where(MealCompletion.request_key == str(payload.request_key))):
         raise HTTPException(409, "This completion identity was already used.")
     groups, reqs = _requirements(session)
@@ -107,8 +113,18 @@ def complete(session, payload, user, db):
             row.updated_at = now
 
     prepared_records = []
+    for line in session.snapshot.get("components", []):
+        if line["key"] not in session.progress.get("prepared_used", []):
+            continue
+        key = sha256(line["key"].encode()).hexdigest()
+        event = db.scalar(select(PreparedEvent).where(PreparedEvent.request_key == f"session:{session.id}:{key}"))
+        if event:
+            amount = base_amount(line["used"], line["unit"])
+            prepared_records.append({"title": line["title"], "dish_title": _parent_title(line["key"], groups),
+                "unit": canon_unit(bucket_of(line["unit"])),
+                "requested": amount, "deducted": amount, "before": None, "after": None,
+                "event_id": event.id, "key": line["key"], "reason": "recorded earlier"})
     if payload.deduct:
-        from hashlib import sha256
         from app.services.prepared_stock import consume_prepared
         from app.schemas.prepared_stock import PreparedUse
 
@@ -125,10 +141,11 @@ def complete(session, payload, user, db):
             if taken > 0:
                 key = sha256(line["key"].encode()).hexdigest()
                 event = consume_prepared(PreparedUse(request_key=f"completion:{session.id}:{key}",
-                    stock_id=line["stock_id"], amount=line["used"] * taken / needed,
-                    unit=line["unit"]), user, db)
+                    stock_id=line["stock_id"], amount=taken,
+                    unit=canon_unit(bucket)), user, db)
                 event_id = event["event_id"]
-            prepared_records.append({"title": line["title"], "unit": canon_unit(bucket),
+            prepared_records.append({"title": line["title"], "dish_title": _parent_title(line["key"], groups),
+                "unit": canon_unit(bucket),
                 "requested": needed, "deducted": taken, "before": before,
                 "after": stock.quantity_base if compatible else None, "event_id": event_id,
                 "key": line["key"], "reason": "ok" if taken == needed else
