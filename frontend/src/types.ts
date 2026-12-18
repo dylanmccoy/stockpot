@@ -578,6 +578,8 @@ export interface CookingSchedule {
   incomplete: boolean;
   optimal: boolean;
   delay_minutes: number;
+  original_finish?: string | null;
+  warnings?: Array<{ equipment: string; reason: string; tasks: string[] }>;
   tasks: Array<{
     dish_index: number;
     step_id: number;
@@ -670,6 +672,7 @@ export interface CookingSession {
     schedule_request: { mode: "start_now" | "ready_by"; anchor: string; target: string | null;
       component_consumers: Record<string, number[]> } | null;
     checks: string[];
+    task_timings?: Record<string, { started_at: string; finished_at: string | null }>;
     timers: CookingTimer[];
     prepared_used?: string[];
     recorded_components?: string[];
@@ -690,12 +693,15 @@ export interface SessionStart {
 export interface SessionChange {
   revision: number;
   action: "prepared_use" | "check" | "uncheck" | "pause" | "resume" | "abandon" | "guidance" |
-    "timer_start" | "timer_pause" | "timer_resume" | "timer_cancel" | "schedule";
+    "timer_start" | "timer_pause" | "timer_resume" | "timer_cancel" | "schedule" |
+    "task_start" | "task_finish" | "schedule_refresh";
   item?: string;
   enabled?: boolean;
   timer_id?: string;
   label?: string;
   seconds?: number;
+  dish_index?: number;
+  step_id?: number;
   schedule_mode?: "off" | "start_now" | "ready_by";
   ready_by?: string;
   component_consumers?: Record<string, number[]>;

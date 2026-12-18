@@ -30,6 +30,7 @@ class SessionChange(BaseModel):
     action: Literal[
         "check", "uncheck", "pause", "resume", "abandon", "guidance", "prepared_use",
         "timer_start", "timer_pause", "timer_resume", "timer_cancel", "schedule",
+        "task_start", "task_finish", "schedule_refresh",
     ]
     item: str | None = None
     enabled: bool | None = None
@@ -39,6 +40,8 @@ class SessionChange(BaseModel):
     schedule_mode: Literal["off", "start_now", "ready_by"] | None = None
     ready_by: AwareDatetime | None = None
     component_consumers: dict[int, list[int]] | None = None
+    dish_index: int | None = Field(default=None, ge=0)
+    step_id: int | None = None
 
 
 class CookingStepRead(BaseModel):
@@ -100,6 +103,17 @@ class ScheduledTask(BaseModel):
     end: datetime | None
 
 
+class TaskTiming(BaseModel):
+    started_at: datetime
+    finished_at: datetime | None = None
+
+
+class EquipmentWarning(BaseModel):
+    equipment: str
+    reason: str
+    tasks: list[str]
+
+
 class CookingSchedule(BaseModel):
     mode: Literal["start_now", "ready_by"]
     target: datetime | None
@@ -110,6 +124,8 @@ class CookingSchedule(BaseModel):
     optimal: bool
     delay_minutes: int
     tasks: list[ScheduledTask]
+    original_finish: datetime | None = None
+    warnings: list[EquipmentWarning] = []
 
 
 class CookingProgress(BaseModel):
@@ -121,6 +137,7 @@ class CookingProgress(BaseModel):
     prepared_used: list[str] = []
     recorded_components: list[str] = []
     schedule_request: ScheduleRequest | None = None
+    task_timings: dict[str, TaskTiming] = {}
 
 
 class SessionRead(BaseModel):

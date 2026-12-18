@@ -11,7 +11,8 @@ test("guided schedule survives reload and returning to self-paced cooking", asyn
   const created = await request.post("/api/recipes", {
     headers: { authorization: "Bearer " + token },
     data: { title: "Scheduled soup", ingredients: ["water"], steps: [
-      { text: "Heat water", action: { label: "Heat", active_minutes: 5, passive_minutes: 10 } },
+      { text: "Heat water", action: { label: "Heat", active_minutes: 5, passive_minutes: 10, equipment: ["Mixer"] } },
+      { text: "Serve soup", action: { label: "Serve", active_minutes: 1, passive_minutes: 0 } },
     ] },
   });
   expect(created.status()).toBe(201);
@@ -31,8 +32,14 @@ test("guided schedule survives reload and returning to self-paced cooking", asyn
   await page.getByLabel("Ready by date and time").fill(local);
   await page.getByRole("button", { name: "Calculate schedule" }).click();
   await expect(page.getByText("Ready-by target", { exact: false })).toBeVisible();
+  const schedule = page.getByRole("region", { name: "Guided schedule" });
+  await schedule.getByRole("button", { name: /Start task:/ }).click();
+  await expect(schedule.getByRole("button", { name: /Finish task:/ })).toBeVisible();
+  await schedule.getByRole("button", { name: "Refresh estimates" }).click();
   await page.reload();
-  await expect(page.getByRole("region", { name: "Guided schedule" }).getByText("5 min active")).toBeVisible();
+  await expect(schedule.getByText("5 min active")).toBeVisible();
+  await schedule.getByRole("button", { name: /Finish task:/ }).click();
+  await expect(schedule.getByRole("button", { name: /Completed:/ })).toBeVisible();
   await page.getByRole("button", { name: "Return to self-paced cooking" }).click();
   await expect(page.getByText("Ready-by target", { exact: false })).toHaveCount(0);
   await expect(page.getByLabel("Heat water", { exact: true })).toBeChecked();
