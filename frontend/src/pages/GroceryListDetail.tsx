@@ -16,7 +16,7 @@ import {
   isStockConflict,
   useFormErrors,
 } from "../lib/apiError";
-import { formatQuantity } from "../lib/format";
+import { formatAmount } from "../lib/format";
 import { cx } from "../lib/cx";
 import { Badge, Button, Dialog, Field, Input, useToast } from "../components";
 import styles from "./GroceryListDetail.module.css";
@@ -25,25 +25,14 @@ import styles from "./GroceryListDetail.module.css";
 // (this ticket, 13b), submit/archive (13c). Built against the spec DTO through
 // the grocery adapter (R-2), not wired to real calls here (ticket 18).
 
-/** Count units carry no unit word (spec §7.2) — duplicated from RecipeDetail's
- *  identical helper; a few lines, kept local rather than importing across
- *  pages. */
-const COUNT_UNITS: ReadonlySet<string | null> = new Set([null, "unit", "each"]);
-
-function withUnitWord(formatted: string, unit: string | null): string {
-  if (!formatted) return "";
-  if (COUNT_UNITS.has(unit)) return formatted;
-  return [formatted, unit].filter(Boolean).join(" ");
-}
-
-/** A grocery line's quantity, run through `formatQuantity` (spec §7.2) with its
- *  unit appended — never a raw float. Only meaningful for `nettable:true`
- *  lines; the caller checks that first (spec §7.4 — a `nettable:false` line
- *  never shows a computed number). */
+/** A grocery line's quantity, run through `formatAmount` (spec §7.2) — never a
+ *  raw float. Only meaningful for `nettable:true` lines; the caller checks
+ *  that first (spec §7.4 — a `nettable:false` line never shows a computed
+ *  number). */
 export function quantityLabel(
   item: Pick<GroceryListItemRead, "quantity" | "unit">,
 ): string {
-  return withUnitWord(formatQuantity(item.quantity, item.unit), item.unit);
+  return formatAmount(item.quantity, item.unit || null);
 }
 
 /** A frozen line's amount actually added to inventory (`applied_*`) — shown
@@ -52,10 +41,7 @@ export function quantityLabel(
 export function appliedLabel(
   item: Pick<GroceryListItemRead, "applied_quantity" | "applied_unit">,
 ): string {
-  return withUnitWord(
-    formatQuantity(item.applied_quantity, item.applied_unit),
-    item.applied_unit,
-  );
+  return formatAmount(item.applied_quantity, item.applied_unit || null);
 }
 
 // ── Line drafts — add form + inline edit form share one shape ──────────────
@@ -286,6 +272,29 @@ function GroceryListDetailView({ id }: { id: number }) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState<GroceryLineDraft | null>(null);
   const [editErrors, setEditErrors] = useState<LineDraftErrors>({});
+  function clearEditor() {
+    setEditingId(null);
+    setEditDraft(null);
+    setEditErrors({});
+  }
+
+  function handleListConflict(
+    err: unknown,
+    stockConflictMessage: string | null,
+  ): boolean {
+    if (isListNotActive(err)) {
+      toast.show(LIST_ARCHIVED_MESSAGE, { variant: "error" });
+      void queryClient.invalidateQueries({ queryKey });
+      return true;
+    }
+    if (stockConflictMessage !== null && isStockConflict(err)) {
+      toast.show(stockConflictMessage, { variant: "error" });
+      void queryClient.invalidateQueries({ queryKey });
+      return true;
+    }
+    return false;
+  }
+
   const editMutation = useMutation({
     mutationFn: ({
       itemId,
@@ -297,9 +306,7 @@ function GroceryListDetailView({ id }: { id: number }) {
     }) => groceryApi.updateItem(id, itemId, body),
     onSuccess: (_updated, vars) => {
       void queryClient.invalidateQueries({ queryKey });
-      setEditingId(null);
-      setEditDraft(null);
-      setEditErrors({});
+      clearEditor();
       if (vars.wasGenerated) {
         toast.show(RECLASSIFY_NOTE, { variant: "info" });
       }
@@ -309,26 +316,8 @@ function GroceryListDetailView({ id }: { id: number }) {
       // under it, or (same wire "conflict" detail, only possible here) the
       // line was frozen by a submit that landed first. Both close the editor
       // and refetch rather than rendering the bare detail inline.
-      if (isListNotActive(err)) {
-        setEditingId(null);
-        setEditDraft(null);
-        setEditErrors({});
-        toast.show(LIST_ARCHIVED_MESSAGE, { variant: "error" });
-        void queryClient.invalidateQueries({ queryKey });
-        return;
-      }
-      if (isStockConflict(err)) {
-        // `isStockConflict` only checks `status === 409`, no `detail`
-        // narrowing — safe here because `isListNotActive` above already
-        // claimed the one other 409 this route can return (spec §5 item-PATCH
-        // row: 404, 409 frozen/archived, 422). If a third 409 reason is ever
-        // added to this endpoint, this blanket check will need a real
-        // `detail` guard alongside it.
-        setEditingId(null);
-        setEditDraft(null);
-        setEditErrors({});
-        toast.show(FROZEN_LINE_MESSAGE, { variant: "error" });
-        void queryClient.invalidateQueries({ queryKey });
+      if (handleListConflict(err, FROZEN_LINE_MESSAGE)) {
+        clearEditor();
         return;
       }
       if (!hasInlineFormError(err)) {
@@ -350,9 +339,7 @@ function GroceryListDetailView({ id }: { id: number }) {
 
   function cancelEdit() {
     editMutation.reset();
-    setEditingId(null);
-    setEditDraft(null);
-    setEditErrors({});
+    clearEditor();
   }
 
   function submitEdit(original: GroceryListItemRead) {
@@ -385,13 +372,7 @@ function GroceryListDetailView({ id }: { id: number }) {
     },
     onError: (err: unknown) => {
       setSubmitDialogOpen(false);
-      if (isListNotActive(err)) {
-        toast.show(LIST_ARCHIVED_MESSAGE, { variant: "error" });
-        void queryClient.invalidateQueries({ queryKey });
-      } else if (isStockConflict(err)) {
-        toast.show(STOCK_CONFLICT_MESSAGE, { variant: "error" });
-        void queryClient.invalidateQueries({ queryKey });
-      } else {
+      if (!handleListConflict(err, STOCK_CONFLICT_MESSAGE)) {
         toast.show(GENERIC_ERROR_MESSAGE, { variant: "error" });
       }
     },
@@ -408,10 +389,7 @@ function GroceryListDetailView({ id }: { id: number }) {
     },
     onError: (err: unknown) => {
       setArchiveDialogOpen(false);
-      if (isListNotActive(err)) {
-        toast.show(LIST_ARCHIVED_MESSAGE, { variant: "error" });
-        void queryClient.invalidateQueries({ queryKey });
-      } else {
+      if (!handleListConflict(err, null)) {
         toast.show(GENERIC_ERROR_MESSAGE, { variant: "error" });
       }
     },
