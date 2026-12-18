@@ -7,10 +7,22 @@ import json
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import InventoryItem, MealCompletion, PartialMealCompletion, PreparedEvent, PreparedStock, _utcnow
+from app.models import (
+    InventoryItem,
+    MealCompletion,
+    PartialMealCompletion,
+    PreparedEvent,
+    PreparedStock,
+    _utcnow,
+)
+from app.schemas.prepared_stock import PreparedUse
+from app.services import prepared_stock
 from app.services.inventory_math import ReqLine, StockRow, check_availability, deduct_calc
-from app.units import bucket_of, canon_unit
 from app.services.prepared_stock import base_amount
+from app.units import bucket_of, canon_unit, to_base
+
+
+_UNSET = object()
 
 
 def _requirements(session):
@@ -88,6 +100,94 @@ def remaining_stock_keys(session):
     return {line["key"] for line in session.snapshot.get("components", [])} - excluded
 
 
+def _prepared_review_entry(
+    db,
+    remaining,
+    *,
+    key,
+    title,
+    unit,
+    requested,
+    stock_id,
+    dish_title=None,
+):
+    """Build one prepared-stock review entry and decrement remaining preview stock."""
+    stock = db.get(PreparedStock, stock_id) if stock_id else None
+    bucket = bucket_of(unit)
+    needed = base_amount(requested, unit)
+    compatible = bool(stock and stock.unit_bucket == bucket)
+    have = remaining.get(stock_id, stock.quantity_base if stock else 0)
+    if compatible:
+        remaining[stock_id] = max(0, have - needed)
+    return {
+        "key": key,
+        "title": title,
+        "unit": unit,
+        "dish_title": dish_title,
+        "requested": requested,
+        "need_base": needed,
+        "have_base": have,
+        "base_unit": canon_unit(bucket),
+        "compatible": compatible,
+        "stock_id": stock_id,
+    }
+
+
+def consume_prepared_allocation(
+    db,
+    user,
+    *,
+    stock_id,
+    title,
+    unit,
+    amount,
+    key,
+    request_key,
+    dish_title=_UNSET,
+):
+    """Consume compatible prepared stock up to available balance and return an audit row."""
+    stock = db.get(PreparedStock, stock_id) if stock_id else None
+    bucket = bucket_of(unit)
+    needed = base_amount(amount, unit)
+    compatible = stock is not None and stock.unit_bucket == bucket
+    before = stock.quantity_base if compatible else None
+    taken = min(needed, before) if compatible else 0
+    event_id = None
+    if taken > 0:
+        event = prepared_stock.consume_prepared(
+            PreparedUse(
+                request_key=request_key,
+                stock_id=stock.id,
+                amount=taken,
+                unit=canon_unit(bucket),
+            ),
+            user,
+            db,
+        )
+        event_id = event["event_id"]
+    reason = (
+        "ok"
+        if taken == needed
+        else "clamped to 0"
+        if compatible
+        else "incompatible or missing"
+    )
+    entry = {
+        "key": key,
+        "title": title,
+        "unit": canon_unit(bucket),
+        "requested": needed,
+        "deducted": taken,
+        "before": before,
+        "after": stock.quantity_base if compatible else None,
+        "event_id": event_id,
+        "reason": reason,
+    }
+    if dish_title is not _UNSET:
+        entry["dish_title"] = dish_title
+    return entry
+
+
 def review(session, db):
     groups, reqs = _requirements(session)
     available = check_availability(reqs, _stock(db))
@@ -96,43 +196,50 @@ def review(session, db):
     used = session.progress.get("prepared_used", [])
     remaining = {}
     for line in session.snapshot.get("components", []):
-        if (stock_keys is not None and line["key"] not in stock_keys) or not line["used"] or line["key"] in used:
+        if (
+            (stock_keys is not None and line["key"] not in stock_keys)
+            or not line["used"]
+            or line["key"] in used
+        ):
             continue
-        row = db.get(PreparedStock, line["stock_id"])
-        needed = base_amount(line["used"], line["unit"])
-        have = remaining.get(line["stock_id"], row.quantity_base if row else 0)
-        compatible = bool(row and row.unit_bucket == bucket_of(line["unit"]))
-        prepared.append({"key": line["key"], "title": line["title"], "unit": line["unit"],
-                         "dish_title": _parent_title(line["key"], groups),
-                         "requested": line["used"], "need_base": needed, "have_base": have,
-                         "base_unit": canon_unit(bucket_of(line["unit"])),
-                         "compatible": compatible, "stock_id": line["stock_id"]})
-        remaining[line["stock_id"]] = max(0, have - needed) if compatible else have
+        prepared.append(
+            _prepared_review_entry(
+                db,
+                remaining,
+                key=line["key"],
+                title=line["title"],
+                unit=line["unit"],
+                requested=line["used"],
+                stock_id=line["stock_id"],
+                dish_title=_parent_title(line["key"], groups),
+            )
+        )
     lines = {line["ingredient_id"]: line for group in groups for line in group["lines"]}
     recorded = set(session.progress.get("recorded_components", []))
     pending = session.progress.get("pending_fresh", {})
-    from app.units import to_base
+
     def factor(unit):
         converted = to_base(1, unit)
         return converted[0] if converted else 1
+
     components = [{**component,
                    "stock_keys": [*component["stock_keys"], *("fresh:" + key for key, value in pending.items()
                                   if value["parent_key"] == component["key"])],
                    "lines": [{**lines[i], "base_factor": factor(lines[i]["unit"])}
                              for i in component["ingredient_ids"] if i in lines]}
                   for component in recordable_components(session, groups) if component["key"] not in recorded]
-    for key, line in session.progress.get("pending_fresh", {}).items():
-        stock = db.get(PreparedStock, line["stock_id"]) if line["stock_id"] else None
-        needed = base_amount(line["amount"], line["unit"])
-        bucket = bucket_of(line["unit"])
-        compatible = bool(stock and stock.unit_bucket == bucket)
-        have = remaining.get(line["stock_id"], stock.quantity_base if stock else 0)
-        prepared.append({"key": "fresh:" + key, "title": line["title"], "unit": line["unit"],
-                         "dish_title": None, "requested": line["amount"], "need_base": needed,
-                         "have_base": have, "base_unit": canon_unit(bucket),
-                         "compatible": compatible, "stock_id": line["stock_id"]})
-        if compatible:
-            remaining[line["stock_id"]] = max(0, have - needed)
+    for key, line in pending.items():
+        prepared.append(
+            _prepared_review_entry(
+                db,
+                remaining,
+                key="fresh:" + key,
+                title=line["title"],
+                unit=line["unit"],
+                requested=line["amount"],
+                stock_id=line["stock_id"],
+            )
+        )
     return {"session_id": session.id, "revision": session.revision,
             "components": components, "title": session.snapshot["title"], "dishes": groups,
             "availability": [asdict(line) for line in available], "prepared": prepared}
@@ -140,8 +247,6 @@ def review(session, db):
 
 def _attributed(groups, deductions, deduct):
     """Allocate each group's actual draw to dishes in snapshot order."""
-    from app.units import to_base
-
     actual = {}
     for entry in deductions:
         if entry["normalized_name"] and entry["deducted"] is not None:
@@ -175,48 +280,51 @@ def apply_recording(session, groups, reqs, deduct, user, db, stock_keys=None):
             row.quantity_base = update.new_quantity_base
             row.updated_at = now
 
+    prepared_used = set(session.progress.get("prepared_used", []))
+    scoped_components = [
+        line for line in session.snapshot.get("components", [])
+        if stock_keys is None or line["key"] in stock_keys
+    ]
     prepared_records = []
-    for line in session.snapshot.get("components", []):
-        if stock_keys is not None and line["key"] not in stock_keys:
+    for line in scoped_components:
+        if line["key"] not in prepared_used:
             continue
-        if line["key"] not in session.progress.get("prepared_used", []):
-            continue
-        key = sha256(line["key"].encode()).hexdigest()
-        event = db.scalar(select(PreparedEvent).where(PreparedEvent.request_key == f"session:{session.id}:{key}"))
+        key_hash = sha256(line["key"].encode()).hexdigest()
+        event = db.scalar(
+            select(PreparedEvent).where(PreparedEvent.request_key == f"session:{session.id}:{key_hash}")
+        )
         if event:
             amount = base_amount(line["used"], line["unit"])
-            prepared_records.append({"title": line["title"], "dish_title": _parent_title(line["key"], groups),
+            prepared_records.append({
+                "title": line["title"],
+                "dish_title": _parent_title(line["key"], groups),
                 "unit": canon_unit(bucket_of(line["unit"])),
-                "requested": amount, "deducted": amount, "before": None, "after": None,
-                "event_id": event.id, "key": line["key"], "reason": "recorded earlier"})
+                "requested": amount,
+                "deducted": amount,
+                "before": None,
+                "after": None,
+                "event_id": event.id,
+                "key": line["key"],
+                "reason": "recorded earlier",
+            })
     if deduct:
-        from app.services.prepared_stock import consume_prepared
-        from app.schemas.prepared_stock import PreparedUse
-
-        for line in session.snapshot.get("components", []):
-            if stock_keys is not None and line["key"] not in stock_keys:
+        for line in scoped_components:
+            if not line["used"] or line["key"] in prepared_used:
                 continue
-            if not line["used"] or line["key"] in session.progress.get("prepared_used", []):
-                continue
-            stock = db.get(PreparedStock, line["stock_id"])
-            bucket = bucket_of(line["unit"])
-            needed = base_amount(line["used"], line["unit"])
-            compatible = stock is not None and stock.unit_bucket == bucket
-            before = stock.quantity_base if compatible else None
-            taken = min(needed, before) if compatible else 0
-            event_id = None
-            if taken > 0:
-                key = sha256(line["key"].encode()).hexdigest()
-                event = consume_prepared(PreparedUse(request_key=f"completion:{session.id}:{key}",
-                    stock_id=line["stock_id"], amount=taken,
-                    unit=canon_unit(bucket)), user, db)
-                event_id = event["event_id"]
-            prepared_records.append({"title": line["title"], "dish_title": _parent_title(line["key"], groups),
-                "unit": canon_unit(bucket),
-                "requested": needed, "deducted": taken, "before": before,
-                "after": stock.quantity_base if compatible else None, "event_id": event_id,
-                "key": line["key"], "reason": "ok" if taken == needed else
-                    "clamped to 0" if compatible else "incompatible or missing" })
+            key_hash = sha256(line["key"].encode()).hexdigest()
+            prepared_records.append(
+                consume_prepared_allocation(
+                    db,
+                    user,
+                    stock_id=line["stock_id"],
+                    title=line["title"],
+                    unit=line["unit"],
+                    amount=line["used"],
+                    key=line["key"],
+                    request_key=f"completion:{session.id}:{key_hash}",
+                    dish_title=_parent_title(line["key"], groups),
+                )
+            )
 
     return now, deductions, prepared_records
 

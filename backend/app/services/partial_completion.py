@@ -1,18 +1,22 @@
 """Record selected frozen components and their yield in one transaction."""
 
+from hashlib import sha256
 from math import isfinite
 
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import MealCompletion, PartialMealCompletion, PreparedStock, _utcnow
+from app.models import MealCompletion, PartialMealCompletion, PreparedStock
 from app.services.meal_completion import (
-    _attributed, _requirements, apply_recording, recordable_components,
+    _attributed,
+    _requirements,
+    apply_recording,
+    consume_prepared_allocation,
+    recordable_components,
 )
 from app.services.inventory_math import ReqLine
-from app.services.prepared_stock import _record, base_amount, consume_prepared
-from app.schemas.prepared_stock import PreparedUse
-from app.units import bucket_of, canon_unit
+from app.services.prepared_stock import _record, base_amount
+from app.units import bucket_of
 
 
 def _credit(component, selection, session, user, db):
@@ -55,23 +59,19 @@ def apply_fresh_allocations(session, parent_keys, pending, user, db):
         if line["parent_key"] not in parent_keys:
             remaining[key] = line
             continue
-        stock = db.get(PreparedStock, line["stock_id"]) if line["stock_id"] else None
-        bucket = bucket_of(line["unit"])
-        needed = base_amount(line["amount"], line["unit"])
-        compatible = bool(stock and stock.unit_bucket == bucket)
-        before = stock.quantity_base if compatible else None
-        taken = min(needed, before) if compatible else 0
-        event_id = None
-        if taken > 0:
-            from hashlib import sha256
-            event = consume_prepared(PreparedUse(
-                request_key=f"fresh:{session.id}:{sha256(key.encode()).hexdigest()}",
-                stock_id=stock.id, amount=taken, unit=canon_unit(bucket)), user, db)
-            event_id = event["event_id"]
-        records.append({"key": "fresh:" + key, "title": line["title"],
-            "unit": canon_unit(bucket), "requested": needed, "deducted": taken,
-            "before": before, "after": stock.quantity_base if compatible else None,
-            "event_id": event_id, "reason": "ok" if taken == needed else "clamped to 0" if compatible else "incompatible or missing"})
+        key_hash = sha256(key.encode()).hexdigest()
+        records.append(
+            consume_prepared_allocation(
+                db,
+                user,
+                stock_id=line["stock_id"],
+                title=line["title"],
+                unit=line["unit"],
+                amount=line["amount"],
+                key="fresh:" + key,
+                request_key=f"fresh:{session.id}:{key_hash}",
+            )
+        )
     return remaining, records
 
 
