@@ -1,4 +1,5 @@
 dist
+dist-platform
 coverage
 package-lock.json
 

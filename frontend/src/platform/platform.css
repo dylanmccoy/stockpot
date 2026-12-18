@@ -1,0 +1,41 @@
+body {
+  margin: 0;
+  font:
+    1rem/1.5 system-ui,
+    sans-serif;
+  color: #202b24;
+  background: #f9faf6;
+}
+main {
+  max-width: 46rem;
+  margin: auto;
+  padding: 1rem;
+}
+label {
+  display: block;
+  margin: 0.75rem 0;
+}
+input,
+textarea {
+  display: block;
+  width: min(100%, 32rem);
+  box-sizing: border-box;
+  font: inherit;
+  padding: 0.5rem;
+}
+button {
+  font: inherit;
+  margin: 0.25rem;
+  padding: 0.45rem 0.75rem;
+  cursor: pointer;
+}
+fieldset {
+  margin: 1rem 0;
+}
+:focus-visible {
+  outline: 3px solid #285b9e;
+  outline-offset: 2px;
+}
+[role="alert"] {
+  color: #9b1c1c;
+}

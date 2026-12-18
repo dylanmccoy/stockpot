@@ -4,5 +4,5 @@
     "allowJs": true,
     "types": ["node", "vitest/globals", "@testing-library/jest-dom"]
   },
-  "include": ["src", "e2e", "*.js", "*.mjs", "*.cjs", "*.ts"]
+  "include": ["src", "e2e", "platform-e2e", "*.js", "*.mjs", "*.cjs", "*.ts"]
 }
