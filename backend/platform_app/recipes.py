@@ -74,8 +74,13 @@ def read_recipe(connection, actor, recipe_id):
         id=recipe_id, household=actor["household_id"])
     if not row:
         raise HTTPException(404, "Recipe not found")
-    return {"id": row["id"], "revision_id": row["revision_id"],
-            "number": row["number"], "document": json.loads(row["document"])}
+    result = {"id": row["id"], "revision_id": row["revision_id"],
+              "number": row["number"], "document": json.loads(row["document"])}
+    origin = one(connection, """SELECT id FROM imports WHERE recipe_id = :id
+        AND household_id = :household""", id=recipe_id, household=actor["household_id"])
+    if origin:
+        result["source_import_id"] = origin["id"]
+    return result
 
 
 def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None):
@@ -120,7 +125,7 @@ def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None):
                 actor=actor["id"], time=timestamp, document=encode(document))
             execute(connection, "UPDATE recipes SET head_id = :head WHERE id = :id",
                     head=revision, id=recipe_id)
-            result = {"id": recipe_id, "revision_id": revision, "number": number, "document": document}
+            result = read_recipe(connection, actor, recipe_id)
             record(connection, payload.operation_id, "recipe.saved", Observation(
                 actor_id=actor["id"], household_id=actor["household_id"],
                 time=datetime.fromisoformat(timestamp), action="recipe.saved",

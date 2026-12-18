@@ -28,12 +28,14 @@ export function App() {
   const running = useRef(false);
   const pending = useRef<{ signature: string; id: string } | null>(null);
   const [importing, setImporting] = useState(false);
+  const [importId, setImportId] = useState<string | null>(null);
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [lines, setLines] = useState("");
 
   function clearDraft() {
     setDocument(null);
     setImporting(false);
+    setImportId(null);
     setLatest(null);
     setPaste(null);
     setLines("");
@@ -205,8 +207,10 @@ export function App() {
           )}
           {importing ? (
             <ImportWorkspace
+              initialId={importId}
               onClose={() => {
                 setImporting(false);
+                setImportId(null);
                 void run(list);
               }}
             />
@@ -396,6 +400,19 @@ export function App() {
                   <li key={l.id}>{l.text}</li>
                 ))}
               </ol>
+              {current.source_import_id && (
+                <button
+                  onClick={() => {
+                    const id = current.source_import_id ?? null;
+                    clearDraft();
+                    setCurrent(null);
+                    setImportId(id);
+                    setImporting(true);
+                  }}
+                >
+                  View import evidence
+                </button>
+              )}
               <button
                 onClick={() => {
                   clearDraft();

@@ -68,7 +68,7 @@ MIGRATION_2 = (
     )""",
     """CREATE TABLE import_sources (
         id TEXT PRIMARY KEY NOT NULL, household_id TEXT NOT NULL,
-        digest TEXT NOT NULL, origin TEXT, method TEXT NOT NULL, encoding TEXT NOT NULL,
+        digest TEXT NOT NULL, origin TEXT, method TEXT NOT NULL, encoding TEXT NOT NULL, media_type TEXT NOT NULL,
         captured_at TEXT NOT NULL, category TEXT NOT NULL,
         FOREIGN KEY(household_id, digest) REFERENCES source_blobs(household_id, digest)
     )""",

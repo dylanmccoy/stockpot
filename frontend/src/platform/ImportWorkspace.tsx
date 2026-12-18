@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { request, RequestError, type Document } from "./api";
 
 type ImportItem = { id: string; state: "review" | "approved" | "rejected" };
@@ -19,7 +19,13 @@ type ImportDraft = ImportItem & {
   };
 };
 
-export function ImportWorkspace({ onClose }: { onClose: () => void }) {
+export function ImportWorkspace({
+  onClose,
+  initialId,
+}: {
+  onClose: () => void;
+  initialId?: string | null;
+}) {
   const [items, setItems] = useState<ImportItem[] | null>(null);
   const [draft, setDraft] = useState<ImportDraft | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
@@ -69,6 +75,24 @@ export function ImportWorkspace({ onClose }: { onClose: () => void }) {
     setDocument(value.document);
     setLatest(null);
   }
+  useEffect(() => {
+    let active = true;
+    if (initialId) {
+      request<ImportDraft>("/imports/" + initialId)
+        .then((value) => {
+          if (active) {
+            setDraft(value);
+            setDocument(value.document);
+          }
+        })
+        .catch(() => {
+          if (active) setError("Could not load import evidence");
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [initialId]);
   async function capture() {
     const body = file ?? new Blob([source], { type: format });
     if (!body.size || body.size > 20 * 1024 * 1024)
@@ -81,14 +105,19 @@ export function ImportWorkspace({ onClose }: { onClose: () => void }) {
       .join("");
     const media = file ? "text/html" : format;
     const method = file ? "upload" : "paste";
+    const signature = JSON.stringify([
+      "capture",
+      digest,
+      media,
+      method,
+      origin,
+    ]);
     const response = await fetch("/api/imports", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + sessionStorage.getItem("platform-token"),
         "Content-Type": media,
-        "X-Import-Key": key(
-          JSON.stringify(["capture", digest, media, method, origin]),
-        ),
+        "X-Import-Key": key(signature),
         "X-Source-Method": method,
         ...(origin ? { "X-Source-Origin": origin } : {}),
       },
@@ -99,6 +128,7 @@ export function ImportWorkspace({ onClose }: { onClose: () => void }) {
       throw new Error(
         typeof result.detail === "string" ? result.detail : "Capture failed",
       );
+    keys.current.delete(signature);
     setDraft(result);
     setDocument(result.document);
     setSource("");
@@ -133,14 +163,23 @@ export function ImportWorkspace({ onClose }: { onClose: () => void }) {
   async function decide(kind: "approve" | "reject") {
     const current = kind === "approve" ? await persist() : draft;
     if (!current) return;
-    const result = await request<ImportDraft>(
-      "/imports/" + current.id + "/" + kind,
-      "POST",
-      {
-        operation_id: key(JSON.stringify([kind, current.id, current.revision])),
-        revision: current.revision,
-      },
-    );
+    let result: ImportDraft;
+    try {
+      result = await request<ImportDraft>(
+        "/imports/" + current.id + "/" + kind,
+        "POST",
+        {
+          operation_id: key(
+            JSON.stringify([kind, current.id, current.revision]),
+          ),
+          revision: current.revision,
+        },
+      );
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 409)
+        setLatest(await request<ImportDraft>("/imports/" + current.id));
+      throw e;
+    }
     setDraft(result);
     setDocument(result.document);
   }
@@ -233,7 +272,7 @@ export function ImportWorkspace({ onClose }: { onClose: () => void }) {
         <>
           <h2>Review {draft.document.title}</h2>
           <p>Status · {draft.state}</p>
-          <p>Source digest · {draft.source.digest}</p>
+          <p className="source-digest">Source digest · {draft.source.digest}</p>
           {draft.source.origin && <p>Origin · {draft.source.origin}</p>}
           <details>
             <summary>Original source text</summary>
@@ -257,6 +296,22 @@ export function ImportWorkspace({ onClose }: { onClose: () => void }) {
               ))}
             </ol>
           </details>
+          {draft.state !== "review" && (
+            <section aria-label="Reviewed interpretation">
+              <h3>Reviewed interpretation</h3>
+              <p>{draft.document.title}</p>
+              <ul>
+                {draft.document.ingredients.map((l) => (
+                  <li key={l.id}>{l.text}</li>
+                ))}
+              </ul>
+              <ol>
+                {draft.document.steps.map((l) => (
+                  <li key={l.id}>{l.text}</li>
+                ))}
+              </ol>
+            </section>
+          )}
           {draft.state === "review" && document && (
             <>
               {!document.steps.length && (

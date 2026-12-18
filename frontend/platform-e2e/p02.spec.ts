@@ -33,3 +33,42 @@ test("capture, correct, resume and approve inert pasted HTML", async ({
   await page.getByRole("button", { name: "Soup" }).click();
   await expect(page.getByText("Sea salt")).toBeVisible();
 });
+
+test("phone keyboard upload rejects invalid input and preserves incomplete review", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/platform.html");
+  await page.getByLabel("Username").fill("phone_" + Date.now());
+  await page.getByLabel("Password").fill("password123");
+  await page.getByLabel("Registration code").fill("p01-fixture");
+  await page.getByRole("button", { name: "Register" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Import recipe" }).click();
+  await page.getByLabel("Upload HTML").setInputFiles({
+    name: "invalid.html",
+    mimeType: "text/html",
+    buffer: Buffer.from("not HTML"),
+  });
+  await page.getByRole("button", { name: "Capture for review" }).click();
+  await expect(page.getByRole("alert")).toContainText("markup");
+  await page.getByLabel("Upload HTML").setInputFiles({
+    name: "soup.html",
+    mimeType: "text/html",
+    buffer: Buffer.from(
+      "<h1>Soup</h1><h2>Ingredients</h2><ul><li>Salt</li></ul>",
+    ),
+  });
+  await page.getByRole("button", { name: "Capture for review" }).click();
+  await expect(page.getByText(/Steps are missing/)).toBeVisible();
+  const width = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    page: document.documentElement.scrollWidth,
+  }));
+  expect(width.page).toBeLessThanOrEqual(width.viewport);
+  await page.getByRole("button", { name: "Save incomplete recipe" }).click();
+  await expect(page.getByText("Status · approved")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Reviewed interpretation" }),
+  ).toBeVisible();
+});

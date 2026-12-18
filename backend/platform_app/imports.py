@@ -69,7 +69,7 @@ def operation(engine, actor, key, payload, action):
 
 def read_import(connection, actor, import_id):
     row = one(connection, """SELECT i.id, i.state, i.head_id, i.recipe_id, s.id AS source_id,
-        s.digest, s.origin, s.method, s.encoding, s.captured_at, d.document
+        s.digest, s.origin, s.method, s.encoding, s.media_type, s.captured_at, d.document
         FROM imports i JOIN import_sources s ON s.id = i.source_id
         JOIN import_drafts d ON d.id = i.head_id
         WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
@@ -82,7 +82,7 @@ def read_import(connection, actor, import_id):
     return {"id": row["id"], "state": row["state"], "revision": row["head_id"],
             "recipe_id": row["recipe_id"], "document": json.loads(row["document"]),
             "original_document": json.loads(initial["document"]), "original_revision": initial["id"],
-            "source": {k: row[k] for k in ("source_id", "digest", "origin", "method", "encoding", "captured_at")},
+            "source": {k: row[k] for k in ("source_id", "digest", "origin", "method", "encoding", "media_type", "captured_at")},
             "evidence": json.loads(run["evidence"])}
 
 
@@ -105,9 +105,9 @@ def capture(engine, actor, key, raw, media_type, method, origin):
         execute(connection, """INSERT OR IGNORE INTO source_blobs VALUES (:household, :digest, :blob, :size)""",
                 household=actor["household_id"], digest=digest, blob=compressed, size=len(raw))
         execute(connection, """INSERT INTO import_sources VALUES
-            (:id, :household, :digest, :origin, :method, 'utf-8', :time, 'recipe-source')""",
+            (:id, :household, :digest, :origin, :method, 'utf-8', :media, :time, 'recipe-source')""",
                 id=source_id, household=actor["household_id"], digest=digest, origin=origin,
-                method=method, time=timestamp)
+                method=method, media=media_type, time=timestamp)
         execute(connection, """INSERT INTO imports (id, household_id, source_id, state)
             VALUES (:id, :household, :source, 'review')""",
                 id=import_id, household=actor["household_id"], source=source_id)

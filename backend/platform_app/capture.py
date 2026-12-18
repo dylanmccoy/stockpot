@@ -2,6 +2,7 @@
 
 import re
 from html.parser import HTMLParser
+from urllib.parse import parse_qsl, urlsplit
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_SPANS = 5000
@@ -10,6 +11,40 @@ BLOCKS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "div", "section", "br",
           "tr", "blockquote", "ul", "ol"}
 IGNORED = {"script", "style", "nav", "footer", "header", "aside", "form", "iframe",
            "svg", "template", "noscript"}
+
+
+SECRET_NAME = re.compile(r"(?:password|passwd|secret|csrf|xsrf|token|api[-_]?key|authorization|session[-_]?id)", re.I)
+
+
+class SecretCheck(HTMLParser):
+    """Reject recognizable credential-bearing fields before retaining source bytes."""
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "input" and ((attributes.get("type") or "").lower() == "password"
+                               or SECRET_NAME.search(attributes.get("name") or "")):
+            if attributes.get("value"):
+                raise ValueError("Source contains a credential field. Remove it before capture.")
+        for name in ("href", "src", "action"):
+            value = attributes.get(name)
+            if value:
+                try:
+                    query = parse_qsl(urlsplit(value).query)
+                except ValueError:
+                    continue
+                if any(SECRET_NAME.search(key) for key, _ in query):
+                    raise ValueError("Source contains a credential URL. Remove it before capture.")
+
+
+def check_secrets(value, media_type):
+    if re.search(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9._~-]{16,}", value, re.I):
+        raise ValueError("Source contains credentials. Remove them before capture.")
+    if media_type == "text/html":
+        parser = SecretCheck()
+        parser.feed(value)
+        parser.close()
+    if re.search(r"""(?:password|api[_-]?key|access[_-]?token|csrf[_-]?token)\s*[:=]\s*["']?[^\s"'<>;,]{8,}""", value, re.I):
+        raise ValueError("Source contains a credential assignment. Remove it before capture.")
 
 
 class Blocks(HTMLParser):
@@ -61,6 +96,11 @@ def extract(raw: bytes, media_type: str):
         value = raw.decode("utf-8-sig", errors="strict")
     except UnicodeDecodeError as exc:
         raise ValueError("Source must be valid UTF-8") from exc
+    if any(ord(char) < 32 and char not in "\r\n\t" for char in value):
+        raise ValueError("Source contains invalid control characters")
+    if media_type == "text/html" and not re.search(r"<[A-Za-z][^>]*>", value):
+        raise ValueError("HTML source must contain markup")
+    check_secrets(value, media_type)
     if media_type == "text/html":
         parser = Blocks()
         parser.feed(value)

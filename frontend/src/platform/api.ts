@@ -8,6 +8,7 @@ export type Document = {
 export type Recipe = {
   id: string;
   revision_id: string;
+  source_import_id?: string;
   number: number;
   document: Document;
 };

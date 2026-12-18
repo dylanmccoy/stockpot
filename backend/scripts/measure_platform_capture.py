@@ -38,16 +38,34 @@ def measure(root, payloads, external):
     c.execute("CREATE TABLE sources (id INTEGER PRIMARY KEY, data BLOB, path TEXT)")
     c.execute("CREATE TABLE writes (value TEXT)")
     c.commit()
+    ready, finished = threading.Event(), threading.Event()
+    delays = []
+    def writer():
+        with sqlite3.connect(db, timeout=10) as other:
+            ready.set()
+            while not finished.is_set():
+                started = time.perf_counter()
+                other.execute("INSERT INTO writes VALUES ('fixture')")
+                other.commit()
+                delays.append((time.perf_counter() - started) * 1000)
+                time.sleep(0.001)
+    thread = threading.Thread(target=writer)
+    thread.start()
+    ready.wait()
     start = time.perf_counter()
-    for i, raw in enumerate(payloads):
-        compressed = zlib.compress(raw)
-        if external:
-            name = f"source-{i}.z"
-            (root / name).write_bytes(compressed)
-            c.execute("INSERT INTO sources VALUES (?, NULL, ?)", (i, name))
-        else:
-            c.execute("INSERT INTO sources VALUES (?, ?, NULL)", (i, compressed))
-    c.commit()
+    try:
+        for i, raw in enumerate(payloads):
+            compressed = zlib.compress(raw)
+            if external:
+                name = f"source-{i}.z"
+                (root / name).write_bytes(compressed)
+                c.execute("INSERT INTO sources VALUES (?, NULL, ?)", (i, name))
+            else:
+                c.execute("INSERT INTO sources VALUES (?, ?, NULL)", (i, compressed))
+            c.commit()
+    finally:
+        finished.set()
+        thread.join()
     capture_ms = (time.perf_counter() - start) * 1000
     start = time.perf_counter()
     with sqlite3.connect(root / "backup.sqlite") as backup:
@@ -64,28 +82,12 @@ def measure(root, payloads, external):
             data = (root / ("backup-" + name)).read_bytes() if external else blob
             assert zlib.decompress(data) == payloads[i]
     restore_ms = (time.perf_counter() - start) * 1000
-    ready = threading.Event()
-    def writer():
-        with sqlite3.connect(db, timeout=10) as other:
-            ready.set()
-            started = time.perf_counter()
-            other.execute("INSERT INTO writes VALUES ('fixture')")
-            other.commit()
-            delays.append((time.perf_counter() - started) * 1000)
-    delays = []
-    c.execute("BEGIN IMMEDIATE")
-    thread = threading.Thread(target=writer)
-    thread.start()
-    ready.wait()
-    # Simulate a short write while another connection waits for the lock.
-    c.execute("INSERT INTO writes VALUES ('held')")
-    time.sleep(0.02)
-    c.commit()
-    thread.join()
     size = db.stat().st_size + sum(p.stat().st_size for p in root.glob("source-*.z"))
     c.close()
     return {"bytes": size, "capture_ms": round(capture_ms, 2), "backup_ms": round(backup_ms, 2),
-            "restore_verify_ms": round(restore_ms, 2), "contended_write_ms": round(delays[0], 2)}
+            "restore_verify_ms": round(restore_ms, 2), "concurrent_writes": len(delays),
+            "concurrent_write_p95_ms": round(sorted(delays)[int((len(delays)-1)*0.95)], 2),
+            "concurrent_write_max_ms": round(max(delays), 2)}
 
 
 if __name__ == "__main__":

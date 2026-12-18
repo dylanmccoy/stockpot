@@ -48,7 +48,7 @@ def test_capture_review_approve_and_replay(client, app):
     draft = response.json()
     assert draft["source"]["origin"] == "https://example.org/recipe"
     assert capture(client, auth, **{"X-Source-Origin": "https://example.org/recipe?token=private#section"}).json() == draft
-    assert capture(client, auth, body=b"different").status_code == 409
+    assert capture(client, auth, body=b"<h1>Different</h1>").status_code == 409
     assert [l["text"] for l in draft["document"]["ingredients"]] == ["Salt", "Salt", "1 ½ cups water"]
     assert [l["text"] for l in draft["document"]["steps"]] == ["Simmer", "Serve"]
     spans = str(draft["evidence"]["spans"])
@@ -143,3 +143,42 @@ def test_v1_forward_migration_preserves_rows(tmp_path):
         assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 2
         assert c.execute(text("SELECT id FROM households")).scalar_one() == "house"
     engine.dispose()
+
+
+def test_credentials_and_invalid_upload_never_persist(client, app):
+    auth = register(client)
+    for index, body in enumerate((
+        b'<h1>Soup</h1><input type="password" value="private">',
+        b'<h1>Soup</h1><input name="csrf_token" value="private">',
+        b'<h1>Soup</h1><a href="https://example.org/?access_token=private">link</a>',
+        b'<h1>Soup</h1>\x00binary',
+        b'{"not": "html"}',
+    )):
+        response = capture(client, auth, key=f"bad-{index}", body=body,
+                           **{"X-Source-Method": "upload"})
+        assert response.status_code == 422
+    with app.state.engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM source_blobs")).scalar_one() == 0
+
+
+def test_receipts_keep_original_state_and_recipe_links_to_review(client):
+    auth = register(client)
+    first = capture(client, auth).json()
+    assert first["source"]["media_type"] == "text/html"
+    approved = decision(client, auth, first, "approve", "approve").json()
+    assert capture(client, auth).json() == first
+    recipe = client.get("/api/recipes/" + approved["recipe_id"], headers=auth).json()
+    assert recipe["source_import_id"] == first["id"]
+
+
+def test_concurrent_corrections_conflict(client, app):
+    auth = register(client)
+    first = capture(client, auth).json()
+    def edit(i):
+        with TestClient(app) as other:
+            document = {**first["document"], "title": f"Soup {i}"}
+            return other.put("/api/imports/" + first["id"], headers=auth, json={
+                "operation_id": f"edit-{i}", "revision": first["revision"],
+                "document": document}).status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(edit, range(2))) == [200, 409]
