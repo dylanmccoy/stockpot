@@ -8,13 +8,13 @@ archived list.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import SessionDep, TransactionRoute
 from app.models import GroceryList, GroceryListItem, InventoryItem, Recipe, _utcnow
 from app.normalize import normalize_name
+from app.routers.inventory import upsert_inventory_delta
 from app.services.recipe_components import planned_requirements
 from app.services.prepared_stock import PreparedPlan
 from app.schemas import (
@@ -310,34 +310,8 @@ def submit_grocery_list(
         delta = add_to_inventory_calc(
             normalize_name(line.item), line.item, line.quantity, line.unit
         )
-
-        # Additive upsert, same shape as `routers/inventory.py`'s `POST`
-        # (spec.md §5.5): one `_utcnow()` binds `updated_at` on both the
-        # insert and the conflict branch, since `INSERT ... ON CONFLICT`
-        # bypasses the ORM's `onupdate`.
         now = _utcnow()
-        stmt = sqlite_insert(InventoryItem).values(
-            item=delta.item,
-            normalized_name=delta.normalized_name,
-            match_name=delta.match_name,
-            unit_bucket=delta.unit_bucket,
-            quantity_base=delta.add_base,
-            display_unit=delta.display_unit,
-            created_by_id=current_user.id,
-            updated_at=now,
-        )
-        stmt = stmt.on_conflict_do_update(
-            index_elements=["match_name", "unit_bucket"],
-            set_={
-                "quantity_base": InventoryItem.quantity_base
-                + stmt.excluded.quantity_base,
-                "display_unit": func.coalesce(
-                    stmt.excluded.display_unit, InventoryItem.display_unit
-                ),
-                "updated_at": now,
-            },
-        )
-        db.execute(stmt)
+        upsert_inventory_delta(db, delta, current_user.id, now)
 
         line.applied_quantity = delta.canonical_added.amount
         line.applied_unit = delta.canonical_added.unit

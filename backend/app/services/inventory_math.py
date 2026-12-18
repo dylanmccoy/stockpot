@@ -117,6 +117,18 @@ class DeductProposal:
 # --------------------------------------------------------------------------- #
 
 
+def canonical_quantity_base(amount: float, unit: str | None) -> tuple[str, float]:
+    """Return ``(unit_bucket, canonical_base_amount)`` with ``amount`` floored at 0."""
+    # `bucket_of` maps `None` or an empty token to COUNT, while `to_base` on a raw
+    # whitespace / "." unit returns `None`; normalize first so both stay in step.
+    tok = normalize_unit_token(unit)
+    bucket = bucket_of(tok)
+    clamped = max(amount, 0.0)
+    if bucket.startswith("opaque:") or not tok:
+        return bucket, clamped
+    return bucket, to_base(clamped, tok)[0]
+
+
 def add_to_inventory_calc(
     match_name: str | None,
     display_item: str,
@@ -133,18 +145,8 @@ def add_to_inventory_calc(
     ``amount`` is floored at 0 here; HTTP validation rejects a negative input
     separately.
     """
-    # One normalized token, used everywhere. Note `bucket_of` maps a `None` *or*
-    # empty token to the COUNT bucket, but `to_base` on a raw whitespace / "."
-    # unit returns `None` — so a normalized-empty token is treated as no-unit
-    # here to keep the two in step (spec.md §5.5: "None => COUNT bucket").
-    tok = normalize_unit_token(unit)
-    bucket = bucket_of(tok)
+    bucket, add_base = canonical_quantity_base(amount, unit)
     canon = canon_unit(bucket)
-    a = max(amount, 0.0)
-    if bucket.startswith("opaque:") or not tok:
-        add_base = a
-    else:
-        add_base = to_base(a, tok)[0]
     normalized_item = normalize_name(display_item)
     normalized_match_name = (
         normalize_name(match_name)
