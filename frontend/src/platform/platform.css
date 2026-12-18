@@ -46,3 +46,14 @@ fieldset {
   margin: 0;
   min-width: 0;
 }
+
+fieldset {
+  min-width: 0;
+}
+.source-digest {
+  overflow-wrap: anywhere;
+}
+
+fieldset {
+  overflow-wrap: anywhere;
+}
