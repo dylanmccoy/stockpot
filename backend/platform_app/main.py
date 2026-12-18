@@ -1,0 +1,123 @@
+"""Private platform application. Run with an explicit, new database path."""
+
+import hashlib
+import os
+import secrets
+import time
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pwdlib import PasswordHash
+from pydantic import Field
+from sqlalchemy.exc import IntegrityError
+
+from platform_app.database import one, open_database, write_transaction
+from platform_app.recipes import Save, StrictModel, execute, read_recipe, save_recipe, uid
+
+passwords = PasswordHash.recommended()
+
+
+class Credentials(StrictModel):
+    username: str = Field(pattern=r"^[A-Za-z0-9_.-]{3,50}$")
+    password: str = Field(min_length=8, max_length=128)
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_app(path: Path, registration_code: str | None = None, frontend_dist: Path | None = None):
+    engine = open_database(path)
+    app = FastAPI(title="Stockpot platform")
+    app.state.engine = engine
+
+    def authenticate(authorization: str | None = Header(default=None)):
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(401, "Sign in required")
+        with engine.connect() as connection:
+            actor = one(connection, """SELECT u.id, u.household_id, u.username FROM sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.token_hash = :token AND s.expires_at > :now""",
+                token=token_hash(authorization[7:]), now=int(time.time()))
+        if not actor:
+            raise HTTPException(401, "Sign in required")
+        return actor
+
+    def session(connection, user_id):
+        token = secrets.token_urlsafe(32)
+        execute(connection, "INSERT INTO sessions VALUES (:hash, :user, :expires)",
+                hash=token_hash(token), user=user_id, expires=int(time.time()) + 86400 * 30)
+        return {"token": token}
+
+    @app.post("/api/register", status_code=201)
+    def register(payload: Credentials, x_registration_code: str | None = Header(default=None)):
+        if not registration_code or not secrets.compare_digest(x_registration_code or "", registration_code):
+            raise HTTPException(403, "Registration disabled or invalid code")
+        hashed = passwords.hash(payload.password)
+        try:
+            with write_transaction(engine) as connection:
+                household, user = uid(), uid()
+                execute(connection, "INSERT INTO households VALUES (:id)", id=household)
+                execute(connection, "INSERT INTO users VALUES (:id, :household, :username, :hash)",
+                        id=user, household=household, username=payload.username, hash=hashed)
+                return session(connection, user)
+        except IntegrityError as exc:
+            raise HTTPException(409, "Username already exists") from exc
+
+    @app.post("/api/login")
+    def login(payload: Credentials):
+        with engine.connect() as connection:
+            user = one(connection, "SELECT id, password_hash FROM users WHERE username = :username",
+                       username=payload.username)
+        if not user or not passwords.verify(payload.password, user["password_hash"]):
+            raise HTTPException(401, "Invalid credentials")
+        with write_transaction(engine) as connection:
+            return session(connection, user["id"])
+
+    @app.post("/api/logout")
+    def logout(authorization: str | None = Header(default=None), actor=Depends(authenticate)):
+        with write_transaction(engine) as connection:
+            execute(connection, "DELETE FROM sessions WHERE token_hash = :token AND user_id = :user",
+                    token=token_hash(authorization[7:]), user=actor["id"])
+        return {"ok": True}
+
+    @app.get("/api/recipes")
+    def list_recipes(actor=Depends(authenticate)):
+        with engine.connect() as connection:
+            rows = execute(connection, """SELECT r.id FROM recipes r
+                WHERE household_id = :household ORDER BY r.id""", household=actor["household_id"]).all()
+            return [read_recipe(connection, actor, row[0]) for row in rows]
+
+    @app.get("/api/recipes/{recipe_id}")
+    def get_recipe(recipe_id: str, actor=Depends(authenticate)):
+        with engine.connect() as connection:
+            return read_recipe(connection, actor, recipe_id)
+
+    @app.post("/api/recipes", status_code=201)
+    def create_recipe(payload: Save, actor=Depends(authenticate)):
+        return save_recipe(engine, actor, payload)
+
+    @app.put("/api/recipes/{recipe_id}")
+    def edit_recipe(recipe_id: str, payload: Save, actor=Depends(authenticate)):
+        return save_recipe(engine, actor, payload, recipe_id)
+
+    if frontend_dist is not None:
+        if not (frontend_dist / "platform.html").is_file():
+            raise RuntimeError("Build the platform frontend before serving it")
+        app.mount("/assets", StaticFiles(directory=frontend_dist / "assets"), name="platform-assets")
+
+        @app.get("/", include_in_schema=False)
+        def frontend():
+            return FileResponse(frontend_dist / "platform.html")
+
+    return app
+
+
+def from_environment():
+    path = os.environ.get("STOCKPOT_PLATFORM_DB")
+    if not path:
+        raise RuntimeError("Set STOCKPOT_PLATFORM_DB to a separate platform database path")
+    dist = os.environ.get("STOCKPOT_PLATFORM_FRONTEND")
+    return create_app(Path(path), os.environ.get("STOCKPOT_PLATFORM_REGISTRATION_CODE"), Path(dist) if dist else None)

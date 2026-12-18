@@ -1,0 +1,493 @@
+import { useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "./platform.css";
+
+type Line = { id: string | null; text: string };
+type Document = {
+  version: 1;
+  title: string;
+  ingredients: Line[];
+  steps: Line[];
+};
+type Recipe = {
+  id: string;
+  revision_id: string;
+  number: number;
+  document: Document;
+};
+const empty = (): Document => ({
+  version: 1,
+  title: "",
+  ingredients: [],
+  steps: [],
+});
+
+class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  code?: string,
+): Promise<T> {
+  const token = sessionStorage.getItem("platform-token");
+  const response = await fetch("/api" + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(code ? { "X-Registration-Code": code } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (!response.ok)
+    throw new RequestError(
+      response.status === 409
+        ? "This recipe changed. Your edits are preserved. Reopen the latest version to continue."
+        : typeof data.detail === "string"
+          ? data.detail
+          : "Request failed",
+      response.status,
+    );
+  return data as T;
+}
+
+export function App() {
+  const [signedIn, setSignedIn] = useState(
+    !!sessionStorage.getItem("platform-token"),
+  );
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [current, setCurrent] = useState<Recipe | null>(null);
+  const [document, setDocument] = useState<Document | null>(null);
+  const [error, setError] = useState("");
+  const [latest, setLatest] = useState<Recipe | null>(null);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const pending = useRef<{ signature: string; id: string } | null>(null);
+  const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
+  const [lines, setLines] = useState("");
+
+  function clearDraft() {
+    setDocument(null);
+    setLatest(null);
+    setPaste(null);
+    setLines("");
+    setError("");
+    pending.current = null;
+  }
+
+  function clearSession() {
+    sessionStorage.removeItem("platform-token");
+    clearDraft();
+    setSignedIn(false);
+    setCurrent(null);
+    setRecipes([]);
+    setUsername("");
+    setPassword("");
+    setCode("");
+    setLoaded(false);
+  }
+
+  async function signOut() {
+    try {
+      await request("/logout", "POST");
+    } catch {
+      throw new Error(
+        "Signed out on this device. Server session revocation could not be confirmed.",
+      );
+    } finally {
+      clearSession();
+    }
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
+    setError("");
+    setBusy(true);
+    try {
+      await action();
+    } catch (e) {
+      if (signedIn && e instanceof RequestError && e.status === 401)
+        clearSession();
+      setError(e instanceof Error ? e.message : "Request failed");
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+  async function list() {
+    setRecipes(await request<Recipe[]>("/recipes"));
+    setLoaded(true);
+  }
+  async function login(register: boolean) {
+    const result = await request<{ token: string }>(
+      register ? "/register" : "/login",
+      "POST",
+      { username, password },
+      register ? code : undefined,
+    );
+    sessionStorage.setItem("platform-token", result.token);
+    setPassword("");
+    setSignedIn(true);
+    await list();
+  }
+  async function save() {
+    const signature = JSON.stringify([
+      current?.id,
+      current?.revision_id,
+      document,
+    ]);
+    if (pending.current?.signature !== signature)
+      pending.current = { signature, id: crypto.randomUUID() };
+    const payload = {
+      operation_id: pending.current.id,
+      document,
+      base_revision: current?.revision_id ?? null,
+    };
+    let saved: Recipe;
+    try {
+      saved = await request<Recipe>(
+        current ? "/recipes/" + current.id : "/recipes",
+        current ? "PUT" : "POST",
+        payload,
+      );
+    } catch (error) {
+      if (current && error instanceof RequestError && error.status === 409) {
+        setLatest(await request<Recipe>("/recipes/" + current.id));
+      }
+      throw error;
+    }
+    pending.current = null;
+    setLatest(null);
+    setCurrent(saved);
+    setDocument(null);
+    await list();
+  }
+  function changeLine(
+    field: "ingredients" | "steps",
+    index: number,
+    value: string,
+  ) {
+    if (!document) return;
+    setDocument({
+      ...document,
+      [field]: document[field].map((line, i) =>
+        i === index ? { ...line, text: value } : line,
+      ),
+    });
+  }
+  function move(field: "ingredients" | "steps", index: number, offset: number) {
+    if (!document) return;
+    const lines = [...document[field]];
+    [lines[index], lines[index + offset]] = [
+      lines[index + offset],
+      lines[index],
+    ];
+    setDocument({ ...document, [field]: lines });
+  }
+  return (
+    <main>
+      <h1>Stockpot</h1>
+      {error && <p role="alert">{error}</p>}
+      {!signedIn ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => login(false));
+          }}
+        >
+          <h2>Sign in</h2>
+          <label>
+            Username
+            <input
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          </label>
+          <label>
+            Password
+            <input
+              required
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <label>
+            Registration code
+            <input
+              type="password"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </label>
+          <button disabled={busy}>Sign in</button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(() => login(true))}
+          >
+            Register
+          </button>
+        </form>
+      ) : (
+        <fieldset disabled={busy} className="session">
+          <button onClick={() => void run(signOut)}>Sign out</button>
+          {!loaded && (
+            <button onClick={() => void run(list)}>Load library</button>
+          )}
+          {document ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(save);
+              }}
+            >
+              <h2>{current ? "Edit recipe" : "New recipe"}</h2>
+              <label>
+                Title
+                <input
+                  required
+                  maxLength={300}
+                  value={document.title}
+                  onChange={(e) =>
+                    setDocument({ ...document, title: e.target.value })
+                  }
+                />
+              </label>
+              {(["ingredients", "steps"] as const).map((field) => (
+                <fieldset key={field}>
+                  <legend>
+                    {field === "ingredients" ? "Ingredients" : "Steps"}
+                  </legend>
+                  {document[field].map((line, index) => (
+                    <div key={line.id ?? "new-" + index}>
+                      <label>
+                        {field === "ingredients" ? "Ingredient" : "Step"}{" "}
+                        {index + 1}
+                        <textarea
+                          required
+                          value={line.text}
+                          onChange={(e) =>
+                            changeLine(field, index, e.target.value)
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        onClick={() => move(field, index, -1)}
+                      >
+                        Move up
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === document[field].length - 1}
+                        onClick={() => move(field, index, 1)}
+                      >
+                        Move down
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDocument({
+                            ...document,
+                            [field]: document[field].filter(
+                              (_, i) => i !== index,
+                            ),
+                          })
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                  {paste === field ? (
+                    <div>
+                      <label>
+                        One item per line
+                        <textarea
+                          value={lines}
+                          onChange={(e) => setLines(e.target.value)}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDocument({
+                            ...document,
+                            [field]: [
+                              ...document[field],
+                              ...lines
+                                .split(/\r?\n/)
+                                .filter((l) => l.trim())
+                                .map((text) => ({ id: null, text })),
+                            ],
+                          });
+                          setLines("");
+                          setPaste(null);
+                        }}
+                      >
+                        Insert lines
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLines("");
+                          setPaste(null);
+                        }}
+                      >
+                        Cancel paste
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => setPaste(field)}>
+                      Paste {field}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDocument({
+                        ...document,
+                        [field]: [...document[field], { id: null, text: "" }],
+                      })
+                    }
+                  >
+                    Add {field === "ingredients" ? "ingredient" : "step"}
+                  </button>
+                </fieldset>
+              ))}
+              {latest && (
+                <section aria-label="Latest saved revision">
+                  <h3>Latest saved revision {latest.number}</h3>
+                  <p>{latest.document.title}</p>
+                  <h4>Ingredients</h4>
+                  <ul>
+                    {latest.document.ingredients.map((line) => (
+                      <li key={line.id}>{line.text}</li>
+                    ))}
+                  </ul>
+                  <h4>Steps</h4>
+                  <ol>
+                    {latest.document.steps.map((line) => (
+                      <li key={line.id}>{line.text}</li>
+                    ))}
+                  </ol>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!document || latest.id !== current?.id) return;
+                      const preserve = (field: "ingredients" | "steps") => {
+                        const ids = new Set(
+                          latest.document[field].map((line) => line.id),
+                        );
+                        return document[field].map((line) => ({
+                          ...line,
+                          id: ids.has(line.id) ? line.id : null,
+                        }));
+                      };
+                      setDocument({
+                        ...document,
+                        ingredients: preserve("ingredients"),
+                        steps: preserve("steps"),
+                      });
+                      setCurrent(latest);
+                      setLatest(null);
+                      setError("");
+                    }}
+                  >
+                    Keep my draft against this revision
+                  </button>
+                </section>
+              )}
+              <button disabled={busy}>Save recipe</button>
+              <button type="button" onClick={clearDraft}>
+                Cancel
+              </button>
+            </form>
+          ) : current ? (
+            <article>
+              <h2>{current.document.title}</h2>
+              <p>Revision {current.number}</p>
+              <h3>Ingredients</h3>
+              <ul>
+                {current.document.ingredients.map((l) => (
+                  <li key={l.id}>{l.text}</li>
+                ))}
+              </ul>
+              <h3>Steps</h3>
+              <ol>
+                {current.document.steps.map((l) => (
+                  <li key={l.id}>{l.text}</li>
+                ))}
+              </ol>
+              <button
+                onClick={() => {
+                  clearDraft();
+                  setDocument(current.document);
+                }}
+              >
+                Edit recipe
+              </button>
+              <button
+                onClick={() => {
+                  clearDraft();
+                  setCurrent(null);
+                  void run(list);
+                }}
+              >
+                Library
+              </button>
+            </article>
+          ) : (
+            <section>
+              <h2>Recipe library</h2>
+              <button
+                onClick={() => {
+                  clearDraft();
+                  setCurrent(null);
+                  setDocument(empty());
+                }}
+              >
+                New recipe
+              </button>
+              <ul>
+                {recipes.map((r) => (
+                  <li key={r.id}>
+                    <button
+                      onClick={() =>
+                        void run(async () =>
+                          setCurrent(await request<Recipe>("/recipes/" + r.id)),
+                        )
+                      }
+                    >
+                      {r.document.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </fieldset>
+      )}
+    </main>
+  );
+}
+
+const root = window.document.getElementById("root");
+if (root) createRoot(root).render(<App />);

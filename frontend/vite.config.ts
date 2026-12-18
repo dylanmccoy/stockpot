@@ -20,6 +20,6 @@ export default defineConfig({
     setupFiles: ["./src/setupTests.ts"],
     css: false,
     // Playwright owns `e2e/` — keep its specs out of the Vitest run.
-    exclude: [...configDefaults.exclude, "e2e/**"],
+    exclude: [...configDefaults.exclude, "e2e/**", "platform-e2e/**"],
   },
 });

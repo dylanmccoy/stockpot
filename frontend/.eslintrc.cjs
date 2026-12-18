@@ -61,5 +61,5 @@ module.exports = {
     "no-undef": "off",
     "no-empty": ["error", { allowEmptyCatch: true }],
   },
-  ignorePatterns: ["dist/", "node_modules/", "coverage/", "*.cjs"],
+  ignorePatterns: ["dist-platform/", "dist/", "node_modules/", "coverage/", "*.cjs"],
 };

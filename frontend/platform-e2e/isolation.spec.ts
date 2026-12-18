@@ -1,0 +1,92 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+test("private drafts and conflicts clear on cancel and sign out", async ({
+  page,
+}) => {
+  await page.goto("/platform.html");
+  const register = async (name: string) => {
+    await page.getByLabel("Username").fill(name);
+    await page.getByLabel("Password").fill("password123");
+    await page.getByLabel("Registration code").fill("p01-fixture");
+    await page.getByRole("button", { name: "Register" }).click();
+    await expect(
+      page.getByRole("button", { name: "New recipe" }),
+    ).toBeVisible();
+  };
+  await register("alice_" + Date.now());
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
+  const headers = { Authorization: "Bearer " + token };
+  const create = async (title: string, operation_id: string) =>
+    (
+      await page.request.post("/api/recipes", {
+        headers,
+        data: { operation_id, document: { title } },
+      })
+    ).json();
+  const first = await create("Private A", "a");
+  await create("Private B", "b");
+  await page.reload();
+  await page.getByRole("button", { name: "Load library" }).click();
+  await page.getByRole("button", { name: "Private A" }).click();
+  await page.getByRole("button", { name: "Edit recipe" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Title").fill("Local A");
+  const changed = await page.request.put("/api/recipes/" + first.id, {
+    headers,
+    data: {
+      operation_id: "other",
+      base_revision: first.revision_id,
+      document: { title: "Remote A" },
+    },
+  });
+  expect(changed.ok()).toBeTruthy();
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByText("Remote A")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Library" }).click();
+  await page.getByRole("button", { name: "Private B" }).click();
+  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await expect(page.getByText("Remote A")).toHaveCount(0);
+  await page.getByRole("button", { name: "Paste ingredients" }).click();
+  await page.getByLabel("One item per line").fill("Private paste");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Username")).toBeVisible();
+  expect((await page.request.get("/api/recipes", { headers })).status()).toBe(
+    401,
+  );
+  await register("bob_" + Date.now());
+  await expect(page.getByText("Private A")).toHaveCount(0);
+  await expect(page.getByText("Private B")).toHaveCount(0);
+  expect(first.id).toBeTruthy();
+  await page.getByRole("button", { name: "New recipe" }).click();
+  await page.getByLabel("Title").fill("Title only");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByText("Revision 1")).toBeVisible();
+});
+
+test("saving locks the editor until the response arrives", async ({ page }) => {
+  await page.goto("/platform.html");
+  await page.getByLabel("Username").fill("delay_" + Date.now());
+  await page.getByLabel("Password").fill("password123");
+  await page.getByLabel("Registration code").fill("p01-fixture");
+  await page.getByRole("button", { name: "Register" }).click();
+  await page.getByRole("button", { name: "New recipe" }).click();
+  await page.getByLabel("Title").fill("Delayed");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/recipes", async (route) => {
+    if (route.request().method() === "POST") await gate;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByLabel("Title")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeDisabled();
+  release();
+  await expect(page.getByText("Revision 1")).toBeVisible();
+});
