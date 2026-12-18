@@ -410,33 +410,40 @@ export function ImportWorkspace({
                   >
                     Use latest review
                   </button>
-                  {JSON.stringify(document) !==
-                    JSON.stringify(draft.document) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDraft(latest);
-                        const preserve = (field: "ingredients" | "steps") => {
-                          const ids = new Set(
-                            latest.document[field].map((l) => l.id),
-                          );
-                          return document[field].map((l) => ({
-                            ...l,
-                            id: ids.has(l.id) ? l.id : null,
-                          }));
-                        };
-                        setDocument({
-                          ...document,
-                          ingredients: preserve("ingredients"),
-                          steps: preserve("steps"),
-                        });
-                        setLatest(null);
-                        setError("");
-                      }}
-                    >
-                      Keep my edits against latest review
-                    </button>
+                  {latest.state !== "review" && (
+                    <p>
+                      This import is closed. Copy any local edits before opening
+                      the latest review.
+                    </p>
                   )}
+                  {latest.state === "review" &&
+                    JSON.stringify(document) !==
+                      JSON.stringify(draft.document) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraft(latest);
+                          const preserve = (field: "ingredients" | "steps") => {
+                            const ids = new Set(
+                              latest.document[field].map((l) => l.id),
+                            );
+                            return document[field].map((l) => ({
+                              ...l,
+                              id: ids.has(l.id) ? l.id : null,
+                            }));
+                          };
+                          setDocument({
+                            ...document,
+                            ingredients: preserve("ingredients"),
+                            steps: preserve("steps"),
+                          });
+                          setLatest(null);
+                          setError("");
+                        }}
+                      >
+                        Keep my edits against latest review
+                      </button>
+                    )}
                 </section>
               )}
               <button
