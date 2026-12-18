@@ -20,7 +20,7 @@ type QuantityLabel = (
 
 const narrowQuery = "(max-width: 47.99rem)";
 
-function useNarrowLayout() {
+export function useNarrowLayout() {
   const [narrow, setNarrow] = useState(
     () =>
       typeof window.matchMedia === "function" &&

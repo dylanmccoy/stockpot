@@ -1,5 +1,7 @@
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--space-6);
   max-width: 58rem;
   margin: 0 auto;
@@ -38,6 +40,8 @@
 }
 .editor {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--space-4);
 }
 .topFields > * {
@@ -106,6 +110,8 @@
 
 .requirements {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--space-3);
 }
 .requirements > button {

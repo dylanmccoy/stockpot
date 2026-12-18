@@ -4,7 +4,7 @@ import { E2E_REGISTRATION_CODE } from "./integration.env";
 test("read a saved steak dinner and a temporary variation without starting cooking", async ({
   page,
   request,
-}) => {
+}, testInfo) => {
   const tag = Math.random().toString(36).slice(2, 10);
   const credentials = {
     username: "meal_" + tag,
@@ -127,7 +127,32 @@ test("read a saved steak dinner and a temporary variation without starting cooki
   await expect(page.getByText("120 g")).toBeVisible();
   await page.getByRole("button", { name: "Full table" }).click();
   await expect(table).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(table).toBeVisible();
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(table).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      ),
+    )
+    .toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("heading", { name: "Vertical stages" }),
+  ).toHaveCount(3);
+  await page.getByRole("button", { name: "Traditional", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Instructions" })).toHaveCount(
+    3,
+  );
+  await expect(
+    page
+      .getByRole("region", { name: "Meal reference" })
+      .getByText(/Roasted asparagus/),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
   const scrollRegion = page.getByRole("region", {
     name: "Scrollable Meal engineering table",
   });
@@ -143,6 +168,48 @@ test("read a saved steak dinner and a temporary variation without starting cooki
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
+
+  await page.getByRole("button", { name: "Kitchen reference" }).click();
+  const kitchen = page.getByRole("dialog", { name: "Steak dinner " + tag });
+  await expect(kitchen).toBeVisible();
+  await kitchen.getByLabel("Text size").selectOption("extra");
+  await kitchen.getByLabel("Appearance").selectOption("dark");
+  await kitchen.getByLabel("Monochrome").check();
+  await expect(
+    kitchen.getByRole("table", { name: "Meal engineering table" }),
+  ).toBeVisible();
+  await kitchen.getByRole("button", { name: "Vertical" }).click();
+  await expect(
+    kitchen.getByRole("heading", { name: "Vertical stages" }),
+  ).toHaveCount(3);
+  await kitchen.getByRole("button", { name: "Group dishes" }).click();
+  await kitchen.getByRole("button", { name: "Exit kitchen reference" }).click();
+  await page.getByRole("button", { name: "Traditional", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  const sheet = page.locator("[data-print-sheet]");
+  await expect(sheet).toContainText("Pan-seared steak");
+  await expect(sheet).toContainText("Garlic mashed potatoes");
+  await expect(sheet).toContainText("Peppercorn sauce");
+  await expect(sheet).not.toContainText("Roasted asparagus");
+  await expect(sheet).toContainText("[D2-1]");
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await page.getByRole("button", { name: "Engineering", exact: true }).click();
+  await page.emulateMedia({ media: "print" });
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator("thead").first()).toHaveCSS(
+    "display",
+    "table-header-group",
+  );
+  await expect(sheet).not.toContainText("Roasted asparagus");
+  const pdf = await page.pdf({
+    path: testInfo.outputPath("steak-dinner.pdf"),
+    format: "A4",
+    preferCSSPageSize: true,
+  });
+  expect(
+    (pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length,
+  ).toBeGreaterThanOrEqual(3);
 
   const savedAgain = await (
     await request.get(`/api/meals/${meal.id}`, { headers })
