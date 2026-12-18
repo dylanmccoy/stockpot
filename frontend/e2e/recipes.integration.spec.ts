@@ -811,11 +811,9 @@ test("pancake results connect branches and survive a rejected cyclic edit", asyn
   expect(failed.status()).toBe(422);
   expect(await failed.text()).toMatch(/cycle/i);
   await page.goto(`/recipes/${id}/edit`);
-  await page.getByLabel("Use result Batter from step 3 in step 1").check();
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: /cycle/i }),
-  ).toBeVisible();
+  // The editor prevents this cycle before a save is attempted. The API
+  // rejection above independently verifies the server's cycle protection.
+  await expect(page.getByLabel("Use result Batter from step 3 in step 1")).toBeDisabled();
   await page.reload();
   await expect(page.getByLabel("Result name for step 3")).toHaveValue("Batter");
   await expect(
