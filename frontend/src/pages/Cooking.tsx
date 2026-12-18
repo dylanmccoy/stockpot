@@ -277,7 +277,7 @@ function SessionView({ id }: { id: number }) {
         })}</ul>
       </section>}
       {!closed && <CookingSchedule schedule={query.data.schedule} dishes={snapshot.dishes}
-        request={progress.schedule_request}
+        request={progress.schedule_request} timings={progress.task_timings}
         disabled={!active || disabled} onChange={act} />}
       {snapshot.dishes.map((dish, dishIndex) => (
         <section key={dishIndex} className={styles.dish}>

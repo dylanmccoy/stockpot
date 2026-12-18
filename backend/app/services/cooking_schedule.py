@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from heapq import heappop, heappush
 import json
 from math import ceil
+import re
 
 
 def _minutes(value):
@@ -334,7 +335,7 @@ def plan_schedule(dishes, request, prepared_lines=None):
     def instant(minutes):
         return (start_at + timedelta(minutes=minutes)).isoformat() if minutes is not None else None
 
-    return {
+    result = {
         "mode": request["mode"], "target": request.get("target"),
         "start": start_at.isoformat() if start_at else None,
         "finish": finish.isoformat() if finish else None,
@@ -344,6 +345,8 @@ def plan_schedule(dishes, request, prepared_lines=None):
         "delay_minutes": max(0, ceil(((earliest if optimal and not incomplete else
                                        lower_finish if incomplete else finish) - target).total_seconds() / 60))
         if target and (earliest or lower_finish or finish) else 0,
+        "original_finish": finish.isoformat() if finish else None,
+        "warnings": [],
         "tasks": [{
             "dish_index": key[0], "step_id": key[1], "dish": tasks[key]["dish"],
             "label": tasks[key]["label"], "active_minutes": tasks[key]["active"],
@@ -351,3 +354,221 @@ def plan_schedule(dishes, request, prepared_lines=None):
             "start": instant(start), "active_end": instant(active_end), "end": instant(end),
         } for key, start, active_end, end in rows if not tasks[key].get("internal")],
     }
+
+    result["warnings"] = equipment_warnings(dishes, result["tasks"])
+    return result
+
+
+def _temperature(value):
+    """Compare explicit oven temperatures across Celsius and Fahrenheit."""
+    if not value:
+        return None
+    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*°?\s*(c|f|celsius|fahrenheit)\s*", value, re.I)
+    if not match:
+        return None
+    number = float(match[1])
+    return (number - 32) * 5 / 9 if match[2].lower() in ("f", "fahrenheit") else number
+
+
+def equipment_warnings(dishes, tasks):
+    """Warn about overlapping declared equipment. Missing data stays optional."""
+    warnings = []
+    for index, first in enumerate(tasks):
+        if not first.get("start") or not first.get("end"):
+            continue
+        a = dishes[first["dish_index"]]["steps"]
+        first_step = next((s for s in a if s["id"] == first["step_id"]), {})
+        action_a = first_step.get("action") or {}
+        equipment_a = {" ".join(x.casefold().split()) for x in action_a.get("equipment", []) if x.strip()}
+        temp_a = _temperature(action_a.get("temperature"))
+        for second in tasks[index + 1:]:
+            if not second.get("start") or not second.get("end"):
+                continue
+            if max(datetime.fromisoformat(first["start"]), datetime.fromisoformat(second["start"])) >= min(
+                    datetime.fromisoformat(first["end"]), datetime.fromisoformat(second["end"])):
+                continue
+            b = dishes[second["dish_index"]]["steps"]
+            second_step = next((s for s in b if s["id"] == second["step_id"]), {})
+            action_b = second_step.get("action") or {}
+            equipment_b = {" ".join(x.casefold().split()) for x in action_b.get("equipment", []) if x.strip()}
+            temp_b = _temperature(action_b.get("temperature"))
+            oven_a = any("oven" in x for x in equipment_a)
+            oven_b = any("oven" in x for x in equipment_b)
+            labels = [f'{t["dish"]} · {t["label"]}' for t in (first, second)]
+            if temp_a is not None and temp_b is not None and abs(temp_a - temp_b) > 0.01 and (
+                    (oven_a and oven_b) or (not equipment_a and not equipment_b)):
+                warnings.append({"equipment": "Oven", "reason": "Incompatible temperatures", "tasks": labels})
+            for tool in sorted(equipment_a & equipment_b):
+                if "oven" not in tool:
+                    warnings.append({"equipment": tool, "reason": "Concurrent exclusive use", "tasks": labels})
+    return warnings
+
+
+def adaptive_schedule(dishes, request, prepared_lines=None, timings=None, now=None, baseline=None):
+    """Recalculate against the original plan, retaining actual task times and slack."""
+    baseline = baseline or plan_schedule(dishes, request, prepared_lines)
+    if not baseline or timings is None or now is None:
+        return baseline
+    tasks = _tasks(dishes, request.get("component_consumers", {}), prepared_lines)
+    if tasks is None:
+        return baseline
+    rows = {(row["dish_index"], row["step_id"]): dict(row) for row in baseline["tasks"]}
+    if not rows:
+        return baseline
+
+    ends, planned, active_intervals = {}, {}, []
+    def dependencies(key, seen=None):
+        seen = set() if seen is None else seen
+        if key in seen:
+            return set()
+        seen.add(key)
+        result = set()
+        for dep in tasks[key]["dependencies"]:
+            if dep in tasks and tasks[dep].get("internal"):
+                result.update(dependencies(dep, seen))
+            else:
+                result.add(dep)
+        return result
+
+    def instant(value):
+        return datetime.fromisoformat(value) if value else None
+
+    # Actual intervals are fixed before scheduling any remaining work.
+    for key, row in rows.items():
+        timing = timings.get(f"{key[0]}:{key[1]}")
+        if not timing:
+            continue
+        start = instant(timing["started_at"])
+        finish = instant(timing.get("finished_at"))
+        active = row["active_minutes"]
+        passive = row["passive_minutes"]
+        active_end = start + timedelta(minutes=active) if active is not None else None
+        if finish and active_end:
+            active_end = min(active_end, finish)
+        end = finish or (max(now, start + timedelta(minutes=active + passive))
+                         if active is not None and passive is not None else None)
+        row.update(start=start.isoformat(), active_end=active_end.isoformat() if active_end else None,
+                   end=end.isoformat() if end else None)
+        planned[key] = row
+        if end:
+            ends[key] = end
+        if active_end and active_end > start:
+            active_intervals.append((start, min(active_end, finish) if finish else active_end))
+
+    waiting = set(rows) - set(planned)
+    children = defaultdict(list)
+    for key in rows:
+        for dep in dependencies(key):
+            children[dep].append(key)
+
+    priority_cache = {}
+    def tail(key, seen=None):
+        seen = set() if seen is None else seen
+        if key in seen:
+            return 0
+        if key in priority_cache:
+            return priority_cache[key]
+        row = rows[key]
+        value = (row["active_minutes"] or 0) + (row["passive_minutes"] or 0) + max(
+            (tail(child, seen | {key}) for child in children[key]), default=0)
+        priority_cache[key] = value
+        return value
+
+    priorities = {key: tail(key) for key in rows}
+    earliest_start = instant(baseline["start"]) if request["mode"] == "ready_by" else None
+    best_rows, best_ends, best_finish = {}, {}, None
+    visits = 0
+
+    def search(remaining, current, finished, intervals):
+        nonlocal best_rows, best_ends, best_finish, visits
+        visits += 1
+        if visits > 12000:
+            return
+        if not remaining:
+            finish = max(finished.values(), default=now)
+            if best_finish is None or finish < best_finish:
+                best_rows, best_ends, best_finish = current, finished, finish
+            return
+        choices = []
+        for key in remaining:
+            row = rows[key]
+            active, passive = row["active_minutes"], row["passive_minutes"]
+            deps = dependencies(key)
+            if active is None or passive is None or not deps <= finished.keys():
+                continue
+            start = max(now, earliest_start or now, *(finished[d] for d in deps))
+            if active:
+                for occupied_start, occupied_end in sorted(intervals):
+                    if start < occupied_end and start + timedelta(minutes=active) > occupied_start:
+                        start = occupied_end
+            choices.append((-priorities[key], start, key))
+        if not choices:
+            # Keep the most complete feasible partial result when timing is missing.
+            if len(current) > len(best_rows) or not best_rows:
+                best_rows, best_ends = current, finished
+            return
+        for _, start, key in sorted(choices):
+            row = rows[key]
+            active, passive = row["active_minutes"], row["passive_minutes"]
+            active_end = start + timedelta(minutes=active)
+            end = active_end + timedelta(minutes=passive)
+            if best_finish is not None and end >= best_finish:
+                continue
+            updated = {**row, "start": start.isoformat(), "active_end": active_end.isoformat(), "end": end.isoformat()}
+            search(remaining - {key}, {**current, key: updated}, {**finished, key: end},
+                   [*intervals, (start, active_end)] if active else intervals)
+            if visits > 12000:
+                break
+
+    # Large plans use the first critical-path ordering to bound search cost.
+    if len(waiting) > 10:
+        def greedy(use_baseline):
+            remaining, current, finished, intervals = set(waiting), dict(planned), dict(ends), list(active_intervals)
+            while remaining:
+                ready = [key for key in remaining if dependencies(key) <= finished.keys()
+                         and rows[key]["active_minutes"] is not None and rows[key]["passive_minutes"] is not None]
+                if not ready:
+                    break
+                key = min(ready, key=lambda k: (
+                    (rows[k]["start"] is None, rows[k]["start"] or "", -priorities[k], k)
+                    if use_baseline else (-priorities[k], k)))
+                row = rows[key]
+                active, passive = row["active_minutes"], row["passive_minutes"]
+                start = max(now, earliest_start or now, *(finished[d] for d in dependencies(key)))
+                if active:
+                    for a, b in sorted(intervals):
+                        if start < b and start + timedelta(minutes=active) > a:
+                            start = b
+                    intervals.append((start, start + timedelta(minutes=active)))
+                active_end = start + timedelta(minutes=active)
+                end = active_end + timedelta(minutes=passive)
+                current[key] = {**row, "start": start.isoformat(), "active_end": active_end.isoformat(), "end": end.isoformat()}
+                finished[key] = end
+                remaining.remove(key)
+            return current, finished
+
+        # Retain the original ordering as a candidate when critical-path
+        # priority alone would introduce a needless delay.
+        candidates = [greedy(False), greedy(True)]
+        best_rows, best_ends = min(candidates, key=lambda pair: (
+            -len(pair[1]), max(pair[1].values(), default=now)))
+    else:
+        search(waiting, dict(planned), dict(ends), list(active_intervals))
+    planned, ends = best_rows, best_ends
+    for key in rows.keys() - planned.keys():
+        planned[key] = {**rows[key], "start": None, "active_end": None, "end": None}
+    result = dict(baseline)
+    result["tasks"] = sorted(planned.values(), key=lambda r: (r["start"] is None, r["start"] or "", r["dish_index"], r["step_id"]))
+    result["original_finish"] = baseline["finish"]
+    # Replanning uses a feasible ordering, which may differ from the proven optimum.
+    result["optimal"] = False
+    result["earliest_finish"] = None
+    if len(ends) == len(rows):
+        result["incomplete"] = False
+        finish = max(ends.values(), default=now)
+        target = instant(request.get("target")) or instant(baseline["finish"])
+        result["finish"] = finish.isoformat()
+        result["start"] = min((instant(r["start"]) for r in result["tasks"] if r["start"]), default=now).isoformat()
+        result["delay_minutes"] = max(0, ceil((finish - target).total_seconds() / 60)) if target else 0
+    result["warnings"] = equipment_warnings(dishes, result["tasks"])
+    return result

@@ -20,7 +20,7 @@ from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
 from app.services.recipe_access import get_recipe
 from app.services.cooking_snapshot import prune_snapshot_actions
-from app.services.cooking_schedule import component_metadata, plan_schedule
+from app.services.cooking_schedule import adaptive_schedule, component_metadata, equipment_warnings, plan_schedule
 from app.services.meal_requirements import meal_serving_multiplier
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_choices import resolved_recipe
@@ -46,6 +46,14 @@ def _read(session: CookingSession) -> SessionRead:
     if "schedule_result" not in session.progress or (schedule and "optimal" not in schedule):
         schedule = plan_schedule(session.snapshot["dishes"], session.progress.get("schedule_request"),
                                  session.snapshot.get("components"))
+    timings = session.progress.get("task_timings", {})
+    if timings and session.progress.get("schedule_request") and session.progress["status"] == "active":
+        schedule = adaptive_schedule(snapshot["dishes"], session.progress["schedule_request"],
+                                     snapshot.get("components"), timings, _utcnow(),
+                                     session.progress.get("schedule_baseline"))
+    elif schedule and "warnings" not in schedule:
+        schedule = {**schedule, "warnings": equipment_warnings(snapshot["dishes"], schedule["tasks"]),
+                    "original_finish": schedule.get("finish")}
     return SessionRead(
         id=session.id, revision=session.revision, created_at=session.created_at,
         updated_at=session.updated_at, snapshot=snapshot, progress=session.progress,
@@ -251,6 +259,29 @@ def _valid_check(session, item):
     return item in valid
 
 
+def _sync_task_checks(dishes, progress, now):
+    """Keep optional step checks and guided task completion consistent."""
+    checked = set()
+    for check in progress.get("checks", []):
+        parts = check.split(":")
+        if len(parts) == 3 and parts[1] == "step":
+            index, position = int(parts[0]), int(parts[2])
+            checked.add(f"{index}:{dishes[index]['steps'][position]['id']}")
+    timings = {key: dict(value) for key, value in progress.get("task_timings", {}).items()}
+    for key, timing in list(timings.items()):
+        if key not in checked and timing.get("from_check"):
+            del timings[key]
+        elif key not in checked and timing.pop("check_completed", False):
+            timing["finished_at"] = None
+    for key in checked:
+        if key in timings:
+            if not timings[key].get("finished_at"):
+                timings[key].update(finished_at=now.isoformat(), check_completed=True)
+        elif progress.get("schedule_request"):
+            timings[key] = {"started_at": now.isoformat(), "finished_at": now.isoformat(), "from_check": True}
+    progress["task_timings"] = timings
+
+
 @router.patch("/{session_id}", response_model=SessionRead)
 def change_session(session_id: int, payload: SessionChange, current_user: CurrentUser, db: SessionDep):
     session = _get(db, session_id)
@@ -294,7 +325,20 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
         else:
             checks.discard(payload.item)
         progress["checks"] = sorted(checks)
+        if ":step:" in payload.item:
+            _sync_task_checks(session.snapshot["dishes"], progress, now)
+            if progress.get("schedule_request"):
+                baseline = progress.get("schedule_baseline") or plan_schedule(
+                    session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"))
+                progress["schedule_baseline"] = baseline
+                progress["schedule_result"] = (baseline if progress.get("task_timings") else
+                    adaptive_schedule(session.snapshot["dishes"], progress["schedule_request"],
+                                      session.snapshot.get("components"), {}, now, baseline))
     elif action == "pause":
+        if progress.get("task_timings") and progress.get("schedule_request"):
+            progress["schedule_result"] = adaptive_schedule(
+                session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"),
+                progress["task_timings"], now, progress.get("schedule_baseline"))
         progress["status"] = "paused"
     elif action == "resume":
         progress["status"] = "active"
@@ -304,12 +348,43 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
         if payload.enabled is None:
             raise HTTPException(status_code=422, detail="Choose whether guidance is enabled.")
         progress["guidance"] = payload.enabled
+    elif action in ("task_start", "task_finish", "schedule_refresh"):
+        if progress["status"] != "active" or not progress.get("schedule_request"):
+            raise HTTPException(422, "An active guided schedule is required.")
+        timings = {key: dict(value) for key, value in progress.get("task_timings", {}).items()}
+        if action != "schedule_refresh":
+            index, step_id = payload.dish_index, payload.step_id
+            dishes = session.snapshot["dishes"]
+            if index is None or index >= len(dishes) or not any(
+                    step["id"] == step_id for step in dishes[index]["steps"]):
+                raise HTTPException(422, "Choose a scheduled step.")
+            key = f"{index}:{step_id}"
+            if action == "task_start":
+                if key in timings:
+                    raise HTTPException(409, "This task has already started.")
+                timings[key] = {"started_at": now.isoformat(), "finished_at": None}
+            else:
+                if key not in timings or timings[key].get("finished_at"):
+                    raise HTTPException(409, "Start this task before finishing it.")
+                timings[key]["finished_at"] = now.isoformat()
+                timings[key]["check_completed"] = True
+                position = next(i for i, step in enumerate(dishes[index]["steps"]) if step["id"] == step_id)
+                progress["checks"] = sorted(set(progress["checks"]) | {f"{index}:step:{position}"})
+        progress["task_timings"] = timings
+        baseline = progress.get("schedule_baseline") or plan_schedule(
+            session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"))
+        progress["schedule_baseline"] = baseline
+        if not timings:
+            progress["schedule_result"] = adaptive_schedule(
+                session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"),
+                timings, now, baseline)
     elif action == "schedule":
         if progress["status"] != "active" or payload.schedule_mode is None:
             raise HTTPException(status_code=422, detail="Choose a schedule for an active session.")
         if payload.schedule_mode == "off":
             progress["schedule_request"] = None
             progress["schedule_result"] = None
+            progress["schedule_baseline"] = None
         else:
             target = payload.ready_by
             consumers = payload.component_consumers or {}
@@ -334,8 +409,10 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
                 "target": target.isoformat() if target else None,
                 "component_consumers": {str(child): list(dict.fromkeys(steps)) for child, steps in consumers.items()},
             }
-            progress["schedule_result"] = plan_schedule(
-                session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"))
+            baseline = plan_schedule(session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"))
+            progress["schedule_baseline"] = baseline
+            progress["schedule_result"] = baseline
+            _sync_task_checks(session.snapshot["dishes"], progress, now)
     else:
         timers = [dict(timer) for timer in progress["timers"]]
         if action == "timer_start":

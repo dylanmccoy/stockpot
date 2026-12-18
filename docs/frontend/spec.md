@@ -861,6 +861,15 @@ The schedule's `optimal` flag indicates whether the planner proved the shortest
 finish. Larger plans can use a feasible estimate without that guarantee, in
 which case `earliest_finish` is null and `finish` describes the current plan.
 
+The `task_start` and `task_finish` actions accept `dish_index` and `step_id`.
+The session stores actual times in `progress.task_timings`, keyed by
+`dish_index:step_id`. Step checks also mark scheduled work complete. The
+`schedule_refresh` action recalculates unfinished work while preserving actual
+times and timer deadlines. Paused sessions retain their last schedule.
+The schedule includes `original_finish` and `warnings` with equipment,
+reason and affected task labels. Missing equipment data is optional. Revised
+plans may be estimates with `optimal` false and `earliest_finish` null.
+
 ### Meal completion
 
 `GET /api/cooking-sessions/{id}/completion` returns the frozen dish requirements and current raw and prepared stock review. `POST` accepts a UUID `request_key`, session `revision` and `deduct` flag. The server rechecks stock in the transaction, clamps deductions and records one completion per session. Repeating the same request returns the original record. Conflicts return 409 with `detail` and `current` session.

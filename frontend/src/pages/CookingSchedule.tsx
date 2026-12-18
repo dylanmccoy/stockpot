@@ -11,10 +11,11 @@ function localInput(value: string | null | undefined) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-export function CookingSchedule({ schedule, dishes, request, disabled, onChange }: {
+export function CookingSchedule({ schedule, dishes, request, timings, disabled, onChange }: {
   schedule?: Schedule | null;
   dishes: CookingDish[];
   request?: SavedRequest | null;
+  timings?: CookingSession["progress"]["task_timings"];
   disabled: boolean;
   onChange: (change: Omit<SessionChange, "revision">) => void;
 }) {
@@ -81,6 +82,15 @@ export function CookingSchedule({ schedule, dishes, request, disabled, onChange 
       </form>
       {schedule && <>
         {schedule.start && schedule.finish && <p>Start {formatDateTime(schedule.start)} · Estimated finish {formatDateTime(schedule.finish)}</p>}
+        {schedule.original_finish && <p>Original finish {formatDateTime(schedule.original_finish)}</p>}
+        <button type="button" disabled={disabled} onClick={() => onChange({ action: "schedule_refresh" })}>
+          Refresh estimates
+        </button>
+        {!!schedule.warnings?.length && <ul aria-label="Equipment warnings">
+          {schedule.warnings.map((warning, index) => <li key={index}>
+            <span role="status">{warning.equipment} · {warning.reason} · {warning.tasks.join(" / ")}</span>
+          </li>)}
+        </ul>}
         {schedule.target && <p>Ready-by target {formatDateTime(schedule.target)}</p>}
         {schedule.incomplete && <p role="status">Some durations or dependencies are missing. Only tasks with known timing can be shown.</p>}
         {schedule.delay_minutes > 0 && <p role="status">
@@ -98,6 +108,20 @@ export function CookingSchedule({ schedule, dishes, request, disabled, onChange 
             <span> · {task.passive_minutes} min passive</span>}
           {task.end && <span> · Finish {formatDateTime(task.end)}</span>}
           {!task.start && !schedule.incomplete && <span> · Unable to schedule dependencies</span>}
+          {(() => {
+            const timing = timings?.[`${task.dish_index}:${task.step_id}`];
+            if (!dishes[task.dish_index]?.steps.some((step) => step.id === task.step_id)) return null;
+            return <>
+              <button type="button" disabled={disabled} aria-disabled={!!timing?.finished_at}
+                aria-label={`${timing?.finished_at ? "Completed" : timing ? "Finish task" : "Start task"}: ${task.dish} · ${task.label}`}
+                onClick={() => {
+                  if (!timing?.finished_at) onChange({
+                    action: timing ? "task_finish" : "task_start", dish_index: task.dish_index, step_id: task.step_id,
+                  });
+                }}>{timing?.finished_at ? "Completed" : timing ? "Finish task" : "Start task"}</button>
+              <span role="status">{timing?.finished_at && ` Completed ${formatDateTime(timing.finished_at)}`}</span>
+            </>;
+          })()}
         </li>)}</ol>
       </>}
     </section>

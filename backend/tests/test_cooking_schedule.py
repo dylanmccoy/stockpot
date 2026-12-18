@@ -284,7 +284,7 @@ def test_schedule_persists_and_toggling_preserves_checks_and_timers(auth_client,
         session = response.json()
 
     change("guidance", enabled=True)
-    change("check", item="0:step:0")
+    change("check", item="0:ingredient:0")
     change("timer_start", label="Simmer", seconds=600)
     timer = session["progress"]["timers"][0]
     change("schedule", schedule_mode="ready_by", ready_by=(NOW + timedelta(minutes=60)).isoformat())
@@ -293,10 +293,186 @@ def test_schedule_persists_and_toggling_preserves_checks_and_timers(auth_client,
     assert loaded["schedule"] == session["schedule"]
     change("schedule", schedule_mode="off")
     assert session["schedule"] is None
-    assert session["progress"]["checks"] == ["0:step:0"]
+    assert session["progress"]["checks"] == ["0:ingredient:0"]
     assert session["progress"]["timers"] == [timer]
     invalid = auth_client.patch(f"/api/cooking-sessions/{session['id']}", json={
         "revision": session["revision"], "action": "schedule", "schedule_mode": "ready_by",
         "ready_by": "2026-12-18T01:00",
     })
     assert invalid.status_code == 422
+
+
+
+def test_adaptive_preserves_actuals_and_uses_slack_before_delaying_finish():
+    from app.services.cooking_schedule import adaptive_schedule
+
+    dishes = [{"title": "Dinner", "steps": [
+        step(1, 0, 30), step(2, 5, 0, [1]), step(3, 0, 10), step(4, 1, 0, [3]),
+    ]}]
+    request = {"mode": "start_now", "anchor": NOW.isoformat()}
+    timings = {"0:1": {"started_at": NOW.isoformat(), "finished_at": None},
+               "0:3": {"started_at": NOW.isoformat(), "finished_at": None}}
+    early = adaptive_schedule(dishes, request, timings=timings, now=NOW + timedelta(minutes=15))
+    assert early["delay_minutes"] == 0
+    late = adaptive_schedule(dishes, request, timings=timings, now=NOW + timedelta(minutes=40))
+    tasks = {t["step_id"]: t for t in late["tasks"]}
+    assert datetime.fromisoformat(tasks[1]["start"]) == NOW
+    assert datetime.fromisoformat(tasks[3]["start"]) == NOW
+    assert datetime.fromisoformat(tasks[2]["start"]) >= NOW + timedelta(minutes=40)
+    assert late["delay_minutes"] == 11
+    timings["0:1"]["finished_at"] = (NOW + timedelta(minutes=40)).isoformat()
+    finished = adaptive_schedule(dishes, request, timings=timings, now=NOW + timedelta(minutes=42))
+    assert datetime.fromisoformat(next(t for t in finished["tasks"] if t["step_id"] == 1)["end"]) == NOW + timedelta(minutes=40)
+
+
+def test_equipment_warnings_overlap_and_compatible_oven_temperatures():
+    from app.services.cooking_schedule import equipment_warnings
+
+    steps = [step(i, 0, 20) for i in range(1, 5)]
+    for s, temp, tools in zip(steps, ["356 F", "180 C", "220 C", None],
+                              [["Oven", "Mixer"], ["oven", "mixer"], ["Oven"], []], strict=True):
+        s["action"].update(temperature=temp, equipment=tools)
+    dishes = [{"title": "Dinner", "steps": steps}]
+    tasks = [{"dish_index": 0, "step_id": i, "dish": "Dinner", "label": f"Step {i}",
+              "start": NOW.isoformat(), "end": (NOW + timedelta(minutes=20)).isoformat()}
+             for i in range(1, 5)]
+    warnings = equipment_warnings(dishes, tasks)
+    assert len(warnings) == 3
+    assert any(w["equipment"] == "mixer" for w in warnings)
+    assert not any(w["tasks"] == ["Dinner · Step 1", "Dinner · Step 2"] and w["equipment"] == "Oven" for w in warnings)
+    tasks[1]["start"] = tasks[1]["end"]
+    assert not any(w["equipment"] == "mixer" for w in equipment_warnings(dishes, tasks))
+
+
+def test_task_timing_persists_without_changing_timer_deadlines(auth_client, monkeypatch):
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: NOW)
+    recipe = auth_client.post("/api/recipes", json={"title": "Soup", "steps": [
+        {"text": "Simmer", "action": {"label": "Simmer", "active_minutes": 2, "passive_minutes": 10}},
+    ]}).json()
+    session = auth_client.post("/api/cooking-sessions", json={"recipe_id": recipe["id"]}).json()
+    session = change_schedule(auth_client, session).json()
+
+    def change(action, **kwargs):
+        nonlocal session
+        response = auth_client.patch(f"/api/cooking-sessions/{session['id']}", json={
+            "revision": session["revision"], "action": action, **kwargs,
+        })
+        assert response.status_code == 200, response.text
+        session = response.json()
+
+    change("timer_start", label="Simmer", seconds=600)
+    deadline = session["progress"]["timers"][0]["deadline"]
+    change("task_start", dish_index=0, step_id=1)
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: NOW + timedelta(minutes=17))
+    change("schedule_refresh")
+    assert session["schedule"]["delay_minutes"] == 5
+    assert session["progress"]["timers"][0]["deadline"] == deadline
+    change("task_finish", dish_index=0, step_id=1)
+    loaded = auth_client.get(f"/api/cooking-sessions/{session['id']}").json()
+    assert loaded["progress"]["task_timings"]["0:1"]["finished_at"] is not None
+    assert loaded["progress"]["timers"][0]["deadline"] == deadline
+
+
+
+def test_adaptive_keeps_slack_and_releases_unknown_completed_work():
+    from app.services.cooking_schedule import adaptive_schedule
+
+    dishes = [{"title": "Dinner", "steps": [
+        step(1, 0, 5), step(2, 5, 0, [1]), step(3, 0, 15), step(4, 5, 30, [3]),
+    ]}]
+    request = {"mode": "start_now", "anchor": NOW.isoformat()}
+    timing = {"0:3": {"started_at": NOW.isoformat()},
+              "0:1": {"started_at": (NOW + timedelta(minutes=12)).isoformat()}}
+    result = adaptive_schedule(dishes, request, timings=timing, now=NOW + timedelta(minutes=12))
+    assert result["delay_minutes"] == 0
+    assert not result["optimal"] and result["earliest_finish"] is None
+
+    unknown = [{"title": "Dinner", "steps": [step(1, None, None), step(2, 5, 0, [1])]}]
+    timing = {"0:1": {"started_at": NOW.isoformat(),
+                      "finished_at": (NOW + timedelta(minutes=12)).isoformat()}}
+    result = adaptive_schedule(unknown, request, timings=timing, now=NOW + timedelta(minutes=12))
+    assert not result["incomplete"]
+    assert datetime.fromisoformat(result["finish"]) == NOW + timedelta(minutes=17)
+
+
+def test_paused_schedule_does_not_advance_and_checks_are_preserved(auth_client, monkeypatch):
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: NOW)
+    recipe = auth_client.post("/api/recipes", json={"title": "Soup", "steps": [
+        {"text": "Heat", "action": {"label": "Heat", "active_minutes": 2, "passive_minutes": 10}},
+        {"text": "Serve", "action": {"label": "Serve", "active_minutes": 1, "passive_minutes": 0}},
+    ]}).json()
+    session = auth_client.post("/api/cooking-sessions", json={"recipe_id": recipe["id"]}).json()
+
+    def change(action, **fields):
+        nonlocal session
+        response = auth_client.patch(f"/api/cooking-sessions/{session['id']}", json={
+            "revision": session["revision"], "action": action, **fields,
+        })
+        assert response.status_code == 200, response.text
+        session = response.json()
+
+    change("check", item="0:step:0")
+    change("schedule", schedule_mode="start_now")
+    assert session["progress"]["task_timings"]["0:1"]["finished_at"]
+    change("pause")
+    frozen = session["schedule"]
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: NOW + timedelta(minutes=60))
+    assert auth_client.get(f"/api/cooking-sessions/{session['id']}").json()["schedule"] == frozen
+
+
+
+def test_large_adaptive_plan_preserves_better_original_order():
+    from app.services.cooking_schedule import adaptive_schedule
+
+    dishes = [{"title": "Dinner", "steps": [
+        step(1, 10, 0), step(2, 1, 8), *[step(i, 0, 0) for i in range(3, 13)],
+    ]}]
+    request = {"mode": "start_now", "anchor": NOW.isoformat()}
+    timing = {"0:3": {"started_at": NOW.isoformat(), "finished_at": NOW.isoformat()}}
+    result = adaptive_schedule(dishes, request, timings=timing, now=NOW)
+    assert result["delay_minutes"] == 0
+    assert datetime.fromisoformat(result["finish"]) == NOW + timedelta(minutes=11)
+
+
+def test_check_finishes_started_task_and_uncheck_survives_guidance_toggle(auth_client, monkeypatch):
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: NOW)
+    recipe = auth_client.post("/api/recipes", json={"title": "Soup", "steps": [
+        {"text": "Heat", "action": {"label": "Heat", "active_minutes": 2, "passive_minutes": 10}},
+    ]}).json()
+    session = auth_client.post("/api/cooking-sessions", json={"recipe_id": recipe["id"]}).json()
+
+    def change(action, **fields):
+        nonlocal session
+        response = auth_client.patch(f"/api/cooking-sessions/{session['id']}", json={
+            "revision": session["revision"], "action": action, **fields,
+        })
+        assert response.status_code == 200, response.text
+        session = response.json()
+
+    change("schedule", schedule_mode="start_now")
+    change("task_start", dish_index=0, step_id=1)
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: NOW + timedelta(minutes=3))
+    change("check", item="0:step:0")
+    assert session["progress"]["task_timings"]["0:1"]["finished_at"]
+    change("schedule", schedule_mode="off")
+    change("uncheck", item="0:step:0")
+    change("schedule", schedule_mode="start_now")
+    assert session["progress"]["task_timings"]["0:1"]["finished_at"] is None
+
+
+
+def test_unchecking_last_step_recalculates_from_current_time(auth_client, monkeypatch):
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: NOW)
+    recipe = auth_client.post("/api/recipes", json={"title": "Soup", "steps": [
+        {"text": "Heat", "action": {"label": "Heat", "active_minutes": 2, "passive_minutes": 10}},
+    ]}).json()
+    session = auth_client.post("/api/cooking-sessions", json={"recipe_id": recipe["id"]}).json()
+    session = change_schedule(auth_client, session).json()
+    for action, minute in (("check", 10), ("uncheck", 20)):
+        monkeypatch.setattr(cooking_sessions, "_utcnow", lambda minute=minute: NOW + timedelta(minutes=minute))
+        response = auth_client.patch(f"/api/cooking-sessions/{session['id']}", json={
+            "revision": session["revision"], "action": action, "item": "0:step:0",
+        })
+        assert response.status_code == 200, response.text
+        session = response.json()
+    assert datetime.fromisoformat(session["schedule"]["tasks"][0]["start"]) == NOW + timedelta(minutes=20)
