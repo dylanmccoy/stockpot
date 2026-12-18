@@ -45,6 +45,8 @@ import {
 } from "../lib/parseIngredientLine";
 import styles from "./RecipeForm.module.css";
 import { MentionTextarea } from "./MentionTextarea";
+import { DiagramConnections } from "./DiagramConnections";
+import { connectDiagram } from "./diagramConnectionRules";
 import { renameMentions } from "./stepMentions";
 import type { MentionDraft } from "./RecipeActionEditor";
 import { ScalingEditor } from "./ScalingEditor";
@@ -940,7 +942,10 @@ function RecipeEditor({
               ? action!.ingredientUids.includes(m.uid)
               : action!.inputStepUids.includes(m.uid),
           );
-          return { ...step, action: action ? { ...action, mentions } : null };
+          const allocations = action?.allocations?.filter((a) =>
+            a.source === "ingredient" ? action.ingredientUids.includes(a.uid) : action.inputStepUids.includes(a.uid),
+          );
+          return { ...step, action: action ? { ...action, mentions, allocations } : null };
         }
         return action &&
           old?.outputName !== action.outputName &&
@@ -1224,6 +1229,11 @@ function RecipeEditor({
             />
           </div>
         </Field>
+
+        <DiagramConnections
+          state={state}
+          onConnect={(source, target) => setState((current) => connectDiagram(current, source, target))}
+        />
 
         {/* ── Steps ── */}
         <fieldset className={styles.group}>
