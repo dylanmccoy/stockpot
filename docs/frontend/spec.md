@@ -835,6 +835,10 @@ without changing inventory or saving the meal. Both endpoints require authentica
 a recipe ID, a saved meal ID or a list of meal dishes. Recipe starts accept a
 multiplier and ingredient selections. The response includes the immutable
 resolved dish snapshots, stable step identities, source revisions, progress and a revision number.
+An optional `initial_schedule` starts guidance against the frozen snapshot in the
+same request. It accepts `mode` of `start_now` or `ready_by`. The latter requires
+an offset-aware `ready_by` timestamp within a year. Meal setup offers both modes
+and retains the self-paced start option.
 
 `GET /api/cooking-sessions/{id}` resumes the snapshot. `PATCH` accepts the
 current revision and a check, uncheck, pause, resume, abandon, guidance, schedule or timer
@@ -866,6 +870,9 @@ The session stores actual times in `progress.task_timings`, keyed by
 `dish_index:step_id`. Step checks also mark scheduled work complete. The
 `schedule_refresh` action recalculates unfinished work while preserving actual
 times and timer deadlines. Paused sessions retain their last schedule.
+The schedule includes `serve_at` and per-root-dish `serving` entries with
+ready times and holding minutes for the common plating and serving milestone.
+Plating steps with a duration remain part of the recipe schedule.
 The schedule includes `original_finish` and `warnings` with equipment,
 reason and affected task labels. Missing equipment data is optional. Revised
 plans may be estimates with `optimal` false and `earliest_finish` null.

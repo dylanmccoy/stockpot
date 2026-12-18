@@ -359,6 +359,42 @@ def plan_schedule(dishes, request, prepared_lines=None):
     return result
 
 
+def serving_summary(dishes, schedule):
+    """Summarize each root dish's readiness against the common serving milestone."""
+    finish = schedule.get("finish")
+    target = schedule.get("target")
+    serve = max(datetime.fromisoformat(value) for value in (finish, target) if value) if finish else None
+    metadata = component_metadata(dishes)
+    if metadata is None:
+        return {"serve_at": serve.isoformat() if serve else None, "serving": []}
+    parents, _ = metadata
+    roots = [index for index, parent in enumerate(parents) if parent is None]
+    root_for = {}
+    for index, parent in enumerate(parents):
+        if parent is not None and (parent < 0 or parent >= index):
+            return {"serve_at": serve.isoformat() if serve else None, "serving": []}
+        root_for[index] = index if parent is None else root_for[parent]
+    by_root = defaultdict(list)
+    for task in schedule["tasks"]:
+        root = root_for.get(task["dish_index"])
+        if root is not None:
+            by_root[root].append(task)
+    serving = []
+    for number, index in enumerate(roots, 1):
+        tasks = by_root[index]
+        ready = (max(datetime.fromisoformat(task["end"]) for task in tasks)
+                 if tasks and all(task["end"] for task in tasks) else None)
+        title = dishes[index]["title"]
+        if sum(dishes[root]["title"] == title for root in roots) > 1:
+            title += f" (dish {number})"
+        serving.append({
+            "dish_index": index, "dish": title,
+            "ready_at": ready.isoformat() if ready else None,
+            "hold_minutes": max(0, ceil((serve - ready).total_seconds() / 60)) if serve and ready else None,
+        })
+    return {"serve_at": serve.isoformat() if serve else None, "serving": serving}
+
+
 def _temperature(value):
     """Compare explicit oven temperatures across Celsius and Fahrenheit."""
     if not value:

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { cookingSessionsApi } from "../api/cookingSessions";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import type {
   MealDishRead,
   MealRead,
   RecipeRead,
+  SessionStart,
 } from "../types";
 import { IngredientChoices } from "../components/IngredientChoices";
 import { MealEngineeringReference, type MealReferenceInput } from "./MealEngineeringTable";
@@ -142,6 +143,11 @@ function MealsEditor({ userId }: { userId: number | null }) {
   const [showRequirements, setShowRequirements] = useState(false);
   const [showReference, setShowReference] = useState(false);
   const [servingTime, setServingTime] = useState("");
+  const [showGuidedStart, setShowGuidedStart] = useState(false);
+  const [scheduleMode, setScheduleMode] = useState<"start_now" | "ready_by">("start_now");
+  const [readyBy, setReadyBy] = useState("");
+  const [readyByError, setReadyByError] = useState("");
+  const startInFlight = useRef(false);
 
   useEffect(() => {
     const saved = readPersistedDraft(storageKey);
@@ -336,9 +342,30 @@ function MealsEditor({ userId }: { userId: number | null }) {
   }) : [];
   const navigate = useNavigate();
   const startCooking = useMutation({
-    mutationFn: () => cookingSessionsApi.start({ ...plan, title: name.trim() || "Cooking session" }),
+    mutationFn: (initial_schedule?: SessionStart["initial_schedule"]) =>
+      cookingSessionsApi.start({ ...plan, title: name.trim() || "Cooking session", initial_schedule }),
     onSuccess: (session) => navigate(`/cooking/${session.id}`),
+    onError: (error) => {
+      if (error.message.includes("ready-by date")) setReadyByError(error.message);
+    },
+    onSettled: () => { startInFlight.current = false; },
   });
+  const beginCooking = (guided: boolean) => {
+    if (!canPrepare || startInFlight.current) return;
+    let initial: SessionStart["initial_schedule"];
+    if (guided) {
+      if (scheduleMode === "ready_by") {
+        const date = new Date(readyBy);
+        if (!readyBy || !Number.isFinite(date.getTime()) || Math.abs(date.getTime() - Date.now()) > 366 * 86400000) {
+          setReadyByError("Choose a valid serving date within a year.");
+          return;
+        }
+        initial = { mode: "ready_by", ready_by: date.toISOString() };
+      } else initial = { mode: "start_now" };
+    }
+    startInFlight.current = true;
+    startCooking.mutate(initial);
+  };
   const requirements = useQuery({
     queryKey: ["meal-requirements", plan],
     queryFn: () => mealsApi.requirements(plan),
@@ -694,10 +721,32 @@ function MealsEditor({ userId }: { userId: number | null }) {
                 components={requirements.data?.components ?? []}
                 printAvailable={referenceDishes.length === includedCount} />
             </>}
-            <Button disabled={!canPrepare || startCooking.isPending} onClick={() => startCooking.mutate()}>
+            <Button disabled={!canPrepare || startCooking.isPending} onClick={() => beginCooking(false)}>
               Start self-paced cooking
             </Button>
-            {startCooking.isError && <p role="alert">{startCooking.error.message}</p>}
+            {startCooking.isError && !startCooking.error.message.includes("ready-by date") && <p role="alert">{startCooking.error.message}</p>}
+            <Button variant="secondary" disabled={!canPrepare || startCooking.isPending} aria-expanded={showGuidedStart}
+              onClick={() => setShowGuidedStart((shown) => !shown)}>
+              {showGuidedStart ? "Hide guided meal setup" : "Plan guided meal"}
+            </Button>
+            {showGuidedStart && <form className={styles.guidedStart} onSubmit={(event) => {
+              event.preventDefault();
+              beginCooking(true);
+            }}>
+              <h4>Coordinate this meal</h4>
+              <Field label="Schedule meal from">
+                <Select value={scheduleMode} onChange={(event) => setScheduleMode(event.target.value as typeof scheduleMode)}>
+                  <option value="start_now">Start now</option>
+                  <option value="ready_by">Ready by</option>
+                </Select>
+              </Field>
+              {scheduleMode === "ready_by" && <Field label="Meal ready by date and time" error={readyByError || undefined}>
+                <Input type="datetime-local" required value={readyBy} onChange={(event) => { setReadyBy(event.target.value); setReadyByError(""); startCooking.reset(); }} />
+              </Field>}
+              <Button type="submit" disabled={!canPrepare || startCooking.isPending || (scheduleMode === "ready_by" && !readyBy)}>
+                Start guided meal
+              </Button>
+            </form>}
             <Button
               variant="secondary"
               disabled={!canPrepare}

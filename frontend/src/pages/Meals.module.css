@@ -117,3 +117,13 @@
 .requirements > button {
   width: fit-content;
 }
+
+.guidedStart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  max-width: 26rem;
+}
+.guidedStart > button {
+  width: fit-content;
+}

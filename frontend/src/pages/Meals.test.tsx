@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -685,4 +685,23 @@ it("clears invalid serving repairs from omitted dishes in stock checks", async (
       },
     ],
   });
+});
+
+
+it("associates invalid guided serving dates with the date field", async () => {
+  server.use(
+    http.get("/api/recipes", () => HttpResponse.json([recipe({ id: 1, title: "Steak", servings: 4 })])),
+    http.get("/api/meals", () => HttpResponse.json([])),
+  );
+  renderMeals();
+  await userEvent.click(await screen.findByRole("button", { name: "Start one-off meal" }));
+  await userEvent.selectOptions(screen.getByLabelText(/^Dish /), "1");
+  await userEvent.click(screen.getByRole("button", { name: "Plan guided meal" }));
+  await userEvent.selectOptions(screen.getByLabelText("Schedule meal from"), "ready_by");
+  const date = screen.getByLabelText("Meal ready by date and time");
+  fireEvent.change(date, { target: { value: "2099-01-01T18:30" } });
+  await userEvent.click(screen.getByRole("button", { name: "Start guided meal" }));
+  expect(await screen.findByText("Choose a valid serving date within a year.")).toBeInTheDocument();
+  expect(date).toHaveAttribute("aria-invalid", "true");
+  expect(date).toHaveAttribute("aria-describedby");
 });

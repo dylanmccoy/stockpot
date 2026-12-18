@@ -476,3 +476,165 @@ def test_unchecking_last_step_recalculates_from_current_time(auth_client, monkey
         assert response.status_code == 200, response.text
         session = response.json()
     assert datetime.fromisoformat(session["schedule"]["tasks"][0]["start"]) == NOW + timedelta(minutes=20)
+
+
+def test_four_dish_ready_by_meal_shifts_and_adapts():
+    from app.services.cooking_schedule import adaptive_schedule
+
+    dishes = [
+        {"title": "Steak", "steps": [step(1, 3, 12), step(2, 2, 5, [1])]},
+        {"title": "Potatoes", "steps": [step(1, 5, 30), step(2, 5, 5, [1])]},
+        {"title": "Asparagus", "steps": [step(1, 2, 12)]},
+        {"title": "Sauce", "steps": [step(1, 3, 12)]},
+    ]
+    anchor = datetime(2026, 12, 17, 17, 0, tzinfo=timezone.utc)
+    target = anchor + timedelta(minutes=90)
+    request = {"mode": "ready_by", "anchor": anchor.isoformat(), "target": target.isoformat()}
+    plan = plan_schedule(dishes, request)
+    assert datetime.fromisoformat(plan["start"]) == anchor + timedelta(minutes=45)
+    assert datetime.fromisoformat(plan["finish"]) == target
+    shifted = plan_schedule(dishes, {**request, "target": (target + timedelta(minutes=45)).isoformat()})
+    assert datetime.fromisoformat(shifted["start"]) == datetime.fromisoformat(plan["start"]) + timedelta(minutes=45)
+    started = datetime.fromisoformat(plan["start"])
+    late = adaptive_schedule(dishes, request, timings={"1:1": {"started_at": started.isoformat()}},
+                             now=started + timedelta(minutes=40), baseline=plan)
+    assert datetime.fromisoformat(late["finish"]) > target
+    assert late["delay_minutes"] > 0
+
+
+def test_guided_meal_starts_with_frozen_schedule_and_validates_target(auth_client):
+    recipes = []
+    for title in ("Steak", "Potatoes", "Asparagus", "Sauce"):
+        response = auth_client.post("/api/recipes", json={
+            "title": title, "servings": 4,
+            "steps": [{"text": "Cook", "action": {"label": "Cook", "active_minutes": 5, "passive_minutes": 10}}],
+        })
+        assert response.status_code == 201
+        recipes.append(response.json())
+    dishes = [{"recipe_id": r["id"], "recipe_created_at": r["created_at"], "portions": 4} for r in recipes]
+    invalid = auth_client.post("/api/cooking-sessions", json={
+        "dishes": dishes, "initial_schedule": {"mode": "ready_by"},
+    })
+    assert invalid.status_code == 422
+    target = datetime.now(timezone.utc) + timedelta(hours=3)
+    response = auth_client.post("/api/cooking-sessions", json={
+        "title": "Dinner", "dishes": dishes,
+        "initial_schedule": {"mode": "ready_by", "ready_by": target.isoformat()},
+    })
+    assert response.status_code == 201, response.text
+    session = response.json()
+    assert len(session["snapshot"]["dishes"]) == 4
+    assert len(session["schedule"]["tasks"]) == 4
+    assert datetime.fromisoformat(session["schedule"]["target"]) == target
+    reloaded = auth_client.get(f"/api/cooking-sessions/{session['id']}").json()
+    assert reloaded["schedule"] == session["schedule"]
+    assert reloaded["progress"]["schedule_request"] == session["progress"]["schedule_request"]
+
+
+def test_four_dish_session_shift_delay_resume_and_frozen_sources(auth_client, monkeypatch):
+    clock = [datetime(2026, 12, 17, 17, 0, tzinfo=timezone.utc)]
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: clock[0])
+    recipes = []
+    for title, active, passive in [
+        ("Steak", 3, 12), ("Potatoes", 5, 30), ("Asparagus", 2, 12), ("Sauce", 3, 12),
+    ]:
+        steps = [{"text": "Prepare " + title, "action": {
+            "label": "Prepare " + title, "active_minutes": active, "passive_minutes": passive,
+        }}]
+        if title == "Potatoes":
+            steps.append({"text": "Mash", "action": {
+                "label": "Mash", "active_minutes": 5, "passive_minutes": 5,
+                "prerequisite_step_positions": [0],
+            }})
+        response = auth_client.post("/api/recipes", json={"title": title, "servings": 4, "steps": steps})
+        assert response.status_code == 201
+        recipes.append(response.json())
+    target = clock[0] + timedelta(minutes=90)
+    dishes = [{"recipe_id": r["id"], "recipe_created_at": r["created_at"], "portions": 4} for r in recipes]
+    meal = auth_client.post("/api/meals", json={"name": "Dinner", "dishes": dishes}).json()
+    response = auth_client.post("/api/cooking-sessions", json={
+        "meal_id": meal["id"],
+        "initial_schedule": {"mode": "ready_by", "ready_by": target.isoformat()},
+    })
+    assert response.status_code == 201, response.text
+    session = response.json()
+    parse = datetime.fromisoformat
+    assert parse(session["schedule"]["start"]) == clock[0] + timedelta(minutes=45)
+    assert parse(session["schedule"]["serve_at"]) == target
+    assert len(session["schedule"]["serving"]) == 4
+    assert any(row["hold_minutes"] > 0 for row in session["schedule"]["serving"])
+
+    def change(action, **fields):
+        nonlocal session
+        response = auth_client.patch(f"/api/cooking-sessions/{session['id']}", json={
+            "revision": session["revision"], "action": action, **fields,
+        })
+        assert response.status_code == 200, response.text
+        session = response.json()
+
+    change("schedule", schedule_mode="ready_by", ready_by=(target + timedelta(minutes=45)).isoformat())
+    assert parse(session["schedule"]["start"]) == clock[0] + timedelta(minutes=90)
+    frozen = session["snapshot"]["dishes"]
+    updated_meal = auth_client.put(f"/api/meals/{meal['id']}", json={"name": "Changed dinner", "dishes": dishes[:1]})
+    assert updated_meal.status_code == 200, updated_meal.text
+    changed = auth_client.put(f"/api/recipes/{recipes[1]['id']}", json={
+        "title": "Changed potatoes", "servings": 4, "steps": ["New method"],
+    })
+    assert changed.status_code == 200, changed.text
+    clock[0] += timedelta(minutes=90)
+    step_id = frozen[1]["steps"][0]["id"]
+    change("task_start", dish_index=1, step_id=step_id)
+    change("timer_start", label="Potatoes", seconds=1800)
+    deadline = session["progress"]["timers"][0]["deadline"]
+    clock[0] += timedelta(minutes=10)
+    change("pause")
+    clock[0] += timedelta(minutes=30)
+    change("resume")
+    change("task_finish", dish_index=1, step_id=step_id)
+    reloaded = auth_client.get(f"/api/cooking-sessions/{session['id']}").json()
+    assert reloaded["snapshot"]["dishes"] == frozen
+    assert reloaded["progress"]["timers"][0]["deadline"] == deadline
+    assert parse(reloaded["schedule"]["finish"]) > target + timedelta(minutes=45)
+    assert reloaded["schedule"]["delay_minutes"] > 0
+
+
+def test_resume_before_first_task_replans_after_serving_target(auth_client, monkeypatch):
+    clock = [NOW]
+    monkeypatch.setattr(cooking_sessions, "_utcnow", lambda: clock[0])
+    recipe = auth_client.post("/api/recipes", json={"title": "Soup", "steps": [
+        {"text": "Heat", "action": {"label": "Heat", "active_minutes": 5, "passive_minutes": 10}},
+    ]}).json()
+    target = NOW + timedelta(minutes=30)
+    session = auth_client.post("/api/cooking-sessions", json={
+        "recipe_id": recipe["id"], "initial_schedule": {"mode": "ready_by", "ready_by": target.isoformat()},
+    }).json()
+    for action in ("pause", "resume"):
+        clock[0] += timedelta(minutes=25)
+        response = auth_client.patch(f"/api/cooking-sessions/{session['id']}", json={
+            "revision": session["revision"], "action": action,
+        })
+        assert response.status_code == 200
+        session = response.json()
+    assert session["schedule"]["delay_minutes"] > 0
+    assert datetime.fromisoformat(session["schedule"]["finish"]) > target
+    assert auth_client.get(f"/api/cooking-sessions/{session['id']}").json()["schedule"] == session["schedule"]
+
+
+def test_serving_summary_includes_linked_preparations_and_distinguishes_duplicates():
+    from app.services.cooking_schedule import serving_summary
+
+    dishes = [
+        {"title": "Dinner", "component_parent_index": None},
+        {"title": "Sauce", "component_parent_index": 0},
+        {"title": "Dinner", "component_parent_index": None},
+    ]
+    finish = NOW + timedelta(minutes=30)
+    schedule = {"finish": finish.isoformat(), "target": finish.isoformat(), "tasks": [
+        {"dish_index": 0, "end": (NOW + timedelta(minutes=5)).isoformat()},
+        {"dish_index": 1, "end": (NOW + timedelta(minutes=25)).isoformat()},
+        {"dish_index": 2, "end": (NOW + timedelta(minutes=10)).isoformat()},
+    ]}
+    result = serving_summary(dishes, schedule)["serving"]
+    assert result[0]["hold_minutes"] == 5
+    assert result[1]["hold_minutes"] == 20
+    assert result[0]["dish"] != result[1]["dish"]

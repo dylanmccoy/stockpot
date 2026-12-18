@@ -82,6 +82,14 @@ export function CookingSchedule({ schedule, dishes, request, timings, disabled, 
       </form>
       {schedule && <>
         {schedule.start && schedule.finish && <p>Start {formatDateTime(schedule.start)} · Estimated finish {formatDateTime(schedule.finish)}</p>}
+        {schedule.serve_at && <section aria-label="Common serving time">
+          <p><strong>Final plating and serving</strong> · {formatDateTime(schedule.serve_at)}</p>
+          {!!schedule.serving?.length && <ul>{schedule.serving.map((dish) => <li key={dish.dish_index}>
+            {dish.dish} · {dish.ready_at ? `Ready ${formatDateTime(dish.ready_at)}` : "Ready time unknown"}
+            {dish.hold_minutes !== null && dish.hold_minutes > 0 && ` · Hold for ${dish.hold_minutes} min`}
+          </li>)}</ul>}
+          <p>Include timed plating steps in recipes when they need hands-on time.</p>
+        </section>}
         {schedule.original_finish && <p>Original finish {formatDateTime(schedule.original_finish)}</p>}
         <button type="button" disabled={disabled} onClick={() => onChange({ action: "schedule_refresh" })}>
           Refresh estimates

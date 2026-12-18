@@ -20,7 +20,7 @@ from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
 from app.services.recipe_access import get_recipe
 from app.services.cooking_snapshot import prune_snapshot_actions
-from app.services.cooking_schedule import adaptive_schedule, component_metadata, equipment_warnings, plan_schedule
+from app.services.cooking_schedule import adaptive_schedule, component_metadata, equipment_warnings, plan_schedule, serving_summary
 from app.services.meal_requirements import meal_serving_multiplier
 from app.security import CurrentUser, get_current_user
 from app.services.recipe_choices import resolved_recipe
@@ -47,13 +47,15 @@ def _read(session: CookingSession) -> SessionRead:
         schedule = plan_schedule(session.snapshot["dishes"], session.progress.get("schedule_request"),
                                  session.snapshot.get("components"))
     timings = session.progress.get("task_timings", {})
-    if timings and session.progress.get("schedule_request") and session.progress["status"] == "active":
+    if session.progress.get("schedule_request") and session.progress["status"] == "active" and (timings or schedule != session.progress.get("schedule_baseline")):
         schedule = adaptive_schedule(snapshot["dishes"], session.progress["schedule_request"],
-                                     snapshot.get("components"), timings, _utcnow(),
+                                     snapshot.get("components"), timings or {}, _utcnow(),
                                      session.progress.get("schedule_baseline"))
     elif schedule and "warnings" not in schedule:
         schedule = {**schedule, "warnings": equipment_warnings(snapshot["dishes"], schedule["tasks"]),
                     "original_finish": schedule.get("finish")}
+    if schedule:
+        schedule = {**schedule, **serving_summary(snapshot["dishes"], schedule)}
     return SessionRead(
         id=session.id, revision=session.revision, created_at=session.created_at,
         updated_at=session.updated_at, snapshot=snapshot, progress=session.progress,
@@ -139,6 +141,34 @@ def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, pre
     return dishes
 
 
+def _set_schedule(progress, snapshot, mode, target, consumers, now):
+    """Validate and store a schedule against the frozen session snapshot."""
+    metadata = component_metadata(snapshot["dishes"], snapshot.get("components"))
+    if metadata is None:
+        raise HTTPException(status_code=422, detail="Linked preparation relationships are unavailable.")
+    parents, _ = metadata
+    for child, step_ids in consumers.items():
+        if (child < 0 or child >= len(parents) or parents[child] is None
+                or not step_ids or not set(step_ids) <= {
+                    step["id"] for step in snapshot["dishes"][parents[child]]["steps"]
+                }):
+            raise HTTPException(status_code=422, detail="Choose a step in the linked preparation's parent.")
+    if mode == "ready_by":
+        if target is None or abs((target - now).total_seconds()) > 366 * 86400:
+            raise HTTPException(status_code=422, detail="Choose a ready-by date within a year.")
+        target = target.astimezone(timezone.utc)
+    elif target is not None:
+        raise HTTPException(status_code=422, detail="Start now does not accept a target.")
+    progress["schedule_request"] = {
+        "mode": mode, "anchor": now.isoformat(),
+        "target": target.isoformat() if target else None,
+        "component_consumers": {str(child): list(dict.fromkeys(steps)) for child, steps in consumers.items()},
+    }
+    baseline = plan_schedule(snapshot["dishes"], progress["schedule_request"], snapshot.get("components"))
+    progress["schedule_baseline"] = baseline
+    progress["schedule_result"] = baseline
+
+
 @router.post("", response_model=SessionRead, status_code=status.HTTP_201_CREATED)
 def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionDep):
     if sum(value is not None for value in (payload.recipe_id, payload.meal_id, payload.dishes)) != 1:
@@ -186,6 +216,11 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
                   "components": prepared.lines, "requirements": groups, "recordable": records},
         progress={"status": "active", "guidance": False, "checks": [], "timers": []},
     )
+    if payload.initial_schedule:
+        progress = dict(session.progress)
+        _set_schedule(progress, session.snapshot, payload.initial_schedule.mode,
+                      payload.initial_schedule.ready_by, {}, now)
+        session.progress = progress
     db.add(session)
     db.flush()
     return _read(session)
@@ -335,13 +370,17 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
                     adaptive_schedule(session.snapshot["dishes"], progress["schedule_request"],
                                       session.snapshot.get("components"), {}, now, baseline))
     elif action == "pause":
-        if progress.get("task_timings") and progress.get("schedule_request"):
+        if progress.get("schedule_request"):
             progress["schedule_result"] = adaptive_schedule(
                 session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"),
-                progress["task_timings"], now, progress.get("schedule_baseline"))
+                progress.get("task_timings", {}), now, progress.get("schedule_baseline"))
         progress["status"] = "paused"
     elif action == "resume":
         progress["status"] = "active"
+        if progress.get("schedule_request"):
+            progress["schedule_result"] = adaptive_schedule(
+                session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"),
+                progress.get("task_timings", {}), now, progress.get("schedule_baseline"))
     elif action == "abandon":
         progress["status"] = "abandoned"
     elif action == "guidance":
@@ -386,32 +425,8 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
             progress["schedule_result"] = None
             progress["schedule_baseline"] = None
         else:
-            target = payload.ready_by
-            consumers = payload.component_consumers or {}
-            metadata = component_metadata(session.snapshot["dishes"], session.snapshot.get("components"))
-            if metadata is None:
-                raise HTTPException(status_code=422, detail="Linked preparation relationships are unavailable.")
-            parents, _ = metadata
-            for child, step_ids in consumers.items():
-                if (child < 0 or child >= len(parents) or parents[child] is None
-                        or not step_ids or not set(step_ids) <= {
-                            step["id"] for step in session.snapshot["dishes"][parents[child]]["steps"]
-                        }):
-                    raise HTTPException(status_code=422, detail="Choose a step in the linked preparation's parent.")
-            if payload.schedule_mode == "ready_by":
-                if target is None or abs((target - now).total_seconds()) > 366 * 86400:
-                    raise HTTPException(status_code=422, detail="Choose a ready-by date within a year.")
-                target = target.astimezone(timezone.utc)
-            elif target is not None:
-                raise HTTPException(status_code=422, detail="Start now does not accept a target.")
-            progress["schedule_request"] = {
-                "mode": payload.schedule_mode, "anchor": now.isoformat(),
-                "target": target.isoformat() if target else None,
-                "component_consumers": {str(child): list(dict.fromkeys(steps)) for child, steps in consumers.items()},
-            }
-            baseline = plan_schedule(session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"))
-            progress["schedule_baseline"] = baseline
-            progress["schedule_result"] = baseline
+            _set_schedule(progress, session.snapshot, payload.schedule_mode, payload.ready_by,
+                          payload.component_consumers or {}, now)
             _sync_task_checks(session.snapshot["dishes"], progress, now)
     else:
         timers = [dict(timer) for timer in progress["timers"]]
