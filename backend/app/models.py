@@ -576,3 +576,15 @@ class PreparedEvent(Base):
     stock_id: Mapped[int | None] = mapped_column(ForeignKey("prepared_stock.id"))
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)
+
+
+class PartialMealCompletion(Base):
+    """Immutable partial recording with a retry identity."""
+    __tablename__ = "partial_meal_completions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("cooking_sessions.id"), index=True)
+    request_key: Mapped[str] = mapped_column(String(40), unique=True)
+    request: Mapped[dict] = mapped_column(JSON)
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)

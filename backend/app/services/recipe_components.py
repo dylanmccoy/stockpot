@@ -71,7 +71,7 @@ def _amount_in_yield_units(amount, unit, yield_unit):
     return amount
 
 
-def component_plan(db, recipe, multiplier=1, selections=None, prepared=None, prefix=()):
+def component_plan(db, recipe, multiplier=1, selections=None, prepared=None, prefix=(), ownership=None):
     """Return planned batches, issues and raw requirements, preserving provenance."""
     requirements, batches, issues, repairs = [], [], [], []
     next_id = 0
@@ -93,6 +93,8 @@ def component_plan(db, recipe, multiplier=1, selections=None, prepared=None, pre
                 next_id += 1
                 line = replace(line, ingredient_id=-next_id)
             requirements.append(line)
+            if ownership is not None:
+                ownership["lines"].append(parent_batch_index)
         grouped = defaultdict(list)
         for link in current.components:
             grouped[link["batch"]].append(link)
@@ -126,6 +128,8 @@ def component_plan(db, recipe, multiplier=1, selections=None, prepared=None, pre
             make = required
             if prepared is not None:
                 make, _ = prepared.allocate(target, [*prefix, *path, name], required)
+                if ownership is not None:
+                    ownership["stock"].append((prepared.lines[-1]["key"], parent_batch_index))
             if make <= 0:
                 continue
             make_factor = make / target.yield_quantity

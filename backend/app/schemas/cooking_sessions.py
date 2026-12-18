@@ -60,11 +60,17 @@ class CookingDishRead(BaseModel):
     component_path: str | None = None
 
 
+class RecordedComponentInfo(BaseModel):
+    key: str
+    stock_keys: list[str]
+
+
 class CookingSnapshot(BaseModel):
     title: str
     meal_id: int | None
     dishes: list[CookingDishRead]
     components: list[PreparedLine] = []
+    recordable: list[RecordedComponentInfo] = []
 
 
 class CookingTimer(BaseModel):
@@ -113,6 +119,7 @@ class CookingProgress(BaseModel):
     checks: list[str]
     timers: list[CookingTimer]
     prepared_used: list[str] = []
+    recorded_components: list[str] = []
     schedule_request: ScheduleRequest | None = None
 
 

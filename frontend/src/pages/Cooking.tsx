@@ -10,6 +10,7 @@ import { RecipeLayout } from "./RecipeLayout";
 import styles from "./Cooking.module.css";
 import { CookingSchedule } from "./CookingSchedule";
 import { MealCompletionDialog } from "./MealCompletion";
+import { PartialCompletionDialog } from "./PartialCompletion";
 
 function useWakeLock(active: boolean) {
   const [unavailable, setUnavailable] = useState(false);
@@ -178,6 +179,7 @@ function SessionView({ id }: { id: number }) {
   const [minutes, setMinutes] = useState("5");
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
+  const [confirmPartial, setConfirmPartial] = useState(false);
   const [showEngineering, setShowEngineering] = useState(false);
   const [traceSelections, setTraceSelections] = useState<Record<number, TraceSelection | null>>({});
   const [pendingControl, setPendingControl] = useState<Omit<SessionChange, "revision"> | null>(null);
@@ -244,9 +246,12 @@ function SessionView({ id }: { id: number }) {
           <label><input type="checkbox" checked={progress.guidance} disabled={disabled}
             onChange={(event) => act({ action: "guidance", enabled: event.target.checked })} /> Track optional checks</label>
           <button disabled={disabled} onClick={() => setConfirmAbandon(true)}>Abandon session</button>
+          <button disabled={disabled} onClick={() => setConfirmPartial(true)}>Record finished components</button>
           <button disabled={disabled} onClick={() => setConfirmComplete(true)}>Mark as cooked</button>
         </div>
       )}
+      {confirmPartial && <PartialCompletionDialog id={id} onClose={() => setConfirmPartial(false)}
+        onRecorded={() => { setConfirmPartial(false); void query.refetch(); }} />}
       {confirmComplete && <MealCompletionDialog id={id} onClose={() => setConfirmComplete(false)}
         onRecorded={() => { focusAfterClose.current = true; setConfirmComplete(false); void query.refetch(); }} />}
       <Dialog open={confirmAbandon} onClose={() => setConfirmAbandon(false)} title="Abandon cooking session">
@@ -259,7 +264,9 @@ function SessionView({ id }: { id: number }) {
       {!!snapshot.components?.length && <section className={styles.dish}>
         <h2>Prepared components</h2>
         <ul>{snapshot.components.map((line) => {
-          const recorded = progress.prepared_used?.includes(line.key);
+          const recorded = progress.prepared_used?.includes(line.key) ||
+            snapshot.recordable?.some((component) => component.stock_keys.includes(line.key) &&
+              progress.recorded_components?.includes(component.key));
           return <li key={line.key}>
             <strong>{line.title}</strong> · Use {line.used} {line.unit} · Make {line.make} · Buy {line.purchase}
             {line.used > 0 && (recorded ? <span> · Use recorded</span> :
@@ -275,6 +282,7 @@ function SessionView({ id }: { id: number }) {
       {snapshot.dishes.map((dish, dishIndex) => (
         <section key={dishIndex} className={styles.dish}>
           <h2>{dish.title}</h2>
+          {progress.recorded_components?.includes(`dish:${dishIndex}`) && <p role="status">Component recorded</p>}
           {dish.component_parent_index !== null && dish.component_parent_index !== undefined && snapshot.dishes[dish.component_parent_index] &&
             <p>Linked preparation{dish.component_path ? " · " + dish.component_path : ""} for {snapshot.dishes[dish.component_parent_index].title}</p>}
           <Link to={`/recipes/${dish.recipe_id}`}>Open current recipe</Link>
