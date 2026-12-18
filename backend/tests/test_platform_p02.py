@@ -153,6 +153,8 @@ def test_credentials_and_invalid_upload_never_persist(client, app):
         b'<h1>Soup</h1><a href="https://example.org/?access_token=private">link</a>',
         b'<h1>Soup</h1>\x00binary',
         b'{"not": "html"}',
+        b'<h1>Soup</h1><meta name="csrf-token" content="private">',
+        b'<h1>Soup</h1><a href="https://user:secret@example.org">link</a>',
     )):
         response = capture(client, auth, key=f"bad-{index}", body=body,
                            **{"X-Source-Method": "upload"})

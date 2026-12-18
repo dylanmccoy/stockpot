@@ -25,13 +25,20 @@ class SecretCheck(HTMLParser):
                                or SECRET_NAME.search(attributes.get("name") or "")):
             if attributes.get("value"):
                 raise ValueError("Source contains a credential field. Remove it before capture.")
+        if tag == "meta" and attributes.get("content") and any(
+            SECRET_NAME.search(attributes.get(name) or "") for name in ("name", "property", "http-equiv")
+        ):
+            raise ValueError("Source contains credential metadata. Remove it before capture.")
         for name in ("href", "src", "action"):
             value = attributes.get(name)
             if value:
                 try:
-                    query = parse_qsl(urlsplit(value).query)
-                except ValueError:
-                    continue
+                    parsed = urlsplit(value)
+                    if parsed.username is not None or parsed.password is not None:
+                        raise ValueError("Source contains a credential URL. Remove it before capture.")
+                    query = parse_qsl(parsed.query)
+                except ValueError as exc:
+                    raise ValueError("Source contains an invalid or credential URL. Remove it before capture.") from exc
                 if any(SECRET_NAME.search(key) for key, _ in query):
                     raise ValueError("Source contains a credential URL. Remove it before capture.")
 
@@ -39,6 +46,8 @@ class SecretCheck(HTMLParser):
 def check_secrets(value, media_type):
     if re.search(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9._~-]{16,}", value, re.I):
         raise ValueError("Source contains credentials. Remove them before capture.")
+    if re.search(r"https?://[^\s/<>]+@", value, re.I):
+        raise ValueError("Source contains a credential URL. Remove it before capture.")
     if media_type == "text/html":
         parser = SecretCheck()
         parser.feed(value)

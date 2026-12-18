@@ -53,3 +53,7 @@ fieldset {
 .source-digest {
   overflow-wrap: anywhere;
 }
+
+fieldset {
+  overflow-wrap: anywhere;
+}

@@ -395,6 +395,9 @@ export function App() {
                 ))}
               </ul>
               <h3>Steps</h3>
+              {!current.document.steps.length && (
+                <p role="status">Incomplete recipe · Steps are missing.</p>
+              )}
               <ol>
                 {current.document.steps.map((l) => (
                   <li key={l.id}>{l.text}</li>

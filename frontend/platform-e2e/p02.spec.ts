@@ -71,4 +71,12 @@ test("phone keyboard upload rejects invalid input and preserves incomplete revie
   await expect(
     page.getByRole("region", { name: "Reviewed interpretation" }),
   ).toBeVisible();
+  await expect(
+    page.getByText("Incomplete recipe · Steps are missing."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Back to library" }).click();
+  await page.getByRole("button", { name: "Soup" }).click();
+  await expect(
+    page.getByText("Incomplete recipe · Steps are missing."),
+  ).toBeVisible();
 });

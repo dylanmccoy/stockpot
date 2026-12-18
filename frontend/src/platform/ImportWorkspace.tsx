@@ -14,7 +14,7 @@ type ImportDraft = ImportItem & {
     captured_at: string;
   };
   evidence: {
-    spans: { locator: number; kind: string; text: string }[];
+    spans: Array<{ locator: number; kind: string; text: string }>;
     warnings: string[];
   };
 };
@@ -299,6 +299,9 @@ export function ImportWorkspace({
           {draft.state !== "review" && (
             <section aria-label="Reviewed interpretation">
               <h3>Reviewed interpretation</h3>
+              {!draft.document.steps.length && (
+                <p role="status">Incomplete recipe · Steps are missing.</p>
+              )}
               <p>{draft.document.title}</p>
               <ul>
                 {draft.document.ingredients.map((l) => (
@@ -384,30 +387,56 @@ export function ImportWorkspace({
                 <section>
                   <h3>Newer review available</h3>
                   <p>{latest.document.title}</p>
+                  <h4>Ingredients</h4>
+                  <ul>
+                    {latest.document.ingredients.map((l) => (
+                      <li key={l.id}>{l.text}</li>
+                    ))}
+                  </ul>
+                  <h4>Steps</h4>
+                  <ol>
+                    {latest.document.steps.map((l) => (
+                      <li key={l.id}>{l.text}</li>
+                    ))}
+                  </ol>
                   <button
                     type="button"
                     onClick={() => {
                       setDraft(latest);
-                      const preserve = (field: "ingredients" | "steps") => {
-                        const ids = new Set(
-                          latest.document[field].map((l) => l.id),
-                        );
-                        return document[field].map((l) => ({
-                          ...l,
-                          id: ids.has(l.id) ? l.id : null,
-                        }));
-                      };
-                      setDocument({
-                        ...document,
-                        ingredients: preserve("ingredients"),
-                        steps: preserve("steps"),
-                      });
+                      setDocument(latest.document);
                       setLatest(null);
                       setError("");
                     }}
                   >
-                    Keep my edits against latest review
+                    Use latest review
                   </button>
+                  {JSON.stringify(document) !==
+                    JSON.stringify(draft.document) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft(latest);
+                        const preserve = (field: "ingredients" | "steps") => {
+                          const ids = new Set(
+                            latest.document[field].map((l) => l.id),
+                          );
+                          return document[field].map((l) => ({
+                            ...l,
+                            id: ids.has(l.id) ? l.id : null,
+                          }));
+                        };
+                        setDocument({
+                          ...document,
+                          ingredients: preserve("ingredients"),
+                          steps: preserve("steps"),
+                        });
+                        setLatest(null);
+                        setError("");
+                      }}
+                    >
+                      Keep my edits against latest review
+                    </button>
+                  )}
                 </section>
               )}
               <button
