@@ -1,6 +1,8 @@
 """Persistent, revisioned self-paced cooking sessions."""
 
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from math import ceil
 from uuid import uuid4
 
@@ -8,22 +10,23 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
-from app.models import CookingSession, Meal
 from app.database import SessionDep, TransactionRoute
-from app.models import _utcnow
+from app.models import CookingSession, Meal, MealCompletion, PartialMealCompletion, _utcnow
 from app.schemas.cooking_sessions import SessionChange, SessionRead, SessionStart
 from app.schemas.meal_completion import CompletionRead, CompletionRequest, CompletionReview, PartialRequest
-from app.models import MealCompletion, PartialMealCompletion
-from app.services.meal_completion import complete, review
-from app.services.partial_completion import record_partial
-from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
-from app.services.recipe_access import get_recipe
-from app.services.cooking_snapshot import prune_snapshot_actions
-from app.services.cooking_schedule import adaptive_schedule, component_metadata, equipment_warnings, plan_schedule, serving_summary
-from app.services.meal_requirements import meal_serving_multiplier
+from app.schemas.prepared_stock import PreparedUse
+from app.schemas.recipe import RecipeRead
 from app.security import CurrentUser, get_current_user
+from app.services.cooking_schedule import adaptive_schedule, component_metadata, equipment_warnings, plan_schedule, serving_summary
+from app.services.cooking_snapshot import prune_snapshot_actions
+from app.services.meal_completion import complete, review
+from app.services.meal_requirements import meal_serving_multiplier
+from app.services.partial_completion import record_partial
+from app.services.prepared_stock import PreparedPlan, consume_prepared
+from app.services.recipe_access import get_recipe
 from app.services.recipe_choices import resolved_recipe
+from app.services.recipe_components import component_plan
 
 router = APIRouter(
     prefix="/api/cooking-sessions",
@@ -94,8 +97,6 @@ def _snapshot_recipe(db, recipe_id, multiplier, selections, created_at=None):
 
 def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, prepared=None, position=0, groups=None, records=None, offset=0):
     """Snapshot each linked preparation once at its resolved scale."""
-    from app.services.recipe_components import component_plan
-
     root = _snapshot_recipe(db, recipe_id, multiplier, selections, created_at)
     recipe = get_recipe(db, recipe_id)
     ownership = {"lines": [], "stock": []}
@@ -103,7 +104,6 @@ def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, pre
     if issues:
         raise HTTPException(status_code=409, detail="; ".join(issues))
     if groups is not None:
-        from dataclasses import asdict
         lines = []
         for requirement in requirements:
             row = asdict(requirement)
@@ -173,7 +173,6 @@ def _set_schedule(progress, snapshot, mode, target, consumers, now):
 def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionDep):
     if sum(value is not None for value in (payload.recipe_id, payload.meal_id, payload.dishes)) != 1:
         raise HTTPException(status_code=422, detail="Choose a recipe, meal, or dishes")
-    from app.services.prepared_stock import PreparedPlan
     prepared = PreparedPlan(db, payload.component_sources)
     groups = []
     records = []
@@ -252,32 +251,35 @@ def review_completion(session_id: int, db: SessionDep):
     return review(session, db)
 
 
-@router.post("/{session_id}/completion", status_code=201, response_model=CompletionRead)
-def record_completion(session_id: int, payload: CompletionRequest, current_user: CurrentUser, db: SessionDep):
+def _conflict_response(session: CookingSession, detail: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": detail,
+            "current": _read(session).model_dump(mode="json"),
+        },
+    )
+
+
+def _record_with_conflict(db, session_id: int, recorder, payload, current_user: CurrentUser):
     session = _get(db, session_id)
     try:
-        return complete(session, payload, current_user, db)
+        return recorder(session, payload, current_user, db)
     except HTTPException as exc:
         if exc.status_code != 409:
             raise
         db.rollback()
-        return JSONResponse(status_code=409, content={
-            "detail": exc.detail, "current": _read(session).model_dump(mode="json"),
-        })
+        return _conflict_response(session, exc.detail)
+
+
+@router.post("/{session_id}/completion", status_code=201, response_model=CompletionRead)
+def record_completion(session_id: int, payload: CompletionRequest, current_user: CurrentUser, db: SessionDep):
+    return _record_with_conflict(db, session_id, complete, payload, current_user)
 
 
 @router.post("/{session_id}/partial", status_code=201, response_model=CompletionRead)
 def partial_completion(session_id: int, payload: PartialRequest, current_user: CurrentUser, db: SessionDep):
-    session = _get(db, session_id)
-    try:
-        return record_partial(session, payload, current_user, db)
-    except HTTPException as exc:
-        if exc.status_code != 409:
-            raise
-        db.rollback()
-        return JSONResponse(status_code=409, content={
-            "detail": exc.detail, "current": _read(session).model_dump(mode="json"),
-        })
+    return _record_with_conflict(db, session_id, record_partial, payload, current_user)
 
 
 @router.get("/{session_id}", response_model=SessionRead)
@@ -318,70 +320,197 @@ def _sync_task_checks(dishes, progress, now):
     progress["task_timings"] = timings
 
 
+def _ensure_schedule_baseline(snapshot, progress):
+    baseline = progress.get("schedule_baseline") or plan_schedule(
+        snapshot["dishes"], progress["schedule_request"], snapshot.get("components"),
+    )
+    progress["schedule_baseline"] = baseline
+    return baseline
+
+
+def _refresh_adaptive_schedule(snapshot, progress, now):
+    if progress.get("schedule_request"):
+        progress["schedule_result"] = adaptive_schedule(
+            snapshot["dishes"],
+            progress["schedule_request"],
+            snapshot.get("components"),
+            progress.get("task_timings", {}),
+            now,
+            progress.get("schedule_baseline"),
+        )
+
+
+def _apply_prepared_use(session, progress, item, current_user, db):
+    line = next(
+        (line for line in session.snapshot.get("components", []) if line["key"] == item),
+        None,
+    )
+    if progress["status"] != "active" or not line or not line["stock_id"] or not line["used"]:
+        raise HTTPException(422, "Choose a prepared allocation in an active session.")
+    if any(
+        item in component["stock_keys"]
+        for component in session.snapshot.get("recordable", [])
+        if component["key"] in progress.get("recorded_components", [])
+    ):
+        raise HTTPException(409, "This component was already recorded.")
+    recorded = set(progress.get("prepared_used", []))
+    if item not in recorded:
+        request_key = "session:" + str(session.id) + ":" + sha256(item.encode()).hexdigest()
+        consume_prepared(
+            PreparedUse(
+                request_key=request_key,
+                stock_id=line["stock_id"],
+                amount=line["used"],
+                unit=line["unit"],
+            ),
+            current_user,
+            db,
+        )
+        recorded.add(item)
+    progress["prepared_used"] = sorted(recorded)
+
+
+def _apply_check(session, progress, action, item, now):
+    if progress["status"] != "active" or not _valid_check(session, item):
+        raise HTTPException(status_code=422, detail="Choose an item in an active session.")
+    checks = set(progress["checks"])
+    if action == "check":
+        checks.add(item)
+    else:
+        checks.discard(item)
+    progress["checks"] = sorted(checks)
+    if ":step:" in item:
+        _sync_task_checks(session.snapshot["dishes"], progress, now)
+        if progress.get("schedule_request"):
+            baseline = _ensure_schedule_baseline(session.snapshot, progress)
+            progress["schedule_result"] = (
+                baseline
+                if progress.get("task_timings")
+                else adaptive_schedule(
+                    session.snapshot["dishes"],
+                    progress["schedule_request"],
+                    session.snapshot.get("components"),
+                    {},
+                    now,
+                    baseline,
+                )
+            )
+
+
+def _apply_task_timing(session, progress, payload, now):
+    if progress["status"] != "active" or not progress.get("schedule_request"):
+        raise HTTPException(422, "An active guided schedule is required.")
+    timings = {key: dict(value) for key, value in progress.get("task_timings", {}).items()}
+    if payload.action != "schedule_refresh":
+        index, step_id = payload.dish_index, payload.step_id
+        dishes = session.snapshot["dishes"]
+        if index is None or index >= len(dishes) or not any(
+            step["id"] == step_id for step in dishes[index]["steps"]
+        ):
+            raise HTTPException(422, "Choose a scheduled step.")
+        key = f"{index}:{step_id}"
+        if payload.action == "task_start":
+            if key in timings:
+                raise HTTPException(409, "This task has already started.")
+            timings[key] = {"started_at": now.isoformat(), "finished_at": None}
+        else:
+            if key not in timings or timings[key].get("finished_at"):
+                raise HTTPException(409, "Start this task before finishing it.")
+            timings[key]["finished_at"] = now.isoformat()
+            timings[key]["check_completed"] = True
+            position = next(
+                i for i, step in enumerate(dishes[index]["steps"]) if step["id"] == step_id
+            )
+            progress["checks"] = sorted(set(progress["checks"]) | {f"{index}:step:{position}"})
+    progress["task_timings"] = timings
+    baseline = _ensure_schedule_baseline(session.snapshot, progress)
+    if not timings:
+        progress["schedule_result"] = adaptive_schedule(
+            session.snapshot["dishes"],
+            progress["schedule_request"],
+            session.snapshot.get("components"),
+            timings,
+            now,
+            baseline,
+        )
+
+
+def _apply_schedule_change(session, progress, payload, now):
+    if progress["status"] != "active" or payload.schedule_mode is None:
+        raise HTTPException(status_code=422, detail="Choose a schedule for an active session.")
+    if payload.schedule_mode == "off":
+        progress["schedule_request"] = None
+        progress["schedule_result"] = None
+        progress["schedule_baseline"] = None
+    else:
+        _set_schedule(
+            progress,
+            session.snapshot,
+            payload.schedule_mode,
+            payload.ready_by,
+            payload.component_consumers or {},
+            now,
+        )
+        _sync_task_checks(session.snapshot["dishes"], progress, now)
+
+
+def _apply_timer_change(progress, payload, now):
+    timers = [dict(timer) for timer in progress["timers"]]
+    action = payload.action
+    if action == "timer_start":
+        if progress["status"] != "active" or payload.seconds is None or not payload.label:
+            raise HTTPException(status_code=422, detail="An active session, label and duration are required.")
+        timers.append({
+            "id": uuid4().hex,
+            "label": payload.label,
+            "status": "running",
+            "deadline": (now + timedelta(seconds=payload.seconds)).isoformat(),
+            "remaining_seconds": None,
+        })
+    else:
+        timer = next((t for t in timers if t["id"] == payload.timer_id), None)
+        if timer is None:
+            raise HTTPException(status_code=422, detail="Timer not found.")
+        if action == "timer_cancel":
+            timers.remove(timer)
+        elif action == "timer_pause":
+            if timer["status"] != "running":
+                raise HTTPException(status_code=409, detail="Timer is already paused.")
+            remaining = max(0, ceil((datetime.fromisoformat(timer["deadline"]) - now).total_seconds()))
+            timer.update(status="paused", deadline=None, remaining_seconds=remaining)
+        elif action == "timer_resume":
+            if timer["status"] != "paused":
+                raise HTTPException(status_code=409, detail="Timer is already running.")
+            timer.update(
+                status="running",
+                deadline=(now + timedelta(seconds=timer["remaining_seconds"])).isoformat(),
+                remaining_seconds=None,
+            )
+    progress["timers"] = timers
+
+
 @router.patch("/{session_id}", response_model=SessionRead)
 def change_session(session_id: int, payload: SessionChange, current_user: CurrentUser, db: SessionDep):
     session = _get(db, session_id)
     if payload.action == "prepared_use" and payload.item in session.progress.get("prepared_used", []):
         return _read(session)
     if session.revision != payload.revision:
-        return JSONResponse(status_code=409, content={
-            "detail": "This session changed on another device. Reload and try again.",
-            "current": _read(session).model_dump(mode="json"),
-        })
+        return _conflict_response(session, "This session changed on another device. Reload and try again.")
     progress = dict(session.progress)
     if progress["status"] in ("abandoned", "completed"):
         raise HTTPException(status_code=409, detail="This session is closed.")
     now = _utcnow()
     action = payload.action
     if action == "prepared_use":
-        from hashlib import sha256
-        from app.routers.prepared_stock import consume_prepared
-        from app.schemas.prepared_stock import PreparedUse
-
-        line = next((line for line in session.snapshot.get("components", [])
-                     if line["key"] == payload.item), None)
-        if progress["status"] != "active" or not line or not line["stock_id"] or not line["used"]:
-            raise HTTPException(422, "Choose a prepared allocation in an active session.")
-        if any(payload.item in component["stock_keys"] for component in session.snapshot.get("recordable", [])
-               if component["key"] in progress.get("recorded_components", [])):
-            raise HTTPException(409, "This component was already recorded.")
-        recorded = set(progress.get("prepared_used", []))
-        if payload.item not in recorded:
-            request_key = "session:" + str(session.id) + ":" + sha256(payload.item.encode()).hexdigest()
-            consume_prepared(PreparedUse(request_key=request_key, stock_id=line["stock_id"],
-                                         amount=line["used"], unit=line["unit"]), current_user, db)
-            recorded.add(payload.item)
-        progress["prepared_used"] = sorted(recorded)
+        _apply_prepared_use(session, progress, payload.item, current_user, db)
     elif action in ("check", "uncheck"):
-        if progress["status"] != "active" or not _valid_check(session, payload.item):
-            raise HTTPException(status_code=422, detail="Choose an item in an active session.")
-        checks = set(progress["checks"])
-        if action == "check":
-            checks.add(payload.item)
-        else:
-            checks.discard(payload.item)
-        progress["checks"] = sorted(checks)
-        if ":step:" in payload.item:
-            _sync_task_checks(session.snapshot["dishes"], progress, now)
-            if progress.get("schedule_request"):
-                baseline = progress.get("schedule_baseline") or plan_schedule(
-                    session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"))
-                progress["schedule_baseline"] = baseline
-                progress["schedule_result"] = (baseline if progress.get("task_timings") else
-                    adaptive_schedule(session.snapshot["dishes"], progress["schedule_request"],
-                                      session.snapshot.get("components"), {}, now, baseline))
+        _apply_check(session, progress, action, payload.item, now)
     elif action == "pause":
-        if progress.get("schedule_request"):
-            progress["schedule_result"] = adaptive_schedule(
-                session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"),
-                progress.get("task_timings", {}), now, progress.get("schedule_baseline"))
+        _refresh_adaptive_schedule(session.snapshot, progress, now)
         progress["status"] = "paused"
     elif action == "resume":
         progress["status"] = "active"
-        if progress.get("schedule_request"):
-            progress["schedule_result"] = adaptive_schedule(
-                session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"),
-                progress.get("task_timings", {}), now, progress.get("schedule_baseline"))
+        _refresh_adaptive_schedule(session.snapshot, progress, now)
     elif action == "abandon":
         progress["status"] = "abandoned"
     elif action == "guidance":
@@ -389,73 +518,11 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
             raise HTTPException(status_code=422, detail="Choose whether guidance is enabled.")
         progress["guidance"] = payload.enabled
     elif action in ("task_start", "task_finish", "schedule_refresh"):
-        if progress["status"] != "active" or not progress.get("schedule_request"):
-            raise HTTPException(422, "An active guided schedule is required.")
-        timings = {key: dict(value) for key, value in progress.get("task_timings", {}).items()}
-        if action != "schedule_refresh":
-            index, step_id = payload.dish_index, payload.step_id
-            dishes = session.snapshot["dishes"]
-            if index is None or index >= len(dishes) or not any(
-                    step["id"] == step_id for step in dishes[index]["steps"]):
-                raise HTTPException(422, "Choose a scheduled step.")
-            key = f"{index}:{step_id}"
-            if action == "task_start":
-                if key in timings:
-                    raise HTTPException(409, "This task has already started.")
-                timings[key] = {"started_at": now.isoformat(), "finished_at": None}
-            else:
-                if key not in timings or timings[key].get("finished_at"):
-                    raise HTTPException(409, "Start this task before finishing it.")
-                timings[key]["finished_at"] = now.isoformat()
-                timings[key]["check_completed"] = True
-                position = next(i for i, step in enumerate(dishes[index]["steps"]) if step["id"] == step_id)
-                progress["checks"] = sorted(set(progress["checks"]) | {f"{index}:step:{position}"})
-        progress["task_timings"] = timings
-        baseline = progress.get("schedule_baseline") or plan_schedule(
-            session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"))
-        progress["schedule_baseline"] = baseline
-        if not timings:
-            progress["schedule_result"] = adaptive_schedule(
-                session.snapshot["dishes"], progress["schedule_request"], session.snapshot.get("components"),
-                timings, now, baseline)
+        _apply_task_timing(session, progress, payload, now)
     elif action == "schedule":
-        if progress["status"] != "active" or payload.schedule_mode is None:
-            raise HTTPException(status_code=422, detail="Choose a schedule for an active session.")
-        if payload.schedule_mode == "off":
-            progress["schedule_request"] = None
-            progress["schedule_result"] = None
-            progress["schedule_baseline"] = None
-        else:
-            _set_schedule(progress, session.snapshot, payload.schedule_mode, payload.ready_by,
-                          payload.component_consumers or {}, now)
-            _sync_task_checks(session.snapshot["dishes"], progress, now)
+        _apply_schedule_change(session, progress, payload, now)
     else:
-        timers = [dict(timer) for timer in progress["timers"]]
-        if action == "timer_start":
-            if progress["status"] != "active" or payload.seconds is None or not payload.label:
-                raise HTTPException(status_code=422, detail="An active session, label and duration are required.")
-            timers.append({
-                "id": uuid4().hex, "label": payload.label, "status": "running",
-                "deadline": (now + timedelta(seconds=payload.seconds)).isoformat(),
-                "remaining_seconds": None,
-            })
-        else:
-            timer = next((t for t in timers if t["id"] == payload.timer_id), None)
-            if timer is None:
-                raise HTTPException(status_code=422, detail="Timer not found.")
-            if action == "timer_cancel":
-                timers.remove(timer)
-            elif action == "timer_pause":
-                if timer["status"] != "running":
-                    raise HTTPException(status_code=409, detail="Timer is already paused.")
-                remaining = max(0, ceil((datetime.fromisoformat(timer["deadline"]) - now).total_seconds()))
-                timer.update(status="paused", deadline=None, remaining_seconds=remaining)
-            elif action == "timer_resume":
-                if timer["status"] != "paused":
-                    raise HTTPException(status_code=409, detail="Timer is already running.")
-                timer.update(status="running", deadline=(now + timedelta(seconds=timer["remaining_seconds"])).isoformat(),
-                             remaining_seconds=None)
-        progress["timers"] = timers
+        _apply_timer_change(progress, payload, now)
     session.progress = progress
     session.revision += 1
     session.updated_at = now
