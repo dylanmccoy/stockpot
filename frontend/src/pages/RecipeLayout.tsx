@@ -57,7 +57,7 @@ function VerticalStages({
   referenceMode?: boolean;
 }) {
   const stepPrefix = useId();
-  const stepAnchor = (id: number) => referenceMode ? `${stepPrefix}-step-${id}` : `vertical-step-${id}`;
+  const stepAnchor = (id: number) => referenceMode || referenceScope ? `${stepPrefix}-step-${id}` : `vertical-step-${id}`;
   const root = useRef<HTMLElement>(null);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -329,6 +329,7 @@ export function RecipeLayout({
   inventoryLines,
   referenceMode = false,
   monochrome = false,
+  hideControls = false,
 }: {
   recipe: RecipeRead;
   inventoryLines?: AvailabilityLine[];
@@ -341,6 +342,7 @@ export function RecipeLayout({
   referenceScope?: string;
   referenceMode?: boolean;
   monochrome?: boolean;
+  hideControls?: boolean;
 }) {
   const narrow = useNarrowLayout();
   const [localLayout, setLocalLayout] = useState<RecipeLayoutChoice>("auto");
@@ -355,7 +357,7 @@ export function RecipeLayout({
   const vertical = layout === "vertical" || (layout === "auto" && narrow);
   return (
     <div className={styles.layout}>
-      {!referenceMode && <div
+      {!referenceMode && !hideControls && <div
         className={styles.controls}
         role="group"
         aria-label="Engineering layout"

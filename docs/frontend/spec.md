@@ -438,6 +438,7 @@ interface RecipeBase {
 // GET /api/recipes/{id}/components returns the resolved batches and repair issues.
 // Equal batch names share a preparation. Links retain creation timestamps to detect replaced recipes.
 interface PlannedRecipeComponent {
+  parent_batch_index: number | null; // index in batches, null for a direct component
   path: string; recipe_id: number; title: string; steps: string[];
   yield_quantity: number; yield_unit: string; required_amount: number; multiplier: number;
 }

@@ -49,6 +49,7 @@ import styles from "./RecipeDetail.module.css";
 import { type TraceSelection } from "./EngineeringTable";
 import { KitchenReference } from "./KitchenReference";
 import { RecipeLayout, type RecipeLayoutChoice } from "./RecipeLayout";
+import { ComponentEngineeringView } from "./ComponentEngineeringView";
 import { RecipePrintSheet } from "./RecipePrintSheet";
 import { useRecipeFormat } from "./useRecipeFormat";
 
@@ -557,7 +558,7 @@ function RecipeDetailView({ id }: { id: number }) {
     ...availabilityOptions(id, multiplier, hasChoices ? selections : undefined),
     enabled:
       format === "engineering" &&
-      !!query.data?.step_actions.some(Boolean) &&
+      (!!query.data?.step_actions.some(Boolean) || !!query.data?.components?.length) &&
       showInventory &&
       (!(hasChoices || hasScaling) || resolved.isSuccess),
   });
@@ -639,7 +640,7 @@ function RecipeDetailView({ id }: { id: number }) {
   }
 
   const recipe: RecipeRead = query.data;
-  const hasEngineering = recipe.step_actions.some(Boolean);
+  const hasEngineering = recipe.step_actions.some(Boolean) || Boolean(recipe.components?.length);
   const showEngineering = format === "engineering" && hasEngineering;
   const openUrl = asOpenableUrl(recipe.source_url);
   // The API returns ingredients ordered by position; sort defensively so the
@@ -737,7 +738,12 @@ function RecipeDetailView({ id }: { id: number }) {
                 {showInventory && inventory.isError && (
                   <p role="alert">Could not check inventory. <Button variant="secondary" onClick={() => inventory.refetch()}>Retry</Button></p>
                 )}
-                <RecipeLayout
+                {componentPlan.data?.batches.length ? (
+                  <ComponentEngineeringView recipe={recipe} plan={componentPlan.data} multiplier={multiplier}
+                    selections={selections} referenceMode monochrome={monochrome}
+                    layout={recipeLayout} onLayoutChange={setRecipeLayout}
+                    inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined} />
+                ) : <RecipeLayout
                   inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined}
                   referenceMode
                   monochrome={monochrome}
@@ -748,7 +754,7 @@ function RecipeDetailView({ id }: { id: number }) {
                   onSelectionChange={setTraceSelection}
                   multiplier={hasScaling ? 1 : multiplier}
                   quantityLabel={scaledQuantityLabel}
-                />
+                />}
                 </>
               ) : (
                 <section aria-label="Recipe instructions">
@@ -875,12 +881,12 @@ function RecipeDetailView({ id }: { id: number }) {
           </Button>
         </p>
       )}
-      {!!recipe.components?.length && (
+      {!!recipe.components?.length && (!showEngineering || componentPlan.isError || !!componentPlan.data?.repairs.length) && (
         <section className={styles.section} aria-label="Linked recipes">
           <h2>Linked recipes</h2>
           {componentPlan.isError && <p role="alert">Could not load linked recipes. <Button variant="secondary" onClick={() => void componentPlan.refetch()}>Retry</Button></p>}
           {componentPlan.data?.repairs.map((repair) => <p role="alert" key={repair.message}>{repair.message} <Link to={`/recipes/${repair.recipe_id}/edit`}>Repair recipe</Link></p>)}
-          {componentPlan.data?.batches.map((batch) => (
+          {!showEngineering && componentPlan.data?.batches.map((batch) => (
             <details key={batch.path}>
               <summary>{batch.path} · {batch.title} · {Number((batch.required_amount * multiplier).toPrecision(6))} {batch.yield_unit} required</summary>
               <p>Recipe yield: {batch.yield_quantity} {batch.yield_unit}</p>
@@ -955,7 +961,11 @@ function RecipeDetailView({ id }: { id: number }) {
             </p>
           )}
           {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
-            <RecipeLayout
+            componentPlan.data?.batches.length ? (
+              <ComponentEngineeringView recipe={recipe} plan={componentPlan.data} multiplier={multiplier}
+                selections={selections} layout={recipeLayout} onLayoutChange={setRecipeLayout}
+                inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined} />
+            ) : <RecipeLayout
               inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined}
               layout={recipeLayout}
               onLayoutChange={setRecipeLayout}

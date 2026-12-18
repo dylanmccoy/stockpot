@@ -97,6 +97,20 @@ def test_grocery_and_cooking_include_linked_preparation(auth_client):
     assert auth_client.post("/api/grocery", json={"recipe_ids": [parent["id"]]}).status_code == 409
 
 
+def test_component_view_identifies_nested_handoffs(auth_client):
+    sauce = create(auth_client, "Ragù", yield_quantity=400, yield_unit="g")
+    filling = create(auth_client, "Lasagna filling", yield_quantity=2, yield_unit="unit",
+                     components=[link(sauce, 200)])
+    parent = create(auth_client, "Lasagna", components=[link(filling, 1, "unit", "Filling")])
+    response = auth_client.get(f"/api/recipes/{parent['id']}/components")
+    assert response.status_code == 200
+    batches = response.json()["batches"]
+    assert [(batch["title"], batch["parent_batch_index"]) for batch in batches] == [
+        ("Lasagna filling", None), ("Ragù", 0)
+    ]
+    assert batches[1]["required_amount"] == 100
+
+
 def test_nested_repairs_point_to_the_owning_recipe(auth_client):
     sauce = create(auth_client, "Sauce")
     filling = create(auth_client, "Filling", yield_quantity=1, yield_unit="unit",
