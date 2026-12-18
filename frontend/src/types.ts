@@ -592,6 +592,7 @@ export interface CookingSchedule {
 }
 
 export interface CompletionRequirement {
+  base_factor?: number;
   ingredient_id: number;
   item: string;
   normalized_name: string;
@@ -607,7 +608,29 @@ export interface DishRequirements {
   title: string;
   lines: CompletionRequirement[];
 }
+export interface RecordableComponent {
+  key: string;
+  label: string;
+  stock_keys: string[];
+  parent_key: string | null;
+  title: string;
+  recipe_id: number;
+  recipe_created_at: string;
+  yield_unit: string | null;
+  expected_yield: number | null;
+  lines: CompletionRequirement[];
+}
+
+export interface PartialComponentInput {
+  key: string;
+  quantities: Record<number, number | null>;
+  actual?: number;
+  used_now?: number;
+  retained?: number;
+}
+
 export interface CompletionReview {
+  components?: RecordableComponent[];
   session_id: number;
   revision: number;
   title: string;
@@ -617,6 +640,9 @@ export interface CompletionReview {
     have_base: number; compatible: boolean; base_unit: string; stock_id: number | null }>;
 }
 export interface MealCompletion {
+  partial?: boolean;
+  yields?: Array<{ key: string; title: string; unit: string; actual: number; used_now: number;
+    retained: number; stock_id: number | null }>;
   id: number;
   session_id: number;
   meal_id: number | null;
@@ -635,7 +661,8 @@ export interface CookingSession {
   revision: number;
   created_at: string;
   updated_at: string;
-  snapshot: { title: string; meal_id: number | null; dishes: CookingDish[]; components?: PreparedLine[] };
+  snapshot: { title: string; meal_id: number | null; dishes: CookingDish[]; components?: PreparedLine[];
+    recordable?: Array<{ key: string; stock_keys: string[] }> };
   schedule: CookingSchedule | null;
   progress: {
     status: "active" | "paused" | "abandoned" | "completed";
@@ -645,6 +672,7 @@ export interface CookingSession {
     checks: string[];
     timers: CookingTimer[];
     prepared_used?: string[];
+    recorded_components?: string[];
     completion_id?: number | null;
   };
 }

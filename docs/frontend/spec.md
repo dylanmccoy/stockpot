@@ -865,6 +865,15 @@ which case `earliest_finish` is null and `finish` describes the current plan.
 
 `GET /api/cooking-sessions/{id}/completion` returns the frozen dish requirements and current raw and prepared stock review. `POST` accepts a UUID `request_key`, session `revision` and `deduct` flag. The server rechecks stock in the transaction, clamps deductions and records one completion per session. Repeating the same request returns the original record. Conflicts return 409 with `detail` and `current` session.
 
+The completion review also returns `components` with stable keys, labels, parent
+keys, frozen input lines, expected yield and stock keys. `POST
+/api/cooking-sessions/{id}/partial` accepts a request key, revision, deduction
+choice and selected components with reviewed input quantities and optional
+actual, used and retained yield. Linked preparations must be recorded before
+their parents. A retry returns the same record. Retained output used by a later
+parent is deducted once, and recorded raw inputs are excluded from subsequent
+completion. Partial records include `partial` and `yields`.
+
 `GET /api/cooking-sessions/history` returns completion records with dish requirements, canonical requested and deducted amounts, inventory changes and prepared-stock events. Previously recorded prepared use is identified without deducting it again. Completed sessions have status `completed` and may include `completion_id`.
 
 ## 6. Error model & catalog

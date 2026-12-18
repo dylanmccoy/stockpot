@@ -12,9 +12,10 @@ from app.models import CookingSession, Meal
 from app.database import SessionDep, TransactionRoute
 from app.models import _utcnow
 from app.schemas.cooking_sessions import SessionChange, SessionRead, SessionStart
-from app.schemas.meal_completion import CompletionRead, CompletionRequest, CompletionReview
-from app.models import MealCompletion
+from app.schemas.meal_completion import CompletionRead, CompletionRequest, CompletionReview, PartialRequest
+from app.models import MealCompletion, PartialMealCompletion
 from app.services.meal_completion import complete, review
+from app.services.partial_completion import record_partial
 from app.schemas.recipe import RecipeRead
 from app.schemas.meals import MealDishIn
 from app.services.recipe_access import get_recipe
@@ -81,13 +82,14 @@ def _snapshot_recipe(db, recipe_id, multiplier, selections, created_at=None):
     }
 
 
-def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, prepared=None, position=0, groups=None):
+def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, prepared=None, position=0, groups=None, records=None, offset=0):
     """Snapshot each linked preparation once at its resolved scale."""
     from app.services.recipe_components import component_plan
 
     root = _snapshot_recipe(db, recipe_id, multiplier, selections, created_at)
     recipe = get_recipe(db, recipe_id)
-    requirements, batches, issues, _ = component_plan(db, recipe, multiplier, selections, prepared, (position,))
+    ownership = {"lines": [], "stock": []}
+    requirements, batches, issues, _ = component_plan(db, recipe, multiplier, selections, prepared, (position,), ownership)
     if issues:
         raise HTTPException(status_code=409, detail="; ".join(issues))
     if groups is not None:
@@ -107,6 +109,25 @@ def _snapshot_dishes(db, recipe_id, multiplier, selections, created_at=None, pre
         dish["component_parent_index"] = 0 if parent is None else parent + 1
         dish["component_path"] = batch["path"]
         dishes.append(dish)
+    if records is not None:
+        def key(owner):
+            return f"dish:{offset + (owner + 1 if owner is not None else 0)}"
+        for index, dish in enumerate(dishes):
+            source = dish["source"]
+            parent = None if index == 0 else dish["component_parent_index"]
+            records.append({
+                "key": f"dish:{offset + index}", "position": position,
+                "label": f"{root['title']} (dish {position + 1})" + (f" / {dish['component_path']}" if index else ""),
+                "parent_key": f"dish:{offset + parent}" if parent is not None else None,
+                "title": dish["title"], "recipe_id": dish["recipe_id"],
+                "recipe_created_at": dish["recipe_created_at"],
+                "yield_unit": source.get("yield_unit"),
+                "expected_yield": (source["yield_quantity"] * dish["multiplier"]
+                                   if source.get("yield_quantity") and source.get("yield_unit") else None),
+                "ingredient_ids": [line["ingredient_id"] for line, owner in zip(lines, ownership["lines"], strict=True)
+                                   if key(owner) == f"dish:{offset + index}"] if groups is not None else [],
+                "stock_keys": [stock_key for stock_key, owner in ownership["stock"] if key(owner) == f"dish:{offset + index}"],
+            })
     return dishes
 
 
@@ -117,8 +138,9 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
     from app.services.prepared_stock import PreparedPlan
     prepared = PreparedPlan(db, payload.component_sources)
     groups = []
+    records = []
     if payload.recipe_id is not None:
-        dishes = _snapshot_dishes(db, payload.recipe_id, payload.multiplier, payload.selections, prepared=prepared, groups=groups)
+        dishes = _snapshot_dishes(db, payload.recipe_id, payload.multiplier, payload.selections, prepared=prepared, groups=groups, records=records)
         title = dishes[0]["title"]
     else:
         if payload.meal_id is not None:
@@ -141,7 +163,7 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
             scale = meal_serving_multiplier(recipe, dish)
             group = _snapshot_dishes(
                 db, dish.recipe_id, scale * payload.multiplier, dish.selections,
-                dish.recipe_created_at, prepared, position, groups,
+                dish.recipe_created_at, prepared, position, groups, records, len(dishes),
             )
             offset = len(dishes)
             for member in group:
@@ -153,7 +175,7 @@ def start_session(payload: SessionStart, current_user: CurrentUser, db: SessionD
     session = CookingSession(
         created_by_id=current_user.id, created_at=now, updated_at=now, revision=1,
         snapshot={"title": title, "meal_id": payload.meal_id, "dishes": dishes,
-                  "components": prepared.lines, "requirements": groups},
+                  "components": prepared.lines, "requirements": groups, "recordable": records},
         progress={"status": "active", "guidance": False, "checks": [], "timers": []},
     )
     db.add(session)
@@ -173,9 +195,9 @@ def list_sessions(db: SessionDep, recipe_id: int | None = Query(default=None, gt
 
 @router.get("/history", response_model=list[CompletionRead])
 def completion_history(db: SessionDep):
-    return [row.result for row in db.scalars(
-        select(MealCompletion).order_by(MealCompletion.created_at.desc(), MealCompletion.id.desc())
-    )]
+    full = list(db.scalars(select(MealCompletion)))
+    partial = list(db.scalars(select(PartialMealCompletion)))
+    return [row.result for row in sorted([*full, *partial], key=lambda row: (row.created_at, row.id), reverse=True)]
 
 
 @router.get("/{session_id}/completion", response_model=CompletionReview)
@@ -191,6 +213,20 @@ def record_completion(session_id: int, payload: CompletionRequest, current_user:
     session = _get(db, session_id)
     try:
         return complete(session, payload, current_user, db)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        db.rollback()
+        return JSONResponse(status_code=409, content={
+            "detail": exc.detail, "current": _read(session).model_dump(mode="json"),
+        })
+
+
+@router.post("/{session_id}/partial", status_code=201, response_model=CompletionRead)
+def partial_completion(session_id: int, payload: PartialRequest, current_user: CurrentUser, db: SessionDep):
+    session = _get(db, session_id)
+    try:
+        return record_partial(session, payload, current_user, db)
     except HTTPException as exc:
         if exc.status_code != 409:
             raise
@@ -239,6 +275,9 @@ def change_session(session_id: int, payload: SessionChange, current_user: Curren
                      if line["key"] == payload.item), None)
         if progress["status"] != "active" or not line or not line["stock_id"] or not line["used"]:
             raise HTTPException(422, "Choose a prepared allocation in an active session.")
+        if any(payload.item in component["stock_keys"] for component in session.snapshot.get("recordable", [])
+               if component["key"] in progress.get("recorded_components", [])):
+            raise HTTPException(409, "This component was already recorded.")
         recorded = set(progress.get("prepared_used", []))
         if payload.item not in recorded:
             request_key = "session:" + str(session.id) + ":" + sha256(payload.item.encode()).hexdigest()

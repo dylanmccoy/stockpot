@@ -27,6 +27,11 @@ def _requirements(session):
                     "normalized_name": normalize_name(ingredient["item"]),
                     "quantity": ingredient["quantity"], "unit": ingredient["unit"]})
             groups.append({"recipe_id": dish["recipe_id"], "title": dish["title"], "lines": lines})
+    recorded = set(session.progress.get("recorded_components", []))
+    excluded = {identity for component in session.snapshot.get("recordable", [])
+                if component["key"] in recorded for identity in component["ingredient_ids"]}
+    groups = [{**group, "lines": [line for line in group["lines"] if line["ingredient_id"] not in excluded]}
+              for group in groups]
     return groups, [ReqLine(**row) for group in groups for row in group["lines"]]
 
 
@@ -40,14 +45,58 @@ def _parent_title(key, groups):
     return next((group["title"] for group in groups if group.get("position") == position), None)
 
 
+def recordable_components(session, groups):
+    if "recordable" in session.snapshot:
+        return session.snapshot["recordable"]
+    # Older sessions have only dish-level attribution. Keep their frozen inputs together.
+    components = []
+    from app.services.cooking_schedule import component_metadata
+    dishes = session.snapshot["dishes"]
+    metadata = component_metadata(dishes, session.snapshot.get("components"))
+    if "requirements" not in session.snapshot:
+        indices = list(range(len(dishes)))
+    elif metadata is None:
+        raise HTTPException(409, "This older session cannot identify its linked preparations.")
+    else:
+        indices = [index for index, parent in enumerate(metadata[0]) if parent is None]
+    if len(indices) != len(groups):
+        raise HTTPException(409, "This older session cannot identify its dish requirements.")
+    for group, index in zip(groups, indices, strict=True):
+        dish = dishes[index]
+        source = dish.get("source", {})
+        position = group.get("position", index)
+        components.append({
+            "key": f"dish:{index}", "parent_key": None, "title": group["title"],
+            "label": f"{group['title']} (dish {position + 1})",
+            "recipe_id": group["recipe_id"], "recipe_created_at": dish["recipe_created_at"],
+            "yield_unit": source.get("yield_unit"),
+            "expected_yield": (source["yield_quantity"] * dish["multiplier"]
+                               if source.get("yield_quantity") and source.get("yield_unit") else None),
+            "ingredient_ids": [line["ingredient_id"] for line in group["lines"]],
+            "stock_keys": [line["key"] for line in session.snapshot.get("components", [])
+                           if json.loads(line["key"])[0] == position],
+        })
+    return components
+
+
+def remaining_stock_keys(session):
+    if "recordable" not in session.snapshot:
+        return None
+    recorded = set(session.progress.get("recorded_components", []))
+    excluded = {key for component in session.snapshot["recordable"] if component["key"] in recorded
+                for key in component["stock_keys"]}
+    return {line["key"] for line in session.snapshot.get("components", [])} - excluded
+
+
 def review(session, db):
     groups, reqs = _requirements(session)
     available = check_availability(reqs, _stock(db))
     prepared = []
+    stock_keys = remaining_stock_keys(session)
     used = session.progress.get("prepared_used", [])
     remaining = {}
     for line in session.snapshot.get("components", []):
-        if not line["used"] or line["key"] in used:
+        if (stock_keys is not None and line["key"] not in stock_keys) or not line["used"] or line["key"] in used:
             continue
         row = db.get(PreparedStock, line["stock_id"])
         needed = base_amount(line["used"], line["unit"])
@@ -59,8 +108,33 @@ def review(session, db):
                          "base_unit": canon_unit(bucket_of(line["unit"])),
                          "compatible": compatible, "stock_id": line["stock_id"]})
         remaining[line["stock_id"]] = max(0, have - needed) if compatible else have
+    lines = {line["ingredient_id"]: line for group in groups for line in group["lines"]}
+    recorded = set(session.progress.get("recorded_components", []))
+    pending = session.progress.get("pending_fresh", {})
+    from app.units import to_base
+    def factor(unit):
+        converted = to_base(1, unit)
+        return converted[0] if converted else 1
+    components = [{**component,
+                   "stock_keys": [*component["stock_keys"], *("fresh:" + key for key, value in pending.items()
+                                  if value["parent_key"] == component["key"])],
+                   "lines": [{**lines[i], "base_factor": factor(lines[i]["unit"])}
+                             for i in component["ingredient_ids"] if i in lines]}
+                  for component in recordable_components(session, groups) if component["key"] not in recorded]
+    for key, line in session.progress.get("pending_fresh", {}).items():
+        stock = db.get(PreparedStock, line["stock_id"]) if line["stock_id"] else None
+        needed = base_amount(line["amount"], line["unit"])
+        bucket = bucket_of(line["unit"])
+        compatible = bool(stock and stock.unit_bucket == bucket)
+        have = remaining.get(line["stock_id"], stock.quantity_base if stock else 0)
+        prepared.append({"key": "fresh:" + key, "title": line["title"], "unit": line["unit"],
+                         "dish_title": None, "requested": line["amount"], "need_base": needed,
+                         "have_base": have, "base_unit": canon_unit(bucket),
+                         "compatible": compatible, "stock_id": line["stock_id"]})
+        if compatible:
+            remaining[line["stock_id"]] = max(0, have - needed)
     return {"session_id": session.id, "revision": session.revision,
-            "title": session.snapshot["title"], "dishes": groups,
+            "components": components, "title": session.snapshot["title"], "dishes": groups,
             "availability": [asdict(line) for line in available], "prepared": prepared}
 
 
@@ -91,19 +165,8 @@ def _attributed(groups, deductions, deduct):
     return result
 
 
-def complete(session, payload, user, db):
-    prior = db.scalar(select(MealCompletion).where(MealCompletion.session_id == session.id))
-    request = payload.model_dump(mode="json")
-    if prior:
-        if prior.request == request:
-            return prior.result
-        raise HTTPException(409, "This session has already been recorded.")
-    if session.revision != payload.revision or session.progress["status"] not in ("active", "paused"):
-        raise HTTPException(409, "This session changed on another device. Reload and try again.")
-    if db.scalar(select(MealCompletion).where(MealCompletion.request_key == str(payload.request_key))):
-        raise HTTPException(409, "This completion identity was already used.")
-    groups, reqs = _requirements(session)
-    proposal = deduct_calc(reqs, _stock(db)) if payload.deduct else None
+def apply_recording(session, groups, reqs, deduct, user, db, stock_keys=None):
+    proposal = deduct_calc(reqs, _stock(db)) if deduct else None
     now = _utcnow()
     deductions = proposal.log_entries if proposal else []
     if proposal:
@@ -114,6 +177,8 @@ def complete(session, payload, user, db):
 
     prepared_records = []
     for line in session.snapshot.get("components", []):
+        if stock_keys is not None and line["key"] not in stock_keys:
+            continue
         if line["key"] not in session.progress.get("prepared_used", []):
             continue
         key = sha256(line["key"].encode()).hexdigest()
@@ -124,11 +189,13 @@ def complete(session, payload, user, db):
                 "unit": canon_unit(bucket_of(line["unit"])),
                 "requested": amount, "deducted": amount, "before": None, "after": None,
                 "event_id": event.id, "key": line["key"], "reason": "recorded earlier"})
-    if payload.deduct:
+    if deduct:
         from app.services.prepared_stock import consume_prepared
         from app.schemas.prepared_stock import PreparedUse
 
         for line in session.snapshot.get("components", []):
+            if stock_keys is not None and line["key"] not in stock_keys:
+                continue
             if not line["used"] or line["key"] in session.progress.get("prepared_used", []):
                 continue
             stock = db.get(PreparedStock, line["stock_id"])
@@ -150,6 +217,30 @@ def complete(session, payload, user, db):
                 "after": stock.quantity_base if compatible else None, "event_id": event_id,
                 "key": line["key"], "reason": "ok" if taken == needed else
                     "clamped to 0" if compatible else "incompatible or missing" })
+
+    return now, deductions, prepared_records
+
+
+def complete(session, payload, user, db):
+    prior = db.scalar(select(MealCompletion).where(MealCompletion.session_id == session.id))
+    request = payload.model_dump(mode="json")
+    if prior:
+        if prior.request == request:
+            return prior.result
+        raise HTTPException(409, "This session has already been recorded.")
+    if session.revision != payload.revision or session.progress["status"] not in ("active", "paused"):
+        raise HTTPException(409, "This session changed on another device. Reload and try again.")
+    if db.scalar(select(MealCompletion).where(MealCompletion.request_key == str(payload.request_key))):
+        raise HTTPException(409, "This completion identity was already used.")
+    groups, reqs = _requirements(session)
+    stock_keys = remaining_stock_keys(session)
+    now, deductions, prepared_records = apply_recording(session, groups, reqs, payload.deduct, user, db, stock_keys)
+    if payload.deduct:
+        from app.services.partial_completion import apply_fresh_allocations
+        pending = session.progress.get("pending_fresh", {})
+        parents = {line["parent_key"] for line in pending.values()}
+        _, fresh = apply_fresh_allocations(session, parents, pending, user, db)
+        prepared_records.extend(fresh)
 
     record = MealCompletion(session_id=session.id, request_key=str(payload.request_key),
         request=request, created_by_id=user.id, created_at=now)

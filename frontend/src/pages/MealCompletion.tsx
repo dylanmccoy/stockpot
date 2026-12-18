@@ -9,7 +9,7 @@ const availabilityLabel: Record<string, string> = {
   ok: "Have it", short: "Short", missing: "Missing", to_taste: "To taste", have_uncertain: "Check what you have",
 };
 
-function completionKey() {
+export function completionKey() {
   if (typeof globalThis.crypto?.randomUUID === "function") return crypto.randomUUID();
   const bytes = new Uint8Array(16);
   if (typeof globalThis.crypto?.getRandomValues === "function") crypto.getRandomValues(bytes);
