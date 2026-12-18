@@ -1,9 +1,10 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { recipesApi } from "../api/recipes";
 import { formatAmount } from "../lib/format";
 import type { AvailabilityLine, IngredientSelections, RecipeComponentPlan, RecipeRead } from "../types";
+import { componentOrder, useOrderedComponentBatches } from "./ComponentPrintSheets";
 import { type TraceSelection } from "./EngineeringTable";
 import { InventoryOverlay } from "./InventoryOverlay";
 import { UnifiedTable, type MealReferenceDish } from "./MealEngineeringTable";
@@ -11,22 +12,7 @@ import { RecipeLayout, useNarrowLayout, type RecipeLayoutChoice } from "./Recipe
 import { printResolvedRecipe } from "./RecipePrintSheet";
 import styles from "./MealEngineeringTable.module.css";
 
-export function componentOrder(plan: RecipeComponentPlan): number[] {
-  const children = new Map<number | null, number[]>();
-  plan.batches.forEach((batch, index) => {
-    const parent = batch.parent_batch_index ?? null;
-    children.set(parent, [...(children.get(parent) ?? []), index]);
-  });
-  const ordered: number[] = [];
-  const visit = (parent: number | null) => {
-    for (const index of children.get(parent) ?? []) {
-      visit(index);
-      ordered.push(index);
-    }
-  };
-  visit(null);
-  return ordered;
-}
+export { componentOrder };
 
 export function ComponentEngineeringView({
   recipe, plan, multiplier, selections, referenceMode = false, monochrome = false,
@@ -51,26 +37,10 @@ export function ComponentEngineeringView({
     queryKey: ["recipe-resolved", recipe.id, selections, multiplier],
     queryFn: () => recipesApi.resolve(recipe.id, selections, multiplier),
   });
-  const ids = [...new Set(plan.batches.map((batch) => batch.recipe_id))];
-  const sources = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: ["recipe", id],
-      queryFn: () => recipesApi.get(id),
-    })),
-  });
-  const scales = [...new Map(plan.batches.map((batch) => {
-    const factor = batch.multiplier * multiplier;
-    return [batch.recipe_id + ":" + factor, { id: batch.recipe_id, factor }] as const;
-  })).values()];
-  const resolved = useQueries({
-    queries: scales.map(({ id, factor }) => ({
-      queryKey: ["recipe-resolved", id, {}, factor],
-      queryFn: () => recipesApi.resolve(id, {}, factor),
-    })),
-  });
-  const order = componentOrder(plan);
-  const loading = root.isPending || [...sources, ...resolved].some((query) => query.isPending);
-  const failed = root.isError || [...sources, ...resolved].some((query) => query.isError);
+  const batches = useOrderedComponentBatches(plan, multiplier);
+  const { order } = batches;
+  const loading = root.isPending || batches.isPending;
+  const failed = root.isError || batches.isError;
   const select = (key: string, id: number | null) => {
     setSelection((previous) => ({ ...previous, [key]: id }));
     setTraces((previous) => ({ ...previous, [key]: id === null ? null :
@@ -85,28 +55,21 @@ export function ComponentEngineeringView({
   if (failed) return <p role="alert">Could not load component diagrams.{" "}
     <button type="button" onClick={() => {
       void root.refetch();
-      [...sources, ...resolved].forEach((q) => { void q.refetch(); });
+      batches.retry();
     }}>Retry</button>
   </p>;
   if (!root.data) return null;
-  const dishes: Array<MealReferenceDish & { number: number }> = order.flatMap((index) => {
-    const batch = plan.batches[index];
-    const source = sources[ids.indexOf(batch.recipe_id)].data;
-    const scaleIndex = scales.findIndex((s) => s.id === batch.recipe_id && s.factor === batch.multiplier * multiplier);
-    const result = resolved[scaleIndex]?.data;
-    if (!source || !result) return [];
-    return [{
-      key: "component-" + index,
-      number: index + 1,
-      labelKind: "component" as const,
-      title: batch.path + (batch.path === batch.title ? "" : " · " + batch.title) + " · " +
-        formatAmount(batch.required_amount * multiplier, batch.yield_unit) + " required",
-      portions: batch.multiplier * multiplier,
-      recipe: printResolvedRecipe(source, result),
-      resolved: result,
-      href: "/recipes/" + batch.recipe_id + "?multiplier=" + batch.multiplier * multiplier,
-    }];
-  });
+  const dishes: Array<MealReferenceDish & { number: number }> = batches.items.map(({ index, batch, factor, source, result }) => ({
+    key: "component-" + index,
+    number: index + 1,
+    labelKind: "component" as const,
+    title: batch.path + (batch.path === batch.title ? "" : " · " + batch.title) + " · " +
+      formatAmount(batch.required_amount * multiplier, batch.yield_unit) + " required",
+    portions: factor,
+    recipe: printResolvedRecipe(source, result),
+    resolved: result,
+    href: "/recipes/" + batch.recipe_id + "?multiplier=" + factor,
+  }));
   dishes.push({
     key: "assembly", number: 0, labelKind: "assembly", title: recipe.title,
     portions: multiplier, recipe: printResolvedRecipe(recipe, root.data),

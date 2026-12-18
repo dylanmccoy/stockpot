@@ -2,8 +2,96 @@ import { useQueries } from "@tanstack/react-query";
 import { recipesApi } from "../api/recipes";
 import { formatAmount } from "../lib/format";
 import type { PreparedLine, RecipeComponentPlan } from "../types";
-import { componentOrder } from "./ComponentEngineeringView";
 import { printResolvedRecipe, type PrintSheet } from "./RecipePrintSheet";
+
+export function componentOrder(plan: RecipeComponentPlan): number[] {
+  const children = new Map<number | null, number[]>();
+  plan.batches.forEach((batch, index) => {
+    const parent = batch.parent_batch_index ?? null;
+    children.set(parent, [...(children.get(parent) ?? []), index]);
+  });
+  const ordered: number[] = [];
+  const visit = (parent: number | null) => {
+    for (const index of children.get(parent) ?? []) {
+      visit(index);
+      ordered.push(index);
+    }
+  };
+  visit(null);
+  return ordered;
+}
+
+export function useRecipeSources(ids: number[]) {
+  const uniqueIds = [...new Set(ids)];
+  const queries = useQueries({
+    queries: uniqueIds.map((id) => ({
+      queryKey: ["recipe", id],
+      queryFn: () => recipesApi.get(id),
+    })),
+  });
+  return {
+    queries,
+    sourceOf: (id: number) => queries[uniqueIds.indexOf(id)]?.data,
+  };
+}
+
+export function useResolvedScales(scales: Array<{ id: number; factor: number }>) {
+  const uniqueScales = [
+    ...new Map(
+      scales.map((scale) => [`${scale.id}:${scale.factor}`, scale] as const),
+    ).values(),
+  ];
+  const queries = useQueries({
+    queries: uniqueScales.map(({ id, factor }) => ({
+      queryKey: ["recipe-resolved", id, {}, factor],
+      queryFn: () => recipesApi.resolve(id, {}, factor),
+    })),
+  });
+  return {
+    queries,
+    resolvedOf: (id: number, factor: number) => {
+      const index = uniqueScales.findIndex(
+        (entry) => entry.id === id && entry.factor === factor,
+      );
+      return queries[index]?.data;
+    },
+  };
+}
+
+export function useOrderedComponentBatches(
+  plan: RecipeComponentPlan | undefined,
+  multiplier: number,
+) {
+  const batches = plan?.batches ?? [];
+  const sources = useRecipeSources(batches.map((batch) => batch.recipe_id));
+  const resolved = useResolvedScales(
+    batches.map((batch) => ({
+      id: batch.recipe_id,
+      factor: batch.multiplier * multiplier,
+    })),
+  );
+  const queries = [...sources.queries, ...resolved.queries];
+  const order = plan ? componentOrder(plan) : [];
+  const items = order.flatMap((index) => {
+    const batch = batches[index];
+    const factor = batch.multiplier * multiplier;
+    const source = sources.sourceOf(batch.recipe_id);
+    const result = resolved.resolvedOf(batch.recipe_id, factor);
+    return source && result ? [{ index, batch, factor, source, result }] : [];
+  });
+  return {
+    order,
+    items,
+    isPending: queries.some((query) => query.isPending),
+    isSuccess: queries.every((query) => query.isSuccess),
+    isError: queries.some((query) => query.isError),
+    retry: () => {
+      queries.forEach((query) => {
+        void query.refetch();
+      });
+    },
+  };
+}
 
 // Resolve linked methods at their required batch scale before allowing printing.
 export function useComponentPrintSheets(
@@ -11,96 +99,86 @@ export function useComponentPrintSheets(
   multiplier: number,
   format: PrintSheet["format"],
 ) {
-  const batches = plan?.batches ?? [];
-  const ids = [...new Set(batches.map((batch) => batch.recipe_id))];
-  const sources = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: ["recipe", id],
-      queryFn: () => recipesApi.get(id),
-    })),
-  });
-  const scales = [...new Map(batches.map((batch) => {
-    const factor = batch.multiplier * multiplier;
-    return [batch.recipe_id + ":" + factor, { id: batch.recipe_id, factor }] as const;
-  })).values()];
-  const resolved = useQueries({
-    queries: scales.map(({ id, factor }) => ({
-      queryKey: ["recipe-resolved", id, {}, factor],
-      queryFn: () => recipesApi.resolve(id, {}, factor),
-    })),
-  });
-  const queries = [...sources, ...resolved];
-  const ready = queries.every((query) => query.isSuccess) && !plan?.repairs.length;
-  const sheets: PrintSheet[] = !plan ? [] : componentOrder(plan).flatMap((index) => {
-    const batch = batches[index];
-    const source = sources[ids.indexOf(batch.recipe_id)]?.data;
-    const scale = scales.findIndex((entry) =>
-      entry.id === batch.recipe_id && entry.factor === batch.multiplier * multiplier);
-    const result = resolved[scale]?.data;
-    if (!source || !result) return [];
-    return [{
+  const resolved = useOrderedComponentBatches(plan, multiplier);
+  const sheets: PrintSheet[] = resolved.items.map(
+    ({ index, batch, factor, source, result }) => ({
       recipe: printResolvedRecipe(source, result),
       multiplier: 1,
-      servings: source.servings === null ? null : source.servings * batch.multiplier * multiplier,
+      servings: source.servings === null ? null : source.servings * factor,
       format,
       referenceScope: "C" + (index + 1),
-      heading: "C" + (index + 1) + " · " + batch.path + " · " +
-        formatAmount(batch.required_amount * multiplier, batch.yield_unit) + " required",
-    }];
-  });
+      heading:
+        "C" +
+        (index + 1) +
+        " · " +
+        batch.path +
+        " · " +
+        formatAmount(batch.required_amount * multiplier, batch.yield_unit) +
+        " required",
+    }),
+  );
   return {
     sheets,
-    ready,
-    failed: queries.some((query) => query.isError),
-    retry: () => queries.forEach((query) => { void query.refetch(); }),
+    ready: resolved.isSuccess && !plan?.repairs.length,
+    failed: resolved.isError,
+    retry: resolved.retry,
   };
 }
-
 
 // Resolve the portions that the meal plan says must be made. Stock and purchases
 // need no preparation sheet. Each occurrence keeps its own reference scope.
 export function useMealComponentPrintSheets(components: PreparedLine[]) {
   const batches = components.filter((line) => line.make > 0);
-  const ids = [...new Set(batches.map((line) => line.recipe_id))];
-  const sources = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: ["recipe", id],
-      queryFn: () => recipesApi.get(id),
-    })),
-  });
+  const sources = useRecipeSources(batches.map((line) => line.recipe_id));
   const entries = batches.map((line) => {
-    const source = sources[ids.indexOf(line.recipe_id)]?.data;
-    const valid = Boolean(source?.yield_quantity && source.yield_unit === line.unit);
-    return { line, source, valid, factor: valid ? line.make / source!.yield_quantity! : 1 };
+    const source = sources.sourceOf(line.recipe_id);
+    const yieldQuantity = source?.yield_quantity;
+    const valid = Boolean(yieldQuantity && source?.yield_unit === line.unit);
+    return {
+      line,
+      source,
+      valid,
+      factor: valid && yieldQuantity ? line.make / yieldQuantity : 1,
+    };
   });
-  const scales = [...new Map(entries.filter((entry) => entry.valid).map((entry) => [
-    entry.line.recipe_id + ":" + entry.factor,
-    { id: entry.line.recipe_id, factor: entry.factor },
-  ])).values()];
-  const resolved = useQueries({
-    queries: scales.map(({ id, factor }) => ({
-      queryKey: ["recipe-resolved", id, {}, factor],
-      queryFn: () => recipesApi.resolve(id, {}, factor),
-    })),
-  });
+  const resolved = useResolvedScales(
+    entries
+      .filter((entry) => entry.valid)
+      .map((entry) => ({ id: entry.line.recipe_id, factor: entry.factor })),
+  );
   const invalid = entries.some((entry) => entry.source && !entry.valid);
-  const queries = [...sources, ...resolved];
-  const sheets: PrintSheet[] = entries.flatMap(({ line, source, valid, factor }, index) => {
-    const scale = scales.findIndex((entry) => entry.id === line.recipe_id && entry.factor === factor);
-    const result = resolved[scale]?.data;
-    if (!source || !valid || !result) return [];
-    const scope = "C" + (index + 1);
-    return [{
-      recipe: printResolvedRecipe(source, result), multiplier: 1,
-      servings: source.servings === null ? null : source.servings * factor,
-      format: "engineering" as const, referenceScope: scope,
-      heading: scope + " · " + line.title + " · " + formatAmount(line.make, line.unit) + " to make",
-    }];
-  }).reverse(); // Nested preparations are allocated after their parents.
+  const queries = [...sources.queries, ...resolved.queries];
+  const sheets: PrintSheet[] = entries
+    .flatMap(({ line, source, valid, factor }, index) => {
+      const result = resolved.resolvedOf(line.recipe_id, factor);
+      if (!source || !valid || !result) return [];
+      const scope = "C" + (index + 1);
+      return [
+        {
+          recipe: printResolvedRecipe(source, result),
+          multiplier: 1,
+          servings: source.servings === null ? null : source.servings * factor,
+          format: "engineering" as const,
+          referenceScope: scope,
+          heading:
+            scope +
+            " · " +
+            line.title +
+            " · " +
+            formatAmount(line.make, line.unit) +
+            " to make",
+        },
+      ];
+    })
+    .reverse(); // Nested preparations are allocated after their parents.
   return {
     sheets,
     ready: !invalid && queries.every((query) => query.isSuccess),
     failed: invalid || queries.some((query) => query.isError),
-    retry: () => queries.forEach((query) => { void query.refetch(); }),
+    retry: () => {
+      queries.forEach((query) => {
+        void query.refetch();
+      });
+    },
   };
 }
