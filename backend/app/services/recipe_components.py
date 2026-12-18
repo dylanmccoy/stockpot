@@ -148,15 +148,15 @@ def component_plan(db, recipe, multiplier=1, selections=None, prepared=None, pre
     return requirements, batches, issues, repairs
 
 
+def planned_requirements(db, recipe, multiplier, selections, prepared=None, prefix=()):
+    """Resolve requirements for one recipe and raise ``409`` if its component plan has issues."""
+    requirements, _, issues, _ = component_plan(
+        db, recipe, multiplier, selections, prepared, prefix
+    )
+    if issues:
+        raise HTTPException(409, detail="; ".join(issues))
+    return requirements
+
+
 def expanded_requirements(db, recipe, multiplier, selections):
-    requirements, _, issues, _ = component_plan(db, recipe, multiplier, selections)
-    if issues:
-        raise HTTPException(409, detail="; ".join(issues))
-    return requirements
-
-
-def planned_requirements(db, recipe, multiplier, selections, prepared, prefix=()):
-    requirements, _, issues, _ = component_plan(db, recipe, multiplier, selections, prepared, prefix)
-    if issues:
-        raise HTTPException(409, detail="; ".join(issues))
-    return requirements
+    return planned_requirements(db, recipe, multiplier, selections)
