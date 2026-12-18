@@ -124,3 +124,21 @@ it("scales remaining balances with the resolved source quantity", () => {
     },
   ]);
 });
+
+
+
+it("keeps the resolved unit on a substituted ingredient balance", () => {
+  const original = {
+    ...recipe,
+    allocation_balances: [{
+      step_id: 20, source: "ingredient" as const, source_id: 10, remaining: 25, unit: "g",
+    }],
+  };
+  const resolved = {
+    ...recipe,
+    ingredients: [{ ...recipe.ingredients[0], quantity: 1.5, unit: "cup" }],
+  };
+  expect(printResolvedRecipe(original, resolved).allocation_balances).toEqual([{
+    step_id: 20, source: "ingredient", source_id: 10, remaining: 0.375, unit: "cup",
+  }]);
+});

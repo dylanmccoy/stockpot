@@ -50,6 +50,7 @@ import { type TraceSelection } from "./EngineeringTable";
 import { KitchenReference } from "./KitchenReference";
 import { RecipeLayout, type RecipeLayoutChoice } from "./RecipeLayout";
 import { ComponentEngineeringView } from "./ComponentEngineeringView";
+import { useComponentPrintSheets } from "./ComponentPrintSheets";
 import { RecipePrintSheet } from "./RecipePrintSheet";
 import { useRecipeFormat } from "./useRecipeFormat";
 
@@ -540,6 +541,9 @@ function RecipeDetailView({ id }: { id: number }) {
     enabled: Boolean(query.data?.components?.length),
   });
 
+  const componentPrint = useComponentPrintSheets(
+    componentPlan.data, multiplier, format === "engineering" ? "engineering" : "traditional",
+  );
   const hasScaling = !!query.data && (
     query.data.ingredients.some((row) => row.scaling && row.scaling.mode !== "linear") ||
     query.data.step_actions.some((action) => action?.scaling)
@@ -642,6 +646,8 @@ function RecipeDetailView({ id }: { id: number }) {
   const recipe: RecipeRead = query.data;
   const hasEngineering = recipe.step_actions.some(Boolean) || Boolean(recipe.components?.length);
   const showEngineering = format === "engineering" && hasEngineering;
+  const printReady = (!(hasChoices || hasScaling) || resolved.isSuccess) &&
+    (!recipe.components?.length || (componentPlan.isSuccess && componentPrint.ready));
   const openUrl = asOpenableUrl(recipe.source_url);
   // The API returns ingredients ordered by position; sort defensively so the
   // screen still reads top-to-bottom if that ever slips (ticket: "in order").
@@ -709,18 +715,29 @@ function RecipeDetailView({ id }: { id: number }) {
 
   return (
     <section className={cx(styles.page, showEngineering && styles.widePage)}>
-      {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
-        <RecipePrintSheet sheets={[{
+      {printReady && (
+        <RecipePrintSheet sheets={[...componentPrint.sheets, {
           recipe: displayRecipe,
           multiplier: hasScaling ? 1 : multiplier,
           servings: recipe.servings === null ? null : recipe.servings * multiplier,
           format: showEngineering ? "engineering" : "traditional",
+          referenceScope: recipe.components?.length ? "A" : undefined,
+          heading: recipe.components?.length ? "Final assembly · " + recipe.title : undefined,
         }]} />
       )}
       <header className={styles.head}>
         <h1>{recipe.title}</h1>
-        <Button variant="secondary" disabled={Boolean((hasChoices || hasScaling) && !resolved.isSuccess)}
+        <Button variant="secondary" disabled={!printReady}
           onClick={() => window.print()}>Print or save PDF</Button>
+        {Boolean(recipe.components?.length) && !printReady && !componentPrint.failed &&
+          !componentPlan.isError && !componentPlan.data?.repairs.length &&
+          (!(hasChoices || hasScaling) || !resolved.isError) && (
+          <p role="status">Preparing linked methods for printing…</p>
+        )}
+        {componentPrint.failed && <p role="alert">
+          Could not load linked methods for printing.{" "}
+          <Button variant="secondary" onClick={componentPrint.retry}>Retry</Button>
+        </p>}
         {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
           <KitchenReference title={recipe.title}>
             {(monochrome) => <>

@@ -14,11 +14,15 @@ test("kitchen reference displays both formats without recording cooking", async 
   expect(registered.status()).toBe(201);
   const token = ((await registered.json()) as { token: string }).token;
   const headers = { authorization: `Bearer ${token}` };
+  const flour = "flour " + Math.random().toString(36).slice(2, 10);
+  expect((await request.post("/api/inventory", { headers, data: {
+    item: flour, quantity: 500, unit: "g",
+  } })).status()).toBe(201);
   const created = await request.post("/api/recipes", {
     headers,
     data: {
       title: "Kitchen pancakes",
-      ingredients: [{ item: "flour", quantity: 100, unit: "g" }],
+      ingredients: [{ item: flour, quantity: 100, unit: "g" }],
       steps: [{ text: "Whisk the flour thoroughly.", action: { label: "Whisk", ingredient_positions: [0] } }],
       notes: "Serve warm.",
     },
@@ -26,7 +30,10 @@ test("kitchen reference displays both formats without recording cooking", async 
   expect(created.status()).toBe(201);
   const recipe = (await created.json()) as { id: number };
   const history = async () => (await request.get(`/api/recipes/${recipe.id}/cook-logs`, { headers })).json();
-  const inventory = async () => (await request.get("/api/inventory", { headers })).json();
+  const inventory = async () => {
+    const rows = await (await request.get("/api/inventory", { headers })).json();
+    return rows.filter((row: { item: string }) => row.item === flour);
+  };
   const beforeHistory = await history();
   const beforeInventory = await inventory();
   await page.setViewportSize({ width: 390, height: 844 });
