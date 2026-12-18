@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from platform_app.database import one, write_transaction
+from platform_app.observations import Observation, record
 
 
 def uid():
@@ -119,17 +120,12 @@ def save_recipe(engine, actor, payload, recipe_id=None):
             execute(connection, "UPDATE recipes SET head_id = :head WHERE id = :id",
                     head=revision, id=recipe_id)
             result = {"id": recipe_id, "revision_id": revision, "number": number, "document": document}
-            envelope = {
-                "version": 1, "actor_id": actor["id"], "household_id": actor["household_id"],
-                "time": timestamp, "action": "recipe.saved", "source": recipe_id,
-                "revision": revision, "suggestion": None, "alternatives": None,
-                "result": "created" if parent is None else "edited", "choice": "deliberate",
-            }
-            execute(connection, """INSERT INTO observations
-                (id, household_id, actor_id, operation_id, event_key, envelope)
-                VALUES (:id, :household, :actor, :operation, 'recipe.saved', :envelope)""",
-                id=uid(), household=actor["household_id"], actor=actor["id"],
-                operation=payload.operation_id, envelope=encode(envelope))
+            record(connection, payload.operation_id, "recipe.saved", Observation(
+                actor_id=actor["id"], household_id=actor["household_id"],
+                time=datetime.fromisoformat(timestamp), action="recipe.saved",
+                source=recipe_id, revision=revision,
+                result="created" if parent is None else "edited", choice="deliberate",
+            ))
         execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
             VALUES (:actor, :operation, :hash, :response)""",
             actor=actor["id"], operation=payload.operation_id, hash=fingerprint, response=encode(result))

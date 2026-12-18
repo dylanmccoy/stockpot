@@ -60,7 +60,7 @@ async function request<T>(
   return data as T;
 }
 
-function App() {
+export function App() {
   const [signedIn, setSignedIn] = useState(
     !!sessionStorage.getItem("platform-token"),
   );
@@ -74,18 +74,50 @@ function App() {
   const [error, setError] = useState("");
   const [latest, setLatest] = useState<Recipe | null>(null);
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const pending = useRef<{ signature: string; id: string } | null>(null);
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [lines, setLines] = useState("");
 
+  function clearDraft() {
+    setDocument(null);
+    setLatest(null);
+    setPaste(null);
+    setLines("");
+    setError("");
+    pending.current = null;
+  }
+
+  function clearSession() {
+    sessionStorage.removeItem("platform-token");
+    clearDraft();
+    setSignedIn(false);
+    setCurrent(null);
+    setRecipes([]);
+    setUsername("");
+    setPassword("");
+    setCode("");
+    setLoaded(false);
+  }
+
+  async function signOut() {
+    await request("/logout", "POST");
+    clearSession();
+  }
+
   async function run(action: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
     setError("");
     setBusy(true);
     try {
       await action();
     } catch (e) {
+      if (signedIn && e instanceof RequestError && e.status === 401)
+        clearSession();
       setError(e instanceof Error ? e.message : "Request failed");
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }
@@ -206,18 +238,8 @@ function App() {
           </button>
         </form>
       ) : (
-        <>
-          <button
-            onClick={() => {
-              sessionStorage.removeItem("platform-token");
-              setSignedIn(false);
-              setDocument(null);
-              setCurrent(null);
-              setLoaded(false);
-            }}
-          >
-            Sign out
-          </button>
+        <fieldset disabled={busy} className="session">
+          <button onClick={() => void run(signOut)}>Sign out</button>
           {!loaded && (
             <button onClick={() => void run(list)}>Load library</button>
           )}
@@ -362,7 +384,7 @@ function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (!document) return;
+                      if (!document || latest.id !== current?.id) return;
                       const preserve = (field: "ingredients" | "steps") => {
                         const ids = new Set(
                           latest.document[field].map((line) => line.id),
@@ -387,7 +409,7 @@ function App() {
                 </section>
               )}
               <button disabled={busy}>Save recipe</button>
-              <button type="button" onClick={() => setDocument(null)}>
+              <button type="button" onClick={clearDraft}>
                 Cancel
               </button>
             </form>
@@ -407,11 +429,17 @@ function App() {
                   <li key={l.id}>{l.text}</li>
                 ))}
               </ol>
-              <button onClick={() => setDocument(current.document)}>
+              <button
+                onClick={() => {
+                  clearDraft();
+                  setDocument(current.document);
+                }}
+              >
                 Edit recipe
               </button>
               <button
                 onClick={() => {
+                  clearDraft();
                   setCurrent(null);
                   void run(list);
                 }}
@@ -424,6 +452,7 @@ function App() {
               <h2>Recipe library</h2>
               <button
                 onClick={() => {
+                  clearDraft();
                   setCurrent(null);
                   setDocument(empty());
                 }}
@@ -447,10 +476,11 @@ function App() {
               </ul>
             </section>
           )}
-        </>
+        </fieldset>
       )}
     </main>
   );
 }
 
-createRoot(window.document.getElementById("root")!).render(<App />);
+const root = window.document.getElementById("root");
+if (root) createRoot(root).render(<App />);

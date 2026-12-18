@@ -133,3 +133,26 @@ def test_installation_restart_and_legacy_refusal(tmp_path):
     with TestClient(restarted) as client:
         assert client.get("/api/recipes/" + recipe["id"], headers=auth).json() == recipe
     restarted.state.engine.dispose()
+
+def test_logout_revokes_token(client):
+    auth = register(client)
+    assert client.post("/api/logout", headers=auth).status_code == 200
+    assert client.get("/api/recipes", headers=auth).status_code == 401
+
+
+def test_failed_edit_keeps_head_and_observation_scope(client, app):
+    auth = register(client)
+    first = save(client, auth).json()
+    with write_transaction(app.state.engine) as connection:
+        envelope = json.loads(connection.execute(text("SELECT envelope FROM observations")).scalar_one())
+        assert envelope["actor_id"] and envelope["household_id"]
+        assert envelope["source"] == first["id"]
+        assert envelope["revision"] == first["revision_id"]
+        assert envelope["version"] == 1
+        connection.exec_driver_sql("CREATE TRIGGER fail_edit BEFORE INSERT ON observations BEGIN SELECT RAISE(ABORT, 'fixture'); END")
+    with pytest.raises(IntegrityError):
+        save(client, auth, "edit", {"title": "Changed"}, first["id"], first["revision_id"])
+    assert client.get("/api/recipes/" + first["id"], headers=auth).json() == first
+    with app.state.engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM revisions")).scalar_one() == 1
+        assert connection.execute(text("SELECT count(*) FROM operations")).scalar_one() == 1

@@ -39,3 +39,10 @@ fieldset {
 [role="alert"] {
   color: #9b1c1c;
 }
+
+.session {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}

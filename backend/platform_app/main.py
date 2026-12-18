@@ -76,6 +76,13 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
         with write_transaction(engine) as connection:
             return session(connection, user["id"])
 
+    @app.post("/api/logout")
+    def logout(authorization: str | None = Header(default=None), actor=Depends(authenticate)):
+        with write_transaction(engine) as connection:
+            execute(connection, "DELETE FROM sessions WHERE token_hash = :token AND user_id = :user",
+                    token=token_hash(authorization[7:]), user=actor["id"])
+        return {"ok": True}
+
     @app.get("/api/recipes")
     def list_recipes(actor=Depends(authenticate)):
         with engine.connect() as connection:
