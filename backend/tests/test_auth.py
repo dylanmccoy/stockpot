@@ -260,6 +260,7 @@ def test_logout_deletes_token(auth_client: TestClient) -> None:
     # After logout, the same token should be rejected.
     resp = auth_client.get("/api/auth/me")
     assert resp.status_code == 401
+    assert auth_client.post("/api/auth/logout").status_code == 401
 
 
 # ============================================================================
