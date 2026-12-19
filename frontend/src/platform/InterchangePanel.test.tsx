@@ -156,3 +156,67 @@ test("cancel invokes callback without saving", async () => {
   expect(onCancel).toHaveBeenCalledTimes(1);
   expect(requestFn).not.toHaveBeenCalled();
 });
+
+test("approval 422 structured errors preserve input and preview shows group counts", async () => {
+  const yamlWithSauce =
+    "version: 1\ntitle: Soup\ningredient_groups:\n  - id: temp:sauce\n    title: Sauce\ningredients:\n  - group: temp:sauce\n    original: salt\n";
+  const requestFn = vi
+    .fn()
+    .mockResolvedValueOnce({
+      valid: true,
+      errors: [],
+      mode: "edit",
+      conflict: false,
+      summary: {
+        title: "Soup",
+        unchanged: false,
+        ingredient_groups: { added: 1, removed: 0, kept: 0 },
+        ingredients: { added: 1, removed: 0, kept: 0 },
+        instruction_groups: { added: 0, removed: 0, kept: 0 },
+        steps: { added: 0, removed: 0, kept: 0 },
+        unresolved_count: 0,
+      },
+    })
+    .mockRejectedValueOnce(
+      Object.assign(new Error("Invalid integer value."), {
+        status: 422,
+        detail: {
+          message: "Invalid integer value.",
+          errors: [
+            {
+              path: "line 2, col 8",
+              message: "Invalid integer value.",
+              hint: "Use a finite base-10 integer or quote the value as text.",
+            },
+          ],
+        },
+      }),
+    );
+  const onSaved = vi.fn();
+  const user = userEvent.setup();
+
+  render(
+    <InterchangePanel
+      mode="edit"
+      initialFormat="yaml"
+      initialContent={yamlWithSauce}
+      recipeId="r1"
+      baseRevision="rev1"
+      requestFn={requestFn}
+      onSaved={onSaved}
+      onCancel={vi.fn()}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  await screen.findByText(/Ingredient groups: 0 kept, 1 added, 0 removed/i);
+  await user.click(screen.getByRole("button", { name: "Approve save" }));
+  await screen.findByText("line 2, col 8");
+  expect(screen.getByRole("alert")).toHaveTextContent("Invalid integer value.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Hint:");
+  expect(
+    (screen.getByLabelText("Recipe YAML document") as HTMLTextAreaElement)
+      .value,
+  ).toBe(yamlWithSauce);
+  expect(onSaved).not.toHaveBeenCalled();
+});

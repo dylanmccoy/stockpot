@@ -503,3 +503,304 @@ def test_edit_new_referenced_groups_get_fresh_ids():
     assert group_id != "temp:sauce"
     assert normalized["ingredients"][0]["group"] == group_id
     assert normalized["steps"][0]["group"] == normalized["instruction_groups"][0]["id"]
+
+
+@pytest.mark.parametrize("fmt,content,expected_path", [
+    ("yaml", "version: 1\ntitle: !!int abc", "line 2, col 8"),
+    ("yaml", "version: 1\ntitle: !!bool invalid", "line 2, col 8"),
+    ("yaml", "version: 1\ntitle: !!float abc", "line 2, col 8"),
+    ("yaml", "version: 1\ntitle: !!int " + "9" * 4301, "line 2, col 8"),
+    ("yaml", "version: 1\ntitle: T\n" + "\n".join(f"k{i}: v" for i in range(600)), "$"),
+    ("json", '{"version":1,"title":"T",' + ",".join(f'"k{i}":{i}' for i in range(600)) + "}", "$"),
+    ("json", r'{"version":1,"title":"bad\u0000text"}', "$.title"),
+])
+def test_parser_reports_specific_paths_and_limits_over_http(client, app, fmt, content, expected_path):
+    alice = register(client, "alice")
+    created = client.post(
+        "/api/interchange/import",
+        json={"operation_id": "seed", "format": "yaml", "content": CORE_YAML},
+        headers=alice,
+    ).json()
+
+    preview = client.post(
+        "/api/interchange/preview",
+        json={
+            "format": fmt,
+            "content": content,
+            "mode": "edit",
+            "recipe_id": created["id"],
+            "base_revision": created["revision_id"],
+        },
+        headers=alice,
+    )
+    assert preview.status_code == 200
+    body = preview.json()
+    assert body["valid"] is False
+    assert len(body["errors"]) == 1
+    assert body["errors"][0]["path"] == expected_path
+    assert body["errors"][0]["hint"]
+
+    approve_import = client.post(
+        "/api/interchange/import",
+        json={"operation_id": "bad-imp", "format": fmt, "content": content},
+        headers=alice,
+    )
+    assert approve_import.status_code == 422
+    assert approve_import.json()["detail"]["errors"][0]["path"] == expected_path
+
+    approve_edit = client.put(
+        f"/api/recipes/{created['id']}/interchange",
+        json={
+            "operation_id": "bad-edit",
+            "format": fmt,
+            "content": content,
+            "base_revision": created["revision_id"],
+        },
+        headers=alice,
+    )
+    assert approve_edit.status_code == 422
+    assert approve_edit.json()["detail"]["errors"][0]["path"] == expected_path
+
+    with app.state.engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM recipes")).scalar_one() == 1
+        assert connection.execute(text("SELECT count(*) FROM revisions")).scalar_one() == 1
+        assert connection.execute(text("SELECT count(*) FROM observations")).scalar_one() == 1
+
+
+def test_add_sauce_and_assign_salt_lifecycle_and_invalid_local_refs(client, app):
+    alice = register(client, "alice")
+    created = client.post(
+        "/api/interchange/import",
+        json={"operation_id": "seed", "format": "json", "content": CORE_JSON},
+        headers=alice,
+    ).json()
+
+    # Reject blank temp:, whitespace temp:, duplicate temp:, cross-section, missing temp:, and foreign UUID
+    invalid_docs = [
+        {
+            "version": 1, "title": "Soup",
+            "ingredient_groups": [{"id": "temp:", "title": "Sauce"}],
+            "ingredients": [{"original": "salt", "group": "temp:"}],
+        },
+        {
+            "version": 1, "title": "Soup",
+            "ingredient_groups": [{"id": "temp:   ", "title": "Sauce"}],
+            "ingredients": [{"original": "salt", "group": "temp:   "}],
+        },
+        {
+            "version": 1, "title": "Soup",
+            "ingredient_groups": [
+                {"id": "temp:sauce", "title": "Sauce"},
+                {"id": "temp:sauce", "title": "Other"},
+            ],
+        },
+        {
+            "version": 1, "title": "Soup",
+            "ingredient_groups": [{"id": "temp:sauce", "title": "Sauce"}],
+            "steps": [{"text": "Simmer", "group": "temp:sauce"}],
+        },
+        {
+            "version": 1, "title": "Soup",
+            "ingredients": [{"original": "salt", "group": "temp:missing"}],
+        },
+        {
+            "version": 1, "title": "Soup",
+            "ingredient_groups": [{"id": "foreign-group-123", "title": "Sauce"}],
+            "ingredients": [{"original": "salt", "group": "foreign-group-123"}],
+        },
+    ]
+    for idx, bad_doc in enumerate(invalid_docs):
+        res = client.put(
+            f"/api/recipes/{created['id']}/interchange",
+            json={
+                "operation_id": f"bad-ref-{idx}",
+                "format": "json",
+                "content": json.dumps(bad_doc),
+                "base_revision": created["revision_id"],
+            },
+            headers=alice,
+        )
+        assert res.status_code == 422, f"Expected 422 for case {idx}, got {res.status_code}: {res.text}"
+        assert res.json()["detail"]["errors"][0]["path"]
+        assert res.json()["detail"]["errors"][0]["hint"]
+
+    # Add Sauce and assign salt in one edit
+    exported = json.loads(client.get(f"/api/recipes/{created['id']}/export?format=json", headers=alice).json()["content"])
+    with_sauce = {
+        **exported,
+        "ingredient_groups": [{"id": "temp:sauce", "title": "Sauce"}],
+        "ingredients": [
+            *exported["ingredients"],
+            {"group": "temp:sauce", "original": "1 tsp kosher salt"},
+        ],
+    }
+    preview = client.post(
+        "/api/interchange/preview",
+        json={
+            "format": "json",
+            "content": json.dumps(with_sauce),
+            "mode": "edit",
+            "recipe_id": created["id"],
+            "base_revision": created["revision_id"],
+        },
+        headers=alice,
+    ).json()
+    assert preview["valid"] is True
+    assert preview["summary"]["ingredient_groups"] == {"added": 1, "removed": 0, "kept": 0}
+
+    saved = client.put(
+        f"/api/recipes/{created['id']}/interchange",
+        json={
+            "operation_id": "add-sauce",
+            "format": "json",
+            "content": json.dumps(with_sauce),
+            "base_revision": created["revision_id"],
+        },
+        headers=alice,
+    )
+    assert saved.status_code == 200
+    reloaded = client.get(f"/api/recipes/{created['id']}", headers=alice).json()
+    sauce_group = reloaded["document"]["ingredient_groups"][0]
+    salt_item = reloaded["document"]["ingredients"][-1]
+    assert sauce_group["title"] == "Sauce"
+    assert sauce_group["id"] != "temp:sauce"
+    assert salt_item["text"] == "1 tsp kosher salt"
+    assert salt_item["group"] == sauce_group["id"]
+
+    # Reorder existing items while keeping stable UUIDs
+    rev2_doc = json.loads(client.get(f"/api/recipes/{created['id']}/export?format=json", headers=alice).json()["content"])
+    rev2_doc["ingredients"] = list(reversed(rev2_doc["ingredients"]))
+    reordered = client.put(
+        f"/api/recipes/{created['id']}/interchange",
+        json={
+            "operation_id": "reorder-sauce",
+            "format": "json",
+            "content": json.dumps(rev2_doc),
+            "base_revision": reloaded["revision_id"],
+        },
+        headers=alice,
+    ).json()
+    assert reordered["document"]["ingredient_groups"][0]["id"] == sauce_group["id"]
+    assert reordered["document"]["ingredients"][0]["id"] == salt_item["id"]
+    assert reordered["document"]["ingredients"][0]["group"] == sauce_group["id"]
+
+    # Export YAML and JSON never leak temp:sauce
+    exported_yaml = client.get(f"/api/recipes/{created['id']}/export?format=yaml", headers=alice).json()["content"]
+    exported_json = client.get(f"/api/recipes/{created['id']}/export?format=json", headers=alice).json()["content"]
+    assert "temp:sauce" not in exported_yaml
+    assert "temp:sauce" not in exported_json
+    assert sauce_group["id"] in exported_yaml
+    assert sauce_group["id"] in exported_json
+
+    # Import external copy remaps all IDs cleanly
+    copied = client.post(
+        "/api/interchange/import",
+        json={"operation_id": "copy-ext", "format": "yaml", "content": exported_yaml},
+        headers=alice,
+    )
+    assert copied.status_code == 201
+    copy_doc = copied.json()["document"]
+    assert copy_doc["ingredient_groups"][0]["id"] != sauce_group["id"]
+    assert copy_doc["ingredients"][0]["id"] != salt_item["id"]
+    assert copy_doc["ingredients"][0]["group"] == copy_doc["ingredient_groups"][0]["id"]
+
+
+def test_p02_source_import_id_and_ordinary_editor_round_trip(client, app):
+    alice = register(client, "alice")
+    raw_html = b"<html><h1>Tomato Soup</h1><h2>Ingredients</h2><ul><li>1 tsp salt</li><li>1 tsp salt</li><li>1 splash olive oil</li></ul><h2>Steps</h2><ol><li>Simmer gently.</li><li>Serve hot.</li></ol></html>"
+    captured = client.post(
+        "/api/imports",
+        content=raw_html,
+        headers={**alice, "Content-Type": "text/html", "X-Import-Key": "p02-src"},
+    )
+    assert captured.status_code == 201
+    draft = captured.json()
+    approved = client.post(
+        f"/api/imports/{draft['id']}/approve",
+        json={"operation_id": "p02-app", "revision": draft["revision"]},
+        headers=alice,
+    ).json()
+    recipe_id = approved["recipe_id"]
+
+    # Immediate read retains source_import_id
+    recipe = client.get(f"/api/recipes/{recipe_id}", headers=alice).json()
+    assert recipe["source_import_id"] == draft["id"]
+
+    # Edit via interchange YAML: add groups, keep duplicates, mark unresolved & optional
+    exported_yaml = client.get(f"/api/recipes/{recipe_id}/export?format=yaml", headers=alice).json()["content"]
+    edited_doc = parse_interchange("yaml", exported_yaml).model_dump()
+    edited_doc["ingredient_groups"] = [{"id": "temp:pot", "title": "Pot"}]
+    edited_doc["ingredients"][0]["group"] = "temp:pot"
+    edited_doc["ingredients"][1]["group"] = "temp:pot"
+    edited_doc["ingredients"][2]["unresolved"] = True
+    edited_doc["instruction_groups"] = [{"id": "temp:cook", "title": "Cook"}]
+    edited_doc["steps"][0]["group"] = "temp:cook"
+    edited_doc["steps"][1]["optional"] = True
+    edited_doc["title"] = "Tomato Soup (grouped)"
+    saved = client.put(
+        f"/api/recipes/{recipe_id}/interchange",
+        json={
+            "operation_id": "ic-group",
+            "format": "json",
+            "content": json.dumps(edited_doc),
+            "base_revision": recipe["revision_id"],
+        },
+        headers=alice,
+    )
+    assert saved.status_code == 200
+    assert saved.json()["source_import_id"] == draft["id"]
+
+    # Reload retains source_import_id and original source bytes remain accessible
+    reloaded = client.get(f"/api/recipes/{recipe_id}", headers=alice).json()
+    assert reloaded["source_import_id"] == draft["id"]
+    assert client.get(f"/api/imports/{draft['id']}/source", headers=alice).content == raw_html
+
+    # Unchanged interchange save retains source_import_id and creates no revision
+    unchanged_yaml = client.get(f"/api/recipes/{recipe_id}/export?format=yaml", headers=alice).json()["content"]
+    noop = client.put(
+        f"/api/recipes/{recipe_id}/interchange",
+        json={
+            "operation_id": "ic-noop",
+            "format": "yaml",
+            "content": unchanged_yaml,
+            "base_revision": reloaded["revision_id"],
+        },
+        headers=alice,
+    )
+    assert noop.status_code == 200
+    assert noop.json()["revision_id"] == reloaded["revision_id"]
+    assert noop.json()["source_import_id"] == draft["id"]
+
+    # Round-trip through ordinary editor PUT /api/recipes/{id} preserves everything & source_import_id
+    ordinary_doc = reloaded["document"]
+    ordinary_noop = client.put(
+        f"/api/recipes/{recipe_id}",
+        json={"operation_id": "ord-noop", "document": ordinary_doc, "base_revision": reloaded["revision_id"]},
+        headers=alice,
+    )
+    assert ordinary_noop.status_code == 200
+    assert ordinary_noop.json()["revision_id"] == reloaded["revision_id"]
+    assert ordinary_noop.json()["source_import_id"] == draft["id"]
+
+    modified_doc = json.loads(json.dumps(ordinary_doc))
+    modified_doc["title"] = "Tomato Soup (ordinary edit)"
+    ordinary_edit = client.put(
+        f"/api/recipes/{recipe_id}",
+        json={"operation_id": "ord-edit", "document": modified_doc, "base_revision": reloaded["revision_id"]},
+        headers=alice,
+    )
+    assert ordinary_edit.status_code == 200
+    assert ordinary_edit.json()["source_import_id"] == draft["id"]
+    final_doc = client.get(f"/api/recipes/{recipe_id}", headers=alice).json()["document"]
+    assert [g["title"] for g in final_doc["ingredient_groups"]] == ["Pot"]
+    assert [g["title"] for g in final_doc["instruction_groups"]] == ["Cook"]
+    assert [i["text"] for i in final_doc["ingredients"]] == ["1 tsp salt", "1 tsp salt", "1 splash olive oil"]
+    assert final_doc["ingredients"][0]["id"] != final_doc["ingredients"][1]["id"]
+    assert final_doc["ingredients"][2]["unresolved"] is True
+    assert [s["text"] for s in final_doc["steps"]] == ["Simmer gently.", "Serve hot."]
+    assert final_doc["steps"][1]["optional"] is True
+
+    with app.state.engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM revisions WHERE recipe_id = :id"), {"id": recipe_id}
+        ).scalar_one() == 3

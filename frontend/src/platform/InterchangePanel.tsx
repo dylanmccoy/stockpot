@@ -333,9 +333,19 @@ export function InterchangePanel<TRecipe>({
                   : "Changes ready to save as a new revision."}
               </li>
               <li>
+                Ingredient groups: {preview.summary.ingredient_groups.kept}{" "}
+                kept, {preview.summary.ingredient_groups.added} added,{" "}
+                {preview.summary.ingredient_groups.removed} removed
+              </li>
+              <li>
                 Ingredients: {preview.summary.ingredients.kept} kept,{" "}
                 {preview.summary.ingredients.added} added,{" "}
                 {preview.summary.ingredients.removed} removed
+              </li>
+              <li>
+                Instruction groups: {preview.summary.instruction_groups.kept}{" "}
+                kept, {preview.summary.instruction_groups.added} added,{" "}
+                {preview.summary.instruction_groups.removed} removed
               </li>
               <li>
                 Steps: {preview.summary.steps.kept} kept,{" "}

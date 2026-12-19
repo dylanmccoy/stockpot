@@ -80,11 +80,25 @@ def _check_depth(value: Any, path: str = "$", depth: int = 0) -> None:
             ]
         )
     if isinstance(value, str):
+        if "\x00" in value:
+            raise InterchangeError(
+                [_error(path, "NUL control characters are not allowed.", "Remove embedded '\\u0000' characters from the text.")]
+            )
         try:
             value.encode("utf-8")
         except UnicodeEncodeError as exc:
             raise InterchangeError([_error(path, "Invalid Unicode text.", "Remove unpaired Unicode surrogates.")]) from exc
     if isinstance(value, dict):
+        if len(value) > MAX_ITEMS:
+            raise InterchangeError(
+                [
+                    _error(
+                        path,
+                        f"Mapping exceeds maximum length of {MAX_ITEMS} keys.",
+                        f"Reduce this object to at most {MAX_ITEMS} keys.",
+                    )
+                ]
+            )
         for key, item in value.items():
             if not isinstance(key, str):
                 raise InterchangeError(
@@ -245,8 +259,49 @@ def _construct_strict_mapping(loader: _StrictYamlLoader, node: yaml.MappingNode,
     return mapping
 
 
+def _construct_strict_int(loader: _StrictYamlLoader, node: yaml.ScalarNode) -> int:
+    try:
+        return loader.construct_yaml_int(node)
+    except (ValueError, KeyError, OverflowError, IndexError, TypeError) as exc:
+        raise InterchangeError(
+            [
+                _error(
+                    _location(node.start_mark),
+                    "Invalid integer value.",
+                    "Use a finite base-10 integer or quote the value as text.",
+                )
+            ]
+        ) from exc
+
+
+def _construct_strict_bool(loader: _StrictYamlLoader, node: yaml.ScalarNode) -> bool:
+    try:
+        return loader.construct_yaml_bool(node)
+    except (ValueError, KeyError, OverflowError, IndexError, TypeError) as exc:
+        raise InterchangeError(
+            [
+                _error(
+                    _location(node.start_mark),
+                    "Invalid boolean value.",
+                    "Use true or false, or quote the value as text.",
+                )
+            ]
+        ) from exc
+
+
 def _construct_strict_float(loader: _StrictYamlLoader, node: yaml.ScalarNode) -> float:
-    value = loader.construct_yaml_float(node)
+    try:
+        value = loader.construct_yaml_float(node)
+    except (ValueError, KeyError, OverflowError, IndexError, TypeError) as exc:
+        raise InterchangeError(
+            [
+                _error(
+                    _location(node.start_mark),
+                    "Invalid floating-point value.",
+                    "Use a finite number or quote the value as text.",
+                )
+            ]
+        ) from exc
     if not math.isfinite(value):
         raise InterchangeError(
             [
@@ -275,6 +330,14 @@ def _reject_unknown_tag(loader: _StrictYamlLoader, tag_suffix: str, node: yaml.N
 _StrictYamlLoader.add_constructor(
     yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
     _construct_strict_mapping,
+)
+_StrictYamlLoader.add_constructor(
+    "tag:yaml.org,2002:int",
+    _construct_strict_int,
+)
+_StrictYamlLoader.add_constructor(
+    "tag:yaml.org,2002:bool",
+    _construct_strict_bool,
 )
 _StrictYamlLoader.add_constructor(
     "tag:yaml.org,2002:float",
@@ -618,13 +681,18 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         items = getattr(doc, field)
         out_items: list[dict[str, Any]] = []
         for index, group in enumerate(items):
-            temporary = group.id is not None and group.id.startswith("temp:") and group.id not in allowed
+            temporary = (
+                group.id is not None
+                and group.id.startswith("temp:")
+                and bool(group.id[5:].strip())
+                and group.id not in allowed
+            )
             if group.id is not None and group.id not in allowed and not temporary:
                 errors.append(
                     _error(
                         f"{field}[{index}].id",
                         f"Unknown or foreign id '{group.id}' for this recipe.",
-                        "Keep an existing id, omit it, or use a temp: id for a new referenced group.",
+                        "Keep an existing id, omit it, or use a non-blank temp:<name> id for a new referenced group.",
                     )
                 )
                 continue
@@ -679,7 +747,10 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
     previous_canonical = {
         "version": previous.get("version", SUPPORTED_VERSION),
         "title": previous["title"],
-        "ingredient_groups": previous.get("ingredient_groups", []),
+        "ingredient_groups": [
+            {"id": g["id"], "title": g["title"]}
+            for g in previous.get("ingredient_groups", [])
+        ],
         "ingredients": [
             {
                 "id": i["id"],
@@ -689,7 +760,10 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
             }
             for i in previous.get("ingredients", [])
         ],
-        "instruction_groups": previous.get("instruction_groups", []),
+        "instruction_groups": [
+            {"id": g["id"], "title": g["title"]}
+            for g in previous.get("instruction_groups", [])
+        ],
         "steps": [
             {
                 "id": s["id"],
