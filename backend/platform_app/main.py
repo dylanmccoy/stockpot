@@ -42,8 +42,8 @@ class InterchangePreview(StrictModel):
     format: Literal["yaml", "json"]
     content: str
     mode: Literal["import", "edit"] = "import"
-    recipe_id: str | None = None
-    base_revision: str | None = None
+    recipe_id: str | None = Field(default=None, max_length=128)
+    base_revision: str | None = Field(default=None, max_length=128)
 
 
 class InterchangeImport(StrictModel):

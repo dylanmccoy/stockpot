@@ -1145,3 +1145,22 @@ def test_duplicate_temp_group_id_rejected_and_128_char_draft_group_approves(clie
     recipe = client.get(f"/api/recipes/{approved.json()['recipe_id']}", headers=alice).json()
     assert recipe["document"]["ingredient_groups"][0]["id"] != long_id
     assert recipe["document"]["ingredient_groups"][0]["title"] == "Base"
+
+
+@pytest.mark.parametrize(
+    "fmt,payload,expected_path,expected_fragment",
+    [
+        ("yaml", "version: 1\ntitle: 2026-12-19\n", "line 2, col 8", "tag"),
+        ("yaml", "version: 1\ntitle: T\ningredients:\n  - original: Salt\n    unresolved: 'false'\n", "ingredients[0].unresolved", "boolean"),
+        ("json", '{"version":1,"title":"T","steps":[{"text":"Stir","optional":1}]}', "steps[0].optional", "boolean"),
+    ],
+)
+def test_implicit_yaml_timestamp_and_non_strict_booleans_rejected(
+    fmt, payload, expected_path, expected_fragment
+):
+    with pytest.raises(InterchangeError) as exc:
+        parse_interchange(fmt, payload)
+    first = exc.value.errors[0]
+    assert first["path"] == expected_path
+    assert first["hint"]
+    assert expected_fragment in first["message"].lower()

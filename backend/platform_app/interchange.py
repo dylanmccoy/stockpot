@@ -345,6 +345,18 @@ _StrictYamlLoader.add_constructor(
     "tag:yaml.org,2002:float",
     _construct_strict_float,
 )
+for _disallowed_tag in (
+    "tag:yaml.org,2002:timestamp",
+    "tag:yaml.org,2002:binary",
+    "tag:yaml.org,2002:omap",
+    "tag:yaml.org,2002:pairs",
+    "tag:yaml.org,2002:set",
+    "tag:yaml.org,2002:merge",
+):
+    _StrictYamlLoader.add_constructor(
+        _disallowed_tag,
+        lambda loader, node: _reject_unknown_tag(loader, "", node),
+    )
 _StrictYamlLoader.add_multi_constructor("", _reject_unknown_tag)
 
 
@@ -442,7 +454,7 @@ class InterchangeIngredient(StrictInterchangeModel):
     group: str | None = Field(default=None, min_length=1, max_length=MAX_ID_LENGTH)
     original: str | None = Field(default=None, min_length=1, max_length=MAX_TEXT_LENGTH)
     text: str | None = Field(default=None, min_length=1, max_length=MAX_TEXT_LENGTH)
-    unresolved: bool = False
+    unresolved: bool = Field(default=False, strict=True)
 
     @model_validator(mode="before")
     @classmethod
@@ -470,7 +482,7 @@ class InterchangeStep(StrictInterchangeModel):
     id: str | None = Field(default=None, min_length=1, max_length=MAX_ID_LENGTH)
     group: str | None = Field(default=None, min_length=1, max_length=MAX_ID_LENGTH)
     text: str = Field(min_length=1, max_length=MAX_TEXT_LENGTH)
-    optional: bool = False
+    optional: bool = Field(default=False, strict=True)
 
     @model_validator(mode="before")
     @classmethod

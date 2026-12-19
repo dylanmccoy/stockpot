@@ -102,20 +102,45 @@ export function reconcileDraftWithLatest(
     groupField: "ingredient_groups" | "instruction_groups",
   ) => {
     const ids = new Set(latest[field].map((line) => line.id));
-    const groupIds = new Set((latest[groupField] ?? []).map((g) => g.id));
-    return draft[field].map((line) => ({
-      ...line,
-      id: ids.has(line.id) ? line.id : null,
-      group: line.group && groupIds.has(line.group) ? line.group : null,
-    }));
+    const latestGroupIds = new Set(
+      (latest[groupField] ?? []).map((g) => g.id),
+    );
+    const usedTempIds = new Set(
+      draft[field]
+        .map((line) => line.group)
+        .filter(
+          (g): g is string =>
+            typeof g === "string" &&
+            g.startsWith("temp:") &&
+            g.slice(5).trim().length > 0,
+        ),
+    );
+    const keptTempGroups = (draft[groupField] ?? []).filter(
+      (g) => g.id !== null && usedTempIds.has(g.id) && !latestGroupIds.has(g.id),
+    );
+    const allowedGroupIds = new Set([
+      ...latestGroupIds,
+      ...keptTempGroups.map((g) => g.id),
+    ]);
+    return {
+      groups: [...(latest[groupField] ?? []), ...keptTempGroups],
+      lines: draft[field].map((line) => ({
+        ...line,
+        id: ids.has(line.id) ? line.id : null,
+        group:
+          line.group && allowedGroupIds.has(line.group) ? line.group : null,
+      })),
+    };
   };
-  return {
+  const ingredients = preserve("ingredients", "ingredient_groups");
+  const steps = preserve("steps", "instruction_groups");
+  return canonicalizeDraftGroups({
     ...draft,
-    ingredient_groups: latest.ingredient_groups ?? [],
-    instruction_groups: latest.instruction_groups ?? [],
-    ingredients: preserve("ingredients", "ingredient_groups"),
-    steps: preserve("steps", "instruction_groups"),
-  };
+    ingredient_groups: ingredients.groups,
+    instruction_groups: steps.groups,
+    ingredients: ingredients.lines,
+    steps: steps.lines,
+  });
 }
 export type Recipe = {
   id: string;
