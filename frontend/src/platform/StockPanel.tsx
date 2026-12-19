@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "./api";
+import { request, RequestError } from "./api";
 
 type View = "available" | "low" | "out" | "unknown" | "all";
 type Mode = "quantity" | "presence" | "always" | "untracked";
@@ -40,6 +40,9 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   const [history, setHistory] = useState<Change[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [stale, setStale] = useState(false);
   const [action, setAction] = useState<"add" | "remove" | "recalibrate">("recalibrate");
   const [amount, setAmount] = useState("");
   const [packageSize, setPackageSize] = useState("");
@@ -75,11 +78,11 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   }
   function clearSelection() {
     selection.current = null; historyRequest.current++;
-    setSelected(null); setHistory([]); setPreview(null); resetDraft();
+    setSelected(null); setHistory([]); setPreview(null); setStale(false); setNotice(""); resetDraft();
   }
   async function show(id: string) {
     selection.current = id;
-    setSelected(id); setPreview(null); setHistory([]); resetDraft();
+    setSelected(id); setPreview(null); setHistory([]); setStale(false); setNotice(""); resetDraft();
     const serial = ++historyRequest.current;
     const rows = await request<Change[]>("/stock/history/" + encodeURIComponent(id));
     if (serial === historyRequest.current && selection.current === id) setHistory(rows);
@@ -104,7 +107,10 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     return "ml";
   }
   async function change(reverse?: Change) {
-    if (!food || selection.current !== food.id) return;
+    if (!food || selection.current !== food.id || savingRef.current || stale) return;
+    savingRef.current = true; setSaving(true);
+    let confirmed = false;
+    try {
     const u = reverse?.unit ?? (food.mode === "presence" ? "presence" : baseUnit(unit));
     const s = reverse?.state ?? (food.mode === "presence" ? "" : state);
     const b = reverse?.basis ?? (food.mode === "presence" ? "" : basis);
@@ -115,8 +121,22 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       presence: !reverse && food.mode === "presence" && action === "recalibrate" ? presence : null,
       estimated: reverse ? false : estimated, reason, reverse_id: reverse?.id ?? null,
     });
+    confirmed = true;
+    if (selection.current === food.id) { setNotice("Stock change saved."); resetDraft(); }
     await load();
-    if (selection.current === food.id) { await show(food.id); setNotice("Stock change saved."); }
+    if (selection.current === food.id) {
+      const serial = ++historyRequest.current;
+      const rows = await request<Change[]>("/stock/history/" + encodeURIComponent(food.id));
+      if (serial === historyRequest.current && selection.current === food.id) setHistory(rows);
+    }
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 409 && selection.current === food.id) {
+        setStale(true);
+        throw new Error(e.message + " Refresh the balance and review your entry before retrying.");
+      }
+      if (!confirmed && !(e instanceof RequestError)) throw new Error("Stock change unconfirmed. Retry safely after reconnecting. " + String(e));
+      throw e;
+    } finally { savingRef.current = false; setSaving(false); }
   }
   async function recalibratePackage(fraction: string, label: string) {
     if (!food || selection.current !== food.id) return;
@@ -177,7 +197,9 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             {states.map(s => <option key={s}>{s}</option>)}</select></label>}
           <label><input type="checkbox" checked={estimated} onChange={e => setEstimated(e.target.checked)} /> Estimated</label>
           <label>Reason<input required value={reason} onChange={e => setReason(e.target.value)} /></label>
-          <button>Save stock change</button>
+          {stale && <div><p role="status">Your entry is unsynced. Review the current balance before retrying.</p>
+            <button type="button" onClick={() => void run(async () => { await load(); setStale(false); })}>Refresh stock balance</button></div>}
+          <button disabled={saving || stale}>Save stock change</button>
         </form>
       </>}
       <h4>Stock history</h4>

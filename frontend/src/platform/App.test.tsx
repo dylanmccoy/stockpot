@@ -73,6 +73,7 @@ test("401 during interchange preview clears session and shows sign-in", async ()
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(screen.getByText("⋯ Advanced import"));
   await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
   await user.type(
     screen.getByLabelText("Recipe YAML document"),
@@ -118,6 +119,7 @@ test("post-save list refresh failure after interchange import surfaces alert", a
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(screen.getByText("⋯ Advanced import"));
   await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
   await user.type(
     screen.getByLabelText("Recipe YAML document"),
@@ -214,6 +216,7 @@ test("late interchange save cannot populate another household", async () => {
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(screen.getByText("⋯ Advanced import"));
   await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
   await user.type(screen.getByLabelText("Recipe YAML document"), "version: 1\ntitle: Private soup");
   await user.click(screen.getByRole("button", { name: "Validate preview" }));

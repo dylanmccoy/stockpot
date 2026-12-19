@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { IngredientReview } from "./IngredientReview";
 import { CatalogPanel } from "./Catalog";
@@ -18,7 +18,9 @@ import {
 } from "./api";
 import { ImportWorkspace } from "./ImportWorkspace";
 import { HistoryPanel } from "./HistoryPanel";
-import { MeasurementPanel, type MeasurementHandle } from "./MeasurementPanel";
+import { MeasurementPanel } from "./MeasurementPanel";
+import { QuickQuantity } from "./QuickQuantity";
+import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { CookPlanPanel } from "./CookPlanPanel";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 
@@ -60,12 +62,35 @@ export function App() {
   const [error, setError] = useState("");
   const [latest, setLatest] = useState<Recipe | null>(null);
   const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(() => !navigator.onLine);
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  useEffect(() => {
+    const online = () => setOffline(false);
+    const offline = () => setOffline(true);
+    window.addEventListener("online", online); window.addEventListener("offline", offline);
+    return () => { window.removeEventListener("online", online); window.removeEventListener("offline", offline); };
+  }, []);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [stockOpen, setStockOpen] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [saveReason, setSaveReason] = useState("");
-  const measurementPanel = useRef<MeasurementHandle>(null);
+  const [cacheRevision, setCacheRevision] = useState<string | null>(null);
+  const [editFocus, setEditFocus] = useState<number | null>(null);
+  useEffect(() => {
+    if (document && editFocus !== null) {
+      window.document.getElementById("ingredient-edit-" + editFocus)?.focus();
+      setEditFocus(null);
+    }
+  }, [document, editFocus]);
+  const token = sessionStorage.getItem("platform-token");
+  const cacheScope = "recipe:" + (current?.id ?? "new");
+  useEffect(() => {
+    if (!signedIn || !document || !cacheRevision) return;
+    const base = current?.document ?? empty();
+    if (JSON.stringify(document) === JSON.stringify(base) && !saveReason) removePrivateDraft(cacheScope, cacheRevision);
+    else writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason });
+  }, [signedIn, document, cacheRevision, cacheScope, token, current, saveReason]);
   const running = useRef(false);
   const pending = useRef<{ signature: string; id: string } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -75,6 +100,7 @@ export function App() {
   const [interchange, setInterchange] = useState<InterchangeView | null>(null);
 
   function clearDraft() {
+    setCacheRevision(null);
     setHistoryOpen(false);
     setCatalogOpen(false);
     setSaveReason("");
@@ -90,6 +116,7 @@ export function App() {
   }
 
   function clearSession() {
+    clearPrivateDrafts();
     sessionStorage.removeItem("platform-token");
     clearDraft();
     setSignedIn(false);
@@ -121,7 +148,9 @@ export function App() {
     setBusy(true);
     try {
       await action();
+      setConnectionFailed(false);
     } catch (e) {
+      if (e instanceof TypeError) setConnectionFailed(true);
       if (signedIn && e instanceof RequestError && e.status === 401)
         clearSession();
       setError(e instanceof Error ? e.message : "Request failed");
@@ -159,12 +188,28 @@ export function App() {
       { username, password },
       register ? code : undefined,
     );
+    clearPrivateDrafts();
     sessionStorage.setItem("platform-token", result.token);
     setPassword("");
     setSignedIn(true);
     await list();
   }
+  function openEditor(recipe: Recipe | null, proposed?: Document, reason = "") {
+    clearDraft();
+    setCurrent(recipe);
+    const revision = recipe?.revision_id ?? "new";
+    const cached = readPrivateDraft<{ document: Document; reason: string }>("recipe:" + (recipe?.id ?? "new"), revision, token);
+    setCacheRevision(cached?.revision ?? revision);
+    setDocument(cached?.value.document ?? proposed ?? recipe?.document ?? empty());
+    setSaveReason(cached?.value.reason ?? reason);
+    if (cached && cached.revision !== revision && recipe) setLatest(recipe);
+  }
+  function discardEditor() {
+    if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
+    clearDraft();
+  }
   async function save() {
+    if (latest) throw new Error("Review the latest revision before saving your draft.");
     if (window.document.querySelector("[data-ingredient-review-open]")) {
       throw new Error("Apply or cancel the open ingredient review before saving.");
     }
@@ -197,6 +242,8 @@ export function App() {
       }
       throw error;
     }
+    if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
+    setCacheRevision(null);
     pending.current = null;
     setSaveReason("");
     setLatest(null);
@@ -236,6 +283,8 @@ export function App() {
     <main>
       <h1>Stockpot</h1>
       {error && <p role="alert">{error}</p>}
+      {signedIn && (offline || connectionFailed) && <p role="status">Connection interrupted. Loaded content remains available. Unsaved changes are unsynced.{" "}
+        <button type="button" onClick={() => void run(list)}>Retry connection</button></p>}
       {!signedIn ? (
         <form
           onSubmit={(e) => {
@@ -349,6 +398,7 @@ export function App() {
                         {field === "ingredients" ? "Ingredient" : "Step"}{" "}
                         {index + 1}
                         <textarea
+                          id={field === "ingredients" ? "ingredient-edit-" + index : undefined}
                           required
                           value={line.text}
                           onChange={(e) =>
@@ -507,6 +557,8 @@ export function App() {
                       setDocument(
                         reconcileDraftWithLatest(document, latest.document),
                       );
+                      if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
+                      setCacheRevision(latest.revision_id);
                       setCurrent(latest);
                       setLatest(null);
                       setError("");
@@ -518,8 +570,9 @@ export function App() {
               )}
               <EngineeringEditor document={document} onChange={setDocument} />
               <label>Revision reason (optional)<input value={saveReason} onChange={e => setSaveReason(e.target.value)} /></label>
-              <button disabled={busy}>Save recipe</button>
-              <button type="button" onClick={clearDraft}>
+              {cacheRevision && <p role="status">{latest ? "Unsynced draft needs revision review." : "Draft changes are stored in this tab until saved."}</p>}
+              <button disabled={busy || !!latest}>Save recipe</button>
+              <button type="button" onClick={discardEditor}>
                 Cancel
               </button>
             </form>
@@ -545,11 +598,16 @@ export function App() {
                     {l.text}
                     {l.id && !l.unresolved && !l.interpretation?.needs_review &&
                       (!l.interpretation?.source_text || l.interpretation.source_text === l.text) && !!l.interpretation?.requirements.length &&
-                      <button type="button" onClick={() => measurementPanel.current?.openLine(l.id!)} aria-label={"Convert quantity for " + l.text + " (ingredient " +
-                        (current.document.ingredients.findIndex(item => item.id === l.id) + 1) + ")"}>Convert quantity</button>}
+                      <QuickQuantity line={l} index={current.document.ingredients.findIndex(item => item.id === l.id)} recipe={current}
+                        onUnauthorized={clearSession} onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />}
                     {(l.interpretation?.needs_review || (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
                       <span className="unresolved-tag"> (interpretation needs review)</span>}
                     {!!l.interpretation?.unresolved.length && <span className="unresolved-tag"> (partial interpretation)</span>}
+                    {(l.unresolved || l.interpretation?.needs_review || !!l.interpretation?.unresolved.length ||
+                      (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
+                      <button type="button" disabled={!!current.archived} onClick={() => {
+                        openEditor(current); setEditFocus(current.document.ingredients.findIndex(item => item.id === l.id));
+                      }}>Review ingredient</button>}
                     {l.unresolved && (
                       <span className="unresolved-tag">
                         {" "}
@@ -622,9 +680,9 @@ export function App() {
                 );
               })()}
               <EngineeringSummary document={current.document} />
-              <CookPlanPanel key={current.id + current.revision_id} recipe={current} onUnauthorized={clearSession}
-                onPropose={(draft, reason) => { clearDraft(); setDocument(draft); setSaveReason(reason); }} />
-              <MeasurementPanel key={current.id + current.revision_id} panelRef={measurementPanel} recipe={current} onUnauthorized={clearSession}
+              <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
+                onPropose={(draft, reason) => openEditor(current, draft, reason)} />
+              <MeasurementPanel key={"measure:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
                 onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />
               {current.source_import_id && (
                 <button
@@ -643,12 +701,12 @@ export function App() {
               <button
                 disabled={!!current.archived}
                 onClick={() => {
-                  clearDraft();
-                  setDocument(current.document);
+                  openEditor(current);
                 }}
               >
-                Edit recipe
+                <span aria-hidden="true">✎ </span>Edit recipe
               </button>
+              <details className="secondary-actions"><summary>⋯ More recipe actions</summary>
               <button
                 disabled={!!current.archived}
                 onClick={() =>
@@ -701,6 +759,7 @@ export function App() {
               >
                 Export JSON
               </button>
+              </details>
               <button
                 onClick={() => {
                   clearDraft();
@@ -725,9 +784,7 @@ export function App() {
               }} /> Show archived recipes</label>
               <button
                 onClick={() => {
-                  clearDraft();
-                  setCurrent(null);
-                  setDocument(empty());
+                  openEditor(null);
                 }}
               >
                 New recipe
@@ -740,11 +797,13 @@ export function App() {
               >
                 Import recipe
               </button>
+              <details className="secondary-actions"><summary>⋯ Advanced import</summary>
               <button onClick={() => {
                 clearDraft();
                 setCurrent(null);
                 setInterchange({ mode: "import", format: "yaml", content: "" });
               }}>Import YAML / JSON</button>
+              </details>
               {groupRecipes(recipes).map(([id, group]) => <section key={id}>
                 {(group.recipes.length > 1 || group.recipes[0].source_revision_id) && <h3>{group.title} family</h3>}
                 <ul>{group.recipes.map(r => <li key={r.id}>

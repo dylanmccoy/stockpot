@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { IngredientReview } from "./IngredientReview";
 import { LocalCheckPanel } from "./LocalCheckPanel";
 import {
@@ -58,6 +59,19 @@ export function ImportWorkspace({
   const keys = useRef(new Map<string, string>());
   const [previous, setPrevious] = useState<ImportDraft | null>(null);
   const [latest, setLatest] = useState<ImportDraft | null>(null);
+  const token = sessionStorage.getItem("platform-token");
+  const adopt = useCallback((value: ImportDraft) => {
+    const cached = value.state === "review" ? readPrivateDraft<Document>("import:" + value.id, value.revision, token) : null;
+    setDraft(cached ? { ...value, revision: cached.revision } : value);
+    setDocument(cached?.value ?? value.document);
+    setLatest(cached && cached.revision !== value.revision ? value : null);
+  }, [token]);
+  useEffect(() => {
+    if (!draft || !document || draft.state !== "review") return;
+    const scope = "import:" + draft.id;
+    if (JSON.stringify(document) === JSON.stringify(draft.document) && !latest) removePrivateDraft(scope, draft.revision);
+    else writePrivateDraft(scope, draft.revision, token, document);
+  }, [draft, document, latest, token]);
 
   function key(signature: string) {
     let value = keys.current.get(signature);
@@ -90,10 +104,8 @@ export function ImportWorkspace({
   }
   async function open(id: string) {
     const value = await request<ImportDraft>("/imports/" + id);
-    setDraft(value);
+    adopt(value);
     setReviewedConflicts(false);
-    setDocument(value.document);
-    setLatest(null);
     setMatches([]);
   }
   useEffect(() => {
@@ -102,8 +114,7 @@ export function ImportWorkspace({
       request<ImportDraft>("/imports/" + initialId)
         .then((value) => {
           if (active) {
-            setDraft(value);
-            setDocument(value.document);
+            adopt(value);
           }
         })
         .catch(() => {
@@ -113,7 +124,7 @@ export function ImportWorkspace({
     return () => {
       active = false;
     };
-  }, [initialId]);
+  }, [initialId, adopt]);
   useEffect(() => {
     let active = true;
     const id = draft?.evidence.recheck_of;
@@ -198,6 +209,7 @@ export function ImportWorkspace({
       throw new Error("Apply or cancel the open ingredient review before saving.");
     }
     if (!draft || !document) throw new Error("No draft");
+    if (latest) throw new Error("Review the latest revision before saving your edits.");
     const normalizedDocument = canonicalizeDraftGroups(document);
     if (JSON.stringify(normalizedDocument) === JSON.stringify(draft.document))
       return draft;
@@ -213,6 +225,7 @@ export function ImportWorkspace({
         revision: draft.revision,
         document: normalizedDocument,
       });
+      removePrivateDraft("import:" + draft.id, draft.revision);
       setDraft(result);
       setDocument(result.document);
       return result;
@@ -243,6 +256,7 @@ export function ImportWorkspace({
         setLatest(await request<ImportDraft>("/imports/" + current.id));
       throw e;
     }
+    removePrivateDraft("import:" + current.id, current.revision);
     setDraft(result);
     setDocument(result.document);
   }
@@ -615,6 +629,7 @@ export function ImportWorkspace({
                   <button
                     type="button"
                     onClick={() => {
+                      removePrivateDraft("import:" + draft.id, draft.revision);
                       setDraft(latest);
                       setDocument(latest.document);
                       setLatest(null);
@@ -635,6 +650,7 @@ export function ImportWorkspace({
                       <button
                         type="button"
                         onClick={() => {
+                          removePrivateDraft("import:" + draft.id, draft.revision);
                           setDraft(latest);
                           setDocument(
                             reconcileDraftWithLatest(document, latest.document),
