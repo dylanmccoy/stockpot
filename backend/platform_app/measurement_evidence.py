@@ -467,7 +467,8 @@ def save_accounting(engine, actor, payload):
         record(connection, payload.operation_id, "measurement.accounting", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action="measurement.accounting", source=payload.food, revision=None,
-            result=payload.unit, choice="deliberate"))
+            result=payload.unit, choice="deliberate", context={"food_key": food_scope(data),
+                "state": payload.state, "basis": payload.basis}))
         execute(connection, """INSERT INTO operations (actor_id,operation_id,payload_hash,response)
             VALUES (:actor,:op,:hash,:response)""", actor=actor["id"], op=payload.operation_id,
             hash=fingerprint, response=encode(data)

@@ -20,6 +20,7 @@ class Observation(BaseModel):
     suggestion: str | None = None
     alternatives: list[str] | None = None
     result: str
+    context: dict[str, str] | None = None
     choice: Literal["automatic", "passive", "deliberate"]
 
 

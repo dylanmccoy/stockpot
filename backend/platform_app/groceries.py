@@ -389,7 +389,8 @@ def receive(engine, actor, identity, payload):
             record(c, payload.operation_id, "purchase.receive." + line["id"], Observation(actor_id=actor["id"],
                 household_id=actor["household_id"], time=now, action="purchase.receive", source=line["food_id"],
                 revision=draft["revision_id"], suggestion=evidence["suggestion"], alternatives=evidence["alternatives"],
-                result=encode(receipt_entry), choice=evidence["choice"]))
+                result=encode(receipt_entry), context={"state": line.get("state") or "",
+                    "basis": line.get("basis") or ""}, choice=evidence["choice"]))
         if not credited:
             raise HTTPException(422, "No checked line can receive stock: " + "; ".join(s["reason"] for s in skipped))
         execute(c, "UPDATE grocery_lists SET data=:data,version=version+1 WHERE id=:id",
