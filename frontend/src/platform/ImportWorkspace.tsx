@@ -64,6 +64,9 @@ export function ImportWorkspace({
   const [previous, setPrevious] = useState<ImportDraft | null>(null);
   const [latest, setLatest] = useState<ImportDraft | null>(null);
   const token = sessionStorage.getItem("platform-token");
+  function requireCurrentSession() {
+    if (token !== sessionStorage.getItem("platform-token")) throw new Error("Sign-in changed.");
+  }
   const adopt = useCallback(async (value: ImportDraft) => {
     const scope = "import:" + value.id;
     const cached = value.state === "review" ? readPrivateDraft<CachedImport>(scope, value.revision, token) : null;
@@ -120,6 +123,7 @@ export function ImportWorkspace({
     }
   }
   async function list() {
+    pending.current = null;
     setReviewedConflicts(false);
     setItems(await request<ImportItem[]>("/imports"));
     setDraft(null);
@@ -194,6 +198,7 @@ export function ImportWorkspace({
         typeof result.detail === "string" ? result.detail : "Capture failed",
       );
     keys.current.delete(signature);
+    pending.current = null;
     setDraft(result);
     setReviewedConflicts(false);
     setDocument(result.document);
@@ -223,6 +228,7 @@ export function ImportWorkspace({
     }
     keys.current.delete(signature);
     setMatches([]);
+    pending.current = null;
     setDraft(result);
     setDocument(result.document);
     setReviewedConflicts(false);
@@ -247,6 +253,7 @@ export function ImportWorkspace({
       const result = await request<ImportDraft>("/imports/" + draft.id, "PUT", {
         operation_id: sent.id, revision: sent.revision, document: sent.document,
       });
+      requireCurrentSession();
       removePrivateDraft("import:" + draft.id, draft.revision);
       pending.current = null;
       setDraft(result);
@@ -257,9 +264,11 @@ export function ImportWorkspace({
       setDocument(result.document);
       return result;
     } catch (e) {
-      if (e instanceof RequestError && e.status === 409) {
+      requireCurrentSession();
+      if (e instanceof RequestError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
         pending.current = null;
-        setLatest(await request<ImportDraft>("/imports/" + draft.id));
+        writePrivateDraft("import:" + draft.id, draft.revision, token, { document, pending: null });
+        if (e.status === 409) setLatest(await request<ImportDraft>("/imports/" + draft.id));
       }
       throw e;
     }
@@ -281,10 +290,12 @@ export function ImportWorkspace({
         },
       );
     } catch (e) {
+      requireCurrentSession();
       if (e instanceof RequestError && e.status === 409)
         setLatest(await request<ImportDraft>("/imports/" + current.id));
       throw e;
     }
+    requireCurrentSession();
     removePrivateDraft("import:" + current.id, current.revision);
     setDraft(result);
     setDocument(result.document);
@@ -429,6 +440,7 @@ export function ImportWorkspace({
                         setLatest(await request<ImportDraft>("/imports/" + current.id));
                       throw e;
                     });
+                    pending.current = null;
                     setDraft(selected);
                     setDocument(selected.document);
                     setReviewedConflicts(false);
@@ -660,8 +672,7 @@ export function ImportWorkspace({
                     onClick={() => {
                       removePrivateDraft("import:" + draft.id, draft.revision);
                       pending.current = null;
-                        pending.current = null;
-                            setDraft(latest);
+                      setDraft(latest);
                       setDocument(latest.document);
                       setLatest(null);
                       setError("");
@@ -682,6 +693,7 @@ export function ImportWorkspace({
                         type="button"
                         onClick={() => {
                           removePrivateDraft("import:" + draft.id, draft.revision);
+                          pending.current = null;
                           setDraft(latest);
                           setDocument(
                             reconcileDraftWithLatest(document, latest.document),
