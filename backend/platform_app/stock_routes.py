@@ -1,4 +1,7 @@
 """Authenticated stock API. All mutations are scoped and retry safe."""
+from fractions import Fraction
+from typing import Literal
+
 from fastapi import Depends, Query
 
 from platform_app import stock, stock_settings
@@ -8,7 +11,8 @@ from platform_app.persistence import execute
 
 def install(app, authenticate, engine):
     @app.get("/api/stock")
-    def inventory(q: str = Query(default="", max_length=300), include_empty: bool = False,
+    def inventory(q: str = Query(default="", max_length=300),
+                  view: Literal["available", "low", "out", "unknown", "all"] = "available",
                   actor=Depends(authenticate)):
         h = actor["household_id"]
         with read_transaction(engine) as c:
@@ -20,10 +24,21 @@ def install(app, authenticate, engine):
                 rows = [dict(r) for r in execute(c, """SELECT * FROM stock_balances
                     WHERE household_id=:h AND food_id=:f ORDER BY unit,state,basis""", h=h, f=food["id"]).mappings()]
                 active = [r for r in rows if (r["unit"] == "presence") == (mode == "presence")]
-                if include_empty or (mode == "quantity" and any(not r["stale"] and r["value"] != "0" for r in active)) or (
-                    mode == "presence" and any(not r["stale"] and r["value"] in ("available", "low", "out", "unknown") for r in active)):
+                if mode not in ("quantity", "presence"):
+                    active = []
+                current = [r for r in active if not r["stale"]]
+                if mode == "quantity":
+                    states = {"available" if Fraction(r["value"]) > 0 else "out" for r in current}
+                elif mode == "presence":
+                    states = {r["value"] for r in current}
+                else:
+                    states = set()
+                if mode in ("quantity", "presence") and (not current or any(r["stale"] for r in active)):
+                    states.add("unknown")
+                visible = view == "all" or (view == "available" and bool(states & {"available", "low"})) or view in states
+                if visible:
                     result.append(dict(id=food["id"], name=food["name"], form=food["form"], category_id=food["category_id"],
-                                       mode=mode, origin=origin, balances=active if mode in ("quantity", "presence") else []))
+                                       mode=mode, origin=origin, balances=active, states=sorted(states)))
             return result
 
     @app.get("/api/stock/history/{food_id}")

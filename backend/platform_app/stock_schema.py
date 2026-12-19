@@ -25,5 +25,7 @@ MIGRATION_9 = (
     """CREATE TABLE stock_operations (actor_id TEXT NOT NULL REFERENCES users(id),
         operation_id TEXT NOT NULL, payload_hash TEXT NOT NULL, response TEXT NOT NULL,
         PRIMARY KEY(actor_id,operation_id))""",
+    """INSERT INTO foods(id,household_id,name,normalized,form,category_id,status)
+       VALUES ('food:tap-water',NULL,'Tap water','tap water','',NULL,'curated')""",
     "UPDATE platform_version SET version=9",
 )

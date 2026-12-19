@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app.catalog import visible
 from platform_app.database import one, write_transaction
-from platform_app.measurements import unit_info
+from platform_app.measurements import ALIASES, US, METRIC, UK, unit_info
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 
@@ -58,7 +58,8 @@ def mutate(engine, actor, payload, action, perform):
                 a=actor["id"], o=payload.operation_id, hash=digest, response=encode(result))
         record(c, "stock:" + payload.operation_id, action, Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
-            action=action, source=result.get("id"), revision=None, result=encode(result), choice="deliberate"))
+            action=action, source=result.get("id"), revision=None, result=encode(result), choice="deliberate",
+            suggestion=result.get("suggestion"), alternatives=result.get("alternatives")))
         return result
 
 
@@ -78,13 +79,18 @@ def setting(c, h, food):
 
 def default_mode(item):
     category, food = item["category_id"], item["id"]
+    if food == "food:tap-water":
+        return "always"
     return ("presence" if category == "category:herbs" or food in ("food:olive-oil", "food:salt")
             else "quantity" if category in ("category:produce", "category:dairy", "category:protein", "category:pantry")
             else "untracked")
 
 
 def canonical(amount, unit):
-    if unit.strip().lower() in ("cup", "cups", "tbsp", "tsp", "fl oz", "pint", "quart", "gallon", "tablespoon", "teaspoon"):
+    normalized = " ".join(unit.lower().strip().rstrip(".").split())
+    explicit = any(normalized.startswith(prefix) for prefix in ("us ", "metric ", "uk ", "imperial "))
+    token = ALIASES.get(normalized, normalized)
+    if not explicit and token in (set(US) | set(METRIC) | set(UK)):
         raise HTTPException(422, "Specify the regional convention for volume units")
     info = unit_info(unit, "metric")
     if not info:
@@ -173,4 +179,7 @@ def change(c, actor, p):
         **key, id=identity, mode=mode, action=p.action, before=before, after=after, be=int(before_est),
         e=int(estimated), v=version + 1, actor=actor["id"], time=datetime.now(timezone.utc).isoformat(),
         reason=p.reason, rev=target["id"] if target else None)
-    return dict(id=identity, value=after, unit=unit, state=state, basis=basis, estimated=estimated, version=version + 1)
+    result = dict(id=identity, value=after, unit=unit, state=state, basis=basis, estimated=estimated, version=version + 1)
+    if mode == "presence" and p.action == "recalibrate":
+        result["alternatives"] = ["available", "low", "out", "unknown"]
+    return result

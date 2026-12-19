@@ -71,17 +71,17 @@ def test_presence_modes_bulk_override_and_stale_counts(tmp_path):
         assert change(client, a, "butter", "add", 0, amount="100").status_code == 200
         assert setting(client, a, "override", "food", "food:butter", "quantity").status_code == 200
         assert setting(client, a, "category", "category", "category:dairy", "untracked").status_code == 200
-        foods = client.get("/api/stock?include_empty=true", headers=a).json()
+        foods = client.get("/api/stock?view=all", headers=a).json()
         assert next(f for f in foods if f["id"] == "food:butter")["mode"] == "quantity"
         assert next(f for f in foods if f["id"] == "food:milk")["mode"] == "untracked"
-        assert next(f for f in client.get("/api/stock?include_empty=true", headers=b).json()
+        assert next(f for f in client.get("/api/stock?view=all", headers=b).json()
                     if f["id"] == "food:milk")["mode"] == "quantity"
         assert setting(client, a, "off", "food", "food:butter", "always").status_code == 200
         assert setting(client, a, "back", "food", "food:butter", "quantity").status_code == 200
         mode_history = client.get("/api/stock/history/food:butter", headers=a).json()
         assert [(e["before_value"], e["after_value"]) for e in mode_history if e["action"] == "mode"] == [
             ("always", "quantity"), ("quantity", "always")]
-        food = client.get("/api/stock?q=Butter&include_empty=true", headers=a).json()[0]
+        food = client.get("/api/stock?q=Butter&view=all", headers=a).json()[0]
         version = food["balances"][0]["version"]
         assert food["balances"][0]["stale"]
         assert change(client, a, "stale", "add", version, amount="10").status_code == 409

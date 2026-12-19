@@ -43,12 +43,12 @@ def preview(c, h, p):
             h=h, f=food["id"]).mappings()]
         own = one(c, "SELECT mode,version FROM stock_settings WHERE household_id=:h AND scope='food' AND target=:t",
                   h=h, t=food["id"])
-        snapshot.append([food["id"], mode, dict(own) if own else None, balances])
         category = one(c, "SELECT mode FROM stock_settings WHERE household_id=:h AND scope='category' AND target=:t",
                        h=h, t=food["category_id"]) if food["category_id"] else None
         food_mode = p.mode if p.scope == "food" else own["mode"] if own else None
         category_mode = p.mode if p.scope == "category" else category["mode"] if category else None
         next_mode = food_mode or category_mode or default_mode(food)
+        snapshot.append([food["id"], mode, next_mode, dict(own) if own else None, balances])
         affected.append(dict(id=food["id"], name=food["name"], mode=mode, next_mode=next_mode, origin=origin,
                              overridden=bool(own and own["mode"]), balances=len(balances)))
     token = hashlib.sha256(encode([h, p.scope, p.target, p.mode, dict(current) if current else None, snapshot]).encode()).hexdigest()
@@ -75,4 +75,5 @@ def apply(c, actor, p):
             VALUES (:id,:h,:f,'mode','','',:m,'mode',:before,:after,0,0,0,:a,:time,:reason)""",
             id=uid(), h=h, f=food["id"], m=new_mode, before=food["mode"], after=new_mode,
             a=actor["id"], time=datetime.now(timezone.utc).isoformat(), reason="Tracking mode changed")
-    return dict(id=p.target, scope=p.scope, mode=p.mode)
+    return dict(id=p.target, scope=p.scope, mode=p.mode,
+                alternatives=["quantity", "presence", "always", "untracked", "inherit"])
