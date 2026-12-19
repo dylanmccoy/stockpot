@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { IngredientReview } from "./IngredientReview";
 import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import "./platform.css";
 import {
@@ -155,6 +156,9 @@ export function App() {
     await list();
   }
   async function save() {
+    if (window.document.querySelector("[data-ingredient-review-open]")) {
+      throw new Error("Apply or cancel the open ingredient review before saving.");
+    }
     const normalizedDocument = document
       ? canonicalizeDraftGroups(document)
       : null;
@@ -204,8 +208,14 @@ export function App() {
       ),
     });
   }
+  function reviewBlocksChange() {
+    if (!window.document.querySelector("[data-ingredient-review-open]")) return false;
+    setError("Apply or cancel the open ingredient review before moving or removing lines.");
+    return true;
+  }
   function move(field: "ingredients" | "steps", index: number, offset: number) {
     if (!document) return;
+    if (reviewBlocksChange()) return;
     const lines = [...document[field]];
     [lines[index], lines[index + offset]] = [
       lines[index + offset],
@@ -344,6 +354,9 @@ export function App() {
                           }
                         />
                       </label>
+                      {field === "ingredients" && <IngredientReview line={line} onApply={interpretation =>
+                        setDocument({ ...document, ingredients: document.ingredients.map((item, i) => i === index ? { ...item, interpretation } : item) })
+                      } />}
                       <button
                         type="button"
                         disabled={index === 0}
@@ -360,14 +373,15 @@ export function App() {
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          if (reviewBlocksChange()) return;
                           setDocument({
                             ...document,
                             [field]: document[field].filter(
                               (_, i) => i !== index,
                             ),
-                          })
-                        }
+                          });
+                        }}
                       >
                         Remove
                       </button>
@@ -503,6 +517,9 @@ export function App() {
                 const renderItem = (l: Line) => (
                   <li key={l.id}>
                     {l.text}
+                    {(l.interpretation?.needs_review || (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
+                      <span className="unresolved-tag"> (interpretation needs review)</span>}
+                    {!!l.interpretation?.unresolved.length && <span className="unresolved-tag"> (partial interpretation)</span>}
                     {l.unresolved && (
                       <span className="unresolved-tag">
                         {" "}

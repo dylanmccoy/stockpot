@@ -194,6 +194,11 @@ def review(engine, actor, import_id, payload, kind):
                     group["id"] = temp_id
                 for line in copied[field]:
                     line["id"] = None
+                    if line.get("interpretation"):
+                        for requirement in line["interpretation"]["requirements"]:
+                            requirement["id"] = None
+                            for choice in requirement["choices"]:
+                                choice["id"] = None
                     if line.get("group") in remap:
                         line["group"] = remap[line["group"]]
             document = Document.model_validate(copied)

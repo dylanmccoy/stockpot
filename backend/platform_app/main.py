@@ -39,6 +39,7 @@ from platform_app.prompt_exchange import (
     reject_exchange,
     validate_exchange,
 )
+from platform_app.ingredient_parser import interpret
 from platform_app.recipes import Save, StrictModel, encode, execute, lookup_operation, persist_document, read_recipe, save_recipe, uid
 
 passwords = PasswordHash.recommended()
@@ -68,6 +69,10 @@ class InterchangeEdit(StrictModel):
     format: Literal["yaml", "json"]
     content: str
     base_revision: str = Field(min_length=1, max_length=128)
+
+
+class IngredientPreview(StrictModel):
+    text: str = Field(min_length=1, max_length=4000)
 
 
 class URLImport(StrictModel):
@@ -134,6 +139,10 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             execute(connection, "DELETE FROM sessions WHERE token_hash = :token AND user_id = :user",
                     token=token_hash(authorization[7:]), user=actor["id"])
         return {"ok": True}
+
+    @app.post("/api/ingredients/interpret")
+    def ingredient_preview(payload: IngredientPreview, actor=Depends(authenticate)):
+        return interpret(payload.text).model_copy(update={"source_text": payload.text}).model_dump()
 
     @app.get("/api/recipes")
     def list_recipes(include_archived: bool = False, actor=Depends(authenticate)):

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { IngredientReview } from "./IngredientReview";
 import {
   canonicalizeDraftGroups,
   groupTitle,
@@ -192,6 +193,9 @@ export function ImportWorkspace({
     setUrl("");
   }
   async function persist() {
+    if (window.document.querySelector("[data-ingredient-review-open]")) {
+      throw new Error("Apply or cancel the open ingredient review before saving.");
+    }
     if (!draft || !document) throw new Error("No draft");
     const normalizedDocument = canonicalizeDraftGroups(document);
     if (JSON.stringify(normalizedDocument) === JSON.stringify(draft.document))
@@ -458,6 +462,9 @@ export function ImportWorkspace({
                     <li key={l.id}>
                       {label && <strong>{label} · </strong>}
                       {l.text}
+                      {(l.interpretation?.needs_review || (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
+                        <span className="unresolved-tag"> (interpretation needs review)</span>}
+                      {!!l.interpretation?.unresolved.length && <span className="unresolved-tag"> (partial interpretation)</span>}
                     </li>
                   );
                 })}
@@ -535,16 +542,23 @@ export function ImportWorkspace({
                           }
                         />
                       </label>
+                      {field === "ingredients" && <IngredientReview line={line} onApply={interpretation =>
+                        setDocument({ ...document, ingredients: document.ingredients.map((item, i) => i === index ? { ...item, interpretation } : item) })
+                      } />}
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          if (window.document.querySelector("[data-ingredient-review-open]")) {
+                            setError("Apply or cancel the open ingredient review before removing lines.");
+                            return;
+                          }
                           setDocument({
                             ...document,
                             [field]: document[field].filter(
                               (_, i) => i !== index,
                             ),
-                          })
-                        }
+                          });
+                        }}
                       >
                         Remove
                       </button>

@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
+from platform_app.ingredient_models import Interpretation, identify_interpretation
 
 
 def uid():
@@ -33,6 +34,7 @@ class Line(StrictModel):
     group: str | None = Field(default=None, min_length=1, max_length=128)
     unresolved: bool = False
     optional: bool = False
+    interpretation: Interpretation | None = None
 
 
 class Document(StrictModel):
@@ -74,6 +76,7 @@ def canonical_document(document):
                 "text": line["text"],
                 "group": line.get("group"),
                 "unresolved": bool(line.get("unresolved", False)),
+                **({"interpretation": line["interpretation"]} if line.get("interpretation") else {}),
             }
             for line in document.get("ingredients", [])
         ],
@@ -179,11 +182,19 @@ def normalize(document, previous):
             if identity is not None:
                 seen_input.add(identity)
             seen.add(final_id)
+            interpretation = None
+            if field == "ingredients" and line.get("interpretation"):
+                old_line = next((x for x in (previous or {}).get(field, []) if x.get("id") == identity), {})
+                try:
+                    interpretation = identify_interpretation(line["interpretation"], old_line.get("interpretation"), text=line["text"])
+                except ValueError as exc:
+                    raise HTTPException(422, str(exc)) from exc
             cleaned.append({
                 "id": final_id,
                 "text": line["text"],
                 "group": group_ref,
                 extra_key: bool(line[extra_key]),
+                **({"interpretation": interpretation} if interpretation else {}),
             })
         result[field] = cleaned
     return result

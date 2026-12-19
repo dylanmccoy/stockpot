@@ -1,0 +1,121 @@
+"""Ingredient interpretations. Original wording remains on the recipe occurrence."""
+
+from fractions import Fraction
+from typing import Literal
+import re
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class IngredientModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Amount(IngredientModel):
+    kind: Literal["measured", "to_taste", "as_needed", "unspecified"] = "measured"
+    value: str | None = None
+    min: str | None = None
+    max: str | None = None
+    unit: str | None = Field(default=None, max_length=80)
+    approximate: bool = False
+
+    @field_validator("value", "min", "max", mode="before")
+    @classmethod
+    def accept_numbers(cls, value):
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return str(value)
+        return value
+
+    @field_validator("value", "min", "max")
+    @classmethod
+    def positive_fraction(cls, value):
+        if value is None:
+            return value
+        if len(value) > 40 or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", value):
+            raise ValueError("Use a positive number or fraction")
+        try:
+            n = Fraction(value)
+        except (ValueError, ZeroDivisionError) as exc:
+            raise ValueError("Invalid fraction") from exc
+        if n <= 0:
+            raise ValueError("Amount must be positive")
+        canonical = str(n)
+        if len(canonical) > 40:
+            raise ValueError("Amount exceeds supported precision")
+        return canonical
+
+    @model_validator(mode="after")
+    def validate_shape(self):
+        if self.kind != "measured":
+            if self.unit is not None or self.approximate:
+                raise ValueError("Unquantified amounts cannot have units or approximation")
+            if any(x is not None for x in (self.value, self.min, self.max)):
+                raise ValueError("Unquantified amounts cannot have numbers")
+        elif self.value is not None:
+            if self.min is not None or self.max is not None:
+                raise ValueError("Use a value or a range")
+        elif self.min is None or self.max is None or Fraction(self.min) > Fraction(self.max):
+            raise ValueError("Provide a value or ordered range")
+        return self
+
+
+class Choice(IngredientModel):
+    id: str | None = Field(default=None, min_length=1, max_length=128)
+    food: str = Field(min_length=1, max_length=300)
+
+    @field_validator("food")
+    @classmethod
+    def nonblank_food(cls, value):
+        if not value.strip():
+            raise ValueError("Food cannot be blank")
+        return value
+    amount: Amount = Field(default_factory=lambda: Amount(kind="unspecified"))
+    package: Amount | None = None
+    size: str | None = Field(default=None, max_length=80)
+    preparation: list[str] = Field(default_factory=list, max_length=20)
+    form_constraint: str | None = Field(default=None, max_length=80)
+    purpose: str | None = Field(default=None, max_length=300)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class Requirement(IngredientModel):
+    id: str | None = Field(default=None, min_length=1, max_length=128)
+    choices: list[Choice] = Field(min_length=1, max_length=30)
+    optional: bool = False
+    divided: bool = False
+
+
+class Interpretation(IngredientModel):
+    parser_version: str | None = Field(default=None, max_length=100)
+    needs_review: bool = False
+    source_text: str | None = Field(default=None, max_length=4000)
+    requirements: list[Requirement] = Field(default_factory=list, max_length=30)
+    unresolved: list[str] = Field(default_factory=list, max_length=30)
+
+
+def identify_interpretation(value, previous=None, *, external=False, text=None):
+    """Assign identities within one occurrence and reject foreign or duplicate links."""
+    result = Interpretation.model_validate(value).model_dump()
+    old = previous or {}
+    old_requirements = {r["id"]: r for r in old.get("requirements", []) if r.get("id")}
+    seen = set()
+
+    def identity(item, allowed):
+        supplied = item.get("id")
+        if supplied is not None:
+            if supplied in seen or (not external and supplied not in allowed):
+                raise ValueError("Duplicate or foreign interpretation identity")
+            seen.add(supplied)
+        return str(uuid4()) if external or supplied is None else supplied
+
+    for requirement in result["requirements"]:
+        old_requirement = old_requirements.get(requirement.get("id"), {})
+        requirement["id"] = identity(requirement, old_requirements)
+        old_choices = {c["id"] for c in old_requirement.get("choices", []) if c.get("id")}
+        for choice in requirement["choices"]:
+            choice["id"] = identity(choice, old_choices)
+    if text is not None:
+        result["source_text"] = result["source_text"] or old.get("source_text") or text
+        result["needs_review"] = result["source_text"] != text
+    return result

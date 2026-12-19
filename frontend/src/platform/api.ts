@@ -1,3 +1,4 @@
+import type { Interpretation } from "./IngredientReview";
 export type Group = { id: string | null; title: string };
 export type Line = {
   id: string | null;
@@ -5,6 +6,7 @@ export type Line = {
   group?: string | null;
   unresolved?: boolean;
   optional?: boolean;
+  interpretation?: Interpretation | null;
 };
 export type Document = {
   version: 1;

@@ -220,6 +220,11 @@ def operation(engine, actor, recipe_id, action, payload):
                     mapping[old_id] = group["id"]
                 for line in target[field]:
                     line["id"] = None
+                    if line.get("interpretation"):
+                        for requirement in line["interpretation"]["requirements"]:
+                            requirement["id"] = None
+                            for choice in requirement["choices"]:
+                                choice["id"] = None
                     if line.get("group") is not None:
                         line["group"] = mapping[line["group"]]
             result = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
