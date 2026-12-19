@@ -1,5 +1,6 @@
 """Versioned learning from captured observations. Household records remain authoritative."""
 import json
+from dataclasses import replace
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field, ValidationError
@@ -40,60 +41,50 @@ def observations(connection, household, actor):
     return sorted(result, key=lambda item: (item[3].time.timestamp(), item[0]))
 
 
-def pinned_requirement(connection, household, recipe, revision, identity):
-    row = one(connection, """SELECT v.document FROM revisions v JOIN recipes r ON r.id=v.recipe_id
-        WHERE v.id=:v AND r.id=:r AND r.household_id=:h""", v=revision, r=recipe, h=household)
-    if not row:
-        return None
-    for line in json.loads(row["document"]).get("ingredients", []):
+def document_requirements(document):
+    for line in document.get("ingredients", []):
         interpretation = line.get("interpretation") or {}
-        if line.get("unresolved") or interpretation.get("needs_review"):
+        if (line.get("unresolved") or interpretation.get("needs_review")
+                or (interpretation.get("source_text") and interpretation["source_text"] != line.get("text"))):
             continue
         for requirement in interpretation.get("requirements", []):
-            if requirement.get("id") == identity:
-                return requirement
-    return None
+            yield line, requirement
+
+
+def revision_requirements(connection, household, recipe, revision):
+    row = one(connection, """SELECT v.document FROM revisions v JOIN recipes r ON r.id=v.recipe_id
+        WHERE v.id=:v AND r.id=:r AND r.household_id=:h""", v=revision, r=recipe, h=household)
+    return document_requirements(json.loads(row["document"])) if row else ()
+
+
+def pinned_requirement(connection, household, recipe, revision, identity):
+    return next((req for _, req in revision_requirements(connection, household, recipe, revision)
+                 if req.get("id") == identity), None)
 
 
 def food_choice(connection, household, key, event, identity):
     """Resolve the requirement in its pinned revision. Stock comes only from the event."""
     if not event.source or not event.revision or not key.startswith("cook.choice."):
         return None
-    row = execute(connection, """SELECT v.document FROM revisions v JOIN recipes r ON r.id=v.recipe_id
-        WHERE v.id=:v AND r.id=:r AND r.household_id=:h""",
-        v=event.revision, r=event.source, h=household).first()
-    if not row:
+    req = pinned_requirement(connection, household, event.source, event.revision, key.removeprefix("cook.choice."))
+    choices = (req or {}).get("choices") or []
+    # Author alternatives and substitutions have their own meaning.
+    if len(choices) != 1 or choices[0].get("substitution"):
         return None
-    requirement = key.removeprefix("cook.choice.")
-    doc = json.loads(row[0])
-    for line in doc.get("ingredients", []):
-        interpretation = line.get("interpretation") or {}
-        if line.get("unresolved") or interpretation.get("needs_review"):
-            continue
-        for req in interpretation.get("requirements", []):
-            if req.get("id") != requirement or not req.get("choices"):
-                continue
-            choices = req["choices"]
-            # Author alternatives and substitutions have their own meaning.
-            if len(choices) != 1 or choices[0].get("substitution"):
-                return None
-            subject = choices[0].get("food_id")
-            try:
-                result = json.loads(event.result)
-            except (ValueError, TypeError):
-                return None
-            if (not isinstance(result, dict) or not subject or result.get("substitute")
-                    or result.get("included") is False or result.get("choice") != choices[0].get("id")):
-                return None
-            selected = result.get("stock_food_id") or next(
-                (c.get("food_id") for c in choices if c.get("id") == result.get("choice")), None)
-            available = result.get("available_foods")
-            if available is not None and (not isinstance(available, list) or
-                    not all(isinstance(item, str) for item in available)):
-                return None
-            return Evidence(subject, selected, available, subject, event.time, event.choice, identity)
-    return None
-
+    subject = choices[0].get("food_id")
+    try:
+        result = json.loads(event.result)
+    except (ValueError, TypeError):
+        return None
+    if (not isinstance(result, dict) or not subject or result.get("substitute")
+            or result.get("included") is False or result.get("choice") != choices[0].get("id")):
+        return None
+    selected = result.get("stock_food_id") or subject
+    available = result.get("available_foods")
+    if available is not None and (not isinstance(available, list) or
+            not all(isinstance(item, str) for item in available)):
+        return None
+    return Evidence(subject, selected, available, subject, event.time, event.choice, identity)
 
 def calculate(connection, actor, capability, rule):
     household, owner = scope(actor, capability)
@@ -110,9 +101,13 @@ def calculate(connection, actor, capability, rule):
             item = Evidence("unknown", None, None, None, event.time, event.choice, identity)
         if any(start < sequence and (end is None or sequence <= end) for start, end in intervals):
             disabled += 1
+            if item.supersedes:
+                items.append(replace(item, excluded=True))
             continue
         if item.subject in resets and sequence <= resets[item.subject]:
             excluded += 1
+            if item.supersedes:
+                items.append(replace(item, excluded=True))
             continue
         items.append(item)
     result = replay(items, rule)
@@ -150,28 +145,19 @@ def extract(connection, household, capability, key, event, identity):
     if capability == "food.substitution":
         if not event.source or not event.revision or not key.startswith("food.selected:"):
             return None
-        row = one(connection, """SELECT v.document FROM revisions v JOIN recipes r ON r.id=v.recipe_id
-            WHERE v.id=:v AND r.id=:r AND r.household_id=:h""",
-            v=event.revision, r=event.source, h=household)
-        if not row:
-            return None
         choice_id = key.removeprefix("food.selected:")
-        for line in json.loads(row["document"]).get("ingredients", []):
-            if line.get("unresolved") or (line.get("interpretation") or {}).get("needs_review"):
-                continue
-            for req in (line.get("interpretation") or {}).get("requirements", []):
-                for choice in req.get("choices", []):
-                    sub = choice.get("substitution") or {}
-                    if choice.get("id") != choice_id or choice.get("food_id") != event.result:
-                        continue
-                    relation = one(connection, """SELECT target_id FROM food_relations WHERE id=:id
-                        AND source_id=:s AND kind='substitute' AND (household_id IS NULL OR household_id=:h)""",
-                        id=sub.get("relation_id"), s=event.result, h=household)
-                    if relation:
-                        return Evidence(relation["target_id"], event.result, event.alternatives, event.suggestion,
-                                        event.time, event.choice, identity)
-        return None
-    if capability == "cook.optional":
+        for _, req in revision_requirements(connection, household, event.source, event.revision):
+            for choice in req.get("choices", []):
+                if choice.get("id") != choice_id or choice.get("food_id") != event.result:
+                    continue
+                sub = choice.get("substitution") or {}
+                relation = one(connection, """SELECT target_id FROM food_relations WHERE id=:id
+                    AND source_id=:s AND kind='substitute' AND (household_id IS NULL OR household_id=:h)""",
+                    id=sub.get("relation_id"), s=event.result, h=household)
+                if relation:
+                    return Evidence(relation["target_id"], event.result, event.alternatives, event.suggestion,
+                                    event.time, event.choice, identity)
+        return None    if capability == "cook.optional":
         if (not event.source or not event.revision or not key.startswith("cook.optional.")
                 or event.result not in ("include", "omit")):
             return None
@@ -181,31 +167,19 @@ def extract(connection, household, capability, key, event, identity):
         return Evidence(subject_key("optional", event.source, requirement), event.result,
                         event.alternatives, "include", event.time, event.choice, identity)
     if capability == "measurement.estimate":
-        from fractions import Fraction
-        from platform_app.measurement_evidence import food_scope
-        from platform_app.measurements import unit_info
+        from platform_app.measurement_evidence import comparable_measurement_ratio, food_scope
         row = one(connection, """SELECT payload FROM measurement_evidence
             WHERE id=:id AND household_id=:h""", id=event.result, h=household)
         if not row:
             return None
         data = json.loads(row["payload"])
-        source, target = data["from_amount"], data["to_amount"]
-        src = unit_info(source.get("unit"), data["convention"])
-        dst = unit_info(target.get("unit"), data["convention"])
-        if not src or not dst or {src[1], dst[1]} != {"mass", "volume"}:
+        comparable = comparable_measurement_ratio(data)
+        if not comparable:
             return Evidence("unknown", None, None, None, event.time, event.choice, identity,
                             reference=event.result, supersedes=data.get("supersedes"))
+        src, dst, value = comparable
         subject = subject_key("estimate", food_scope(data), data["state"], data["form"], data["basis"],
-                              data["convention"], data["context"], src[1], dst[1])
-        value = None
-        if (data["provenance"] == "measured" and data["certainty"] == "exact"
-                and not source.get("approximate") and not target.get("approximate")
-                and source.get("value") and target.get("value")
-                and not data.get("unit_kind") and not data.get("package_size")):
-            try:
-                value = str(Fraction(target["value"]) * dst[2] / (Fraction(source["value"]) * src[2]))
-            except (ValueError, ZeroDivisionError):
-                pass
+                              data["convention"], data["context"], src, dst)
         return Evidence(subject, value, None, None, event.time, event.choice, identity,
                         unconstrained=True, reference=event.result, supersedes=data.get("supersedes"))
     if capability == "measurement.accounting":
@@ -221,13 +195,16 @@ def extract(connection, household, capability, key, event, identity):
         return Evidence("personal.units", event.result, ["original", "metric", "us"], "original",
                         event.time, event.choice, identity)
     if capability == "purchase.size":
+        # Receipts record quantities purchased, not a choice of package size.
+        if event.action == "purchase.receive":
+            return None
         try:
             result = json.loads(event.result)
         except (ValueError, TypeError):
             return None
         if not isinstance(result, dict):
             return None
-        if event.action == "purchase.size":
+        if event.action in ("purchase.size", "purchase.package_chosen"):
             food, unit, state, basis = (result.get(k) for k in ("food_id", "unit", "state", "basis"))
             size = result.get("size")
         else:
@@ -254,9 +231,8 @@ def extract(connection, household, capability, key, event, identity):
             return None
         if result["mode"] not in ("quantity", "presence", "always", "untracked"):
             return None
-        baseline = ("presence" if subject == "category:herbs" else "quantity"
-                    if subject in ("category:produce", "category:dairy", "category:protein", "category:pantry")
-                    else "untracked")
+        from platform_app.stock import default_mode
+        baseline = default_mode({"id": "", "category_id": subject})
         return Evidence(subject, result["mode"], modes, baseline, event.time, event.choice, identity)
     return None
 
@@ -325,6 +301,8 @@ def parse_subject(subject, prefix, length):
         parts = json.loads(subject[len(prefix) + 1:])
         if not isinstance(parts, list) or len(parts) != length or not all(isinstance(p, str) for p in parts):
             raise ValueError()
+        if subject != subject_key(prefix, *parts):
+            raise ValueError()
         return parts
     except (ValueError, TypeError) as exc:
         raise HTTPException(422, "Invalid learning scope") from exc
@@ -349,7 +327,14 @@ def validate_subject(connection, household, capability, subject):
         row = one(connection, "SELECT id FROM recipes WHERE id=:r AND household_id=:h", r=recipe, h=household)
         if not row:
             raise HTTPException(404, "Recipe not found")
-        return
+        revisions = execute(connection, "SELECT document FROM revisions WHERE recipe_id=:r", r=recipe).scalars()
+        for document in revisions:
+            for line, req in document_requirements(json.loads(document)):
+                if req.get("id") == requirement:
+                    if not (line.get("optional") or req.get("optional")):
+                        raise HTTPException(422, "Requirement is not optional")
+                    return
+        raise HTTPException(404, "Optional requirement not found in this recipe")
     if capability == "measurement.estimate":
         from platform_app.catalog import visible
         food, state, form, basis, convention, context, source, target = parse_subject(subject, "estimate", 8)
@@ -434,7 +419,7 @@ CAPABILITIES = {"food.choice": "personal", "food.identity": "household", "food.s
                 "cook.optional": "personal", "measurement.accounting": "household"}
 ACTIONS = {"food.choice": {"cook.choice"}, "food.identity": {"food.selected"},
            "food.substitution": {"food.substituted"}, "stock.tracking": {"stock.setting"},
-           "purchase.size": {"purchase.size", "purchase.receive"},
+           "purchase.size": {"purchase.size", "purchase.package_chosen", "purchase.receive"},
            "display.personal_units": {"display.personal_units"}, "cook.optional": {"cook.optional"},
            "measurement.accounting": {"measurement.accounting"}, "measurement.estimate": {"measurement.evidence"}}
 
@@ -474,7 +459,10 @@ def operation(connection, actor, payload, action, perform):
     if prior:
         if prior["payload_hash"] != digest:
             raise HTTPException(409, "Operation key was used for different input")
-        return json.loads(prior["response"])
+        response = json.loads(prior["response"])
+        if response.get("_deleted"):
+            raise HTTPException(410, "This learning result was deleted")
+        return response
     result = perform()
     execute(connection, "INSERT INTO learning_operations VALUES (:a,:op,:hash,:response)",
             a=actor["id"], op=payload.operation_id, hash=digest, response=encode(result))
@@ -601,7 +589,7 @@ def explain_preference(connection, actor, capability, subject, available=None, e
         return result
     if capability == "stock.tracking":
         from platform_app.catalog import visible
-        from platform_app.stock import default_mode
+        from platform_app.stock import setting
         category = one(connection, """SELECT id FROM food_categories
             WHERE id=:id AND (household_id IS NULL OR household_id=:h)""", id=subject, h=household)
         if category:
@@ -621,12 +609,9 @@ def explain_preference(connection, actor, capability, subject, available=None, e
                             "reason": "Previous comparable category choices"}
             return result
         food = visible(connection, "foods", subject, household)
-        for kind, target in (("food", subject), ("category", food["category_id"])):
-            row = one(connection, """SELECT mode FROM stock_settings WHERE household_id=:h
-                AND scope=:s AND target=:t""", h=household, s=kind, t=target) if target else None
-            if row and row["mode"]:
-                return {**result, "value": row["mode"], "origin": "explicit_" + kind,
-                        "reason": "Household tracking setting"}
+        mode, origin, _ = setting(connection, household, subject)
+        if origin in ("food", "category"):
+            return {**result, "value": mode, "origin": "explicit_" + origin, "reason": "Household tracking setting"}
         manual = overrides(connection, household, owner, capability).get(food["category_id"])
         if manual:
             return {**result, "value": manual, "origin": "manual_category", "reason": "Saved category preference"}
@@ -635,7 +620,7 @@ def explain_preference(connection, actor, capability, subject, available=None, e
             return {**result, "value": entry["value"], "origin": "learned_category",
                     "counts": entry["counts"], "confidence": entry["confidence"],
                     "reason": "Previous comparable category choices"}
-        return {**result, "value": default_mode(food), "origin": "curated", "reason": "Curated tracking default"}
+        return {**result, "value": mode, "origin": "curated", "reason": "Curated tracking default"}
     if capability == "display.personal_units":
         row = one(connection, "SELECT mode FROM personal_display_preferences WHERE user_id=:a", a=actor["id"])
         if row:
@@ -710,9 +695,12 @@ def delete_learning(connection, actor, payload):
     execute(connection, """DELETE FROM learning_runs WHERE household_id=:h AND owner_id=:o AND capability=:c""",
             h=household, o=owner, c=payload.capability)
     actor_id = actor["id"] if CAPABILITIES[payload.capability] == "personal" else None
-    execute(connection, """DELETE FROM learning_operations WHERE
+    execute(connection, """UPDATE learning_operations SET response=:redacted WHERE
         (:a IS NULL OR actor_id=:a) AND actor_id IN (SELECT id FROM users WHERE household_id=:h)
-        AND json_extract(response,'$.capability')=:c""", a=actor_id, h=household, c=payload.capability)
+        AND json_extract(response,'$.capability')=:c AND
+        (json_type(response,'$.preferences') IS NOT NULL OR
+         (json_extract(response,'$.subject')=:s AND json_type(response,'$.value') IS NOT NULL))""",
+        a=actor_id, h=household, c=payload.capability, s=payload.subject, redacted=encode({"_deleted": True}))
     reset(connection, actor, payload)
     return {"capability": payload.capability, "subject": payload.subject, "deleted": len(ids)}
 

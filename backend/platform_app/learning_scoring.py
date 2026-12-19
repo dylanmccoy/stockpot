@@ -34,6 +34,7 @@ class Evidence:
     unconstrained: bool = False
     reference: str | None = None
     supersedes: str | None = None
+    excluded: bool = False
 
 
 class Scores:
@@ -100,6 +101,8 @@ def replay(items, rule):
             scores = Scores(rule)
             for prior in active_items:
                 scores.add(prior)
+        if item.excluded:
+            continue
         counts["total"] += 1
         counts[item.choice] += 1
         if item.choice == "automatic":

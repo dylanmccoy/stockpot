@@ -227,7 +227,16 @@ def update(engine, actor, identity, payload):
                     raise HTTPException(422, "A package count requires a package size")
                 planned = {"package_size": None, "packages": None, "purchase_amount": None}
             guard_received(line, unit, planned)
+            previous_size = line.get("package_size")
             line.update(**planned, unit=unit, selected=edit.selected)
+            if (not edit.remember_size and line.get("food_id") and unit and planned["package_size"]
+                    and planned["package_size"] != previous_size):
+                record(c, "grocery:" + payload.operation_id, "purchase.package_chosen." + line["id"], Observation(
+                    actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+                    action="purchase.package_chosen", source=line["food_id"], revision=draft["revision_id"],
+                    result=encode({"food_id": line["food_id"], "unit": unit, "state": line.get("state") or "",
+                                   "basis": line.get("basis") or "", "size": planned["package_size"]}),
+                    choice="deliberate"))
             if edit.remember_size:
                 if not line.get("food_id") or not unit or not line.get("package_size"):
                     raise HTTPException(422, "Choose a food and package size before remembering it")

@@ -211,6 +211,24 @@ def token(unit, convention):
     return (info[1], info[2]) if info else ("opaque:" + key(unit or ""), F(1))
 
 
+def comparable_measurement_ratio(record):
+    """Return a normalized mass/volume ratio for an actual comparable measurement."""
+    from platform_app.measurements import unit_info
+    source, target = record["from_amount"], record["to_amount"]
+    src = unit_info(source.get("unit"), record["convention"])
+    dst = unit_info(target.get("unit"), record["convention"])
+    if not src or not dst or {src[1], dst[1]} != {"mass", "volume"}:
+        return None
+    ratio = None
+    if (record["provenance"] == "measured" and record["certainty"] == "exact"
+            and not source.get("approximate") and not target.get("approximate")
+            and not record.get("unit_kind") and not record.get("package_size")):
+        a, b = scalar_ratio(source), scalar_ratio(target)
+        if a and b:
+            ratio = str(b * dst[2] / (a * src[2]))
+    return src[1], dst[1], ratio
+
+
 def resolve(amount, target, convention, evidence, *, state="", basis="consumption", context=""):
     """Resolve scoped evidence with bounded paths and interval factors."""
     if amount.get("kind", "measured") != "measured" or amount.get("sum"):

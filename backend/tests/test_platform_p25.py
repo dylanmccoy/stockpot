@@ -640,3 +640,98 @@ def test_concurrent_rule_retries_share_one_version(tmp_path):
                               params={"capability": "food.choice"}).json()["versions"]
         assert [item["version"] for item in versions] == [1, 2]
     app.state.engine.dispose()
+def test_deleted_evidence_cannot_be_restored_by_retries(tmp_path):
+    db = tmp_path / "learning.sqlite"
+    with TestClient(create_app(db, "fixture")) as client:
+        auth = register(client)
+        recipe = onion_recipe(client, auth)
+        options = ["food:yellow-onion", "food:red-onion"]
+        for _ in range(2):
+            historical_choice(db, "alice", recipe, "food:yellow-onion", options)
+        rule = {"operation_id": op(), "capability": "food.choice", "rule": {"minimum_deliberate": 1}}
+        saved_rule = client.post("/api/learning/rules", headers=auth, json=rule).json()
+        override = {"operation_id": op(), "capability": "food.choice", "subject": "food:onion",
+                    "value": "food:red-onion"}
+        assert client.post("/api/learning/override", headers=auth, json=override).status_code == 200
+        run_request = {"operation_id": op(), "capability": "food.choice", "version": 1}
+        assert client.post("/api/learning/replay", headers=auth, json=run_request).status_code == 200
+        deletion = {"operation_id": op(), "capability": "food.choice", "subject": "food:onion"}
+        deleted = client.post("/api/learning/delete", headers=auth, json=deletion).json()
+        assert deleted["deleted"] == 2
+        assert client.post("/api/learning/rules", headers=auth, json=rule).json() == saved_rule
+        assert client.post("/api/learning/override", headers=auth, json=override).status_code == 410
+        assert client.post("/api/learning/replay", headers=auth, json=run_request).status_code == 410
+        assert client.post("/api/learning/override", headers=auth, json={**override, "value": None}).status_code == 409
+        historical_choice(db, "alice", recipe, "food:red-onion", options)
+        assert client.post("/api/learning/delete", headers=auth, json=deletion).json() == deleted
+        assert len(client.get("/api/learning/export", headers=auth,
+                              params={"capability": "food.choice"}).json()["observations"]) == 1
+
+
+def test_scope_keys_reject_noncanonical_and_foreign_requirements(tmp_path):
+    with TestClient(create_app(tmp_path / "learning.sqlite", "fixture")) as client:
+        auth = register(client)
+        recipe = onion_recipe(client, auth)
+        requirement = recipe["document"]["ingredients"][0]["interpretation"]["requirements"][0]["id"]
+        spaced = 'purchase:["food:flour", "g", "", ""]'
+        assert post(client, auth, "reset", capability="purchase.size", subject=spaced).status_code == 422
+        invalid = 'optional:["' + recipe["id"] + '","foreign"]'
+        assert post(client, auth, "reset", capability="cook.optional", subject=invalid).status_code == 404
+        required = 'optional:["' + recipe["id"] + '","' + requirement + '"]'
+        assert post(client, auth, "override", capability="cook.optional", subject=required, value="omit").status_code == 422
+
+
+def test_partial_receipts_do_not_train_package_size(tmp_path):
+    from tests.test_platform_p18 import choice, draft, line_for, mark, purchase_size, quantity, receive, recipe
+
+    with TestClient(create_app(tmp_path / "learning.sqlite", "fixture")) as client:
+        auth = register(client)
+        purchase_size(client, auth, "food:flour", "g", "500")
+        for _ in range(2):
+            quantity(client, auth, "food:flour", "0")
+            r = recipe(client, auth, [("1500 g flour", [choice("Wheat flour", "flour", "1500")], False)])
+            current = mark(client, auth, draft(client, auth, r))
+            line = line_for(current, "food:flour")
+            assert receive(client, auth, current, [{"id": line["id"], "packages": 1}]).status_code == 200
+        pref = replay(client, auth, "purchase.size")["preferences"][0]
+        assert pref["counts"]["deliberate"] == 1 and pref["value"] is None
+
+
+def test_disabled_measurement_correction_invalidates_old_evidence(tmp_path):
+    with TestClient(create_app(tmp_path / "learning.sqlite", "fixture")) as client:
+        auth = register(client)
+        data = {"food": "Wheat flour", "food_id": "food:flour", "state": "sifted", "convention": "metric",
+                "basis": "consumption", "context": "level", "source": "scale",
+                "from_amount": {"value": "1", "unit": "cup"}, "to_amount": {"value": "125", "unit": "g"},
+                "certainty": "exact", "provenance": "measured"}
+        def measure(**changes):
+            response = client.post("/api/measurements/evidence", headers=auth,
+                                   json={**data, **changes, "operation_id": op()})
+            assert response.status_code == 200, response.text
+            return response.json()["id"]
+        first = measure()
+        measure()
+        assert replay(client, auth, "measurement.estimate")["preferences"][0]["value"] == "1/2"
+        assert post(client, auth, "control", capability="measurement.estimate", enabled=False).status_code == 200
+        measure(supersedes=first, to_amount={"value": "130", "unit": "g"})
+        assert post(client, auth, "control", capability="measurement.estimate", enabled=True).status_code == 200
+        run = replay(client, auth, "measurement.estimate")
+        assert run["preferences"][0]["counts"]["deliberate"] == 1
+        assert run["preferences"][0]["value"] is None
+        assert run["score"]["disabled_excluded"] == 1
+def test_explicit_package_edits_train_without_remembering(tmp_path):
+    from tests.test_platform_p18 import choice, draft, line_for, purchase_size, recipe
+
+    with TestClient(create_app(tmp_path / "learning.sqlite", "fixture")) as client:
+        auth = register(client)
+        purchase_size(client, auth, "food:flour", "g", "500")
+        for _ in range(2):
+            r = recipe(client, auth, [("1500 g flour", [choice("Wheat flour", "flour", "1500")], False)])
+            current = draft(client, auth, r)
+            line = line_for(current, "food:flour")
+            response = client.put("/api/groceries/" + current["id"], headers=auth, json={
+                "operation_id": op(), "version": current["version"], "lines": [{
+                    "id": line["id"], "selected": True, "unit": "g", "package_size": "750", "packages": 2}]})
+            assert response.status_code == 200, response.text
+        pref = replay(client, auth, "purchase.size")["preferences"][0]
+        assert pref["value"] == "750" and pref["counts"]["deliberate"] == 3
