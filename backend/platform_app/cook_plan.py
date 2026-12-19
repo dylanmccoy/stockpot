@@ -76,10 +76,31 @@ def requirements(document):
             yield line, requirement
 
 
+def choice_label(choice):
+    food = choice["food"]
+    state = (choice.get("state") or "").strip()
+    if state and not food.casefold().startswith(state.casefold() + " "):
+        return state + " " + food
+    return food
+
+
+def amount_label(amount, convention):
+    return convert_amount(amount, convention, "original")["text"]
+
+
+def package_details(package, convention):
+    parts = []
+    while package:
+        parts.append(amount_label(package, convention))
+        package = package.get("package")
+    return " × ".join(parts)
+
+
 def resolve_plan(document, scale="1", selections=None):
     multiplier = factor(scale)
     selections = selections or {}
-    resolved, normalized, replacements, known = [], {}, {}, set()
+    resolved, normalized, adjustments, known = [], {}, [], set()
+    convention = document.get("convention") or "us_customary"
     for line, requirement in requirements(document):
         choices = requirement["choices"]
         identity = requirement["id"]
@@ -94,8 +115,8 @@ def resolve_plan(document, scale="1", selections=None):
             raise HTTPException(422, "Choice does not belong to this requirement")
         if not selection.included and not requirement.get("optional"):
             raise HTTPException(422, "Only optional requirements can be omitted")
-        if not selection.explicit and (choice != choices[0] or not selection.included or selection.substitute or selection.scale_mode != "normal"):
-            raise HTTPException(422, "Changed choices must be explicit")
+        if not selection.explicit and (choice != choices[0] or not selection.included or selection.substitute):
+            raise HTTPException(422, "Changed food choices must be explicit")
         if selection.substitute is not None and not selection.substitute.strip():
             raise HTTPException(422, "Substitute cannot be blank")
         subfactor = factor(selection.substitution_factor)
@@ -104,10 +125,28 @@ def resolve_plan(document, scale="1", selections=None):
         effective = (multiplier if selection.scale_mode == "normal" else Fraction(1)
                      if selection.scale_mode == "fixed" else factor(selection.custom_factor))
         normalized[identity] = selection.model_dump()
-        food = selection.substitute or choice["food"]
+        food = selection.substitute or choice_label(choice)
         amount = scale_amount(choice["amount"], effective * subfactor)
-        convention = document.get("convention") or "us_customary"
         display = convert_amount(amount, convention, "original")
+        details = []
+        if not selection.substitute:
+            for field in ("size", "form_constraint", "basis"):
+                value = choice.get(field)
+                if value and (field != "basis" or value != "consumption"):
+                    details.append(field.replace("_", " ") + ": " + value)
+            if choice.get("package"):
+                details.append("Package contents: " + package_details(choice["package"], convention))
+            if choice.get("per_item"):
+                details.append("Per item: " + amount_label(choice["per_item"], convention))
+            for equivalent in choice.get("equivalents") or []:
+                details.append("Equivalent: " + amount_label(scale_amount(equivalent["amount"], effective), convention))
+            if choice.get("yield"):
+                y = choice["yield"]
+                details.append("Usable " + y["state"] + ": " + amount_label(scale_amount(y["amount"], effective), convention))
+            for additional in choice.get("additional") or []:
+                details.append("Additional " + amount_label(scale_amount(additional, effective), convention) + " for " + additional["purpose"])
+        else:
+            details.append("Personal substitution. Verify package, yield and conversion evidence for this food.")
         practical = None
         if re.fullmatch(r"(?:whole )?eggs?", food.strip(), re.I) and amount.get("value") and (
             not amount.get("unit") or amount.get("unit") in ("unit", "egg", "eggs", "count")
@@ -116,45 +155,40 @@ def resolve_plan(document, scale="1", selections=None):
             if n.denominator != 1:
                 practical = f"Buy {(-(-n.numerator // n.denominator))} whole eggs"
         resolved.append({"id": identity, "line_id": line["id"], "original": line["text"],
-                         "food": food, "choices": [{"id": c["id"], "food": c["food"]} for c in choices],
+                         "food": food, "choices": [{"id": c["id"], "food": choice_label(c)} for c in choices],
                          "optional": requirement.get("optional", False), "included": selection.included,
                          "explicit": selection.explicit, "stock": "unknown", "amount": amount,
                          "display": display["text"], "estimated": display["estimated"], "practical": practical,
-                         "selection": selection.model_dump()})
-        original = choices[0]["food"]
-        names = [original]
-        state = choices[0].get("state")
-        if state and not original.casefold().startswith(state.casefold() + " "):
-            names.append(state + " " + original)
-        for name in names:
-            replacements.setdefault(name.casefold(), []).append(
-                (name, food if selection.included else None))
+                         "details": details, "selection": selection.model_dump()})
+        if (not selection.included or choice != choices[0] or selection.substitute
+                or effective != 1):
+            original = choice_label(choices[0])
+            description = ("Omit " + original if not selection.included else
+                           "Use " + food + " · " + display["text"])
+            names = {original, choices[0]["food"], choice_label(choice), choice["food"]}
+            adjustments.append({"requirement_id": identity, "description": description, "names": names})
     if set(selections) - known:
         raise HTTPException(422, "Unknown requirement in plan")
     steps = []
-    # Replace only literal food mentions. Ambiguous mentions remain visible for manual review.
+    # Keep source instructions intact. Literal mentions are hints, never links.
     for step in document.get("steps", []):
-        text = step["text"]
-        names = [matches[0][0] for matches in replacements.values()
-                 if len({target for _, target in matches}) == 1]
-        targets = {name.casefold(): replacements[name.casefold()][0][1] for name in names}
-        if names:
-            pattern = r"(?<!\w)(?:" + "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True)) + r")(?!\w)"
-            def replace(match):
-                target = targets[match.group().casefold()]
-                if target is not None and target.casefold() == match.group().casefold():
-                    return match.group()
-                return target if target is not None else "[omit " + match.group() + "]"
-            text = re.sub(pattern, replace, text, flags=re.I)
-        steps.append({**step, "planned_text": text})
-    unresolved = [{"line_id": line.get("id"), "text": line["text"]} for line in document.get("ingredients", [])
+        notes = []
+        for adjustment in adjustments:
+            if any(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", step["text"], re.I)
+                   for name in adjustment["names"] if name):
+                notes.append(adjustment["description"])
+        steps.append({**step, "planned_text": step["text"], "adjustments": notes})
+    unresolved = [{"line_id": line.get("id"), "text": line["text"],
+                   "fragments": (line.get("interpretation") or {}).get("unresolved") or []}
+                  for line in document.get("ingredients", [])
                   if line.get("unresolved") or not line.get("interpretation")
                   or (line.get("interpretation") or {}).get("needs_review")
                   or (line.get("interpretation") or {}).get("unresolved")
+                  or not (line.get("interpretation") or {}).get("requirements")
                   or ((line.get("interpretation") or {}).get("source_text") and
                       line["interpretation"]["source_text"] != line["text"])]
     return {"scale": scale, "selections": normalized, "requirements": resolved, "steps": steps,
-            "unresolved": unresolved, "stock": "unknown"}
+            "adjustments": [a["description"] for a in adjustments], "unresolved": unresolved, "stock": "unknown"}
 
 
 def read_plan(connection, actor, recipe_id):
@@ -218,14 +252,19 @@ def save_plan(engine, actor, recipe_id, payload):
         previous = json.loads(row["data"])["selections"] if row else {}
         for req in result["requirements"]:
             selection = req["selection"]
-            if not selection["explicit"] or previous.get(req["id"]) == selection:
+            prior_selection = previous.get(req["id"])
+            food_fields = ("choice_id", "included", "explicit", "substitute", "substitution_factor")
+            if not selection["explicit"] or (prior_selection and all(
+                prior_selection.get(k) == selection.get(k) for k in food_fields
+            )):
                 continue
             record(connection, payload.operation_id, "cook.choice." + req["id"], Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
                 action="cook.choice", source=recipe_id, revision=payload.revision_id,
-                alternatives=[c["id"] for c in req["choices"]] + (["omit"] if req["optional"] else []), result=encode({
+                suggestion=req["choices"][0]["id"], alternatives=[c["id"] for c in req["choices"]] + (["omit"] if req["optional"] else []), result=encode({
                     "choice": selection["choice_id"], "included": selection["included"],
-                    "substitute": selection["substitute"], "stock": "unknown"}), choice="deliberate"))
+                    "substitute": selection["substitute"], "substitution_factor": selection["substitution_factor"],
+                    "stock": "unknown"}), choice="deliberate"))
         response = {"id": recipe_id, "version": version, "revision_id": payload.revision_id,
                     "current_revision": current["revision_id"], **result}
         remember(connection, actor, payload.operation_id, fingerprint, recipe_id, response)
@@ -251,7 +290,7 @@ def delete_plan(engine, actor, recipe_id, payload):
             raise HTTPException(409, "Plan changed. Reload before discarding.")
         execute(connection, "DELETE FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
                 actor=actor["id"], recipe=recipe_id)
-        result = {"deleted": True}
+        result = {"id": recipe_id, "deleted": True}
         remember(connection, actor, payload.operation_id, fingerprint, recipe_id, result)
         return result
 

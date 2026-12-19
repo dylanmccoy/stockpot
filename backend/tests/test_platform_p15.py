@@ -60,7 +60,9 @@ def test_choices_scale_instructions_persistence_and_isolation(tmp_path):
         assert preview["requirements"][0]["practical"] == "Buy 2 whole eggs"
         assert Fraction(preview["requirements"][1]["amount"]["value"]) == Fraction(3, 4)
         assert len([r for r in preview["requirements"] if r["id"] == herb["id"] and r["included"]]) == 1
-        assert preview["steps"][0]["planned_text"] == "Add dried oregano and [omit parsley] to the egg."
+        assert preview["steps"][0]["planned_text"] == "Add fresh oregano and parsley to the egg."
+        assert "Omit parsley" in preview["steps"][0]["adjustments"]
+        assert any("Use dried oregano" in x for x in preview["steps"][0]["adjustments"])
         assert client.get(url, headers=auth).json()["version"] == 0
         saved = client.put(url, headers=auth, json={**body, "operation_id": "save"})
         assert saved.status_code == 200, saved.text
@@ -89,7 +91,8 @@ def test_validation_scaling_and_unlinked_instructions():
     plan = resolve_plan(document, "3/2", {"req": {"choice_id": "c", "scale_mode": "custom", "custom_factor": "2",
         "substitute": "lentils", "substitution_factor": "1/2", "explicit": True}})
     assert plan["requirements"][0]["amount"]["value"] == "2"
-    assert plan["steps"][0]["planned_text"] == "Simmer lentils for 10 minutes."
+    assert plan["steps"][0]["planned_text"] == "Simmer beans for 10 minutes."
+    assert any("Use lentils" in x for x in plan["steps"][0]["adjustments"])
     from fastapi import HTTPException
     import pytest
     for selection in ({"choice_id": "foreign"}, {"choice_id": "c", "included": False, "explicit": True},
@@ -120,7 +123,79 @@ def test_concurrent_save_backup_and_discard(tmp_path):
             login = after.post("/api/login", json={"username": "alice", "password": "password123"})
             restored_auth = {"Authorization": "Bearer " + login.json()["token"]}
             assert after.get(url, headers=restored_auth).json()["scale"] == "2"
-        assert client.request("DELETE", url, headers=auth, json={"operation_id": "discard", "version": plan["version"]}).status_code == 200
+        retry = client.request("DELETE", url, headers=auth, json={"operation_id": "discard", "version": plan["version"]})
+        assert retry.status_code == 200 and retry.json() == {"id": recipe["id"], "deleted": True}
         assert client.get(url, headers=auth).json()["version"] == 0
         assert client.request("DELETE", url, headers=auth, json={"operation_id": "discard", "version": plan["version"]}).status_code == 200
 
+
+
+def test_structured_forms_packages_partial_needs_and_unicode():
+    document = {"ingredients": [
+        {"id": "herb", "text": "oregano", "interpretation": {"requirements": [
+            {"id": "r", "choices": [
+                {"id": "fresh", "food": "oregano", "state": "fresh", "amount": {"value": "1", "unit": "tsp"}},
+                {"id": "dried", "food": "oregano", "state": "dried", "amount": {"value": "1/3", "unit": "tsp"}}]}]}},
+        {"id": "can", "text": "2 cans oil plus extra", "interpretation": {"unresolved": ["extra unknown"], "requirements": [
+            {"id": "c", "choices": [{"id": "oil", "food": "oil", "amount": {"value": "2", "unit": "can"},
+                "package": {"value": "400", "unit": "g"}, "additional": [{"kind": "as_needed", "purpose": "greasing"}]}]}]}},
+        {"id": "unknown", "text": "mystery", "interpretation": {"requirements": [], "unresolved": []}},
+        {"id": "spinach", "text": "spinach", "interpretation": {"requirements": [
+            {"id": "s", "choices": [{"id": "sp", "food": "spinach", "amount": {"value": "1", "unit": "cup"}}]}]}}],
+        "steps": [{"id": "step", "text": "Add fresh oregano and spİnach."}]}
+    plan = resolve_plan(document, "3/2", {"r": {"choice_id": "dried", "explicit": True}})
+    assert [c["food"] for c in plan["requirements"][0]["choices"]] == ["fresh oregano", "dried oregano"]
+    assert plan["requirements"][0]["food"] == "dried oregano"
+    assert plan["requirements"][0]["amount"]["value"] == "1/2"
+    assert "Package contents: 400 g" in plan["requirements"][1]["details"]
+    assert "Additional as needed for greasing" in plan["requirements"][1]["details"]
+    assert {r["line_id"] for r in plan["unresolved"]} == {"can", "unknown"}
+    assert plan["steps"][0]["text"] == "Add fresh oregano and spİnach."
+    assert any("Use dried oregano" in n for n in plan["steps"][0]["adjustments"])
+
+
+def test_scaling_does_not_pin_or_record_food_choice(tmp_path):
+    app = create_app(tmp_path / "platform.sqlite", "fixture")
+    with TestClient(app) as client:
+        auth, _, recipe = setup(client)
+        url = "/api/recipes/" + recipe["id"] + "/cook-plan"
+        plan = client.get(url, headers=auth).json()
+        selections = plan["selections"]
+        herb = plan["requirements"][1]
+        selections[herb["id"]]["scale_mode"] = "fixed"
+        saved = client.put(url, headers=auth, json={"operation_id": "scale", "revision_id": plan["revision_id"],
+            "version": 0, "scale": "2", "selections": selections})
+        assert saved.status_code == 200, saved.text
+        assert not saved.json()["selections"][herb["id"]]["explicit"]
+        with app.state.engine.connect() as c:
+            events = c.execute(text("SELECT envelope FROM observations")).scalars().all()
+            assert not any(json.loads(e)["action"] == "cook.choice" for e in events)
+
+
+def test_pinned_revision_archive_and_purge_dependency(tmp_path):
+    app = create_app(tmp_path / "platform.sqlite", "fixture")
+    with TestClient(app) as client:
+        auth, _, recipe = setup(client)
+        base = "/api/recipes/" + recipe["id"]
+        plan = client.get(base + "/cook-plan", headers=auth).json()
+        saved = client.put(base + "/cook-plan", headers=auth, json={"operation_id": "plan",
+            "revision_id": plan["revision_id"], "version": 0, "scale": "2", "selections": {}}).json()
+        updated = client.put(base, headers=auth, json={"operation_id": "edit", "base_revision": recipe["revision_id"],
+            "document": {**recipe["document"], "title": "Updated omelette"}})
+        assert updated.status_code == 200, updated.text
+        latest = updated.json()
+        pinned = client.get(base + "/cook-plan", headers=auth).json()
+        assert pinned["revision_id"] == recipe["revision_id"] and pinned["current_revision"] == latest["revision_id"]
+        assert pinned["scale"] == "2"
+        archived = client.post(base + "/archive", headers=auth, json={"operation_id": "archive",
+            "base_revision": latest["revision_id"]}).json()
+        assert client.put(base + "/cook-plan", headers=auth, json={"operation_id": "archived",
+            "revision_id": pinned["revision_id"], "version": saved["version"], "scale": "3"}).status_code == 409
+        deps = client.get(base + "/dependencies", headers=auth).json()
+        assert deps["dependent_cook_plans"] == 1
+        purge = {"operation_id": "purge", "base_revision": archived["revision_id"], "confirmation": deps["confirmation"]}
+        assert client.post(base + "/purge", headers=auth, json=purge).status_code == 409
+        assert client.request("DELETE", base + "/cook-plan", headers=auth,
+            json={"operation_id": "discard", "version": saved["version"]}).status_code == 200
+        deps = client.get(base + "/dependencies", headers=auth).json()
+        assert client.post(base + "/purge", headers=auth, json={**purge, "confirmation": deps["confirmation"]}).status_code == 200

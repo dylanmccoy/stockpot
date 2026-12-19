@@ -9,13 +9,14 @@ type Requirement = {
   id: string; line_id: string; original: string; food: string;
   choices: Array<{ id: string; food: string }>;
   optional: boolean; included: boolean; explicit: boolean; stock: string;
-  display: string; estimated: boolean; practical: string | null; selection: Selection;
+  display: string; estimated: boolean; practical: string | null; details: string[]; selection: Selection;
 };
 type Plan = {
   version: number; revision_id: string; current_revision: string; scale: string;
   selections: Record<string, Selection>; requirements: Requirement[];
-  steps: Array<{ id: string; text: string; planned_text: string }>;
-  unresolved: Array<{ line_id: string; text: string }>;
+  steps: Array<{ id: string; text: string; planned_text: string; adjustments: string[] }>;
+  adjustments: string[];
+  unresolved: Array<{ line_id: string; text: string; fragments?: string[] }>;
 };
 
 export function CookPlanPanel({ recipe, onUnauthorized }: { recipe: Recipe; onUnauthorized: () => void }) {
@@ -101,14 +102,16 @@ export function CookPlanPanel({ recipe, onUnauthorized }: { recipe: Recipe; onUn
               <label>Choice for requirement {index + 1}<select value={s.choice_id} onChange={e => update(req.id, { choice_id: e.target.value, explicit: true, substitute: null, substitution_factor: "1" })}>
                 {req.choices.map(c => <option key={c.id} value={c.id}>{c.food}</option>)}
               </select></label>
+              {s.choice_id === req.choices[0].id && s.included && !s.substitute && <label><input type="checkbox" checked={s.explicit}
+                onChange={e => update(req.id, { explicit: e.target.checked })} /> Pin this default choice</label>}
               <label>Personal substitute (optional)<input value={s.substitute ?? ""} maxLength={100} onChange={e => update(req.id, {
                 substitute: e.target.value || null, explicit: true, substitution_factor: e.target.value ? s.substitution_factor : "1",
               })} /></label>
               {s.substitute !== null && <label>Substitute quantity multiplier<input value={s.substitution_factor} maxLength={20} onChange={e => update(req.id, { substitution_factor: e.target.value, explicit: true })} /></label>}
-              <label>Scaling for this requirement<select value={s.scale_mode} onChange={e => update(req.id, { scale_mode: e.target.value as Selection["scale_mode"], explicit: true })}>
+              <label>Scaling for this requirement<select value={s.scale_mode} onChange={e => update(req.id, { scale_mode: e.target.value as Selection["scale_mode"] })}>
                 <option value="normal">Use cooking scale</option><option value="fixed">Keep original amount</option><option value="custom">Custom multiplier</option>
               </select></label>
-              {s.scale_mode === "custom" && <label>Custom multiplier<input value={s.custom_factor} maxLength={20} onChange={e => update(req.id, { custom_factor: e.target.value, explicit: true })} /></label>}
+              {s.scale_mode === "custom" && <label>Custom multiplier<input value={s.custom_factor} maxLength={20} onChange={e => update(req.id, { custom_factor: e.target.value })} /></label>}
             </fieldset>;
           })}
           <button onClick={() => void perform(preview)}>Preview plan</button>
@@ -121,11 +124,16 @@ export function CookPlanPanel({ recipe, onUnauthorized }: { recipe: Recipe; onUn
           {r.food} · {r.estimated ? "Approximately " : ""}{r.display}
           {r.practical && <span> · Practical suggestion · {r.practical}</span>}
           {r.optional && <span> · Optional</span>}
+          {!!r.details?.length && <ul>{r.details.map((detail, i) => <li key={i}>{detail}</li>)}</ul>}
         </li>)}</ul>
-        {!!plan.unresolved.length && <><h4>Unresolved needs</h4><ul>{plan.unresolved.map((r, i) => <li key={r.line_id ?? i}>{r.text}</li>)}</ul></>}
+        {!!plan.unresolved.length && <><h4>Unresolved needs</h4><ul>{plan.unresolved.map((r, i) => <li key={r.line_id ?? i}>{r.text}
+          {r.fragments?.map((fragment, j) => <span key={j}> · {fragment}</span>)}</li>)}</ul></>}
         <h4>Planned steps</h4>
-        <ol>{plan.steps.map(s => <li key={s.id}>{s.planned_text}</li>)}</ol>
-        <p>Only literal ingredient mentions are updated in steps. Check other instructions for your substitutions.</p>
+        <ol>{plan.steps.map(s => <li key={s.id}><span>{s.planned_text}</span>
+          {!!s.adjustments?.length && <ul>{s.adjustments.map((a, i) => <li key={i}>Plan adjustment · {a}</li>)}</ul>}
+        </li>)}</ol>
+        {!!plan.adjustments?.length && <><h4>Plan adjustments</h4><ul>{plan.adjustments.map((a, i) => <li key={i}>{a}</li>)}</ul></>}
+        <p>Steps retain the source wording. Check adjustments against each step, especially when quantities or substitutions are mentioned.</p>
         <button disabled={busy} onClick={() => void perform(load)}>Reload saved plan</button>
         {!!plan.version && (confirmDiscard ? <div>
           <p>Discard your saved choices and return to the current recipe?</p>
