@@ -60,11 +60,13 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     if (serial === inventoryRequest.current) setFoods(rows);
   }
   useEffect(() => {
-    const serial = ++inventoryRequest.current;
+    const inventory = inventoryRequest;
+    const histories = historyRequest;
+    const serial = ++inventory.current;
     void request<Food[]>("/stock?q=&view=available").then(rows => {
       if (serial === inventoryRequest.current) setFoods(rows);
     }).catch(e => { if (serial === inventoryRequest.current) setError(String(e)); });
-    return () => { inventoryRequest.current++; historyRequest.current++; };
+    return () => { inventory.current++; histories.current++; };
   }, []);
   function resetDraft() {
     setAction("recalibrate"); setAmount(""); setPackageSize(""); setUnit("g");

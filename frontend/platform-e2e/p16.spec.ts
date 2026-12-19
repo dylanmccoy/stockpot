@@ -22,9 +22,22 @@ test("physical stock checks protect later counts across reload", async ({ page, 
   await page.getByRole("button", { name: "Browse tracking settings" }).press("Enter");
   await page.getByRole("button", { name: /Butter · quantity/ }).first().press("Enter");
   await expect(page.getByText(/Physical count/)).toBeVisible();
+  await page.getByLabel("Change type").selectOption("remove");
+  await page.getByLabel("Quantity", { exact: true }).fill("100");
+  await page.getByLabel("Reason").fill("Used for dinner");
+  await page.getByRole("button", { name: "Save stock change" }).press("Enter");
+  await expect(page.getByText("Stock change saved.")).toBeVisible();
+  await page.getByLabel("Quantity", { exact: true }).fill("500");
+  await page.getByLabel("Reason").fill("Later physical check");
+  await page.getByRole("button", { name: "Save stock change" }).press("Enter");
+  await expect(page.getByText("Later physical check")).toBeVisible();
+  await page.getByLabel("Reason").fill("Undo earlier deduction");
+  await page.getByRole("listitem").filter({ hasText: "Used for dinner" })
+    .getByRole("button", { name: "Reverse change" }).press("Enter");
+  await expect(page.getByRole("alert")).toContainText("later check");
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
-  const result = await request.get("http://127.0.0.1:8019/api/stock/history/food:butter", {
+  const result = await request.get("/api/stock/history/food:butter", {
     headers: { Authorization: "Bearer " + token },
   });
-  expect((await result.json())[0].after_value).toBe("600");
+  expect((await result.json())[0].after_value).toBe("500");
 });
