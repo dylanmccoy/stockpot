@@ -12,6 +12,9 @@ import {
   type Document,
 } from "./api";
 
+type PendingCorrection = { id: string; revision: string; document: Document };
+type CachedImport = { document: Document; pending: PendingCorrection | null };
+
 type ImportItem = { id: string; title?: string; state: "review" | "approved" | "rejected" };
 type ImportDraft = ImportItem & {
   revision: string;
@@ -57,20 +60,41 @@ export function ImportWorkspace({
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const keys = useRef(new Map<string, string>());
+  const pending = useRef<PendingCorrection | null>(null);
   const [previous, setPrevious] = useState<ImportDraft | null>(null);
   const [latest, setLatest] = useState<ImportDraft | null>(null);
   const token = sessionStorage.getItem("platform-token");
-  const adopt = useCallback((value: ImportDraft) => {
-    const cached = value.state === "review" ? readPrivateDraft<Document>("import:" + value.id, value.revision, token) : null;
+  const adopt = useCallback(async (value: ImportDraft) => {
+    const scope = "import:" + value.id;
+    const cached = value.state === "review" ? readPrivateDraft<CachedImport>(scope, value.revision, token) : null;
+    pending.current = cached?.value.pending ?? null;
+    if (cached && cached.revision !== value.revision && pending.current) {
+      const sent = pending.current;
+      try {
+        const receipt = await request<ImportDraft>("/imports/" + value.id, "PUT", {
+          operation_id: sent.id, revision: sent.revision, document: sent.document,
+        });
+        if (token !== sessionStorage.getItem("platform-token")) return;
+        if (receipt.revision === value.revision &&
+            JSON.stringify(canonicalizeDraftGroups(cached.value.document)) === JSON.stringify(sent.document)) {
+          removePrivateDraft(scope, cached.revision);
+          pending.current = null;
+          setDraft(value); setDocument(value.document); setLatest(null);
+          return;
+        }
+      } catch { /* The latest review still needs an explicit comparison. */ }
+      pending.current = null;
+    }
+    if (token !== sessionStorage.getItem("platform-token")) return;
     setDraft(cached ? { ...value, revision: cached.revision } : value);
-    setDocument(cached?.value ?? value.document);
+    setDocument(cached?.value.document ?? value.document);
     setLatest(cached && cached.revision !== value.revision ? value : null);
   }, [token]);
   useEffect(() => {
     if (!draft || !document || draft.state !== "review") return;
     const scope = "import:" + draft.id;
-    if (JSON.stringify(document) === JSON.stringify(draft.document) && !latest) removePrivateDraft(scope, draft.revision);
-    else writePrivateDraft(scope, draft.revision, token, document);
+    if (JSON.stringify(document) === JSON.stringify(draft.document) && !latest && !pending.current) removePrivateDraft(scope, draft.revision);
+    else writePrivateDraft(scope, draft.revision, token, { document, pending: pending.current });
   }, [draft, document, latest, token]);
 
   function key(signature: string) {
@@ -104,7 +128,7 @@ export function ImportWorkspace({
   }
   async function open(id: string) {
     const value = await request<ImportDraft>("/imports/" + id);
-    adopt(value);
+    await adopt(value);
     setReviewedConflicts(false);
     setMatches([]);
   }
@@ -114,7 +138,7 @@ export function ImportWorkspace({
       request<ImportDraft>("/imports/" + initialId)
         .then((value) => {
           if (active) {
-            adopt(value);
+            void adopt(value);
           }
         })
         .catch(() => {
@@ -211,27 +235,32 @@ export function ImportWorkspace({
     if (!draft || !document) throw new Error("No draft");
     if (latest) throw new Error("Review the latest revision before saving your edits.");
     const normalizedDocument = canonicalizeDraftGroups(document);
-    if (JSON.stringify(normalizedDocument) === JSON.stringify(draft.document))
+    if (!pending.current && JSON.stringify(normalizedDocument) === JSON.stringify(draft.document))
       return draft;
-    const signature = JSON.stringify([
-      "edit",
-      draft.id,
-      draft.revision,
-      normalizedDocument,
-    ]);
+    if (!pending.current || pending.current.revision !== draft.revision) {
+      const signature = JSON.stringify(["edit", draft.id, draft.revision, normalizedDocument]);
+      pending.current = { id: key(signature), revision: draft.revision, document: normalizedDocument };
+    }
+    const sent = pending.current;
+    writePrivateDraft("import:" + draft.id, draft.revision, token, { document, pending: sent });
     try {
       const result = await request<ImportDraft>("/imports/" + draft.id, "PUT", {
-        operation_id: key(signature),
-        revision: draft.revision,
-        document: normalizedDocument,
+        operation_id: sent.id, revision: sent.revision, document: sent.document,
       });
       removePrivateDraft("import:" + draft.id, draft.revision);
+      pending.current = null;
       setDraft(result);
+      if (JSON.stringify(normalizedDocument) !== JSON.stringify(sent.document)) {
+        setLatest(result);
+        throw new Error("The previous correction was saved. Review the latest revision before saving further edits.");
+      }
       setDocument(result.document);
       return result;
     } catch (e) {
-      if (e instanceof RequestError && e.status === 409)
+      if (e instanceof RequestError && e.status === 409) {
+        pending.current = null;
         setLatest(await request<ImportDraft>("/imports/" + draft.id));
+      }
       throw e;
     }
   }
@@ -630,7 +659,9 @@ export function ImportWorkspace({
                     type="button"
                     onClick={() => {
                       removePrivateDraft("import:" + draft.id, draft.revision);
-                      setDraft(latest);
+                      pending.current = null;
+                        pending.current = null;
+                            setDraft(latest);
                       setDocument(latest.document);
                       setLatest(null);
                       setError("");
