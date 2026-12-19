@@ -4,7 +4,8 @@ import { request } from "./api";
 type View = "available" | "low" | "out" | "unknown" | "all";
 type Mode = "quantity" | "presence" | "always" | "untracked";
 type Balance = { unit: string; state: string; basis: string; value: string; estimated: number; version: number; stale: number };
-type Food = { id: string; name: string; form: string; mode: Mode; origin: string; balances: Balance[] };
+type PackageSize = { unit: string; state: string; basis: string; size: string; version: number };
+type Food = { id: string; name: string; form: string; mode: Mode; origin: string; balances: Balance[]; package_sizes?: PackageSize[] };
 type Change = { id: string; action: string; unit: string; state: string; basis: string; before_value: string; after_value: string; reason: string; actor: string; created_at: string; estimated: number; reversed_by: string | null };
 type Category = { id: string; name: string };
 type Scope = "food" | "category";
@@ -117,6 +118,16 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     await load();
     if (selection.current === food.id) { await show(food.id); setNotice("Stock change saved."); }
   }
+  async function recalibratePackage(fraction: string, label: string) {
+    if (!food || selection.current !== food.id) return;
+    const u = baseUnit(unit);
+    await post("/stock/recalibrate-package", {
+      food_id: food.id, unit: u, state, basis, fraction, expected_version: balanceVersion(u, state, basis),
+    });
+    await load();
+    if (selection.current === food.id) { await show(food.id); setNotice(label + " package check saved."); }
+  }
+  const remembered = food?.package_sizes?.find(p => p.unit === baseUnit(unit) && p.state === state && p.basis === basis);
   function selectBalance(b: Balance) {
     resetDraft(); setUnit(b.unit === "presence" ? "g" : b.unit); setState(b.state); setBasis(b.basis);
   }
@@ -148,6 +159,11 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
           </select></label>
           {food.mode === "quantity" ? <>
             <label>Quantity<input required value={amount} onChange={e => setAmount(e.target.value)} /></label>
+            {action === "recalibrate" && remembered && <fieldset><legend>Remembered package · {remembered.size} {remembered.unit}</legend>
+              {[["Full", "1"], ["Three quarters", "3/4"], ["Half", "1/2"], ["Quarter", "1/4"], ["Empty", "0"]].map(([label, fraction]) =>
+                <button type="button" key={fraction} onClick={() => void run(() => recalibratePackage(fraction, label))}>
+                  {label} package</button>)}
+            </fieldset>}
             {action === "recalibrate" && <fieldset><legend>Check a known package</legend>
               <label>Full package quantity in selected unit<input value={packageSize} onChange={e => setPackageSize(e.target.value)} /></label>
               {[["Full", 4], ["Three quarters", 3], ["Half", 2], ["Quarter", 1], ["Empty", 0]].map(([label, quarters]) =>

@@ -5,6 +5,10 @@ export type GroceryLine = {
   id: string; food_id: string | null; food: string; original: string; unit: string | null;
   state?: string; available_defaults?: Array<{ unit: string; size: string; version: number }>; default_version?: number; remembered_size?: string | null; required_shortfall?: string; optional_shortfall?: string; shortfall: string | null; package_size: string | null; packages: number | null;
   purchase_amount: string | null; selected: boolean; optional: boolean; estimated: boolean; uncertain: boolean;
+  tracking?: "quantity" | "presence" | "always" | "untracked" | null;
+  received_packages?: number; received_amount?: string; outstanding?: boolean;
+  outstanding_packages?: number | null; outstanding_amount?: string | null;
+  receipts?: Array<{ receipt_id: string; packages: number | null; amount: string | null }>;
 };
 export type GroceryDraft = {
   id: string; recipe_id: string; revision_id: string; plan_version: number; version: number; lines: GroceryLine[];
@@ -29,6 +33,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [received, setReceived] = useState<Record<string, string>>({});
   const pending = useRef<{ signature: string; id: string } | null>(null);
   const token = sessionStorage.getItem("platform-token");
   function update(id: string, patch: Partial<Edit>) {
@@ -65,6 +70,41 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
     if (token !== sessionStorage.getItem("platform-token")) return;
     pending.current = null; setDraft(next); setEdits(editsFor(next)); setNotice("Grocery draft saved.");
   }
+  // Receipts credit the saved selection only, so unsaved checkbox changes must be saved first.
+  const unsavedSelection = draft.lines.some(line => edits[line.id]?.selected !== line.selected);
+  function receiveDefault(line: GroceryLine) {
+    if (line.package_size) return String(line.outstanding_packages ?? line.packages ?? 0);
+    return line.outstanding_amount ?? line.purchase_amount ?? "";
+  }
+  // Presence lines carry no unit or amount. A line whose tracking changed since it was drafted is flagged, not shown as presence.
+  function isPresence(line: GroceryLine) {
+    return line.tracking === "presence" && !line.unit && !line.package_size && !line.purchase_amount;
+  }
+  function trackingChanged(line: GroceryLine) {
+    return line.tracking === "presence" && !isPresence(line);
+  }
+  function outstandingLabel(line: GroceryLine) {
+    if (!line.package_size) return (line.outstanding_amount ?? "unspecified") + " " + (line.unit ?? "");
+    const packages = line.outstanding_packages ?? 0;
+    return packages + (packages === 1 ? " package · " : " packages · ") + (line.outstanding_amount ?? "0") + " " + (line.unit ?? "");
+  }
+  async function receive() {
+    const checked = draft.lines.filter(line => line.selected);
+    const lines = checked.map(line => {
+      if (isPresence(line)) return { id: line.id };
+      const value = received[line.id] ?? receiveDefault(line);
+      return line.package_size ? { id: line.id, packages: Number(value) } : { id: line.id, amount: value };
+    });
+    const body = { version: draft.version, lines };
+    const next = await request<GroceryDraft & { skipped?: Array<{ food: string; reason: string }> }>(
+      "/groceries/" + draft.id + "/receive", "POST", { ...body, operation_id: operation(["receive", body]) });
+    if (token !== sessionStorage.getItem("platform-token")) return;
+    const skipped = next.skipped ?? [];
+    pending.current = null; setDraft(next); setEdits(editsFor(next)); setReceived({});
+    setNotice(skipped.length
+      ? "Receipt saved. Left outstanding: " + skipped.map(item => item.food + " (" + item.reason + ")").join("; ")
+      : "Receipt saved. Outstanding items stay on the draft.");
+  }
   async function remove() {
     const body = { version: draft.version };
     await request("/groceries/" + draft.id, "DELETE", { ...body, operation_id: operation(["delete", body]) });
@@ -77,7 +117,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
   }
   return <section aria-label="Grocery draft" className="grocery-draft">
     <h4>Grocery draft</h4>
-    <p>Needs are preserved separately from purchase sizes. Selection marks purchase intent. Stock remains unchanged until receipt.</p>
+    <p>Needs are preserved separately from purchase sizes. Selection marks purchase intent. Stock changes only when checked purchases are received.</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <fieldset disabled={busy}><legend>Purchase suggestions</legend>
       {!draft.lines.length && <p>No purchases suggested.</p>}
@@ -109,15 +149,33 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
             onChange={v => update(line.id, { amount: v.target.value })} /></label>}
           {line.purchase_amount && <p>Saved purchase · {line.purchase_amount} {line.unit}
             {line.packages && " · " + line.packages + " packages"}</p>}
+          {line.receipts?.length ? <p>{line.outstanding ? "Still outstanding · " + outstandingLabel(line) : "Received in full"}</p> : null}
         </fieldset>;
       })}
+      {draft.lines.some(line => line.selected) && <fieldset><legend>Receive checked purchases</legend>
+        {unsavedSelection && <p>Save the selection before receiving.</p>}
+        {draft.lines.filter(line => line.selected).map(line => {
+          const value = received[line.id] ?? receiveDefault(line);
+          return <div key={line.id}>
+            {trackingChanged(line) ? <p role="alert">{line.food} · tracking changed; reload the draft before receiving</p>
+              : isPresence(line) ? <p>{line.food} · marks available</p> : <label>{line.package_size
+              ? "Packages received · " + line.food : "Amount received " + (line.unit ?? "") + " · " + line.food}
+              <input type={line.package_size ? "number" : "text"} min={line.package_size ? "1" : undefined} step={line.package_size ? "1" : undefined}
+                value={value} onChange={v => setReceived(old => ({ ...old, [line.id]: v.target.value }))} /></label>}
+            <p>{isPresence(line) ? "Not received yet" : "Outstanding " + outstandingLabel(line)}</p>
+          </div>;
+        })}
+        <button type="button" disabled={unsavedSelection} onClick={() => void run(receive)}>Receive checked purchases</button>
+      </fieldset>}
+      {draft.lines.some(line => line.receipts?.length) && <p>Received so far · {draft.lines.reduce((n, line) => n + (line.receipts?.length ?? 0), 0)} receipts</p>}
       <button type="button" onClick={() => void run(save)}>Save grocery draft</button>
       <button type="button" onClick={() => void run(reload)}>Reload grocery draft</button>
-      {confirmDelete ? <>
-        <p>Remove this grocery draft?</p>
-        <button type="button" onClick={() => void run(remove)}>Confirm remove draft</button>
-        <button type="button" onClick={() => setConfirmDelete(false)}>Cancel removal</button>
-      </> : <button type="button" onClick={() => setConfirmDelete(true)}>Remove grocery draft</button>}
+      {draft.lines.some(line => line.receipts?.length) ? <p>Received purchases keep this draft as stock history.</p>
+        : confirmDelete ? <>
+          <p>Remove this grocery draft?</p>
+          <button type="button" onClick={() => void run(remove)}>Confirm remove draft</button>
+          <button type="button" onClick={() => setConfirmDelete(false)}>Cancel removal</button>
+        </> : <button type="button" onClick={() => setConfirmDelete(true)}>Remove grocery draft</button>}
       <button type="button" onClick={onClose}>Close grocery draft</button>
     </fieldset>
   </section>;

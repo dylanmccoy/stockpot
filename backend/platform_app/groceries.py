@@ -1,14 +1,13 @@
 """Editable grocery drafts and household purchase-size defaults.
 
 Drafts retain the checked need separately from the proposed purchase. They do not
-credit stock. Receipt belongs to the later explicit submission workflow.
+credit stock except through checked receipts, which credit stock once and leave the rest outstanding.
 """
 from datetime import datetime, timezone
 from fractions import Fraction as F
 import hashlib
 import json
 import math
-from typing import Literal
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -50,6 +49,17 @@ class Edit(Operation):
 
 class Delete(Operation):
     version: int = Field(ge=1)
+
+
+class ReceiveLine(Model):
+    id: str = Field(min_length=1, max_length=128)
+    packages: int | None = Field(default=None, ge=1, le=1000000)
+    amount: str | None = Field(default=None, max_length=60)
+
+
+class Receive(Operation):
+    version: int = Field(ge=1)
+    lines: list[ReceiveLine] = Field(min_length=1, max_length=15000)
 
 
 class Default(Operation):
@@ -113,6 +123,8 @@ def read(c, actor, identity):
             for (food, unit, state, basis), entry in current_defaults.items()
             if food == line.get("food_id") and state == (line.get("state") or "")
             and basis == (line.get("basis") or "")]
+        derive_receipt_state(line)
+        line["tracking"] = stock.setting(c, actor["household_id"], line["food_id"])[0] if line.get("food_id") else None
     return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
             "plan_version": row["plan_version"], "version": row["version"], "created_at": row["created_at"],
             "lines": lines}
@@ -204,16 +216,18 @@ def update(engine, actor, identity, payload):
                 count = edit.packages or (math.ceil(F(line["shortfall"]) / size) if line["shortfall"] else 1)
                 if count > 1000000:
                     raise HTTPException(422, "Package count exceeds the supported limit")
-                line.update(package_size=str(size), packages=count, purchase_amount=str(size * count))
+                planned = {"package_size": str(size), "packages": count, "purchase_amount": str(size * count)}
             elif edit.purchase_amount is not None:
                 if not unit or edit.packages is not None:
                     raise HTTPException(422, "A purchase amount requires a unit")
-                line.update(package_size=None, packages=None, purchase_amount=str(positive(edit.purchase_amount) * unit_factor))
+                planned = {"package_size": None, "packages": None,
+                           "purchase_amount": str(positive(edit.purchase_amount) * unit_factor)}
             else:
                 if edit.packages is not None:
                     raise HTTPException(422, "A package count requires a package size")
-                line.update(package_size=None, packages=None, purchase_amount=None)
-            line.update(unit=unit, selected=edit.selected)
+                planned = {"package_size": None, "packages": None, "purchase_amount": None}
+            guard_received(line, unit, planned)
+            line.update(**planned, unit=unit, selected=edit.selected)
             if edit.remember_size:
                 if not line.get("food_id") or not unit or not line.get("package_size"):
                     raise HTTPException(422, "Choose a food and package size before remembering it")
@@ -235,6 +249,159 @@ def update(engine, actor, identity, payload):
         return result
 
 
+def derive_receipt_state(line):
+    """Attach received and outstanding amounts derived from the append-only receipt entries."""
+    receipts = line.setdefault("receipts", [])
+    line["received_packages"] = sum(r["packages"] or 0 for r in receipts)
+    line["received_amount"] = str(sum((F(r["amount"]) for r in receipts if r["amount"] is not None), F(0)))
+    if line.get("package_size"):
+        packages = max(0, (line.get("packages") or 0) - line["received_packages"])
+        line["outstanding_packages"] = packages
+        line["outstanding_amount"] = str(F(line["package_size"]) * packages)
+        line["outstanding"] = packages > 0
+    elif line.get("purchase_amount"):
+        remaining = max(F(0), F(line["purchase_amount"]) - F(line["received_amount"]))
+        line["outstanding_packages"] = None
+        line["outstanding_amount"] = str(remaining)
+        line["outstanding"] = remaining > 0
+    else:
+        line["outstanding_packages"] = None
+        line["outstanding_amount"] = None
+        line["outstanding"] = not receipts
+
+
+def guard_received(line, unit, planned):
+    """Receipts already credited stock, so the package they used cannot change underneath them."""
+    if not line.get("receipts"):
+        return
+    if unit != line.get("unit") or planned["package_size"] != line.get("package_size"):
+        raise HTTPException(422, "Received lines keep their unit and package size")
+    if line.get("package_size") and planned["packages"] < line["received_packages"]:
+        raise HTTPException(422, "Packages cannot drop below the packages already received")
+    amount = F(planned["purchase_amount"] or 0)
+    if amount < F(line["received_amount"]):
+        raise HTTPException(422, "Purchase cannot drop below the amount already received")
+
+
+def balance_version(c, household, food, unit, state, basis):
+    row = one(c, """SELECT version FROM stock_balances WHERE household_id=:h AND food_id=:f
+        AND unit=:u AND state=:s AND basis=:b""", h=household, f=food, u=unit, s=state, b=basis)
+    return row["version"] if row else 0
+
+
+def credit(c, actor, operation_id, food, receipt, *, unit=None, state="", basis="", amount=None):
+    """Add to one balance, or mark a presence item available when no unit is given."""
+    return stock.change(c, actor, stock.Change(operation_id=operation_id, food_id=food, action="add",
+        expected_version=balance_version(c, actor["household_id"], food, unit or "presence", state, basis),
+        unit=unit or "g", state=state, basis=basis, amount=None if amount is None else str(amount),
+        reason="Grocery receipt " + receipt))
+
+
+def receive_line(c, actor, operation_id, line, entry, receipt, now):
+    """Return (receipt entry, None) when credited, or (None, reason) when the line stays outstanding.
+
+    Lines whose tracking no longer fits the draft are skipped, so one of them cannot block the others.
+    Input that contradicts the line's package or amount raises 422 and aborts the whole receipt.
+    """
+    food = line.get("food_id")
+    if not food:
+        return None, "Resolve the line before receiving it"
+    mode = stock.setting(c, actor["household_id"], food)[0]
+    if mode == "presence":
+        if line.get("unit") or line.get("package_size") or line.get("purchase_amount"):
+            return None, "Tracking changed; reload the draft"
+        if entry.packages is not None or entry.amount is not None:
+            raise HTTPException(422, "Presence receipts record availability only")
+        changed = credit(c, actor, operation_id, food, receipt)
+        return {"receipt_id": receipt, "operation_id": operation_id, "created_at": now.isoformat(), "package_size": None,
+                "packages": None, "amount": None, "unit": None, "stock_change_id": changed["id"]}, None
+    if mode != "quantity":
+        return None, "Not stock-tracked; no balance changed"
+    unit = line.get("unit")
+    if not unit:
+        return None, "Choose a purchase unit before receiving"
+    state, basis = line.get("state") or "", line.get("basis") or ""
+    if line.get("package_size"):
+        if entry.amount is not None:
+            raise HTTPException(422, "Package receipts use a package count")
+        outstanding = line["outstanding_packages"]
+        packages = outstanding if entry.packages is None else entry.packages
+        if packages < 1 or packages > outstanding:
+            raise HTTPException(422, "Receipt exceeds the outstanding packages")
+        amount = F(line["package_size"]) * packages
+    else:
+        if entry.packages is not None:
+            raise HTTPException(422, "A package count requires a package size")
+        if entry.amount is None:
+            raise HTTPException(422, "Enter the purchased amount")
+        amount, packages = positive(entry.amount), None
+        if line.get("purchase_amount") and amount > F(line["outstanding_amount"]):
+            raise HTTPException(422, "Receipt exceeds the outstanding amount")
+    changed = credit(c, actor, operation_id, food, receipt, unit=unit, state=state, basis=basis, amount=amount)
+    return {"receipt_id": receipt, "operation_id": operation_id, "created_at": now.isoformat(), "package_size": line.get("package_size"),
+            "packages": packages, "amount": str(amount), "unit": unit, "stock_change_id": changed["id"]}, None
+
+
+def receipt_evidence(line, entry):
+    """What the receipt observation can say honestly: the planned count, accepted or edited, and remembered alternatives."""
+    if entry["unit"] is None:
+        return {"choice": "deliberate", "suggestion": None, "alternatives": None}
+    planned = line.get("outstanding_amount")
+    if line.get("package_size"):
+        accepted = entry["packages"] == line["outstanding_packages"]
+    else:
+        accepted = planned is not None and entry["amount"] == planned
+    alternatives = [f"{d['size']} {d['unit']}" for d in line.get("available_defaults", [])
+                    if not (d["unit"] == entry["unit"] and d["size"] == line.get("package_size"))]
+    return {"choice": "passive" if accepted else "deliberate",
+            "suggestion": str(planned) if planned is not None else None, "alternatives": alternatives}
+
+
+def receive(engine, actor, identity, payload):
+    """Credit checked purchases once. Retries return the original outcome."""
+    digest = fingerprint("receive", payload, identity)
+    with write_transaction(engine) as c:
+        old = prior(c, actor, payload.operation_id, digest)
+        if old is not None:
+            return old
+        draft = read(c, actor, identity)
+        if draft["version"] != payload.version:
+            raise HTTPException(409, "Grocery draft changed. Reload before receiving.")
+        lines = {line["id"]: line for line in draft["lines"]}
+        ids = [entry.id for entry in payload.lines]
+        if len(set(ids)) != len(ids) or set(ids) - lines.keys():
+            raise HTTPException(422, "Unknown or repeated grocery line")
+        if any(not lines[line_id]["selected"] for line_id in ids):
+            raise HTTPException(422, "Check a line before receiving it")
+        receipt = uid()
+        now = datetime.now(timezone.utc)
+        skipped, credited = [], 0
+        for entry in payload.lines:
+            line = lines[entry.id]
+            receipt_entry, reason = receive_line(c, actor, payload.operation_id, line, entry, receipt, now)
+            if reason:
+                skipped.append({"id": line["id"], "food": line["food"], "reason": reason})
+                continue
+            credited += 1
+            line["receipts"] = [*line.get("receipts", []), receipt_entry]
+            line["selected"] = False
+            evidence = receipt_evidence(line, receipt_entry)
+            record(c, payload.operation_id, "purchase.receive." + line["id"], Observation(actor_id=actor["id"],
+                household_id=actor["household_id"], time=now, action="purchase.receive", source=line["food_id"],
+                revision=draft["revision_id"], suggestion=evidence["suggestion"], alternatives=evidence["alternatives"],
+                result=encode(receipt_entry), choice=evidence["choice"]))
+        if not credited:
+            raise HTTPException(422, "No checked line can receive stock: " + "; ".join(s["reason"] for s in skipped))
+        execute(c, "UPDATE grocery_lists SET data=:data,version=version+1 WHERE id=:id",
+                data=encode(draft["lines"]), id=identity)
+        result = read(c, actor, identity)
+        result["receipt_id"] = receipt
+        result["skipped"] = skipped
+        remember(c, actor, payload.operation_id, digest, result, identity)
+        return result
+
+
+
 def remove(engine, actor, identity, payload):
     digest = fingerprint("delete", payload, identity)
     with write_transaction(engine) as c:
@@ -244,6 +411,8 @@ def remove(engine, actor, identity, payload):
         draft = read(c, actor, identity)
         if draft["version"] != payload.version:
             raise HTTPException(409, "Grocery draft changed. Reload before removing.")
+        if any(line.get("receipts") for line in draft["lines"]):
+            raise HTTPException(409, "Received purchases are part of stock history. Keep this draft.")
         execute(c, "DELETE FROM grocery_lists WHERE id=:id", id=identity)
         execute(c, "UPDATE grocery_operations SET response=:removed WHERE list_id=:id",
                 removed=encode({"_removed": True}), id=identity)
@@ -272,6 +441,10 @@ def install(app, authenticate, engine):
     @app.delete("/api/groceries/{identity}")
     def delete(identity: str, payload: Delete, actor=Depends(authenticate)):
         return remove(engine, actor, identity, payload)
+
+    @app.post("/api/groceries/{identity}/receive")
+    def receive_purchases(identity: str, payload: Receive, actor=Depends(authenticate)):
+        return receive(engine, actor, identity, payload)
 
     @app.post("/api/groceries/purchase-defaults")
     def set_default(payload: Default, actor=Depends(authenticate)):
