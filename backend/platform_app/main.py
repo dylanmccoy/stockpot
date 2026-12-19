@@ -21,6 +21,7 @@ from platform_app.public_url import FetchError, destination, fetch_public
 from platform_app.imports import existing_url_matches, record_url_failure, url_receipt
 from platform_app.database import one, open_database, read_transaction, write_transaction
 from platform_app import history as lifecycle
+from platform_app import cook_plan
 from platform_app.interchange import (
     InterchangeError, export_document, parse_interchange, remap_for_import,
     summarize_import, validate_for_edit,
@@ -245,6 +246,24 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             return present(recipe["document"], payload, records, accounting)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/recipes/{recipe_id}/cook-plan")
+    def get_cook_plan(recipe_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return cook_plan.read_plan(connection, actor, recipe_id)
+
+    @app.post("/api/recipes/{recipe_id}/cook-plan/preview")
+    def preview_cook_plan(recipe_id: str, payload: cook_plan.PlanPreview, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return cook_plan.preview_plan(connection, actor, recipe_id, payload)
+
+    @app.put("/api/recipes/{recipe_id}/cook-plan")
+    def put_cook_plan(recipe_id: str, payload: cook_plan.PlanSave, actor=Depends(authenticate)):
+        return cook_plan.save_plan(engine, actor, recipe_id, payload)
+
+    @app.delete("/api/recipes/{recipe_id}/cook-plan")
+    def remove_cook_plan(recipe_id: str, payload: cook_plan.PlanDelete, actor=Depends(authenticate)):
+        return cook_plan.delete_plan(engine, actor, recipe_id, payload)
 
     @app.get("/api/recipes/{recipe_id}/history")
     def recipe_history(recipe_id: str, actor=Depends(authenticate)):

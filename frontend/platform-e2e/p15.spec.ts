@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+
+test("personal cooking choices scale and reopen without changing the recipe", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/platform.html");
+  await page.getByLabel("Username").fill("p15_" + Date.now());
+  await page.getByLabel("Password").fill("password123");
+  await page.getByLabel("Registration code").fill("p01-fixture");
+  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
+  const headers = { Authorization: "Bearer " + token };
+  const response = await request.post("http://127.0.0.1:8019/api/recipes", { headers, data: {
+    operation_id: "p15-create", document: { title: "Omelette", ingredients: [
+      { text: "1 egg", interpretation: { requirements: [{ choices: [{ food: "egg", amount: { value: "1", unit: "unit" } }] }] } },
+      { text: "oregano", interpretation: { requirements: [{ choices: [
+        { food: "fresh oregano", amount: { value: "1", unit: "tsp" } },
+        { food: "dried oregano", amount: { value: "1/2", unit: "tsp" } }] }] } },
+      { text: "parsley", interpretation: { requirements: [{ optional: true, choices: [{ food: "parsley", amount: { kind: "to_taste" } }] }] } },
+    ], steps: [{ text: "Add fresh oregano and parsley." }] },
+  } });
+  expect(response.status()).toBe(201);
+  const original = await response.json();
+  await page.reload();
+  await page.getByRole("button", { name: "Load library" }).press("Enter");
+  await page.getByRole("button", { name: "Omelette" }).press("Enter");
+  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
+  await expect(page.getByText("Provisional plan")).toBeVisible();
+  await page.getByLabel("Choice for requirement 2").selectOption({ label: "dried oregano" });
+  await page.getByLabel("Include optional parsley").uncheck();
+  await page.getByLabel("Cooking scale", { exact: true }).fill("3/2");
+  await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
+  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  await expect(page.getByText("Buy 2 whole eggs", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("Cooking plan").getByText("Add fresh oregano and parsley.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Plan adjustment · Use dried oregano/)).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Load library" }).press("Enter");
+  await page.getByRole("button", { name: "Omelette" }).press("Enter");
+  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
+  await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Cooking scale", { exact: true })).toHaveValue("3/2");
+  await expect(page.getByLabel("Include optional parsley")).not.toBeChecked();
+  const unchanged = await request.get("http://127.0.0.1:8019/api/recipes/" + original.id, { headers });
+  expect((await unchanged.json()).revision_id).toBe(original.revision_id);
+});
+

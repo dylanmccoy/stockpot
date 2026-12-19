@@ -18,6 +18,7 @@ import {
 import { ImportWorkspace } from "./ImportWorkspace";
 import { HistoryPanel } from "./HistoryPanel";
 import { MeasurementPanel, type MeasurementHandle } from "./MeasurementPanel";
+import { CookPlanPanel } from "./CookPlanPanel";
 
 type InterchangeView = {
   mode: "import" | "edit" | "export";
@@ -610,6 +611,7 @@ export function App() {
                   </>
                 );
               })()}
+              <CookPlanPanel key={current.id + current.revision_id} recipe={current} onUnauthorized={clearSession} />
               <MeasurementPanel key={current.id + current.revision_id} panelRef={measurementPanel} recipe={current} onUnauthorized={clearSession}
                 onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />
               {current.source_import_id && (
