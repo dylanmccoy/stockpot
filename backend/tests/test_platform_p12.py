@@ -173,7 +173,7 @@ def test_substitution_is_explicit_and_observed_once(tmp_path):
         interpretation = client.post("/api/ingredients/interpret", headers=auth, json={"text": "2 cloves garlic"}).json()
         choice = interpretation["requirements"][0]["choices"][0]
         choice.update(food="Garlic powder", food_id="food:garlic-powder",
-                      substitution={"relation_id": rel["id"], "requested_food": "Garlic", "quantity_factor": "1/8",
+                      substitution={"relation_id": rel["id"], "requested_food": "Garlic", "requested_form": "fresh", "quantity_factor": "1/8",
                                         "requested_amount": {"kind": "measured", "value": "2", "unit": "clove", "approximate": False}})
         choice["amount"] = {"kind": "measured", "value": "1/4", "unit": "tsp"}
         payload = {"operation_id": "save", "document": {"title": "Soup",

@@ -9,7 +9,7 @@ test("invalid substitution amounts can be corrected and restored", async () => {
   vi.mocked(request).mockResolvedValueOnce([{
     id: "powder", name: "Garlic powder", form: "dried", status: "curated",
     relationships: [{ id: "rel", kind: "substitute", quantity_factor: "1/8",
-      requested_unit: "clove", substitute_unit: "tsp", note: "Approved ratio" }],
+      requested_unit: "clove", substitute_unit: "tsp", target_name: "Garlic", target_form: "fresh", note: "Approved ratio" }],
   }]);
   const apply = vi.fn();
   render(<IngredientReview line={{ id: "line", text: "2 cloves garlic", interpretation: {
@@ -21,9 +21,14 @@ test("invalid substitution amounts can be corrected and restored", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Review interpretation" }));
   fireEvent.click(screen.getByText("Resolve with catalog"));
   fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Substitute Garlic powder dried" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Substitute Garlic powder dried for Garlic (fresh)" }));
   fireEvent.click(screen.getByRole("button", { name: "Apply substitution" }));
   expect(screen.getByRole("alert")).toHaveTextContent("positive number or fraction");
+  fireEvent.click(screen.getByLabelText("Range"));
+  fireEvent.change(screen.getByLabelText("min", { exact: true }), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply substitution" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("ordered range");
+  fireEvent.click(screen.getByLabelText("Range"));
   fireEvent.change(screen.getByLabelText("value", { exact: true }), { target: { value: "2" } });
   fireEvent.click(screen.getByRole("button", { name: "Apply substitution" }));
   expect(screen.getByLabelText("Food", { exact: true })).toBeDisabled();

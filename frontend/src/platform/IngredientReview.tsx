@@ -14,8 +14,8 @@ type Choice = {
   id?: string | null;
   food: string;
   food_id?: string | null;
-  substitution?: { relation_id: string | null; requested_food: string; requested_amount: Amount; quantity_factor: string } | null;
-  satisfaction?: { relation_id: string | null; requested_food: string } | null;
+  substitution?: { relation_id: string | null; requested_food: string; requested_form?: string | null; requested_amount: Amount; quantity_factor: string } | null;
+  satisfaction?: { relation_id: string | null; requested_food: string; requested_form?: string | null } | null;
   selection_evidence?: { suggestion: string | null; alternatives: string[] | null } | null;
   amount: Amount;
   package: Amount | null;
@@ -36,20 +36,21 @@ function amountLabel(amount: Amount): string {
   return [amount.approximate ? "about" : "", value, amount.unit ?? ""].filter(Boolean).join(" ");
 }
 function multiplyAmount(amount: Amount, factor: string): Amount {
+  const fraction = (s: string): [bigint, bigint] => {
+    if (s.length > 40 || !/^\d+(?:\.\d+|\/\d+)?$/.test(s)) throw new Error("Invalid amount");
+    const [whole, denominator] = s.split("/");
+    const [a, b = ""] = whole.split(".");
+    const n = BigInt(a + b), d = denominator ? BigInt(denominator) : 10n ** BigInt(b.length);
+    if (n <= 0n || d <= 0n) throw new Error("Invalid amount");
+    return [n, d];
+  };
+  if (amount.value === null) {
+    if (amount.min === null || amount.max === null) throw new Error("Missing range");
+    const [min, minDen] = fraction(amount.min), [max, maxDen] = fraction(amount.max);
+    if (min * maxDen > max * minDen) throw new Error("Reversed range");
+  }
   function multiply(value: string | null): string | null {
     if (value === null) return null;
-    const fraction = (s: string): [bigint, bigint] => {
-      if (s.length > 40 || !/^\d+(?:\.\d+|\/\d+)?$/.test(s)) throw new Error("Invalid amount");
-      if (s.includes("/")) {
-        const [a, b] = s.split("/").map(BigInt);
-        if (a <= 0n || b <= 0n) throw new Error("Invalid amount");
-        return [a, b];
-      }
-      const [a, b = ""] = s.split(".");
-      const n = BigInt(a + b);
-      if (n <= 0n) throw new Error("Invalid amount");
-      return [n, 10n ** BigInt(b.length)];
-    };
     const [a, b] = fraction(value), [c, d] = fraction(factor);
     const gcd = (x: bigint, y: bigint): bigint => y ? gcd(y, x % y) : x;
     const n = a * c, den = b * d, divisor = gcd(n, den);
@@ -82,7 +83,7 @@ function ChoicePicker({ initial, amount, onSelect }: { initial: string; amount: 
         try {
           multiplyAmount(amount, factor);
         } catch {
-          setError("Enter a positive number or fraction with supported precision before applying a substitution.");
+          setError("Enter a positive number or fraction, or an ordered range, before applying a substitution.");
           return;
         }
         onSelect(pending, factor, unit);
@@ -185,10 +186,11 @@ export function IngredientReview({ line, onApply }: {
                     change({ ...choice, food: food.name, food_id: food.id, selection_evidence: food.selection_evidence ?? null,
                       amount: factor ? { ...multiplyAmount(requestedAmount, factor), unit: unit ?? requestedAmount.unit } : requestedAmount,
                       substitution: factor && food.relationship ? {
-                        relation_id: food.relationship.id, requested_food: target, requested_amount: requestedAmount, quantity_factor: factor,
+                        relation_id: food.relationship.id, requested_food: target, requested_form: food.relationship.target_form || null,
+                        requested_amount: requestedAmount, quantity_factor: factor,
                       } : null,
                       satisfaction: food.relationship?.kind === "satisfies" ? {
-                        relation_id: food.relationship.id, requested_food: target,
+                        relation_id: food.relationship.id, requested_food: target, requested_form: food.relationship.target_form || null,
                       } : null });
                   }} />
                 </details>

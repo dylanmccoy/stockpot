@@ -89,7 +89,8 @@ def validate_choices(connection, document, household):
                             WHERE food_id=:id AND (household_id IS NULL OR household_id=:h)""",
                             id=target["id"], h=household).scalars().all()
                         if (relation["kind"] != "satisfies" or relation["source_id"] != choice.get("food_id")
-                                or key(satisfaction["requested_food"]) not in [target["normalized"], *aliases]):
+                                or key(satisfaction["requested_food"]) not in [target["normalized"], *aliases]
+                                or (satisfaction.get("requested_form") is not None and key(satisfaction["requested_form"]) != target["form"])):
                             raise HTTPException(422, "Satisfaction does not match the approved relationship")
                 if substitution:
                     requested = substitution["requested_amount"]
@@ -124,7 +125,8 @@ def validate_choices(connection, document, household):
                             or key(requested.get("unit") or "") != relation["requested_unit"]
                             or key((choice.get("amount") or {}).get("unit") or "") != relation["substitute_unit"]
                             or relation["quantity_factor"] != substitution["quantity_factor"]
-                            or key(substitution["requested_food"]) not in [target["normalized"], *target_aliases]):
+                            or key(substitution["requested_food"]) not in [target["normalized"], *target_aliases]
+                            or (substitution.get("requested_form") is not None and key(substitution["requested_form"]) != target["form"])):
                         raise HTTPException(422, "Substitution does not match the approved relationship")
 
 
@@ -164,7 +166,8 @@ def search(connection, household, query):
             entry = {**dict(source), "score": 0.8, "basis": relation["kind"]}
             ranked.append(entry)
             existing[source["id"]] = entry
-        entry.setdefault("relationships", []).append({**dict(relation), "target_name": by_id[relation["target_id"]]["name"]})
+        target = by_id[relation["target_id"]]
+        entry.setdefault("relationships", []).append({**dict(relation), "target_name": target["name"], "target_form": target["form"]})
     return sorted(ranked, key=lambda f: (-f["score"], f["name"].casefold(), f["id"]))[:20]
 
 

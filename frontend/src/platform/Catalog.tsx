@@ -1,11 +1,17 @@
 import { useRef, useState } from "react";
 import { request } from "./api";
 
-type Relation = { id: string; source_id: string; target_id: string; kind: "satisfies" | "substitute"; note: string; quantity_factor: string | null; requested_unit?: string | null; substitute_unit?: string | null; source_name?: string; target_name?: string };
+type Relation = { id: string; source_id: string; target_id: string; kind: "satisfies" | "substitute"; note: string; quantity_factor: string | null; requested_unit?: string | null; substitute_unit?: string | null; source_name?: string; target_name?: string; target_form?: string };
 export type Food = { id: string; name: string; form: string; status: string; category_id: string | null; household_id: string | null; relationship?: Relation; relationships?: Relation[]; selection_evidence?: { suggestion: string | null; alternatives: string[] | null } };
 type Category = { id: string; name: string };
 type Detail = Food & { aliases: Array<{ id: string; name: string }>; relations: Relation[]; recipes: Array<{ id: string; title: string }> };
 type Attention = { id: string; title: string; lines: Array<{ id: string; text: string }> };
+function targetLabel(relation: Relation) {
+  return (relation.target_name ?? "requested food") + (relation.target_form ? " (" + relation.target_form + ")" : "");
+}
+function foodLabel(food: Food) {
+  return food.name + (food.form ? " " + food.form : "");
+}
 function useOperationKeys() {
   const keys = useRef(new Map<string, string>());
   return (payload: unknown) => {
@@ -50,17 +56,14 @@ export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (
     {results && <><p role="status">{results.length ? "Choose a matching food explicitly." : "No match. Keep this ingredient unresolved or create a draft."}</p>
       <ul>{results.map(food => <li key={food.id}>
         {food.name} {food.form && "(" + food.form + ")"} · {food.status}
-        {(!food.relationships?.length || food.relationships.some(r => r.kind === "satisfies")) &&
-          <button type="button" aria-label={"Select " + food.name + (food.form ? " " + food.form : "") +
-            (food.relationships?.some(r => r.kind === "satisfies") ? " as satisfying the requested food" : "")}
-            onClick={() => select(food, food.relationships?.find(r => r.kind === "satisfies"))}>Select {food.name}</button>}
-        {food.relationships?.filter(r => r.kind === "satisfies").map(r => <p key={r.id}>
-          Satisfies {r.target_name ?? "the requested food"}. {r.note}
-        </p>)}
+        {!food.relationships?.length && <button type="button" onClick={() => select(food)}>Select {foodLabel(food)}</button>}
+        {food.relationships?.filter(r => r.kind === "satisfies").map(r => <div key={r.id}>
+          <p>Satisfies {targetLabel(r)}. {r.note}</p>
+          <button type="button" onClick={() => select(food, r)}>Select {foodLabel(food)} for {targetLabel(r)}</button>
+        </div>)}
         {food.relationships?.filter(r => r.kind === "substitute").map(r => <div key={r.id}>
-          <p>Possible substitution for {r.target_name ?? "the requested food"}. {r.quantity_factor} {r.substitute_unit} per {r.requested_unit}. {r.note}</p>
-          <button type="button" aria-label={"Substitute " + food.name + (food.form ? " " + food.form : "")}
-            onClick={() => select(food, r)}>Substitute {food.name}</button>
+          <p>Possible substitution for {targetLabel(r)}. {r.quantity_factor} {r.substitute_unit} per {r.requested_unit}. {r.note}</p>
+          <button type="button" onClick={() => select(food, r)}>Substitute {foodLabel(food)} for {targetLabel(r)}</button>
         </div>)}
         <button type="button" aria-label={"Details for " + food.name + (food.form ? " " + food.form : "")} onClick={() => void (async () => {
           try { setDetail(await request<Detail>("/catalog/foods/" + encodeURIComponent(food.id))); }
