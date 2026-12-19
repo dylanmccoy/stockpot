@@ -17,6 +17,8 @@ import sqlite3
 from typing import Any, Sequence
 import zlib
 
+from platform_app.capture import MAX_BYTES
+
 SCHEMA_V2_VERSION = 2
 MANIFEST_SCHEMA_VERSION = 1
 RETENTION_POLICY = "indefinite"
@@ -107,14 +109,22 @@ def _inspect_sqlite(
         if fk_errors:
             raise RestoreError(f"Foreign key check failed: {fk_errors[:5]!r}")
 
-        # Verify every stored source_blobs row decompresses and matches its SHA-256 and byte_size
+        # Verify every stored source_blobs row decompresses (bounded) and matches its SHA-256 and byte_size
         artifact_digests: list[str] = []
         for household_id, digest, compressed, byte_size in conn.execute(
             "SELECT household_id, digest, compressed, byte_size FROM source_blobs ORDER BY household_id, digest"
         ):
+            if not isinstance(compressed, (bytes, memoryview)):
+                raise RestoreError(f"Invalid non-bytes blob payload for digest {digest!r}")
+            if type(byte_size) is not int or byte_size < 0 or byte_size > MAX_BYTES:
+                raise RestoreError(f"Invalid blob byte_size {byte_size!r} for digest {digest!r}")
             try:
-                raw = zlib.decompress(compressed)
-            except zlib.error as exc:
+                decompressor = zlib.decompressobj()
+                raw = decompressor.decompress(bytes(compressed), max_length=byte_size + 1)
+                if decompressor.unconsumed_tail or not decompressor.eof:
+                    raise RestoreError(f"Blob exceeds declared byte_size or is truncated for digest {digest!r}")
+                raw += decompressor.flush()
+            except (zlib.error, TypeError) as exc:
                 raise RestoreError(f"Corrupt compressed blob for digest {digest!r}: {exc}") from exc
             actual_digest = hashlib.sha256(raw).hexdigest()
             if actual_digest != digest or len(raw) != byte_size:
@@ -172,6 +182,17 @@ def _online_copy(source: Path, dest: Path) -> None:
         src_conn.close()
 
 
+def _create_private_temp(path: Path) -> None:
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(fd)
+
+
+def _publish_no_replace(tmp_path: Path, final_path: Path) -> None:
+    """Atomically publish tmp_path at final_path without overwriting any existing file or symlink."""
+    os.link(tmp_path, final_path)
+    tmp_path.unlink(missing_ok=True)
+
+
 def create_platform_backup(
     source_db: Path | str,
     dest_dir: Path | str,
@@ -198,10 +219,14 @@ def create_platform_backup(
     final_manifest = dest_dir / manifest_name
     tmp_snapshot = dest_dir / f".{snapshot_name}.tmp"
     tmp_manifest = dest_dir / f".{manifest_name}.tmp"
-    tmp_snapshot.unlink(missing_ok=True)
-    tmp_manifest.unlink(missing_ok=True)
+    if final_snapshot.exists() or final_snapshot.is_symlink() or final_manifest.exists() or final_manifest.is_symlink():
+        raise BackupError(f"Backup archive already exists for timestamp {stamp}")
 
+    snapshot_published = False
     try:
+        tmp_snapshot.unlink(missing_ok=True)
+        tmp_manifest.unlink(missing_ok=True)
+        _create_private_temp(tmp_snapshot)
         _online_copy(source_db, tmp_snapshot)
         metadata = _inspect_sqlite(tmp_snapshot)
         snap_sha256, snap_size = _sha256_file(tmp_snapshot)
@@ -215,17 +240,15 @@ def create_platform_backup(
             "byte_size": snap_size,
             **metadata,
         }
+        _create_private_temp(tmp_manifest)
         tmp_manifest.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.chmod(tmp_snapshot, 0o600)
-        os.chmod(tmp_manifest, 0o600)
-        # Publish snapshot first, then manifest (an interrupted backup never exposes a manifest without its snapshot).
-        tmp_snapshot.replace(final_snapshot)
-        try:
-            tmp_manifest.replace(final_manifest)
-        except OSError:
-            final_snapshot.unlink(missing_ok=True)
-            raise
+        # Publish snapshot first without overwriting, then manifest.
+        _publish_no_replace(tmp_snapshot, final_snapshot)
+        snapshot_published = True
+        _publish_no_replace(tmp_manifest, final_manifest)
     except (OSError, sqlite3.Error, RestoreError) as exc:
+        if snapshot_published:
+            final_snapshot.unlink(missing_ok=True)
         tmp_snapshot.unlink(missing_ok=True)
         tmp_manifest.unlink(missing_ok=True)
         raise BackupError(f"Backup of {source_db} failed: {exc}") from exc
@@ -263,10 +286,18 @@ def validate_backup_archive(
         )
 
     metadata = _inspect_sqlite(snapshot_path, max_supported_version=max_supported_version)
-    if metadata["platform_db_version"] != manifest.get("platform_db_version"):
-        raise RestoreError("Manifest platform_db_version does not match snapshot.")
-    if metadata["table_counts"] != manifest.get("table_counts"):
-        raise RestoreError("Manifest table_counts do not match snapshot.")
+    for key in (
+        "platform_db_version",
+        "table_counts",
+        "categories",
+        "artifact_digests",
+        "pending_imports_count",
+        "approved_imports_count",
+        "rejected_imports_count",
+        "observations_count",
+    ):
+        if metadata[key] != manifest.get(key):
+            raise RestoreError(f"Manifest {key} does not match snapshot.")
     return {
         "valid": True,
         "snapshot_path": snapshot_path,
@@ -292,12 +323,14 @@ def backup_status(dest_dir: Path | str) -> dict[str, Any]:
         }
 
     manifests = sorted(dest_dir.glob("platform-*.manifest.json"), reverse=True)
+    referenced_snapshots = set()
     orphaned_temps = sorted(p.name for p in dest_dir.glob(".*.tmp"))
     corrupt: list[dict[str, str]] = []
     healthy: list[dict[str, Any]] = []
     for m_path in manifests:
         try:
             validated = validate_backup_archive(m_path)
+            referenced_snapshots.add(validated["snapshot_path"].name)
             healthy.append(
                 {
                     "manifest_file": m_path.name,
@@ -315,6 +348,9 @@ def backup_status(dest_dir: Path | str) -> dict[str, Any]:
         except RestoreError as exc:
             corrupt.append({"manifest_file": m_path.name, "error": str(exc)})
 
+    orphaned_snapshots = sorted(
+        p.name for p in dest_dir.glob("platform-*.sqlite") if p.name not in referenced_snapshots
+    )
     return {
         "exists": True,
         "retention_policy": RETENTION_POLICY,
@@ -323,6 +359,7 @@ def backup_status(dest_dir: Path | str) -> dict[str, Any]:
         "healthy_count": len(healthy),
         "corrupt_archives": corrupt,
         "orphaned_temp_files": orphaned_temps,
+        "orphaned_snapshot_files": orphaned_snapshots,
         "latest": healthy[0] if healthy else None,
     }
 
@@ -338,7 +375,7 @@ def stage_restore(
     Clears all `sessions` rows in the staged copy so captured or revoked tokens cannot replay.
     """
     target_path = Path(target_path)
-    if target_path.exists():
+    if target_path.exists() or target_path.is_symlink():
         raise RestoreError(
             f"Refusing to restore over existing path {target_path}; choose a new staged path."
         )
@@ -354,8 +391,9 @@ def stage_restore(
         raise RestoreError(f"Cannot create staged restore directory {target_path.parent}: {exc}") from exc
 
     tmp_path = target_path.parent / f".{target_path.name}.tmp"
-    tmp_path.unlink(missing_ok=True)
     try:
+        tmp_path.unlink(missing_ok=True)
+        _create_private_temp(tmp_path)
         _online_copy(snapshot_path, tmp_path)
         conn = sqlite3.connect(tmp_path, timeout=30)
         try:
@@ -366,8 +404,7 @@ def stage_restore(
         finally:
             conn.close()
         _inspect_sqlite(tmp_path, max_supported_version=max_supported_version)
-        os.chmod(tmp_path, 0o600)
-        tmp_path.replace(target_path)
+        _publish_no_replace(tmp_path, target_path)
     except (OSError, sqlite3.Error, RestoreError) as exc:
         tmp_path.unlink(missing_ok=True)
         raise RestoreError(f"Staged restore failed: {exc}") from exc
@@ -415,6 +452,8 @@ def rehearse_migration(
             conn.commit()
         except BaseException as exc:
             conn.rollback()
+            if not isinstance(exc, Exception):
+                raise
             if isinstance(exc, RestoreError):
                 raise
             raise RestoreError(f"Migration rehearsal rolled back: {exc}") from exc

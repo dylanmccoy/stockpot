@@ -77,9 +77,16 @@ def _seed_populated_installation(tmp_path: Path):
         # Capture a separate unreferenced import (for unique deletion testing)
         lone = capture(client, alice, key="lone-1", body=b"<html><h1>Lone Salad</h1><h2>Ingredients</h2><ul><li>Greens</li></ul></html>").json()
 
-        # Edit recipe 1 via P08 interchange so export/revision history exists too
-        exp_yaml = client.get(f"/api/recipes/{app1['recipe_id']}/export?format=yaml", headers=alice).json()["content"]
-        assert "Shared Bread" in exp_yaml
+        # Edit recipe 1 via P08 interchange so multi-revision history exists too
+        r1 = client.get(f"/api/recipes/{app1['recipe_id']}", headers=alice).json()
+        exp_json = json.loads(client.get(f"/api/recipes/{app1['recipe_id']}/export?format=json", headers=alice).json()["content"])
+        exp_json["title"] = "Shared Bread (v2)"
+        edited = client.put(
+            f"/api/recipes/{app1['recipe_id']}/interchange",
+            json={"operation_id": "p08-edit-1", "format": "json", "content": json.dumps(exp_json), "base_revision": r1["revision_id"]},
+            headers=alice,
+        )
+        assert edited.status_code == 200
 
     app.state.engine.dispose()
     return {
@@ -103,11 +110,21 @@ def test_shared_artifact_deletion_isolation_and_rollback(tmp_path):
             alice, bob = state["alice"], state["bob"]
             imp1, imp2, lone = state["imp1"], state["imp2"], state["lone"]
 
-            # Cross-household deletion is refused (404)
+            # Cross-household deletion is refused (404) and unauthenticated is refused (401)
+            assert client.delete(
+                f"/api/imports/{imp1['id']}",
+                headers={"X-Operation-Key": "no-auth"},
+            ).status_code == 401
             assert client.delete(
                 f"/api/imports/{imp1['id']}",
                 headers={**bob, "X-Operation-Key": "bob-del"},
             ).status_code == 404
+
+            # Reusing a capture X-Operation-Key across DELETE returns 409 (unified import_operations)
+            assert client.delete(
+                f"/api/imports/{imp1['id']}",
+                headers={**alice, "X-Operation-Key": "shared-1"},
+            ).status_code == 409
 
             # Rollback when import.deleted observation fails
             with write_transaction(app.state.engine) as conn:
@@ -155,6 +172,12 @@ def test_shared_artifact_deletion_isolation_and_rollback(tmp_path):
             assert del_lone.status_code == 200
             assert del_lone.json()["blob_deleted"] is True
             assert del_lone.json()["remaining_blob_references"] == 0
+            with app.state.engine.connect() as conn:
+                # Shared blob + pending import's blob remain (lone's unique blob was pruned); retry recorded observation once
+                assert conn.execute(text("SELECT count(*) FROM source_blobs")).scalar_one() == 2
+                assert conn.execute(
+                    text("SELECT count(*) FROM observations WHERE operation_id = 'del-shared-1' AND event_key = 'import.deleted'")
+                ).scalar_one() == 1
     finally:
         app.state.engine.dispose()
 
@@ -223,6 +246,17 @@ def test_backup_status_staged_restore_and_never_overwrites_live(tmp_path):
         stage_restore(created["manifest_path"], state["db_path"])
     assert state["db_path"].read_bytes() == live_bytes_before
 
+    # Dangling symlink must never be overwritten
+    dangling = tmp_path / "dangling.sqlite"
+    dangling.symlink_to(tmp_path / "nonexistent_target.sqlite")
+    with pytest.raises(RestoreError, match="existing path"):
+        stage_restore(created["manifest_path"], dangling)
+    assert dangling.is_symlink()
+
+    # Orphaned unmanifested snapshot is surfaced in backup_status
+    (backup_dir / "platform-20990101T000000000000Z.sqlite").write_bytes(b"orphan")
+    assert "platform-20990101T000000000000Z.sqlite" in backup_status(backup_dir)["orphaned_snapshot_files"]
+
     # Stage restore into a brand-new disposable installation
     staged_db = tmp_path / "staged" / "platform.sqlite"
     restored = stage_restore(created["manifest_path"], staged_db)
@@ -240,9 +274,12 @@ def test_backup_status_staged_restore_and_never_overwrites_live(tmp_path):
 
             recipes = client.get("/api/recipes", headers=fresh_auth).json()
             assert len(recipes) == 2
-            # P03 groups survive restore
+            # P03 groups and P08 revision 2 survive restore
             grouped = next(r for r in recipes if r["id"] == state["app1"]["recipe_id"])
+            assert grouped["number"] == 2
+            assert grouped["document"]["title"] == "Shared Bread (v2)"
             assert [g["title"] for g in grouped["document"]["ingredient_groups"]] == ["Dough"]
+            assert any(r["id"] == state["app2"]["recipe_id"] for r in recipes)
             # Shared artifact survives deletion of imp1
             assert client.get(f"/api/imports/{state['imp2']['id']}/source", headers=fresh_auth).content == SHARED_HTML
             # Pending import and its manual correction survive restore
@@ -330,6 +367,43 @@ def test_corrupt_digest_version_and_interrupted_backup_rejected(tmp_path, monkey
     with pytest.raises(RestoreError, match="Unsupported platform schema version"):
         stage_restore(ver_manifest, target)
     assert not target.exists()
+
+    # Non-bytes compressed blob (e.g. text in BLOB column) raises RestoreError (not TypeError)
+    null_dir = tmp_path / "null_blob"
+    null_dir.mkdir()
+    null_snap = null_dir / snapshot_path.name
+    null_snap.write_bytes(snapshot_path.read_bytes())
+    with sqlite3.connect(null_snap) as conn:
+        conn.execute("UPDATE source_blobs SET compressed = 'not-bytes'")
+        conn.commit()
+    null_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    null_data["snapshot_sha256"] = hashlib.sha256(null_snap.read_bytes()).hexdigest()
+    null_data["byte_size"] = null_snap.stat().st_size
+    null_manifest = null_dir / manifest_path.name
+    null_manifest.write_text(json.dumps(null_data), encoding="utf-8")
+    with pytest.raises(RestoreError, match="non-bytes"):
+        validate_backup_archive(null_manifest)
+
+    # Tampered manifest summary field rejected even with valid snapshot SHA-256
+    tamper_dir = tmp_path / "tamper_summary"
+    tamper_dir.mkdir()
+    (tamper_dir / snapshot_path.name).write_bytes(snapshot_path.read_bytes())
+    t_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    t_data["pending_imports_count"] = 999
+    t_manifest = tamper_dir / manifest_path.name
+    t_manifest.write_text(json.dumps(t_data), encoding="utf-8")
+    with pytest.raises(RestoreError, match="pending_imports_count"):
+        validate_backup_archive(t_manifest)
+
+    # Path traversal in manifest snapshot_file rejected
+    trav_dir = tmp_path / "trav"
+    trav_dir.mkdir()
+    trav_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    trav_data["snapshot_file"] = "../" + snapshot_path.name
+    trav_manifest = trav_dir / manifest_path.name
+    trav_manifest.write_text(json.dumps(trav_data), encoding="utf-8")
+    with pytest.raises(RestoreError, match="escapes"):
+        validate_backup_archive(trav_manifest)
 
 
 def test_migration_rehearsal_succeeds_and_rolls_back_on_error(tmp_path):

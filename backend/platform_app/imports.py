@@ -13,7 +13,7 @@ from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
-from platform_app.recipes import Document, Save, StrictModel, encode, execute, lookup_operation, normalize, promote_group_labels, save_recipe, uid
+from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, save_recipe, uid
 
 
 class Review(StrictModel):
@@ -239,9 +239,12 @@ def delete_import(engine, actor, import_id, key):
         raise HTTPException(422, "A valid operation key is required")
     fingerprint = hashlib.sha256(encode(["delete_import", import_id]).encode()).hexdigest()
     with write_transaction(engine) as connection:
-        cached = lookup_operation(connection, actor, key, fingerprint)
-        if cached is not None:
-            return cached
+        prior = one(connection, """SELECT payload_hash, response FROM import_operations
+            WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
+        if prior:
+            if prior["payload_hash"] != fingerprint:
+                raise HTTPException(409, "Operation key was used for different input")
+            return json.loads(prior["response"])
         row = one(connection, """SELECT i.id, i.source_id, s.digest
             FROM imports i JOIN import_sources s ON s.id = i.source_id
             WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
@@ -290,9 +293,8 @@ def delete_import(engine, actor, import_id, key):
             "blob_deleted": blob_deleted,
             "remaining_blob_references": remaining_blob_refs,
         }
-        execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :operation, :hash, :response)""",
-            actor=actor["id"], operation=key, hash=fingerprint, response=encode(result))
+        execute(connection, """INSERT INTO import_operations VALUES (:actor, :key, :hash, :response)""",
+            actor=actor["id"], key=key, hash=fingerprint, response=encode(result))
         return result
 
 
