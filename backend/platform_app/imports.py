@@ -103,7 +103,7 @@ def capture(engine, actor, key, raw, media_type, method, origin):
     origin = origin_url(origin)
     digest = hashlib.sha256(raw).hexdigest()
     try:
-        document, evidence = extract_cards(raw, media_type)
+        document, evidence = extract_cards(raw, media_type, origin)
         document = normalize(Document.model_validate(document), None)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

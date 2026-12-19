@@ -56,6 +56,36 @@ def instructions(value, group=None, depth=0):
     return []
 
 
+def instruction_paths(value, path, depth=0):
+    if depth > 20:
+        return []
+    if isinstance(value, str):
+        return [path] if plain(value) else []
+    if isinstance(value, list):
+        return [p for i, item in enumerate(value)
+                for p in instruction_paths(item, path + "/" + str(i), depth + 1)]
+    if isinstance(value, dict):
+        for field in ("itemListElement", "item", "text"):
+            if field in value:
+                return instruction_paths(value[field], path + "/" + field, depth + 1)
+    return []
+
+
+def source_paths(recipe, path):
+    ingredients = recipe.get("recipeIngredient", [])
+    ingredient_path = path + "/recipeIngredient"
+    if isinstance(ingredients, str):
+        paths = [ingredient_path] if plain(ingredients) else []
+    elif isinstance(ingredients, list):
+        paths = [ingredient_path + "/" + str(i) for i, item in enumerate(ingredients)
+                 if isinstance(item, str) and plain(item)]
+    else:
+        paths = []
+    return {"ingredients": paths[:500],
+            "steps": instruction_paths(recipe.get("recipeInstructions", []),
+                                       path + "/recipeInstructions")[:500]}
+
+
 def structured(recipe):
     ingredients = recipe.get("recipeIngredient", [])
     if isinstance(ingredients, str):
@@ -107,7 +137,7 @@ def visible_cards(spans):
                 list_started = True
             elif list_started:
                 continue
-            cleaned = re.sub(r"^(?:[-*•]\s+|\d+[.)]\\s+)", "", value)
+            cleaned = re.sub(r"^(?:[-*•]\s+|\d+[.)]\s+)", "", value)
             if cleaned and len(cleaned) <= 4000:
                 current[field].append({"text": cleaned, **({"group": group} if group else {})})
                 current["locators"].append({"field": field, "locator": span["locator"], "role": "line"})
@@ -116,7 +146,7 @@ def visible_cards(spans):
     return cards
 
 
-def extract_cards(raw, media_type):
+def extract_cards(raw, media_type, origin=None):
     fallback, evidence = extract(raw, media_type)
     if media_type != "text/html":
         return fallback, {**evidence, "version": VERSION,
@@ -135,20 +165,21 @@ def extract_cards(raw, media_type):
                 if doc["title"] and (doc["ingredients"] or doc["steps"]):
                     metadata.append(doc)
                     structured_sources.append({"script": script_index, "pointer": path, "recipe": doc["title"],
-                                               "fields": {"ingredients": path + "/recipeIngredient",
-                                                          "steps": path + "/recipeInstructions"}})
+                                               "fields": source_paths(recipe, path)})
         except (ValueError, RecursionError, TypeError):
             continue
     # Let the specialist handle generic microdata and RDFa when JSON-LD is absent.
     if not metadata:
         try:
-            scraper = scrape_html(html, "https://stockpot.invalid/recipe", online=False,
+            scraper = scrape_html(html, origin or "https://stockpot.invalid/recipe", online=False,
                                   supported_only=False, best_image=False)
             doc = {"version": 1, "title": plain(scraper.title())[:300],
                    "ingredients": [{"text": plain(x)} for x in scraper.ingredients()[:500] if plain(x)],
-                   "steps": [{"text": plain(x)} for x in scraper.instructions().splitlines()[:500] if plain(x)]}
+                   "steps": [{"text": re.sub(r"^\d+[.)]\s+", "", plain(x))} for x in scraper.instructions().splitlines()[:500] if plain(x)]}
             if doc["title"] and (doc["ingredients"] or doc["steps"]):
                 metadata.append(doc)
+                structured_sources.append({"adapter": "recipe-scrapers", "origin": origin,
+                                           "fields": {"ingredients": "ingredients", "steps": "instructions"}})
         except Exception:
             # Unsupported or incomplete metadata falls back to visible source.
             pass

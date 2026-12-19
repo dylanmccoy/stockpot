@@ -63,6 +63,7 @@ class Blocks(HTMLParser):
         self.parts = []
         self.kind = "text"
         self.level = None
+        self.item_depth = 0
         self.ignored = []
 
     def flush(self):
@@ -73,7 +74,7 @@ class Blocks(HTMLParser):
                 raise ValueError("Source block is too long")
             if len(self.spans) >= MAX_SPANS:
                 raise ValueError("Too many source blocks")
-            self.spans.append({"locator": len(self.spans), "kind": self.kind, "text": value,
+            self.spans.append({"locator": len(self.spans), "kind": "item" if self.item_depth and self.kind != "heading" else self.kind, "text": value,
                                **({"level": self.level} if self.level else {})})
         self.kind = "text"
         self.level = None
@@ -88,6 +89,8 @@ class Blocks(HTMLParser):
             self.ignored.append(tag)
         elif tag in BLOCKS:
             self.flush()
+            if tag == "li":
+                self.item_depth += 1
             self.kind = "heading" if re.fullmatch(r"h[1-6]", tag) else "item" if tag == "li" else "text"
             self.level = int(tag[1]) if re.fullmatch(r"h[1-6]", tag) else None
 
@@ -98,6 +101,8 @@ class Blocks(HTMLParser):
             return
         if tag in BLOCKS:
             self.flush()
+            if tag == "li":
+                self.item_depth = max(0, self.item_depth - 1)
 
     def handle_data(self, data):
         if not self.ignored:

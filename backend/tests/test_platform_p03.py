@@ -120,3 +120,27 @@ def test_candidate_navigation_reuses_current_review(tmp_path):
             assert choose(bread, 1, "again").json()["state"] == approved["state"]
     finally:
         app.state.engine.dispose()
+
+
+
+def test_nested_list_markup_and_numbered_steps():
+    raw = b"<h1>Pie</h1><h2>Ingredients</h2><ul><li><p>Flour</p></li></ul><h2>Steps</h2><ol><li><p>Mix</p></li><li><p>2. Bake</p></li></ol>"
+    doc, evidence = extract_cards(raw, "text/html")
+    assert [s["text"] for s in doc["steps"]] == ["Mix", "Bake"]
+    assert [s["text"] for s in doc["ingredients"]] == ["Flour"]
+
+
+def test_nested_structured_occurrence_pointers():
+    _, evidence = extract_cards(b'<script type="application/ld+json">{"@graph":[{"@type":"Recipe","name":"Cake","recipeIngredient":["Egg","Egg"],"recipeInstructions":[{"@type":"HowToSection","itemListElement":[{"text":"Mix"},{"text":"Mix"}]}]}]}</script>', "text/html")
+    fields = evidence["candidates"][0]["structured_source"]["fields"]
+    assert fields["ingredients"] == ["/@graph/0/recipeIngredient/0", "/@graph/0/recipeIngredient/1"]
+    assert fields["steps"] == ["/@graph/0/recipeInstructions/0/itemListElement/0/text",
+                               "/@graph/0/recipeInstructions/0/itemListElement/1/text"]
+
+
+def test_supported_origin_uses_offline_scraper():
+    raw = b'<h1 class="bb-recipe-headline-title">Shake</h1><ul class="bb-recipe__ingredient-list"><li>Milk</li></ul><ol class="bb-recipe__directions-list"><li>Blend</li></ol>'
+    doc, evidence = extract_cards(raw, "text/html", "https://bodybuilding.com/recipe/shake")
+    assert [x["text"] for x in doc["ingredients"]] == ["Milk"]
+    assert [x["text"] for x in doc["steps"]] == ["Blend"]
+    assert evidence["candidates"][0]["structured_source"]["adapter"] == "recipe-scrapers"

@@ -290,6 +290,10 @@ export function ImportWorkspace({
                     const current = await persist();
                     const selected = await request<ImportDraft>("/imports/" + current.id + "/candidate", "POST", {
                       operation_id: crypto.randomUUID(), revision: current.revision, index,
+                    }).catch(async (e: unknown) => {
+                      if (e instanceof RequestError && e.status === 409)
+                        setLatest(await request<ImportDraft>("/imports/" + current.id));
+                      throw e;
                     });
                     setDraft(selected);
                     setDocument(selected.document);
