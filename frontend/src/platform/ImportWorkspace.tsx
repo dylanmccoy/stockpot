@@ -63,7 +63,7 @@ export function ImportWorkspace({
   const pending = useRef<PendingCorrection | null>(null);
   const [previous, setPrevious] = useState<ImportDraft | null>(null);
   const [latest, setLatest] = useState<ImportDraft | null>(null);
-  const token = sessionStorage.getItem("platform-token");
+  const [token] = useState(() => sessionStorage.getItem("platform-token"));
   function requireCurrentSession() {
     if (token !== sessionStorage.getItem("platform-token")) throw new Error("Sign-in changed.");
   }
@@ -94,7 +94,7 @@ export function ImportWorkspace({
     setLatest(cached && cached.revision !== value.revision ? value : null);
   }, [token]);
   useEffect(() => {
-    if (!draft || !document || draft.state !== "review") return;
+    if (!token || token !== sessionStorage.getItem("platform-token") || !draft || !document || draft.state !== "review") return;
     const scope = "import:" + draft.id;
     if (JSON.stringify(document) === JSON.stringify(draft.document) && !latest && !pending.current) removePrivateDraft(scope, draft.revision);
     else writePrivateDraft(scope, draft.revision, token, { document, pending: pending.current });
