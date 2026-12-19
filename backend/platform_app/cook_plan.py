@@ -27,6 +27,7 @@ class Selection(Strict):
     included: bool = True
     inclusion_explicit: bool = False
     explicit: bool = False
+    stock_food_id: str | None = Field(default=None, min_length=1, max_length=128)
     substitute: str | None = Field(default=None, min_length=1, max_length=100)
     substitution_factor: str = Field(default="1", max_length=20)
     scale_mode: Literal["normal", "fixed", "custom"] = "normal"
@@ -138,7 +139,10 @@ def resolve_plan(document, scale="1", selections=None):
         choice = next((c for c in choices if c["id"] == selection.choice_id), None)
         if choice is None:
             raise HTTPException(422, "Choice does not belong to this requirement")
-        if not selection.included and not requirement.get("optional"):
+        if selection.stock_food_id and not selection.explicit:
+            raise HTTPException(422, "A selected stock food must be explicit")
+        optional = bool(requirement.get("optional") or line.get("optional"))
+        if not selection.included and not optional:
             raise HTTPException(422, "Only optional requirements can be omitted")
         if not selection.explicit and (choice != choices[0] or selection.substitute):
             raise HTTPException(422, "Changed food choices must be explicit")
@@ -204,9 +208,10 @@ def resolve_plan(document, scale="1", selections=None):
                 structured["yield"] = {**choice["yield"], "amount": scale_amount(choice["yield"]["amount"], effective)}
         resolved.append({"id": identity, "line_id": line["id"], "original": line["text"],
                          "food": food, "choices": [{"id": c["id"], "food": choice_label(c)} for c in choices],
-                         "optional": requirement.get("optional", False), "included": selection.included,
+                         "optional": optional, "included": selection.included,
                          "explicit": selection.explicit, "stock": "unknown", "amount": amount,
                          "display": display["text"], "estimated": display["estimated"], "practical": practical,
+                         "scale_factor": str(effective * subfactor),
                          "details": details, "choice": structured, "source_choice": choice,
                          "selection": selection.model_dump()})
         if (not selection.included or choice != choices[0] or selection.substitute
@@ -228,6 +233,8 @@ def resolve_plan(document, scale="1", selections=None):
                 notes.append(adjustment["description"])
         steps.append({**step, "planned_text": step["text"], "adjustments": notes})
     unresolved = [{"line_id": line.get("id"), "text": line["text"],
+                   "optional": bool(line.get("optional") or ((line.get("interpretation") or {}).get("requirements") and
+                       all(r.get("optional") for r in line["interpretation"]["requirements"]))),
                    "fragments": (line.get("interpretation") or {}).get("unresolved") or []}
                   for line in document.get("ingredients", [])
                   if line.get("unresolved") or not line.get("interpretation")
@@ -241,19 +248,60 @@ def resolve_plan(document, scale="1", selections=None):
             "adjustments": [a["description"] for a in adjustments], "unresolved": unresolved, "stock": "unknown"}
 
 
+def resolve_checked(connection, actor, document, scale="1", selections=None):
+    """Resolve source choices, then jointly allocate the current household stock."""
+    from platform_app import stock_check
+    supplied = {}
+    by_id = {r["id"]: r for _, r in requirements(document)}
+    for identity, raw in (selections or {}).items():
+        selection = Selection.model_validate(raw) if isinstance(raw, dict) else raw
+        if identity in by_id and not selection.explicit:
+            # A previous provisional choice can change when stock changes.
+            if selection.substitute:
+                raise HTTPException(422, "A personal substitution must be explicit")
+            selection = selection.model_copy(update={"choice_id": by_id[identity]["choices"][0]["id"]})
+        supplied[identity] = selection
+    initial = resolve_plan(document, scale, supplied)
+    choices, checked = stock_check.check(connection, actor, document, initial)
+    temporary = {identity: {**value, "choice_id": choices.get(identity, value["choice_id"]),
+                            "explicit": True if choices.get(identity) != value["choice_id"] else value["explicit"]}
+                 for identity, value in initial["selections"].items()}
+    result = resolve_plan(document, scale, temporary)
+    stock_rows = {r["requirement_id"]: r for r in checked["rows"]}
+    for req in result["requirements"]:
+        original = initial["selections"][req["id"]]
+        req["explicit"] = original["explicit"]
+        req["selection"]["explicit"] = original["explicit"]
+        result["selections"][req["id"]]["explicit"] = original["explicit"]
+        row = stock_rows[req["id"]]
+        req["stock"] = row["status"]
+        if row["food_id"] and row["food_id"] != req["choice"].get("food_id"):
+            req["food"] = row["food"]
+            req["choice"] = {**req["choice"], "food_id": row["food_id"], "food": row["food"]}
+            description = "Use " + row["food"] + " · " + req["display"]
+            result["adjustments"].append(description)
+            import re
+            for step in result["steps"]:
+                if re.search(r"(?<!\w)" + re.escape(req["source_choice"]["food"]) + r"(?!\w)", step["text"], re.I):
+                    step["adjustments"].append(description)
+    result["stock_check"] = checked
+    result["stock"] = {"ready": "sufficient", "short": "short", "uncertain": "unknown"}[checked["required"]]
+    return result
+
+
 def read_plan(connection, actor, recipe_id):
     current = read_recipe(connection, actor, recipe_id)
     row = one(connection, "SELECT * FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
               actor=actor["id"], recipe=recipe_id)
     if not row:
         return {"version": 0, "revision_id": current["revision_id"], "current_revision": current["revision_id"],
-                **resolve_plan(current["document"])}
+                **resolve_checked(connection, actor, current["document"])}
     rev = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
               revision=row["revision_id"], recipe=recipe_id)
     data = json.loads(row["data"])
     return {"version": row["version"], "revision_id": row["revision_id"],
             "current_revision": current["revision_id"],
-            **resolve_plan(json.loads(rev["document"]), data["scale"], data["selections"])}
+            **resolve_checked(connection, actor, json.loads(rev["document"]), data["scale"], data["selections"])}
 
 
 def preview_plan(connection, actor, recipe_id, payload):
@@ -270,7 +318,7 @@ def preview_plan(connection, actor, recipe_id, payload):
         raise HTTPException(404, "Revision not found")
     return {"version": payload.version, "revision_id": payload.revision_id,
             "current_revision": current["revision_id"],
-            **resolve_plan(json.loads(revision["document"]), payload.scale, payload.selections)}
+            **resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections)}
 
 
 def save_plan(engine, actor, recipe_id, payload):
@@ -292,7 +340,7 @@ def save_plan(engine, actor, recipe_id, payload):
             raise HTTPException(409, "Recipe changed. Reload before planning.")
         if row and payload.revision_id != row["revision_id"]:
             raise HTTPException(409, "Discard the old plan before planning a new revision")
-        result = resolve_plan(json.loads(revision["document"]), payload.scale, payload.selections)
+        result = resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections)
         version = secrets.randbelow(2**53 - 1) + 1
         data = encode({"scale": payload.scale, "selections": result["selections"]})
         execute(connection, """INSERT INTO cook_plans (actor_id, recipe_id, revision_id, version, data)
@@ -300,6 +348,7 @@ def save_plan(engine, actor, recipe_id, payload):
             ON CONFLICT(actor_id, recipe_id) DO UPDATE SET version=excluded.version, data=excluded.data""",
             actor=actor["id"], recipe=recipe_id, revision=payload.revision_id, version=version, data=data)
         previous = json.loads(row["data"])["selections"] if row else {}
+        stock_rows = {r["requirement_id"]: r for r in result["stock_check"]["rows"]}
         for req in result["requirements"]:
             selection = req["selection"]
             prior_selection = previous.get(req["id"]) or {}
@@ -312,18 +361,25 @@ def save_plan(engine, actor, recipe_id, payload):
                     action="cook.optional", source=recipe_id, revision=payload.revision_id,
                     suggestion="include", alternatives=["include", "omit"],
                     result="include" if selection["included"] else "omit", choice="deliberate"))
-            food_fields = ("choice_id", "explicit", "substitute", "substitution_factor")
+            food_fields = ("choice_id", "explicit", "substitute", "substitution_factor", "stock_food_id")
             if not selection["explicit"] or (prior_selection and all(
                 prior_selection.get(k) == selection.get(k) for k in food_fields
             )):
                 continue
+            stock_row = stock_rows[req["id"]]
+            available_choices = list(dict.fromkeys(o["choice_id"] for o in stock_row["options"] if o["available"]))
+            available_foods = list(dict.fromkeys(o["food_id"] for o in stock_row["options"]
+                                                  if o["available"] and o["food_id"]))
+            availability_known = any(o["food_id"] and o["status"] in
+                ("sufficient", "short", "out", "low", "available", "always") for o in stock_row["options"])
             record(connection, payload.operation_id, "cook.choice." + req["id"], Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
                 action="cook.choice", source=recipe_id, revision=payload.revision_id,
-                suggestion=req["choices"][0]["id"], alternatives=[c["id"] for c in req["choices"]] + (["omit"] if req["optional"] else []), result=encode({
+                suggestion=req["choices"][0]["id"], alternatives=available_choices if availability_known else None, result=encode({
                     "choice": selection["choice_id"], "included": selection["included"],
                     "substitute": selection["substitute"], "substitution_factor": selection["substitution_factor"],
-                    "stock": "unknown"}), choice="deliberate"))
+                    "stock": req["stock"], "stock_food_id": selection["stock_food_id"],
+                    "available_foods": available_foods}), choice="deliberate"))
         response = {"id": recipe_id, "version": version, "revision_id": payload.revision_id,
                     "current_revision": current["revision_id"], **result}
         remember(connection, actor, payload.operation_id, fingerprint, recipe_id, response)

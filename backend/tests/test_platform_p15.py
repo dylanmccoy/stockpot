@@ -77,7 +77,7 @@ def test_choices_scale_instructions_persistence_and_isolation(tmp_path):
             choices = [json.loads(e) for e in events if json.loads(e)["action"] == "cook.choice"]
             assert len(choices) == 1
             assert len([e for e in events if json.loads(e)["action"] == "cook.optional"]) == 1
-            assert all(e["choice"] == "deliberate" and e["alternatives"] for e in choices)
+            assert all(e["choice"] == "deliberate" and e["alternatives"] is None for e in choices)
             assert c.execute(text("SELECT count(*) FROM stock_balances")).scalar_one() == 0
             assert c.execute(text("SELECT count(*) FROM stock_changes")).scalar_one() == 0
         assert client.get(url, headers=other).status_code == 404

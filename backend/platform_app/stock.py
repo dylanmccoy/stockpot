@@ -86,6 +86,17 @@ def default_mode(item):
             else "untracked")
 
 
+OPAQUE = ("clove", "bulb", "can", "jar", "bunch", "bag", "bottle", "box", "package")
+
+
+def opaque_unit(raw):
+    token = " ".join((raw or "").lower().strip().rstrip(".").split())
+    for unit in OPAQUE:
+        if token in (unit, unit + "s", "boxes" if unit == "box" else unit + "s"):
+            return unit
+    return None
+
+
 def canonical(amount, unit):
     normalized = " ".join(unit.lower().strip().rstrip(".").split())
     explicit = any(normalized.startswith(prefix) for prefix in ("us ", "metric ", "uk ", "imperial "))
@@ -93,8 +104,9 @@ def canonical(amount, unit):
     if not explicit and token in (set(US) | set(METRIC) | set(UK)):
         raise HTTPException(422, "Specify the regional convention for volume units")
     info = unit_info(unit, "metric")
-    if not info:
-        raise HTTPException(422, "Use a compatible mass, volume or count unit")
+    opaque = opaque_unit(unit)
+    if not info and not opaque:
+        raise HTTPException(422, "Use a compatible mass, volume, count or named package unit")
     try:
         if not isinstance(amount, str) or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", amount):
             raise ValueError()
@@ -103,6 +115,8 @@ def canonical(amount, unit):
             raise ValueError()
     except (ValueError, TypeError, ZeroDivisionError):
         raise HTTPException(422, "Enter a bounded nonnegative quantity")
+    if not info:
+        return value, opaque
     return value * info[2], {"mass": "g", "volume": "ml", "count": "unit"}[info[1]]
 
 
