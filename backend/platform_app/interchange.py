@@ -8,6 +8,7 @@ from uuid import uuid4
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from platform_app.ingredient_models import Interpretation, Requirement, identify_interpretation
 from platform_app.recipes import canonical_document, is_temp_group_id
 
 SUPPORTED_VERSION = 1
@@ -455,6 +456,8 @@ class InterchangeIngredient(StrictInterchangeModel):
     original: str | None = Field(default=None, min_length=1, max_length=MAX_TEXT_LENGTH)
     text: str | None = Field(default=None, min_length=1, max_length=MAX_TEXT_LENGTH)
     unresolved: bool = Field(default=False, strict=True)
+    interpretation: Interpretation | None = None
+    requirements: list[Requirement] | None = Field(default=None, max_length=30)
 
     @model_validator(mode="before")
     @classmethod
@@ -475,6 +478,10 @@ class InterchangeIngredient(StrictInterchangeModel):
             raise ValueError("Ingredient wording cannot be blank")
         self.original = resolved
         self.text = resolved
+        if self.requirements is not None:
+            if self.interpretation and self.interpretation.requirements:
+                raise ValueError("Supply requirements once")
+            self.interpretation = (self.interpretation or Interpretation()).model_copy(update={"requirements": self.requirements})
         return self
 
 
@@ -579,6 +586,11 @@ def _validate_references(doc: InterchangeDocument) -> list[dict[str, str]]:
 
     for index, ingredient in enumerate(doc.ingredients):
         register_id(ingredient.id, f"ingredients[{index}].id")
+        if ingredient.interpretation:
+            for ri, requirement in enumerate(ingredient.interpretation.requirements):
+                register_id(requirement.id, f"ingredients[{index}].requirements[{ri}].id")
+                for ci, choice in enumerate(requirement.choices):
+                    register_id(choice.id, f"ingredients[{index}].requirements[{ri}].choices[{ci}].id")
         if ingredient.group is not None and ingredient.group not in ingredient_group_ids:
             errors.append(
                 _error(
@@ -649,12 +661,25 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
 
     ingredient_groups = [{"id": fresh(g.id), "title": g.title} for g in doc.ingredient_groups]
     instruction_groups = [{"id": fresh(g.id), "title": g.title} for g in doc.instruction_groups]
+    def remap_interpretation(item):
+        if not item.interpretation:
+            return {}
+        mapped = identify_interpretation(item.interpretation, external=True, text=item.text)
+        for old, new in zip(item.interpretation.requirements, mapped["requirements"]):
+            if old.id:
+                id_map[old.id] = new["id"]
+            for old_choice, new_choice in zip(old.choices, new["choices"]):
+                if old_choice.id:
+                    id_map[old_choice.id] = new_choice["id"]
+        return {"interpretation": mapped}
+
     ingredients = [
         {
             "id": fresh(i.id),
             "text": i.text,
             "group": id_map[i.group] if i.group is not None else None,
             "unresolved": i.unresolved,
+            **remap_interpretation(i),
         }
         for i in doc.ingredients
     ]
@@ -732,11 +757,19 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
                 continue
             final_id = item.id or _uid()
             group_id = group_maps[group_field].get(item.group) if item.group is not None else None
+            interpretation = None
+            if field == "ingredients" and item.interpretation:
+                old = next((line for line in previous.get(field, []) if line.get("id") == item.id), {})
+                try:
+                    interpretation = identify_interpretation(item.interpretation, old.get("interpretation"), text=item.text)
+                except ValueError as exc:
+                    errors.append(_error(f"{field}[{index}].requirements", str(exc), "Keep identities from this occurrence or omit IDs for new entries."))
             entry = {
                 "id": final_id,
                 "text": item.text,
                 "group": group_id,
                 extra_key: getattr(item, extra_key),
+                **({"interpretation": interpretation} if interpretation else {}),
             }
             out_items.append(entry)
         out_lines[field] = out_items
@@ -804,6 +837,10 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
         if item.get("group") is not None:
             entry["group"] = item["group"]
         entry["original"] = item["text"]
+        if item.get("interpretation"):
+            interpretation = item["interpretation"]
+            entry["requirements"] = interpretation.get("requirements", [])
+            entry["interpretation"] = {k: v for k, v in interpretation.items() if k != "requirements"}
         if item.get("unresolved"):
             entry["unresolved"] = True
         ingredients.append(entry)

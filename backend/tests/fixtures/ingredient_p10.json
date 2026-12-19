@@ -1,0 +1,282 @@
+{
+  "version": "ingredient-p10-v2",
+  "cases": [
+    {
+      "input": "2 tsp cumin",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "cumin",
+                "amount": {
+                  "value": "2",
+                  "unit": "tsp"
+                }
+              }
+            ]
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "1/2 cup flour",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "flour",
+                "amount": {
+                  "value": "1/2",
+                  "unit": "cup"
+                }
+              }
+            ]
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "2–3 large cloves garlic, minced, or 1 tsp garlic powder",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "garlic",
+                "amount": {
+                  "min": "2",
+                  "max": "3",
+                  "unit": "clove"
+                },
+                "size": "large",
+                "preparation": [
+                  "mince"
+                ]
+              },
+              {
+                "food": "garlic powder",
+                "amount": {
+                  "value": "1",
+                  "unit": "tsp"
+                }
+              }
+            ]
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "Salt and pepper to taste (optional)",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "Salt",
+                "amount": {
+                  "kind": "to_taste"
+                }
+              }
+            ],
+            "optional": true
+          },
+          {
+            "choices": [
+              {
+                "food": "pepper",
+                "amount": {
+                  "kind": "to_taste"
+                }
+              }
+            ],
+            "optional": true
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "1 tsp each cumin and coriander",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "cumin",
+                "amount": {
+                  "value": "1",
+                  "unit": "tsp"
+                }
+              }
+            ]
+          },
+          {
+            "choices": [
+              {
+                "food": "coriander",
+                "amount": {
+                  "value": "1",
+                  "unit": "tsp"
+                }
+              }
+            ]
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "2 × 400 g cans chickpeas",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "chickpeas",
+                "amount": {
+                  "value": "2",
+                  "unit": "can"
+                },
+                "package": {
+                  "value": "400",
+                  "unit": "g"
+                }
+              }
+            ]
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "2 cloves minced garlic",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "garlic",
+                "amount": {
+                  "value": "2",
+                  "unit": "clove"
+                },
+                "preparation": [
+                  "mince"
+                ]
+              }
+            ]
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "Small wineglass of stock",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "stock",
+                "amount": {
+                  "value": "1",
+                  "unit": "wineglass"
+                },
+                "size": "small"
+              }
+            ]
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "100 g butter, divided",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "butter",
+                "amount": {
+                  "value": "100",
+                  "unit": "g"
+                }
+              }
+            ],
+            "divided": true
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "½ cup flour",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "flour",
+                "amount": {
+                  "value": "1/2",
+                  "unit": "cup"
+                }
+              }
+            ]
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "2 (400 g) cans chickpeas",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "chickpeas",
+                "amount": {
+                  "value": "2",
+                  "unit": "can"
+                },
+                "package": {
+                  "value": "400",
+                  "unit": "g"
+                }
+              }
+            ]
+          }
+        ],
+        "unresolved": []
+      }
+    },
+    {
+      "input": "2 cloves garlic, for garnish",
+      "expected": {
+        "requirements": [
+          {
+            "choices": [
+              {
+                "food": "garlic",
+                "amount": {
+                  "value": "2",
+                  "unit": "clove"
+                }
+              }
+            ]
+          }
+        ],
+        "unresolved": [
+          "for garnish"
+        ]
+      }
+    }
+  ]
+}

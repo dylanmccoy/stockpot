@@ -63,9 +63,14 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
 
   function describe(value: unknown) {
     if (value && typeof value === "object" && "text" in value) {
-      const line = value as { text: string; group?: string; unresolved?: boolean; optional?: boolean };
+      const line = value as { text: string; group?: string; unresolved?: boolean; optional?: boolean;
+        interpretation?: { requirements: Array<{ choices: Array<{ food: string; amount: { value?: string; min?: string; max?: string; unit?: string; kind?: string } }> }> } };
+      const interpretation = line.interpretation?.requirements.map(r => r.choices.map(c =>
+        [c.amount.value ?? (c.amount.min ? c.amount.min + "–" + c.amount.max : c.amount.kind), c.amount.unit, c.food].filter(Boolean).join(" ")
+      ).join(" or ")).join("; ");
       return (line.group ? line.group + " · " : "") + line.text +
-        (line.unresolved ? " (unresolved)" : "") + (line.optional ? " (optional)" : "");
+        (line.unresolved ? " (unresolved)" : "") + (line.optional ? " (optional)" : "") +
+        (interpretation ? " · Interpretation: " + interpretation : "");
     }
     if (value && typeof value === "object" && "title" in value) return String(value.title);
     return typeof value === "string" ? value : JSON.stringify(value);
