@@ -16,6 +16,7 @@ import {
 } from "./api";
 import { ImportWorkspace } from "./ImportWorkspace";
 import { HistoryPanel } from "./HistoryPanel";
+import { MeasurementPanel } from "./MeasurementPanel";
 
 type InterchangeView = {
   mode: "import" | "edit" | "export";
@@ -319,6 +320,11 @@ export function App() {
                   }
                 />
               </label>
+              <label>Source measurement convention<select value={document.convention ?? ""}
+                onChange={e => setDocument({ ...document, convention: (e.target.value || null) as Document["convention"] })}>
+                <option value="">Unknown</option><option value="us_customary">US customary</option>
+                <option value="metric">Metric</option><option value="uk">UK imperial</option>
+              </select></label>
               {(["ingredients", "steps"] as const).map((field) => (
                 <fieldset key={field}>
                   <legend>
@@ -591,6 +597,7 @@ export function App() {
                   </>
                 );
               })()}
+              <MeasurementPanel key={current.id + current.revision_id} recipe={current} onUnauthorized={clearSession} />
               {current.source_import_id && (
                 <button
                   onClick={() => {

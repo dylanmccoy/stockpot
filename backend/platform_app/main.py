@@ -40,6 +40,7 @@ from platform_app.prompt_exchange import (
     validate_exchange,
 )
 from platform_app.ingredient_parser import interpret
+from platform_app.measurements import (Presentation, Temperature, SumRequest, PersonalUnits, present, present_temperature, sum_amounts, read_personal_units, remember_personal_units)
 from platform_app.recipes import Save, StrictModel, encode, execute, lookup_operation, persist_document, read_recipe, save_recipe, uid
 
 passwords = PasswordHash.recommended()
@@ -181,6 +182,40 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
         if payload.operation_id.startswith("internal:"):
             raise HTTPException(422, "Reserved operation key")
         return save_recipe(engine, actor, payload, recipe_id)
+
+    @app.get("/api/preferences/display")
+    def personal_display(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return read_personal_units(connection, actor)
+
+    @app.post("/api/preferences/display")
+    def save_personal_display(payload: PersonalUnits, actor=Depends(authenticate)):
+        return remember_personal_units(engine, actor, payload)
+
+    @app.post("/api/measurements/temperature")
+    def convert_temperature(payload: Temperature, actor=Depends(authenticate)):
+        try:
+            return present_temperature(payload)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/measurements/sum")
+    def sum_measurements(payload: SumRequest, actor=Depends(authenticate)):
+        try:
+            return sum_amounts(payload.amounts, payload.convention, payload.target)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/recipes/{recipe_id}/measurements")
+    def recipe_measurements(recipe_id: str, payload: Presentation, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            recipe = read_recipe(connection, actor, recipe_id)
+            if payload.mode == "personal" and payload.personal is None:
+                payload = payload.model_copy(update={"personal": read_personal_units(connection, actor)["mode"]})
+        try:
+            return present(recipe["document"], payload)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/recipes/{recipe_id}/history")
     def recipe_history(recipe_id: str, actor=Depends(authenticate)):

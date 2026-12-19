@@ -1,0 +1,251 @@
+"""Conventional measurements for presentation. Food-dependent factors belong to P14."""
+from decimal import Decimal, localcontext
+from fractions import Fraction as F
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from platform_app.ingredient_models import Amount
+
+Convention = Literal["us_customary", "metric", "uk"]
+Mode = Literal["original", "metric", "us", "personal"]
+VERSION = "conventional-1"
+
+MASS = {"g": F(1), "kg": F(1000), "mg": F(1, 1000),
+        "oz": F("28.349523125"), "lb": F("453.59237")}
+VOLUME = {"ml": F(1), "l": F(1000)}
+US = {"cup": F("236.5882365"), "tbsp": F("14.78676478125"),
+      "tsp": F("4.92892159375"), "fl oz": F("29.5735295625"),
+      "pint": F("473.176473"), "quart": F("946.352946"), "gallon": F("3785.411784")}
+METRIC = {"cup": F(250), "tbsp": F(15), "tsp": F(5)}
+UK = {"cup": F("284.130625"), "tbsp": F("14.20653125"), "tsp": F("28.4130625") / 6,
+      "fl oz": F("28.4130625"), "pint": F("568.26125"),
+      "quart": F("1136.5225"), "gallon": F("4546.09")}
+COUNT = {"unit": F(1), "dozen": F(12)}
+ALIASES = {"gram": "g", "grams": "g", "kilogram": "kg", "kilograms": "kg",
+           "milligram": "mg", "milligrams": "mg", "milliliter": "ml", "milliliters": "ml",
+           "millilitre": "ml", "millilitres": "ml", "liter": "l", "liters": "l",
+           "litre": "l", "litres": "l", "ounce": "oz", "ounces": "oz",
+           "pound": "lb", "pounds": "lb", "lbs": "lb", "cups": "cup",
+           "tablespoon": "tbsp", "tablespoons": "tbsp", "tbs": "tbsp",
+           "teaspoon": "tsp", "teaspoons": "tsp", "fluid ounce": "fl oz",
+           "fluid ounces": "fl oz", "pints": "pint", "quarts": "quart",
+           "gallons": "gallon", "units": "unit"}
+
+
+def unit_info(raw, convention):
+    if not raw:
+        return None
+    token = " ".join(raw.lower().strip().rstrip(".").split())
+    explicit = convention
+    for prefix, region in (("us ", "us_customary"), ("metric ", "metric"), ("uk ", "uk"), ("imperial ", "uk")):
+        if token.startswith(prefix):
+            token, explicit = token[len(prefix):], region
+            break
+    token = ALIASES.get(token, token)
+    if token in MASS:
+        return token, "mass", MASS[token]
+    if token in VOLUME:
+        return token, "volume", VOLUME[token]
+    regional = {"us_customary": US, "metric": METRIC, "uk": UK}[explicit]
+    if token in regional:
+        return token, "volume", regional[token]
+    if token in COUNT:
+        return token, "count", COUNT[token]
+    return None
+
+
+def number_text(value, fractions=True):
+    """Preserve simple fractions and identify rounded decimal output."""
+    if value.denominator == 1:
+        return str(value.numerator), False
+    if fractions and value.denominator <= 16:
+        return str(value), False
+    with localcontext() as ctx:
+        ctx.prec = max(50, len(str(abs(value.numerator))) + 10)
+        decimal = Decimal(value.numerator) / Decimal(value.denominator)
+        rounded = format(decimal, ".4f").rstrip("0").rstrip(".")
+        if rounded in ("", "0") and value:
+            return str(value), False
+        return rounded, F(Decimal(rounded)) != value
+
+
+def compatible_units(bucket):
+    if bucket == "mass":
+        return list(MASS)
+    if bucket == "count":
+        return list(COUNT)
+    return [*VOLUME, *("us " + u for u in US), *("metric " + u for u in METRIC),
+            *("uk " + u for u in UK)]
+
+
+def convert_amount(amount, convention, mode, scale=F(1), target=None):
+    if amount.get("kind", "measured") != "measured":
+        return {"text": amount.get("kind", "unspecified").replace("_", " "), "units": [], "estimated": False}
+    source = unit_info(amount.get("unit"), convention)
+    values = [amount.get("value")] if amount.get("value") is not None else [amount.get("min"), amount.get("max")]
+    values = [F(str(v)) * scale for v in values if v is not None]
+    if not values:
+        return {"text": "unspecified", "units": [], "estimated": False}
+    raw = amount.get("unit") or ""
+    choices = []
+    if source:
+        _, bucket, factor = source
+        choices = compatible_units(bucket)
+        if target:
+            if target not in choices:
+                raise ValueError("Target unit is incompatible with the source")
+            dest = unit_info(target, convention)
+        elif mode == "original":
+            dest = source
+        elif bucket == "mass":
+            base = factor * values[0]
+            unit = ("lb" if base >= MASS["lb"] else "oz") if mode == "us" else ("kg" if base >= 1000 else "g")
+            dest = unit_info(unit, convention)
+        elif bucket == "count":
+            dest = source
+        else:
+            dest = unit_info("cup" if mode == "us" and factor * values[0] >= US["cup"] / 4 else
+                             "tbsp" if mode == "us" and factor * values[0] >= US["tbsp"] else
+                             "tsp" if mode == "us" else "l" if factor * values[0] >= 1000 else "ml", "us_customary" if mode == "us" else "metric")
+        values = [v * factor / dest[2] for v in values]
+        if target or mode != "original":
+            raw = target or dest[0]
+    elif target:
+        raise ValueError("Unknown source unit cannot be converted")
+    formatted = [(str(v), False) for v in values] if mode == "original" and not target else [number_text(v) for v in values]
+    approximate = bool(amount.get("approximate")) or any(a for _, a in formatted)
+    label = "–".join(s for s, _ in formatted) + ((" " + raw) if raw else "")
+    return {"text": label, "units": choices, "estimated": approximate}
+
+
+def temperature(value, source, target):
+    if source == target:
+        return value
+    return (value - 32) * F(5, 9) if source == "F" else value * F(9, 5) + 32
+
+
+class Presentation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Mode = "original"
+    personal: Literal["original", "metric", "us"] | None = None
+    fallback: Convention = "us_customary"
+    override: Convention | None = None
+    scale: str = Field(default="1", min_length=1, max_length=20)
+    units: dict[str, str] = Field(default_factory=dict, max_length=500)
+
+
+def scale_factor(raw):
+    try:
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+|/[0-9]+)?", raw):
+            raise ValueError()
+        scale = F(raw)
+        if not 0 < scale <= 1000:
+            raise ValueError()
+        return scale
+    except (ValueError, ZeroDivisionError) as exc:
+        raise ValueError("Scale must be a positive fraction or number up to 1000") from exc
+
+
+def present(document, options):
+    scale = scale_factor(options.scale)
+    explicit = document.get("convention")
+    convention = options.override or explicit or options.fallback
+    mode = (options.personal or "original") if options.mode == "personal" else options.mode
+    lines = {}
+    for line in document.get("ingredients", []):
+        results = []
+        interpretation = line.get("interpretation") or {}
+        if interpretation.get("needs_review") or line.get("unresolved"):
+            continue
+        for req in interpretation.get("requirements", []):
+            for choice in req["choices"]:
+                identity = choice.get("id")
+                if identity:
+                    results.append({"id": identity, "food": choice["food"], "requirement_id": req.get("id"), "optional": req.get("optional", False), **convert_amount(choice["amount"], convention, mode, scale, options.units.get(identity))})
+        lines[line["id"]] = results
+    return {"version": VERSION, "convention": convention,
+            "basis": "override" if options.override else "source" if explicit else "fallback",
+            "lines": lines}
+
+
+def sum_amounts(amounts, convention, target):
+    """Sum compatible measured terms once; never combine mass and volume."""
+    if not amounts or any(a.kind != "measured" for a in amounts):
+        raise ValueError("Only measured terms can be summed")
+    dest = unit_info(target, convention)
+    if not dest:
+        raise ValueError("Unknown target unit")
+    lows, highs = [], []
+    for amount in amounts:
+        source = unit_info(amount.unit, convention)
+        if not source or source[1] != dest[1]:
+            raise ValueError("Sum requires compatible units")
+        ratio = source[2] / dest[2]
+        lows.append(F(amount.value or amount.min) * ratio)
+        highs.append(F(amount.value or amount.max) * ratio)
+    low, high = sum(lows, F(0)), sum(highs, F(0))
+    return {"min": str(low), "max": str(high), "unit": target,
+            "estimated": any(a.approximate for a in amounts)}
+
+class Temperature(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: str = Field(min_length=1, max_length=20)
+    from_unit: Literal["F", "C"] = Field(alias="from")
+    to: Literal["F", "C"]
+
+
+class SumRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    amounts: list[Amount] = Field(min_length=1, max_length=30)
+    convention: Convention
+    target: str = Field(min_length=1, max_length=80)
+
+
+def present_temperature(payload):
+    if not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+|/[0-9]+)?", payload.value):
+        raise ValueError("Provide a number or fraction")
+    try:
+        value = F(payload.value)
+    except ZeroDivisionError as exc:
+        raise ValueError("Invalid temperature") from exc
+    if abs(value) > 100000:
+        raise ValueError("Temperature is outside the supported range")
+    label, estimated = number_text(temperature(value, payload.from_unit, payload.to), fractions=False)
+    return {"text": label + " °" + payload.to, "estimated": estimated}
+
+class PersonalUnits(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation_id: str = Field(min_length=1, max_length=128)
+    mode: Literal["original", "metric", "us"]
+
+
+def read_personal_units(connection, actor):
+    from platform_app.database import one
+    row = one(connection, """SELECT json_extract(envelope, '$.result') AS mode
+        FROM observations WHERE household_id = :household AND actor_id = :actor
+        AND json_extract(envelope, '$.action') = 'display.personal_units'
+        ORDER BY rowid DESC LIMIT 1""", household=actor["household_id"], actor=actor["id"])
+    return {"mode": row["mode"] if row else "original"}
+
+
+def remember_personal_units(engine, actor, payload):
+    import hashlib
+    from datetime import datetime, timezone
+    from platform_app.database import write_transaction
+    from platform_app.observations import Observation, record
+    from platform_app.recipes import encode, execute, lookup_operation
+    fingerprint = hashlib.sha256(encode({"action": "display.personal_units", "mode": payload.mode}).encode()).hexdigest()
+    with write_transaction(engine) as connection:
+        prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
+        if prior is not None:
+            return prior
+        result = {"mode": payload.mode}
+        record(connection, payload.operation_id, "display.personal_units", Observation(
+            actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+            action="display.personal_units", source="personal.units", revision=None,
+            alternatives=["original", "metric", "us"], result=payload.mode, choice="deliberate"))
+        execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
+            VALUES (:actor, :operation, :hash, :response)""", actor=actor["id"], operation=payload.operation_id,
+            hash=fingerprint, response=encode(result))
+        return result

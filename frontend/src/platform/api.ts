@@ -11,6 +11,7 @@ export type Line = {
 export type Document = {
   version: 1;
   title: string;
+  convention?: "us_customary" | "metric" | "uk" | null;
   ingredient_groups?: Group[];
   ingredients: Line[];
   instruction_groups?: Group[];
