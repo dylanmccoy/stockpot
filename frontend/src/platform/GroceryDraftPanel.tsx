@@ -5,6 +5,7 @@ export type GroceryLine = {
   id: string; food_id: string | null; food: string; original: string; unit: string | null;
   state?: string; available_defaults?: Array<{ unit: string; size: string; version: number }>; default_version?: number; remembered_size?: string | null; required_shortfall?: string; optional_shortfall?: string; shortfall: string | null; package_size: string | null; packages: number | null;
   purchase_amount: string | null; selected: boolean; optional: boolean; estimated: boolean; uncertain: boolean;
+  tracking?: "quantity" | "presence" | "always" | "untracked" | null;
   received_packages?: number; received_amount?: string; outstanding?: boolean;
   outstanding_packages?: number | null; outstanding_amount?: string | null;
   receipts?: Array<{ receipt_id: string; packages: number | null; amount: string | null }>;
@@ -76,7 +77,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
     return line.outstanding_amount ?? line.purchase_amount ?? "";
   }
   function isPresence(line: GroceryLine) {
-    return !line.unit && !line.package_size && !line.purchase_amount;
+    return line.tracking === "presence";
   }
   function outstandingLabel(line: GroceryLine) {
     if (!line.package_size) return (line.outstanding_amount ?? "unspecified") + " " + (line.unit ?? "");
@@ -91,10 +92,14 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
       return line.package_size ? { id: line.id, packages: Number(value) } : { id: line.id, amount: value };
     });
     const body = { version: draft.version, lines };
-    const next = await request<GroceryDraft>("/groceries/" + draft.id + "/receive", "POST", { ...body, operation_id: operation(["receive", body]) });
+    const next = await request<GroceryDraft & { skipped?: Array<{ food: string; reason: string }> }>(
+      "/groceries/" + draft.id + "/receive", "POST", { ...body, operation_id: operation(["receive", body]) });
     if (token !== sessionStorage.getItem("platform-token")) return;
+    const skipped = next.skipped ?? [];
     pending.current = null; setDraft(next); setEdits(editsFor(next)); setReceived({});
-    setNotice("Receipt saved. Outstanding items stay on the draft.");
+    setNotice(skipped.length
+      ? "Receipt saved. Left outstanding: " + skipped.map(item => item.food + " (" + item.reason + ")").join("; ")
+      : "Receipt saved. Outstanding items stay on the draft.");
   }
   async function remove() {
     const body = { version: draft.version };

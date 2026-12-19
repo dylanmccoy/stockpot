@@ -234,6 +234,7 @@ def test_presence_receipt_sets_available_without_quantity(tmp_path):
             "amount": {"kind": "to_taste"}}], False)])
         current = draft(client, auth, r)
         line = line_for(current, "food:salt")
+        assert line["tracking"] == "presence" and line["unit"] is None
         current = mark(client, auth, current)
         response = receive(client, auth, current, [{"id": line["id"]}])
         assert response.status_code == 200, response.text
@@ -318,22 +319,51 @@ def test_failed_second_credit_rolls_back_everything(tmp_path, monkeypatch):
         assert balance(client, auth, "food:butter") == "250"
 
 
-def test_mode_change_rejects_receipt_without_credit(tmp_path):
+def test_tracking_change_leaves_line_outstanding_while_others_credit(tmp_path):
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:flour", "0")
+        quantity(client, auth, "food:butter", "0")
+        purchase_size(client, auth, "food:flour", "g", "500")
+        purchase_size(client, auth, "food:butter", "g", "250")
+        r = recipe(client, auth, [
+            ("800 g flour", [choice("Wheat flour", "flour", "800")], False),
+            ("250 g butter", [choice("Butter", "butter", "250")], False),
+        ])
+        current = mark(client, auth, draft(client, auth, r))
+        flour, butter = line_for(current, "food:flour"), line_for(current, "food:butter")
+        body = {"operation_id": op(), "scope": "food", "target": "food:flour", "mode": "presence"}
+        preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
+        assert client.post("/api/stock/settings", headers=auth,
+                           json={**body, "preview_token": preview.json()["token"]}).status_code == 200
+        response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}, {"id": butter["id"], "packages": 1}])
+        assert response.status_code == 200, response.text
+        assert response.json()["skipped"] == [{"id": flour["id"], "food": "Wheat flour",
+                                               "reason": "Tracking changed; reload the draft"}]
+        assert balance(client, auth, "food:butter") == "250"
+        assert latest(client, auth, "food:flour", "g")["after_value"] == "0"
+        kept = line_for(response.json(), "food:flour")
+        assert kept["selected"] is True and kept["receipts"] == []
+
+
+def test_untracked_line_is_skipped_and_nothing_credited_is_rejected(tmp_path):
     with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
         auth = register(client, "alice")
         quantity(client, auth, "food:flour", "0")
         purchase_size(client, auth, "food:flour", "g", "500")
         r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
         current = mark(client, auth, draft(client, auth, r))
-        line = line_for(current, "food:flour")
+        flour = line_for(current, "food:flour")
         body = {"operation_id": op(), "scope": "food", "target": "food:flour", "mode": "untracked"}
         preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
         assert client.post("/api/stock/settings", headers=auth,
                            json={**body, "preview_token": preview.json()["token"]}).status_code == 200
-        response = receive(client, auth, current, [{"id": line["id"], "packages": 2}])
-        assert response.status_code == 409
+        response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}])
+        assert response.status_code == 422
+        assert "Not stock-tracked" in response.json()["detail"]
         assert balance(client, auth, "food:flour") == "0"
         assert client.get("/api/groceries/" + current["id"], headers=auth).json()["version"] == current["version"]
+
 
 
 def test_stale_version_and_reused_key_are_rejected(tmp_path):
@@ -469,9 +499,25 @@ def test_receipt_observation_recorded_once_per_line(tmp_path):
         assert receive(client, auth, current, [{"id": line["id"], "packages": 2}], operation=key).status_code == 200
         rows = observations(db, "purchase.receive")
         assert len(rows) == 1
-        assert rows[0]["choice"] == "deliberate" and rows[0]["alternatives"] is None
+        assert rows[0]["choice"] == "passive"            # accepted the planned count
+        assert rows[0]["suggestion"] == "1000" and rows[0]["alternatives"] == []  # no other remembered sizes
         assert rows[0]["source"] == "food:flour"
         assert json.loads(rows[0]["result"])["packages"] == 2
+
+
+def test_edited_receipt_count_is_a_deliberate_choice(tmp_path):
+    db = tmp_path / "p18.sqlite"
+    with TestClient(create_app(db, "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:flour", "0")
+        purchase_size(client, auth, "food:flour", "g", "500")
+        r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
+        current = mark(client, auth, draft(client, auth, r))
+        line = line_for(current, "food:flour")
+        assert receive(client, auth, current, [{"id": line["id"], "packages": 1}]).status_code == 200
+        rows = observations(db, "purchase.receive")
+        assert [(row["choice"], row["suggestion"]) for row in rows] == [("deliberate", "1000")]
+
 
 
 def test_fraction_recalibration_uses_known_package_size(tmp_path):
@@ -541,6 +587,13 @@ def test_other_user_cannot_receive(tmp_path):
         current = mark(client, auth, draft(client, auth, r))
         line = line_for(current, "food:flour")
         assert receive(client, other, current, [{"id": line["id"], "packages": 2}]).status_code == 404
+        assert client.get("/api/groceries/" + current["id"], headers=other).status_code == 404
+        assert client.request("DELETE", "/api/groceries/" + current["id"], headers=other,
+                             json={"operation_id": op(), "version": current["version"]}).status_code == 404
+        # Bob has no remembered size, and his recalibration never touches Alice's balance.
+        fraction = {"operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
+                    "fraction": "1/2", "expected_version": 0}
+        assert client.post("/api/stock/recalibrate-package", headers=other, json=fraction).status_code == 422
         assert balance(client, auth, "food:flour") == "0"
 
 
@@ -569,3 +622,48 @@ def test_received_draft_survives_staged_restore(tmp_path):
         flour = line_for(restored_draft, "food:flour")
         assert flour["received_packages"] == 1 and len(flour["receipts"]) == 1
         assert balance(client, auth, "food:flour") == "500"
+
+
+def test_nested_package_contents_multiply_into_the_purchase(tmp_path):
+    # Two boxes of six 50 g bars: the nested package factors multiply to 300 g per box.
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:flour", "0")
+        boxes = {"food": "Wheat flour", "food_id": "food:flour", "amount": {"value": "2", "unit": "box"},
+                 "package": {"value": "6", "unit": "bar", "package": {"value": "50", "unit": "g"}}}
+        r = recipe(client, auth, [("2 boxes of 6 bars of 50 g flour", [boxes], False)])
+        current = draft(client, auth, r)
+        line = line_for(current, "food:flour")
+        assert (line["package_size"], line["packages"], line["purchase_amount"]) == ("300", 2, "600")
+        current = mark(client, auth, current)
+        assert receive(client, auth, current, [{"id": line["id"], "packages": 2}]).status_code == 200
+        assert balance(client, auth, "food:flour") == "600"
+
+
+def test_recalibration_retry_records_one_observation(tmp_path):
+    db = tmp_path / "p18.sqlite"
+    with TestClient(create_app(db, "fixture")) as client:
+        auth = register(client, "alice")
+        purchase_size(client, auth, "food:flour", "g", "500")
+        quantity(client, auth, "food:flour", "500")
+        key = op()
+        body = {"operation_id": key, "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
+                "fraction": "1/2", "expected_version": latest_version(client, auth, "food:flour")}
+        assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 200
+        assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 200
+        assert len(observations(db, "stock.recalibrate-package")) == 1
+
+
+def test_received_draft_cannot_be_removed(tmp_path):
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:flour", "0")
+        purchase_size(client, auth, "food:flour", "g", "500")
+        r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
+        current = mark(client, auth, draft(client, auth, r))
+        line = line_for(current, "food:flour")
+        received = receive(client, auth, current, [{"id": line["id"], "packages": 1}]).json()
+        removed = client.request("DELETE", "/api/groceries/" + received["id"], headers=auth,
+                                 json={"operation_id": op(), "version": received["version"]})
+        assert removed.status_code == 409
+        assert client.get("/api/groceries/" + received["id"], headers=auth).status_code == 200

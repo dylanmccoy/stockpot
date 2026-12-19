@@ -60,3 +60,26 @@ test("blocks receipt until an unsaved selection change is saved", async () => {
   expect(screen.getByRole("button", { name: "Receive checked purchases" })).toBeDisabled();
   expect(Api.request).not.toHaveBeenCalled();
 });
+
+test("presence lines receive availability without quantities", async () => {
+  const user = userEvent.setup();
+  const salt: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], id: "salt", food_id: "food:salt", food: "Salt", unit: null,
+    package_size: null, packages: null, purchase_amount: null, shortfall: null, tracking: "presence", selected: true, optional: true }] };
+  vi.mocked(Api.request).mockResolvedValueOnce({ ...salt, version: 2, lines: [{ ...salt.lines[0], selected: false }] });
+  render(<GroceryDraftPanel initial={salt} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  expect(screen.getByText("Salt · marks available")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Receive checked purchases" }));
+  await screen.findByText("Receipt saved. Outstanding items stay on the draft.");
+  expect(Api.request).toHaveBeenCalledWith("/groceries/draft/receive", "POST", expect.objectContaining({
+    version: 1, lines: [{ id: "salt" }] }));
+});
+
+test("names lines the receipt left outstanding and why", async () => {
+  const user = userEvent.setup();
+  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2, outstanding_amount: "1000", outstanding: true }] };
+  vi.mocked(Api.request).mockResolvedValueOnce({ ...checked, version: 2, skipped: [{ id: "line", food: "Wheat flour", reason: "Not stock-tracked; no balance changed" }],
+    lines: [{ ...checked.lines[0], selected: true }] });
+  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Receive checked purchases" }));
+  expect(await screen.findByText("Receipt saved. Left outstanding: Wheat flour (Not stock-tracked; no balance changed)")).toBeVisible();
+});
