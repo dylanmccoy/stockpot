@@ -175,10 +175,11 @@ def dependencies(connection, actor, recipe_id):
     exchanges = [dict(row) for row in execute(connection, """SELECT id, state FROM prompt_exchanges
         WHERE recipe_id = :id AND household_id = :household ORDER BY id""",
         id=recipe_id, household=actor["household_id"]).mappings()]
+    cooks = one(connection, "SELECT COUNT(*) AS count FROM cook_reviews WHERE recipe_id=:id", id=recipe_id)["count"]
     plans = one(connection, "SELECT COUNT(*) AS count FROM cook_plans WHERE recipe_id=:id", id=recipe_id)["count"]
     drafts = one(connection, "SELECT COUNT(*) AS count FROM grocery_lists WHERE recipe_id=:id", id=recipe_id)["count"]
     data = {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
-            **({"dependent_cook_plans": plans} if plans else {}),
+            **({"dependent_cook_plans": plans} if plans else {}), **({"dependent_cooks": cooks} if cooks else {}),
             **({"dependent_grocery_drafts": drafts} if drafts else {}),
             "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
     data["confirmation"] = hashlib.sha256(encode(data).encode()).hexdigest()
@@ -263,6 +264,8 @@ def operation(engine, actor, recipe_id, action, payload):
                 raise HTTPException(409, "Dependencies changed. Review removal again.")
             if preview["variants"]:
                 raise HTTPException(409, "Variants still depend on this recipe")
+            if preview.get("dependent_cooks"):
+                raise HTTPException(409, "Cooking records retain this recipe and its revision")
             if preview.get("dependent_cook_plans"):
                 raise HTTPException(409, "Discard dependent cooking plans before permanent removal")
             if preview.get("dependent_grocery_drafts"):

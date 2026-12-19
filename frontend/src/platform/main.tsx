@@ -622,7 +622,8 @@ export function App() {
                 );
               })()}
               <EngineeringSummary document={current.document} />
-              <CookPlanPanel key={current.id + current.revision_id} recipe={current} onUnauthorized={clearSession} />
+              <CookPlanPanel key={current.id + current.revision_id} recipe={current} onUnauthorized={clearSession}
+                onPropose={(draft, reason) => { clearDraft(); setDocument(draft); setSaveReason(reason); }} />
               <MeasurementPanel key={current.id + current.revision_id} panelRef={measurementPanel} recipe={current} onUnauthorized={clearSession}
                 onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />
               {current.source_import_id && (

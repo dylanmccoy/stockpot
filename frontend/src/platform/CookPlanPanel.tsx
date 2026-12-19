@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { request, RequestError, type Recipe } from "./api";
+import { request, RequestError, type Document, type Recipe } from "./api";
+import { CookReviewPanel } from "./CookReviewPanel";
 import { GroceryDraftPanel, type GroceryDraft, type GrocerySummary } from "./GroceryDraftPanel";
 
 type Selection = {
@@ -30,7 +31,7 @@ type Plan = {
   unresolved: Array<{ line_id: string; text: string; fragments?: string[] }>;
 };
 
-export function CookPlanPanel({ recipe, onUnauthorized }: { recipe: Recipe; onUnauthorized: () => void }) {
+export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: Recipe; onUnauthorized: () => void; onPropose?: (document: Document, reason: string) => void }) {
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [scale, setScale] = useState("1");
@@ -212,6 +213,8 @@ export function CookPlanPanel({ recipe, onUnauthorized }: { recipe: Recipe; onUn
         </li>)}</ol>
         {!!plan.adjustments?.length && <><h4>Plan adjustments</h4><ul>{plan.adjustments.map((a, i) => <li key={i}>{a}</li>)}</ul></>}
         <p>Steps retain the source wording. Check adjustments against each step, especially when quantities or substitutions are mentioned.</p>
+        <CookReviewPanel recipeId={recipe.id} revision={plan.revision_id} version={plan.version}
+          disabled={busy || dirty || !!recipe.archived} onPropose={onPropose ?? (() => {})} onUnauthorized={onUnauthorized} />
         <button disabled={busy} onClick={() => void perform(load)}>Reload saved plan</button>
         {!!plan.version && (confirmDiscard ? <div>
           <p>Discard your saved choices and return to the current recipe?</p>

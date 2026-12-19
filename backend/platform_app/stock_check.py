@@ -449,6 +449,10 @@ def check(c, actor, document, plan):
                "quantity_unverified": status == "available" and
                    (req["amount"].get("kind", "measured") == "measured"),
                "options": list(option_rows.values())}
+        row["deduction_resources"] = [
+            {"key": list(option["resources"][j]["key"]), "factor": str(option["resources"][j]["factor"])}
+            for j in (resource_order if resource_order is not None else range(len(option.get("resources", []))))
+        ] if option.get("resources") else []
         if option.get("package_size"):
             row["package_size"] = str(option["package_size"])
         rows[i] = row

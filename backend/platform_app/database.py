@@ -121,7 +121,7 @@ from platform_app.catalog_schema import CATALOG_TABLES, MIGRATION_5
 from platform_app.stock_schema import STOCK_TABLES, MIGRATION_9
 from platform_app.grocery_schema import GROCERY_TABLES, MIGRATION_10
 
-CURRENT_SCHEMA_VERSION = 10
+CURRENT_SCHEMA_VERSION = 11
 SCHEMA_TABLES = GROCERY_TABLES | STOCK_TABLES | CATALOG_TABLES | frozenset(
     {
         "platform_version",
@@ -145,6 +145,8 @@ SCHEMA_TABLES = GROCERY_TABLES | STOCK_TABLES | CATALOG_TABLES | frozenset(
         "measurement_evidence",
         "measurement_preferences",
         "cook_plans",
+        "cook_reviews",
+        "cook_records",
     }
 )
 
@@ -210,6 +212,24 @@ MIGRATION_8 = (
 )
 
 
+MIGRATION_11 = (
+    """CREATE TABLE cook_reviews (
+        id TEXT PRIMARY KEY, actor_id TEXT NOT NULL REFERENCES users(id),
+        household_id TEXT NOT NULL REFERENCES households(id), recipe_id TEXT NOT NULL REFERENCES recipes(id),
+        revision_id TEXT NOT NULL REFERENCES revisions(id), snapshot TEXT NOT NULL)""",
+    """CREATE TABLE cook_records (
+        id TEXT PRIMARY KEY, review_id TEXT NOT NULL UNIQUE REFERENCES cook_reviews(id),
+        actor_id TEXT NOT NULL REFERENCES users(id), household_id TEXT NOT NULL REFERENCES households(id),
+        recipe_id TEXT NOT NULL REFERENCES recipes(id), revision_id TEXT NOT NULL REFERENCES revisions(id),
+        created_at TEXT NOT NULL, result TEXT NOT NULL)""",
+    """CREATE TRIGGER immutable_cook_record_update BEFORE UPDATE ON cook_records
+        BEGIN SELECT RAISE(ABORT,'Cook records are immutable'); END""",
+    """CREATE TRIGGER immutable_cook_record_delete BEFORE DELETE ON cook_records
+        BEGIN SELECT RAISE(ABORT,'Cook records are immutable'); END""",
+    "UPDATE platform_version SET version = 11",
+)
+
+
 def open_database(path: Path):
     """Initialize a new file or validate the platform version before opening it for writes."""
     path = path.resolve()
@@ -219,7 +239,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)], [(8,)], [(9,)], [(10,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)], [(8,)], [(9,)], [(10,)], [(11,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -282,6 +302,10 @@ def open_database(path: Path):
             version = 9
         if version == 9:
             for statement in MIGRATION_10:
+                connection.exec_driver_sql(statement)
+            version = 10
+        if version == 10:
+            for statement in MIGRATION_11:
                 connection.exec_driver_sql(statement)
     return engine
 

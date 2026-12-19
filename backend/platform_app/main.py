@@ -21,7 +21,7 @@ from platform_app.public_url import FetchError, destination, fetch_public
 from platform_app.imports import existing_url_matches, record_url_failure, url_receipt
 from platform_app.database import one, open_database, read_transaction, write_transaction
 from platform_app import history as lifecycle
-from platform_app import cook_plan
+from platform_app import cook_plan, cook_records
 from platform_app.interchange import (
     InterchangeError, export_document, parse_interchange, remap_for_import,
     summarize_import, validate_for_edit,
@@ -264,6 +264,24 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     @app.delete("/api/recipes/{recipe_id}/cook-plan")
     def remove_cook_plan(recipe_id: str, payload: cook_plan.PlanDelete, actor=Depends(authenticate)):
         return cook_plan.delete_plan(engine, actor, recipe_id, payload)
+
+    @app.post("/api/recipes/{recipe_id}/cook-reviews", status_code=201)
+    def review_cook(recipe_id: str, payload: cook_records.Review, actor=Depends(authenticate)):
+        return cook_records.review(engine, actor, recipe_id, payload)
+
+    @app.post("/api/cooks", status_code=201)
+    def complete_cook(payload: cook_records.Complete, actor=Depends(authenticate)):
+        return cook_records.complete(engine, actor, payload)
+
+    @app.get("/api/cooks/{cook_id}/proposal")
+    def propose_cook(cook_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return cook_records.proposal(connection, actor, cook_id)
+
+    @app.get("/api/recipes/{recipe_id}/cooks")
+    def cook_history(recipe_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return cook_records.history(connection, actor, recipe_id)
 
     @app.get("/api/recipes/{recipe_id}/history")
     def recipe_history(recipe_id: str, actor=Depends(authenticate)):
