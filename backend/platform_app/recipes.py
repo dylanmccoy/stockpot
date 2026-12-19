@@ -25,6 +25,7 @@ class StrictModel(BaseModel):
 class Line(StrictModel):
     id: str | None = None
     text: str = Field(min_length=1, max_length=4000)
+    group: str | None = Field(default=None, max_length=300)
 
 
 class Document(StrictModel):
@@ -57,6 +58,8 @@ def normalize(document, previous):
     for field in ("ingredients", "steps"):
         allowed = {line["id"] for line in previous[field]} if previous else set()
         for line in result[field]:
+            if line.get("group") is None:
+                line.pop("group", None)
             if not line["text"].strip():
                 raise HTTPException(422, "Empty lines are not allowed")
             identity = line["id"]

@@ -1,0 +1,212 @@
+"""Offline recipe card extraction with snapshot-local provenance."""
+
+from difflib import SequenceMatcher
+import hashlib
+import json
+import re
+
+from bs4 import BeautifulSoup
+from recipe_scrapers import scrape_html
+
+from platform_app.capture import extract
+
+VERSION = "recipe-cards/1"
+LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
+          "directions": "steps", "instructions": "steps", "method": "steps",
+          "steps": "steps", "preparation": "steps"}
+
+
+def plain(value):
+    if not isinstance(value, str):
+        return ""
+    return BeautifulSoup(value, "html.parser").get_text(" ", strip=True)[:4000]
+
+
+def recipes_in(value, depth=0, path=""):
+    if depth > 24:
+        return
+    if isinstance(value, dict):
+        types = value.get("@type", [])
+        types = types if isinstance(types, list) else [types]
+        if any(str(t).rsplit("/", 1)[-1].lower() in {"itemlist", "breadcrumblist"} for t in types):
+            return
+        if any(str(t).rsplit("/", 1)[-1].lower() == "recipe" for t in types):
+            yield path, value
+        else:
+            for key, child in value.items():
+                yield from recipes_in(child, depth + 1, path + "/" + key.replace("~", "~0").replace("/", "~1"))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from recipes_in(child, depth + 1, path + "/" + str(index))
+
+
+def instructions(value, group=None, depth=0):
+    if depth > 20:
+        return []
+    if isinstance(value, str):
+        return [{"text": plain(value), **({"group": group} if group else {})}] if plain(value) else []
+    if isinstance(value, list):
+        return [line for item in value for line in instructions(item, group, depth + 1)]
+    if isinstance(value, dict):
+        if "itemListElement" in value:
+            return instructions(value["itemListElement"], (plain(value.get("name"))[:300] or group), depth + 1)
+        if "item" in value:
+            return instructions(value["item"], group, depth + 1)
+        return instructions(value.get("text", ""), group, depth + 1)
+    return []
+
+
+def structured(recipe):
+    ingredients = recipe.get("recipeIngredient", [])
+    if isinstance(ingredients, str):
+        ingredients = [ingredients]
+    lines = [{"text": plain(item)} for item in ingredients if isinstance(item, str) and plain(item)] if isinstance(ingredients, list) else []
+    return {"version": 1, "title": plain(recipe.get("name"))[:300],
+            "ingredients": lines[:500], "steps": instructions(recipe.get("recipeInstructions", []))[:500]}
+
+
+def visible_cards(spans):
+    cards = []
+    current = None
+    field = None
+    group = None
+    title_level = 6
+    list_started = False
+    for span in spans:
+        value = span["text"]
+        label = value.lower().strip(" :")
+        level = span.get("level", 6)
+        if label in LABELS:
+            if current is None:
+                current = {"title": "Untitled import", "ingredients": [], "steps": [], "locators": []}
+            field = LABELS[label]
+            group = None
+            list_started = False
+            current["locators"].append({"field": field, "locator": span["locator"], "role": "heading"})
+            continue
+        if span["kind"] == "heading":
+            if current and level <= title_level and (current["ingredients"] or current["steps"]):
+                cards.append(current)
+                current = None
+                field = None
+            if current is None:
+                current = {"title": value[:300], "ingredients": [], "steps": [],
+                           "locators": [{"field": "title", "locator": span["locator"]}]}
+                title_level = level
+                field = None
+            elif field:
+                group = value[:300]
+                list_started = False
+                current["locators"].append({"field": field, "locator": span["locator"], "role": "group"})
+            else:
+                current["title"] = value[:300]
+                title_level = level
+            continue
+        if current and field:
+            if span["kind"] == "item":
+                list_started = True
+            elif list_started:
+                continue
+            cleaned = re.sub(r"^(?:[-*•]\s+|\d+[.)]\\s+)", "", value)
+            if cleaned and len(cleaned) <= 4000:
+                current[field].append({"text": cleaned, **({"group": group} if group else {})})
+                current["locators"].append({"field": field, "locator": span["locator"], "role": "line"})
+    if current and (current["ingredients"] or current["steps"]):
+        cards.append(current)
+    return cards
+
+
+def extract_cards(raw, media_type):
+    fallback, evidence = extract(raw, media_type)
+    if media_type != "text/html":
+        return fallback, {**evidence, "version": VERSION,
+                          "candidates": [{"title": fallback["title"], "document": fallback}], "selected": 0}
+    html = raw.decode("utf-8-sig")
+    soup = BeautifulSoup(html, "html.parser")
+    metadata = []
+    structured_sources = []
+    for script_index, script in enumerate(soup.find_all("script", type=re.compile(r"^application/ld\+json", re.I))[:100]):
+        content = script.string or script.get_text()
+        if len(content) > 2_000_000:
+            continue
+        try:
+            for path, recipe in recipes_in(json.loads(content)):
+                doc = structured(recipe)
+                if doc["title"] and (doc["ingredients"] or doc["steps"]):
+                    metadata.append(doc)
+                    structured_sources.append({"script": script_index, "pointer": path, "recipe": doc["title"],
+                                               "fields": {"ingredients": path + "/recipeIngredient",
+                                                          "steps": path + "/recipeInstructions"}})
+        except (ValueError, RecursionError, TypeError):
+            continue
+    # Let the specialist handle generic microdata and RDFa when JSON-LD is absent.
+    if not metadata:
+        try:
+            scraper = scrape_html(html, "https://stockpot.invalid/recipe", online=False,
+                                  supported_only=False, best_image=False)
+            doc = {"version": 1, "title": plain(scraper.title())[:300],
+                   "ingredients": [{"text": plain(x)} for x in scraper.ingredients()[:500] if plain(x)],
+                   "steps": [{"text": plain(x)} for x in scraper.instructions().splitlines()[:500] if plain(x)]}
+            if doc["title"] and (doc["ingredients"] or doc["steps"]):
+                metadata.append(doc)
+        except Exception:
+            # Unsupported or incomplete metadata falls back to visible source.
+            pass
+    visible = visible_cards(evidence["spans"])
+    candidates = []
+    used = set()
+    fingerprints = set()
+    def similarity(a, b):
+        return SequenceMatcher(None, a.casefold().strip(), b.casefold().strip()).ratio()
+
+    for card in visible:
+        doc = {"version": 1, "title": card["title"], "ingredients": card["ingredients"][:500],
+               "steps": card["steps"][:500]}
+        fingerprint = json.dumps(doc, sort_keys=True, ensure_ascii=False)
+        if fingerprint in fingerprints:
+            continue
+        fingerprints.add(fingerprint)
+        scores = []
+        for i, item in enumerate(metadata):
+            if i in used:
+                continue
+            title_score = similarity(item["title"], doc["title"])
+            left = {x["text"].casefold() for x in doc["ingredients"]}
+            right = {x["text"].casefold() for x in item["ingredients"]}
+            overlap = len(left & right) / max(1, len(left | right))
+            if title_score == 1 or (title_score >= 0.6 and overlap >= 0.35):
+                scores.append((title_score + overlap, i))
+        matches = [max(scores)[1]] if scores else []
+        conflicts = []
+        if matches:
+            index = matches[0]
+            used.add(index)
+            other = metadata[index]
+            for field in ("ingredients", "steps"):
+                left = [x["text"] for x in doc[field]]
+                right = [x["text"] for x in other[field]]
+                if left != right:
+                    conflicts.append({"field": field, "visible": left, "structured": right})
+        candidates.append({"title": doc["title"], "document": doc, "locators": card["locators"],
+                           "conflicts": conflicts,
+                           "structured_source": structured_sources[index] if matches and index < len(structured_sources) else None})
+    # Keep unmatched standalone recipes; nested recommendation lists are excluded above.
+    for i, doc in enumerate(metadata):
+        if i not in used:
+            fingerprint = json.dumps(doc, sort_keys=True, ensure_ascii=False)
+            if fingerprint not in fingerprints:
+                fingerprints.add(fingerprint)
+                candidates.append({"title": doc["title"], "document": doc, "locators": [], "conflicts": [],
+                                   "structured_source": structured_sources[i] if i < len(structured_sources) else None})
+    if not candidates:
+        candidates.append({"title": fallback["title"], "document": fallback, "locators": [], "conflicts": []})
+    candidates = candidates[:50]
+    first = candidates[0]["document"]
+    warnings = []
+    if not first["ingredients"]:
+        warnings.append("Ingredients are missing")
+    if not first["steps"]:
+        warnings.append("Steps are missing")
+    return first, {**evidence, "warnings": warnings, "version": VERSION, "candidates": candidates,
+                                       "selected": 0, "structured_sources": structured_sources,
+                                       "snapshot": hashlib.sha256(raw).hexdigest()}
