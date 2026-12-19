@@ -7,6 +7,8 @@ test("review independent cards and conflicting evidence on a phone", async ({ pa
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).press("Enter");
+  // A key press, unlike a click, does not wait for registration to re-enable this.
+  await expect(page.getByRole("button", { name: "Import recipe" })).toBeEnabled();
   await page.getByRole("button", { name: "Import recipe" }).press("Enter");
   await page.getByLabel("Source format").selectOption("text/html");
   await page.getByLabel("Paste source").fill(
