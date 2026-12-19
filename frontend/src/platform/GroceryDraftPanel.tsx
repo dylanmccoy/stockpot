@@ -29,9 +29,9 @@ function editsFor(draft: GroceryDraft): Record<string, Edit> {
 export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
   initial: GroceryDraft; onClose: () => void; onUnauthorized: () => void;
 }) {
-  const token = sessionStorage.getItem("platform-token");
+  const [token] = useState(() => sessionStorage.getItem("platform-token"));
   const scope = "grocery:" + initial.id;
-  const [restored] = useState(() => readPrivateDraft<{ draft: GroceryDraft; edits: Record<string, Edit>; conflicts?: DraftConflict[] }>(scope, String(initial.version), token));
+  const [restored] = useState(() => readPrivateDraft<{ draft: GroceryDraft; edits: Record<string, Edit>; conflicts?: DraftConflict[]; received?: Record<string, string> }>(scope, String(initial.version), token));
   const [draft, setDraft] = useState(restored?.value.draft ?? initial);
   const [edits, setEdits] = useState(() => restored?.value.edits ?? editsFor(initial));
   const [latest, setLatest] = useState<GroceryDraft | null>(restored && restored.revision !== String(initial.version) ? initial : null);
@@ -41,13 +41,14 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
   const [notice, setNotice] = useState("");
   const [conflicts, setConflicts] = useState<DraftConflict[]>(() => restored?.value.conflicts ?? []);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [received, setReceived] = useState<Record<string, string>>({});
+  const [received, setReceived] = useState<Record<string, string>>(() => restored?.value.received ?? {});
   const pending = useRef<{ signature: string; id: string } | null>(null);
   useEffect(() => {
+    if (!token || token !== sessionStorage.getItem("platform-token")) return;
     const revision = String(draft.version);
-    if (JSON.stringify(edits) === JSON.stringify(editsFor(draft)) && !latest && !conflicts.length) removePrivateDraft(scope, revision);
-    else writePrivateDraft(scope, revision, token, { draft, edits, conflicts });
-  }, [draft, edits, latest, scope, token, conflicts]);
+    if (JSON.stringify(edits) === JSON.stringify(editsFor(draft)) && !latest && !conflicts.length && !Object.keys(received).length) removePrivateDraft(scope, revision);
+    else writePrivateDraft(scope, revision, token, { draft, edits, conflicts, received });
+  }, [draft, edits, latest, scope, token, conflicts, received]);
   function update(id: string, patch: Partial<Edit>) {
     setEdits(old => ({ ...old, [id]: { ...old[id], ...patch } })); setNotice("");
   }
@@ -84,8 +85,9 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
     removePrivateDraft(scope, String(draft.version));
     pending.current = null; setDraft(next); setEdits(editsFor(next)); setStale(false); setLatest(null); setNotice("Grocery draft saved.");
   }
-  // Receipts credit the saved selection only, so unsaved checkbox changes must be saved first.
+  // Receipts use the saved purchase details.
   const unsavedSelection = draft.lines.some(line => edits[line.id]?.selected !== line.selected);
+  const unsavedEdits = JSON.stringify(edits) !== JSON.stringify(editsFor(draft));
   function receiveDefault(line: GroceryLine) {
     if (line.package_size) return String(line.outstanding_packages ?? line.packages ?? 0);
     return line.outstanding_amount ?? line.purchase_amount ?? "";
@@ -114,6 +116,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
       "/groceries/" + draft.id + "/receive", "POST", { ...body, operation_id: operation(["receive", body]) });
     if (token !== sessionStorage.getItem("platform-token")) return;
     const skipped = next.skipped ?? [];
+    removePrivateDraft(scope, String(draft.version));
     pending.current = null; setDraft(next); setEdits(editsFor(next)); setReceived({});
     setNotice(skipped.length
       ? "Receipt saved. Left outstanding: " + skipped.map(item => item.food + " (" + item.reason + ")").join("; ")
@@ -122,6 +125,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
   async function remove() {
     const body = { version: draft.version };
     await request("/groceries/" + draft.id, "DELETE", { ...body, operation_id: operation(["delete", body]) });
+    if (token !== sessionStorage.getItem("platform-token")) return;
     removePrivateDraft(scope, String(draft.version));
     pending.current = null; onClose();
   }
@@ -129,7 +133,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
     const next = await request<GroceryDraft>("/groceries/" + draft.id);
     if (token !== sessionStorage.getItem("platform-token")) return;
     removePrivateDraft(scope, String(draft.version));
-    setDraft(next); setEdits(editsFor(next)); setConflicts([]); setStale(false); setLatest(null); setNotice("Grocery draft reloaded.");
+    setDraft(next); setEdits(editsFor(next)); setReceived({}); setConflicts([]); setStale(false); setLatest(null); setNotice("Grocery draft reloaded.");
   }
   return <section aria-label="Grocery draft" className="grocery-draft">
     <h4>Grocery draft</h4>
@@ -201,7 +205,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
         </fieldset>;
       })}
       {draft.lines.some(line => line.selected) && <fieldset><legend>Receive checked purchases</legend>
-        {unsavedSelection && <p>Save the selection before receiving.</p>}
+        {unsavedSelection ? <p>Save the selection before receiving.</p> : unsavedEdits && <p>Save purchase edits before receiving.</p>}
         {draft.lines.filter(line => line.selected).map(line => {
           const value = received[line.id] ?? receiveDefault(line);
           return <div key={line.id}>
@@ -213,7 +217,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
             <p>{isPresence(line) ? "Not received yet" : "Outstanding " + outstandingLabel(line)}</p>
           </div>;
         })}
-        <button type="button" disabled={unsavedSelection} onClick={() => void run(receive)}>Receive checked purchases</button>
+        <button type="button" disabled={unsavedEdits || stale || !!latest || !!conflicts.length} onClick={() => void run(receive)}>Receive checked purchases</button>
       </fieldset>}
       {draft.lines.some(line => line.receipts?.length) && <p>Received so far · {draft.lines.reduce((n, line) => n + (line.receipts?.length ?? 0), 0)} receipts</p>}
       <button type="button" disabled={stale || !!latest || !!conflicts.length} onClick={() => void run(save)}>Save grocery draft</button>
