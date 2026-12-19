@@ -2,9 +2,10 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { StockPanel } from "./StockPanel";
+import * as Api from "./api";
 import { request } from "./api";
 
-vi.mock("./api", () => ({ request: vi.fn() }));
+vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof Api>(), request: vi.fn() }));
 const butter = { id: "food:butter", name: "Butter", form: "", mode: "quantity", origin: "curated",
   balances: [{ unit: "g", state: "", basis: "", value: "600", estimated: 1, version: 3, stale: 0 }] };
 beforeEach(() => { vi.resetAllMocks(); });
@@ -107,7 +108,36 @@ test("remembered package sizes offer fraction checks through the recalibration e
   await user.click(screen.getByRole("button", { name: "Half package" }));
   await screen.findByText("Half package check saved.");
   expect(request).toHaveBeenCalledWith("/stock/recalibrate-package", "POST", expect.objectContaining({
-    food_id: "food:butter", unit: "g", state: "", basis: "", fraction: "1/2", expected_version: 3,
+    food_id: "food:butter", unit: "g", state: "", basis: "", fraction: "1/2", expected_version: 3, expected_default_version: 1,
+  }));
+});
+
+test("a changed remembered package requires refresh before retrying", async () => {
+  const user = userEvent.setup();
+  const old = { ...butter, package_sizes: [{ unit: "g", state: "", basis: "", size: "500", version: 1 }] };
+  const next = { ...old, package_sizes: [{ ...old.package_sizes[0], size: "1000", version: 2 }] };
+  let refreshed = false;
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path.startsWith("/stock?")) return refreshed ? [next] : [old];
+    if (path.includes("/history/")) return [];
+    if (path === "/stock/recalibrate-package") {
+      if (!refreshed) { refreshed = true; throw new Api.RequestError("Remembered package size changed.", 409); }
+      return { id: "change" };
+    }
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /Butter.*quantity/ }));
+  await user.click(screen.getByRole("button", { name: "Half package" }));
+  await screen.findByText(/Refresh the balance and review/);
+  expect(screen.getByRole("button", { name: "Half package" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Refresh stock balance" }));
+  await screen.findByText("Remembered package · 1000 g");
+  await user.click(screen.getByRole("button", { name: "Half package" }));
+  await screen.findByText("Half package check saved.");
+  expect(request).toHaveBeenLastCalledWith("/stock/history/food%3Abutter");
+  expect(request).toHaveBeenCalledWith("/stock/recalibrate-package", "POST", expect.objectContaining({
+    expected_version: 3, expected_default_version: 2,
   }));
 });
 

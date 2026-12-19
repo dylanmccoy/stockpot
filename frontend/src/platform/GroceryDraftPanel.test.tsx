@@ -79,6 +79,38 @@ test("receipt inputs survive remount and unsaved purchase edits block receiving"
   expect(Api.request).not.toHaveBeenCalled();
 });
 
+test("saving a different purchase size clears the previous receipt entry", async () => {
+  const user = userEvent.setup();
+  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }] };
+  const next: GroceryDraft = { ...checked, version: 2, lines: [{ ...checked.lines[0], package_size: "1000", packages: 1, outstanding_packages: 1 }] };
+  vi.mocked(Api.request).mockResolvedValueOnce(next);
+  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  await user.clear(screen.getByLabelText(/Packages received/));
+  await user.type(screen.getByLabelText(/Packages received/), "2");
+  await user.clear(screen.getByLabelText("Package size (g)"));
+  await user.type(screen.getByLabelText("Package size (g)"), "1000");
+  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
+  await screen.findByText(/Grocery draft saved/);
+  expect(screen.getByLabelText(/Packages received/)).toHaveValue(1);
+});
+
+test.each(["Keep my edits against latest draft", "Use latest draft"])(
+  "adopting a changed draft clears receipt quantities with %s", async action => {
+  const user = userEvent.setup();
+  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }] };
+  const next: GroceryDraft = { ...checked, version: 2, lines: [{ ...checked.lines[0], package_size: null, packages: null,
+    purchase_amount: "800", outstanding_amount: "800" }] };
+  vi.mocked(Api.request).mockRejectedValueOnce(new Api.RequestError("Draft changed", 409)).mockResolvedValueOnce(next);
+  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  await user.clear(screen.getByLabelText(/Packages received/));
+  await user.type(screen.getByLabelText(/Packages received/), "1");
+  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
+  await screen.findByText("Draft changed");
+  await user.click(screen.getByRole("button", { name: "Compare latest draft" }));
+  await user.click(await screen.findByRole("button", { name: action }));
+  expect(screen.getByLabelText(/Amount received g/)).toHaveValue("800");
+});
+
 test("presence lines receive availability without quantities", async () => {
   const user = userEvent.setup();
   const salt: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], id: "salt", food_id: "food:salt", food: "Salt", unit: null,

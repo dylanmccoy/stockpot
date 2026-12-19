@@ -5,6 +5,30 @@ from sqlalchemy import text
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.main import create_app
 from tests.test_platform_p15 import setup
+from tests.test_platform_p18 import balance, latest_version, op, purchase_size, quantity, register
+
+
+def test_package_check_rejects_changed_default_and_replays_confirmed_operations(tmp_path):
+    with TestClient(create_app(tmp_path / "platform.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        food = "food:flour"
+        purchase_size(client, auth, food, "g", "500")
+        quantity(client, auth, food, "400")
+        body = {"operation_id": op(), "food_id": food, "unit": "g", "fraction": "1/2",
+                "expected_version": latest_version(client, auth, food), "expected_default_version": 1}
+        purchase_size(client, auth, food, "g", "1000", version=1)
+        rejected = client.post("/api/stock/recalibrate-package", headers=auth, json=body)
+        assert rejected.status_code == 409
+        assert balance(client, auth, food) == "400"
+        updated = {**body, "expected_default_version": 2}
+        saved = client.post("/api/stock/recalibrate-package", headers=auth, json=updated)
+        assert saved.status_code == 200, saved.text
+        assert balance(client, auth, food) == "500"
+        purchase_size(client, auth, food, "g", "1500", version=2)
+        assert client.post("/api/stock/recalibrate-package", headers=auth, json=updated).json() == saved.json()
+        assert client.post("/api/stock/recalibrate-package", headers=auth,
+                           json={**updated, "expected_default_version": 3}).status_code == 409
+        assert balance(client, auth, food) == "500"
 
 
 def test_checklist_is_revision_scoped_idempotent_and_restorable(tmp_path):

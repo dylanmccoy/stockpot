@@ -139,13 +139,26 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     } finally { savingRef.current = false; setSaving(false); }
   }
   async function recalibratePackage(fraction: string, label: string) {
-    if (!food || selection.current !== food.id) return;
-    const u = baseUnit(unit);
-    await post("/stock/recalibrate-package", {
-      food_id: food.id, unit: u, state, basis, fraction, expected_version: balanceVersion(u, state, basis),
-    });
-    await load();
-    if (selection.current === food.id) { await show(food.id); setNotice(label + " package check saved."); }
+    if (!food || selection.current !== food.id || savingRef.current || stale || !remembered) return;
+    savingRef.current = true; setSaving(true);
+    let confirmed = false;
+    try {
+      const u = baseUnit(unit);
+      await post("/stock/recalibrate-package", {
+        food_id: food.id, unit: u, state, basis, fraction,
+        expected_version: balanceVersion(u, state, basis), expected_default_version: remembered.version,
+      });
+      confirmed = true;
+      await load();
+      if (selection.current === food.id) { await show(food.id); setNotice(label + " package check saved."); }
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 409 && selection.current === food.id) {
+        setStale(true);
+        throw new Error(e.message + " Refresh the balance and review your entry before retrying.");
+      }
+      if (!confirmed && !(e instanceof RequestError)) throw new Error("Stock change unconfirmed. Retry safely after reconnecting. " + String(e));
+      throw e;
+    } finally { savingRef.current = false; setSaving(false); }
   }
   const remembered = food?.package_sizes?.find(p => p.unit === baseUnit(unit) && p.state === state && p.basis === basis);
   function selectBalance(b: Balance) {
@@ -181,7 +194,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             <label>Quantity<input required value={amount} onChange={e => setAmount(e.target.value)} /></label>
             {action === "recalibrate" && remembered && <fieldset><legend>Remembered package · {remembered.size} {remembered.unit}</legend>
               {[["Full", "1"], ["Three quarters", "3/4"], ["Half", "1/2"], ["Quarter", "1/4"], ["Empty", "0"]].map(([label, fraction]) =>
-                <button type="button" key={fraction} onClick={() => void run(() => recalibratePackage(fraction, label))}>
+                <button type="button" key={fraction} disabled={saving || stale} onClick={() => void run(() => recalibratePackage(fraction, label))}>
                   {label} package</button>)}
             </fieldset>}
             {action === "recalibrate" && <fieldset><legend>Check a known package</legend>
@@ -204,7 +217,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       </>}
       <h4>Stock history</h4>
       <ul>{history.map(h => <li key={h.id}>{h.action} · {h.before_value} → {h.after_value} {h.unit} {h.state} {h.basis} · {h.actor} · {h.created_at} · {h.reason} {h.estimated ? "(estimated)" : ""}
-        {!h.reversed_by && ["add","remove","recalibrate"].includes(h.action) && <button type="button" disabled={!reason.trim()} onClick={() => void run(() => change(h))}>Reverse change</button>}
+        {!h.reversed_by && ["add","remove","recalibrate"].includes(h.action) && <button type="button" disabled={!reason.trim() || saving || stale} onClick={() => void run(() => change(h))}>Reverse change</button>}
       </li>)}</ul>
     </section>}
     <section aria-label="Tracking settings"><h3>Tracking settings</h3>

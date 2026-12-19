@@ -83,7 +83,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
     const next = await request<GroceryDraft>("/groceries/" + draft.id, "PUT", { ...body, operation_id: operation(["save", body]) });
     if (token !== sessionStorage.getItem("platform-token")) return;
     removePrivateDraft(scope, String(draft.version));
-    pending.current = null; setDraft(next); setEdits(editsFor(next)); setStale(false); setLatest(null); setNotice("Grocery draft saved.");
+    pending.current = null; setDraft(next); setEdits(editsFor(next)); setReceived({}); setStale(false); setLatest(null); setNotice(Object.keys(received).length ? "Grocery draft saved. Review quantities before receiving." : "Grocery draft saved.");
   }
   // Receipts use the saved purchase details.
   const unsavedSelection = draft.lines.some(line => edits[line.id]?.selected !== line.selected);
@@ -162,10 +162,10 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
         }
         for (const line of draft.lines) if (!merged[line.id] && JSON.stringify(edits[line.id]) !== JSON.stringify(before[line.id]))
           found.push({ label: line.food, local: "Edited", remote: "Removed" });
-        setEdits(merged); setConflicts(found); pending.current = null;
+        setEdits(merged); setConflicts(found); setReceived({}); pending.current = null;
         setDraft(latest); setLatest(null); setStale(false); setError("");
       }}>Keep my edits against latest draft</button>
-      <button type="button" onClick={() => { removePrivateDraft(scope, String(draft.version)); setDraft(latest); setEdits(editsFor(latest)); setConflicts([]); setLatest(null); setStale(false); setError(""); }}>Use latest draft</button>
+      <button type="button" onClick={() => { removePrivateDraft(scope, String(draft.version)); setDraft(latest); setEdits(editsFor(latest)); setReceived({}); setConflicts([]); setLatest(null); setStale(false); setError(""); }}>Use latest draft</button>
     </section>}
     {stale && !latest && <p role="status">Your edits are unsynced. <button type="button" onClick={() => void run(async () => {
       const next = await request<GroceryDraft>("/groceries/" + draft.id);
