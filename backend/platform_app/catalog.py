@@ -67,7 +67,30 @@ def validate_choices(connection, document, household):
                         AND (household_id IS NULL OR household_id=:h)""", id=food["id"], h=household).scalars().all()
                     if key(choice["food"]) not in [food["normalized"], *aliases]:
                         raise HTTPException(422, "Food wording does not match the selected catalog identity")
+                evidence = choice.get("selection_evidence")
+                if evidence:
+                    if not choice.get("food_id"):
+                        raise HTTPException(422, "Selection evidence requires a catalog identity")
+                    for candidate in [evidence.get("suggestion"), *(evidence.get("alternatives") or [])]:
+                        if candidate:
+                            visible(connection, "foods", candidate, household)
+                satisfaction = choice.get("satisfaction")
                 substitution = choice.get("substitution")
+                if satisfaction:
+                    if substitution:
+                        raise HTTPException(422, "A choice cannot be both a satisfaction and a substitution")
+                    if not satisfaction.get("relation_id"):
+                        if choice.get("food_id"):
+                            raise HTTPException(422, "Portable satisfaction requires explicit catalog approval")
+                    else:
+                        relation = visible(connection, "food_relations", satisfaction["relation_id"], household)
+                        target = visible(connection, "foods", relation["target_id"], household)
+                        aliases = execute(connection, """SELECT normalized FROM food_aliases
+                            WHERE food_id=:id AND (household_id IS NULL OR household_id=:h)""",
+                            id=target["id"], h=household).scalars().all()
+                        if (relation["kind"] != "satisfies" or relation["source_id"] != choice.get("food_id")
+                                or key(satisfaction["requested_food"]) not in [target["normalized"], *aliases]):
+                            raise HTTPException(422, "Satisfaction does not match the approved relationship")
                 if substitution:
                     requested = substitution["requested_amount"]
                     actual = choice["amount"]
@@ -141,7 +164,7 @@ def search(connection, household, query):
             entry = {**dict(source), "score": 0.8, "basis": relation["kind"]}
             ranked.append(entry)
             existing[source["id"]] = entry
-        entry.setdefault("relationships", []).append(dict(relation))
+        entry.setdefault("relationships", []).append({**dict(relation), "target_name": by_id[relation["target_id"]]["name"]})
     return sorted(ranked, key=lambda f: (-f["score"], f["name"].casefold(), f["id"]))[:20]
 
 

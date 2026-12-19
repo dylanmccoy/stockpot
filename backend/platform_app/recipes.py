@@ -242,7 +242,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
             time=datetime.fromisoformat(timestamp), action=action,
             source=recipe_id, revision=revision, result=outcome, choice="deliberate",
         ))
-        if action == "recipe.saved":
+        if action in ("recipe.saved", "recipe.interchange_saved"):
             old_choices = {ch["id"]: ch for line in (previous or {}).get("ingredients", [])
                 for req in (line.get("interpretation") or {}).get("requirements", [])
                 for ch in req["choices"] if ch.get("id")}
@@ -250,13 +250,16 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                 for req in (line.get("interpretation") or {}).get("requirements", []):
                     for choice in req["choices"]:
                         old = old_choices.get(choice["id"], {})
-                        if choice.get("food_id") and (old.get("food_id"), old.get("substitution")) != (
-                                choice.get("food_id"), choice.get("substitution")):
+                        fields = ("food_id", "substitution", "satisfaction")
+                        if choice.get("food_id") and any(old.get(field) != choice.get(field) for field in fields):
+                            evidence = choice.get("selection_evidence") or {}
+                            action_name = ("food.substituted" if choice.get("substitution") else
+                                           "food.satisfied" if choice.get("satisfaction") else "food.selected")
                             record(connection, operation_id, "food.selected:" + choice["id"], Observation(
                                 actor_id=actor["id"], household_id=actor["household_id"],
-                                time=datetime.fromisoformat(timestamp), action="food.substituted" if choice.get("substitution") else "food.selected",
-                                source=recipe_id, revision=revision, suggestion=choice["food_id"],
-                                result=choice["food_id"], choice="deliberate"))
+                                time=datetime.fromisoformat(timestamp), action=action_name,
+                                source=recipe_id, revision=revision, suggestion=evidence.get("suggestion"),
+                                alternatives=evidence.get("alternatives"), result=choice["food_id"], choice="deliberate"))
     if record_operation:
         execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
             VALUES (:actor, :operation, :hash, :response)""",

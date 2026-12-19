@@ -15,6 +15,8 @@ type Choice = {
   food: string;
   food_id?: string | null;
   substitution?: { relation_id: string | null; requested_food: string; requested_amount: Amount; quantity_factor: string } | null;
+  satisfaction?: { relation_id: string | null; requested_food: string } | null;
+  selection_evidence?: { suggestion: string | null; alternatives: string[] | null } | null;
   amount: Amount;
   package: Amount | null;
   size: string | null;
@@ -29,25 +31,41 @@ export type Interpretation = { parser_version?: string | null; needs_review?: bo
 const unspecified = (): Amount => ({
   kind: "unspecified", value: null, min: null, max: null, unit: null, approximate: false,
 });
+function amountLabel(amount: Amount): string {
+  const value = amount.value ?? (amount.min && amount.max ? amount.min + "–" + amount.max : amount.kind);
+  return [amount.approximate ? "about" : "", value, amount.unit ?? ""].filter(Boolean).join(" ");
+}
 function multiplyAmount(amount: Amount, factor: string): Amount {
   function multiply(value: string | null): string | null {
     if (value === null) return null;
     const fraction = (s: string): [bigint, bigint] => {
-      if (s.includes("/")) { const [a, b] = s.split("/"); return [BigInt(a), BigInt(b)]; }
-      const [a, b = ""] = s.split("."); return [BigInt(a + b), 10n ** BigInt(b.length)];
+      if (s.length > 40 || !/^\d+(?:\.\d+|\/\d+)?$/.test(s)) throw new Error("Invalid amount");
+      if (s.includes("/")) {
+        const [a, b] = s.split("/").map(BigInt);
+        if (a <= 0n || b <= 0n) throw new Error("Invalid amount");
+        return [a, b];
+      }
+      const [a, b = ""] = s.split(".");
+      const n = BigInt(a + b);
+      if (n <= 0n) throw new Error("Invalid amount");
+      return [n, 10n ** BigInt(b.length)];
     };
     const [a, b] = fraction(value), [c, d] = fraction(factor);
     const gcd = (x: bigint, y: bigint): bigint => y ? gcd(y, x % y) : x;
     const n = a * c, den = b * d, divisor = gcd(n, den);
-    return den / divisor === 1n ? String(n / divisor) : String(n / divisor) + "/" + String(den / divisor);
+    const result = den / divisor === 1n ? String(n / divisor) : String(n / divisor) + "/" + String(den / divisor);
+    if (result.length > 40) throw new Error("Amount exceeds supported precision");
+    return result;
   }
   return { ...amount, value: multiply(amount.value), min: multiply(amount.min), max: multiply(amount.max) };
 }
 
 function ChoicePicker({ initial, amount, onSelect }: { initial: string; amount: Amount; onSelect: (food: Food, factor?: string, unit?: string) => void }) {
   const [pending, setPending] = useState<Food | null>(null);
+  const [error, setError] = useState("");
   return <>
     <FoodPicker initial={initial} onSelect={food => {
+      setError("");
       if (food.relationship?.kind === "substitute") setPending(food);
       else { setPending(null); onSelect(food); }
     }} />
@@ -55,11 +73,19 @@ function ChoicePicker({ initial, amount, onSelect }: { initial: string; amount: 
       <p>Use {pending.name} with quantity factor {pending.relationship?.quantity_factor}. The original wording remains available.</p>
       {(!amount.unit || amount.unit.toLowerCase() !== pending.relationship?.requested_unit) &&
         <p role="status">The requested unit must match {pending.relationship?.requested_unit}.</p>}
+      {error && <p role="alert">{error}</p>}
       <button type="button" disabled={amount.kind !== "measured" || amount.unit?.toLowerCase() !== pending.relationship?.requested_unit}
         onClick={() => {
         const factor = pending.relationship?.quantity_factor;
         const unit = pending.relationship?.substitute_unit;
-        if (factor && unit) onSelect(pending, factor, unit);
+        if (!factor || !unit) return;
+        try {
+          multiplyAmount(amount, factor);
+        } catch {
+          setError("Enter a positive number or fraction with supported precision before applying a substitution.");
+          return;
+        }
+        onSelect(pending, factor, unit);
         setPending(null);
       }}>Apply substitution</button>
       <button type="button" onClick={() => setPending(null)}>Cancel substitution</button>
@@ -140,21 +166,33 @@ export function IngredientReview({ line, onApply }: {
             {r.choices.map((choice, ci) => {
               const change = (updated: Choice) => changeRequirement(ri, { ...r, choices: r.choices.map((c, i) => i === ci ? updated : c) });
               const amount = choice.amount;
+              const requestedFood = choice.substitution?.requested_food ?? choice.satisfaction?.requested_food ?? choice.food;
+              const requestedAmount = choice.substitution?.requested_amount ?? amount;
               return <fieldset key={ci}>
                 <legend>Choice {ci + 1}</legend>
-                <label>Food<input required value={choice.food} onChange={e => change({ ...choice, food: e.target.value, food_id: null, substitution: null })} /></label>
+                <label>Food<input required disabled={!!choice.substitution} value={choice.food} onChange={e =>
+                  change({ ...choice, food: e.target.value, food_id: null, substitution: null, satisfaction: null, selection_evidence: null })} /></label>
                 {choice.food_id && <p role="status">Catalog identity selected.</p>}
+                {choice.substitution && <p role="status">
+                  Substitution for {requestedFood} · {amountLabel(requestedAmount)} → {amountLabel(amount)} · factor {choice.substitution.quantity_factor}.
+                  <button type="button" onClick={() => change({ ...choice, food: requestedFood, food_id: null,
+                    amount: requestedAmount, substitution: null, selection_evidence: null })}>Restore requested food and amount</button>
+                </p>}
+                {choice.satisfaction && <p role="status">Satisfies {requestedFood}.</p>}
                 <details><summary>Resolve with catalog</summary>
-                  <ChoicePicker initial={choice.food} amount={choice.amount} onSelect={(food, factor, unit) => {
-                    change({ ...choice, food: food.name, food_id: food.id,
-                      amount: factor ? { ...multiplyAmount(choice.amount, factor), unit: unit ?? choice.amount.unit } : choice.amount,
+                  <ChoicePicker key={requestedFood} initial={requestedFood} amount={requestedAmount} onSelect={(food, factor, unit) => {
+                    const target = food.relationship?.target_name ?? requestedFood;
+                    change({ ...choice, food: food.name, food_id: food.id, selection_evidence: food.selection_evidence ?? null,
+                      amount: factor ? { ...multiplyAmount(requestedAmount, factor), unit: unit ?? requestedAmount.unit } : requestedAmount,
                       substitution: factor && food.relationship ? {
-                        relation_id: food.relationship.id, requested_food: choice.food, requested_amount: choice.amount, quantity_factor: factor,
+                        relation_id: food.relationship.id, requested_food: target, requested_amount: requestedAmount, quantity_factor: factor,
                       } : null,
-                      notes: factor ? [choice.notes, "Substitution for " + choice.food + " (factor " + factor + ")"].filter(Boolean).join("; ") : choice.notes });
+                      satisfaction: food.relationship?.kind === "satisfies" ? {
+                        relation_id: food.relationship.id, requested_food: target,
+                      } : null });
                   }} />
                 </details>
-                <label>Amount kind<select value={amount.kind} onChange={e => {
+                {!choice.substitution && <><label>Amount kind<select value={amount.kind} onChange={e => {
                   const kind = e.target.value as Amount["kind"];
                   change({ ...choice, amount: { ...unspecified(), kind, value: kind === "measured" ? "1" : null } });
                 }}>
@@ -169,7 +207,7 @@ export function IngredientReview({ line, onApply }: {
                     <label key={k}>{k}<input value={amount[k] ?? ""} onChange={e => change({ ...choice, amount: { ...amount, [k]: e.target.value } })} /></label>)}
                   <label>Unit<input value={amount.unit ?? ""} onChange={e => change({ ...choice, amount: { ...amount, unit: e.target.value || null } })} /></label>
                   <label><input type="checkbox" checked={amount.approximate} onChange={e => change({ ...choice, amount: { ...amount, approximate: e.target.checked } })} /> Approximate</label>
-                </>}
+                </>}</>}
                 <label>Size<input value={choice.size ?? ""} onChange={e => change({ ...choice, size: e.target.value || null })} /></label>
                 <label>Preparation, comma separated<input value={choice.preparation.join(",")} onChange={e => change({ ...choice, preparation: e.target.value.split(",").map(s => s.trim()) })} /></label>
                 <label>Form constraint<input value={choice.form_constraint ?? ""} onChange={e => change({ ...choice, form_constraint: e.target.value || null })} /></label>

@@ -184,7 +184,24 @@ def test_substitution_is_explicit_and_observed_once(tmp_path):
         with app.state.engine.connect() as c:
             events = [json.loads(r[0]) for r in c.execute(text("SELECT envelope FROM observations"))]
         assert sum(e["action"] == "food.substituted" for e in events) == 1
-        content = client.get("/api/recipes/" + result.json()["id"] + "/export?format=json", headers=auth).json()["content"]
+        recipe_id, revision = result.json()["id"], result.json()["revision_id"]
+        for fmt in ("json", "yaml"):
+            exported = client.get("/api/recipes/" + recipe_id + "/export?format=" + fmt, headers=auth).json()["content"]
+            assert rel["id"] not in exported and "food:garlic-powder" not in exported
+            assert "requested_amount" in exported
+            noop = client.put("/api/recipes/" + recipe_id + "/interchange", headers=auth, json={
+                "operation_id": "noop-" + fmt, "base_revision": revision, "format": fmt, "content": exported})
+            assert noop.status_code == 200, noop.text
+            assert noop.json()["revision_id"] == revision
+        content = client.get("/api/recipes/" + recipe_id + "/export?format=json", headers=auth).json()["content"]
+        edited = json.loads(content)
+        edited["title"] = "Garlic soup"
+        title_edit = client.put("/api/recipes/" + recipe_id + "/interchange", headers=auth, json={
+            "operation_id": "title-edit", "base_revision": revision, "format": "json", "content": json.dumps(edited)})
+        assert title_edit.status_code == 200, title_edit.text
+        linked = title_edit.json()["document"]["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]
+        assert linked["food_id"] == "food:garlic-powder"
+        assert linked["substitution"]["relation_id"] == rel["id"]
         copied = client.post("/api/interchange/import", headers=auth, json={
             "operation_id": "copy", "format": "json", "content": content})
         assert copied.status_code == 201, copied.text

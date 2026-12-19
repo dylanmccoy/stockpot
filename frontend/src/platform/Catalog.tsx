@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { request } from "./api";
 
 type Relation = { id: string; source_id: string; target_id: string; kind: "satisfies" | "substitute"; note: string; quantity_factor: string | null; requested_unit?: string | null; substitute_unit?: string | null; source_name?: string; target_name?: string };
-export type Food = { id: string; name: string; form: string; status: string; category_id: string | null; household_id: string | null; relationship?: Relation; relationships?: Relation[] };
+export type Food = { id: string; name: string; form: string; status: string; category_id: string | null; household_id: string | null; relationship?: Relation; relationships?: Relation[]; selection_evidence?: { suggestion: string | null; alternatives: string[] | null } };
 type Category = { id: string; name: string };
 type Detail = Food & { aliases: Array<{ id: string; name: string }>; relations: Relation[]; recipes: Array<{ id: string; title: string }> };
 type Attention = { id: string; title: string; lines: Array<{ id: string; text: string }> };
@@ -26,6 +26,11 @@ export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (
   const [categories, setCategories] = useState<Category[]>([]);
   const [category, setCategory] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
+  function select(food: Food, relationship?: Relation) {
+    onSelect({ ...food, relationship, selection_evidence: {
+      suggestion: results?.[0]?.id ?? null, alternatives: results?.slice(1).map(item => item.id) ?? null,
+    } });
+  }
   async function search() {
     setError("");
     try { setResults(await request<Food[]>("/catalog/search?q=" + encodeURIComponent(query))); }
@@ -46,14 +51,18 @@ export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (
       <ul>{results.map(food => <li key={food.id}>
         {food.name} {food.form && "(" + food.form + ")"} · {food.status}
         {(!food.relationships?.length || food.relationships.some(r => r.kind === "satisfies")) &&
-          <button type="button" aria-label={"Select " + food.name + (food.form ? " " + food.form : "")}
-            onClick={() => onSelect({ ...food, relationship: food.relationships?.find(r => r.kind === "satisfies") })}>Select {food.name}</button>}
+          <button type="button" aria-label={"Select " + food.name + (food.form ? " " + food.form : "") +
+            (food.relationships?.some(r => r.kind === "satisfies") ? " as satisfying the requested food" : "")}
+            onClick={() => select(food, food.relationships?.find(r => r.kind === "satisfies"))}>Select {food.name}</button>}
+        {food.relationships?.filter(r => r.kind === "satisfies").map(r => <p key={r.id}>
+          Satisfies {r.target_name ?? "the requested food"}. {r.note}
+        </p>)}
         {food.relationships?.filter(r => r.kind === "substitute").map(r => <div key={r.id}>
-          <p>Possible substitution. {r.quantity_factor} {r.substitute_unit} per {r.requested_unit}. {r.note}</p>
+          <p>Possible substitution for {r.target_name ?? "the requested food"}. {r.quantity_factor} {r.substitute_unit} per {r.requested_unit}. {r.note}</p>
           <button type="button" aria-label={"Substitute " + food.name + (food.form ? " " + food.form : "")}
-            onClick={() => onSelect({ ...food, relationship: r })}>Substitute {food.name}</button>
+            onClick={() => select(food, r)}>Substitute {food.name}</button>
         </div>)}
-        <button type="button" onClick={() => void (async () => {
+        <button type="button" aria-label={"Details for " + food.name + (food.form ? " " + food.form : "")} onClick={() => void (async () => {
           try { setDetail(await request<Detail>("/catalog/foods/" + encodeURIComponent(food.id))); }
           catch (e) { setError(String(e)); }
         })()}>Details for {food.name}</button>

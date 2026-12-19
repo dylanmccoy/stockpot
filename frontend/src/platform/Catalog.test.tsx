@@ -16,9 +16,12 @@ test("shows satisfaction and substitution separately with distinguishable names"
   const select = vi.fn();
   render(<FoodPicker initial="onion" onSelect={select} />);
   fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
-  const direct = await screen.findByRole("button", { name: "Select Onion yellow" });
+  const direct = await screen.findByRole("button", { name: "Select Onion yellow as satisfying the requested food" });
+  expect(screen.getByText("Satisfies the requested food. Specific")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Details for Onion yellow" })).toBeTruthy();
   fireEvent.click(direct);
   expect(select.mock.calls[0][0].relationship.kind).toBe("satisfies");
+  expect(select.mock.calls[0][0].selection_evidence).toEqual({ suggestion: "yellow", alternatives: [] });
   fireEvent.click(screen.getByRole("button", { name: "Substitute Onion yellow" }));
   expect(select.mock.calls[1][0].relationship.kind).toBe("substitute");
 });
