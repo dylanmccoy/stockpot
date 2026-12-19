@@ -32,6 +32,7 @@ class Selection(Strict):
     substitution_factor: str = Field(default="1", max_length=20)
     scale_mode: Literal["normal", "fixed", "custom"] = "normal"
     custom_factor: str = Field(default="1", max_length=20)
+    measurement_context: str = Field(default="", max_length=300)
 
 
 class PlanPreview(Strict):

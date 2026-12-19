@@ -302,6 +302,8 @@ def lookup_operation(connection, actor, operation_id, fingerprint):
     if prior["payload_hash"] != fingerprint:
         raise HTTPException(409, "Operation key was used for different input")
     response = json.loads(prior["response"])
+    if response.get("_cancelled_review"):
+        raise HTTPException(410, "This cook review was cancelled")
     if response.get("_removed"):
         raise HTTPException(410, "The recipe was permanently removed")
     return response

@@ -28,7 +28,8 @@ from platform_app.catalog_schema import CATALOG_TABLES
 from platform_app.stock_schema import STOCK_TABLES
 from platform_app.grocery_schema import GROCERY_TABLES
 
-SCHEMA_V9_TABLES = SCHEMA_TABLES - GROCERY_TABLES
+SCHEMA_V10_TABLES = SCHEMA_TABLES - {"cook_reviews", "cook_records"}
+SCHEMA_V9_TABLES = SCHEMA_V10_TABLES - GROCERY_TABLES
 SCHEMA_V8_TABLES = SCHEMA_V9_TABLES - STOCK_TABLES
 SCHEMA_V7_TABLES = SCHEMA_V8_TABLES - {"cook_plans"}
 SCHEMA_V6_TABLES = SCHEMA_V7_TABLES - {"measurement_evidence", "measurement_preferences"}
@@ -98,7 +99,7 @@ def _inspect_sqlite(
                 f"Unsupported platform schema version {db_version} (max supported: {max_supported_version})"
             )
 
-        required_tables = (SCHEMA_TABLES if db_version >= 10 else SCHEMA_V9_TABLES if db_version >= 9 else SCHEMA_V8_TABLES if db_version >= 8 else SCHEMA_V7_TABLES if db_version >= 7 else SCHEMA_V6_TABLES if db_version >= 6 else SCHEMA_V5_TABLES if db_version >= 5 else
+        required_tables = (SCHEMA_TABLES if db_version >= 11 else SCHEMA_V10_TABLES if db_version >= 10 else SCHEMA_V9_TABLES if db_version >= 9 else SCHEMA_V8_TABLES if db_version >= 8 else SCHEMA_V7_TABLES if db_version >= 7 else SCHEMA_V6_TABLES if db_version >= 6 else SCHEMA_V5_TABLES if db_version >= 5 else
                            {1: SCHEMA_V1_TABLES, 2: SCHEMA_V2_TABLES, 3: SCHEMA_V3_TABLES,
                             4: SCHEMA_V4_TABLES}.get(db_version))
         if required_tables is None:
