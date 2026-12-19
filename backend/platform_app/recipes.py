@@ -11,13 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from platform_app.database import one, write_transaction
+from platform_app.persistence import encode, execute, uid
 from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.measurements import Convention
-
-
-def uid():
-    return str(uuid4())
 
 
 class StrictModel(BaseModel):
@@ -53,14 +50,6 @@ class Save(StrictModel):
     document: Document
     base_revision: str | None = None
     reason: str | None = Field(default=None, max_length=500)
-
-
-def encode(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def execute(connection, sql, **params):
-    return connection.execute(text(sql), params)
 
 
 def canonical_document(document):
@@ -228,6 +217,8 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
     """Write a normalized document as an immutable revision unless unchanged."""
     if current and current.get("archived"):
         raise HTTPException(409, "Restore the archived recipe before editing")
+    from platform_app.catalog import validate_choices
+    validate_choices(connection, document, actor["household_id"])
     previous = current["document"] if current else None
     if previous is not None and canonical_document(previous) == canonical_document(document) and not force:
         result = current
@@ -254,6 +245,24 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
             time=datetime.fromisoformat(timestamp), action=action,
             source=recipe_id, revision=revision, result=outcome, choice="deliberate",
         ))
+        if action in ("recipe.saved", "recipe.interchange_saved"):
+            old_choices = {ch["id"]: ch for line in (previous or {}).get("ingredients", [])
+                for req in (line.get("interpretation") or {}).get("requirements", [])
+                for ch in req["choices"] if ch.get("id")}
+            for line in document.get("ingredients", []):
+                for req in (line.get("interpretation") or {}).get("requirements", []):
+                    for choice in req["choices"]:
+                        old = old_choices.get(choice["id"], {})
+                        fields = ("food_id", "substitution", "satisfaction")
+                        if choice.get("food_id") and any(old.get(field) != choice.get(field) for field in fields):
+                            evidence = choice.get("selection_evidence") or {}
+                            action_name = ("food.substituted" if choice.get("substitution") else
+                                           "food.satisfied" if choice.get("satisfaction") else "food.selected")
+                            record(connection, operation_id, "food.selected:" + choice["id"], Observation(
+                                actor_id=actor["id"], household_id=actor["household_id"],
+                                time=datetime.fromisoformat(timestamp), action=action_name,
+                                source=recipe_id, revision=revision, suggestion=evidence.get("suggestion"),
+                                alternatives=evidence.get("alternatives"), result=choice["food_id"], choice="deliberate"))
     if record_operation:
         execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
             VALUES (:actor, :operation, :hash, :response)""",

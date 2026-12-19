@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { IngredientReview } from "./IngredientReview";
+import { CatalogPanel } from "./Catalog";
 import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import "./platform.css";
 import {
@@ -57,6 +58,7 @@ export function App() {
   const [latest, setLatest] = useState<Recipe | null>(null);
   const [busy, setBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [saveReason, setSaveReason] = useState("");
   const running = useRef(false);
@@ -69,6 +71,7 @@ export function App() {
 
   function clearDraft() {
     setHistoryOpen(false);
+    setCatalogOpen(false);
     setSaveReason("");
     setDocument(null);
     setImporting(false);
@@ -276,7 +279,12 @@ export function App() {
           {!loaded && (
             <button onClick={() => void run(list)}>Load library</button>
           )}
-          {importing ? (
+          {catalogOpen ? (
+            <CatalogPanel onClose={() => setCatalogOpen(false)} onRecipe={id => void run(async () => {
+              const recipe = await request<Recipe>("/recipes/" + id);
+              clearDraft(); setCurrent(recipe);
+            })} />
+          ) : importing ? (
             <ImportWorkspace
               initialId={importId}
               onClose={() => {
@@ -686,6 +694,7 @@ export function App() {
           ) : (
             <section>
               <h2>Recipe library</h2>
+              <button type="button" onClick={() => setCatalogOpen(true)}>Food catalog</button>
               <label><input type="checkbox" checked={includeArchived} onChange={e => {
                 const checked = e.target.checked;
                 setIncludeArchived(checked);

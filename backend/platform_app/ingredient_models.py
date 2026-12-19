@@ -1,7 +1,7 @@
 """Ingredient interpretations. Original wording remains on the recipe occurrence."""
 
 from fractions import Fraction
-from typing import Literal
+from typing import Annotated, Literal
 import re
 from uuid import uuid4
 
@@ -60,9 +60,32 @@ class Amount(IngredientModel):
         return self
 
 
+class Substitution(IngredientModel):
+    relation_id: str | None = Field(default=None, min_length=1, max_length=128)
+    requested_food: str = Field(min_length=1, max_length=300)
+    requested_form: str | None = Field(default=None, max_length=100)
+    requested_amount: Amount
+    quantity_factor: str = Field(min_length=1, max_length=40)
+
+
+class Satisfaction(IngredientModel):
+    relation_id: str | None = Field(default=None, min_length=1, max_length=128)
+    requested_food: str = Field(min_length=1, max_length=300)
+    requested_form: str | None = Field(default=None, max_length=100)
+
+
+class SelectionEvidence(IngredientModel):
+    suggestion: str | None = Field(default=None, min_length=1, max_length=128)
+    alternatives: list[Annotated[str, Field(min_length=1, max_length=128)]] | None = Field(default=None, max_length=20)
+
+
 class Choice(IngredientModel):
     id: str | None = Field(default=None, min_length=1, max_length=128)
     food: str = Field(min_length=1, max_length=300)
+    food_id: str | None = Field(default=None, min_length=1, max_length=128)
+    substitution: Substitution | None = None
+    satisfaction: Satisfaction | None = None
+    selection_evidence: SelectionEvidence | None = None
 
     @field_validator("food")
     @classmethod
@@ -115,6 +138,11 @@ def identify_interpretation(value, previous=None, *, external=False, text=None):
         old_choices = {c["id"] for c in old_requirement.get("choices", []) if c.get("id")}
         for choice in requirement["choices"]:
             choice["id"] = identity(choice, old_choices)
+            if choice.get("food_id") is None:
+                choice.pop("food_id", None)
+            for field in ("substitution", "satisfaction", "selection_evidence"):
+                if choice.get(field) is None:
+                    choice.pop(field, None)
     if text is not None:
         result["source_text"] = result["source_text"] or old.get("source_text") or text
         result["needs_review"] = result["source_text"] != text

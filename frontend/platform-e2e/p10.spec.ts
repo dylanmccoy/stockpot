@@ -13,9 +13,9 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await page.getByLabel("Ingredient 1").fill("100 g butter, divided");
   await page.getByRole("button", { name: "Review interpretation" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByLabel("Food")).toHaveValue("butter");
+  await expect(page.getByLabel("Food", { exact: true })).toHaveValue("butter");
   await expect(page.getByLabel("Divided total")).toBeChecked();
-  await page.getByLabel("Food").fill("Unsalted butter");
+  await page.getByLabel("Food", { exact: true }).fill("Unsalted butter");
   await page.getByRole("button", { name: "Apply interpretation" }).click();
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("100 g butter, divided")).toBeVisible();
@@ -24,7 +24,7 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await page.getByRole("button", { name: "Butter toast" }).click();
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByRole("button", { name: "Review interpretation" }).click();
-  await expect(page.getByLabel("Food")).toHaveValue("Unsalted butter");
+  await expect(page.getByLabel("Food", { exact: true })).toHaveValue("Unsalted butter");
   await page.getByRole("button", { name: "Cancel review" }).click();
   await expect(page.getByLabel("Ingredient 1")).toHaveValue("100 g butter, divided");
 });
@@ -40,7 +40,7 @@ test("review imported ingredients before approval and retain corrected fields", 
   await page.getByLabel("Paste source").fill("<h1>Garlic soup</h1><h2>Ingredients</h2><ul><li>2 cloves garlic</li></ul><h2>Directions</h2><ol><li>Simmer</li></ol>");
   await page.getByRole("button", { name: "Capture for review" }).click();
   await page.getByRole("button", { name: "Review interpretation" }).click();
-  await page.getByLabel("Food").fill("Fresh garlic");
+  await page.getByLabel("Food", { exact: true }).fill("Fresh garlic");
   await page.getByRole("button", { name: "Approve and save recipe" }).click();
   await expect(page.getByRole("alert")).toContainText("Apply or cancel");
   await page.getByRole("button", { name: "Apply interpretation" }).click();
@@ -50,7 +50,7 @@ test("review imported ingredients before approval and retain corrected fields", 
   await page.getByRole("button", { name: "Garlic soup" }).click();
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByRole("button", { name: "Review interpretation" }).click();
-  await expect(page.getByLabel("Food")).toHaveValue("Fresh garlic");
+  await expect(page.getByLabel("Food", { exact: true })).toHaveValue("Fresh garlic");
 });
 
 test("open reviews survive attempts to remove or move another new line", async ({ page }) => {
@@ -66,11 +66,11 @@ test("open reviews survive attempts to remove or move another new line", async (
   await page.getByRole("button", { name: "Add ingredient" }).click();
   await page.getByLabel("Ingredient 2").fill("2 cloves garlic");
   await page.getByRole("button", { name: "Review interpretation" }).nth(1).click();
-  await page.getByLabel("Food").fill("Fresh garlic");
+  await page.getByLabel("Food", { exact: true }).fill("Fresh garlic");
   await page.getByRole("button", { name: "Remove", exact: true }).first().click();
   await expect(page.getByRole("alert")).toContainText("Apply or cancel");
   await page.getByRole("button", { name: "Move up" }).last().click();
-  await expect(page.getByLabel("Food")).toHaveValue("Fresh garlic");
+  await expect(page.getByLabel("Food", { exact: true })).toHaveValue("Fresh garlic");
   await page.getByRole("button", { name: "Apply interpretation" }).click();
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("Revision 1")).toBeVisible();

@@ -671,6 +671,12 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
             if old.id:
                 id_map[old.id] = new["id"]
             for old_choice, new_choice in zip(old.choices, new["choices"]):
+                # Portable names survive export; local catalog identities never cross households.
+                new_choice["food_id"] = None
+                new_choice.pop("selection_evidence", None)
+                for field in ("substitution", "satisfaction"):
+                    if new_choice.get(field):
+                        new_choice[field]["relation_id"] = None
                 if old_choice.id:
                     id_map[old_choice.id] = new_choice["id"]
         return {"interpretation": mapped}
@@ -765,6 +771,24 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
                 old = next((line for line in previous.get(field, []) if line.get("id") == item.id), {})
                 try:
                     interpretation = identify_interpretation(item.interpretation, old.get("interpretation"), text=item.text)
+                    # Portable exports omit household IDs. Retain an existing local
+                    # mapping only when the same choice and portable meaning survive.
+                    old_choices = {choice["id"]: choice for requirement in (old.get("interpretation") or {}).get("requirements", [])
+                                   for choice in requirement["choices"] if choice.get("id")}
+                    for requirement in interpretation["requirements"]:
+                        for choice in requirement["choices"]:
+                            prior = old_choices.get(choice.get("id"), {})
+                            if choice.get("food_id") or not prior.get("food_id") or choice["food"] != prior.get("food"):
+                                continue
+                            def portable_evidence(value):
+                                return {k: v for k, v in value.items() if k != "relation_id"} if value else None
+                            if any(portable_evidence(choice.get(field)) != portable_evidence(prior.get(field))
+                                   for field in ("substitution", "satisfaction")):
+                                continue
+                            choice["food_id"] = prior["food_id"]
+                            for attribute in ("substitution", "satisfaction", "selection_evidence"):
+                                if prior.get(attribute):
+                                    choice[attribute] = prior[attribute]
                 except ValueError as exc:
                     errors.append(_error(f"{field}[{index}].requirements", str(exc), "Keep identities from this occurrence or omit IDs for new entries."))
             entry = {
@@ -845,7 +869,18 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
         entry["original"] = item["text"]
         if item.get("interpretation"):
             interpretation = item["interpretation"]
-            entry["requirements"] = interpretation.get("requirements", [])
+            # Catalog IDs and candidate evidence belong to this household.
+            # Keep the portable relationship meaning without database identifiers.
+            from copy import deepcopy
+            requirements = deepcopy(interpretation.get("requirements", []))
+            for requirement in requirements:
+                for choice in requirement["choices"]:
+                    choice.pop("food_id", None)
+                    choice.pop("selection_evidence", None)
+                    for field in ("substitution", "satisfaction"):
+                        if choice.get(field):
+                            choice[field].pop("relation_id", None)
+            entry["requirements"] = requirements
             entry["interpretation"] = {k: v for k, v in interpretation.items() if k != "requirements"}
         if item.get("unresolved"):
             entry["unresolved"] = True

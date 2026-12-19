@@ -1,0 +1,57 @@
+[
+  {
+    "query": "scallion",
+    "expected": [
+      "food:green-onion"
+    ]
+  },
+  {
+    "query": "garlic cloves",
+    "expected": [
+      "food:garlic"
+    ]
+  },
+  {
+    "query": "garlic powder",
+    "expected": [
+      "food:garlic-powder"
+    ]
+  },
+  {
+    "query": "yellow onion",
+    "expected": [
+      "food:yellow-onion"
+    ]
+  },
+  {
+    "query": "onion",
+    "expected": [
+      "food:onion"
+    ]
+  },
+  {
+    "query": "unsalted butter",
+    "expected": [
+      "food:unsalted-butter"
+    ]
+  },
+  {
+    "query": "cream",
+    "expected": [
+      "food:cream",
+      "food:heavy-cream"
+    ]
+  },
+  {
+    "query": "all-purpose flour",
+    "expected": [
+      "food:all-purpose-flour"
+    ]
+  },
+  {
+    "query": "red onion",
+    "expected": [
+      "food:red-onion"
+    ]
+  }
+]

@@ -117,8 +117,10 @@ MIGRATION_3 = (
     "UPDATE platform_version SET version = 3",
 )
 
-CURRENT_SCHEMA_VERSION = 4
-SCHEMA_TABLES = frozenset(
+from platform_app.catalog_schema import CATALOG_TABLES, MIGRATION_5
+
+CURRENT_SCHEMA_VERSION = 5
+SCHEMA_TABLES = CATALOG_TABLES | frozenset(
     {
         "platform_version",
         "households",
@@ -164,7 +166,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -202,6 +204,12 @@ def open_database(path: Path):
         if version == 3:
             for statement in MIGRATION_4:
                 connection.exec_driver_sql(statement)
+            version = 4
+        if version == 4:
+            for statement in MIGRATION_5:
+                connection.exec_driver_sql(statement)
+            from platform_app.catalog_seed import seed
+            seed(connection)
     return engine
 
 
