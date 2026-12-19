@@ -13,7 +13,7 @@ from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
-from platform_app.stages import queue_check, stop_import
+from platform_app.stages import queue_new_import, stop_import
 from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, save_recipe, uid
 
 
@@ -152,9 +152,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
                 actor_id=actor["id"], household_id=actor["household_id"], time=now(),
                 action="import.source_decision", source=matches[0]["id"], revision=revision,
                 alternatives=["existing", "recheck", "copy"], result=decision, choice="deliberate"))
-        if inference:
-            queue_check(connection, actor, import_id, inference,
-                        request_key="internal:capture:" + import_id, choice="automatic")
+        queue_new_import(connection, actor, import_id, inference)
         return read_import(connection, actor, import_id)
     return operation(engine, actor, key, identity or ["capture", digest, media_type, method, origin], action)
 
@@ -346,9 +344,7 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
         execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=new_id)
         execute(connection, "INSERT INTO import_runs VALUES (:id, :import, :version, :evidence)",
                 id=uid(), **{"import": new_id}, version=selected["version"], evidence=encode(selected))
-        if inference:
-            queue_check(connection, actor, new_id, inference,
-                        request_key="internal:capture:" + new_id, choice="automatic")
+        queue_new_import(connection, actor, new_id, inference)
         return read_import(connection, actor, new_id)
     receipt = operation(engine, actor, payload.operation_id,
                         ["candidate", import_id, payload.revision, payload.index], action)

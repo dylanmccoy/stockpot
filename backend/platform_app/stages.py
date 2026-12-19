@@ -80,6 +80,13 @@ def queue_check(connection, actor, import_id, provider, *, request_key, choice, 
     observe(connection, stage, "inference.requested", selection.TASK, choice)
 
 
+def queue_new_import(connection, actor, import_id, provider):
+    """Every new import gets a check when a queue is configured, in the transaction that creates it."""
+    if provider:
+        queue_check(connection, actor, import_id, provider,
+                    request_key="internal:capture:" + import_id, choice="automatic")
+
+
 def request_check(engine, actor, import_id, payload, provider):
     if payload.operation_id.startswith("internal:"):
         raise HTTPException(422, "Reserved operation key")
