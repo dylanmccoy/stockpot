@@ -1,8 +1,25 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import "./platform.css";
-import { request, RequestError, type Document, type Recipe } from "./api";
+import {
+  canonicalizeDraftGroups,
+  groupTitle,
+  reconcileDraftWithLatest,
+  request,
+  RequestError,
+  updateLineGroup,
+  type Document,
+  type Recipe,
+  type Line,
+} from "./api";
 import { ImportWorkspace } from "./ImportWorkspace";
+
+type InterchangeView = {
+  mode: "import" | "edit" | "export";
+  format: InterchangeFormat;
+  content: string;
+};
 
 const empty = (): Document => ({
   version: 1,
@@ -31,6 +48,7 @@ export function App() {
   const [importId, setImportId] = useState<string | null>(null);
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [lines, setLines] = useState("");
+  const [interchange, setInterchange] = useState<InterchangeView | null>(null);
 
   function clearDraft() {
     setDocument(null);
@@ -39,6 +57,7 @@ export function App() {
     setLatest(null);
     setPaste(null);
     setLines("");
+    setInterchange(null);
     setError("");
     pending.current = null;
   }
@@ -83,6 +102,21 @@ export function App() {
       setBusy(false);
     }
   }
+  async function interchangeRequest<T>(
+    path: string,
+    method = "GET",
+    body?: unknown,
+  ): Promise<T> {
+    try {
+      return await request<T>(path, method, body);
+    } catch (e) {
+      if (signedIn && e instanceof RequestError && e.status === 401) {
+        clearSession();
+        setError(e.message);
+      }
+      throw e;
+    }
+  }
   async function list() {
     setRecipes(await request<Recipe[]>("/recipes"));
     setLoaded(true);
@@ -100,16 +134,19 @@ export function App() {
     await list();
   }
   async function save() {
+    const normalizedDocument = document
+      ? canonicalizeDraftGroups(document)
+      : null;
     const signature = JSON.stringify([
       current?.id,
       current?.revision_id,
-      document,
+      normalizedDocument,
     ]);
     if (pending.current?.signature !== signature)
       pending.current = { signature, id: crypto.randomUUID() };
     const payload = {
       operation_id: pending.current.id,
-      document,
+      document: normalizedDocument,
       base_revision: current?.revision_id ?? null,
     };
     let saved: Recipe;
@@ -214,6 +251,22 @@ export function App() {
                 void run(list);
               }}
             />
+          ) : interchange ? (
+            <InterchangePanel<Recipe>
+              mode={interchange.mode}
+              initialFormat={interchange.format}
+              initialContent={interchange.content}
+              recipeId={current?.id}
+              baseRevision={current?.revision_id}
+              recipeTitle={current?.document.title}
+              requestFn={interchangeRequest}
+              onSaved={async (saved) => {
+                setInterchange(null);
+                setCurrent(saved);
+                void run(list);
+              }}
+              onCancel={() => setInterchange(null)}
+            />
           ) : document ? (
             <form
               onSubmit={(e) => {
@@ -253,12 +306,20 @@ export function App() {
                       </label>
                       <label>
                         Group (optional)
-                        <input value={line.group ?? ""} maxLength={300}
-                          onChange={(e) => setDocument({
-                            ...document,
-                            [field]: document[field].map((item, i) =>
-                              i === index ? { ...item, group: e.target.value || null } : item),
-                          })} />
+                        <input
+                          value={groupTitle(document, field, line)}
+                          maxLength={300}
+                          onChange={(e) =>
+                            setDocument(
+                              updateLineGroup(
+                                document,
+                                field,
+                                index,
+                                e.target.value,
+                              ),
+                            )
+                          }
+                        />
                       </label>
                       <button
                         type="button"
@@ -351,34 +412,39 @@ export function App() {
                   <p>{latest.document.title}</p>
                   <h4>Ingredients</h4>
                   <ul>
-                    {latest.document.ingredients.map((line) => (
-                      <li key={line.id}>{line.group && <strong>{line.group} · </strong>}{line.text}</li>
-                    ))}
+                    {latest.document.ingredients.map((line) => {
+                      const label = groupTitle(
+                        latest.document,
+                        "ingredients",
+                        line,
+                      );
+                      return (
+                        <li key={line.id}>
+                          {label && <strong>{label} · </strong>}
+                          {line.text}
+                        </li>
+                      );
+                    })}
                   </ul>
                   <h4>Steps</h4>
                   <ol>
-                    {latest.document.steps.map((line) => (
-                      <li key={line.id}>{line.group && <strong>{line.group} · </strong>}{line.text}</li>
-                    ))}
+                    {latest.document.steps.map((line) => {
+                      const label = groupTitle(latest.document, "steps", line);
+                      return (
+                        <li key={line.id}>
+                          {label && <strong>{label} · </strong>}
+                          {line.text}
+                        </li>
+                      );
+                    })}
                   </ol>
                   <button
                     type="button"
                     onClick={() => {
                       if (!document || latest.id !== current?.id) return;
-                      const preserve = (field: "ingredients" | "steps") => {
-                        const ids = new Set(
-                          latest.document[field].map((line) => line.id),
-                        );
-                        return document[field].map((line) => ({
-                          ...line,
-                          id: ids.has(line.id) ? line.id : null,
-                        }));
-                      };
-                      setDocument({
-                        ...document,
-                        ingredients: preserve("ingredients"),
-                        steps: preserve("steps"),
-                      });
+                      setDocument(
+                        reconcileDraftWithLatest(document, latest.document),
+                      );
                       setCurrent(latest);
                       setLatest(null);
                       setError("");
@@ -398,20 +464,83 @@ export function App() {
               <h2>{current.document.title}</h2>
               <p>Revision {current.number}</p>
               <h3>Ingredients</h3>
-              <ul>
-                {current.document.ingredients.map((l) => (
-                  <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
-                ))}
-              </ul>
+              {(() => {
+                const groups = current.document.ingredient_groups ?? [];
+                const groupMap = new Map(groups.map((g) => [g.id, g.title]));
+                const renderItem = (l: Line) => (
+                  <li key={l.id}>
+                    {l.text}
+                    {l.unresolved && (
+                      <span className="unresolved-tag">
+                        {" "}
+                        (unresolved — excluded from calculations)
+                      </span>
+                    )}
+                  </li>
+                );
+                if (groups.length === 0) {
+                  return <ul>{current.document.ingredients.map(renderItem)}</ul>;
+                }
+                const ungrouped = current.document.ingredients.filter(
+                  (l) => !l.group || !groupMap.has(l.group),
+                );
+                return (
+                  <>
+                    {groups.map((g) => (
+                      <div key={g.id}>
+                        <h4>{g.title}</h4>
+                        <ul>
+                          {current.document.ingredients
+                            .filter((l) => l.group === g.id)
+                            .map(renderItem)}
+                        </ul>
+                      </div>
+                    ))}
+                    {ungrouped.length > 0 && (
+                      <ul>{ungrouped.map(renderItem)}</ul>
+                    )}
+                  </>
+                );
+              })()}
               <h3>Steps</h3>
               {!current.document.steps.length && (
                 <p role="status">Incomplete recipe · Steps are missing.</p>
               )}
-              <ol>
-                {current.document.steps.map((l) => (
-                  <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
-                ))}
-              </ol>
+              {(() => {
+                const groups = current.document.instruction_groups ?? [];
+                const groupMap = new Map(groups.map((g) => [g.id, g.title]));
+                const renderStep = (l: Line) => (
+                  <li key={l.id}>
+                    {l.text}
+                    {l.optional && (
+                      <span className="optional-tag"> (optional)</span>
+                    )}
+                  </li>
+                );
+                if (groups.length === 0) {
+                  return <ol>{current.document.steps.map(renderStep)}</ol>;
+                }
+                const ungrouped = current.document.steps.filter(
+                  (l) => !l.group || !groupMap.has(l.group),
+                );
+                return (
+                  <>
+                    {groups.map((g) => (
+                      <div key={g.id}>
+                        <h4>{g.title}</h4>
+                        <ol>
+                          {current.document.steps
+                            .filter((l) => l.group === g.id)
+                            .map(renderStep)}
+                        </ol>
+                      </div>
+                    ))}
+                    {ungrouped.length > 0 && (
+                      <ol>{ungrouped.map(renderStep)}</ol>
+                    )}
+                  </>
+                );
+              })()}
               {current.source_import_id && (
                 <button
                   onClick={() => {
@@ -432,6 +561,57 @@ export function App() {
                 }}
               >
                 Edit recipe
+              </button>
+              <button
+                onClick={() =>
+                  void run(async () => {
+                    const exported = await request<{
+                      format: InterchangeFormat;
+                      content: string;
+                    }>(`/recipes/${current.id}/export?format=yaml`);
+                    setInterchange({
+                      mode: "edit",
+                      format: exported.format,
+                      content: exported.content,
+                    });
+                  })
+                }
+              >
+                Edit YAML / JSON
+              </button>
+              <button
+                onClick={() =>
+                  void run(async () => {
+                    const exported = await request<{
+                      format: InterchangeFormat;
+                      content: string;
+                    }>(`/recipes/${current.id}/export?format=yaml`);
+                    setInterchange({
+                      mode: "export",
+                      format: exported.format,
+                      content: exported.content,
+                    });
+                  })
+                }
+              >
+                Export YAML
+              </button>
+              <button
+                onClick={() =>
+                  void run(async () => {
+                    const exported = await request<{
+                      format: InterchangeFormat;
+                      content: string;
+                    }>(`/recipes/${current.id}/export?format=json`);
+                    setInterchange({
+                      mode: "export",
+                      format: exported.format,
+                      content: exported.content,
+                    });
+                  })
+                }
+              >
+                Export JSON
               </button>
               <button
                 onClick={() => {
@@ -463,6 +643,11 @@ export function App() {
               >
                 Import recipe
               </button>
+              <button onClick={() => {
+                clearDraft();
+                setCurrent(null);
+                setInterchange({ mode: "import", format: "yaml", content: "" });
+              }}>Import YAML / JSON</button>
               <ul>
                 {recipes.map((r) => (
                   <li key={r.id}>

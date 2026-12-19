@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { request, RequestError, type Document } from "./api";
+import {
+  canonicalizeDraftGroups,
+  groupTitle,
+  reconcileDraftWithLatest,
+  request,
+  RequestError,
+  updateLineGroup,
+  type Document,
+} from "./api";
 
 type ImportItem = { id: string; title?: string; state: "review" | "approved" | "rejected" };
 type ImportDraft = ImportItem & {
@@ -184,19 +192,20 @@ export function ImportWorkspace({
   }
   async function persist() {
     if (!draft || !document) throw new Error("No draft");
-    if (JSON.stringify(document) === JSON.stringify(draft.document))
+    const normalizedDocument = canonicalizeDraftGroups(document);
+    if (JSON.stringify(normalizedDocument) === JSON.stringify(draft.document))
       return draft;
     const signature = JSON.stringify([
       "edit",
       draft.id,
       draft.revision,
-      document,
+      normalizedDocument,
     ]);
     try {
       const result = await request<ImportDraft>("/imports/" + draft.id, "PUT", {
         operation_id: key(signature),
         revision: draft.revision,
-        document,
+        document: normalizedDocument,
       });
       setDraft(result);
       setDocument(result.document);
@@ -407,14 +416,30 @@ export function ImportWorkspace({
             <summary>Initial extraction</summary>
             <p>{draft.original_document.title}</p>
             <ul>
-              {draft.original_document.ingredients.map((l) => (
-                <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
-              ))}
+              {draft.original_document.ingredients.map((l) => {
+                const label = groupTitle(
+                  draft.original_document,
+                  "ingredients",
+                  l,
+                );
+                return (
+                  <li key={l.id}>
+                    {label && <strong>{label} · </strong>}
+                    {l.text}
+                  </li>
+                );
+              })}
             </ul>
             <ol>
-              {draft.original_document.steps.map((l) => (
-                <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
-              ))}
+              {draft.original_document.steps.map((l) => {
+                const label = groupTitle(draft.original_document, "steps", l);
+                return (
+                  <li key={l.id}>
+                    {label && <strong>{label} · </strong>}
+                    {l.text}
+                  </li>
+                );
+              })}
             </ol>
           </details>
           {draft.state !== "review" && (
@@ -425,14 +450,26 @@ export function ImportWorkspace({
               )}
               <p>{draft.document.title}</p>
               <ul>
-                {draft.document.ingredients.map((l) => (
-                  <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
-                ))}
+                {draft.document.ingredients.map((l) => {
+                  const label = groupTitle(draft.document, "ingredients", l);
+                  return (
+                    <li key={l.id}>
+                      {label && <strong>{label} · </strong>}
+                      {l.text}
+                    </li>
+                  );
+                })}
               </ul>
               <ol>
-                {draft.document.steps.map((l) => (
-                  <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
-                ))}
+                {draft.document.steps.map((l) => {
+                  const label = groupTitle(draft.document, "steps", l);
+                  return (
+                    <li key={l.id}>
+                      {label && <strong>{label} · </strong>}
+                      {l.text}
+                    </li>
+                  );
+                })}
               </ol>
             </section>
           )}
@@ -467,7 +504,9 @@ export function ImportWorkspace({
                   {document[field].map((line, index) => (
                     <div key={line.id ?? "new-" + index}>
                       <label>
-                        {line.group && <span>{line.group} · </span>}
+                        {groupTitle(document, field, line) && (
+                          <span>{groupTitle(document, field, line)} · </span>
+                        )}
                         {field === "ingredients" ? "Ingredient" : "Step"}{" "}
                         {index + 1}
                         <textarea
@@ -479,12 +518,20 @@ export function ImportWorkspace({
                       </label>
                       <label>
                         Group (optional)
-                        <input value={line.group ?? ""} maxLength={300}
-                          onChange={(e) => setDocument({
-                            ...document,
-                            [field]: document[field].map((item, i) =>
-                              i === index ? { ...item, group: e.target.value || null } : item),
-                          })} />
+                        <input
+                          value={groupTitle(document, field, line)}
+                          maxLength={300}
+                          onChange={(e) =>
+                            setDocument(
+                              updateLineGroup(
+                                document,
+                                field,
+                                index,
+                                e.target.value,
+                              ),
+                            )
+                          }
+                        />
                       </label>
                       <button
                         type="button"
@@ -520,15 +567,31 @@ export function ImportWorkspace({
                   <p>{latest.document.title}</p>
                   <h4>Ingredients</h4>
                   <ul>
-                    {latest.document.ingredients.map((l) => (
-                      <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
-                    ))}
+                    {latest.document.ingredients.map((l) => {
+                      const label = groupTitle(
+                        latest.document,
+                        "ingredients",
+                        l,
+                      );
+                      return (
+                        <li key={l.id}>
+                          {label && <strong>{label} · </strong>}
+                          {l.text}
+                        </li>
+                      );
+                    })}
                   </ul>
                   <h4>Steps</h4>
                   <ol>
-                    {latest.document.steps.map((l) => (
-                      <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
-                    ))}
+                    {latest.document.steps.map((l) => {
+                      const label = groupTitle(latest.document, "steps", l);
+                      return (
+                        <li key={l.id}>
+                          {label && <strong>{label} · </strong>}
+                          {l.text}
+                        </li>
+                      );
+                    })}
                   </ol>
                   <button
                     type="button"
@@ -554,20 +617,9 @@ export function ImportWorkspace({
                         type="button"
                         onClick={() => {
                           setDraft(latest);
-                          const preserve = (field: "ingredients" | "steps") => {
-                            const ids = new Set(
-                              latest.document[field].map((l) => l.id),
-                            );
-                            return document[field].map((l) => ({
-                              ...l,
-                              id: ids.has(l.id) ? l.id : null,
-                            }));
-                          };
-                          setDocument({
-                            ...document,
-                            ingredients: preserve("ingredients"),
-                            steps: preserve("steps"),
-                          });
+                          setDocument(
+                            reconcileDraftWithLatest(document, latest.document),
+                          );
                           setLatest(null);
                           setError("");
                         }}

@@ -13,7 +13,7 @@ from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
-from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, save_recipe, uid
+from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, save_recipe, uid
 
 
 class Review(StrictModel):
@@ -105,7 +105,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
     digest = hashlib.sha256(raw).hexdigest()
     try:
         document, evidence = extract_cards(raw, media_type, origin)
-        document = normalize(Document.model_validate(document), None)
+        document = normalize(Document.model_validate(promote_group_labels(document)), None)
         if method == "url" and not any(c["document"]["ingredients"] or c["document"]["steps"]
                                         for c in evidence.get("candidates", [])):
             raise ValueError("No recipe content was found. Paste the recipe instead.")
@@ -179,9 +179,20 @@ def review(engine, actor, import_id, payload, kind):
             # The recipe, decision and observation commit together under the same write lock.
             # Saved recipes own fresh line identities. The reviewed snapshot remains immutable.
             copied = json.loads(encode(current["document"]))
-            for field in ("ingredients", "steps"):
+            for field, group_field in (
+                ("ingredients", "ingredient_groups"),
+                ("steps", "instruction_groups"),
+            ):
+                remap = {}
+                for group in copied.get(group_field, []):
+                    old_id = group["id"]
+                    temp_id = "temp:" + uid()
+                    remap[old_id] = temp_id
+                    group["id"] = temp_id
                 for line in copied[field]:
                     line["id"] = None
+                    if line.get("group") in remap:
+                        line["group"] = remap[line["group"]]
             document = Document.model_validate(copied)
             saved = save_recipe(engine, actor, Save(operation_id="import-save:" + import_id,
                                                    document=document), connection=connection)
@@ -240,7 +251,10 @@ def select_candidate(engine, actor, import_id, payload):
             return read_import(connection, actor, existing["id"])
         new_id, revision, timestamp = uid(), uid(), now().isoformat()
         selected = {**evidence, "selected": payload.index}
-        document = normalize(Document.model_validate(candidates[payload.index]["document"]), None)
+        document = normalize(
+            Document.model_validate(promote_group_labels(candidates[payload.index]["document"])),
+            None,
+        )
         execute(connection, """INSERT INTO imports (id, household_id, source_id, state)
             VALUES (:id, :household, :source, 'review')""", id=new_id,
             household=actor["household_id"], source=source["source_id"])

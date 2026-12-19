@@ -1,10 +1,147 @@
-export type Line = { id: string | null; text: string; group?: string | null };
+export type Group = { id: string | null; title: string };
+export type Line = {
+  id: string | null;
+  text: string;
+  group?: string | null;
+  unresolved?: boolean;
+  optional?: boolean;
+};
 export type Document = {
   version: 1;
   title: string;
+  ingredient_groups?: Group[];
   ingredients: Line[];
+  instruction_groups?: Group[];
   steps: Line[];
 };
+
+export function groupTitle(
+  doc: Document,
+  field: "ingredients" | "steps",
+  line: Line,
+): string {
+  if (!line.group) return "";
+  const groupField =
+    field === "ingredients" ? "ingredient_groups" : "instruction_groups";
+  const match = (doc[groupField] ?? []).find((g) => g.id === line.group);
+  return match?.title ?? "";
+}
+
+export function updateLineGroup(
+  doc: Document,
+  field: "ingredients" | "steps",
+  index: number,
+  rawTitle: string,
+): Document {
+  const groupField =
+    field === "ingredients" ? "ingredient_groups" : "instruction_groups";
+  const existingGroups = [...(doc[groupField] ?? [])];
+  const trimmed = rawTitle.trim();
+  let groupId: string | null = null;
+  if (trimmed) {
+    const match = existingGroups.find((g) => g.title === rawTitle);
+    if (match?.id) {
+      groupId = match.id;
+    } else {
+      groupId = `temp:${crypto.randomUUID()}`;
+      existingGroups.push({ id: groupId, title: rawTitle });
+    }
+  }
+  const updatedLines = doc[field].map((item, i) =>
+    i === index ? { ...item, group: groupId } : item,
+  );
+  const usedIds = new Set(updatedLines.map((l) => l.group).filter(Boolean));
+  const keptGroups = existingGroups.filter((g) => g.id && usedIds.has(g.id));
+  return {
+    ...doc,
+    [groupField]: keptGroups,
+    [field]: updatedLines,
+  };
+}
+
+export function canonicalizeDraftGroups(doc: Document): Document {
+  const result: Document = { ...doc };
+  for (const [field, groupField] of [
+    ["ingredients", "ingredient_groups"],
+    ["steps", "instruction_groups"],
+  ] as const) {
+    const groups = doc[groupField] ?? [];
+    if (groups.length === 0) continue;
+    const byTitle = new Map<string, string>();
+    const remap = new Map<string, string>();
+    const deduped: Group[] = [];
+    for (const group of groups) {
+      if (!group.id) continue;
+      const title = group.title.trim();
+      if (!title) continue;
+      const existing = byTitle.get(title);
+      if (existing && group.id.startsWith("temp:")) {
+        remap.set(group.id, existing);
+      } else {
+        if (!byTitle.has(title)) byTitle.set(title, group.id);
+        deduped.push({ id: group.id, title });
+      }
+    }
+    const validIds = new Set(deduped.map((g) => g.id));
+    result[groupField] = deduped;
+    result[field] = doc[field].map((line) => {
+      if (!line.group) return line;
+      const mapped = remap.get(line.group) ?? line.group;
+      return { ...line, group: validIds.has(mapped) ? mapped : null };
+    });
+  }
+  return result;
+}
+
+export function reconcileDraftWithLatest(
+  draft: Document,
+  latest: Document,
+): Document {
+  const preserve = (
+    field: "ingredients" | "steps",
+    groupField: "ingredient_groups" | "instruction_groups",
+  ) => {
+    const ids = new Set(latest[field].map((line) => line.id));
+    const latestGroupIds = new Set(
+      (latest[groupField] ?? []).map((g) => g.id),
+    );
+    const usedTempIds = new Set(
+      draft[field]
+        .map((line) => line.group)
+        .filter(
+          (g): g is string =>
+            typeof g === "string" &&
+            g.startsWith("temp:") &&
+            g.slice(5).trim().length > 0,
+        ),
+    );
+    const keptTempGroups = (draft[groupField] ?? []).filter(
+      (g) => g.id !== null && usedTempIds.has(g.id) && !latestGroupIds.has(g.id),
+    );
+    const allowedGroupIds = new Set([
+      ...latestGroupIds,
+      ...keptTempGroups.map((g) => g.id),
+    ]);
+    return {
+      groups: [...(latest[groupField] ?? []), ...keptTempGroups],
+      lines: draft[field].map((line) => ({
+        ...line,
+        id: ids.has(line.id) ? line.id : null,
+        group:
+          line.group && allowedGroupIds.has(line.group) ? line.group : null,
+      })),
+    };
+  };
+  const ingredients = preserve("ingredients", "ingredient_groups");
+  const steps = preserve("steps", "instruction_groups");
+  return canonicalizeDraftGroups({
+    ...draft,
+    ingredient_groups: ingredients.groups,
+    instruction_groups: steps.groups,
+    ingredients: ingredients.lines,
+    steps: steps.lines,
+  });
+}
 export type Recipe = {
   id: string;
   revision_id: string;
@@ -17,6 +154,7 @@ export class RequestError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly detail?: unknown,
   ) {
     super(message);
   }
@@ -47,6 +185,7 @@ export async function request<T>(
           ? data.detail
           : "Request failed",
       response.status,
+      data.detail,
     );
   return data as T;
 }

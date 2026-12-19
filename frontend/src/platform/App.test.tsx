@@ -58,3 +58,141 @@ test("sign out clears private state when server revocation fails", async () => {
     "revocation could not be confirmed",
   );
 });
+
+test("401 during interchange preview clears session and shows sign-in", async () => {
+  sessionStorage.setItem("platform-token", "expired");
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ detail: "Sign in required" }),
+    });
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
+  await user.type(
+    screen.getByLabelText("Recipe YAML document"),
+    "version: 1\ntitle: Soup",
+  );
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  await screen.findByLabelText("Username");
+  expect(sessionStorage.getItem("platform-token")).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent("Sign in required");
+});
+
+test("post-save list refresh failure after interchange import surfaces alert", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const saved = {
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: { version: 1, title: "Saved Soup", ingredients: [], steps: [] },
+  };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        valid: true,
+        errors: [],
+        mode: "import",
+        summary: {
+          title: "Saved Soup",
+          ingredient_groups_count: 0,
+          ingredients_count: 0,
+          instruction_groups_count: 0,
+          steps_count: 0,
+          unresolved_count: 0,
+          remapped_ids_count: 0,
+        },
+      }),
+    })
+    .mockResolvedValueOnce({ ok: true, json: async () => saved })
+    .mockRejectedValueOnce(new Error("Library refresh failed"));
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
+  await user.type(
+    screen.getByLabelText("Recipe YAML document"),
+    "version: 1\ntitle: Saved Soup",
+  );
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  await user.click(screen.getByRole("button", { name: "Approve import" }));
+  await screen.findByRole("heading", { name: "Saved Soup" });
+  await screen.findByRole("alert");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Library refresh failed",
+  );
+});
+
+test("grouped ordinary-editor conflict merge clears dangling removed group refs", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const initial = {
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: {
+      version: 1,
+      title: "Soup",
+      ingredient_groups: [{ id: "g1", title: "Base" }],
+      ingredients: [{ id: "i1", text: "Salt", group: "g1", unresolved: false }],
+      instruction_groups: [],
+      steps: [],
+    },
+  };
+  const latest = {
+    id: "r1",
+    revision_id: "rev2",
+    number: 2,
+    document: {
+      version: 1,
+      title: "Soup",
+      ingredient_groups: [],
+      ingredients: [{ id: "i1", text: "Salt", group: null, unresolved: false }],
+      instruction_groups: [],
+      steps: [],
+    },
+  };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => [initial] })
+    .mockResolvedValueOnce({ ok: true, json: async () => initial })
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({ detail: { message: "Recipe changed" } }),
+    })
+    .mockResolvedValueOnce({ ok: true, json: async () => latest })
+    .mockImplementationOnce(async (_url: string, init: RequestInit) => {
+      const sent = JSON.parse(String(init.body));
+      expect(sent.document.ingredient_groups).toEqual([]);
+      expect(sent.document.ingredients[0].group).toBeNull();
+      expect(sent.base_revision).toBe("rev2");
+      return {
+        ok: true,
+        json: async () => ({ ...latest, revision_id: "rev3", number: 3 }),
+      };
+    })
+    .mockResolvedValueOnce({ ok: true, json: async () => [latest] });
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(screen.getByRole("button", { name: "Soup" }));
+  await user.click(screen.getByRole("button", { name: "Edit recipe" }));
+  await user.click(screen.getByRole("button", { name: "Save recipe" }));
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Keep my draft against this revision",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Save recipe" }));
+  await screen.findByText("Revision 3");
+});
