@@ -1,0 +1,677 @@
+"""Offline deterministic evaluation replay, verification promotion, and baseline comparison.
+
+Pure read-only module: never modifies household databases, never rewrites production
+extractors, and blocks outbound network sockets during replay.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from contextlib import contextmanager
+from difflib import SequenceMatcher
+from fractions import Fraction
+import hashlib
+import importlib.metadata
+import json
+import pathlib
+import platform
+import re
+import socket
+import subprocess
+import sys
+import time
+from typing import Any, Callable
+from uuid import uuid4
+
+from recipe_scrapers import scrape_html
+
+from app.services.website_import import extract_recipe as legacy_extract_recipe
+from platform_app.cards import VERSION as CARDS_VERSION, extract_cards
+
+ALLOWED_SPLITS = ("representative", "challenge", "regression", "held_out")
+ALLOWED_REVIEW_LEVELS = ("unreviewed", "accepted", "verified")
+ALLOWED_CORRECTION_ORIGINS = ("source_correction", "household_preference")
+
+_UNICODE_FRACTIONS = {
+    "¼": " 1/4 ",
+    "½": " 1/2 ",
+    "¾": " 3/4 ",
+    "⅓": " 1/3 ",
+    "⅔": " 2/3 ",
+    "⅕": " 1/5 ",
+    "⅖": " 2/5 ",
+    "⅗": " 3/5 ",
+    "⅘": " 4/5 ",
+    "⅙": " 1/6 ",
+    "⅚": " 5/6 ",
+    "⅛": " 1/8 ",
+    "⅜": " 3/8 ",
+    "⅝": " 5/8 ",
+    "⅞": " 7/8 ",
+}
+_NUMBER_RE = re.compile(r"\d+\s*/\s*\d+|\d+(?:\.\d+)?")
+_WS_RE = re.compile(r"\s+")
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _normalize_text(value: str) -> str:
+    text = value
+    for glyph, replacement in _UNICODE_FRACTIONS.items():
+        text = text.replace(glyph, replacement)
+    return _WS_RE.sub(" ", text.casefold().strip())
+
+
+def _extract_numbers(value: str) -> list[str]:
+    text = value
+    for glyph, replacement in _UNICODE_FRACTIONS.items():
+        text = text.replace(glyph, replacement)
+    normalized: list[str] = []
+    for token in _NUMBER_RE.findall(text):
+        cleaned = token.replace(" ", "")
+        try:
+            frac = Fraction(cleaned)
+        except (ValueError, ZeroDivisionError):
+            continue
+        if frac.denominator == 1:
+            normalized.append(str(frac.numerator))
+        else:
+            normalized.append(f"{frac.numerator}/{frac.denominator}")
+    return normalized
+
+
+def _ratio(numerator: int, denominator: int) -> float | None:
+    if denominator <= 0:
+        return None
+    return round(numerator / denominator, 4)
+
+
+def _package_version(name: str) -> str:
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def _code_version() -> str:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(pathlib.Path(__file__).resolve().parent),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        return result.stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+@contextmanager
+def _block_network():
+    orig_connect = socket.socket.connect
+    orig_create = socket.create_connection
+
+    def denied(*_args, **_kwargs):
+        raise RuntimeError("Network access is blocked during offline evaluation replay.")
+
+    socket.socket.connect = denied  # type: ignore[method-assign]
+    socket.create_connection = denied  # type: ignore[assignment]
+    try:
+        yield
+    finally:
+        socket.socket.connect = orig_connect  # type: ignore[method-assign]
+        socket.create_connection = orig_create  # type: ignore[assignment]
+
+
+def promote_verification(
+    example: dict[str, Any],
+    *,
+    reviewer_id: str,
+    verified_at: str,
+    correction_origin: str,
+    source_digest: str,
+    reason: str,
+) -> dict[str, Any]:
+    """Explicitly promote an example to `verified`, separate from user acceptance.
+
+    Household preference revisions can never become authoritative source gold labels.
+    """
+    if not reviewer_id or not reviewer_id.strip():
+        raise ValueError("reviewer_id is required to verify an example.")
+    if not reason or not reason.strip():
+        raise ValueError("A verification reason is required.")
+    if correction_origin not in ALLOWED_CORRECTION_ORIGINS:
+        raise ValueError(f"Unsupported correction_origin: {correction_origin!r}")
+    if correction_origin == "household_preference" or example.get("correction_origin") == "household_preference":
+        raise ValueError("household_preference corrections cannot be promoted to verified source labels.")
+    expected_digest = example.get("input_sha256")
+    if not expected_digest or source_digest != expected_digest:
+        raise ValueError("source_digest does not match example input_sha256.")
+
+    promoted = json.loads(json.dumps(example))
+    promoted["review_level"] = "verified"
+    promoted["correction_origin"] = correction_origin
+    promoted["verification"] = {
+        "verified_by": reviewer_id.strip(),
+        "verified_at": verified_at,
+        "source_digest": source_digest,
+        "reason": reason.strip(),
+    }
+    return promoted
+
+
+def _safe_fixture_path(base_dir: pathlib.Path, rel_path: str) -> pathlib.Path:
+    base = base_dir.resolve()
+    target = (base / rel_path).resolve()
+    if base not in target.parents and target != base:
+        raise ValueError(f"Fixture path escapes manifest directory: {rel_path!r}")
+    if not target.is_file():
+        raise ValueError(f"Fixture file not found: {rel_path!r}")
+    return target
+
+
+def load_manifest(
+    manifest_path: pathlib.Path,
+    *,
+    verify_held_out_hashes: bool = False,
+) -> dict[str, Any]:
+    """Load and validate a frozen dataset manifest and enforce source-family split isolation."""
+    raw_bytes = manifest_path.read_bytes()
+    manifest = json.loads(raw_bytes.decode("utf-8"))
+    if manifest.get("schema_version") != 1:
+        raise ValueError(f"Unsupported manifest schema_version: {manifest.get('schema_version')!r}")
+    if not manifest.get("dataset_version"):
+        raise ValueError("Manifest requires dataset_version.")
+    cases = manifest.get("cases")
+    if not isinstance(cases, list):
+        raise ValueError("Manifest requires a cases list.")
+
+    seen_ids: set[str] = set()
+    family_split: dict[str, str] = {}
+    base_dir = manifest_path.parent
+    for idx, case in enumerate(cases):
+        case_id = case.get("id")
+        if not case_id or case_id in seen_ids:
+            raise ValueError(f"Invalid or duplicate case id at index {idx}: {case_id!r}")
+        seen_ids.add(case_id)
+
+        split = case.get("split")
+        if split not in ALLOWED_SPLITS:
+            raise ValueError(f"Case {case_id!r} has invalid split {split!r}")
+
+        family = case.get("source_family")
+        if not family or not isinstance(family, str):
+            raise ValueError(f"Case {case_id!r} requires a non-empty source_family.")
+        if family in family_split and family_split[family] != split:
+            raise ValueError(
+                f"source_family {family!r} leaks across splits ({family_split[family]!r} and {split!r})."
+            )
+        family_split[family] = split
+
+        review_level = case.get("review_level")
+        if review_level not in ALLOWED_REVIEW_LEVELS:
+            raise ValueError(f"Case {case_id!r} has invalid review_level {review_level!r}")
+
+        if split == "held_out" and not verify_held_out_hashes:
+            continue
+
+        fixture_path = _safe_fixture_path(base_dir, case["input_path"])
+        actual_hash = _sha256(fixture_path.read_bytes())
+        expected_hash = case.get("input_sha256")
+        if expected_hash != actual_hash:
+            raise ValueError(
+                f"Fixture hash mismatch for case {case_id!r}: expected {expected_hash!r}, got {actual_hash!r}"
+            )
+
+    return {
+        **manifest,
+        "manifest_sha256": _sha256(raw_bytes),
+    }
+
+
+def _run_platform_cards(raw: bytes, media_type: str, origin: str | None) -> dict[str, Any]:
+    doc, _evidence = extract_cards(raw, media_type, origin)
+    return {
+        "title": doc.get("title", ""),
+        "ingredients": [
+            {"text": item["text"], "group": item.get("group")}
+            for item in doc.get("ingredients", [])
+        ],
+        "steps": [
+            {"text": item["text"], "group": item.get("group")}
+            for item in doc.get("steps", [])
+        ],
+        "error": None,
+    }
+
+
+def _run_library_recipe_scrapers(raw: bytes, media_type: str, origin: str | None) -> dict[str, Any]:
+    if media_type != "text/html":
+        return {"title": "", "ingredients": [], "steps": [], "error": "Unsupported media type"}
+    html = raw.decode("utf-8-sig")
+    scraper = scrape_html(
+        html,
+        origin or "https://stockpot.invalid/recipe",
+        online=False,
+        supported_only=False,
+        best_image=False,
+    )
+    title = scraper.title() or ""
+    ingredients = [{"text": line, "group": None} for line in (scraper.ingredients() or []) if line.strip()]
+    steps = [
+        {"text": re.sub(r"^\d+[.)]\s+", "", line).strip(), "group": None}
+        for line in (scraper.instructions() or "").splitlines()
+        if line.strip()
+    ]
+    return {"title": title, "ingredients": ingredients, "steps": steps, "error": None}
+
+
+def _run_existing_website_import(raw: bytes, media_type: str, origin: str | None) -> dict[str, Any]:
+    if media_type != "text/html":
+        return {"title": "", "ingredients": [], "steps": [], "error": "Unsupported media type"}
+    html = raw.decode("utf-8-sig")
+    _orig, proposal, _attr = legacy_extract_recipe(html, origin or "https://stockpot.invalid/recipe")
+    return {
+        "title": proposal.get("title", ""),
+        "ingredients": [{"text": line, "group": None} for line in proposal.get("ingredients", [])],
+        "steps": [{"text": line, "group": None} for line in proposal.get("steps", [])],
+        "error": None,
+    }
+
+
+BASELINES: dict[str, tuple[str, Callable[[bytes, str, str | None], dict[str, Any]]]] = {
+    "platform_cards": (CARDS_VERSION, _run_platform_cards),
+    "library_recipe_scrapers": (f"recipe-scrapers/{_package_version('recipe-scrapers')}", _run_library_recipe_scrapers),
+    "existing_website_import": ("website-import/legacy-1", _run_existing_website_import),
+}
+
+
+def _align_lines(
+    expected_lines: list[dict[str, Any]],
+    actual_lines: list[dict[str, Any]],
+) -> tuple[list[tuple[int, int]], list[int], list[int]]:
+    """Align lines 1-to-1: exact normalized matches first, then high-similarity pairs."""
+    matched: list[tuple[int, int]] = []
+    used_exp: set[int] = set()
+    used_act: set[int] = set()
+
+    exp_norm = [_normalize_text(item["text"]) for item in expected_lines]
+    act_norm = [_normalize_text(item["text"]) for item in actual_lines]
+
+    for i, e_text in enumerate(exp_norm):
+        for j, a_text in enumerate(act_norm):
+            if j in used_act:
+                continue
+            if e_text == a_text:
+                matched.append((i, j))
+                used_exp.add(i)
+                used_act.add(j)
+                break
+
+    candidates: list[tuple[float, int, int]] = []
+    for i, e_text in enumerate(exp_norm):
+        if i in used_exp:
+            continue
+        for j, a_text in enumerate(act_norm):
+            if j in used_act:
+                continue
+            score = SequenceMatcher(None, e_text, a_text).ratio()
+            if score >= 0.55:
+                candidates.append((score, i, j))
+    for _score, i, j in sorted(candidates, reverse=True):
+        if i in used_exp or j in used_act:
+            continue
+        matched.append((i, j))
+        used_exp.add(i)
+        used_act.add(j)
+
+    matched.sort(key=lambda pair: pair[0])
+    unmatched_exp = [i for i in range(len(expected_lines)) if i not in used_exp]
+    unmatched_act = [j for j in range(len(actual_lines)) if j not in used_act]
+    return matched, unmatched_exp, unmatched_act
+
+
+def score_case(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, Any]:
+    """Score one extracted recipe against a verified target with explicit error counters."""
+    exp_ing = expected.get("ingredients", [])
+    act_ing = actual.get("ingredients", [])
+    exp_steps = expected.get("steps", [])
+    act_steps = actual.get("steps", [])
+
+    ing_pairs, ing_missing_idx, ing_extra_idx = _align_lines(exp_ing, act_ing)
+    step_pairs, step_missing_idx, step_extra_idx = _align_lines(exp_steps, act_steps)
+
+    # Exact text match counts for precision/recall (number mismatches count as wrong, not exact)
+    exact_ing = sum(
+        1 for i, j in ing_pairs if _normalize_text(exp_ing[i]["text"]) == _normalize_text(act_ing[j]["text"])
+    )
+    exact_steps = sum(
+        1 for i, j in step_pairs if _normalize_text(exp_steps[i]["text"]) == _normalize_text(act_steps[j]["text"])
+    )
+
+    # Duplicate ingredient errors
+    exp_ing_counts = Counter(_normalize_text(x["text"]) for x in exp_ing)
+    act_ing_counts = Counter(_normalize_text(x["text"]) for x in act_ing)
+    duplicate_errors: list[dict[str, Any]] = []
+    for text in sorted(set(exp_ing_counts) | set(act_ing_counts)):
+        e_c, a_c = exp_ing_counts[text], act_ing_counts[text]
+        if (e_c > 1 or a_c > 1) and e_c != a_c:
+            duplicate_errors.append({"text": text, "expected_count": e_c, "actual_count": a_c})
+
+    # Wrong numbers (critical counter) across paired ingredients and steps
+    wrong_numbers: list[dict[str, Any]] = []
+    for field_name, exp_list, act_list, pairs in (
+        ("ingredients", exp_ing, act_ing, ing_pairs),
+        ("steps", exp_steps, act_steps, step_pairs),
+    ):
+        for i, j in pairs:
+            e_nums = _extract_numbers(exp_list[i]["text"])
+            a_nums = _extract_numbers(act_list[j]["text"])
+            if e_nums != a_nums:
+                wrong_numbers.append(
+                    {
+                        "field": field_name,
+                        "expected_text": exp_list[i]["text"],
+                        "actual_text": act_list[j]["text"],
+                        "expected_numbers": e_nums,
+                        "actual_numbers": a_nums,
+                    }
+                )
+
+    # Step order violations (inversions among aligned steps)
+    order_violations: list[dict[str, Any]] = []
+    for p_idx in range(len(step_pairs)):
+        i1, j1 = step_pairs[p_idx]
+        for q_idx in range(p_idx + 1, len(step_pairs)):
+            i2, j2 = step_pairs[q_idx]
+            if j1 > j2:
+                order_violations.append(
+                    {
+                        "expected_order": [exp_steps[i1]["text"], exp_steps[i2]["text"]],
+                        "actual_positions": [j1, j2],
+                    }
+                )
+
+    # Group retention across expected grouped lines
+    grouped_total = 0
+    grouped_retained = 0
+    for exp_list, act_list, pairs in (
+        (exp_ing, act_ing, ing_pairs),
+        (exp_steps, act_steps, step_pairs),
+    ):
+        pair_map = dict(pairs)
+        for i, item in enumerate(exp_list):
+            if item.get("group"):
+                grouped_total += 1
+                j = pair_map.get(i)
+                if j is not None and _normalize_text(act_list[j].get("group") or "") == _normalize_text(item["group"]):
+                    grouped_retained += 1
+
+    group_retention = _ratio(grouped_retained, grouped_total)
+    error = actual.get("error")
+    passed = (
+        not error
+        and not ing_missing_idx
+        and not ing_extra_idx
+        and not step_missing_idx
+        and not step_extra_idx
+        and not duplicate_errors
+        and not wrong_numbers
+        and not order_violations
+        and exact_ing == len(exp_ing)
+        and exact_steps == len(exp_steps)
+        and (group_retention is None or group_retention == 1.0)
+    )
+
+    return {
+        "passed": passed,
+        "ingredient_precision": _ratio(exact_ing, len(act_ing)),
+        "ingredient_recall": _ratio(exact_ing, len(exp_ing)),
+        "step_precision": _ratio(exact_steps, len(act_steps)),
+        "step_recall": _ratio(exact_steps, len(exp_steps)),
+        "group_retention": group_retention,
+        "missing_ingredients": {
+            "count": len(ing_missing_idx),
+            "items": [exp_ing[i]["text"] for i in ing_missing_idx],
+        },
+        "extra_ingredients": {
+            "count": len(ing_extra_idx),
+            "items": [act_ing[j]["text"] for j in ing_extra_idx],
+        },
+        "duplicate_ingredient_errors": {
+            "count": sum(abs(d["expected_count"] - d["actual_count"]) for d in duplicate_errors),
+            "items": duplicate_errors,
+        },
+        "missing_steps": {
+            "count": len(step_missing_idx),
+            "items": [exp_steps[i]["text"] for i in step_missing_idx],
+        },
+        "extra_steps": {
+            "count": len(step_extra_idx),
+            "items": [act_steps[j]["text"] for j in step_extra_idx],
+        },
+        "wrong_numbers": {
+            "count": len(wrong_numbers),
+            "items": wrong_numbers,
+        },
+        "step_order_violations": {
+            "count": len(order_violations),
+            "items": order_violations,
+        },
+    }
+
+
+def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
+    if not split_cases:
+        return {
+            "scorable_cases": 0,
+            "passed_cases": 0,
+            "ingredient_precision": None,
+            "ingredient_recall": None,
+            "step_precision": None,
+            "step_recall": None,
+            "group_retention": None,
+            "wrong_numbers_count": 0,
+            "duplicate_ingredient_errors_count": 0,
+            "step_order_violations_count": 0,
+            "missing_ingredients_count": 0,
+            "missing_steps_count": 0,
+        }
+
+    def mean_defined(key: str) -> float | None:
+        values = [c["score"][key] for c in split_cases if c["score"][key] is not None]
+        if not values:
+            return None
+        return round(sum(values) / len(values), 4)
+
+    return {
+        "scorable_cases": len(split_cases),
+        "passed_cases": sum(1 for c in split_cases if c["score"]["passed"]),
+        "ingredient_precision": mean_defined("ingredient_precision"),
+        "ingredient_recall": mean_defined("ingredient_recall"),
+        "step_precision": mean_defined("step_precision"),
+        "step_recall": mean_defined("step_recall"),
+        "group_retention": mean_defined("group_retention"),
+        "wrong_numbers_count": sum(c["score"]["wrong_numbers"]["count"] for c in split_cases),
+        "duplicate_ingredient_errors_count": sum(
+            c["score"]["duplicate_ingredient_errors"]["count"] for c in split_cases
+        ),
+        "step_order_violations_count": sum(c["score"]["step_order_violations"]["count"] for c in split_cases),
+        "missing_ingredients_count": sum(c["score"]["missing_ingredients"]["count"] for c in split_cases),
+        "missing_steps_count": sum(c["score"]["missing_steps"]["count"] for c in split_cases),
+    }
+
+
+def replay_manifest(
+    manifest_path: pathlib.Path,
+    *,
+    baseline: str,
+    include_held_out: bool = False,
+    sealed_evaluator: bool = False,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    """Replay eligible verified examples from a frozen manifest completely offline."""
+    if baseline not in BASELINES:
+        raise ValueError(f"Unknown baseline {baseline!r}; expected one of {sorted(BASELINES)}")
+    if include_held_out and not sealed_evaluator:
+        raise ValueError("include_held_out requires sealed_evaluator=True to protect sealed examples.")
+
+    manifest = load_manifest(
+        manifest_path,
+        verify_held_out_hashes=include_held_out and sealed_evaluator,
+    )
+    baseline_version, runner = BASELINES[baseline]
+    base_dir = manifest_path.parent
+    cases_out: list[dict[str, Any]] = []
+    excluded: list[dict[str, str]] = []
+
+    with _block_network():
+        for case in manifest["cases"]:
+            case_id = case["id"]
+            split = case["split"]
+            review_level = case["review_level"]
+
+            if split == "held_out" and not (include_held_out and sealed_evaluator):
+                excluded.append({"id": case_id, "split": split, "reason": "held_out_sealed"})
+                continue
+            if review_level == "unreviewed":
+                excluded.append({"id": case_id, "split": split, "reason": "unreviewed"})
+                continue
+            if review_level == "accepted":
+                excluded.append({"id": case_id, "split": split, "reason": "accepted_not_verified"})
+                continue
+            if case.get("correction_origin") == "household_preference":
+                excluded.append({"id": case_id, "split": split, "reason": "household_preference_excluded"})
+                continue
+            verification = case.get("verification")
+            if not verification or verification.get("source_digest") != case.get("input_sha256"):
+                excluded.append({"id": case_id, "split": split, "reason": "missing_or_mismatched_verification"})
+                continue
+
+            fixture_path = _safe_fixture_path(base_dir, case["input_path"])
+            raw = fixture_path.read_bytes()
+            started = time.perf_counter()
+            try:
+                actual = runner(raw, case.get("media_type", "text/html"), case.get("origin"))
+            except Exception as exc:  # noqa: BLE001 - baseline failures are scored per-case
+                actual = {
+                    "title": "",
+                    "ingredients": [],
+                    "steps": [],
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            elapsed_ms = round((time.perf_counter() - started) * 1000.0, 3)
+            score = score_case(case["expected"], actual)
+            cases_out.append(
+                {
+                    "id": case_id,
+                    "split": split,
+                    "source_family": case["source_family"],
+                    "input_sha256": case["input_sha256"],
+                    "elapsed_ms": elapsed_ms,
+                    "error": actual.get("error"),
+                    "score": score,
+                }
+            )
+
+    splits_summary = {
+        split: _aggregate_split([c for c in cases_out if c["split"] == split])
+        for split in ALLOWED_SPLITS
+    }
+    return {
+        "schema_version": 1,
+        "run_id": run_id or str(uuid4()),
+        "dataset_version": manifest["dataset_version"],
+        "manifest_sha256": manifest["manifest_sha256"],
+        "baseline": baseline,
+        "baseline_version": baseline_version,
+        "code_version": _code_version(),
+        "python_version": platform.python_version(),
+        "recipe_scrapers_version": _package_version("recipe-scrapers"),
+        "offline": True,
+        "sealed_mode": bool(include_held_out and sealed_evaluator),
+        "included_splits": list(ALLOWED_SPLITS if (include_held_out and sealed_evaluator) else ALLOWED_SPLITS[:-1]),
+        "cases": cases_out,
+        "excluded": excluded,
+        "splits": splits_summary,
+    }
+
+
+def compare_runs(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Compare two replay runs deterministically, ignoring run_id and elapsed_ms."""
+    before_cases = {c["id"]: c for c in before.get("cases", [])}
+    after_cases = {c["id"]: c for c in after.get("cases", [])}
+    all_ids = sorted(set(before_cases) | set(after_cases))
+    changed: list[str] = []
+    details: list[dict[str, Any]] = []
+
+    for case_id in all_ids:
+        b = before_cases.get(case_id)
+        a = after_cases.get(case_id)
+        b_cmp = None if b is None else {"score": b["score"], "error": b["error"], "input_sha256": b["input_sha256"]}
+        a_cmp = None if a is None else {"score": a["score"], "error": a["error"], "input_sha256": a["input_sha256"]}
+        if b_cmp != a_cmp:
+            changed.append(case_id)
+            details.append(
+                {
+                    "id": case_id,
+                    "before_passed": None if b is None else b["score"]["passed"],
+                    "after_passed": None if a is None else a["score"]["passed"],
+                    "before_error": None if b is None else b["error"],
+                    "after_error": None if a is None else a["error"],
+                }
+            )
+
+    return {
+        "before_baseline": before.get("baseline"),
+        "after_baseline": after.get("baseline"),
+        "dataset_version": after.get("dataset_version"),
+        "deterministic": before.get("baseline") == after.get("baseline") and not changed,
+        "changed_cases": changed,
+        "details": details,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Offline P09 extraction evaluation replay")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    replay_cmd = sub.add_parser("replay", help="Replay verified fixtures offline")
+    replay_cmd.add_argument("--manifest", required=True, type=pathlib.Path)
+    replay_cmd.add_argument("--baseline", required=True, choices=sorted(BASELINES))
+    replay_cmd.add_argument("--include-held-out", action="store_true")
+    replay_cmd.add_argument("--sealed-evaluator", action="store_true")
+    replay_cmd.add_argument("--output", type=pathlib.Path)
+
+    compare_cmd = sub.add_parser("compare", help="Compare two saved replay JSON reports")
+    compare_cmd.add_argument("--before", required=True, type=pathlib.Path)
+    compare_cmd.add_argument("--after", required=True, type=pathlib.Path)
+
+    args = parser.parse_args(argv)
+    if args.command == "replay":
+        report = replay_manifest(
+            args.manifest,
+            baseline=args.baseline,
+            include_held_out=args.include_held_out,
+            sealed_evaluator=args.sealed_evaluator,
+        )
+        encoded = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+        if args.output:
+            args.output.write_text(encoded, encoding="utf-8")
+        else:
+            sys.stdout.write(encoded)
+        return 0
+
+    before = json.loads(args.before.read_text(encoding="utf-8"))
+    after = json.loads(args.after.read_text(encoding="utf-8"))
+    sys.stdout.write(json.dumps(compare_runs(before, after), indent=2, ensure_ascii=False) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
