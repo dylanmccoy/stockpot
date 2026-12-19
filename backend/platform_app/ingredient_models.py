@@ -89,6 +89,53 @@ class Amount(IngredientModel):
         return self
 
 
+class Package(Amount):
+    package: "Package | None" = None
+
+    @model_serializer(mode="wrap")
+    def serialize_package(self, handler):
+        data = handler(self)
+        if self.package is None:
+            data.pop("package", None)
+        if self.sum is None:
+            data.pop("sum", None)
+        if self.source_unit is None:
+            data.pop("source_unit", None)
+        return data
+
+    @model_validator(mode="after")
+    def validate_contents(self):
+        if self.kind != "measured" or self.sum or not self.unit:
+            raise ValueError("Package contents require a measured amount and unit")
+        depth, part = 1, self.package
+        while part:
+            depth, part = depth + 1, part.package
+        if depth > 8:
+            raise ValueError("Package nesting exceeds eight levels")
+        return self
+
+
+class Evidence(IngredientModel):
+    amount: Amount
+    basis: Literal["purchase", "consumption", "usable"] = "consumption"
+    state: str = Field(default="", max_length=100)
+    convention: Literal["us_customary", "metric", "uk"] | None = None
+    context: str = Field(default="", max_length=300)
+    source: str = Field(default="author", min_length=1, max_length=300)
+    certainty: Literal["exact", "estimated"] = "exact"
+
+    @model_validator(mode="after")
+    def measured(self):
+        if self.amount.kind != "measured" or self.amount.sum or not self.amount.unit:
+            raise ValueError("Evidence needs a measured amount and unit")
+        return self
+
+
+class YieldEvidence(Evidence):
+    state: str = Field(min_length=1, max_length=100)
+    basis: Literal["usable"] = "usable"
+
+
 class Substitution(IngredientModel):
     relation_id: str | None = Field(default=None, min_length=1, max_length=128)
     requested_food: str = Field(min_length=1, max_length=300)
@@ -116,6 +163,31 @@ class Choice(IngredientModel):
     satisfaction: Satisfaction | None = None
     selection_evidence: SelectionEvidence | None = None
 
+    @model_serializer(mode="wrap")
+    def serialize_choice(self, handler):
+        data = handler(self)
+        data.pop("yield_evidence", None)
+        for field, default in (("per_item", None), ("equivalents", []), ("state", ""), ("basis", "consumption")):
+            if data.get(field) == default:
+                data.pop(field, None)
+        if self.yield_evidence:
+            data["yield"] = self.yield_evidence.model_dump()
+        return data
+
+    @field_validator("package", mode="before")
+    @classmethod
+    def accept_amount_package(cls, value):
+        # The parser also constructs plain Amount objects for one-level packages.
+        return value.model_dump() if type(value) is Amount else value
+
+    @model_validator(mode="after")
+    def validate_factors(self):
+        if self.per_item and (self.per_item.kind != "measured" or self.per_item.sum or not self.per_item.unit):
+            raise ValueError("Per-item contents require a measured amount and unit")
+        if self.package and self.per_item:
+            raise ValueError("Use a nested package or a per-item factor, not both")
+        return self
+
     @field_validator("food")
     @classmethod
     def nonblank_food(cls, value):
@@ -123,7 +195,12 @@ class Choice(IngredientModel):
             raise ValueError("Food cannot be blank")
         return value
     amount: Amount = Field(default_factory=lambda: Amount(kind="unspecified"))
-    package: Amount | None = None
+    package: Package | None = None
+    basis: Literal["purchase", "consumption", "usable"] = "consumption"
+    per_item: Amount | None = None
+    equivalents: list[Evidence] = Field(default_factory=list, max_length=20)
+    yield_evidence: YieldEvidence | None = Field(default=None, alias="yield")
+    state: str = Field(default="", max_length=100)
     size: str | None = Field(default=None, max_length=80)
     preparation: list[str] = Field(default_factory=list, max_length=20)
     form_constraint: str | None = Field(default=None, max_length=80)

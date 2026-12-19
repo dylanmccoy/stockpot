@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FoodPicker, type Food } from "./Catalog";
 import { request, type Line } from "./api";
 
-type Amount = {
+export type Amount = {
   kind: "measured" | "to_taste" | "as_needed" | "unspecified";
   value: string | null;
   min: string | null;
@@ -12,6 +12,12 @@ type Amount = {
   approximate: boolean;
   sum?: Amount[] | null;
 };
+type PackageAmount = Amount & { package?: PackageAmount | null };
+type MeasurementEvidence = {
+  amount: Amount; basis?: "purchase" | "consumption" | "usable";
+  state?: string; convention?: "us_customary" | "metric" | "uk" | null;
+  context?: string; source?: string; certainty?: "exact" | "estimated";
+};
 type Choice = {
   id?: string | null;
   food: string;
@@ -20,7 +26,12 @@ type Choice = {
   satisfaction?: { relation_id: string | null; requested_food: string; requested_form?: string | null } | null;
   selection_evidence?: { suggestion: string | null; alternatives: string[] | null } | null;
   amount: Amount;
-  package: Amount | null;
+  package: PackageAmount | null;
+  per_item?: Amount | null;
+  equivalents?: MeasurementEvidence[];
+  yield?: MeasurementEvidence | null;
+  state?: string;
+  basis?: "purchase" | "consumption" | "usable";
   size: string | null;
   preparation: string[];
   form_constraint: string | null;
@@ -65,6 +76,44 @@ function multiplyAmount(amount: Amount, factor: string): Amount {
   return { ...amount, value: multiply(amount.value), min: multiply(amount.min), max: multiply(amount.max) };
 }
 
+function PackageFields({ amount, onChange, depth = 0 }: {
+  amount: PackageAmount; onChange: (amount: PackageAmount) => void; depth?: number;
+}) {
+  return <fieldset><legend>Package contents {depth + 1}</legend>
+    <AmountFields label="Contents amount" amount={amount} allowSum={false}
+      onChange={next => onChange({ ...next, package: amount.package })} />
+    {depth < 6 && <label><input type="checkbox" checked={!!amount.package} onChange={e =>
+      onChange({ ...amount, package: e.target.checked ? { ...unspecified(), kind: "measured", value: "1", unit: "g" } : null })} /> Nested package</label>}
+    {amount.package && <PackageFields amount={amount.package} depth={depth + 1}
+      onChange={next => onChange({ ...amount, package: next })} />}
+  </fieldset>;
+}
+
+function EvidenceFields({ label, evidence, onChange, isYield = false }: {
+  label: string; evidence: MeasurementEvidence; onChange: (value: MeasurementEvidence) => void; isYield?: boolean;
+}) {
+  return <fieldset><legend>{label}</legend>
+    <AmountFields label="Evidence amount" amount={evidence.amount} allowSum={false}
+      onChange={amount => onChange({ ...evidence, amount })} />
+    <label>Evidence state<input value={evidence.state ?? ""} required={isYield}
+      onChange={e => onChange({ ...evidence, state: e.target.value })} /></label>
+    {!isYield && <label>Evidence basis<select value={evidence.basis ?? "consumption"}
+      onChange={e => onChange({ ...evidence, basis: e.target.value as MeasurementEvidence["basis"] })}>
+      <option value="purchase">Purchase</option><option value="consumption">Consumption</option><option value="usable">Usable</option>
+    </select></label>}
+    <label>Evidence source<input required value={evidence.source ?? "author"}
+      onChange={e => onChange({ ...evidence, source: e.target.value })} /></label>
+    <label>Certainty<select value={evidence.certainty ?? "exact"}
+      onChange={e => onChange({ ...evidence, certainty: e.target.value as MeasurementEvidence["certainty"] })}>
+      <option value="exact">Exact</option><option value="estimated">Estimated</option></select></label>
+    <label>Evidence context<input value={evidence.context ?? ""} onChange={e => onChange({ ...evidence, context: e.target.value })} /></label>
+    <label>Evidence convention<select value={evidence.convention ?? ""} onChange={e =>
+      onChange({ ...evidence, convention: (e.target.value || null) as MeasurementEvidence["convention"] })}>
+      <option value="">Recipe convention</option><option value="us_customary">US customary</option>
+      <option value="metric">Metric</option><option value="uk">UK imperial</option></select></label>
+  </fieldset>;
+}
+
 function ChoicePicker({ initial, amount, onSelect }: { initial: string; amount: Amount; onSelect: (food: Food, factor?: string, unit?: string) => void }) {
   const [pending, setPending] = useState<Food | null>(null);
   const [error, setError] = useState("");
@@ -103,7 +152,7 @@ const blankChoice = (): Choice => ({
   form_constraint: null, purpose: null, notes: null,
 });
 
-function AmountFields({ label, amount, onChange, allowSum = true }: {
+export function AmountFields({ label, amount, onChange, allowSum = true }: {
   label: string; amount: Amount; onChange: (amount: Amount) => void; allowSum?: boolean;
 }) {
   return <fieldset>
@@ -233,9 +282,31 @@ export function IngredientReview({ line, onApply }: {
                 <label><input type="checkbox" checked={choice.package !== null} onChange={e =>
                   change({ ...choice, package: e.target.checked ? { ...unspecified(), kind: "measured", value: "1" } : null })
                 } /> Has package</label>
-                {choice.package && <AmountFields label="Package" amount={choice.package} onChange={packageAmount =>
-                  change({ ...choice, package: packageAmount })
-                } />}
+                {choice.package && <PackageFields amount={choice.package} onChange={next =>
+                  change({ ...choice, package: next })} />}
+                <label><input type="checkbox" checked={!!choice.per_item} onChange={e =>
+                  change({ ...choice, per_item: e.target.checked ? { ...unspecified(), kind: "measured", value: "1", unit: "g" } : null,
+                    package: e.target.checked ? null : choice.package })} /> Per-item amount</label>
+                {choice.per_item && <AmountFields label="Per item" amount={choice.per_item} allowSum={false}
+                  onChange={next => change({ ...choice, per_item: next })} />}
+                <label>Food state<input value={choice.state ?? ""} onChange={e => change({ ...choice, state: e.target.value })} /></label>
+                <label>Measurement basis<select value={choice.basis ?? "consumption"} onChange={e =>
+                  change({ ...choice, basis: e.target.value as Choice["basis"] })}>
+                  <option value="purchase">Purchase</option><option value="consumption">Consumption</option><option value="usable">Usable</option>
+                </select></label>
+                {(choice.equivalents ?? []).map((eq, index) => <div key={index}>
+                  <EvidenceFields label={"Equivalent " + (index + 1)} evidence={eq} onChange={next =>
+                    change({ ...choice, equivalents: choice.equivalents!.map((v, i) => i === index ? next : v) })} />
+                  <button type="button" onClick={() => change({ ...choice, equivalents: choice.equivalents!.filter((_, i) => i !== index) })}>Remove equivalent</button>
+                </div>)}
+                <button type="button" onClick={() => change({ ...choice, equivalents: [...(choice.equivalents ?? []), {
+                  amount: { ...unspecified(), kind: "measured", value: "1", unit: "g" }, source: "author", certainty: "exact"
+                }] })}>Add equivalent</button>
+                <label><input type="checkbox" checked={!!choice.yield} onChange={e => change({ ...choice,
+                  yield: e.target.checked ? { amount: { ...unspecified(), kind: "measured", value: "1", unit: "g" },
+                    state: "drained", basis: "usable", source: "author", certainty: "exact" } : null })} /> Usable yield</label>
+                {choice.yield && <EvidenceFields label="Usable yield" evidence={choice.yield} isYield
+                  onChange={next => change({ ...choice, yield: next })} />}
                 <button type="button" disabled={r.choices.length === 1} onClick={() => changeRequirement(ri, { ...r, choices: r.choices.filter((_, i) => i !== ci) })}>Remove choice</button>
               </fieldset>;
             })}

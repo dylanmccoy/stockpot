@@ -119,7 +119,7 @@ MIGRATION_3 = (
 
 from platform_app.catalog_schema import CATALOG_TABLES, MIGRATION_5
 
-CURRENT_SCHEMA_VERSION = 6
+CURRENT_SCHEMA_VERSION = 7
 SCHEMA_TABLES = CATALOG_TABLES | frozenset(
     {
         "platform_version",
@@ -140,6 +140,8 @@ SCHEMA_TABLES = CATALOG_TABLES | frozenset(
         "purge_authorizations",
         "lifecycle_operations",
         "personal_display_preferences",
+        "measurement_evidence",
+        "measurement_preferences",
     }
 )
 
@@ -173,6 +175,26 @@ MIGRATION_6 = (
 )
 
 
+MIGRATION_7 = (
+    """CREATE TABLE measurement_evidence (
+        id TEXT PRIMARY KEY NOT NULL,
+        household_id TEXT NOT NULL REFERENCES households(id),
+        actor_id TEXT NOT NULL REFERENCES users(id),
+        payload TEXT NOT NULL
+    )""",
+    """CREATE TRIGGER immutable_measurement_update BEFORE UPDATE ON measurement_evidence
+       BEGIN SELECT RAISE(ABORT, 'Evidence is immutable'); END""",
+    """CREATE TRIGGER immutable_measurement_delete BEFORE DELETE ON measurement_evidence
+       BEGIN SELECT RAISE(ABORT, 'Evidence is immutable'); END""",
+    """CREATE TABLE measurement_preferences (
+        household_id TEXT NOT NULL REFERENCES households(id),
+        food_key TEXT NOT NULL, state TEXT NOT NULL, basis TEXT NOT NULL,
+        unit TEXT NOT NULL, PRIMARY KEY(household_id, food_key, state, basis)
+    )""",
+    "UPDATE platform_version SET version = 7",
+)
+
+
 def open_database(path: Path):
     """Initialize a new file or validate the platform version before opening it for writes."""
     path = path.resolve()
@@ -182,7 +204,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -229,6 +251,10 @@ def open_database(path: Path):
             version = 5
         if version == 5:
             for statement in MIGRATION_6:
+                connection.exec_driver_sql(statement)
+            version = 6
+        if version == 6:
+            for statement in MIGRATION_7:
                 connection.exec_driver_sql(statement)
     return engine
 
