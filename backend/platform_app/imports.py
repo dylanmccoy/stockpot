@@ -68,6 +68,8 @@ def operation(engine, actor, key, payload, action):
             snapshot = one(connection, """SELECT document FROM import_drafts
                 WHERE id = :revision AND import_id = :id""",
                 revision=receipt["revision"], id=receipt["id"])
+            if current["recipe_removed"] and receipt["state"] == "approved":
+                receipt["recipe_id"] = None
             return {**current, **receipt, "document": json.loads(snapshot["document"])}
         result = action(connection)
         execute(connection, """INSERT INTO import_operations VALUES (:actor, :key, :hash, :response)""",
@@ -89,7 +91,8 @@ def read_import(connection, actor, import_id):
     initial = one(connection, """SELECT id, document FROM import_drafts
         WHERE import_id = :id AND parent_id IS NULL""", id=import_id)
     return {"id": row["id"], "state": row["state"], "revision": row["head_id"],
-            "recipe_id": row["recipe_id"], "document": json.loads(row["document"]),
+            "recipe_id": row["recipe_id"], "recipe_removed": row["state"] == "approved" and row["recipe_id"] is None,
+            "document": json.loads(row["document"]),
             "original_document": json.loads(initial["document"]), "original_revision": initial["id"],
             "source": {k: row[k] for k in ("source_id", "digest", "origin", "method", "encoding", "media_type", "captured_at")},
             "evidence": json.loads(run["evidence"])}
@@ -194,7 +197,7 @@ def review(engine, actor, import_id, payload, kind):
                     if line.get("group") in remap:
                         line["group"] = remap[line["group"]]
             document = Document.model_validate(copied)
-            saved = save_recipe(engine, actor, Save(operation_id="import-save:" + import_id,
+            saved = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
                                                    document=document), connection=connection)
             execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
                     recipe=saved["id"], id=import_id)

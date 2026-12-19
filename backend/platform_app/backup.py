@@ -20,10 +20,15 @@ import zlib
 from platform_app.capture import MAX_BYTES
 from platform_app.database import CURRENT_SCHEMA_VERSION, SCHEMA_TABLES
 
-SCHEMA_V2_VERSION = CURRENT_SCHEMA_VERSION
+SCHEMA_V2_VERSION = 2
+SCHEMA_CURRENT_VERSION = CURRENT_SCHEMA_VERSION
 MANIFEST_SCHEMA_VERSION = 1
 RETENTION_POLICY = "indefinite"
-SCHEMA_V2_TABLES = SCHEMA_TABLES
+SCHEMA_V4_TABLES = SCHEMA_TABLES
+SCHEMA_V3_TABLES = SCHEMA_V4_TABLES - {"purge_authorizations", "lifecycle_operations"}
+SCHEMA_V2_TABLES = SCHEMA_V3_TABLES - {"prompt_exchanges"}
+SCHEMA_V1_TABLES = SCHEMA_V2_TABLES - {"source_blobs", "import_sources", "imports",
+    "import_drafts", "import_runs", "import_operations"}
 
 
 class BackupError(Exception):
@@ -57,7 +62,7 @@ def _safe_snapshot_path(manifest_dir: Path, filename: str) -> Path:
 def _inspect_sqlite(
     db_path: Path,
     *,
-    max_supported_version: int = SCHEMA_V2_VERSION,
+    max_supported_version: int = SCHEMA_CURRENT_VERSION,
 ) -> dict[str, Any]:
     """Validate integrity, schema version, foreign keys, and every source blob digest read-only."""
     try:
@@ -75,10 +80,6 @@ def _inspect_sqlite(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
             ).fetchall()
         }
-        missing = sorted(SCHEMA_V2_TABLES - tables)
-        if missing:
-            raise RestoreError(f"Missing required platform tables: {missing}")
-
         versions = conn.execute("SELECT version FROM platform_version").fetchall()
         if len(versions) != 1 or type(versions[0][0]) is not int:
             raise RestoreError(f"Invalid platform_version rows: {versions!r}")
@@ -88,6 +89,14 @@ def _inspect_sqlite(
                 f"Unsupported platform schema version {db_version} (max supported: {max_supported_version})"
             )
 
+        required_tables = (SCHEMA_V4_TABLES if db_version >= 4 else
+                           {1: SCHEMA_V1_TABLES, 2: SCHEMA_V2_TABLES, 3: SCHEMA_V3_TABLES}.get(db_version))
+        if required_tables is None:
+            raise RestoreError(f"Unsupported platform schema version {db_version}")
+        missing = sorted(required_tables - tables)
+        if missing:
+            raise RestoreError(f"Missing required platform tables: {missing}")
+
         fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
         if fk_errors:
             raise RestoreError(f"Foreign key check failed: {fk_errors[:5]!r}")
@@ -96,6 +105,7 @@ def _inspect_sqlite(
         artifact_digests: list[str] = []
         for household_id, digest, compressed, byte_size in conn.execute(
             "SELECT household_id, digest, compressed, byte_size FROM source_blobs ORDER BY household_id, digest"
+            if db_version >= 2 else "SELECT NULL, NULL, NULL, NULL WHERE 0"
         ):
             if not isinstance(compressed, (bytes, memoryview)):
                 raise RestoreError(f"Invalid non-bytes blob payload for digest {digest!r}")
@@ -118,23 +128,23 @@ def _inspect_sqlite(
 
         table_counts = {
             table: conn.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
-            for table in sorted(SCHEMA_V2_TABLES)
+            for table in sorted(required_tables)
         }
         categories = {
             category: count
             for category, count in conn.execute(
                 "SELECT category, count(*) FROM import_sources GROUP BY category ORDER BY category"
             ).fetchall()
-        }
+        } if db_version >= 2 else {}
         pending_imports = conn.execute(
             "SELECT count(*) FROM imports WHERE state = 'review'"
-        ).fetchone()[0]
+        ).fetchone()[0] if db_version >= 2 else 0
         approved_imports = conn.execute(
             "SELECT count(*) FROM imports WHERE state = 'approved'"
-        ).fetchone()[0]
+        ).fetchone()[0] if db_version >= 2 else 0
         rejected_imports = conn.execute(
             "SELECT count(*) FROM imports WHERE state = 'rejected'"
-        ).fetchone()[0]
+        ).fetchone()[0] if db_version >= 2 else 0
     except sqlite3.Error as exc:
         raise RestoreError(f"SQLite validation failed for {db_path.name}: {exc}") from exc
     finally:
@@ -246,7 +256,7 @@ def create_platform_backup(
 def validate_backup_archive(
     manifest_path: Path | str,
     *,
-    max_supported_version: int = SCHEMA_V2_VERSION,
+    max_supported_version: int = SCHEMA_CURRENT_VERSION,
 ) -> dict[str, Any]:
     """Validate a backup manifest, snapshot checksum/size, integrity, version, and blob digests."""
     manifest_path = Path(manifest_path)
@@ -351,7 +361,7 @@ def stage_restore(
     manifest_path: Path | str,
     target_path: Path | str,
     *,
-    max_supported_version: int = SCHEMA_V2_VERSION,
+    max_supported_version: int = SCHEMA_CURRENT_VERSION,
 ) -> dict[str, Any]:
     """Validate and restore a backup into a NEW staged path (never over an existing/live DB).
 

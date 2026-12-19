@@ -224,6 +224,8 @@ def _run_exchange_op(
     fingerprint_payload: dict[str, Any],
     action_fn: Callable[[Any], dict[str, Any]],
 ) -> dict[str, Any]:
+    if operation_id.startswith("internal:"):
+        raise HTTPException(422, "Reserved operation key")
     fingerprint = hashlib.sha256(encode(fingerprint_payload).encode()).hexdigest()
     with write_transaction(engine) as connection:
         cached = lookup_operation(connection, actor, operation_id, fingerprint)
@@ -245,6 +247,8 @@ def _run_exchange_op(
 def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportRequest) -> dict[str, Any]:
     def action(connection, _fp):
         current = read_recipe(connection, actor, recipe_id)
+        if current.get("archived"):
+            raise HTTPException(409, "Restore the archived recipe before exporting an edit prompt")
         preview = build_prompt_preview(current["document"], current["revision_id"], payload.instructions)
         exchange_id = uid()
         timestamp = _now_iso()
@@ -303,6 +307,8 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
     with write_transaction(engine) as connection:
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
+        if current.get("archived"):
+            raise HTTPException(409, {"message": "Restore the archived recipe before editing a prompt exchange."})
         if row["state"] == "cancelled":
             raise HTTPException(409, {"message": "Prompt exchange was cancelled.", "exchange": _format_exchange(row, current["revision_id"])})
         if row["state"] == "approved":
@@ -393,6 +399,8 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRe
     def action(connection, _fp):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
+        if current.get("archived"):
+            raise HTTPException(409, {"message": "Restore the archived recipe before editing a prompt exchange."})
         if row["state"] == "cancelled":
             raise HTTPException(409, {"message": "Prompt exchange was cancelled."})
         if row["state"] == "approved":

@@ -14,6 +14,7 @@ import {
   type Line,
 } from "./api";
 import { ImportWorkspace } from "./ImportWorkspace";
+import { HistoryPanel } from "./HistoryPanel";
 
 type InterchangeView = {
   mode: "import" | "edit" | "export";
@@ -27,6 +28,17 @@ const empty = (): Document => ({
   ingredients: [],
   steps: [],
 });
+
+function groupRecipes(recipes: Recipe[]) {
+  const groups = new Map<string, { title: string; recipes: Recipe[] }>();
+  for (const recipe of recipes) {
+    const id = recipe.family_id ?? recipe.id;
+    const group = groups.get(id) ?? { title: recipe.family_title ?? recipe.document.title, recipes: [] };
+    group.recipes.push(recipe);
+    groups.set(id, group);
+  }
+  return [...groups.entries()];
+}
 
 export function App() {
   const [signedIn, setSignedIn] = useState(
@@ -42,6 +54,9 @@ export function App() {
   const [error, setError] = useState("");
   const [latest, setLatest] = useState<Recipe | null>(null);
   const [busy, setBusy] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [saveReason, setSaveReason] = useState("");
   const running = useRef(false);
   const pending = useRef<{ signature: string; id: string } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -51,6 +66,8 @@ export function App() {
   const [interchange, setInterchange] = useState<InterchangeView | null>(null);
 
   function clearDraft() {
+    setHistoryOpen(false);
+    setSaveReason("");
     setDocument(null);
     setImporting(false);
     setImportId(null);
@@ -72,6 +89,7 @@ export function App() {
     setPassword("");
     setCode("");
     setLoaded(false);
+    setIncludeArchived(false);
   }
 
   async function signOut() {
@@ -107,10 +125,13 @@ export function App() {
     method = "GET",
     body?: unknown,
   ): Promise<T> {
+    const token = sessionStorage.getItem("platform-token");
     try {
-      return await request<T>(path, method, body);
+      const result = await request<T>(path, method, body);
+      if (token !== sessionStorage.getItem("platform-token")) throw new Error("Session changed");
+      return result;
     } catch (e) {
-      if (signedIn && e instanceof RequestError && e.status === 401) {
+      if (token === sessionStorage.getItem("platform-token") && signedIn && e instanceof RequestError && e.status === 401) {
         clearSession();
         setError(e.message);
       }
@@ -118,7 +139,7 @@ export function App() {
     }
   }
   async function list() {
-    setRecipes(await request<Recipe[]>("/recipes"));
+    setRecipes(await request<Recipe[]>("/recipes" + (includeArchived ? "?include_archived=true" : "")));
     setLoaded(true);
   }
   async function login(register: boolean) {
@@ -140,13 +161,14 @@ export function App() {
     const signature = JSON.stringify([
       current?.id,
       current?.revision_id,
-      normalizedDocument,
+      normalizedDocument, saveReason,
     ]);
     if (pending.current?.signature !== signature)
       pending.current = { signature, id: crypto.randomUUID() };
     const payload = {
       operation_id: pending.current.id,
       document: normalizedDocument,
+      ...(saveReason ? { reason: saveReason } : {}),
       base_revision: current?.revision_id ?? null,
     };
     let saved: Recipe;
@@ -163,6 +185,7 @@ export function App() {
       throw error;
     }
     pending.current = null;
+    setSaveReason("");
     setLatest(null);
     setCurrent(saved);
     setDocument(null);
@@ -454,11 +477,21 @@ export function App() {
                   </button>
                 </section>
               )}
+              <label>Revision reason (optional)<input value={saveReason} onChange={e => setSaveReason(e.target.value)} /></label>
               <button disabled={busy}>Save recipe</button>
               <button type="button" onClick={clearDraft}>
                 Cancel
               </button>
             </form>
+          ) : current && historyOpen ? (
+            <HistoryPanel key={current.id + current.revision_id + String(current.archived)} recipe={current}
+              onChange={r => { setCurrent(r); setHistoryOpen(false); void run(list); }}
+              onRemoved={() => { setCurrent(null); setHistoryOpen(false); void run(list); }}
+              onClose={() => setHistoryOpen(false)}
+              onOpen={id => void run(async () => {
+                setCurrent(await request<Recipe>("/recipes/" + id));
+                setHistoryOpen(false);
+              })} />
           ) : current ? (
             <article>
               <h2>{current.document.title}</h2>
@@ -554,7 +587,9 @@ export function App() {
                   View import evidence
                 </button>
               )}
+              <button onClick={() => setHistoryOpen(true)}>History and lifecycle</button>
               <button
+                disabled={!!current.archived}
                 onClick={() => {
                   clearDraft();
                   setDocument(current.document);
@@ -563,6 +598,7 @@ export function App() {
                 Edit recipe
               </button>
               <button
+                disabled={!!current.archived}
                 onClick={() =>
                   void run(async () => {
                     const exported = await request<{
@@ -626,6 +662,13 @@ export function App() {
           ) : (
             <section>
               <h2>Recipe library</h2>
+              <label><input type="checkbox" checked={includeArchived} onChange={e => {
+                const checked = e.target.checked;
+                setIncludeArchived(checked);
+                void run(async () => {
+                  setRecipes(await request<Recipe[]>("/recipes" + (checked ? "?include_archived=true" : "")));
+                });
+              }} /> Show archived recipes</label>
               <button
                 onClick={() => {
                   clearDraft();
@@ -648,21 +691,14 @@ export function App() {
                 setCurrent(null);
                 setInterchange({ mode: "import", format: "yaml", content: "" });
               }}>Import YAML / JSON</button>
-              <ul>
-                {recipes.map((r) => (
-                  <li key={r.id}>
-                    <button
-                      onClick={() =>
-                        void run(async () =>
-                          setCurrent(await request<Recipe>("/recipes/" + r.id)),
-                        )
-                      }
-                    >
-                      {r.document.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {groupRecipes(recipes).map(([id, group]) => <section key={id}>
+                {(group.recipes.length > 1 || group.recipes[0].source_revision_id) && <h3>{group.title} family</h3>}
+                <ul>{group.recipes.map(r => <li key={r.id}>
+                  <button onClick={() => void run(async () =>
+                    setCurrent(await request<Recipe>("/recipes/" + r.id))
+                  )}>{r.document.title}{r.archived ? " (archived)" : ""}</button>
+                </li>)}</ul>
+              </section>)}
             </section>
           )}
         </fieldset>
