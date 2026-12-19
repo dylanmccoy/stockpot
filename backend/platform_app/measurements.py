@@ -80,7 +80,7 @@ def compatible_units(bucket):
             *("uk " + u for u in UK)]
 
 
-def convert_amount(amount, convention, mode, scale=F(1), target=None):
+def convert_amount(amount, convention, mode, scale=F(1), target=None, presentation_precision=False):
     if amount.get("kind", "measured") != "measured":
         return {"text": amount.get("kind", "unspecified").replace("_", " "), "units": [], "estimated": False}
     if amount.get("sum"):
@@ -139,7 +139,7 @@ def convert_amount(amount, convention, mode, scale=F(1), target=None):
             raw = target or dest[0]
     elif target:
         raise ValueError("Unknown source unit cannot be converted")
-    formatted = [(str(v), False) for v in values] if mode == "original" and not target else [number_text(v) for v in values]
+    formatted = [(str(v), False) for v in values] if mode == "original" and not target and not presentation_precision else [number_text(v) for v in values]
     approximate = bool(amount.get("approximate")) or any(a for _, a in formatted)
     label = "–".join(s for s, _ in formatted) + ((" " + raw) if raw else "")
     return {"text": label, "units": choices, "estimated": approximate}
@@ -160,6 +160,9 @@ class Presentation(BaseModel):
     scale: str = Field(default="1", min_length=1, max_length=20)
     units: dict[str, str] = Field(default_factory=dict, max_length=500)
     revision_id: str | None = Field(default=None, max_length=128)
+    basis: Literal["purchase", "consumption", "usable"] = "consumption"
+    context: str = Field(default="", max_length=300)
+    accounting: bool = False
 
 
 def scale_factor(raw):
@@ -174,7 +177,8 @@ def scale_factor(raw):
         raise ValueError("Scale must be a positive fraction or number up to 1000") from exc
 
 
-def present(document, options):
+def present(document, options, records=(), accounting=()):
+    from platform_app.measurement_evidence import available_units, choice_conversion, food_scope
     scale = scale_factor(options.scale)
     explicit = document.get("convention")
     convention = options.override or explicit or options.fallback
@@ -189,16 +193,55 @@ def present(document, options):
         for req in interpretation.get("requirements", []):
             for choice in req["choices"]:
                 identity = choice.get("id")
-                if identity:
-                    converted = convert_amount(choice["amount"], convention, mode, scale, options.units.get(identity))
-                    if choice.get("size") and not unit_info(choice["amount"].get("unit"), convention):
-                        size = choice["size"]
-                        if choice["amount"].get("unit"):
-                            shown_unit = choice["amount"].get("source_unit") or choice["amount"]["unit"]
-                            converted["text"] = converted["text"].replace(shown_unit, size + " " + shown_unit, 1)
-                        else:
-                            converted["text"] += " " + size
-                    results.append({"id": identity, "food": choice["food"], "requirement_id": req.get("id"), "optional": req.get("optional", False), **converted})
+                if not identity:
+                    continue
+                amount = choice["amount"]
+                preferred = next((p["unit"] for p in accounting if p["food_key"] == food_scope(choice)
+                    and p["state"] == (choice.get("state") or "") and p["basis"] == options.basis), None)
+                target = options.units.get(identity) or preferred
+                source_basis = choice.get("basis") or "consumption"
+                requested = target
+                if not requested and options.basis != source_basis:
+                    requested = (((choice.get("yield") or {}).get("amount") or {}).get("unit")
+                                 if options.basis == "usable" else amount.get("unit"))
+                details = {}
+                if requested:
+                    resolution = choice_conversion(choice, requested, convention, records, options.basis, options.context)
+                    details = {"resolution": resolution}
+                    if resolution["status"] in ("exact", "estimated"):
+                        amount = resolution["amount"]
+                    else:
+                        # Display the original source when a requested conversion cannot be established.
+                        converted = convert_amount(amount, convention, "original", scale)
+                        converted["units"] = list(dict.fromkeys([*converted["units"], *available_units(choice, records)]))
+                        additional = [{"purpose": a["purpose"], **convert_amount(a, convention, "original", scale)}
+                                      for a in choice.get("additional") or []]
+                        results.append({"id": identity, "food": choice["food"], "requirement_id": req.get("id"),
+                            "optional": req.get("optional", False), "additional": additional, **converted, **details})
+                        continue
+                elif options.basis != source_basis:
+                    details = {"resolution": {"status": "unavailable", "reason": "No applicable yield evidence"}}
+                elif amount.get("kind", "measured") == "measured" and amount.get("unit"):
+                    # Also surface contradictions within the source unit itself.
+                    check = choice_conversion(choice, amount["unit"], convention, records, options.basis, options.context)
+                    if check["status"] == "conflict":
+                        details = {"resolution": check}
+                converted = convert_amount(amount, convention, "original" if requested or details.get("resolution", {}).get("status") == "unavailable" else mode,
+                                           scale, presentation_precision=bool(requested and details.get("resolution", {}).get("status") in ("exact", "estimated")))
+                converted["units"] = list(dict.fromkeys([*converted["units"], *available_units(choice, records)]))
+                if details.get("resolution", {}).get("status") == "estimated":
+                    converted["estimated"] = True
+                if choice.get("size") and not unit_info(choice["amount"].get("unit"), convention):
+                    size = choice["size"]
+                    if choice["amount"].get("unit"):
+                        shown_unit = choice["amount"].get("source_unit") or choice["amount"]["unit"]
+                        converted["text"] = converted["text"].replace(shown_unit, size + " " + shown_unit, 1)
+                    else:
+                        converted["text"] += " " + size
+                additional = [{"purpose": a["purpose"], **convert_amount(a, convention, "original", scale)}
+                              for a in choice.get("additional") or []]
+                results.append({"id": identity, "food": choice["food"], "requirement_id": req.get("id"),
+                    "optional": req.get("optional", False), "additional": additional, **converted, **details})
         lines[line["id"]] = results
     return {"version": VERSION, "convention": convention,
             "basis": "override" if options.override else "source" if explicit else "fallback",

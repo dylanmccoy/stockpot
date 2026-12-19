@@ -55,7 +55,8 @@
                 "size": "large",
                 "preparation": [
                   "mince"
-                ]
+                ],
+                "state": "mince after measuring"
               },
               {
                 "food": "garlic powder",
@@ -167,7 +168,8 @@
                 },
                 "preparation": [
                   "mince"
-                ]
+                ],
+                "state": "mince before measuring"
               }
             ]
           }

@@ -40,6 +40,8 @@ from platform_app.prompt_exchange import (
     validate_exchange,
 )
 from platform_app.ingredient_parser import interpret
+from platform_app.measurement_evidence import (ObservationInput, AccountingPreference, list_evidence, recipe_candidates,
+    save_evidence, read_accounting, save_accounting)
 from platform_app.measurements import (Presentation, Temperature, SumRequest, PersonalUnits, present, present_temperature, sum_amounts, read_personal_units, remember_personal_units)
 from platform_app.recipes import Save, StrictModel, encode, execute, lookup_operation, persist_document, read_recipe, save_recipe, uid
 
@@ -192,6 +194,29 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def save_personal_display(payload: PersonalUnits, actor=Depends(authenticate)):
         return remember_personal_units(engine, actor, payload)
 
+    @app.get("/api/measurements/accounting")
+    def accounting_preferences(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return read_accounting(connection, actor)
+
+    @app.post("/api/measurements/accounting")
+    def remember_accounting(payload: AccountingPreference, actor=Depends(authenticate)):
+        return save_accounting(engine, actor, payload)
+
+    @app.get("/api/measurements/evidence")
+    def measurement_evidence(food: str | None = Query(default=None, max_length=300), actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return list_evidence(connection, actor, food)
+
+    @app.get("/api/measurements/candidates")
+    def measurement_candidates(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return recipe_candidates(connection, actor)
+
+    @app.post("/api/measurements/evidence")
+    def record_measurement_evidence(payload: ObservationInput, actor=Depends(authenticate)):
+        return save_evidence(engine, actor, payload)
+
     @app.post("/api/measurements/temperature")
     def convert_temperature(payload: Temperature, actor=Depends(authenticate)):
         try:
@@ -212,10 +237,12 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             recipe = read_recipe(connection, actor, recipe_id)
             if payload.revision_id is not None and payload.revision_id != recipe["revision_id"]:
                 raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+            records = list_evidence(connection, actor)
+            accounting = read_accounting(connection, actor) if payload.accounting else []
             if payload.mode == "personal" and payload.personal is None:
                 payload = payload.model_copy(update={"personal": read_personal_units(connection, actor)["mode"]})
         try:
-            return present(recipe["document"], payload)
+            return present(recipe["document"], payload, records, accounting)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 

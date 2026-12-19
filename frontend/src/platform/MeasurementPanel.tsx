@@ -1,10 +1,13 @@
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import { request, RequestError, type Recipe } from "./api";
+import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
 
 type Mode = "original" | "metric" | "us" | "personal";
 type Convention = "us_customary" | "metric" | "uk";
 type Personal = Exclude<Mode, "personal">;
-type Result = { text: string; units: string[]; estimated: boolean; id: string; food: string; optional: boolean; requirement_id: string };
+type Result = { resolution?: { status: string; reason?: string; evidence?: Array<{ source: string; certainty?: string; context?: string;
+  from_amount?: { value?: string; min?: string; max?: string; unit?: string };
+  to_amount?: { value?: string; min?: string; max?: string; unit?: string } }> }; text: string; units: string[]; estimated: boolean; id: string; food: string; optional: boolean; requirement_id: string; additional?: Array<{ purpose: string; text: string; estimated: boolean }> };
 type Presentation = { version: string; convention: Convention; basis: string; lines: Record<string, Result[]> };
 const conventions: Array<[Convention, string]> = [
   ["us_customary", "US customary"], ["metric", "Metric"], ["uk", "UK imperial"],
@@ -22,6 +25,9 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
   const [fallback, setFallback] = useState<Convention>("us_customary");
   const [override, setOverride] = useState<Convention | "">("");
   const [scale, setScale] = useState("1");
+  const [basis, setBasis] = useState<"purchase" | "consumption" | "usable">("consumption");
+  const [context, setContext] = useState("");
+  const [accounting, setAccounting] = useState(false);
   const [units, setUnits] = useState<Record<string, string>>({});
   const [result, setResult] = useState<Presentation | null>(null);
   const [error, setError] = useState("");
@@ -57,7 +63,7 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
   async function display(nextUnits = units) {
     if (mode === "personal" && !personalLoaded) throw new Error("Load personal units before converting.");
     const response = await request<Presentation>(`/recipes/${recipe.id}/measurements`, "POST", {
-      mode, personal, fallback, override: override || null, scale, units: nextUnits, revision_id: recipe.revision_id,
+      mode, personal, fallback, override: override || null, scale, units: nextUnits, basis, context, accounting, revision_id: recipe.revision_id,
     });
     if (token !== sessionStorage.getItem("platform-token")) return;
     setResult(response);
@@ -113,6 +119,11 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
         {conventions.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
       </select></label>
       <label>Scale factor<input value={scale} onChange={e => setScale(e.target.value)} required maxLength={20} /></label>
+      <label>Measurement basis<select value={basis} onChange={e => setBasis(e.target.value as typeof basis)}>
+        <option value="consumption">Consumption</option><option value="purchase">Purchase</option><option value="usable">Usable yield</option>
+      </select></label>
+      <label>Evidence context<input value={context} maxLength={300} onChange={e => setContext(e.target.value)} /></label>
+      <label><input type="checkbox" checked={accounting} onChange={e => setAccounting(e.target.checked)} /> Use food accounting units</label>
       <button disabled={busy || (mode === "personal" && !personalLoaded)}>Update measurements</button>
       </fieldset>
     </form>
@@ -128,6 +139,15 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
             {index > 0 && v.requirement_id === values[index - 1].requirement_id && <span>Or · </span>}
             <span>{v.food}{v.optional ? " (optional)" : ""} · </span>
             <span>{v.estimated ? "Approximately " : ""}{v.text}</span>
+            {v.additional?.map((a, i) => <span key={i}> · Additional {a.estimated ? "approximately " : ""}{a.text} for {a.purpose}</span>)}
+            {v.resolution && <details><summary>Conversion evidence · {v.resolution.status}</summary>
+              {v.resolution.reason && <p>{v.resolution.reason}</p>}
+              <ul>{(v.resolution.evidence ?? []).map((e, i) => <li key={i}>
+                {e.source} · {e.from_amount && [e.from_amount.value ?? [e.from_amount.min, e.from_amount.max].join("–"), e.from_amount.unit].join(" ")}
+                {" = "}{e.to_amount && [e.to_amount.value ?? [e.to_amount.min, e.to_amount.max].join("–"), e.to_amount.unit].join(" ")}
+                {" · "}{e.certainty}{e.context ? " · " + e.context : ""}
+              </li>)}</ul>
+            </details>}
             {!!v.units.length && <label>Unit for {v.food} {v.text} (ingredient {lineIndex + 1}, choice {index + 1})<select disabled={busy || (mode === "personal" && !personalLoaded)} value={units[v.id] ?? ""}
               onChange={e => {
                 const next = { ...units };
@@ -142,6 +162,7 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
         </div>;
       })}
     </div>}
+    <MeasurementEvidencePanel onUnauthorized={onUnauthorized} />
     <form onSubmit={e => { e.preventDefault(); void perform(async () => {
       const r = await request<{ text: string; estimated: boolean }>("/measurements/temperature", "POST", { value: temperature, from, to: from === "F" ? "C" : "F" });
       setTempResult((r.estimated ? "Approximately " : "") + r.text);
