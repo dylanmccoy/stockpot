@@ -237,13 +237,19 @@ def operation(engine, actor, recipe_id, action, payload):
                         line["group"] = mapping[line["group"]]
             graph = target.get("engineering")
             if graph:
+                action_ids = {a["id"]: uid() for a in graph["actions"]}
+                output_ids = {o["id"]: uid() for a in graph["actions"] for o in a["outputs"]}
                 for total in graph["totals"]:
                     total["ingredient_id"] = line_ids.get(total["ingredient_id"], total["ingredient_id"])
                 for graph_action in graph["actions"]:
                     graph_action["step_id"] = line_ids.get(graph_action["step_id"], graph_action["step_id"])
+                    graph_action["id"] = action_ids[graph_action["id"]]
+                    graph_action["prerequisites"] = [action_ids.get(i, i) for i in graph_action["prerequisites"]]
+                    for output in graph_action["outputs"]:
+                        output["id"] = output_ids[output["id"]]
                     for item in graph_action["inputs"]:
-                        if item["source"] == "ingredient":
-                            item["source_id"] = line_ids.get(item["source_id"], item["source_id"])
+                        mapping = line_ids if item["source"] == "ingredient" else output_ids
+                        item["source_id"] = mapping.get(item["source_id"], item["source_id"])
             result = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
                 document=Document.model_validate(target), reason=payload.reason), connection=connection)
             execute(connection, "UPDATE recipes SET source_revision_id = :source WHERE id = :id",

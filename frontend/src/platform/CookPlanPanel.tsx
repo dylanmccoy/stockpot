@@ -15,7 +15,7 @@ type Plan = {
   version: number; revision_id: string; current_revision: string; scale: string;
   selections: Record<string, Selection>; requirements: Requirement[];
   steps: Array<{ id: string; text: string; planned_text: string; adjustments: string[] }>;
-  engineering_inputs?: Array<{ action_id: string; source: string; source_id: string; resolved_quantity: string | null; action_label: string; source_label: string }>;
+  engineering_inputs?: Array<{ action_id: string; source: string; source_id: string; resolved_quantity: string | null; action_label: string; source_label: string; omitted?: boolean }>;
   adjustments: string[];
   unresolved: Array<{ line_id: string; text: string; fragments?: string[] }>;
 };
@@ -98,7 +98,7 @@ export function CookPlanPanel({ recipe, onUnauthorized }: { recipe: Recipe; onUn
             <h4>Action allocations</h4>
             {plan.engineering_inputs.map((item, i) => <p key={i}>
               {item.action_label} · {item.source_label}
-              {" "}{item.resolved_quantity ?? "Unknown quantity"}
+              {" "}{item.omitted ? "Omitted" : item.resolved_quantity ?? "Unknown quantity"}
             </p>)}
           </section>}
           {plan.requirements.map((req, index) => {

@@ -189,3 +189,54 @@ def test_pancake_parallel_steps_reorder_stale_and_format_only_edit(tmp_path):
         assert client.put(url, headers=headers, json={"operation_id": "stale", "base_revision": recipe["revision_id"], "document": changed}).status_code == 409
         changed["steps"] = list(reversed(changed["steps"]))
         assert client.put(url, headers=headers, json={"operation_id": "bad-order", "base_revision": saved.json()["revision_id"], "document": changed}).status_code == 422
+
+def test_fraction_draft_and_reference_integrity(tmp_path):
+    from platform_app.cook_plan import resolve_plan
+    with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
+        token = client.post("/api/register", json={"username": "alice", "password": "password123"},
+                            headers={"X-Registration-Code": "fixture"}).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+        doc = document()
+        first = doc["engineering"]["actions"][0]["inputs"]
+        first[0].pop("quantity")
+        first[0]["fraction"] = "3/5"
+        first[0]["reference"] = "A"
+        doc["steps"][0]["text"] += " [A]"
+        response = client.post("/api/recipes", headers=headers, json={"operation_id": "fraction", "document": doc})
+        assert response.status_code == 201, response.text
+        assert [i["resolved_quantity"] for i in resolve_plan(response.json()["document"], "2")["engineering_inputs"]][:2] == ["120", "80"]
+        first[0]["reference"] = "B"
+        assert client.post("/api/recipes", headers=headers, json={"operation_id": "bad-ref", "document": doc}).status_code == 422
+        draft = document()
+        draft["engineering"]["complete"] = False
+        draft["engineering"]["actions"][0]["inputs"][0]["quantity"] = "120"
+        response = client.post("/api/recipes", headers=headers, json={"operation_id": "draft", "document": draft})
+        assert response.status_code == 201
+        assert resolve_plan(response.json()["document"])["engineering_inputs"][1]["resolved_quantity"] is None
+
+def test_engineering_backup_restores_revision_and_fixed_plan(tmp_path):
+    from platform_app.backup import create_platform_backup, stage_restore
+    from platform_app.cook_plan import resolve_plan
+    db = tmp_path / "platform.sqlite"
+    with TestClient(create_app(db, "fixture")) as client:
+        token = client.post("/api/register", json={"username": "alice", "password": "password123"},
+                            headers={"X-Registration-Code": "fixture"}).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+        doc = document()
+        doc["ingredients"][0]["interpretation"] = {"requirements": [{"choices": [
+            {"food": "flour", "amount": {"value": "100", "unit": "g"}}]}]}
+        doc["engineering"]["actions"][0]["inputs"] = [
+            {"source": "ingredient", "source_id": "temp:flour", "quantity": "100", "scale_mode": "fixed"}]
+        response = client.post("/api/recipes", headers=headers, json={"operation_id": "create", "document": doc})
+        assert response.status_code == 201, response.text
+        recipe = response.json()
+        plan = resolve_plan(recipe["document"], "2")
+        assert plan["requirements"][0]["amount"]["value"] == "100"
+        assert plan["engineering_inputs"][0]["resolved_quantity"] == "100"
+        backup = create_platform_backup(db, tmp_path / "backups")
+        restored = tmp_path / "restored.sqlite"
+        stage_restore(backup["manifest_path"], restored)
+        with TestClient(create_app(restored, "fixture")) as after:
+            login = after.post("/api/login", json={"username": "alice", "password": "password123"})
+            auth = {"Authorization": "Bearer " + login.json()["token"]}
+            assert after.get("/api/recipes/" + recipe["id"], headers=auth).json()["document"] == recipe["document"]

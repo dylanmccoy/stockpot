@@ -1,4 +1,12 @@
+import { useEffect, useState } from "react";
 import type { Document, Engineering, EngineeringAction, EngineeringInput } from "./api";
+
+function ReferenceField({ label, value, onCommit }: { label: string; value?: string; onCommit: (value: string) => void }) {
+  const [draft, setDraft] = useState(value ?? "");
+  useEffect(() => { setDraft(value ?? ""); }, [value]);
+  return <label>{label} <input maxLength={12} value={draft} onChange={e => setDraft(e.target.value)}
+    onBlur={() => { if (draft !== (value ?? "")) onCommit(draft); }} /></label>;
+}
 
 const temp = () => "temp:" + crypto.randomUUID();
 const emptyGraph = (): Engineering => ({ complete: false, totals: [], actions: [] });
@@ -21,6 +29,15 @@ export function EngineeringEditor({ document: doc, onChange }: {
     if (!id) return;
     editAction(a.id, { inputs: [...a.inputs, { source, source_id: id }] });
   };
+  function renameReference(source: "ingredient" | "output", id: string, old: string | undefined, next: string) {
+    const reference = next || undefined;
+    const actions = graph!.actions.map(a => ({ ...a,
+      inputs: a.inputs.map(i => i.source === source && i.source_id === id ? { ...i, reference } : i),
+      outputs: a.outputs.map(o => source === "output" && o.id === id ? { ...o, reference } : o),
+    }));
+    const steps = old ? doc.steps.map(l => ({ ...l, text: l.text.split("[" + old + "]").join(reference ? "[" + reference + "]" : "") })) : doc.steps;
+    onChange({ ...doc, steps, engineering: { ...graph!, actions } });
+  }
   const sources = [
     ...doc.ingredients.filter(l => l.id).map(l => ({ source: "ingredient" as const, id: l.id!, label: l.text })),
     ...graph.actions.flatMap(a => a.outputs.map(o => ({ source: "output" as const, id: o.id, label: o.label }))),
@@ -63,6 +80,10 @@ export function EngineeringEditor({ document: doc, onChange }: {
         </label>)}
       <label><input type="checkbox" checked={!!a.optional} onChange={e => editAction(a.id, { optional: e.target.checked })} /> Optional action</label>
       <fieldset><legend>Prerequisites</legend>
+        {a.prerequisites.filter(id => !graph.actions.some(v => v.id === id)).map(id =>
+          <button type="button" key={id} onClick={() => editAction(a.id, { prerequisites: a.prerequisites.filter(v => v !== id) })}>
+            Remove missing prerequisite {id}
+          </button>)}
         {graph.actions.filter(other => other.id !== a.id).map(other => <label key={other.id}>
           <input type="checkbox" checked={a.prerequisites.includes(other.id)} onChange={e => editAction(a.id, {
             prerequisites: e.target.checked ? [...a.prerequisites, other.id] : a.prerequisites.filter(id => id !== other.id)
@@ -91,17 +112,19 @@ export function EngineeringEditor({ document: doc, onChange }: {
             </select></label>
             <span>{sources.find(s => s.source === input.source && s.id === input.source_id)?.label ?? "Missing source"}</span>
             <label>Quantity <input value={input.quantity ?? ""} disabled={!!input.remainder}
-              onChange={e => change({ quantity: e.target.value || undefined })} /></label>
+              onChange={e => change({ quantity: e.target.value || undefined, fraction: undefined })} /></label>
+            <label>Fraction of total <input value={input.fraction ?? ""} disabled={!!input.remainder}
+              onChange={e => change({ fraction: e.target.value || undefined, quantity: undefined })} /></label>
             <label><input type="checkbox" checked={!!input.remainder}
-              onChange={e => change({ remainder: e.target.checked, quantity: undefined })} /> Remainder</label>
+              onChange={e => change({ remainder: e.target.checked, quantity: undefined, fraction: undefined })} /> Remainder</label>
             <label>Scaling <select value={input.scale_mode ?? "proportional"}
               onChange={e => change({ scale_mode: e.target.value as EngineeringInput["scale_mode"] })}>
               <option value="proportional">Proportional</option><option value="fixed">Fixed</option><option value="custom">Custom</option>
             </select></label>
             {input.scale_mode === "custom" && <label>Factor <input value={input.custom_factor ?? ""}
               onChange={e => change({ custom_factor: e.target.value })} /></label>}
-            <label>Inline reference <input maxLength={12} value={input.reference ?? ""}
-              onChange={e => change({ reference: e.target.value || undefined })} /></label>
+            <ReferenceField label="Inline reference" value={input.reference}
+              onCommit={value => renameReference(input.source, input.source_id, input.reference, value)} />
             <button type="button" disabled={!input.reference} onClick={() => {
               const step = doc.steps.find(l => l.id === a.step_id);
               if (step) onChange({ ...doc, steps: doc.steps.map(l => l.id === step.id
@@ -113,10 +136,13 @@ export function EngineeringEditor({ document: doc, onChange }: {
       </fieldset>
       <fieldset><legend>Named results</legend>
         {a.outputs.map((o, i) => <div key={o.id}>
-          {(["label", "quantity", "unit", "reference"] as const).map(field => <label key={field}>{field}
-            <input value={o[field] ?? ""} onChange={e => editAction(a.id, {
+          {(["label", "quantity", "unit"] as const).map(field => <label key={field}>{field}
+            <input value={o[field] ?? ""} onChange={e => {
+              editAction(a.id, {
               outputs: a.outputs.map((v, n) => n === i ? { ...v, [field]: e.target.value || undefined } : v)
-            })} /></label>)}
+            }); }} /></label>)}
+          <ReferenceField label="reference" value={o.reference}
+            onCommit={value => renameReference("output", o.id, o.reference, value)} />
           <button type="button" disabled={!o.reference} onClick={() => {
             const step = doc.steps.find(l => l.id === a.step_id);
             if (step) onChange({ ...doc, steps: doc.steps.map(l => l.id === step.id
@@ -166,7 +192,7 @@ export function EngineeringSummary({ document: doc }: { document: Document }) {
         {input.source === "output" && graph.actions.some(v => v.outputs.some(o => o.id === input.source_id))
           ? <a href={"#engineering-action-" + graph.actions.find(v => v.outputs.some(o => o.id === input.source_id))!.id}>
             {label(input.source, input.source_id)}</a> : label(input.source, input.source_id)}
-        {input.reference && " [" + input.reference + "]"} {input.remainder ? "(remainder)" : input.quantity ?? ""}
+        {input.reference && " [" + input.reference + "]"} {input.remainder ? "(remainder)" : input.fraction ? input.fraction + " of total" : input.quantity ?? ""}
       </li>)}
         {a.outputs.map(o => <li key={o.id}>Result {o.label} {o.reference && "[" + o.reference + "]"}</li>)}</ul>
       {[a.equipment, a.temperature, a.active_minutes !== undefined && "Active " + a.active_minutes + " min",

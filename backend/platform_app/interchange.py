@@ -615,6 +615,11 @@ def _validate_references(doc: InterchangeDocument) -> list[dict[str, str]]:
                 )
             )
 
+    if doc.engineering:
+        for index, action in enumerate(doc.engineering.actions):
+            register_id(action.id, f"engineering.actions[{index}].id")
+            for n, output in enumerate(action.outputs):
+                register_id(output.id, f"engineering.actions[{index}].outputs[{n}].id")
     return errors
 
 
