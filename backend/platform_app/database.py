@@ -119,7 +119,7 @@ MIGRATION_3 = (
 
 from platform_app.catalog_schema import CATALOG_TABLES, MIGRATION_5
 
-CURRENT_SCHEMA_VERSION = 7
+CURRENT_SCHEMA_VERSION = 8
 SCHEMA_TABLES = CATALOG_TABLES | frozenset(
     {
         "platform_version",
@@ -142,6 +142,7 @@ SCHEMA_TABLES = CATALOG_TABLES | frozenset(
         "personal_display_preferences",
         "measurement_evidence",
         "measurement_preferences",
+        "cook_plans",
     }
 )
 
@@ -195,6 +196,18 @@ MIGRATION_7 = (
 )
 
 
+MIGRATION_8 = (
+    """CREATE TABLE cook_plans (
+        actor_id TEXT NOT NULL REFERENCES users(id),
+        recipe_id TEXT NOT NULL REFERENCES recipes(id),
+        revision_id TEXT NOT NULL REFERENCES revisions(id),
+        version INTEGER NOT NULL, data TEXT NOT NULL,
+        PRIMARY KEY(actor_id, recipe_id)
+    )""",
+    "UPDATE platform_version SET version = 8",
+)
+
+
 def open_database(path: Path):
     """Initialize a new file or validate the platform version before opening it for writes."""
     path = path.resolve()
@@ -204,7 +217,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)], [(8,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -255,6 +268,10 @@ def open_database(path: Path):
             version = 6
         if version == 6:
             for statement in MIGRATION_7:
+                connection.exec_driver_sql(statement)
+            version = 7
+        if version == 7:
+            for statement in MIGRATION_8:
                 connection.exec_driver_sql(statement)
     return engine
 

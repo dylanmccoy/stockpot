@@ -26,7 +26,8 @@ MANIFEST_SCHEMA_VERSION = 1
 RETENTION_POLICY = "indefinite"
 from platform_app.catalog_schema import CATALOG_TABLES
 
-SCHEMA_V7_TABLES = SCHEMA_TABLES
+SCHEMA_V7_TABLES = SCHEMA_TABLES - {"cook_plans"}
+SCHEMA_V8_TABLES = SCHEMA_TABLES
 SCHEMA_V6_TABLES = SCHEMA_V7_TABLES - {"measurement_evidence", "measurement_preferences"}
 SCHEMA_V5_TABLES = SCHEMA_V6_TABLES - {"personal_display_preferences"}
 SCHEMA_V4_TABLES = SCHEMA_V5_TABLES - CATALOG_TABLES
@@ -94,7 +95,7 @@ def _inspect_sqlite(
                 f"Unsupported platform schema version {db_version} (max supported: {max_supported_version})"
             )
 
-        required_tables = (SCHEMA_V7_TABLES if db_version >= 7 else SCHEMA_V6_TABLES if db_version >= 6 else SCHEMA_V5_TABLES if db_version >= 5 else
+        required_tables = (SCHEMA_V8_TABLES if db_version >= 8 else SCHEMA_V7_TABLES if db_version >= 7 else SCHEMA_V6_TABLES if db_version >= 6 else SCHEMA_V5_TABLES if db_version >= 5 else
                            {1: SCHEMA_V1_TABLES, 2: SCHEMA_V2_TABLES, 3: SCHEMA_V3_TABLES,
                             4: SCHEMA_V4_TABLES}.get(db_version))
         if required_tables is None:
