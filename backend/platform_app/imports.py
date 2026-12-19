@@ -230,6 +230,74 @@ def source_bytes(connection, actor, import_id):
     return zlib.decompress(row["compressed"])
 
 
+def delete_import(engine, actor, import_id, key):
+    """Explicitly delete one import and prune source/blob rows only when unreferenced.
+
+    Never deletes approved recipes, immutable recipe revisions, or prior observations.
+    """
+    if not key or len(key) > 128:
+        raise HTTPException(422, "A valid operation key is required")
+    fingerprint = hashlib.sha256(encode(["delete_import", import_id]).encode()).hexdigest()
+    with write_transaction(engine) as connection:
+        prior = one(connection, """SELECT payload_hash, response FROM import_operations
+            WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
+        if prior:
+            if prior["payload_hash"] != fingerprint:
+                raise HTTPException(409, "Operation key was used for different input")
+            return json.loads(prior["response"])
+        row = one(connection, """SELECT i.id, i.source_id, s.digest
+            FROM imports i JOIN import_sources s ON s.id = i.source_id
+            WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
+            id=import_id, household=actor["household_id"])
+        if not row:
+            raise HTTPException(404, "Import not found")
+
+        source_id = row["source_id"]
+        digest = row["digest"]
+        execute(connection, "UPDATE imports SET head_id = NULL WHERE id = :id", id=import_id)
+        execute(connection, "DELETE FROM import_runs WHERE import_id = :id", id=import_id)
+        execute(connection, "DELETE FROM import_drafts WHERE import_id = :id", id=import_id)
+        execute(connection, "DELETE FROM imports WHERE id = :id", id=import_id)
+
+        remaining_source_refs = one(
+            connection,
+            "SELECT count(*) AS n FROM imports WHERE source_id = :source_id",
+            source_id=source_id,
+        )["n"]
+        source_deleted = False
+        if remaining_source_refs == 0:
+            execute(connection, "DELETE FROM import_sources WHERE id = :source_id AND household_id = :household",
+                    source_id=source_id, household=actor["household_id"])
+            source_deleted = True
+
+        remaining_blob_refs = one(
+            connection,
+            "SELECT count(*) AS n FROM import_sources WHERE household_id = :household AND digest = :digest",
+            household=actor["household_id"],
+            digest=digest,
+        )["n"]
+        blob_deleted = False
+        if remaining_blob_refs == 0:
+            execute(connection, "DELETE FROM source_blobs WHERE household_id = :household AND digest = :digest",
+                    household=actor["household_id"], digest=digest)
+            blob_deleted = True
+
+        record(connection, key, "import.deleted", Observation(
+            actor_id=actor["id"], household_id=actor["household_id"], time=now(),
+            action="import.deleted", source=import_id, revision=None,
+            result="deleted_blob" if blob_deleted else "retained_shared_blob", choice="deliberate",
+        ))
+        result = {
+            "deleted_import_id": import_id,
+            "source_deleted": source_deleted,
+            "blob_deleted": blob_deleted,
+            "remaining_blob_references": remaining_blob_refs,
+        }
+        execute(connection, """INSERT INTO import_operations VALUES (:actor, :key, :hash, :response)""",
+            actor=actor["id"], key=key, hash=fingerprint, response=encode(result))
+        return result
+
+
 
 def select_candidate(engine, actor, import_id, payload):
     def action(connection):

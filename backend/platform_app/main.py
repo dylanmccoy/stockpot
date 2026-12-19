@@ -16,7 +16,7 @@ from pydantic import Field
 from sqlalchemy.exc import IntegrityError
 
 from platform_app.capture import MAX_BYTES
-from platform_app.imports import (Approval, Candidate, Correction, Review, capture, list_imports, read_import, review, select_candidate, source_bytes)
+from platform_app.imports import (Approval, Candidate, Correction, Review, capture, delete_import, list_imports, read_import, review, select_candidate, source_bytes)
 from platform_app.public_url import FetchError, destination, fetch_public
 from platform_app.imports import existing_url_matches, record_url_failure, url_receipt
 from platform_app.database import one, open_database, write_transaction
@@ -217,6 +217,10 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     @app.post("/api/imports/{import_id}/reject")
     def reject_import(import_id: str, payload: Review, actor=Depends(authenticate)):
         return review(engine, actor, import_id, payload, "reject")
+
+    @app.delete("/api/imports/{import_id}")
+    def remove_import(import_id: str, x_operation_key: str = Header(), actor=Depends(authenticate)):
+        return delete_import(engine, actor, import_id, x_operation_key)
 
     @app.get("/api/recipes/{recipe_id}/export")
     def export_recipe(
