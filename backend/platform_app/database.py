@@ -119,7 +119,7 @@ MIGRATION_3 = (
 
 from platform_app.catalog_schema import CATALOG_TABLES, MIGRATION_5
 
-CURRENT_SCHEMA_VERSION = 5
+CURRENT_SCHEMA_VERSION = 6
 SCHEMA_TABLES = CATALOG_TABLES | frozenset(
     {
         "platform_version",
@@ -139,6 +139,7 @@ SCHEMA_TABLES = CATALOG_TABLES | frozenset(
         "prompt_exchanges",
         "purge_authorizations",
         "lifecycle_operations",
+        "personal_display_preferences",
     }
 )
 
@@ -157,6 +158,21 @@ MIGRATION_4 = (
 )
 
 
+MIGRATION_6 = (
+    """CREATE TABLE personal_display_preferences (
+        user_id TEXT PRIMARY KEY REFERENCES users(id),
+        mode TEXT NOT NULL CHECK(mode IN ('original', 'metric', 'us'))
+    )""",
+    """INSERT INTO personal_display_preferences (user_id, mode)
+        SELECT actor_id, json_extract(envelope, '$.result') FROM observations o
+        WHERE json_extract(envelope, '$.action') = 'display.personal_units'
+        AND json_extract(envelope, '$.result') IN ('original', 'metric', 'us')
+        AND o.rowid = (SELECT MAX(o2.rowid) FROM observations o2 WHERE o2.actor_id = o.actor_id
+            AND json_extract(o2.envelope, '$.action') = 'display.personal_units')""",
+    "UPDATE platform_version SET version = 6",
+)
+
+
 def open_database(path: Path):
     """Initialize a new file or validate the platform version before opening it for writes."""
     path = path.resolve()
@@ -166,7 +182,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -210,6 +226,10 @@ def open_database(path: Path):
                 connection.exec_driver_sql(statement)
             from platform_app.catalog_seed import seed
             seed(connection)
+            version = 5
+        if version == 5:
+            for statement in MIGRATION_6:
+                connection.exec_driver_sql(statement)
     return engine
 
 

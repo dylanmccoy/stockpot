@@ -18,6 +18,8 @@ test("regional display and scaling preserve the saved recipe", async ({ page }) 
   await page.getByLabel("Step 1").fill("Bake at 350 °F");
   await page.getByRole("button", { name: "Save recipe" }).press("Enter");
   await expect(page.getByText("Revision 1")).toBeVisible();
+  await page.getByRole("button", { name: /Convert quantity for/ }).press("Enter");
+  await expect(page.getByLabel("Unit for milk 1 cup (ingredient 1, choice 1)")).toBeFocused();
   await page.getByLabel("Display units").selectOption("metric");
   await page.getByLabel("Scale factor").fill("2");
   await page.getByRole("button", { name: "Update measurements" }).focus();
@@ -31,7 +33,7 @@ test("regional display and scaling preserve the saved recipe", async ({ page }) 
   await page.getByLabel("Scale factor").fill("1");
   await page.getByRole("button", { name: "Update measurements" }).press("Enter");
   await expect(page.getByText("1 cup", { exact: true })).toBeVisible();
-  await page.getByLabel("Unit for 1 cup").selectOption("ml");
+  await page.getByLabel("Unit for milk 1 cup (ingredient 1, choice 1)").selectOption("ml");
   await expect(page.getByText("Approximately 236.5882 ml", { exact: true })).toBeVisible();
   await page.getByLabel("Display units").selectOption("personal");
   await page.getByLabel("Personal units for this view").selectOption("metric");

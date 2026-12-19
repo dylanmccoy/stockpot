@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import { request, RequestError, type Recipe } from "./api";
 
 type Mode = "original" | "metric" | "us" | "personal";
@@ -10,8 +10,9 @@ const conventions: Array<[Convention, string]> = [
   ["us_customary", "US customary"], ["metric", "Metric"], ["uk", "UK imperial"],
 ];
 
-export function MeasurementPanel({ recipe, onUnauthorized }: {
-  recipe: Recipe; onUnauthorized: () => void;
+export type MeasurementHandle = { openLine: (id: string) => void };
+export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }: {
+  recipe: Recipe; onUnauthorized: () => void; onRefresh: () => void; panelRef?: RefObject<MeasurementHandle>;
 }) {
   const [mode, setMode] = useState<Mode>("original");
   const [personal, setPersonal] = useState<Personal>("original");
@@ -24,7 +25,10 @@ export function MeasurementPanel({ recipe, onUnauthorized }: {
   const [units, setUnits] = useState<Record<string, string>>({});
   const [result, setResult] = useState<Presentation | null>(null);
   const [error, setError] = useState("");
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const [focusLine, setFocusLine] = useState<string | null>(null);
   const [temperature, setTemperature] = useState("350");
   const [from, setFrom] = useState<"F" | "C">("F");
   const [tempResult, setTempResult] = useState("");
@@ -38,25 +42,46 @@ export function MeasurementPanel({ recipe, onUnauthorized }: {
   }
 
   async function perform(action: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setError("");
+    setStale(false);
     try { await action(); }
     catch (e) {
+      if (e instanceof RequestError && e.status === 409) { setStale(true); setResult(null); }
       if (e instanceof RequestError && e.status === 401 && token === sessionStorage.getItem("platform-token")) onUnauthorized();
       setError(e instanceof Error ? e.message : "Conversion failed");
-    } finally { setBusy(false); }
+    } finally { running.current = false; setBusy(false); }
   }
   async function display(nextUnits = units) {
+    if (mode === "personal" && !personalLoaded) throw new Error("Load personal units before converting.");
     const response = await request<Presentation>(`/recipes/${recipe.id}/measurements`, "POST", {
-      mode, personal, fallback, override: override || null, scale, units: nextUnits,
+      mode, personal, fallback, override: override || null, scale, units: nextUnits, revision_id: recipe.revision_id,
     });
     if (token !== sessionStorage.getItem("platform-token")) return;
     setResult(response);
     setUnits(nextUnits);
   }
+  useImperativeHandle(panelRef, () => ({
+    openLine: id => {
+      if (running.current) return;
+      setFocusLine(id); void perform(async () => {
+        try { await display(); } catch (e) { setFocusLine(null); throw e; }
+      });
+    },
+  }));
+  useEffect(() => {
+    if (busy || !focusLine || !result?.lines[focusLine]?.length) return;
+    const element = document.getElementById("measurement-" + focusLine);
+    element?.scrollIntoView?.({ block: "center" });
+    (element?.querySelector("select") ?? element)?.focus();
+    setFocusLine(null);
+  }, [busy, focusLine, result]);
   return <section aria-label="Measurement display">
     <h3>Measurement display</h3>
     <form onSubmit={e => { e.preventDefault(); void perform(() => display({})); }}>
+      <fieldset disabled={busy}><legend>Display settings</legend>
       <label>Display units<select value={mode} onChange={e => {
         const next = e.target.value as Mode;
         setMode(next);
@@ -69,7 +94,8 @@ export function MeasurementPanel({ recipe, onUnauthorized }: {
       {mode === "personal" && <label>Personal units for this view<select disabled={!personalLoaded} value={personal} onChange={e => { setPersonal(e.target.value as Personal); setRemembered(false); }}>
         <option value="original">Original</option><option value="metric">Metric</option><option value="us">US</option>
       </select></label>}
-      {mode === "personal" && <button type="button" disabled={busy} onClick={() => void perform(async () => {
+      {mode === "personal" && !personalLoaded && !busy && <button type="button" onClick={() => void perform(loadPersonal)}>Retry loading personal units</button>}
+      {mode === "personal" && <button type="button" disabled={busy || !personalLoaded} onClick={() => void perform(async () => {
         if (!pendingPreference.current || pendingPreference.current.mode !== personal)
           pendingPreference.current = { mode: personal, id: crypto.randomUUID() };
         await request("/preferences/display", "POST", {
@@ -87,20 +113,22 @@ export function MeasurementPanel({ recipe, onUnauthorized }: {
         {conventions.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
       </select></label>
       <label>Scale factor<input value={scale} onChange={e => setScale(e.target.value)} required maxLength={20} /></label>
-      <button disabled={busy}>Update measurements</button>
+      <button disabled={busy || (mode === "personal" && !personalLoaded)}>Update measurements</button>
+      </fieldset>
     </form>
     {error && <p role="alert">{error}</p>}
+    {stale && <button type="button" onClick={onRefresh}>Refresh recipe</button>}
     {result && <div aria-live="polite">
       <p>Convention · {result.convention} ({result.basis}) · {result.version}</p>
-      {recipe.document.ingredients.map(line => {
+      {recipe.document.ingredients.map((line, lineIndex) => {
         const values = result.lines[line.id ?? ""] ?? [];
         if (!values.length) return null;
-        return <div key={line.id}><p>{line.text}</p>
+        return <div key={line.id} id={"measurement-" + line.id} tabIndex={-1}><p>{line.text}</p>
           {values.map((v, index) => <div key={v.id}>
             {index > 0 && v.requirement_id === values[index - 1].requirement_id && <span>Or · </span>}
             <span>{v.food}{v.optional ? " (optional)" : ""} · </span>
             <span>{v.estimated ? "Approximately " : ""}{v.text}</span>
-            {!!v.units.length && <label>Unit for {v.text}<select disabled={busy} value={units[v.id] ?? ""}
+            {!!v.units.length && <label>Unit for {v.food} {v.text} (ingredient {lineIndex + 1}, choice {index + 1})<select disabled={busy || (mode === "personal" && !personalLoaded)} value={units[v.id] ?? ""}
               onChange={e => {
                 const next = { ...units };
                 if (e.target.value) next[v.id] = e.target.value;

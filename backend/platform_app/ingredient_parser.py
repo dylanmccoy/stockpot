@@ -5,6 +5,7 @@ import re
 
 from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
+from platform_app.measurements import unit_info
 
 VERSION = "ingredient-rules-1"
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
@@ -19,6 +20,13 @@ UNITS = {
     "can": "can", "cans": "can", "box": "box", "boxes": "box",
     "slice": "slice", "slices": "slice", "pinch": "pinch", "handful": "handful",
     "wineglass": "wineglass", "wineglasses": "wineglass", "block": "block", "blocks": "block",
+    "l": "l", "ml": "ml", "mg": "mg", "pint": "pint", "pints": "pint",
+    "quart": "quart", "quarts": "quart", "gallon": "gallon", "gallons": "gallon",
+    "unit": "unit", "units": "unit", "dozen": "dozen", "dozens": "dozen",
+    "gram": "g", "grams": "g", "kilogram": "kg", "kilograms": "kg",
+    "milligram": "mg", "milligrams": "mg", "milliliter": "ml", "milliliters": "ml",
+    "millilitre": "ml", "millilitres": "ml", "liter": "l", "liters": "l", "litre": "l", "litres": "l",
+    "ounce": "oz", "ounces": "oz", "pound": "lb", "pounds": "lb", "lbs": "lb", "tbs": "tbsp",
 }
 PREPS = {"minced": "mince", "chopped": "chop", "diced": "dice", "drained": "drain",
          "sliced": "slice", "grated": "grate", "beaten": "beat"}
@@ -32,6 +40,20 @@ def _choice(text):
     text = text.strip(" ,")
     approximate = bool(re.match(r"^(?:about|approximately)\s+", text, re.I))
     text = re.sub(r"^(?:about|approximately)\s+", "", text, flags=re.I)
+    if re.search(r"\s*\+\s*|\s+plus\s+", text, re.I):
+        pieces = re.split(r"\s*\+\s*|\s+plus\s+", text, flags=re.I)
+        if not 2 <= len(pieces) <= 20:
+            return None
+        terms = [_choice(piece + " ingredient") for piece in pieces[:-1]]
+        last = _choice(pieces[-1])
+        if not last or any(not t or t.food != "ingredient" for t in terms):
+            return None
+        amounts = [t.amount for t in terms] + [last.amount]
+        infos = [unit_info(a.unit, "us_customary") for a in amounts]
+        if any(a.kind != "measured" or a.sum is not None for a in amounts) or not all(infos) or len({i[1] for i in infos}) != 1:
+            return None
+        last.amount = Amount(sum=amounts, approximate=approximate)
+        return last
     package = None
     text = re.sub(rf"^({NUMBER})\s*\(\s*({NUMBER})\s*(g|kg|ml|oz)\s*\)\s*(can|box|block)s?\s+", r"\1 × \2 \3 \4 ", text, flags=re.I)
     packed = re.match(rf"^({NUMBER})\s*[×x]\s*({NUMBER})\s*(g|kg|ml|oz)\s+(can|box|block)s?\s+(.*)$", text, re.I)
@@ -65,18 +87,31 @@ def _choice(text):
     tokens = text.split()
     if not amount and len(tokens) >= 4 and tokens[0].casefold() in ("small", "medium", "large") and tokens[1].casefold() in ("wineglass", "handful", "pinch") and tokens[2].casefold() == "of":
         amount = Amount(value="1")
-    if amount and amount.kind == "measured" and len(tokens) >= 2 and " ".join(tokens[:2]).casefold() == "fl oz":
-        amount.unit = "fl oz"
-        tokens = tokens[2:]
-        if tokens and tokens[0].casefold() == "of":
-            tokens.pop(0)
     if amount and tokens and tokens[0].casefold() in ("small", "medium", "large"):
         size = tokens.pop(0).casefold()
     if amount and amount.kind != "measured" and tokens and tokens[0].casefold().rstrip(".") in UNITS:
         return None
-    if amount and amount.kind == "measured" and tokens and tokens[0].casefold().rstrip(".") in UNITS:
-        unit = UNITS[tokens.pop(0).casefold().rstrip(".")]
+    if amount and amount.kind == "measured":
+        for count in (3, 2):
+            if len(tokens) < count:
+                continue
+            candidate = " ".join(tokens[:count]).casefold().rstrip(".")
+            regional = candidate.startswith(("us ", "metric ", "uk ", "imperial "))
+            if candidate in ("fl oz", "fluid ounce", "fluid ounces") or (regional and unit_info(candidate, "us_customary")):
+                amount.unit = candidate
+                original_unit = " ".join(tokens[:count]).rstrip(".")
+                if original_unit != candidate:
+                    amount.source_unit = original_unit
+                tokens = tokens[count:]
+                if tokens and tokens[0].casefold() == "of":
+                    tokens.pop(0)
+                break
+    if amount and amount.kind == "measured" and not amount.unit and tokens and tokens[0].casefold().rstrip(".") in UNITS:
+        original_unit = tokens.pop(0).rstrip(".")
+        unit = UNITS[original_unit.casefold()]
         amount.unit = unit
+        if original_unit != unit:
+            amount.source_unit = original_unit
         if tokens and tokens[0].casefold() == "of":
             tokens.pop(0)
     if tokens and tokens[0].casefold() in PREPS:
@@ -129,7 +164,7 @@ def _interpret(text: str) -> Interpretation:
         if any(choice is None for choice in choices):
             # The specialist is useful for simple lines, but never infer complex
             # structures or convert opaque units from its scalar output.
-            if len(alternatives) == 1 and len(parts) == 1 and not re.search(r"[()×,;–—]|\b(?:each|divided|optional)\b", working, re.I):
+            if len(alternatives) == 1 and len(parts) == 1 and not re.search(r"[()×+,;–—]|\b(?:each|divided|optional|plus)\b", working, re.I):
                 candidate = specialist_parse(working)
                 if candidate["quantity"] is not None and candidate["unit"] and candidate["item"] != working:
                     choice = Choice(food=candidate["item"], amount=Amount(value=str(candidate["quantity"]), unit=candidate["unit"]))

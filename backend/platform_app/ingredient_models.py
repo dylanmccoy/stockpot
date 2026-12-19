@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 import re
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, model_serializer
 
 
 class IngredientModel(BaseModel):
@@ -18,7 +18,18 @@ class Amount(IngredientModel):
     min: str | None = None
     max: str | None = None
     unit: str | None = Field(default=None, max_length=80)
+    source_unit: str | None = Field(default=None, max_length=80)
     approximate: bool = False
+    sum: list["Amount"] | None = Field(default=None, min_length=2, max_length=20)
+
+    @model_serializer(mode="wrap")
+    def serialize_amount(self, handler):
+        data = handler(self)
+        if self.sum is None:
+            data.pop("sum", None)
+        if self.source_unit is None:
+            data.pop("source_unit", None)
+        return data
 
     @field_validator("value", "min", "max", mode="before")
     @classmethod
@@ -47,8 +58,26 @@ class Amount(IngredientModel):
 
     @model_validator(mode="after")
     def validate_shape(self):
+        if self.sum is not None:
+            if self.kind != "measured" or any(x is not None for x in (self.value, self.min, self.max, self.unit, self.source_unit)):
+                raise ValueError("Use a sum or a value/range")
+            if any(t.kind != "measured" or t.sum is not None for t in self.sum):
+                raise ValueError("Sum terms must be measured values or ranges")
+            from platform_app.measurements import unit_info
+            units = [unit_info(t.unit, "us_customary") for t in self.sum]
+            if not all(units) or len({u[1] for u in units}) != 1:
+                raise ValueError("Sum terms require compatible units")
+            return self
+        if self.source_unit is not None:
+            from platform_app.measurements import unit_info
+            raw, canonical = self.source_unit.strip().casefold().rstrip("."), (self.unit or "").casefold()
+            matches = all(unit_info(raw, region) == unit_info(canonical, region)
+                          for region in ("us_customary", "metric", "uk"))
+            known = unit_info(raw, "us_customary") or unit_info(canonical, "us_customary")
+            if not canonical or (not matches if known else raw not in (canonical, canonical + "s", canonical + "es")):
+                raise ValueError("Source unit must match the normalized unit in every convention")
         if self.kind != "measured":
-            if self.unit is not None or self.approximate:
+            if self.unit is not None or self.source_unit is not None or self.approximate:
                 raise ValueError("Unquantified amounts cannot have units or approximation")
             if any(x is not None for x in (self.value, self.min, self.max)):
                 raise ValueError("Unquantified amounts cannot have numbers")

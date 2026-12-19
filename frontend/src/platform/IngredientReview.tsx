@@ -8,7 +8,9 @@ type Amount = {
   min: string | null;
   max: string | null;
   unit: string | null;
+  source_unit?: string | null;
   approximate: boolean;
+  sum?: Amount[] | null;
 };
 type Choice = {
   id?: string | null;
@@ -32,10 +34,12 @@ const unspecified = (): Amount => ({
   kind: "unspecified", value: null, min: null, max: null, unit: null, approximate: false,
 });
 function amountLabel(amount: Amount): string {
+  if (amount.sum) return amount.sum.map(amountLabel).join(" + ");
   const value = amount.value ?? (amount.min && amount.max ? amount.min + "–" + amount.max : amount.kind);
-  return [amount.approximate ? "about" : "", value, amount.unit ?? ""].filter(Boolean).join(" ");
+  return [amount.approximate ? "about" : "", value, amount.source_unit ?? amount.unit ?? ""].filter(Boolean).join(" ");
 }
 function multiplyAmount(amount: Amount, factor: string): Amount {
+  if (amount.sum) return { ...amount, sum: amount.sum.map(term => multiplyAmount(term, factor)) };
   const fraction = (s: string): [bigint, bigint] => {
     if (s.length > 40 || !/^\d+(?:\.\d+|\/\d+)?$/.test(s)) throw new Error("Invalid amount");
     const [whole, denominator] = s.split("/");
@@ -75,7 +79,7 @@ function ChoicePicker({ initial, amount, onSelect }: { initial: string; amount: 
       {(!amount.unit || amount.unit.toLowerCase() !== pending.relationship?.requested_unit) &&
         <p role="status">The requested unit must match {pending.relationship?.requested_unit}.</p>}
       {error && <p role="alert">{error}</p>}
-      <button type="button" disabled={amount.kind !== "measured" || amount.unit?.toLowerCase() !== pending.relationship?.requested_unit}
+      <button type="button" disabled={amount.kind !== "measured" || !!amount.sum || amount.unit?.toLowerCase() !== pending.relationship?.requested_unit}
         onClick={() => {
         const factor = pending.relationship?.quantity_factor;
         const unit = pending.relationship?.substitute_unit;
@@ -99,8 +103,8 @@ const blankChoice = (): Choice => ({
   form_constraint: null, purpose: null, notes: null,
 });
 
-function AmountFields({ label, amount, onChange }: {
-  label: string; amount: Amount; onChange: (amount: Amount) => void;
+function AmountFields({ label, amount, onChange, allowSum = true }: {
+  label: string; amount: Amount; onChange: (amount: Amount) => void; allowSum?: boolean;
 }) {
   return <fieldset>
     <legend>{label}</legend>
@@ -113,13 +117,30 @@ function AmountFields({ label, amount, onChange }: {
       <option value="to_taste">To taste</option>
       <option value="as_needed">As needed</option>
     </select></label>
-    {amount.kind === "measured" && <>
+    {amount.kind === "measured" && allowSum && <label><input type="checkbox" checked={!!amount.sum} onChange={e => {
+      onChange(e.target.checked ? { ...unspecified(), kind: "measured", sum: [
+        { ...unspecified(), kind: "measured", value: "1", unit: amount.unit },
+        { ...unspecified(), kind: "measured", value: "1", unit: amount.unit },
+      ] } : { ...unspecified(), kind: "measured", value: "1" });
+    }} /> Sum of amounts</label>}
+    {amount.sum && <><label><input type="checkbox" checked={amount.approximate} onChange={e =>
+      onChange({ ...amount, approximate: e.target.checked })} /> Approximate total</label>
+      {amount.sum.map((term, index) => <div key={index}>
+      <AmountFields label={"Term " + (index + 1)} amount={term} allowSum={false} onChange={next =>
+        onChange({ ...amount, sum: amount.sum!.map((t, i) => i === index ? next : t) })} />
+      {amount.sum!.length > 2 && <button type="button" onClick={() =>
+        onChange({ ...amount, sum: amount.sum!.filter((_, i) => i !== index) })}>Remove term</button>}
+    </div>)}
+      {amount.sum.length < 20 && <button type="button" onClick={() => onChange({ ...amount,
+        sum: [...amount.sum!, { ...unspecified(), kind: "measured", value: "1" }] })}>Add term</button>}
+    </>}
+    {amount.kind === "measured" && !amount.sum && <>
       <label><input type="checkbox" checked={amount.min !== null} onChange={e => onChange({
         ...amount, value: e.target.checked ? null : "1", min: e.target.checked ? "1" : null, max: e.target.checked ? "2" : null,
       })} /> Range</label>
       {(amount.min !== null ? ["min", "max"] as const : ["value"] as const).map(k =>
         <label key={k}>{k}<input value={amount[k] ?? ""} onChange={e => onChange({ ...amount, [k]: e.target.value })} /></label>)}
-      <label>Unit<input value={amount.unit ?? ""} onChange={e => onChange({ ...amount, unit: e.target.value || null })} /></label>
+      <label>Unit<input value={amount.unit ?? ""} onChange={e => onChange({ ...amount, unit: e.target.value || null, source_unit: null })} /></label>
       <label><input type="checkbox" checked={amount.approximate} onChange={e => onChange({ ...amount, approximate: e.target.checked })} /> Approximate</label>
     </>}
   </fieldset>;
@@ -191,7 +212,8 @@ export function IngredientReview({ line, onApply }: {
                   <ChoicePicker key={requestedFood} initial={requestedFood} amount={requestedAmount} onSelect={(food, factor, unit) => {
                     const target = food.relationship?.target_name ?? requestedFood;
                     change({ ...choice, food: food.name, food_id: food.id, selection_evidence: food.selection_evidence ?? null,
-                      amount: factor ? { ...multiplyAmount(requestedAmount, factor), unit: unit ?? requestedAmount.unit } : requestedAmount,
+                      amount: factor ? { ...multiplyAmount(requestedAmount, factor), unit: unit ?? requestedAmount.unit,
+                        source_unit: null } : requestedAmount,
                       substitution: factor && food.relationship ? {
                         relation_id: food.relationship.id, requested_food: target, requested_form: food.relationship.target_form || null,
                         requested_amount: requestedAmount, quantity_factor: factor,
@@ -201,22 +223,8 @@ export function IngredientReview({ line, onApply }: {
                       } : null });
                   }} />
                 </details>
-                {!choice.substitution && <><label>Amount kind<select value={amount.kind} onChange={e => {
-                  const kind = e.target.value as Amount["kind"];
-                  change({ ...choice, amount: { ...unspecified(), kind, value: kind === "measured" ? "1" : null } });
-                }}>
-                  <option value="unspecified">Unspecified</option>
-                  <option value="to_taste">To taste</option>
-                  <option value="as_needed">As needed</option>
-                  <option value="measured">Measured</option>
-                </select></label>
-                {amount.kind === "measured" && <>
-                  <label><input type="checkbox" checked={amount.min !== null} onChange={e => change({ ...choice, amount: { ...amount, value: e.target.checked ? null : "1", min: e.target.checked ? "1" : null, max: e.target.checked ? "2" : null } })} /> Range</label>
-                  {(amount.min !== null ? ["min", "max"] as const : ["value"] as const).map(k =>
-                    <label key={k}>{k}<input value={amount[k] ?? ""} onChange={e => change({ ...choice, amount: { ...amount, [k]: e.target.value } })} /></label>)}
-                  <label>Unit<input value={amount.unit ?? ""} onChange={e => change({ ...choice, amount: { ...amount, unit: e.target.value || null } })} /></label>
-                  <label><input type="checkbox" checked={amount.approximate} onChange={e => change({ ...choice, amount: { ...amount, approximate: e.target.checked } })} /> Approximate</label>
-                </>}</>}
+                {!choice.substitution && <AmountFields label="Amount" amount={amount} onChange={next =>
+                  change({ ...choice, amount: next })} />}
                 <label>Size<input value={choice.size ?? ""} onChange={e => change({ ...choice, size: e.target.value || null })} /></label>
                 <label>Preparation, comma separated<input value={choice.preparation.join(",")} onChange={e => change({ ...choice, preparation: e.target.value.split(",").map(s => s.trim()) })} /></label>
                 <label>Form constraint<input value={choice.form_constraint ?? ""} onChange={e => change({ ...choice, form_constraint: e.target.value || null })} /></label>

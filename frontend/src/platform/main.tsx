@@ -17,7 +17,7 @@ import {
 } from "./api";
 import { ImportWorkspace } from "./ImportWorkspace";
 import { HistoryPanel } from "./HistoryPanel";
-import { MeasurementPanel } from "./MeasurementPanel";
+import { MeasurementPanel, type MeasurementHandle } from "./MeasurementPanel";
 
 type InterchangeView = {
   mode: "import" | "edit" | "export";
@@ -61,6 +61,7 @@ export function App() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [saveReason, setSaveReason] = useState("");
+  const measurementPanel = useRef<MeasurementHandle>(null);
   const running = useRef(false);
   const pending = useRef<{ signature: string; id: string } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -531,6 +532,10 @@ export function App() {
                 const renderItem = (l: Line) => (
                   <li key={l.id}>
                     {l.text}
+                    {l.id && !l.unresolved && !l.interpretation?.needs_review &&
+                      (!l.interpretation?.source_text || l.interpretation.source_text === l.text) && !!l.interpretation?.requirements.length &&
+                      <button type="button" onClick={() => measurementPanel.current?.openLine(l.id!)} aria-label={"Convert quantity for " + l.text + " (ingredient " +
+                        (current.document.ingredients.findIndex(item => item.id === l.id) + 1) + ")"}>Convert quantity</button>}
                     {(l.interpretation?.needs_review || (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
                       <span className="unresolved-tag"> (interpretation needs review)</span>}
                     {!!l.interpretation?.unresolved.length && <span className="unresolved-tag"> (partial interpretation)</span>}
@@ -605,7 +610,8 @@ export function App() {
                   </>
                 );
               })()}
-              <MeasurementPanel key={current.id + current.revision_id} recipe={current} onUnauthorized={clearSession} />
+              <MeasurementPanel key={current.id + current.revision_id} panelRef={measurementPanel} recipe={current} onUnauthorized={clearSession}
+                onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />
               {current.source_import_id && (
                 <button
                   onClick={() => {

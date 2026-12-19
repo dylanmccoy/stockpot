@@ -30,7 +30,8 @@ ALIASES = {"gram": "g", "grams": "g", "kilogram": "kg", "kilograms": "kg",
            "tablespoon": "tbsp", "tablespoons": "tbsp", "tbs": "tbsp",
            "teaspoon": "tsp", "teaspoons": "tsp", "fluid ounce": "fl oz",
            "fluid ounces": "fl oz", "pints": "pint", "quarts": "quart",
-           "gallons": "gallon", "units": "unit"}
+           "gallons": "gallon", "units": "unit", "pint": "pint", "quart": "quart",
+           "gallon": "gallon", "dozens": "dozen", "unit": "unit"}
 
 
 def unit_info(raw, convention):
@@ -82,12 +83,37 @@ def compatible_units(bucket):
 def convert_amount(amount, convention, mode, scale=F(1), target=None):
     if amount.get("kind", "measured") != "measured":
         return {"text": amount.get("kind", "unspecified").replace("_", " "), "units": [], "estimated": False}
+    if amount.get("sum"):
+        terms = amount["sum"]
+        if mode == "original" and not target:
+            parts = [convert_amount(t, convention, "original", scale) for t in terms]
+            infos = [unit_info(t.get("unit"), convention) for t in terms]
+            choices = compatible_units(infos[0][1]) if all(infos) and len({i[1] for i in infos}) == 1 else []
+            return {"text": " + ".join(p["text"] for p in parts), "units": choices, "estimated": bool(amount.get("approximate")) or any(p["estimated"] for p in parts)}
+        infos = [unit_info(t.get("unit"), convention) for t in terms]
+        if not all(infos) or len({i[1] for i in infos}) != 1:
+            if target:
+                raise ValueError("Sum requires compatible units")
+            parts = [convert_amount(t, convention, "original", scale) for t in terms]
+            return {"text": " + ".join(p["text"] for p in parts), "units": [],
+                    "estimated": bool(amount.get("approximate")) or any(p["estimated"] for p in parts)}
+        # Use the original token for the base so explicit regional units retain their meaning.
+        base = terms[0]["unit"]
+        totals = []
+        for field, default in (("min", "value"), ("max", "value")):
+            totals.append(sum((F(str(t.get(default) or t[field])) * i[2] / infos[0][2] for t, i in zip(terms, infos)), F(0)))
+        combined = {"kind": "measured", "unit": base, "approximate": bool(amount.get("approximate")) or any(t.get("approximate") for t in terms)}
+        if totals[0] == totals[1]:
+            combined["value"] = str(totals[0])
+        else:
+            combined.update(min=str(totals[0]), max=str(totals[1]))
+        return convert_amount(combined, convention, mode, scale, target)
     source = unit_info(amount.get("unit"), convention)
     values = [amount.get("value")] if amount.get("value") is not None else [amount.get("min"), amount.get("max")]
     values = [F(str(v)) * scale for v in values if v is not None]
     if not values:
         return {"text": "unspecified", "units": [], "estimated": False}
-    raw = amount.get("unit") or ""
+    raw = amount.get("source_unit") or amount.get("unit") or ""
     choices = []
     if source:
         _, bucket, factor = source
@@ -133,6 +159,7 @@ class Presentation(BaseModel):
     override: Convention | None = None
     scale: str = Field(default="1", min_length=1, max_length=20)
     units: dict[str, str] = Field(default_factory=dict, max_length=500)
+    revision_id: str | None = Field(default=None, max_length=128)
 
 
 def scale_factor(raw):
@@ -156,13 +183,22 @@ def present(document, options):
     for line in document.get("ingredients", []):
         results = []
         interpretation = line.get("interpretation") or {}
-        if interpretation.get("needs_review") or line.get("unresolved"):
+        if (interpretation.get("needs_review") or line.get("unresolved")
+                or (interpretation.get("source_text") and interpretation["source_text"] != line.get("text"))):
             continue
         for req in interpretation.get("requirements", []):
             for choice in req["choices"]:
                 identity = choice.get("id")
                 if identity:
-                    results.append({"id": identity, "food": choice["food"], "requirement_id": req.get("id"), "optional": req.get("optional", False), **convert_amount(choice["amount"], convention, mode, scale, options.units.get(identity))})
+                    converted = convert_amount(choice["amount"], convention, mode, scale, options.units.get(identity))
+                    if choice.get("size") and not unit_info(choice["amount"].get("unit"), convention):
+                        size = choice["size"]
+                        if choice["amount"].get("unit"):
+                            shown_unit = choice["amount"].get("source_unit") or choice["amount"]["unit"]
+                            converted["text"] = converted["text"].replace(shown_unit, size + " " + shown_unit, 1)
+                        else:
+                            converted["text"] += " " + size
+                    results.append({"id": identity, "food": choice["food"], "requirement_id": req.get("id"), "optional": req.get("optional", False), **converted})
         lines[line["id"]] = results
     return {"version": VERSION, "convention": convention,
             "basis": "override" if options.override else "source" if explicit else "fallback",
@@ -171,6 +207,8 @@ def present(document, options):
 
 def sum_amounts(amounts, convention, target):
     """Sum compatible measured terms once; never combine mass and volume."""
+    estimated = any(a.approximate or any(t.approximate for t in (a.sum or [])) for a in amounts)
+    amounts = [term for amount in amounts for term in (amount.sum or [amount])]
     if not amounts or any(a.kind != "measured" for a in amounts):
         raise ValueError("Only measured terms can be summed")
     dest = unit_info(target, convention)
@@ -186,7 +224,7 @@ def sum_amounts(amounts, convention, target):
         highs.append(F(amount.value or amount.max) * ratio)
     low, high = sum(lows, F(0)), sum(highs, F(0))
     return {"min": str(low), "max": str(high), "unit": target,
-            "estimated": any(a.approximate for a in amounts)}
+            "estimated": estimated}
 
 class Temperature(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -222,10 +260,8 @@ class PersonalUnits(BaseModel):
 
 def read_personal_units(connection, actor):
     from platform_app.database import one
-    row = one(connection, """SELECT json_extract(envelope, '$.result') AS mode
-        FROM observations WHERE household_id = :household AND actor_id = :actor
-        AND json_extract(envelope, '$.action') = 'display.personal_units'
-        ORDER BY rowid DESC LIMIT 1""", household=actor["household_id"], actor=actor["id"])
+    row = one(connection, """SELECT mode FROM personal_display_preferences
+        WHERE user_id = :actor""", actor=actor["id"])
     return {"mode": row["mode"] if row else "original"}
 
 
@@ -240,6 +276,9 @@ def remember_personal_units(engine, actor, payload):
         prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
         if prior is not None:
             return prior
+        execute(connection, """INSERT INTO personal_display_preferences (user_id, mode)
+            VALUES (:actor, :mode) ON CONFLICT(user_id) DO UPDATE SET mode = excluded.mode""",
+            actor=actor["id"], mode=payload.mode)
         result = {"mode": payload.mode}
         record(connection, payload.operation_id, "display.personal_units", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),

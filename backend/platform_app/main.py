@@ -210,6 +210,8 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def recipe_measurements(recipe_id: str, payload: Presentation, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             recipe = read_recipe(connection, actor, recipe_id)
+            if payload.revision_id is not None and payload.revision_id != recipe["revision_id"]:
+                raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
             if payload.mode == "personal" and payload.personal is None:
                 payload = payload.model_copy(update={"personal": read_personal_units(connection, actor)["mode"]})
         try:
