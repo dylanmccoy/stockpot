@@ -110,7 +110,7 @@ def test_v2_migration(tmp_path):
         c.execute("INSERT INTO households VALUES ('existing')")
     engine = open_database(path)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 10
+        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 11
         assert c.execute(text("SELECT id FROM households")).scalar_one() == "existing"
     engine.dispose()
 
@@ -332,7 +332,7 @@ def test_v3_backup_and_migration_preserve_prompt_exchanges(tmp_path):
     stage_restore(backup["manifest_path"], restored)
     engine = open_database(restored)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 10
+        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 11
         assert c.execute(text("SELECT base_revision FROM prompt_exchanges WHERE id = 'exchange'")).scalar_one() == "rev"
         assert c.execute(text("SELECT archived FROM recipes WHERE id = 'recipe'")).scalar_one() == 0
     engine.dispose()

@@ -234,3 +234,36 @@ def test_estimate_requires_approval_and_marks_stock_uncertain(tmp_path):
         change = client.get("/api/stock/history/food:flour", headers=auth).json()[0]
         assert change["after_value"] == "900" and change["estimated"]
 
+
+
+def test_stock_becoming_estimated_requires_approval_and_records_certainty(tmp_path):
+    with TestClient(create_app(tmp_path / "cook.sqlite", "fixture")) as client:
+        auth = setup(client)
+        stock(client, auth, "flour", "1000")
+        r = recipe(client, auth, [("flour", "100")])
+        first = review(client, auth, r, "review1")
+        second = review(client, auth, r, "review2")
+        changed = client.post("/api/stock/change", headers=auth, json={"operation_id": "estimate",
+            "food_id": "food:flour", "action": "recalibrate", "expected_version": 1,
+            "unit": "g", "amount": "900", "estimated": True, "reason": "Approximate count"})
+        assert changed.status_code == 200
+        skipped = finish(client, auth, first, "skip")
+        assert skipped.json()["effects"][0]["reason"] == "Current stock is estimated; approval required"
+        accepted = finish(client, auth, second, "accept", edits=[{
+            "requirement_id": second["rows"][0]["requirement_id"], "accept_estimate": True}])
+        assert accepted.status_code == 201, accepted.text
+        assert accepted.json()["effects"][0]["changes"][0]["estimated"]
+        assert client.get("/api/stock/history/food:flour", headers=auth).json()[0]["estimated"]
+
+
+def test_pending_reviews_resume_only_for_owner_and_disappear_after_completion(tmp_path):
+    with TestClient(create_app(tmp_path / "cook.sqlite", "fixture")) as client:
+        auth = setup(client)
+        stock(client, auth, "flour", "100")
+        r = recipe(client, auth, [("flour", "100")])
+        current = review(client, auth, r, "review")
+        path = "/api/recipes/" + r["id"] + "/cook-reviews"
+        assert client.get(path, headers=auth).json() == [current]
+        assert finish(client, auth, current, "complete").status_code == 201
+        assert client.get(path, headers=auth).json() == []
+

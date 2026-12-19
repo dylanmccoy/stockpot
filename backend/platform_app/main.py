@@ -269,6 +269,11 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def review_cook(recipe_id: str, payload: cook_records.Review, actor=Depends(authenticate)):
         return cook_records.review(engine, actor, recipe_id, payload)
 
+    @app.get("/api/recipes/{recipe_id}/cook-reviews")
+    def pending_cook_reviews(recipe_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return cook_records.pending(connection, actor, recipe_id)
+
     @app.delete("/api/cook-reviews/{review_id}")
     def cancel_cook_review(review_id: str, actor=Depends(authenticate)):
         return cook_records.cancel(engine, actor, review_id)

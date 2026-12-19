@@ -12,7 +12,7 @@ const result = { id: "cook", effects: [{ requirement_id: "flour", food: "Wheat f
   requested: "800", actual: "800", reason: "Deducted", note: "" }], rating: 4, feedback: "Good", discrepancies: "", retained: "" };
 beforeEach(() => { vi.resetAllMocks(); sessionStorage.setItem("platform-token", "token"); });
 test("review records feedback and resets fields for the next cook", async () => {
-  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce(review).mockResolvedValueOnce(result).mockResolvedValueOnce(review);
+  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce(review).mockResolvedValueOnce(result).mockResolvedValueOnce(review);
   const user = userEvent.setup();
   render(<CookReviewPanel recipeId="recipe" revision="revision" currentRevision="revision" version={0}
     choices={{ flour: ["choice", "food:flour"] }} disabled={false} onPropose={vi.fn()} onUnauthorized={vi.fn()} />);

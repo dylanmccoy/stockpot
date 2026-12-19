@@ -142,6 +142,7 @@ def complete(engine, actor, payload):
                 effect["reason"] = "Stock is not quantity tracked"
                 continue
             remaining = requested
+            unapproved_current = False
             for resource in row.get("deduction_resources", []):
                 key = resource["key"]
                 factor = Fraction(resource["factor"])
@@ -150,7 +151,10 @@ def complete(engine, actor, payload):
                 balance = one(c, """SELECT * FROM stock_balances WHERE household_id=:h AND food_id=:f
                     AND unit=:u AND state=:s AND basis=:b""", h=actor["household_id"], f=food,
                     u=key[1], s=key[2], b=key[3])
-                if not balance or balance["stale"] or (balance["estimated"] and not (edit and edit.accept_estimate)):
+                if not balance or balance["stale"]:
+                    continue
+                if balance["estimated"] and not (edit and edit.accept_estimate):
+                    unapproved_current = True
                     continue
                 before = Fraction(balance["value"])
                 amount = min(before, remaining / factor)
@@ -161,13 +165,14 @@ def complete(engine, actor, payload):
                     state=key[2], basis=key[3], estimated=bool(row["estimated"] or resource.get("estimated")),
                     reason="Cook " + record_id))
                 effect["changes"].append({"id": changed["id"], "unit": key[1], "before": str(before),
-                                          "after": changed["value"], "amount": str(amount), "estimated": bool(row["estimated"] or resource.get("estimated")),
+                                          "after": changed["value"], "amount": str(amount), "estimated": changed["estimated"],
                                           "conversion": resource.get("conversion"), "factor": resource["factor"]})
                 remaining -= amount * factor
                 if not remaining:
                     break
             effect["actual"] = str(requested - remaining)
-            effect["reason"] = "Current stock limited deduction" if remaining else "Deducted"
+            effect["reason"] = ("Current stock is estimated; approval required" if remaining and unapproved_current else
+                                "Current stock limited deduction" if remaining else "Deducted")
         result = {"id": record_id, "review_id": payload.review_id, "recipe_id": review["recipe_id"],
                   "revision_id": review["revision_id"], "effects": effects, "discrepancies": payload.discrepancies,
                   "retained": payload.retained, "rating": payload.rating, "feedback": payload.feedback,
@@ -182,8 +187,10 @@ def complete(engine, actor, payload):
             known = any(o["status"] in ("sufficient", "short", "out", "low", "available", "always") for o in row["options"])
             selection = snapshot["plan"]["selections"].get(row["requirement_id"], {})
             edit = edits.get(row["requirement_id"])
-            deliberate = bool(selection.get("explicit") or (edit and (edit.accept_estimate or edit.skip or
-                (edit.amount is not None and edit.amount != row["requested"]))))
+            deliberate = bool(selection.get("explicit") or (edit and (edit.accept_estimate or
+                edit.skip != row["default_skip"] or edit.note or edit.proposed_text or
+                (edit.amount is not None and row["requested"] is not None and
+                 Fraction(edit.amount) != Fraction(row["requested"])))))
             record(c, payload.operation_id, "cook.consume." + row["requirement_id"], Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
                 action="cook.consume", source=review["recipe_id"], revision=review["revision_id"],
@@ -243,4 +250,13 @@ def cancel(engine, actor, review_id):
                 removed=encode({"_removed": True}), actor=actor["id"], id=review_id)
         execute(c, "DELETE FROM cook_reviews WHERE id=:id", id=review_id)
         return {"cancelled": True}
+
+
+def pending(c, actor, recipe_id):
+    cook_plan.read_recipe(c, actor, recipe_id)
+    rows = execute(c, """SELECT snapshot FROM cook_reviews r WHERE r.recipe_id=:recipe
+        AND r.actor_id=:actor AND r.household_id=:h
+        AND NOT EXISTS (SELECT 1 FROM cook_records c WHERE c.review_id=r.id) ORDER BY r.rowid DESC""",
+        recipe=recipe_id, actor=actor["id"], h=actor["household_id"]).mappings()
+    return [json.loads(row["snapshot"])["review"] for row in rows]
 

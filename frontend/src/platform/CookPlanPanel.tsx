@@ -215,9 +215,9 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
         </li>)}</ol>
         {!!plan.adjustments?.length && <><h4>Plan adjustments</h4><ul>{plan.adjustments.map((a, i) => <li key={i}>{a}</li>)}</ul></>}
         <p>Steps retain the source wording. Check adjustments against each step, especially when quantities or substitutions are mentioned.</p>
-        <CookReviewPanel recipeId={recipe.id} revision={plan.revision_id} currentRevision={recipe.revision_id} version={plan.version}
+        {plan.stock_check && <CookReviewPanel recipeId={recipe.id} revision={plan.revision_id} currentRevision={recipe.revision_id} version={plan.version}
           choices={Object.fromEntries((plan.stock_check?.rows ?? []).map(r => [r.requirement_id, [r.choice_id, r.food_id]]))}
-          disabled={busy || dirty || !!recipe.archived} onPropose={onPropose ?? (() => {})} onUnauthorized={onUnauthorized} />
+          disabled={busy || dirty || !!recipe.archived} onPropose={onPropose ?? (() => {})} onUnauthorized={onUnauthorized} />}
         <button disabled={busy} onClick={() => void perform(load)}>Reload saved plan</button>
         {!!plan.version && (confirmDiscard ? <div>
           <p>Discard your saved choices and return to the current recipe?</p>

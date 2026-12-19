@@ -144,7 +144,7 @@ def test_v4_migration_preserves_existing_data(tmp_path):
         c.execute("INSERT INTO households VALUES ('old')")
     engine = open_database(db)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 10
+        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 11
         assert c.execute(text("SELECT id FROM households")).scalar_one() == "old"
         assert c.execute(text("SELECT count(*) FROM foods WHERE status='curated'")).scalar_one() >= 10
     engine.dispose()
