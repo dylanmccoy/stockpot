@@ -394,7 +394,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
 
     @app.post("/api/imports/{import_id}/candidate")
     def choose_candidate(import_id: str, payload: Candidate, actor=Depends(authenticate)):
-        return select_candidate(engine, actor, import_id, payload)
+        return select_candidate(engine, actor, import_id, payload, inference=inference)
 
     @app.put("/api/imports/{import_id}")
     def correct_import(import_id: str, payload: Correction, actor=Depends(authenticate)):

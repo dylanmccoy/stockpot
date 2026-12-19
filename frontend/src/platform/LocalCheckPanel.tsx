@@ -25,7 +25,7 @@ const ACTIVE = ["pending", "running", "waiting", "submitted"];
 const RETRYABLE = ["failed", "cancelled", "needs_attention"];
 const POLL_MS = 3000;
 
-function describe(stage: Stage) {
+function statusText(stage: Stage) {
   switch (stage.state) {
     case "pending":
       return "Queued to send.";
@@ -143,7 +143,7 @@ export function LocalCheckPanel({
           which may keep it. You can save the draft without waiting.
         </p>
       )}
-      {stage && <p role="status">{describe(stage)}</p>}
+      {stage && <p role="status">{statusText(stage)}</p>}
       {owed && check && !check.worker.alive && (
         <p>The background worker is not running, so nothing will progress.</p>
       )}

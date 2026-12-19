@@ -1,6 +1,6 @@
 """A loopback stand-in for the local queue. It speaks the original broker contract.
 
-`dedup=True` adds the idempotency-key behaviour of the upgraded broker.
+`dedup=True` adds the upgraded broker's idempotency keys and cancel replies.
 """
 
 import json
@@ -70,6 +70,8 @@ class FakeQueue:
                 if job and job["status"] == "queued":
                     job["status"] = "cancelled"
                     return self.reply(200, {"cancelled": True, "job_id": job["id"]})
+                if queue.dedup and job:
+                    return self.reply(200, {"cancelled": False, "status": job["status"], "job_id": job["id"]})
                 return self.reply(404, {"cancelled": False})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

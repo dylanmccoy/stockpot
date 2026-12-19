@@ -99,8 +99,14 @@ class Worker:
                 kind = "submit"
                 try:
                     work = self._request(connection, stage)
-                except selection.TooLarge as error:
+                except selection.NotSendable as error:
                     self._finish(connection, stage, "skipped", problem="not_sendable", detail=str(error))
+                    return None
+                except Exception:
+                    # Left pending, this stage would stay first in line and block every other one.
+                    log.exception("Cannot prepare stage %s", stage["id"])
+                    self._finish(connection, stage, "failed", problem="internal_error",
+                                 detail="The check could not be prepared.")
                     return None
                 if work is None:
                     self._finish(connection, stage, "skipped", problem="unknown_task",
@@ -136,6 +142,10 @@ class Worker:
     def _release(self, connection, stage, **values):
         self._update(connection, stage["id"], lease_token=None, lease_until=None, **values)
 
+    def _retry_later(self, connection, stage, **values):
+        self._release(connection, stage, backoff=stage["backoff"] + 1,
+                      next_at=self._delay(stage["backoff"]), **values)
+
     def _submit(self, stage, request):
         try:
             job_id, failure = queue_client.submit(self.provider, request), None
@@ -155,8 +165,8 @@ class Worker:
                 self._release(connection, current, state="submitted", external_id=job_id,
                               backoff=0, next_at=self._delay(0))
             elif isinstance(failure, queue_client.NotSent):
-                self._release(connection, current, state="waiting", problem="queue_unreachable", detail=str(failure),
-                              backoff=current["backoff"] + 1, next_at=self._delay(current["backoff"]))
+                self._retry_later(connection, current, state="waiting", problem="queue_unreachable",
+                                  detail=str(failure))
             elif isinstance(failure, queue_client.Rejected):
                 self._finish(connection, current, "failed", problem="rejected", detail=str(failure))
             else:
@@ -177,8 +187,7 @@ class Worker:
             elif isinstance(failure, queue_client.Oversized):
                 self._finish(connection, current, "failed", problem="response_too_large", detail=str(failure))
             elif failure:
-                self._release(connection, current, problem="poll_failed", detail=str(failure),
-                              backoff=current["backoff"] + 1, next_at=self._delay(current["backoff"]))
+                self._retry_later(connection, current, problem="poll_failed", detail=str(failure))
             else:
                 self._apply(connection, current, view)
 
@@ -195,8 +204,8 @@ class Worker:
                          provider_status=status, execution=execution)
         else:
             # Queued, running or back to queued after preemption. None of these is a failure.
-            self._release(connection, stage, provider_status=status[:40], execution=execution, problem=None,
-                          detail=None, backoff=stage["backoff"] + 1, next_at=self._delay(stage["backoff"]))
+            self._retry_later(connection, stage, provider_status=status[:40], execution=execution,
+                              problem=None, detail=None)
 
     def _complete(self, connection, stage, view, execution):
         values = {"provider_status": "completed", "execution": execution}
@@ -227,8 +236,7 @@ class Worker:
             if not current:
                 return
             if confirmed is None:
-                self._release(connection, current, backoff=current["backoff"] + 1,
-                              next_at=self._delay(current["backoff"]))
+                self._retry_later(connection, current)
             else:
                 self._release(connection, current, remote_cancel="confirmed" if confirmed else "unconfirmed")
 
@@ -239,7 +247,7 @@ def _reported(view):
 
 
 def _execution(view):
-    """Requested identity is on the record. Executed identity needs a fingerprint."""
+    """What the queue reports. Nothing here can verify it, so the executed model stays unknown."""
     reported = _reported(view)
 
     def elapsed(start, end):
@@ -251,7 +259,7 @@ def _execution(view):
     alias = reported.get("model_alias") if isinstance(reported.get("model_alias"), str) else None
     fingerprint = reported.get("artifact_fingerprint")
     return {
-        "executed_model": alias if alias and isinstance(fingerprint, str) else None,
+        "executed_model": None,
         "reported_model": alias,
         "fingerprint": fingerprint if isinstance(fingerprint, str) else None,
         "queue_seconds": elapsed("created_at", "started_at"),

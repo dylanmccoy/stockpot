@@ -22,6 +22,8 @@ from platform_app.selection_benchmark import replay
 from platform_app.worker import ALREADY_RUNNING, Worker, claim_single_instance, run, supervise
 from tests.fake_queue import FakeQueue
 from tests.test_platform_p01 import register
+from tests.test_platform_p03 import page
+from tests.test_platform_p17 import quantity
 
 PAGE = b"<h1>Soup</h1><h2>Ingredients</h2><ul><li>1 cup water</li><li>Salt</li></ul><h2>Steps</h2><ol><li>Simmer</li></ol>"
 # Block locators of PAGE: 0 Soup, 1 Ingredients, 2 water, 3 Salt, 4 Steps, 5 Simmer
@@ -396,6 +398,15 @@ def test_edits_stay_responsive_while_queue_call_blocks(client, auth, queue, cloc
                 "document": {**recipe["document"], "title": "Toast " + step}})
             assert saved.status_code == 200, saved.text
             recipe = saved.json()
+            quantity(client, auth, "food:butter" if step == "submit" else "food:flour", "100")
+            plan = client.get(f"/api/recipes/{recipe['id']}/cook-plan", headers=auth).json()
+            reviewed = client.post(f"/api/recipes/{recipe['id']}/cook-reviews", headers=auth, json={
+                "operation_id": "review-" + step, "version": plan["version"],
+                "revision_id": plan["revision_id"], "choices": {}})
+            assert reviewed.status_code == 201, reviewed.text
+            cooked = client.post("/api/cooks", headers=auth,
+                                 json={"operation_id": "cook-" + step, "review_id": reviewed.json()["id"]})
+            assert cooked.status_code == 201, cooked.text
             assert time.monotonic() - started < 2 and not blocked.done()
             assert stage_of(client, auth, draft)["id"]
             queue.gate.set()
@@ -581,7 +592,8 @@ def test_execution_identity_and_timing(client, auth, queue, clock, worker):
     stage = finish(client, auth, queue, clock, worker, created_at=100.0, started_at=130.0, finished_at=134.5,
                    resolved_model="Qwen", provenance={"model_alias": "Qwen", "artifact_fingerprint": "sha256:ab"})
     assert stage["requested"]["model_policy"] == "default"
-    assert stage["execution"] == {"executed_model": "Qwen", "reported_model": "Qwen", "fingerprint": "sha256:ab",
+    # The broker's fingerprint is a hash of the configured file, not proof of what ran.
+    assert stage["execution"] == {"executed_model": None, "reported_model": "Qwen", "fingerprint": "sha256:ab",
                                   "queue_seconds": 30.0, "compute_seconds": 4.5}
 
 
@@ -698,6 +710,7 @@ def test_request_is_idempotent_and_checks_what_was_seen(client, auth, queue, clo
     assert ask(client, auth, draft, None, "stale").status_code == 409
     second = ask(client, auth, draft, first).json()["stage"]
     assert ask(client, auth, draft, first).json()["stage"]["id"] == second["id"]
+    assert ask(client, auth, draft, second["id"]).status_code == 409  # same key, different input
     assert len(check(client, auth, draft)["attempts"]) == 2
     another = capture(client, auth, key="other", body=PAGE + b"<p>x</p>")
     assert ask(client, auth, another, None).status_code == 409  # key reused for another import
@@ -714,11 +727,17 @@ def test_migrates_v11_database(tmp_path, queue):
         connection.execute(text("DROP TABLE import_stages"))
         connection.execute(text("UPDATE platform_version SET version = 11"))
     app.state.engine.dispose()
-    app = create_app(path, "fixture-code", inference=Provider(queue.url))
-    with TestClient(app) as client:
-        assert client.get(f"/api/imports/{draft['id']}", headers=auth).json() == draft
-        assert check(client, auth, draft)["stage"] is None
-    app.state.engine.dispose()
+    backup = create_platform_backup(path, tmp_path / "old-backups")
+    assert backup["manifest"]["platform_db_version"] == 11
+    stage_restore(backup["manifest_path"], tmp_path / "staged.sqlite")
+    for database in (path, tmp_path / "staged.sqlite"):
+        app = create_app(database, "fixture-code", inference=Provider(queue.url))
+        with TestClient(app) as client:
+            token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
+            after = {"Authorization": "Bearer " + token}
+            assert client.get(f"/api/imports/{draft['id']}", headers=after).json() == draft
+            assert check(client, after, draft)["stage"] is None
+        app.state.engine.dispose()
 
 
 def test_restore_resumes_outstanding_work(tmp_path, client, auth, app, queue, clock, worker):
@@ -817,3 +836,32 @@ def test_hostile_answer_cannot_stall_the_stage(client, auth, queue, clock, worke
     drain(worker, clock)
     stage = stage_of(client, auth, draft)
     assert (stage["state"], stage["problem"]) == ("failed", "invalid_result")
+
+
+def test_one_broken_stage_does_not_block_others(app, client, auth, queue, clock, worker):
+    broken = capture(client, auth)
+    healthy = capture(client, auth, key="second", body=PAGE + b"<p>x</p>")
+    with write_transaction(app.state.engine) as connection:
+        connection.execute(text("UPDATE import_runs SET evidence = '{}' WHERE import_id = :id"), {"id": broken["id"]})
+    drain(worker, clock, 2)
+    stage = stage_of(client, auth, broken)
+    assert (stage["state"], stage["problem"]) == ("failed", "internal_error")
+    assert stage_of(client, auth, healthy)["state"] == "submitted"
+
+
+def test_candidate_import_gets_a_check(client, auth, queue):
+    draft = capture(client, auth, body=page())
+    chosen = client.post(f"/api/imports/{draft['id']}/candidate", headers=auth,
+                         json={"operation_id": "choose", "revision": draft["revision"], "index": 1})
+    assert chosen.status_code == 200, chosen.text
+    assert stage_of(client, auth, chosen.json())["state"] == "pending"
+
+
+def test_cancel_of_a_finished_job_is_confirmed(client, auth, queue, clock, worker):
+    queue.dedup = True  # the upgraded broker names the state it refused to cancel
+    draft = capture(client, auth)
+    drain(worker, clock)
+    queue.complete(ANSWER)
+    cancel(client, auth, draft, stage_of(client, auth, draft)["id"])
+    drain(worker, clock)
+    assert stage_of(client, auth, draft)["remote_cancel"] == "confirmed"

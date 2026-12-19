@@ -64,6 +64,7 @@ def queue_check(connection, actor, import_id, provider, *, request_key, choice, 
     stage = {
         "id": uid(), "household_id": actor["household_id"], "actor_id": actor["id"], "import_id": import_id,
         "task": selection.TASK, "attempt": attempt, "request_key": request_key,
+        "request_after": previous["id"] if previous else None,
         "client_key": client_key or f"{import_id}:{revision}:{selection.TASK}:{attempt}",
         "input_digest": source["digest"], "input_revision": revision, "output_kind": selection.OUTPUT_KIND,
         "versions": encode({**selection.VERSIONS, "preprocessing": evidence["version"]}),
@@ -71,9 +72,9 @@ def queue_check(connection, actor, import_id, provider, *, request_key, choice, 
         "created_at": timestamp(),
     }
     execute(connection, """INSERT INTO import_stages (id, household_id, actor_id, import_id, task, attempt,
-        request_key, client_key, input_digest, input_revision, output_kind, versions, requested, state,
+        request_key, request_after, client_key, input_digest, input_revision, output_kind, versions, requested, state,
         next_at, created_at, updated_at)
-        VALUES (:id, :household_id, :actor_id, :import_id, :task, :attempt, :request_key, :client_key,
+        VALUES (:id, :household_id, :actor_id, :import_id, :task, :attempt, :request_key, :request_after, :client_key,
         :input_digest, :input_revision, :output_kind, :versions, :requested, 'pending', 0,
         :created_at, :created_at)""", **stage)
     observe(connection, stage, "inference.requested", selection.TASK, choice)
@@ -84,10 +85,10 @@ def request_check(engine, actor, import_id, payload, provider):
         raise HTTPException(422, "Reserved operation key")
     with write_transaction(engine) as connection:
         source = _import(connection, actor, import_id)
-        prior = one(connection, "SELECT import_id FROM import_stages WHERE actor_id = :actor AND request_key = :key",
-                    actor=actor["id"], key=payload.operation_id)
+        prior = one(connection, """SELECT import_id, request_after FROM import_stages
+            WHERE actor_id = :actor AND request_key = :key""", actor=actor["id"], key=payload.operation_id)
         if prior:
-            if prior["import_id"] != import_id:
+            if (prior["import_id"], prior["request_after"]) != (import_id, payload.after):
                 raise HTTPException(409, "Operation key was used for different input")
             return
         if provider is None:

@@ -24,16 +24,16 @@ class Invalid(ValueError):
     pass
 
 
-class TooLarge(ValueError):
+class NotSendable(ValueError):
     pass
 
 
 def messages(spans):
     content = json.dumps([{"id": s["locator"], "text": s["text"]} for s in spans], ensure_ascii=False)
     if len(content) > MAX_PROMPT_CHARS:
-        raise TooLarge("Source is too large for one request.")
+        raise NotSendable("Source is too large for one request.")
     if not spans:
-        raise TooLarge("Source has no text to check.")
+        raise NotSendable("Source has no text to check.")
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}]
 
 

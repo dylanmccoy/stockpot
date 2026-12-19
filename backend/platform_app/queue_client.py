@@ -116,8 +116,8 @@ def poll(provider, job_id):
 
 
 def cancel(provider, job_id):
-    """True when the queue confirms cancellation. Older brokers cancel queued jobs only."""
+    """True when the queue confirms nothing more will run. Older brokers cancel queued jobs only."""
     status, value = _exchange(provider, "DELETE", "/queue/jobs/" + job_id)
     if status not in (200, 404):
         raise Uncertain("The local queue did not answer the cancellation.")
-    return value.get("cancelled") is True
+    return value.get("cancelled") is True or value.get("status") in ("completed", "failed", "cancelled")

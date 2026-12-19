@@ -313,7 +313,7 @@ def delete_import(engine, actor, import_id, key):
 
 
 
-def select_candidate(engine, actor, import_id, payload):
+def select_candidate(engine, actor, import_id, payload, *, inference=None):
     def action(connection):
         current = read_import(connection, actor, import_id)
         if current["revision"] != payload.revision:
@@ -346,6 +346,9 @@ def select_candidate(engine, actor, import_id, payload):
         execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=new_id)
         execute(connection, "INSERT INTO import_runs VALUES (:id, :import, :version, :evidence)",
                 id=uid(), **{"import": new_id}, version=selected["version"], evidence=encode(selected))
+        if inference:
+            queue_check(connection, actor, new_id, inference,
+                        request_key="internal:capture:" + new_id, choice="automatic")
         return read_import(connection, actor, new_id)
     receipt = operation(engine, actor, payload.operation_id,
                         ["candidate", import_id, payload.revision, payload.index], action)

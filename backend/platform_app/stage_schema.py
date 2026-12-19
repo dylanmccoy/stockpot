@@ -15,6 +15,7 @@ MIGRATION_12 = (
         task TEXT NOT NULL,
         attempt INTEGER NOT NULL,
         request_key TEXT NOT NULL,
+        request_after TEXT,
         client_key TEXT NOT NULL,
         input_digest TEXT NOT NULL,
         input_revision TEXT NOT NULL,
