@@ -101,7 +101,7 @@ def provision_accounts(
                 for username, password in accounts:
                     # Mirrors routers/auth.py::register's case-insensitive
                     # username check; kept inline rather than extracted into a
-                    # shared service (backend/CLAUDE.md: this is a boundary
+                    # shared service (backend/AGENTS.md: this is a boundary
                     # change, not a domain-service refactor).
                     existing = db.scalar(
                         select(User).where(

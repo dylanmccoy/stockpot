@@ -62,7 +62,7 @@ npm test           # vitest (watch);  npm run test:run for one-shot
 
 Run the backend and frontend in separate terminals during development. The
 frontend is wired against the real backend at runtime (no mock layer; MSW is
-test-only, per `frontend/CLAUDE.md`) for auth, recipes, inventory,
+test-only, per `frontend/AGENTS.md`) for auth, recipes, inventory,
 availability, cook + history, and grocery lists.
 
 **Current frontend limitation:** there is no screen for
