@@ -23,14 +23,14 @@ class StrictModel(BaseModel):
 
 
 class Group(StrictModel):
-    id: str | None = None
+    id: str | None = Field(default=None, min_length=1, max_length=128)
     title: str = Field(min_length=1, max_length=300)
 
 
 class Line(StrictModel):
-    id: str | None = None
+    id: str | None = Field(default=None, min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=4000)
-    group: str | None = None
+    group: str | None = Field(default=None, min_length=1, max_length=128)
     unresolved: bool = False
     optional: bool = False
 
@@ -191,18 +191,26 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
     return result
 
 
+def lookup_operation(connection, actor, operation_id, fingerprint):
+    """Return the cached response for an idempotent retry, or raise 409 on payload mismatch."""
+    prior = one(connection, """SELECT payload_hash, response FROM operations
+        WHERE actor_id = :actor AND operation_id = :operation""",
+        actor=actor["id"], operation=operation_id)
+    if not prior:
+        return None
+    if prior["payload_hash"] != fingerprint:
+        raise HTTPException(409, "Operation key was used for different input")
+    return json.loads(prior["response"])
+
+
 def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None):
     fingerprint = hashlib.sha256(encode({
         "recipe_id": recipe_id, **payload.model_dump()
     }).encode()).hexdigest()
     with (write_transaction(engine) if connection is None else nullcontext(connection)) as connection:
-        prior = one(connection, """SELECT payload_hash, response FROM operations
-            WHERE actor_id = :actor AND operation_id = :operation""",
-            actor=actor["id"], operation=payload.operation_id)
-        if prior:
-            if prior["payload_hash"] != fingerprint:
-                raise HTTPException(409, "Operation key was used for different input")
-            return json.loads(prior["response"])
+        cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
+        if cached is not None:
+            return cached
 
         current = None
         if recipe_id:

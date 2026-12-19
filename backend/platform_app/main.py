@@ -1,7 +1,6 @@
 """Private platform application. Run with an explicit, new database path."""
 
 import hashlib
-import json
 import os
 import secrets
 import time
@@ -27,7 +26,7 @@ from platform_app.interchange import (
     summarize_import,
     validate_for_edit,
 )
-from platform_app.recipes import Save, StrictModel, encode, execute, persist_document, read_recipe, save_recipe, uid
+from platform_app.recipes import Save, StrictModel, encode, execute, lookup_operation, persist_document, read_recipe, save_recipe, uid
 
 passwords = PasswordHash.recommended()
 
@@ -39,7 +38,7 @@ class Credentials(StrictModel):
 
 class InterchangePreview(StrictModel):
     format: Literal["yaml", "json"]
-    content: str = Field(max_length=262_144)
+    content: str
     mode: Literal["import", "edit"] = "import"
     recipe_id: str | None = None
     base_revision: str | None = None
@@ -48,13 +47,13 @@ class InterchangePreview(StrictModel):
 class InterchangeImport(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     format: Literal["yaml", "json"]
-    content: str = Field(max_length=262_144)
+    content: str
 
 
 class InterchangeEdit(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     format: Literal["yaml", "json"]
-    content: str = Field(max_length=262_144)
+    content: str
     base_revision: str = Field(min_length=1, max_length=128)
 
 
@@ -244,13 +243,9 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def import_interchange(payload: InterchangeImport, actor=Depends(authenticate)):
         fingerprint = hashlib.sha256(encode({"action": "import", **payload.model_dump()}).encode()).hexdigest()
         with write_transaction(engine) as connection:
-            prior = one(connection, """SELECT payload_hash, response FROM operations
-                WHERE actor_id = :actor AND operation_id = :operation""",
-                actor=actor["id"], operation=payload.operation_id)
-            if prior:
-                if prior["payload_hash"] != fingerprint:
-                    raise HTTPException(409, "Operation key was used for different input")
-                return json.loads(prior["response"])
+            cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
+            if cached is not None:
+                return cached
             try:
                 doc = parse_interchange(payload.format, payload.content)
             except InterchangeError as exc:
@@ -265,13 +260,9 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def edit_recipe_interchange(recipe_id: str, payload: InterchangeEdit, actor=Depends(authenticate)):
         fingerprint = hashlib.sha256(encode({"action": "edit_interchange", "recipe_id": recipe_id, **payload.model_dump()}).encode()).hexdigest()
         with write_transaction(engine) as connection:
-            prior = one(connection, """SELECT payload_hash, response FROM operations
-                WHERE actor_id = :actor AND operation_id = :operation""",
-                actor=actor["id"], operation=payload.operation_id)
-            if prior:
-                if prior["payload_hash"] != fingerprint:
-                    raise HTTPException(409, "Operation key was used for different input")
-                return json.loads(prior["response"])
+            cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
+            if cached is not None:
+                return cached
             current = read_recipe(connection, actor, recipe_id)
             if payload.base_revision != current["revision_id"]:
                 raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})

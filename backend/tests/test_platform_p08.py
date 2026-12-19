@@ -804,3 +804,152 @@ def test_p02_source_import_id_and_ordinary_editor_round_trip(client, app):
         assert connection.execute(
             text("SELECT count(*) FROM revisions WHERE recipe_id = :id"), {"id": recipe_id}
         ).scalar_one() == 3
+
+
+def test_over_262144_chars_nested_duplicate_key_and_1e309_overflow(client, app):
+    alice = register(client, "alice")
+    created = client.post(
+        "/api/interchange/import",
+        json={"operation_id": "seed", "format": "json", "content": CORE_JSON},
+        headers=alice,
+    ).json()
+
+    oversized = "version: 1\ntitle: " + ("x" * 262_145)
+    preview = client.post(
+        "/api/interchange/preview",
+        json={"format": "yaml", "content": oversized, "mode": "import"},
+        headers=alice,
+    )
+    assert preview.status_code == 200
+    assert preview.json()["valid"] is False
+    assert preview.json()["errors"][0]["path"] == "$"
+    assert preview.json()["errors"][0]["hint"]
+
+    imp = client.post(
+        "/api/interchange/import",
+        json={"operation_id": "big-imp", "format": "yaml", "content": oversized},
+        headers=alice,
+    )
+    assert imp.status_code == 422
+    assert imp.json()["detail"]["errors"][0]["path"] == "$"
+
+    edit = client.put(
+        f"/api/recipes/{created['id']}/interchange",
+        json={
+            "operation_id": "big-edit",
+            "format": "yaml",
+            "content": oversized,
+            "base_revision": created["revision_id"],
+        },
+        headers=alice,
+    )
+    assert edit.status_code == 422
+    assert edit.json()["detail"]["errors"][0]["path"] == "$"
+
+    # Nested JSON duplicate key reports non-misleading '$' path
+    nested_dup = '{"version":1,"title":"Soup","ingredients":[{"original":"a","original":"b"}]}'
+    with pytest.raises(InterchangeError) as dup_exc:
+        parse_interchange("json", nested_dup)
+    assert dup_exc.value.errors[0]["path"] == "$"
+    assert "duplicate key 'original'" in dup_exc.value.errors[0]["message"].lower()
+
+    # 1e309 float overflow rejected in both JSON and YAML
+    for fmt, payload in (
+        ("json", '{"version":1,"title":"Big","extra":1e309}'),
+        ("yaml", "version: 1\ntitle: Big\nextra: 1e309\n"),
+    ):
+        with pytest.raises(InterchangeError) as ov_exc:
+            parse_interchange(fmt, payload)
+        assert ov_exc.value.errors[0]["hint"]
+
+
+def test_mix_existing_and_temp_group_reorder_and_edit_rollback_observations(client, app):
+    alice = register(client, "alice")
+    created = client.post(
+        "/api/interchange/import",
+        json={"operation_id": "seed", "format": "yaml", "content": CORE_YAML},
+        headers=alice,
+    ).json()
+    base_doc = json.loads(client.get(f"/api/recipes/{created['id']}/export?format=json", headers=alice).json()["content"])
+    existing_g1 = base_doc["ingredient_groups"][0]
+    existing_g2 = base_doc["ingredient_groups"][1]
+
+    # Reject temp:<name> as an ingredient line id
+    bad_line_temp = {
+        **base_doc,
+        "ingredients": [*base_doc["ingredients"], {"id": "temp:salt", "original": "salt"}],
+    }
+    bad = client.put(
+        f"/api/recipes/{created['id']}/interchange",
+        json={
+            "operation_id": "bad-line-temp",
+            "format": "json",
+            "content": json.dumps(bad_line_temp),
+            "base_revision": created["revision_id"],
+        },
+        headers=alice,
+    )
+    assert bad.status_code == 422
+
+    # Mix existing groups (reordered) with new temp:sauce in one edit
+    mixed = {
+        **base_doc,
+        "ingredient_groups": [existing_g2, {"id": "temp:sauce", "title": "Sauce"}, existing_g1],
+        "ingredients": [
+            *base_doc["ingredients"],
+            {"group": "temp:sauce", "original": "1 tsp soy sauce"},
+        ],
+    }
+    saved = client.put(
+        f"/api/recipes/{created['id']}/interchange",
+        json={
+            "operation_id": "mix-groups",
+            "format": "json",
+            "content": json.dumps(mixed),
+            "base_revision": created["revision_id"],
+        },
+        headers=alice,
+    )
+    assert saved.status_code == 200
+    rev2 = saved.json()
+    groups = rev2["document"]["ingredient_groups"]
+    assert groups[0]["id"] == existing_g2["id"]
+    assert groups[2]["id"] == existing_g1["id"]
+    assert groups[1]["title"] == "Sauce"
+    assert groups[1]["id"] != "temp:sauce"
+    assert rev2["document"]["ingredients"][-1]["group"] == groups[1]["id"]
+
+    # Verify observation envelope fields
+    with app.state.engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT event_key, envelope FROM observations ORDER BY rowid")
+        ).all()
+    assert [r[0] for r in rows] == ["recipe.imported", "recipe.interchange_saved"]
+    imp_env = json.loads(rows[0][1])
+    edit_env = json.loads(rows[1][1])
+    assert imp_env["action"] == "recipe.imported"
+    assert imp_env["result"] == "imported"
+    assert imp_env["choice"] == "deliberate"
+    assert edit_env["action"] == "recipe.interchange_saved"
+    assert edit_env["result"] == "edited"
+    assert edit_env["choice"] == "deliberate"
+
+    # Rollback directly on PUT /api/recipes/{id}/interchange
+    with write_transaction(app.state.engine) as connection:
+        connection.exec_driver_sql(
+            "CREATE TRIGGER fail_edit_obs BEFORE INSERT ON observations BEGIN SELECT RAISE(ABORT, 'fixture'); END"
+        )
+    with pytest.raises(IntegrityError):
+        client.put(
+            f"/api/recipes/{created['id']}/interchange",
+            json={
+                "operation_id": "rollback-edit",
+                "format": "json",
+                "content": json.dumps({**rev2["document"], "title": "Should rollback"}),
+                "base_revision": rev2["revision_id"],
+            },
+            headers=alice,
+        )
+    reloaded = client.get(f"/api/recipes/{created['id']}", headers=alice).json()
+    assert reloaded["revision_id"] == rev2["revision_id"]
+    assert reloaded["document"]["title"] != "Should rollback"

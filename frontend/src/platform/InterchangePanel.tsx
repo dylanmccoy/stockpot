@@ -145,6 +145,16 @@ export function InterchangePanel<TRecipe>({
           content,
         });
       } else {
+        if (!recipeId || !baseRevision) {
+          setErrors([
+            {
+              path: "$",
+              message: "Missing recipe identity or base revision.",
+              hint: "Cancel and reopen the recipe before saving changes.",
+            },
+          ]);
+          return;
+        }
         saved = await requestFn<TRecipe>(
           `/recipes/${recipeId}/interchange`,
           "PUT",

@@ -92,6 +92,21 @@ export function App() {
       setBusy(false);
     }
   }
+  async function interchangeRequest<T>(
+    path: string,
+    method = "GET",
+    body?: unknown,
+  ): Promise<T> {
+    try {
+      return await request<T>(path, method, body);
+    } catch (e) {
+      if (signedIn && e instanceof RequestError && e.status === 401) {
+        clearSession();
+        setError(e.message);
+      }
+      throw e;
+    }
+  }
   async function list() {
     setRecipes(await request<Recipe[]>("/recipes"));
     setLoaded(true);
@@ -231,11 +246,11 @@ export function App() {
               recipeId={current?.id}
               baseRevision={current?.revision_id}
               recipeTitle={current?.document.title}
-              requestFn={request}
+              requestFn={interchangeRequest}
               onSaved={async (saved) => {
                 setInterchange(null);
                 setCurrent(saved);
-                await list();
+                void run(list);
               }}
               onCancel={() => setInterchange(null)}
             />
@@ -381,19 +396,36 @@ export function App() {
                     type="button"
                     onClick={() => {
                       if (!document || latest.id !== current?.id) return;
-                      const preserve = (field: "ingredients" | "steps") => {
+                      const preserve = (
+                        field: "ingredients" | "steps",
+                        groupField: "ingredient_groups" | "instruction_groups",
+                      ) => {
                         const ids = new Set(
                           latest.document[field].map((line) => line.id),
+                        );
+                        const groupIds = new Set(
+                          (latest.document[groupField] ?? []).map((g) => g.id),
                         );
                         return document[field].map((line) => ({
                           ...line,
                           id: ids.has(line.id) ? line.id : null,
+                          group:
+                            line.group && groupIds.has(line.group)
+                              ? line.group
+                              : null,
                         }));
                       };
                       setDocument({
                         ...document,
-                        ingredients: preserve("ingredients"),
-                        steps: preserve("steps"),
+                        ingredient_groups:
+                          latest.document.ingredient_groups ?? [],
+                        instruction_groups:
+                          latest.document.instruction_groups ?? [],
+                        ingredients: preserve(
+                          "ingredients",
+                          "ingredient_groups",
+                        ),
+                        steps: preserve("steps", "instruction_groups"),
                       });
                       setCurrent(latest);
                       setLatest(null);

@@ -220,3 +220,101 @@ test("approval 422 structured errors preserve input and preview shows group coun
   ).toBe(yamlWithSauce);
   expect(onSaved).not.toHaveBeenCalled();
 });
+
+test("export mode supports copy, clipboard fallback, and download", async () => {
+  const user = userEvent.setup();
+  const writeText = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error("denied"));
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  const createUrl = vi.fn(() => "blob:ok");
+  const revokeUrl = vi.fn();
+  Object.defineProperty(URL, "createObjectURL", {
+    value: createUrl,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    value: revokeUrl,
+    configurable: true,
+    writable: true,
+  });
+  const clickSpy = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+
+  render(
+    <InterchangePanel
+      mode="export"
+      initialFormat="json"
+      initialContent='{"version": 1, "title": "Toast"}'
+      recipeTitle="Toast"
+      requestFn={vi.fn()}
+      onSaved={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Copy" }));
+  await screen.findByText("Copied to clipboard.");
+  await user.click(screen.getByRole("button", { name: "Copy" }));
+  await screen.findByText(/Clipboard unavailable/i);
+  await user.click(screen.getByRole("button", { name: "Download .json" }));
+  await screen.findByText("Downloaded toast.json.");
+
+  expect(clickSpy).toHaveBeenCalledTimes(1);
+  expect(createUrl).toHaveBeenCalledTimes(1);
+  expect(revokeUrl).toHaveBeenCalledTimes(1);
+  Object.defineProperty(URL, "createObjectURL", {
+    value: originalCreate,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    value: originalRevoke,
+    configurable: true,
+    writable: true,
+  });
+  clickSpy.mockRestore();
+});
+
+test("edit mode guards missing recipe identity before issuing PUT", async () => {
+  const requestFn = vi.fn().mockResolvedValueOnce({
+    valid: true,
+    errors: [],
+    mode: "edit",
+    conflict: false,
+    summary: {
+      title: "Soup",
+      unchanged: false,
+      ingredient_groups: { added: 0, removed: 0, kept: 0 },
+      ingredients: { added: 0, removed: 0, kept: 0 },
+      instruction_groups: { added: 0, removed: 0, kept: 0 },
+      steps: { added: 0, removed: 0, kept: 0 },
+      unresolved_count: 0,
+    },
+  });
+  const user = userEvent.setup();
+
+  render(
+    <InterchangePanel
+      mode="edit"
+      initialFormat="yaml"
+      initialContent="version: 1\ntitle: Soup\n"
+      requestFn={requestFn}
+      onSaved={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  await user.click(screen.getByRole("button", { name: "Approve save" }));
+  await screen.findByText(/Missing recipe identity or base revision/i);
+  expect(requestFn).toHaveBeenCalledTimes(1);
+});

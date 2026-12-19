@@ -8,6 +8,8 @@ from uuid import uuid4
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from platform_app.recipes import canonical_document
+
 SUPPORTED_VERSION = 1
 MAX_DOCUMENT_BYTES = 256_000
 MAX_NESTING_DEPTH = 16
@@ -375,7 +377,7 @@ def _json_pairs_no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     for key, value in pairs:
         if key in result:
             raise InterchangeError(
-                [_error(f"$.{key}", f"Duplicate key '{key}'.", f"Remove or rename the duplicate '{key}' entry.")]
+                [_error("$", f"Duplicate key '{key}' in JSON object.", f"Remove or rename the duplicate '{key}' entry.")]
             )
         result[key] = value
     return result
@@ -744,36 +746,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         "steps": out_lines["steps"],
     }
 
-    previous_canonical = {
-        "version": previous.get("version", SUPPORTED_VERSION),
-        "title": previous["title"],
-        "ingredient_groups": [
-            {"id": g["id"], "title": g["title"]}
-            for g in previous.get("ingredient_groups", [])
-        ],
-        "ingredients": [
-            {
-                "id": i["id"],
-                "text": i["text"],
-                "group": i.get("group"),
-                "unresolved": bool(i.get("unresolved", False)),
-            }
-            for i in previous.get("ingredients", [])
-        ],
-        "instruction_groups": [
-            {"id": g["id"], "title": g["title"]}
-            for g in previous.get("instruction_groups", [])
-        ],
-        "steps": [
-            {
-                "id": s["id"],
-                "text": s["text"],
-                "group": s.get("group"),
-                "optional": bool(s.get("optional", False)),
-            }
-            for s in previous.get("steps", [])
-        ],
-    }
+    previous_canonical = canonical_document(previous)
 
     def diff_counts(field: str) -> dict[str, int]:
         old = {item["id"] for item in previous_canonical[field]}
