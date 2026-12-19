@@ -3,7 +3,7 @@ import { request, RequestError } from "./api";
 
 export type GroceryLine = {
   id: string; food_id: string | null; food: string; original: string; unit: string | null;
-  state?: string; available_defaults?: { unit: string; size: string; version: number }[]; default_version?: number; remembered_size?: string | null; required_shortfall?: string; optional_shortfall?: string; shortfall: string | null; package_size: string | null; packages: number | null;
+  state?: string; available_defaults?: Array<{ unit: string; size: string; version: number }>; default_version?: number; remembered_size?: string | null; required_shortfall?: string; optional_shortfall?: string; shortfall: string | null; package_size: string | null; packages: number | null;
   purchase_amount: string | null; selected: boolean; optional: boolean; estimated: boolean; uncertain: boolean;
 };
 export type GroceryDraft = {
