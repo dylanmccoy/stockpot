@@ -78,12 +78,20 @@ test("interrupted stock writes stay unconfirmed until a successful retry", async
   await page.getByRole("button", { name: /Butter.*quantity/ }).first().tap();
   await page.getByLabel("Quantity", { exact: true }).fill("100");
   await page.getByLabel("Reason").fill("Physical count");
-  await page.route("**/api/stock/change", route => route.abort("failed"), { times: 1 });
+  const operations: string[] = [];
+  await page.route("**/api/stock/change", async route => {
+    operations.push(route.request().postDataJSON().operation_id);
+    const committed = await route.fetch();
+    expect(committed.ok()).toBeTruthy();
+    await route.abort("failed");
+  }, { times: 1 });
+  page.on("request", r => { if (r.url().endsWith("/api/stock/change")) operations.push(r.postDataJSON().operation_id); });
   await page.getByRole("button", { name: "Save stock change" }).tap();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByText("Stock change saved.")).toHaveCount(0);
   await page.getByRole("button", { name: "Save stock change" }).tap();
   await expect(page.getByText("Stock change saved.")).toBeVisible();
+  expect(new Set(operations).size).toBe(1);
   const history = await request.get("/api/stock/history/food:butter", { headers: { Authorization: "Bearer " + token } });
   expect(await history.json()).toHaveLength(1);
 });

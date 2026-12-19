@@ -95,7 +95,7 @@ test("stale cooking progress is kept until the user compares and retries", async
       if (++saves === 1) throw new RequestError("Plan changed", 409);
       return { ...plan, version: 3, checked: ["step:s"] };
     }
-    return { ...plan, version: saves ? 2 : 1 };
+    return { ...plan, version: saves ? 2 : 1, checked: saves ? ["ingredient:i"] : [] };
   });
   const user = userEvent.setup();
   render(<CookPlanPanel recipe={{ ...recipe, document: doc }} onUnauthorized={vi.fn()} />);
@@ -105,10 +105,11 @@ test("stale cooking progress is kept until the user compares and retries", async
   await user.click(await screen.findByRole("button", { name: "Compare latest plan" }));
   await user.click(await screen.findByRole("button", { name: "Keep my edits against latest plan" }));
   expect(screen.getByRole("checkbox", { name: "Simmer" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Milk" })).toBeChecked();
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
   await screen.findByText("Cooking plan saved.");
   expect(request).toHaveBeenLastCalledWith("/recipes/r/cook-plan", "PUT",
-    expect.objectContaining({ version: 2, checked: ["step:s"] }));
+    expect.objectContaining({ version: 2, checked: expect.arrayContaining(["step:s", "ingredient:i"]) }));
 });
 
 test("stale grocery edits require an explicit comparison before a new save", async () => {
@@ -124,7 +125,7 @@ test("stale grocery edits require an explicit comparison before a new save", asy
       if (++saves === 1) throw new RequestError("Draft changed", 409);
       return { ...draft, version: 3 };
     }
-    return { ...draft, version: 2 };
+    return { ...draft, version: 2, lines: [{ ...draft.lines[0], selected: false }] };
   });
   const user = userEvent.setup();
   render(<GroceryDraftPanel initial={draft} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
@@ -134,9 +135,10 @@ test("stale grocery edits require an explicit comparison before a new save", asy
   await user.click(await screen.findByRole("button", { name: "Compare latest draft" }));
   await user.click(await screen.findByRole("button", { name: "Keep my edits against latest draft" }));
   expect(screen.getByLabelText("Purchase amount (ml)")).toHaveValue("300");
+  expect(screen.getByRole("checkbox", { name: "Mark for purchase" })).not.toBeChecked();
   await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
   await screen.findByText("Grocery draft saved.");
   expect(request).toHaveBeenLastCalledWith("/groceries/g", "PUT", expect.objectContaining({
-    version: 2, lines: [expect.objectContaining({ purchase_amount: "300" })],
+    version: 2, lines: [expect.objectContaining({ purchase_amount: "300", selected: false })],
   }));
 });

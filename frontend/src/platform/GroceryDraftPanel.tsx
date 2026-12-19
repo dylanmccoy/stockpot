@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { request, RequestError } from "./api";
+import { mergeValue, type DraftConflict } from "./draftMerge";
 
 export type GroceryLine = {
   id: string; food_id: string | null; food: string; original: string; unit: string | null;
@@ -38,6 +39,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [received, setReceived] = useState<Record<string, string>>({});
   const pending = useRef<{ signature: string; id: string } | null>(null);
@@ -133,13 +135,30 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
     <h4>Grocery draft</h4>
     <p>Needs are preserved separately from purchase sizes. Selection marks purchase intent. Stock changes only when checked purchases are received.</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {!!conflicts.length && <section aria-label="Merged grocery conflicts"><p>Independent changes were merged. Your values were kept where both drafts changed.</p>
+      <ul>{conflicts.map(c => <li key={c.label}>{c.label} · Yours {c.local} · Latest {c.remote}</li>)}</ul>
+      <button onClick={() => setConflicts([])}>Dismiss conflict summary</button></section>}
     {latest && <section aria-label="Latest grocery draft">
       <h5>Latest saved draft · version {latest.version}</h5>
       <ul>{latest.lines.map(line => <li key={line.id}>{line.food} · {line.purchase_amount ?? "No purchase amount"} {line.unit}</li>)}</ul>
       <button type="button" onClick={() => {
         removePrivateDraft(scope, String(draft.version));
-        const defaults = editsFor(latest);
-        setEdits(Object.fromEntries(Object.entries(defaults).map(([id, value]) => [id, edits[id] ?? value])));
+        const before = editsFor(draft);
+        const merged = editsFor(latest);
+        const found: DraftConflict[] = [];
+        for (const line of latest.lines) {
+          const id = line.id;
+          if (!before[id] || !edits[id]) continue;
+          const original = before[id], local = edits[id], remote = merged[id];
+          const result = { ...remote };
+          for (const field of Object.keys(remote) as Array<keyof Edit>) {
+            Object.assign(result, { [field]: mergeValue(original[field], local[field], remote[field], line.food + " · " + field, found) });
+          }
+          merged[id] = result;
+        }
+        for (const line of draft.lines) if (!merged[line.id] && JSON.stringify(edits[line.id]) !== JSON.stringify(before[line.id]))
+          found.push({ label: line.food, local: "Edited", remote: "Removed" });
+        setEdits(merged); setConflicts(found); pending.current = null;
         setDraft(latest); setLatest(null); setStale(false); setError("");
       }}>Keep my edits against latest draft</button>
       <button type="button" onClick={() => { removePrivateDraft(scope, String(draft.version)); setDraft(latest); setEdits(editsFor(latest)); setLatest(null); setStale(false); setError(""); }}>Use latest draft</button>

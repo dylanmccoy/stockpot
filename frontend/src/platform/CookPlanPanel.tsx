@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request, RequestError, type Document, type Recipe } from "./api";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
+import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
 import { CookReviewPanel } from "./CookReviewPanel";
 import { GroceryDraftPanel, type GroceryDraft, type GrocerySummary } from "./GroceryDraftPanel";
 
@@ -36,6 +37,8 @@ type Plan = {
 export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: Recipe; onUnauthorized: () => void; onPropose?: (document: Document, reason: string) => void }) {
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [base, setBase] = useState<Plan | null>(null);
+  const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
   const [scale, setScale] = useState("1");
   const [selections, setSelections] = useState<Record<string, Selection>>({});
   const [busy, setBusy] = useState(false);
@@ -53,8 +56,9 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
   const token = sessionStorage.getItem("platform-token");
   const url = "/recipes/" + recipe.id + "/cook-plan";
 
-  function accept(next: Plan) {
+  function accept(next: Plan, asBase = true) {
     if (token !== sessionStorage.getItem("platform-token")) return;
+    if (asBase) { setBase(next); setConflicts([]); }
     setPlan(next); setScale(next.scale); setSelections(next.selections); setChecked(next.checked ?? []); setDirty(false);
     setStale(false); setLatest(null);
     setDraft(null); setDrafts(null);
@@ -72,14 +76,15 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
   const scope = "plan:" + recipe.id;
   const revisionKey = (p: Plan) => p.revision_id + ":" + p.version;
   useEffect(() => {
-    if (plan && dirty) writePrivateDraft(scope, plan.revision_id + ":" + plan.version, token, { plan, scale, selections, checked });
-  }, [plan, dirty, scope, token, scale, selections, checked]);
+    if (plan && dirty) writePrivateDraft(scope, plan.revision_id + ":" + plan.version, token, { plan, base, scale, selections, checked });
+  }, [plan, base, dirty, scope, token, scale, selections, checked]);
   async function load() {
     const next = await request<Plan>(url);
     if (token !== sessionStorage.getItem("platform-token")) return;
-    const cached = readPrivateDraft<{ plan: Plan; scale: string; selections: Record<string, Selection>; checked: string[] }>(scope, revisionKey(next), token);
+    const cached = readPrivateDraft<{ plan: Plan; base?: Plan | null; scale: string; selections: Record<string, Selection>; checked: string[] }>(scope, revisionKey(next), token);
     if (cached) {
       accept(cached.value.plan);
+      setBase(cached.value.base ?? cached.value.plan);
       setScale(cached.value.scale); setSelections(cached.value.selections); setChecked(cached.value.checked); setDirty(true);
       if (cached.revision !== revisionKey(next)) { setStale(true); setLatest(next); }
     } else accept(next);
@@ -104,7 +109,7 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
     return pending.current.id;
   }
   async function preview() {
-    accept(await request<Plan>(url + "/preview", "POST", payload()));
+    accept(await request<Plan>(url + "/preview", "POST", payload()), false);
     // Preview is transient until explicitly saved.
     setDirty(true); setMessage("Preview updated. Save to keep these choices.");
   }
@@ -133,6 +138,26 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
     await request(url, "DELETE", { ...body, operation_id: operation(["delete", body]) });
     removePrivateDraft(scope, revisionKey(plan!));
     pending.current = null; await load(); setMessage("Saved plan discarded. Current recipe defaults loaded.");
+  }
+  function mergeLatest() {
+    if (!base || !latest || !plan) return;
+    const conflicts: DraftConflict[] = [];
+    const mergedScale = mergeValue(base.scale, scale, latest.scale, "Cooking scale", conflicts);
+    const mergedSelections = { ...latest.selections };
+    for (const req of latest.requirements) {
+      if (!base.selections[req.id] || !selections[req.id] || !latest.selections[req.id]) continue;
+      mergedSelections[req.id] = mergeValue(base.selections[req.id], selections[req.id], latest.selections[req.id],
+        req.original, conflicts, value => {
+          const choice = req.choices.find(c => c.id === value.choice_id)?.food ?? value.choice_id;
+          return [value.included ? choice : "Excluded", value.substitute && "Substitute " + value.substitute,
+            value.scale_mode !== "normal" && value.scale_mode + " " + value.custom_factor,
+            value.measurement_context].filter(Boolean).join(" · ");
+        });
+    }
+    removePrivateDraft(scope, revisionKey(plan));
+    setPlan(latest); setBase(latest); setScale(mergedScale); setSelections(mergedSelections);
+    setChecked(mergeChecks(base.checked ?? [], checked, latest.checked ?? []));
+    setConflicts(conflicts); setLatest(null); setStale(false); setDirty(true); pending.current = null;
   }
   return <section aria-label="Cooking plan" className="cook-plan">
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close cooking plan" : "Open cooking plan"}</button>
@@ -197,12 +222,13 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
         {stale && <section aria-label="Plan conflict"><p role="alert">The saved plan changed. Your edits are unsynced.</p>
           {!latest ? <button onClick={() => void perform(async () => { setLatest(await request<Plan>(url)); })}>Compare latest plan</button> : <>
             <p>Latest revision {latest.revision_id} · plan version {latest.version}</p>
-            {latest.revision_id === plan.revision_id && <button onClick={() => {
-              removePrivateDraft(scope, revisionKey(plan)); setPlan(latest); setLatest(null); setStale(false); setDirty(true); pending.current = null;
-            }}>Keep my edits against latest plan</button>}
+            {latest.revision_id === plan.revision_id && <button onClick={mergeLatest}>Keep my edits against latest plan</button>}
             <button onClick={() => { removePrivateDraft(scope, revisionKey(plan)); accept(latest); setMessage("Latest plan loaded."); }}>Use latest plan</button>
           </>}
         </section>}
+        {!!conflicts.length && <section aria-label="Merged plan conflicts"><p>Independent changes were merged. Your values were kept for these conflicts.</p>
+          <ul>{conflicts.map(c => <li key={c.label}>{c.label} · Yours {c.local} · Latest {c.remote}</li>)}</ul>
+          <button onClick={() => setConflicts([])}>Dismiss conflict summary</button></section>}
         {dirty ? <p role="status">Changes are unsynced. Save cooking plan to keep them, or retry after reconnecting.</p> :
           <p role="status">{plan.version ? "Saved plan" : "Provisional plan"}</p>}
         {plan.stock_check && <section aria-label="Stock readiness">

@@ -24,6 +24,9 @@ import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateD
 import { CookPlanPanel } from "./CookPlanPanel";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 
+type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
+type PendingSave = { signature: string; id: string; payload?: RecipeSavePayload };
+
 type InterchangeView = {
   mode: "import" | "edit" | "export";
   format: InterchangeFormat;
@@ -88,11 +91,11 @@ export function App() {
   useEffect(() => {
     if (!signedIn || !document || !cacheRevision) return;
     const base = current?.document ?? empty();
-    if (JSON.stringify(document) === JSON.stringify(base) && !saveReason) removePrivateDraft(cacheScope, cacheRevision);
-    else writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason });
+    if (JSON.stringify(document) === JSON.stringify(base) && !saveReason && !pending.current) removePrivateDraft(cacheScope, cacheRevision);
+    else writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason, pending: pending.current });
   }, [signedIn, document, cacheRevision, cacheScope, token, current, saveReason]);
   const running = useRef(false);
-  const pending = useRef<{ signature: string; id: string } | null>(null);
+  const pending = useRef<PendingSave | null>(null);
   const [importing, setImporting] = useState(false);
   const [importId, setImportId] = useState<string | null>(null);
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
@@ -198,10 +201,11 @@ export function App() {
     clearDraft();
     setCurrent(recipe);
     const revision = recipe?.revision_id ?? "new";
-    const cached = readPrivateDraft<{ document: Document; reason: string }>("recipe:" + (recipe?.id ?? "new"), revision, token);
+    const cached = readPrivateDraft<{ document: Document; reason: string; pending?: PendingSave | null }>("recipe:" + (recipe?.id ?? "new"), revision, token);
     setCacheRevision(cached?.revision ?? revision);
     setDocument(cached?.value.document ?? proposed ?? recipe?.document ?? empty());
     setSaveReason(cached?.value.reason ?? reason);
+    pending.current = cached?.value.pending ?? null;
     if (cached && cached.revision !== revision && recipe) setLatest(recipe);
   }
   function discardEditor() {
@@ -221,14 +225,18 @@ export function App() {
       current?.revision_id,
       normalizedDocument, saveReason,
     ]);
-    if (pending.current?.signature !== signature)
+    const retryPrevious = !!pending.current?.payload && pending.current.signature !== signature;
+    if (!pending.current || (!pending.current.payload && pending.current.signature !== signature))
       pending.current = { signature, id: crypto.randomUUID() };
-    const payload = {
-      operation_id: pending.current.id,
+    const operation = pending.current;
+    const payload = operation.payload ?? {
+      operation_id: operation.id,
       document: normalizedDocument,
       ...(saveReason ? { reason: saveReason } : {}),
       base_revision: current?.revision_id ?? null,
     };
+    operation.payload = payload;
+    if (cacheRevision && document) writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason, pending: operation });
     let saved: Recipe;
     try {
       saved = await request<Recipe>(
@@ -237,12 +245,22 @@ export function App() {
         payload,
       );
     } catch (error) {
+      if (error instanceof RequestError && error.status >= 400 && error.status < 500) {
+        pending.current = null;
+        if (cacheRevision && document) writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason });
+      }
       if (current && error instanceof RequestError && error.status === 409) {
         setLatest(await request<Recipe>("/recipes/" + current.id));
       }
       throw error;
     }
     if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
+    pending.current = null;
+    if (retryPrevious) {
+      setCurrent(saved); setCacheRevision(saved.revision_id); setLatest(saved);
+      await list();
+      return;
+    }
     setCacheRevision(null);
     pending.current = null;
     setSaveReason("");
@@ -598,7 +616,7 @@ export function App() {
                     {l.text}
                     {l.id && !l.unresolved && !l.interpretation?.needs_review &&
                       (!l.interpretation?.source_text || l.interpretation.source_text === l.text) && !!l.interpretation?.requirements.length &&
-                      <QuickQuantity line={l} index={current.document.ingredients.findIndex(item => item.id === l.id)} recipe={current}
+                      <QuickQuantity key={current.revision_id + ":" + l.id} line={l} index={current.document.ingredients.findIndex(item => item.id === l.id)} recipe={current}
                         onUnauthorized={clearSession} onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />}
                     {(l.interpretation?.needs_review || (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
                       <span className="unresolved-tag"> (interpretation needs review)</span>}

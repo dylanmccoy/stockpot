@@ -1,5 +1,6 @@
 """Versioned checklist progress stays private and survives retries and restore."""
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.main import create_app
@@ -14,6 +15,8 @@ def test_checklist_is_revision_scoped_idempotent_and_restorable(tmp_path):
         url = "/api/recipes/" + recipe["id"] + "/cook-plan"
         initial = client.get(url, headers=auth).json()
         assert initial["checked"] == []
+        with app.state.engine.connect() as c:
+            observations = c.execute(text("SELECT count(*) FROM observations")).scalar_one()
         ingredient = "ingredient:" + recipe["document"]["ingredients"][0]["id"]
         step = "step:" + recipe["document"]["steps"][0]["id"]
         body = {"revision_id": recipe["revision_id"], "version": 0, "scale": "1",
@@ -26,6 +29,8 @@ def test_checklist_is_revision_scoped_idempotent_and_restorable(tmp_path):
         saved = client.put(url, headers=auth, json={**body, "operation_id": "save"})
         assert saved.status_code == 200, saved.text
         assert client.put(url, headers=auth, json={**body, "operation_id": "save"}).json() == saved.json()
+        with app.state.engine.connect() as c:
+            assert c.execute(text("SELECT count(*) FROM observations")).scalar_one() == observations
         assert client.put(url, headers=auth, json={**body, "operation_id": "stale"}).status_code == 409
         assert client.get(url, headers=other).status_code == 404
         loaded = client.get(url, headers=auth).json()

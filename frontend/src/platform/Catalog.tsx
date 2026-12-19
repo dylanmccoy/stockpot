@@ -4,7 +4,35 @@ import { request } from "./api";
 type Relation = { id: string; source_id: string; target_id: string; kind: "satisfies" | "substitute"; note: string; quantity_factor: string | null; requested_unit?: string | null; substitute_unit?: string | null; source_name?: string; target_name?: string; target_form?: string };
 export type Food = { id: string; name: string; form: string; status: string; category_id: string | null; household_id: string | null; relationship?: Relation; relationships?: Relation[]; selection_evidence?: { suggestion: string | null; alternatives: string[] | null } };
 type Category = { id: string; name: string };
-type Detail = Food & { aliases: Array<{ id: string; name: string }>; relations: Relation[]; recipes: Array<{ id: string; title: string }> };
+type Measure = { value?: string | null; unit?: string | null };
+type Knowledge = {
+  evidence: Array<{ id: string; from_amount: Measure; to_amount: Measure; source: string; certainty: string; context: string; basis: string }>;
+  accounting: Array<{ state: string; basis: string; unit: string }>;
+  purchase_defaults: Array<{ state: string; basis: string; unit: string; size: string }>;
+  stock: Array<{ state: string; basis: string; unit: string; value: string; estimated: number; stale: number }>;
+  history: Array<{ id: string; action: string; unit: string; after_value: string; created_at: string }>;
+};
+type Detail = Food & { aliases: Array<{ id: string; name: string }>; relations: Relation[]; recipes: Array<{ id: string; title: string }>; knowledge?: Knowledge };
+
+function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
+  if (!knowledge) return null;
+  const measure = (amount: Measure) => [amount.value, amount.unit].filter(Boolean).join(" ");
+  return <details><summary>Measurements, calculations and defaults</summary>
+    <h4>Measurement evidence</h4>
+    {!knowledge.evidence.length && <p>No recorded evidence.</p>}
+    <ul>{knowledge.evidence.map(e => <li key={e.id}>{measure(e.from_amount)} = {measure(e.to_amount)} · {e.certainty}
+      {" · "}{e.source} · {e.basis} · {e.context}</li>)}</ul>
+    <h4>Display and purchase defaults</h4>
+    <ul>{knowledge.accounting.map((a, i) => <li key={"a" + i}>Display · {a.unit} · {a.state} · {a.basis}</li>)}
+      {knowledge.purchase_defaults.map((p, i) => <li key={"p" + i}>Package · {p.size} {p.unit} · {p.state} · {p.basis}</li>)}</ul>
+    {!knowledge.accounting.length && !knowledge.purchase_defaults.length && <p>No saved defaults.</p>}
+    <h4>Stock and history</h4>
+    <ul>{knowledge.stock.map((s, i) => <li key={"s" + i}>{s.estimated ? "Approximately " : ""}{s.value} {s.unit} · {s.state} · {s.basis}
+      {s.stale ? " · Count required" : ""}</li>)}
+      {knowledge.history.map(h => <li key={h.id}>{h.action} · {h.after_value} {h.unit} · {h.created_at}</li>)}</ul>
+    {!knowledge.stock.length && !knowledge.history.length && <p>No stock records.</p>}
+  </details>;
+}
 type Attention = { id: string; title: string; lines: Array<{ id: string; text: string }> };
 function targetLabel(relation: Relation) {
   return (relation.target_name ?? "requested food") + (relation.target_form ? " (" + relation.target_form + ")" : "");
@@ -74,6 +102,7 @@ export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (
       <h4>{detail.name} {detail.form && "(" + detail.form + ")"}</h4>
       <p>{detail.status} · {detail.aliases.map(a => a.name).join(", ") || "No aliases"}</p>
       <ul>{detail.relations.map(r => <li key={r.id}>{r.source_name} → {r.target_name} · {r.kind} · {r.note}</li>)}</ul>
+      <FoodKnowledge knowledge={detail.knowledge} />
       <button type="button" onClick={() => setDetail(null)}>Close details</button>
     </section>}
     {!creating && <button type="button" onClick={() => { setDraftName(query); setCreating(true); }}>Create draft food</button>}
@@ -153,6 +182,7 @@ export function CatalogPanel({ onClose, onRecipe }: { onClose: () => void; onRec
       <button type="button" disabled={!target || !note.trim()} onClick={() => void perform(() => change("/relations", {
         target_id: target, kind, note, ...(kind === "substitute" ? { quantity_factor: factor, requested_unit: requestedUnit, substitute_unit: substituteUnit } : {}),
       }))}>Approve relationship</button>
+      <FoodKnowledge knowledge={detail.knowledge} />
       <h4>Recipes using this food</h4>
       <ul>{detail.recipes.map(r => <li key={r.id}><button type="button" onClick={() => onRecipe(r.id)}>{r.title}</button></li>)}</ul>
     </section>}
