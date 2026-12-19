@@ -28,7 +28,7 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   await expect(page.getByText("Provisional plan")).toBeVisible();
   await page.getByLabel("Choice for requirement 2").selectOption({ label: "dried oregano" });
   await page.getByLabel("Include optional parsley").uncheck();
-  await page.getByLabel("Cooking scale").fill("3/2");
+  await page.getByLabel("Cooking scale", { exact: true }).fill("3/2");
   await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await expect(page.getByText("Buy 2 whole eggs", { exact: false })).toBeVisible();
@@ -39,7 +39,7 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   await page.getByRole("button", { name: "Omelette" }).press("Enter");
   await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
   await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Cooking scale")).toHaveValue("3/2");
+  await expect(page.getByLabel("Cooking scale", { exact: true })).toHaveValue("3/2");
   await expect(page.getByLabel("Include optional parsley")).not.toBeChecked();
   const unchanged = await request.get("http://127.0.0.1:8019/api/recipes/" + original.id, { headers });
   expect((await unchanged.json()).revision_id).toBe(original.revision_id);

@@ -51,7 +51,7 @@ def test_choices_scale_instructions_persistence_and_isolation(tmp_path):
         assert plan["stock"] == "unknown" and len(plan["unresolved"]) == 1
         selections = plan["selections"]
         selections[herb["id"]].update(choice_id=herb["choices"][1]["id"], explicit=True)
-        selections[garnish["id"]].update(included=False, explicit=True)
+        selections[garnish["id"]].update(included=False, inclusion_explicit=True)
         body = {"revision_id": plan["revision_id"], "version": 0, "scale": "3/2", "selections": selections}
         preview = client.post(url + "/preview", headers=auth, json=body)
         assert preview.status_code == 200, preview.text
@@ -75,7 +75,8 @@ def test_choices_scale_instructions_persistence_and_isolation(tmp_path):
         with app.state.engine.connect() as c:
             events = c.execute(text("SELECT envelope FROM observations")).scalars().all()
             choices = [json.loads(e) for e in events if json.loads(e)["action"] == "cook.choice"]
-            assert len(choices) == 2
+            assert len(choices) == 1
+            assert len([e for e in events if json.loads(e)["action"] == "cook.optional"]) == 1
             assert all(e["choice"] == "deliberate" and e["alternatives"] for e in choices)
             assert not c.execute(text("SELECT name FROM sqlite_master WHERE name LIKE '%stock%'")).all()
         assert client.get(url, headers=other).status_code == 404
@@ -199,3 +200,24 @@ def test_pinned_revision_archive_and_purge_dependency(tmp_path):
             json={"operation_id": "discard", "version": saved["version"]}).status_code == 200
         deps = client.get(base + "/dependencies", headers=auth).json()
         assert client.post(base + "/purge", headers=auth, json={**purge, "confirmation": deps["confirmation"]}).status_code == 200
+
+
+def test_optional_inclusion_keeps_food_provisional_and_estimates_visible():
+    doc = {"ingredients": [{"id": "i", "text": "oil", "interpretation": {"requirements": [
+        {"id": "r", "optional": True, "choices": [
+            {"id": "a", "food": "oil", "amount": {"value": "1", "unit": "cup"},
+             "package": {"value": "400", "unit": "g", "approximate": True},
+             "per_item": None, "equivalents": [{"amount": {"value": "120", "unit": "g"},
+                                               "certainty": "estimated", "source": "reference"}],
+             "additional": [{"kind": "as_needed", "purpose": "greasing"}]},
+            {"id": "b", "food": "butter", "amount": {"value": "1", "unit": "cup"}}]}]}}], "steps": []}
+    plan = resolve_plan(doc, "3/2", {"r": {"choice_id": "a", "included": False, "inclusion_explicit": True}})
+    assert not plan["selections"]["r"]["explicit"]
+    assert plan["selections"]["r"]["inclusion_explicit"]
+    details = plan["requirements"][0]["details"]
+    assert "Package contents: Approximately 400 g" in details
+    assert "Equivalent: Approximately 180 g · reference" in details
+    assert plan["requirements"][0]["choice"]["equivalents"][0]["amount"]["value"] == "180"
+    substituted = resolve_plan(doc, "1", {"r": {"choice_id": "a", "explicit": True, "substitute": "olive oil"}})
+    assert "Original additional use, verify: as needed for greasing" in substituted["requirements"][0]["details"]
+    assert "equivalents" not in substituted["requirements"][0]["choice"]

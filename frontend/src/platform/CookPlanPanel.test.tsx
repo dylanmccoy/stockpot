@@ -8,7 +8,7 @@ import type * as Api from "./api";
 vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof Api>(), request: vi.fn() }));
 const recipe: Recipe = { id: "recipe", revision_id: "rev", number: 1,
   document: { version: 1, title: "Omelette", ingredients: [], steps: [] } };
-const selection = { choice_id: "fresh", included: true, explicit: false, substitute: null,
+const selection = { choice_id: "fresh", included: true, inclusion_explicit: false, explicit: false, substitute: null,
   substitution_factor: "1", scale_mode: "normal", custom_factor: "1" };
 const plan = { version: 0, revision_id: "rev", current_revision: "rev", scale: "1",
   selections: { herb: selection }, requirements: [{ id: "herb", line_id: "line", original: "oregano",
@@ -31,6 +31,6 @@ test("explicit choices and scaling are submitted separately from the recipe", as
   await screen.findByText("Cooking plan saved.");
   await waitFor(() => expect(request).toHaveBeenLastCalledWith("/recipes/recipe/cook-plan", "PUT",
     expect.objectContaining({ scale: "3/2", revision_id: "rev", version: 0,
-      selections: { herb: expect.objectContaining({ choice_id: "dried", included: false, explicit: true }) } })));
+      selections: { herb: expect.objectContaining({ choice_id: "dried", included: false, inclusion_explicit: true, explicit: true }) } })));
 });
 

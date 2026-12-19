@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { request, RequestError, type Recipe } from "./api";
 
 type Selection = {
-  choice_id: string; included: boolean; explicit: boolean; substitute: string | null;
+  choice_id: string; included: boolean; inclusion_explicit: boolean; explicit: boolean; substitute: string | null;
   substitution_factor: string; scale_mode: "normal" | "fixed" | "custom"; custom_factor: string;
 };
 type Requirement = {
@@ -98,7 +98,7 @@ export function CookPlanPanel({ recipe, onUnauthorized }: { recipe: Recipe; onUn
             if (!s) return null;
             return <fieldset key={req.id}><legend>Requirement {index + 1} · {req.original}</legend>
               <p>{s.explicit ? "Explicit selection" : "Provisional default"} · Stock unknown</p>
-              {req.optional && <label><input type="checkbox" checked={s.included} onChange={e => update(req.id, { included: e.target.checked, explicit: true })} /> Include optional {req.choices[0].food}</label>}
+              {req.optional && <label><input type="checkbox" checked={s.included} onChange={e => update(req.id, { included: e.target.checked, inclusion_explicit: true })} /> Include optional {req.choices[0].food}</label>}
               <label>Choice for requirement {index + 1}<select value={s.choice_id} onChange={e => update(req.id, { choice_id: e.target.value, explicit: true, substitute: null, substitution_factor: "1" })}>
                 {req.choices.map(c => <option key={c.id} value={c.id}>{c.food}</option>)}
               </select></label>

@@ -24,6 +24,7 @@ class Strict(BaseModel):
 class Selection(Strict):
     choice_id: str = Field(min_length=1, max_length=128)
     included: bool = True
+    inclusion_explicit: bool = False
     explicit: bool = False
     substitute: str | None = Field(default=None, min_length=1, max_length=100)
     substitution_factor: str = Field(default="1", max_length=20)
@@ -84,8 +85,9 @@ def choice_label(choice):
     return food
 
 
-def amount_label(amount, convention):
-    return convert_amount(amount, convention, "original")["text"]
+def amount_label(amount, convention, certainty=None):
+    result = convert_amount(amount, convention, "original")
+    return ("Approximately " if result["estimated"] or certainty == "estimated" else "") + result["text"]
 
 
 def package_details(package, convention):
@@ -115,8 +117,10 @@ def resolve_plan(document, scale="1", selections=None):
             raise HTTPException(422, "Choice does not belong to this requirement")
         if not selection.included and not requirement.get("optional"):
             raise HTTPException(422, "Only optional requirements can be omitted")
-        if not selection.explicit and (choice != choices[0] or not selection.included or selection.substitute):
+        if not selection.explicit and (choice != choices[0] or selection.substitute):
             raise HTTPException(422, "Changed food choices must be explicit")
+        if not selection.included and not selection.inclusion_explicit:
+            raise HTTPException(422, "Omitting an optional requirement must be explicit")
         if selection.substitute is not None and not selection.substitute.strip():
             raise HTTPException(422, "Substitute cannot be blank")
         subfactor = factor(selection.substitution_factor)
@@ -139,14 +143,19 @@ def resolve_plan(document, scale="1", selections=None):
             if choice.get("per_item"):
                 details.append("Per item: " + amount_label(choice["per_item"], convention))
             for equivalent in choice.get("equivalents") or []:
-                details.append("Equivalent: " + amount_label(scale_amount(equivalent["amount"], effective), convention))
+                details.append("Equivalent: " + amount_label(scale_amount(equivalent["amount"], effective), convention,
+                    equivalent.get("certainty")) + " · " + (equivalent.get("source") or "author"))
             if choice.get("yield"):
                 y = choice["yield"]
-                details.append("Usable " + y["state"] + ": " + amount_label(scale_amount(y["amount"], effective), convention))
+                details.append("Usable " + y["state"] + ": " + amount_label(scale_amount(y["amount"], effective), convention,
+                    y.get("certainty")) + " · " + (y.get("source") or "author"))
             for additional in choice.get("additional") or []:
                 details.append("Additional " + amount_label(scale_amount(additional, effective), convention) + " for " + additional["purpose"])
         else:
             details.append("Personal substitution. Verify package, yield and conversion evidence for this food.")
+            for additional in choice.get("additional") or []:
+                details.append("Original additional use, verify: " +
+                    amount_label(scale_amount(additional, effective), convention) + " for " + additional["purpose"])
         practical = None
         if re.fullmatch(r"(?:whole )?eggs?", food.strip(), re.I) and amount.get("value") and (
             not amount.get("unit") or amount.get("unit") in ("unit", "egg", "eggs", "count")
@@ -154,17 +163,27 @@ def resolve_plan(document, scale="1", selections=None):
             n = Fraction(amount["value"])
             if n.denominator != 1:
                 practical = f"Buy {(-(-n.numerator // n.denominator))} whole eggs"
+        structured = {**choice, "amount": amount}
+        if selection.substitute:
+            structured = {"id": choice["id"], "food": food, "amount": amount}
+        else:
+            for key in ("equivalents", "additional"):
+                structured[key] = [{**item, **({"amount": scale_amount(item["amount"], effective)}
+                    if key == "equivalents" else scale_amount(item, effective))} for item in choice.get(key) or []]
+            if choice.get("yield"):
+                structured["yield"] = {**choice["yield"], "amount": scale_amount(choice["yield"]["amount"], effective)}
         resolved.append({"id": identity, "line_id": line["id"], "original": line["text"],
                          "food": food, "choices": [{"id": c["id"], "food": choice_label(c)} for c in choices],
                          "optional": requirement.get("optional", False), "included": selection.included,
                          "explicit": selection.explicit, "stock": "unknown", "amount": amount,
                          "display": display["text"], "estimated": display["estimated"], "practical": practical,
-                         "details": details, "selection": selection.model_dump()})
+                         "details": details, "choice": structured, "source_choice": choice,
+                         "selection": selection.model_dump()})
         if (not selection.included or choice != choices[0] or selection.substitute
                 or effective != 1):
             original = choice_label(choices[0])
             description = ("Omit " + original if not selection.included else
-                           "Use " + food + " · " + display["text"])
+                           "Use " + food + " · " + ("approximately " if display["estimated"] else "") + display["text"])
             names = {original, choices[0]["food"], choice_label(choice), choice["food"]}
             adjustments.append({"requirement_id": identity, "description": description, "names": names})
     if set(selections) - known:
@@ -252,8 +271,17 @@ def save_plan(engine, actor, recipe_id, payload):
         previous = json.loads(row["data"])["selections"] if row else {}
         for req in result["requirements"]:
             selection = req["selection"]
-            prior_selection = previous.get(req["id"])
-            food_fields = ("choice_id", "included", "explicit", "substitute", "substitution_factor")
+            prior_selection = previous.get(req["id"]) or {}
+            if req["optional"] and selection["inclusion_explicit"] and (
+                prior_selection.get("included", True) != selection["included"]
+                or not prior_selection.get("inclusion_explicit")
+            ):
+                record(connection, payload.operation_id, "cook.optional." + req["id"], Observation(
+                    actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+                    action="cook.optional", source=recipe_id, revision=payload.revision_id,
+                    suggestion="include", alternatives=["include", "omit"],
+                    result="include" if selection["included"] else "omit", choice="deliberate"))
+            food_fields = ("choice_id", "explicit", "substitute", "substitution_factor")
             if not selection["explicit"] or (prior_selection and all(
                 prior_selection.get(k) == selection.get(k) for k in food_fields
             )):
