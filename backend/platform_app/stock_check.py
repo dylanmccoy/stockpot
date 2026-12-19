@@ -302,9 +302,9 @@ def allocate(items):
         def add(score, i, status, fraction, rank):
             miss, cost = penalty(status, fraction)
             optional = items[i]["optional"]
-            return (score[0] + (0 if optional else miss), score[1] + (miss if optional else 0),
-                    score[2] + cost, score[3] + rank)
-        remaining, score, greedy = {}, (0, 0, F(0), 0), {}
+            return (score[0] + (0 if optional else miss), score[1] + (0 if optional else cost),
+                    score[2] + (miss if optional else 0), score[3] + (cost if optional else 0), score[4] + rank)
+        remaining, score, greedy = {}, (0, F(0), 0, F(0), 0), {}
         for i in ordered:
             possibilities = []
             for rank, option in enumerate(items[i]["options"]):
@@ -344,11 +344,16 @@ def allocate(items):
                     if limited:
                         break
                 path.pop(i, None)
-            visit(0, {}, (0, 0, F(0), 0), {})
+            visit(0, {}, (0, F(0), 0, F(0), 0), {})
         elif len(ordered) > 50 and competing:
             limited = True
         selected.update(best)
-        if limited or truncated:
+        # Permuting whole balances does not exhaust fractional splits across requirements.
+        shared_split = len(group) > 1 and any(
+            len(o.get("resources", [])) > 1 and any(len(users[r["key"]]) > 1 for r in o["resources"])
+            for i in group for o in items[i]["options"])
+        unresolved_split = shared_split and (best_score[0] or best_score[2])
+        if limited or truncated or unresolved_split:
             incomplete.update(group)
     return selected, incomplete
 

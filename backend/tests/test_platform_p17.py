@@ -431,3 +431,29 @@ def test_unresolved_unit_can_recover_existing_purchase_default(tmp_path):
             "version": draft["version"], "lines": [{"id": line["id"], "selected": True, "unit": "g",
             "package_size": "750", "packages": 1, "remember_size": True, "expected_default_version": 1}]})
         assert response.status_code == 200, response.text
+
+def test_required_shortfall_is_prioritized_over_optional_coverage(tmp_path):
+    with TestClient(create_app(tmp_path / "p17.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity_mode(client, auth, "food:olive-oil")
+        quantity(client, auth, "food:olive-oil", "90")
+        r = recipe(client, auth, [
+            ("100 g butter or oil", [choice("Butter", "butter"), choice("Olive oil", "olive-oil")], False),
+            ("90 g oil garnish", [choice("Olive oil", "olive-oil", "90")], True),
+        ])
+        row = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]["rows"][0]
+        assert (row["food_id"], row["shortfall"]) == ("food:olive-oil", "10")
+
+
+def test_fractional_resource_competition_is_flagged_when_search_cannot_resolve_it():
+    from fractions import Fraction as F
+    from platform_app.stock_check import allocate
+
+    def item(need, resources):
+        return {"optional": False, "options": [{"status": "quantity", "need": (F(need), F(need)),
+            "uncertain_stock": False, "resources": [{"key": k, "capacity": F(n), "factor": F(1)}
+                for k, n in resources]}]}
+    items = [item(6, [("x", 10), ("y", 10)]), item(9, [("x", 10), ("z", 2)]),
+             item(9, [("y", 10), ("w", 2)])]
+    _, incomplete = allocate(items)
+    assert incomplete == {0, 1, 2}
