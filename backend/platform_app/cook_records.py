@@ -24,6 +24,7 @@ class Review(Strict):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=0)
     revision_id: str = Field(min_length=1, max_length=128)
+    choices: dict[str, tuple[str, str | None]] = Field(default_factory=dict, max_length=15000)
 
 
 class Edit(Strict):
@@ -56,9 +57,14 @@ def review(engine, actor, recipe_id, payload):
         prior = lookup_operation(c, actor, payload.operation_id, digest)
         if prior is not None:
             return prior
+        if cook_plan.read_recipe(c, actor, recipe_id).get("archived"):
+            raise HTTPException(409, "Restore the recipe before reviewing a new cook")
         plan = cook_plan.read_plan(c, actor, recipe_id)
         if plan["version"] != payload.version or plan["revision_id"] != payload.revision_id:
             raise HTTPException(409, "Plan changed. Reload before reviewing.")
+        actual = {r["requirement_id"]: (r["choice_id"], r["food_id"]) for r in plan["stock_check"]["rows"]}
+        if actual != payload.choices:
+            raise HTTPException(409, "Cooking choices changed. Reload the plan before reviewing.")
         rows = []
         for row in plan["stock_check"]["rows"]:
             needed = row.get("needed")
@@ -106,13 +112,17 @@ def complete(engine, actor, payload):
             raise HTTPException(422, "Unknown or repeated requirement")
         record_id = uid()
         effects = []
-        for row in rows:
+        by_id = {r["requirement_id"]: r for r in rows}
+        for row in sorted(rows, key=lambda r: r.get("deduction_priority", 0)):
             edit = edits.get(row["requirement_id"])
             raw = edit.amount if edit and edit.amount is not None else row["requested"]
             requested = quantity(raw) if raw is not None else None
             effect = {"requirement_id": row["requirement_id"], "food_id": row["food_id"],
                       "food": row["food"], "unit": row["unit"], "requested": str(requested) if requested is not None else None,
-                      "actual": "0", "changes": [], "reason": "", "note": edit.note if edit else "", "proposed_text": edit.proposed_text if edit else ""}
+                      "actual": "0", "changes": [], "reason": "", "note": edit.note if edit else "",
+                      "proposed_text": edit.proposed_text if edit else "", "choice_id": row["choice_id"],
+                      "estimate_accepted": bool(edit and edit.accept_estimate), "estimated": row["estimated"],
+                      "options": row["options"]}
             effects.append(effect)
             if not payload.deduct:
                 effect["reason"] = "Recorded without deduction"
@@ -148,9 +158,11 @@ def complete(engine, actor, payload):
                     continue
                 changed = stock.change(c, actor, stock.Change(operation_id=payload.operation_id, food_id=food,
                     action="remove", expected_version=balance["version"], amount=str(amount), unit=key[1],
-                    state=key[2], basis=key[3], reason="Cook " + record_id))
+                    state=key[2], basis=key[3], estimated=bool(row["estimated"] or resource.get("estimated")),
+                    reason="Cook " + record_id))
                 effect["changes"].append({"id": changed["id"], "unit": key[1], "before": str(before),
-                                          "after": changed["value"], "amount": str(amount)})
+                                          "after": changed["value"], "amount": str(amount), "estimated": bool(row["estimated"] or resource.get("estimated")),
+                                          "conversion": resource.get("conversion"), "factor": resource["factor"]})
                 remaining -= amount * factor
                 if not remaining:
                     break
@@ -158,11 +170,25 @@ def complete(engine, actor, payload):
             effect["reason"] = "Current stock limited deduction" if remaining else "Deducted"
         result = {"id": record_id, "review_id": payload.review_id, "recipe_id": review["recipe_id"],
                   "revision_id": review["revision_id"], "effects": effects, "discrepancies": payload.discrepancies,
-                  "retained": payload.retained, "rating": payload.rating, "feedback": payload.feedback}
+                  "retained": payload.retained, "rating": payload.rating, "feedback": payload.feedback,
+                  "plan": snapshot["plan"]}
         execute(c, """INSERT INTO cook_records(id,review_id,actor_id,household_id,recipe_id,revision_id,created_at,result)
             VALUES (:id,:review,:actor,:h,:recipe,:revision,:time,:result)""", id=record_id,
             review=payload.review_id, actor=actor["id"], h=actor["household_id"], recipe=review["recipe_id"],
             revision=review["revision_id"], time=datetime.now(timezone.utc).isoformat(), result=encode(result))
+        for effect in effects:
+            row = by_id[effect["requirement_id"]]
+            available = [o["food_id"] for o in row["options"] if o["available"] and o["food_id"]]
+            known = any(o["status"] in ("sufficient", "short", "out", "low", "available", "always") for o in row["options"])
+            selection = snapshot["plan"]["selections"].get(row["requirement_id"], {})
+            edit = edits.get(row["requirement_id"])
+            deliberate = bool(selection.get("explicit") or (edit and (edit.accept_estimate or edit.skip or
+                (edit.amount is not None and edit.amount != row["requested"]))))
+            record(c, payload.operation_id, "cook.consume." + row["requirement_id"], Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+                action="cook.consume", source=review["recipe_id"], revision=review["revision_id"],
+                suggestion=row["food_id"], alternatives=available if known else None, result=encode(effect),
+                choice="deliberate" if deliberate else "passive"))
         record(c, payload.operation_id, "cook.complete", Observation(actor_id=actor["id"],
             household_id=actor["household_id"], time=datetime.now(timezone.utc), action="cook.complete",
             source=review["recipe_id"], revision=review["revision_id"], result=encode(result), choice="deliberate"))
@@ -201,5 +227,20 @@ def proposal(c, actor, cook_id):
                 line["interpretation"] = None
                 line["unresolved"] = True
     reason = ("Cook feedback: " + (effects.get("feedback") or effects.get("discrepancies") or "review actual corrections"))[:500]
-    return {"document": document, "reason": reason}
+    return {"document": document, "reason": reason, "base_revision": current["revision_id"]}
+
+
+def cancel(engine, actor, review_id):
+    """Discard an uncompleted preview without affecting a completed cook."""
+    with write_transaction(engine) as c:
+        review = one(c, "SELECT id FROM cook_reviews WHERE id=:id AND actor_id=:actor AND household_id=:h",
+                     id=review_id, actor=actor["id"], h=actor["household_id"])
+        if not review:
+            return {"cancelled": True}
+        if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=review_id):
+            raise HTTPException(409, "This cook has already been recorded")
+        execute(c, "UPDATE operations SET response=:removed WHERE actor_id=:actor AND json_extract(response,'$.id')=:id",
+                removed=encode({"_removed": True}), actor=actor["id"], id=review_id)
+        execute(c, "DELETE FROM cook_reviews WHERE id=:id", id=review_id)
+        return {"cancelled": True}
 

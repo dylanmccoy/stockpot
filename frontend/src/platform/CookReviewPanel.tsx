@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { request, type Document } from "./api";
 
 type Row = { requirement_id: string; food: string; unit: string | null; requested: string | null;
@@ -9,8 +9,8 @@ type Effect = { requirement_id: string; food: string; unit: string | null; reque
 type Result = { id: string; effects: Effect[]; rating: number | null; feedback: string; discrepancies: string; retained: string };
 type Edit = { requirement_id: string; amount: string; accept_estimate: boolean; skip: boolean; note: string; proposed_text: string };
 
-export function CookReviewPanel({ recipeId, revision, version, disabled, onPropose, onUnauthorized }: {
-  recipeId: string; revision: string; version: number; disabled: boolean;
+export function CookReviewPanel({ recipeId, revision, currentRevision, version, choices, disabled, onPropose, onUnauthorized }: {
+  recipeId: string; revision: string; currentRevision: string; version: number; choices: Record<string, (string | null)[]>; disabled: boolean;
   onPropose: (document: Document, reason: string) => void; onUnauthorized: () => void;
 }) {
   const [review, setReview] = useState<Review | null>(null);
@@ -21,10 +21,21 @@ export function CookReviewPanel({ recipeId, revision, version, disabled, onPropo
   const [discrepancies, setDiscrepancies] = useState("");
   const [retained, setRetained] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  const [history, setHistory] = useState<Result[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const operation = useRef<{ signature: string; id: string } | null>(null);
   const running = useRef(false);
+  const mounted = useRef(true);
+  const token = sessionStorage.getItem("platform-token");
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    let active = true;
+    void request<Result[]>("/recipes/" + recipeId + "/cooks").then(data => {
+      if (active && token === sessionStorage.getItem("platform-token")) setHistory(data);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [recipeId, token]);
   function key(body: unknown) {
     const signature = JSON.stringify(body);
     if (operation.current?.signature !== signature) operation.current = { signature, id: crypto.randomUUID() };
@@ -39,7 +50,8 @@ export function CookReviewPanel({ recipeId, revision, version, disabled, onPropo
     } finally { running.current = false; setBusy(false); }
   }
   async function open() {
-    const body = { revision_id: revision, version };
+    const body = { revision_id: revision, version, choices };
+    setDeduct(true); setRating(""); setFeedback(""); setDiscrepancies(""); setRetained("");
     const data = await request<Review>("/recipes/" + recipeId + "/cook-reviews", "POST",
       { ...body, operation_id: key(["review", body]) });
     operation.current = null; setReview(data); setResult(null);
@@ -54,12 +66,12 @@ export function CookReviewPanel({ recipeId, revision, version, disabled, onPropo
     const body = { review_id: review.id, deduct, edits: Object.values(edits).map(e => ({ ...e, amount: e.amount || null })),
       rating: rating ? Number(rating) : null, feedback, discrepancies, retained };
     const data = await request<Result>("/cooks", "POST", { ...body, operation_id: key(["complete", body]) });
-    operation.current = null; setResult(data); setReview(null);
+    operation.current = null; setResult(data); setReview(null); setHistory(old => [data, ...old]);
   }
-  async function propose() {
-    if (!result) return;
-    const draft = await request<{ document: Document; reason: string }>("/cooks/" + result.id + "/proposal");
-    onPropose(draft.document, draft.reason);
+  async function propose(id: string) {
+    const draft = await request<{ document: Document; reason: string; base_revision: string }>("/cooks/" + id + "/proposal");
+    if (draft.base_revision !== currentRevision) throw new Error("Recipe changed. Reload before proposing a revision.");
+    if (mounted.current && token === sessionStorage.getItem("platform-token")) onPropose(draft.document, draft.reason);
   }
   return <section aria-label="Record a cook">
     {!review && !result && <button disabled={disabled || busy} onClick={() => void run(open)}>Mark as cooked</button>}
@@ -85,13 +97,23 @@ export function CookReviewPanel({ recipeId, revision, version, disabled, onPropo
         <option value="">No rating</option>{[1,2,3,4,5].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
       <label>Feedback<textarea value={feedback} onChange={e => setFeedback(e.target.value)} /></label>
       <button onClick={() => void run(complete)}>Confirm cook</button>
-      <button onClick={() => { setReview(null); operation.current = null; }}>Cancel review</button>
+      <button onClick={() => void run(async () => {
+        await request("/cook-reviews/" + review.id, "DELETE"); setReview(null); operation.current = null;
+      })}>Cancel review</button>
     </fieldset>}
     {result && <section><h4>Cook recorded</h4><ul>{result.effects.map(e => <li key={e.requirement_id}>
       {e.food} · Requested {e.requested ?? "unknown"} · Actual {e.actual} {e.unit} · {e.reason} {e.note}
     </li>)}</ul>
-      <button disabled={busy} onClick={() => void run(propose)}>Propose a recipe revision</button>
+      <button disabled={busy} onClick={() => void run(() => propose(result.id))}>Propose a recipe revision</button>
       <button onClick={() => setResult(null)}>Close result</button>
+    </section>}
+    {!!history.length && <section aria-label="Recent cooks"><h4>Recent cooks</h4>
+      {history.slice(0, 10).map(cook => <article key={cook.id}>
+        <p>Revision {String((cook as Result & { revision_id?: string }).revision_id ?? "")} · Rating {cook.rating ?? "None"}</p>
+        {cook.feedback && <p>{cook.feedback}</p>}{cook.discrepancies && <p>{cook.discrepancies}</p>}
+        {cook.retained && <p>Retained outputs · {cook.retained}</p>}
+        <button disabled={busy || disabled} onClick={() => void run(() => propose(cook.id))}>Propose from this cook</button>
+      </article>)}
     </section>}
     {error && <p role="alert">{error}</p>}
   </section>;

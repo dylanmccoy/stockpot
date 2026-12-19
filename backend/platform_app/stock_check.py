@@ -68,13 +68,14 @@ def package_size(choice, convention, target):
     return None
 
 
-def converted(choice, target, convention, evidence):
+def converted(choice, target, convention, evidence, context=""):
     if not target:
-        return None, False
-    result = choice_conversion(choice, target, convention, evidence, basis=choice.get("basis") or "consumption")
+        return None, False, {}
+    result = choice_conversion(choice, target, convention, evidence, basis=choice.get("basis") or "consumption", context=context)
     if result["status"] not in ("exact", "estimated"):
-        return None, False
-    return bounds(result["amount"]), result["status"] == "estimated"
+        return None, False, {}
+    return bounds(result["amount"]), result["status"] == "estimated", {
+        k: result[k] for k in ("version", "path", "evidence", "basis", "state") if k in result}
 
 
 def preferred_unit(choice, convention):
@@ -129,7 +130,7 @@ def balance_measure(row, choice):
     return unit, F(1)
 
 
-def candidates(choice, food_id, foods, relations, balances, modes, convention, evidence, connection, household):
+def candidates(choice, food_id, foods, relations, balances, modes, convention, evidence, connection, household, context=""):
     if not food_id or food_id not in foods:
         return [{"food_id": None, "food": choice["food"], "status": "unresolved", "estimated": False}]
     ids = [food_id]
@@ -178,27 +179,27 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
             if row["stale"] or not measure:
                 continue
             physical, multiplier = measure
-            need, estimate = converted(choice, physical, convention, facts)
+            need, estimate, conversion = converted(choice, physical, convention, facts, context)
             if not need and physical != row["unit"] and not choice.get("package"):
                 physical, multiplier = row["unit"], F(1)
-                need, estimate = converted(choice, physical, convention, facts)
+                need, estimate, conversion = converted(choice, physical, convention, facts, context)
             if need:
-                compatible.append((row, physical, multiplier, need, estimate))
+                compatible.append((row, physical, multiplier, need, estimate, conversion))
         target = compatible[0][1] if compatible else preferred_unit(choice, convention)
-        need, estimate = converted(choice, target, convention, facts)
+        need, estimate, conversion = converted(choice, target, convention, facts, context)
         if not need:
             result.append({**base, "status": "unknown", "stock_detail": stock_details(rows)})
             continue
         resources = []
         accepted = []
-        for row, physical, multiplier, row_need, row_estimate in compatible:
+        for row, physical, multiplier, row_need, row_estimate, row_conversion in compatible:
             if not row_need[1]:
                 continue
             ratio = need[1] / row_need[1]
             if need[0] != row_need[0] * ratio:
                 continue
             identity = (actual, row["unit"], row["state"], row["basis"])
-            resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier})
+            resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier, "conversion": row_conversion, "estimated": row_estimate or bool(row["estimated"])})
             accepted.append(row)
             estimate |= row_estimate or bool(row["estimated"])
         uncertain = any(r["stale"] or (F(r["value"]) > 0 and r not in accepted) for r in rows)
@@ -395,7 +396,8 @@ def check(c, actor, document, plan):
                 scaled = {"food": selected["substitute"], "amount": req["amount"]}
             scaled = normalize_units(scaled)
             options_for_choice = candidates(scaled, scaled.get("food_id"), foods, relations, balances, modes,
-                                            convention, evidence, c, actor["household_id"])
+                                            convention, evidence, c, actor["household_id"],
+                                            selected.get("measurement_context", ""))
             for option in options_for_choice:
                 option = {**option, "choice_id": ch["id"]}
                 if not req["included"]:
@@ -415,7 +417,7 @@ def check(c, actor, document, plan):
     # Evaluate in the same constrained order used by the search.
     order = allocation_order(items, range(len(items)))
     remaining, rows, choices = {}, {}, {}
-    for i in order:
+    for priority, i in enumerate(order):
         item = items[i]
         req = item["req"]
         rank, resource_order = chosen[i]
@@ -449,8 +451,10 @@ def check(c, actor, document, plan):
                "quantity_unverified": status == "available" and
                    (req["amount"].get("kind", "measured") == "measured"),
                "options": list(option_rows.values())}
+        row["deduction_priority"] = priority
         row["deduction_resources"] = [
-            {"key": list(option["resources"][j]["key"]), "factor": str(option["resources"][j]["factor"])}
+            {"key": list(option["resources"][j]["key"]), "factor": str(option["resources"][j]["factor"]),
+             "conversion": option["resources"][j]["conversion"], "estimated": option["resources"][j]["estimated"]}
             for j in (resource_order if resource_order is not None else range(len(option.get("resources", []))))
         ] if option.get("resources") else []
         if option.get("package_size"):

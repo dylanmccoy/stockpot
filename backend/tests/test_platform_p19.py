@@ -14,6 +14,12 @@ def setup(client):
 
 
 def stock(client, auth, food, amount):
+    if food == "olive-oil":
+        mode = {"operation_id": "oil-mode", "scope": "food", "target": "food:olive-oil", "mode": "quantity"}
+        preview = client.post("/api/stock/settings/preview", headers=auth, json=mode)
+        assert preview.status_code == 200, preview.text
+        setting = client.post("/api/stock/settings", headers=auth, json={**mode, "preview_token": preview.json()["token"]})
+        assert setting.status_code == 200, setting.text
     r = client.post("/api/stock/change", headers=auth, json={"operation_id": "count-" + food,
         "food_id": "food:" + food, "action": "recalibrate", "expected_version": 0,
         "amount": amount, "unit": "g", "reason": "Count"})
@@ -21,9 +27,13 @@ def stock(client, auth, food, amount):
 
 
 def recipe(client, auth, requirements):
-    lines = [{"text": food + " " + amount + " g", "interpretation": {"requirements": [
-        {"choices": [{"food": food, "food_id": "food:" + food,
-                      "amount": {"value": amount, "unit": "g"}}]}]}} for food, amount in requirements]
+    lines = []
+    for foods, amount in requirements:
+        foods = [foods] if isinstance(foods, str) else foods
+        choices = [{"food": {"flour": "Wheat flour", "olive-oil": "Olive oil"}.get(food, food),
+                    "food_id": "food:" + food, "amount": {"value": amount, "unit": "g"}} for food in foods]
+        lines.append({"text": amount + " g " + " or ".join(foods),
+                      "interpretation": {"requirements": [{"choices": choices}]}})
     r = client.post("/api/recipes", headers=auth, json={"operation_id": "recipe",
         "document": {"title": "Cook fixture", "ingredients": lines, "steps": [{"text": "Cook."}]}})
     assert r.status_code == 201, r.text
@@ -33,7 +43,8 @@ def recipe(client, auth, requirements):
 def review(client, auth, r, key):
     plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
     response = client.post("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth,
-        json={"operation_id": key, "version": plan["version"], "revision_id": plan["revision_id"]})
+        json={"operation_id": key, "version": plan["version"], "revision_id": plan["revision_id"],
+              "choices": {r["requirement_id"]: [r["choice_id"], r["food_id"]] for r in plan["stock_check"]["rows"]}})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -71,7 +82,7 @@ def test_concurrent_completion_and_no_deduction(tmp_path):
         auth = setup(client)
         stock(client, auth, "butter", "100")
         stock(client, auth, "olive-oil", "100")
-        r = recipe(client, auth, [("butter", "100"), ("olive-oil", "100")])
+        r = recipe(client, auth, [("butter", "100"), (("butter", "olive-oil"), "100")])
         first = review(client, auth, r, "review1")
         second = review(client, auth, r, "review2")
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -84,4 +95,142 @@ def test_concurrent_completion_and_no_deduction(tmp_path):
         no_deduct = finish(client, auth, third, "none", deduct=False)
         assert no_deduct.status_code == 201
         assert all(e["reason"] == "Recorded without deduction" for e in no_deduct.json()["effects"])
+
+
+
+def test_review_is_pinned_and_cancellation_is_scoped(tmp_path):
+    with TestClient(create_app(tmp_path / "cook.sqlite", "fixture")) as client:
+        auth = setup(client)
+        other = client.post("/api/register", json={"username": "bob", "password": "password123"},
+                            headers={"X-Registration-Code": "fixture"}).json()
+        other_auth = {"Authorization": "Bearer " + other["token"]}
+        stock(client, auth, "butter", "100")
+        r = recipe(client, auth, [("butter", "100")])
+        plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
+        url = "/api/recipes/" + r["id"] + "/cook-reviews"
+        wrong = {row["requirement_id"]: [row["choice_id"], "food:flour"] for row in plan["stock_check"]["rows"]}
+        assert client.post(url, headers=auth, json={"operation_id": "wrong", "version": 0,
+            "revision_id": r["revision_id"], "choices": wrong}).status_code == 409
+        current = review(client, auth, r, "review")
+        assert finish(client, other_auth, current, "other").status_code == 404
+        cancel_url = "/api/cook-reviews/" + current["id"]
+        assert client.delete(cancel_url, headers=other_auth).status_code == 200
+        assert client.delete(cancel_url, headers=auth).json()["cancelled"]
+        assert finish(client, auth, current, "after-cancel").status_code == 404
+        assert client.get("/api/recipes/" + r["id"] + "/cooks", headers=other_auth).status_code == 404
+
+
+def test_failed_second_write_rolls_back_stock_and_completion(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "cook.sqlite"
+    with TestClient(create_app(db, "fixture"), raise_server_exceptions=False) as client:
+        auth = setup(client)
+        stock(client, auth, "butter", "100")
+        stock(client, auth, "flour", "100")
+        r = recipe(client, auth, [("butter", "100"), ("flour", "100")])
+        current = review(client, auth, r, "review")
+        with sqlite3.connect(db) as c:
+            c.execute("""CREATE TRIGGER fail_cook BEFORE INSERT ON cook_records
+                BEGIN SELECT RAISE(ABORT,'fixture failure'); END""")
+        assert finish(client, auth, current, "complete").status_code == 500
+        for food in ("butter", "flour"):
+            assert client.get("/api/stock/history/food:" + food, headers=auth).json()[0]["after_value"] == "100"
+        assert client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json() == []
+        with sqlite3.connect(db) as c:
+            c.execute("DROP TRIGGER fail_cook")
+        result = finish(client, auth, current, "complete")
+        assert result.status_code == 201, result.text
+        assert finish(client, auth, current, "complete").json() == result.json()
+        with sqlite3.connect(db) as c:
+            assert c.execute("SELECT COUNT(*) FROM observations WHERE operation_id='complete'").fetchone()[0] == 3
+
+
+def test_pinned_measurement_evidence_survives_correction_and_backup(tmp_path):
+    from platform_app.backup import create_platform_backup, stage_restore
+
+    db = tmp_path / "cook.sqlite"
+    with TestClient(create_app(db, "fixture")) as client:
+        auth = setup(client)
+        stock(client, auth, "flour", "1000")
+        evidence = {"operation_id": "measure", "food": "Wheat flour", "food_id": "food:flour",
+            "convention": "metric", "context": "level", "source": "scale",
+            "from_amount": {"value": "1", "unit": "cup"}, "to_amount": {"value": "120", "unit": "g"},
+            "certainty": "exact", "provenance": "measured"}
+        saved = client.post("/api/measurements/evidence", headers=auth, json=evidence)
+        assert saved.status_code == 200, saved.text
+        response = client.post("/api/recipes", headers=auth, json={"operation_id": "cup-recipe",
+            "document": {"title": "Cup fixture", "convention": "metric", "ingredients": [
+                {"text": "1 cup wheat flour", "interpretation": {"requirements": [{"choices": [
+                    {"food": "Wheat flour", "food_id": "food:flour", "amount": {"value": "1", "unit": "cup"}}]}]}}],
+                "steps": [{"text": "Mix."}]}})
+        assert response.status_code == 201, response.text
+        r = response.json()
+        plan_url = "/api/recipes/" + r["id"] + "/cook-plan"
+        plan = client.get(plan_url, headers=auth).json()
+        for selection in plan["selections"].values():
+            selection["measurement_context"] = "level"
+        saved_plan = client.put(plan_url, headers=auth, json={"operation_id": "plan",
+            "version": 0, "revision_id": plan["revision_id"], "scale": "1", "selections": plan["selections"]})
+        assert saved_plan.status_code == 200, saved_plan.text
+        current = review(client, auth, r, "review")
+        correction = client.post("/api/measurements/evidence", headers=auth, json={**evidence,
+            "operation_id": "correct", "supersedes": saved.json()["id"],
+            "to_amount": {"value": "150", "unit": "g"}})
+        assert correction.status_code == 200, correction.text
+        result = finish(client, auth, current, "complete", feedback="Measured before correction")
+        assert result.status_code == 201, result.text
+        assert result.json()["effects"][0]["actual"] == "120"
+        change = result.json()["effects"][0]["changes"][0]
+        assert saved.json()["id"] in str(change["conversion"]["evidence"])
+        backup = create_platform_backup(db, tmp_path / "backups")
+    restored = tmp_path / "restored.sqlite"
+    stage_restore(backup["manifest_path"], restored)
+    with TestClient(create_app(restored, "fixture")) as client:
+        auth = {"Authorization": "Bearer " + client.post("/api/login", json={
+            "username": "alice", "password": "password123"}).json()["token"]}
+        history = client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json()
+        assert history[0]["feedback"] == "Measured before correction"
+        assert history[0]["plan"]["revision_id"] == r["revision_id"]
+        assert history[0]["effects"][0]["changes"][0]["conversion"]["evidence"]
+
+
+
+def test_optional_does_not_consume_mandatory_stock(tmp_path):
+    with TestClient(create_app(tmp_path / "cook.sqlite", "fixture")) as client:
+        auth = setup(client)
+        stock(client, auth, "flour", "100")
+        lines = [{"text": "100 g wheat flour", "optional": optional, "interpretation": {"requirements": [
+            {"choices": [{"food": "Wheat flour", "food_id": "food:flour",
+                          "amount": {"value": "100", "unit": "g"}}]}]}} for optional in (True, False)]
+        response = client.post("/api/recipes", headers=auth, json={"operation_id": "recipe",
+            "document": {"title": "Priority", "ingredients": lines, "steps": [{"text": "Mix."}]}})
+        assert response.status_code == 201, response.text
+        current = review(client, auth, response.json(), "review")
+        result = finish(client, auth, current, "complete")
+        assert result.status_code == 201, result.text
+        amounts = {e["requirement_id"]: e["actual"] for e in result.json()["effects"]}
+        assert amounts[current["rows"][0]["requirement_id"]] == "0"
+        assert amounts[current["rows"][1]["requirement_id"]] == "100"
+
+
+def test_estimate_requires_approval_and_marks_stock_uncertain(tmp_path):
+    with TestClient(create_app(tmp_path / "cook.sqlite", "fixture")) as client:
+        auth = setup(client)
+        stock(client, auth, "flour", "1000")
+        response = client.post("/api/recipes", headers=auth, json={"operation_id": "recipe",
+            "document": {"title": "Estimate", "ingredients": [{"text": "About 100 g wheat flour",
+                "interpretation": {"requirements": [{"choices": [{"food": "Wheat flour", "food_id": "food:flour",
+                    "amount": {"value": "100", "unit": "g", "approximate": True}}]}]}}],
+                "steps": [{"text": "Mix."}]}})
+        assert response.status_code == 201, response.text
+        first = review(client, auth, response.json(), "review1")
+        skipped = finish(client, auth, first, "skip")
+        assert skipped.json()["effects"][0]["reason"] == "Estimate not approved"
+        second = review(client, auth, response.json(), "review2")
+        approved = finish(client, auth, second, "approve", edits=[{
+            "requirement_id": second["rows"][0]["requirement_id"], "accept_estimate": True}])
+        assert approved.status_code == 201, approved.text
+        change = client.get("/api/stock/history/food:flour", headers=auth).json()[0]
+        assert change["after_value"] == "900" and change["estimated"]
 

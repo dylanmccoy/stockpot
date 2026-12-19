@@ -5,7 +5,7 @@ import { GroceryDraftPanel, type GroceryDraft, type GrocerySummary } from "./Gro
 
 type Selection = {
   choice_id: string; included: boolean; inclusion_explicit: boolean; explicit: boolean; stock_food_id?: string | null; substitute: string | null;
-  substitution_factor: string; scale_mode: "normal" | "fixed" | "custom"; custom_factor: string;
+  substitution_factor: string; scale_mode: "normal" | "fixed" | "custom"; custom_factor: string; measurement_context?: string;
 };
 type Requirement = {
   id: string; line_id: string; original: string; food: string;
@@ -14,7 +14,7 @@ type Requirement = {
   display: string; estimated: boolean; practical: string | null; details: string[]; selection: Selection;
 };
 type StockRow = {
-  requirement_id: string; food_id: string | null; food: string; status: string; unit: string | null;
+  requirement_id: string; choice_id: string; food_id: string | null; food: string; status: string; unit: string | null;
   needed: string[] | null; allocated: string | null; shortfall: string | null; estimated: boolean;
   included: boolean; optional: boolean; quantity_unverified?: boolean;
   stock_detail: Array<{ unit: string; state: string; basis: string; value: string; estimated: number; stale: number }>;
@@ -159,6 +159,8 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
                 substitute: e.target.value || null, stock_food_id: null, explicit: true, substitution_factor: e.target.value ? s.substitution_factor : "1",
               })} /></label>
               {s.substitute !== null && <label>Substitute quantity multiplier<input value={s.substitution_factor} maxLength={20} onChange={e => update(req.id, { substitution_factor: e.target.value, explicit: true })} /></label>}
+              <label>Measurement context (optional)<input value={s.measurement_context ?? ""} maxLength={300}
+                onChange={e => update(req.id, { measurement_context: e.target.value })} /></label>
               <label>Scaling for this requirement<select value={s.scale_mode} onChange={e => update(req.id, { scale_mode: e.target.value as Selection["scale_mode"] })}>
                 <option value="normal">Use cooking scale</option><option value="fixed">Keep original amount</option><option value="custom">Custom multiplier</option>
               </select></label>
@@ -213,7 +215,8 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
         </li>)}</ol>
         {!!plan.adjustments?.length && <><h4>Plan adjustments</h4><ul>{plan.adjustments.map((a, i) => <li key={i}>{a}</li>)}</ul></>}
         <p>Steps retain the source wording. Check adjustments against each step, especially when quantities or substitutions are mentioned.</p>
-        <CookReviewPanel recipeId={recipe.id} revision={plan.revision_id} version={plan.version}
+        <CookReviewPanel recipeId={recipe.id} revision={plan.revision_id} currentRevision={recipe.revision_id} version={plan.version}
+          choices={Object.fromEntries((plan.stock_check?.rows ?? []).map(r => [r.requirement_id, [r.choice_id, r.food_id]]))}
           disabled={busy || dirty || !!recipe.archived} onPropose={onPropose ?? (() => {})} onUnauthorized={onUnauthorized} />
         <button disabled={busy} onClick={() => void perform(load)}>Reload saved plan</button>
         {!!plan.version && (confirmDiscard ? <div>

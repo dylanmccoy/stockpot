@@ -117,7 +117,7 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
     app.state.engine.dispose()
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restore.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 10
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 11
     restored_app = create_app(restored, "fixture")
     with TestClient(restored_app) as client:
         assert client.get("/api/catalog/foods/" + food["id"], headers=a).status_code == 401

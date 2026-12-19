@@ -96,7 +96,7 @@ def test_v5_preference_migration_and_backup(tmp_path):
     engine.dispose()
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 10
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 11
     with sqlite3.connect(restored) as c:
         assert c.execute("SELECT mode FROM personal_display_preferences").fetchone()[0] == "us"
 

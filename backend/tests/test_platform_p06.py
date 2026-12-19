@@ -264,7 +264,7 @@ def test_backup_restores_archived_family(tmp_path):
     app.state.engine.dispose()
     backup = create_platform_backup(tmp_path / "original.sqlite", tmp_path / "backups")
     restored = stage_restore(backup["manifest_path"], tmp_path / "restored.sqlite")
-    assert restored["platform_db_version"] == 10
+    assert restored["platform_db_version"] == 11
     copy = create_app(tmp_path / "restored.sqlite")
     with TestClient(copy) as client:
         assert client.get("/api/recipes", headers=auth).status_code == 401

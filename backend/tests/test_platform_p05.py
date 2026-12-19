@@ -227,7 +227,7 @@ def test_backup_status_staged_restore_and_never_overwrites_live(tmp_path):
     manifest = created["manifest"]
     assert manifest["retention_policy"] == "indefinite"
     assert manifest["automated_expiry"] is False
-    assert manifest["platform_db_version"] == 10
+    assert manifest["platform_db_version"] == 11
     assert manifest["categories"] == {"recipe-source": 3}  # imp2, pending, lone
     assert manifest["pending_imports_count"] == 2  # pending + lone are both in 'review' state
     assert manifest["approved_imports_count"] == 1  # imp2 (imp1 was deleted)
@@ -411,21 +411,21 @@ def test_migration_rehearsal_succeeds_and_rolls_back_on_error(tmp_path):
     backup_dir = tmp_path / "backups"
     created = create_platform_backup(state["db_path"], backup_dir)
 
-    # Successful rehearsal: version 10 -> 11 preserving all rows and blobs
+    # Successful rehearsal: version 11 -> 12 preserving all rows and blobs
     ok_target = tmp_path / "rehearse_ok" / "platform.sqlite"
     rehearsed = rehearse_migration(
         created["manifest_path"],
         ok_target,
         [
             "CREATE TABLE retention_notes (id TEXT PRIMARY KEY NOT NULL, note TEXT NOT NULL)",
-            "UPDATE platform_version SET version = 11",
+            "UPDATE platform_version SET version = 12",
         ],
-        target_version=11,
+        target_version=12,
     )
-    assert rehearsed["from_version"] == 10
-    assert rehearsed["to_version"] == 11
+    assert rehearsed["from_version"] == 11
+    assert rehearsed["to_version"] == 12
     with sqlite3.connect(ok_target) as conn:
-        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 11
+        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 12
         assert conn.execute("SELECT count(*) FROM recipes").fetchone()[0] == 2
 
     # Failing migration rolls back atomically leaving staged DB at version 10
@@ -435,10 +435,10 @@ def test_migration_rehearsal_succeeds_and_rolls_back_on_error(tmp_path):
             created["manifest_path"],
             fail_target,
             [
-                "UPDATE platform_version SET version = 11",
+                "UPDATE platform_version SET version = 12",
                 "INVALID SQL STATEMENT",
             ],
-            target_version=11,
+            target_version=12,
         )
     with sqlite3.connect(fail_target) as conn:
-        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 10
+        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 11

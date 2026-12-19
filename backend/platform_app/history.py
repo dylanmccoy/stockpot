@@ -175,7 +175,7 @@ def dependencies(connection, actor, recipe_id):
     exchanges = [dict(row) for row in execute(connection, """SELECT id, state FROM prompt_exchanges
         WHERE recipe_id = :id AND household_id = :household ORDER BY id""",
         id=recipe_id, household=actor["household_id"]).mappings()]
-    cooks = one(connection, "SELECT COUNT(*) AS count FROM cook_reviews WHERE recipe_id=:id", id=recipe_id)["count"]
+    cooks = one(connection, "SELECT COUNT(*) AS count FROM cook_records WHERE recipe_id=:id", id=recipe_id)["count"]
     plans = one(connection, "SELECT COUNT(*) AS count FROM cook_plans WHERE recipe_id=:id", id=recipe_id)["count"]
     drafts = one(connection, "SELECT COUNT(*) AS count FROM grocery_lists WHERE recipe_id=:id", id=recipe_id)["count"]
     data = {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
@@ -281,6 +281,9 @@ def operation(engine, actor, recipe_id, action, payload):
                 WHERE json_extract(response, '$.id') = :id""", id=recipe_id, removed=encode({"_removed": True}))
             execute(connection, """UPDATE lifecycle_operations SET response = :removed
                 WHERE json_extract(response, '$.id') = :id""", id=recipe_id, removed=encode({"_removed": True}))
+            execute(connection, """UPDATE operations SET response = :removed WHERE json_extract(response, '$.recipe_id') = :id""",
+                    id=recipe_id, removed=encode({"_removed": True}))
+            execute(connection, "DELETE FROM cook_reviews WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM revisions WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM purge_authorizations WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM recipes WHERE id = :id", id=recipe_id)
