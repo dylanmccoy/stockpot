@@ -1,0 +1,195 @@
+"""Bounded public HTTP acquisition. Each hop connects to its validated IP."""
+
+import http.client
+import ipaddress
+import queue
+import re
+import socket
+import ssl
+import threading
+import time
+import zlib
+from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
+
+from platform_app.capture import MAX_BYTES, SECRET_NAME
+
+
+SIGNED_QUERY = re.compile(r"^(?:sig|signature|credential|accesskey|key|sas|x-amz-.+|x-goog-.+|se|sp|sv)$", re.I)
+
+
+class FetchError(ValueError):
+    """A safe, user-facing acquisition failure."""
+
+
+def destination(url):
+    if len(url) > 2048 or any(ord(c) < 33 or c == "\\" for c in url):
+        raise FetchError("Enter a valid public HTTP(S) URL.")
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            raise ValueError()
+        host = parsed.hostname.encode("idna").decode("ascii").lower().rstrip(".")
+        port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
+        if not host or "%" in host or port != (443 if parsed.scheme == "https" else 80):
+            raise ValueError()
+        if any(SECRET_NAME.search(key) or SIGNED_QUERY.search(key) for key, _ in parse_qsl(parsed.query)):
+            raise ValueError()
+    except (ValueError, UnicodeError) as exc:
+        raise FetchError("Use a public HTTP(S) URL without credentials or private tokens.") from exc
+    authority = f"[{host}]" if ":" in host else host
+    path = quote(parsed.path or "/", safe="/%:@!$&'()*+,;=-._~")
+    query = quote(parsed.query, safe="%/?@!$&'()*+,;=:-._~")
+    return urlunsplit((parsed.scheme, authority, path, query, "")), host, port
+
+
+def public_address(value):
+    address = ipaddress.ip_address(value)
+    if not address.is_global or address.is_multicast or address.is_reserved:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped or address.sixtofour or address.teredo or address.is_site_local:
+            return False
+        # Exclude NAT64 and other translation ranges.
+        if address not in ipaddress.ip_network("2000::/3"):
+            return False
+    return True
+
+
+def resolve(host, port, deadline):
+    result = queue.Queue(maxsize=1)
+
+    def lookup():
+        try:
+            result.put(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+        except OSError:
+            result.put(None)
+
+    threading.Thread(target=lookup, daemon=True).start()
+    try:
+        addresses = result.get(timeout=max(0.001, deadline - time.monotonic()))
+    except queue.Empty as exc:
+        raise FetchError("The address lookup timed out. Paste the page instead.") from exc
+    if not addresses:
+        raise FetchError("The page address could not be resolved. Paste the page instead.")
+    if any(not public_address(item[4][0]) for item in addresses):
+        raise FetchError("Only public internet addresses can be imported.")
+    return addresses
+
+
+class PinnedConnection(http.client.HTTPConnection):
+    def __init__(self, host, port, address, secure, timeout):
+        super().__init__(host, port, timeout=timeout)
+        self.address = address
+        self.secure = secure
+        self.active_socket = None
+        self.interrupted = False
+
+    def connect(self):
+        family, kind, proto, _, sockaddr = self.address
+        sock = socket.socket(family, kind, proto)
+        self.active_socket = sock
+        try:
+            if self.interrupted:
+                raise TimeoutError()
+            sock.settimeout(self.timeout)
+            sock.connect(sockaddr)
+            if self.secure:
+                sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.host, do_handshake_on_connect=False)
+                self.active_socket = sock
+                if self.interrupted:
+                    raise TimeoutError()
+                sock.do_handshake()
+            self.sock = sock
+        except BaseException:
+            sock.close()
+            raise
+
+    def interrupt(self):
+        self.interrupted = True
+        if self.active_socket:
+            try:
+                self.active_socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            self.active_socket.close()
+
+
+def fetch_public(url, *, timeout=15, max_bytes=MAX_BYTES, redirects=4):
+    deadline = time.monotonic() + timeout
+    for hop in range(redirects + 1):
+        url, host, port = destination(url)
+        addresses = resolve(host, port, deadline)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise FetchError("The page timed out. Paste it instead.")
+        conn = PinnedConnection(host, port, addresses[0], url.startswith("https:"), remaining)
+        timer = threading.Timer(remaining, conn.interrupt)
+        timer.daemon = True
+        timer.start()
+        try:
+            parsed = urlsplit(url)
+            target = parsed.path + ("?" + parsed.query if parsed.query else "")
+            conn.request("GET", target, headers={
+                "Accept": "text/html, text/plain;q=0.8",
+                "Accept-Encoding": "gzip",
+                "User-Agent": "Stockpot-Public-Importer/1",
+                "Connection": "close",
+            })
+            response = conn.getresponse()
+            if response.status in (301, 302, 303, 307, 308):
+                location = response.getheader("Location")
+                if not location or hop == redirects:
+                    raise FetchError("The page redirected too many times. Paste it instead.")
+                try:
+                    url = urljoin(url, location)
+                except ValueError as exc:
+                    raise FetchError("The page sent an invalid redirect. Paste it instead.") from exc
+                continue
+            if response.status != 200:
+                raise FetchError("The page is blocked or unavailable. Paste it instead.")
+            media = (response.getheader("Content-Type") or "").split(";")[0].strip().lower()
+            if media not in ("text/html", "text/plain"):
+                raise FetchError("The page is not HTML or plain text. Paste the recipe instead.")
+            encoding = (response.getheader("Content-Encoding") or "identity").strip().lower()
+            if encoding not in ("identity", "gzip"):
+                raise FetchError("Unsupported page compression. Paste it instead.")
+            inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if encoding == "gzip" else None
+            body = bytearray()
+            wire_size = 0
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise FetchError("The page timed out. Paste it instead.")
+                # HTTPResponse owns the socket after Connection: close.
+                sock = getattr(getattr(response.fp, "raw", None), "_sock", None)
+                if sock:
+                    sock.settimeout(remaining)
+                chunk = response.read1(65536)
+                if time.monotonic() >= deadline or getattr(conn, "interrupted", False):
+                    raise FetchError("The page timed out. Paste it instead.")
+                if not chunk:
+                    if getattr(response, "length", None):
+                        raise FetchError("The page ended before the complete response arrived.")
+                    break
+                wire_size += len(chunk)
+                if wire_size > max_bytes:
+                    raise FetchError("The page exceeds the import size limit.")
+                decoded = inflater.decompress(chunk, max_bytes + 1 - len(body)) if inflater else chunk
+                body.extend(decoded)
+                if len(body) > max_bytes or (inflater and inflater.unconsumed_tail):
+                    raise FetchError("The decompressed page exceeds the import size limit.")
+            if inflater and (not inflater.eof or inflater.unused_data):
+                raise FetchError("The compressed page is incomplete or unsupported.")
+            if not body:
+                raise FetchError("The page is empty. Paste the recipe instead.")
+            if time.monotonic() >= deadline or getattr(conn, "interrupted", False):
+                raise FetchError("The page timed out. Paste it instead.")
+            return bytes(body), media, url
+        except FetchError:
+            raise
+        except (OSError, http.client.HTTPException, zlib.error) as exc:
+            raise FetchError("The page could not be fetched or timed out. Paste it instead.") from exc
+        finally:
+            timer.cancel()
+            conn.close()
+    raise FetchError("The page redirected too many times.")
