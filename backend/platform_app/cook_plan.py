@@ -116,7 +116,7 @@ def resolve_plan(document, scale="1", selections=None):
                 source_factors[line["id"]] = (Fraction(1) if selected.scale_mode == "fixed" else
                     factor(selected.custom_factor) if selected.scale_mode == "custom" else multiplier)
     try:
-        graph_inputs = resolved_inputs(graph, scale, source_factors) if graph else []
+        graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources) if graph else []
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     action_labels = {a["id"]: a["label"] for a in (graph or {}).get("actions", [])}

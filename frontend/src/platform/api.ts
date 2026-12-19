@@ -151,6 +151,11 @@ export function reconcileDraftWithLatest(
       groups: [...(latest[groupField] ?? []), ...keptTempGroups],
       lines: draft[field].map((line) => ({
         ...line,
+        ...(draft.engineering && !ids.has(line.id) && line.interpretation ? {
+          interpretation: { ...line.interpretation, requirements: line.interpretation.requirements.map(r => ({
+            ...r, id: undefined, choices: r.choices.map(c => ({ ...c, id: undefined }))
+          })) }
+        } : {}),
         id: ids.has(line.id) ? line.id : draft.engineering && line.id ? (line.id.startsWith("temp:") ? line.id : "temp:" + line.id) : null,
         group:
           line.group && allowedGroupIds.has(line.group) ? line.group : null,

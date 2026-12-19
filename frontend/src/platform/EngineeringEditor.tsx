@@ -35,7 +35,11 @@ export function EngineeringEditor({ document: doc, onChange }: {
       inputs: a.inputs.map(i => i.source === source && i.source_id === id ? { ...i, reference } : i),
       outputs: a.outputs.map(o => source === "output" && o.id === id ? { ...o, reference } : o),
     }));
-    const steps = old ? doc.steps.map(l => ({ ...l, text: l.text.split("[" + old + "]").join(reference ? "[" + reference + "]" : "") })) : doc.steps;
+    const linkedSteps = new Set(graph!.actions.filter(a =>
+      a.inputs.some(i => i.source === source && i.source_id === id) ||
+      (source === "output" && a.outputs.some(o => o.id === id))).map(a => a.step_id));
+    const steps = old ? doc.steps.map(l => linkedSteps.has(l.id ?? "")
+      ? { ...l, text: l.text.split("[" + old + "]").join(reference ? "[" + reference + "]" : "") } : l) : doc.steps;
     onChange({ ...doc, steps, engineering: { ...graph!, actions } });
   }
   const sources = [

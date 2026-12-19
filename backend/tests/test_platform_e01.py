@@ -240,3 +240,27 @@ def test_engineering_backup_restores_revision_and_fixed_plan(tmp_path):
             login = after.post("/api/login", json={"username": "alice", "password": "password123"})
             auth = {"Authorization": "Bearer " + login.json()["token"]}
             assert after.get("/api/recipes/" + recipe["id"], headers=auth).json()["document"] == recipe["document"]
+
+def test_stale_measurement_and_omitted_optional_allocation(tmp_path):
+    from platform_app.cook_plan import resolve_plan
+    with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
+        token = client.post("/api/register", json={"username": "alice", "password": "password123"},
+                            headers={"X-Registration-Code": "fixture"}).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+        doc = document()
+        doc["ingredients"][0]["interpretation"] = {"requirements": [{"optional": True, "choices": [
+            {"food": "flour", "amount": {"value": "100", "unit": "g"}}]}]}
+        doc["engineering"]["actions"][0]["inputs"][0]["scale_mode"] = "fixed"
+        response = client.post("/api/recipes", headers=headers, json={"operation_id": "create", "document": doc})
+        assert response.status_code == 201
+        recipe = response.json()
+        current = recipe["document"]
+        req = current["ingredients"][0]["interpretation"]["requirements"][0]
+        selection = {"choice_id": req["choices"][0]["id"], "included": False, "inclusion_explicit": True}
+        plan = resolve_plan(current, "1/2", {req["id"]: selection})
+        assert not plan["requirements"][0]["included"]
+        assert plan["engineering_inputs"][0]["omitted"]
+        current["ingredients"][0]["text"] = "200 g flour"
+        updated = client.put("/api/recipes/" + recipe["id"], headers=headers, json={
+            "operation_id": "stale", "base_revision": recipe["revision_id"], "document": current})
+        assert updated.status_code == 422

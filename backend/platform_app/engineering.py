@@ -132,7 +132,12 @@ def validate_graph(graph, ingredients, steps, document=None):
         lines = {l["id"]: l for l in document.get("ingredients", [])}
         for total in graph["totals"]:
             line = lines.get(total["ingredient_id"], {})
-            requirements = (line.get("interpretation") or {}).get("requirements") or []
+            interpretation = line.get("interpretation") or {}
+            if line.get("unresolved") or interpretation.get("needs_review") or (
+                interpretation.get("source_text") and interpretation["source_text"] != line.get("text")
+            ):
+                raise ValueError("Review the changed ingredient before completing its allocation")
+            requirements = interpretation.get("requirements") or []
             if not requirements and line.get("text"):
                 from platform_app.ingredient_parser import interpret
                 parsed = interpret(line["text"]).model_dump()
@@ -239,10 +244,11 @@ def validate_graph(graph, ingredients, steps, document=None):
             raise ValueError("Remainder must be positive")
 
 
-def resolved_inputs(graph, multiplier="1", source_factors=None):
+def resolved_inputs(graph, multiplier="1", source_factors=None, omitted_sources=None):
     """Resolve allocations against scaled totals, preserving fixed and custom portions."""
     factor = Fraction(multiplier)
     source_factors = source_factors or {}
+    omitted_sources = omitted_sources or set()
     totals = {("ingredient", t["ingredient_id"]): Fraction(t["quantity"]) * source_factors.get(t["ingredient_id"], factor) for t in graph["totals"]}
     totals.update({("output", o["id"]): Fraction(o["quantity"]) * factor
                    for a in graph["actions"] for o in a["outputs"] if o.get("quantity") is not None})
@@ -272,6 +278,9 @@ def resolved_inputs(graph, multiplier="1", source_factors=None):
     for action in graph["actions"]:
         for item in action["inputs"]:
             key = (item["source"], item["source_id"])
+            if key[0] == "ingredient" and key[1] in omitted_sources:
+                result.append({"action_id": action["id"], **item, "resolved_quantity": None})
+                continue
             if item.get("remainder"):
                 amount = totals[key] - explicit.get(key, Fraction()) if key in totals else None
                 if amount is not None and amount < 0:

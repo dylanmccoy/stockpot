@@ -24,7 +24,8 @@ test("links a prose step and an ingredient with accessible selectors", async () 
 test("renaming an inline reference updates its prose and linked inputs", async () => {
   const doc: Document = { version: 1, title: "Carbonara",
     ingredients: [{ id: "water", text: "Pasta water" }],
-    steps: [{ id: "s", text: "Reserve [A]." }, { id: "t", text: "Use [A]." }],
+    steps: [{ id: "s", text: "Reserve [A]." }, { id: "t", text: "Use [A]." },
+      { id: "unrelated", text: "See literal [A]." }],
     engineering: { complete: true, totals: [], actions: [
       { id: "reserve", step_id: "s", label: "Reserve", prerequisites: [], inputs: [],
         outputs: [{ id: "water-out", label: "Water", reference: "A" }] },
@@ -42,5 +43,5 @@ test("renaming an inline reference updates its prose and linked inputs", async (
   await user.clear(reference);
   await user.type(reference, "B");
   await user.tab();
-  expect(screen.getByTestId("prose")).toHaveTextContent("Reserve [B]. Use [B].");
+  expect(screen.getByTestId("prose")).toHaveTextContent("Reserve [B]. Use [B]. See literal [A].");
 });
