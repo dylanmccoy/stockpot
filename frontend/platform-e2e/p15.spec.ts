@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { apiUrl } from "./api-url";
 
 test("personal cooking choices scale and reopen without changing the recipe", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -10,7 +11,7 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
   const headers = { Authorization: "Bearer " + token };
-  const response = await request.post("http://127.0.0.1:8019/api/recipes", { headers, data: {
+  const response = await request.post(apiUrl + "/api/recipes", { headers, data: {
     operation_id: "p15-create", document: { title: "Omelette", ingredients: [
       { text: "1 egg", interpretation: { requirements: [{ choices: [{ food: "egg", amount: { value: "1", unit: "unit" } }] }] } },
       { text: "oregano", interpretation: { requirements: [{ choices: [
@@ -41,7 +42,7 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Cooking scale", { exact: true })).toHaveValue("3/2");
   await expect(page.getByLabel("Include optional parsley")).not.toBeChecked();
-  const unchanged = await request.get("http://127.0.0.1:8019/api/recipes/" + original.id, { headers });
+  const unchanged = await request.get(apiUrl + "/api/recipes/" + original.id, { headers });
   expect((await unchanged.json()).revision_id).toBe(original.revision_id);
 });
 
