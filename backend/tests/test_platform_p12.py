@@ -117,7 +117,7 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
     app.state.engine.dispose()
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restore.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 9
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 10
     restored_app = create_app(restored, "fixture")
     with TestClient(restored_app) as client:
         assert client.get("/api/catalog/foods/" + food["id"], headers=a).status_code == 401
@@ -144,7 +144,7 @@ def test_v4_migration_preserves_existing_data(tmp_path):
         c.execute("INSERT INTO households VALUES ('old')")
     engine = open_database(db)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 9
+        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 10
         assert c.execute(text("SELECT id FROM households")).scalar_one() == "old"
         assert c.execute(text("SELECT count(*) FROM foods WHERE status='curated'")).scalar_one() >= 10
     engine.dispose()

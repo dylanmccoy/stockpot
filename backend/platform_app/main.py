@@ -556,6 +556,14 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     install_catalog(app, authenticate, engine)
     from platform_app.stock_routes import install as install_stock
     install_stock(app, authenticate, engine)
+    from platform_app import groceries
+    from platform_app.groceries import install as install_groceries
+    install_groceries(app, authenticate, engine)
+
+    @app.post("/api/recipes/{recipe_id}/cook-plan/groceries", status_code=201)
+    def create_groceries(recipe_id: str, payload: groceries.Create, actor=Depends(authenticate)):
+        return groceries.create(engine, actor, recipe_id, payload)
+
     return app
 
 

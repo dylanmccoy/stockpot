@@ -99,6 +99,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   function baseUnit(u: string) {
     if (["g", "kg", "mg", "oz", "lb"].includes(u)) return "g";
     if (["unit", "dozen"].includes(u)) return "unit";
+    if (["clove","bulb","can","jar","bunch","bag","bottle","box","package"].includes(u)) return u;
     return "ml";
   }
   async function change(reverse?: Change) {
@@ -153,7 +154,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                 <button type="button" key={label} disabled={packageSize.length > 24 || !/^\d+(?:\.\d+)?$/.test(packageSize)}
                   onClick={() => { setAmount(packagePart(packageSize, Number(quarters))); setEstimated(true); }}>{label}</button>)}
             </fieldset>}
-            <label>Unit<select value={unit} onChange={e => setUnit(e.target.value)}>{["g","kg","mg","oz","lb","ml","l","unit","dozen"].map(u => <option key={u}>{u}</option>)}</select></label>
+            <label>Unit<select value={unit} onChange={e => setUnit(e.target.value)}>{["g","kg","mg","oz","lb","ml","l","unit","dozen","clove","bulb","can","jar","bunch","bag","bottle","box","package"].map(u => <option key={u}>{u}</option>)}</select></label>
             <label>Food state<input value={state} onChange={e => setState(e.target.value)} placeholder="e.g. drained" /></label>
             <label>Package basis<input value={basis} onChange={e => setBasis(e.target.value)} placeholder="e.g. 400 g can" /></label>
           </> : action === "recalibrate" && <label>Presence<select value={presence} onChange={e => setPresence(e.target.value)}>

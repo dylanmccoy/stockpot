@@ -71,6 +71,7 @@ def canonical_document(document):
                 "text": line["text"],
                 "group": line.get("group"),
                 "unresolved": bool(line.get("unresolved", False)),
+                **({"optional": True} if line.get("optional") else {}),
                 **({"interpretation": line["interpretation"]} if line.get("interpretation") else {}),
             }
             for line in document.get("ingredients", [])
@@ -194,6 +195,7 @@ def normalize(document, previous):
                 "text": line["text"],
                 "group": group_ref,
                 extra_key: bool(line[extra_key]),
+                **({"optional": True} if field == "ingredients" and line.get("optional") else {}),
                 **({"interpretation": interpretation} if interpretation else {}),
             })
         result[field] = cleaned
