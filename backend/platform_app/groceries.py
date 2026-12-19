@@ -40,6 +40,7 @@ class LineEdit(Model):
     purchase_amount: str | None = Field(default=None, max_length=60)
     unit: str | None = Field(default=None, max_length=80)
     remember_size: bool = False
+    expected_default_version: int | None = Field(default=None, ge=0)
 
 
 class Edit(Operation):
@@ -101,9 +102,15 @@ def read(c, actor, identity):
               id=identity, h=actor["household_id"], a=actor["id"])
     if not row:
         raise HTTPException(404, "Grocery draft not found")
+    lines = json.loads(row["data"])
+    current_defaults = defaults(c, actor["household_id"])
+    for line in lines:
+        default = current_defaults.get((line.get("food_id"), line.get("unit"), line.get("state") or "", line.get("basis") or ""))
+        line["default_version"] = default["version"] if default else 0
+        line["remembered_size"] = default["size"] if default else None
     return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
             "plan_version": row["plan_version"], "version": row["version"], "created_at": row["created_at"],
-            "lines": json.loads(row["data"])}
+            "lines": lines}
 
 
 def defaults(c, household):
@@ -126,7 +133,7 @@ def save_default(c, actor, food_id, unit, state, basis, size, version, operation
     execute(c, """INSERT INTO purchase_defaults(household_id,food_id,unit,state,basis,size,version)
         VALUES (:h,:f,:u,:s,:b,:size,:version) ON CONFLICT(household_id,food_id,unit,state,basis)
         DO UPDATE SET size=excluded.size,version=excluded.version""", **key, size=str(amount), version=current+1)
-    result = {"food_id": food_id, "unit": normalized, "state": state, "size": str(amount), "version": current+1}
+    result = {"food_id": food_id, "unit": normalized, "state": state, "basis": basis, "size": str(amount), "version": current+1}
     record(c, "grocery:" + operation, "purchase.size." + food_id + "." + normalized + "." + state + "." + basis,
            Observation(actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
                        action="purchase.size", source=food_id, revision=None, result=encode(result),
@@ -176,17 +183,19 @@ def update(engine, actor, identity, payload):
         lines = {line["id"]: line for line in draft["lines"]}
         if len({e.id for e in payload.lines}) != len(payload.lines) or set(e.id for e in payload.lines) - lines.keys():
             raise HTTPException(422, "Unknown or duplicate grocery line")
+        saved_defaults = {}
         for edit in payload.lines:
             line = lines[edit.id]
             unit = line["unit"]
+            unit_factor = F(1)
             if edit.unit and edit.unit != unit:
                 if unit is not None:
                     raise HTTPException(422, "The checked need unit cannot be changed")
-                _, unit = stock.canonical("1", edit.unit)
+                unit_factor, unit = stock.canonical("1", edit.unit)
             if edit.package_size is not None:
                 if not unit or edit.purchase_amount is not None:
                     raise HTTPException(422, "A package requires a unit and a package count")
-                size = positive(edit.package_size)
+                size = positive(edit.package_size) * unit_factor
                 count = edit.packages or (math.ceil(F(line["shortfall"]) / size) if line["shortfall"] else 1)
                 if count > 1000000:
                     raise HTTPException(422, "Package count exceeds the supported limit")
@@ -194,7 +203,7 @@ def update(engine, actor, identity, payload):
             elif edit.purchase_amount is not None:
                 if not unit or edit.packages is not None:
                     raise HTTPException(422, "A purchase amount requires a unit")
-                line.update(package_size=None, packages=None, purchase_amount=str(positive(edit.purchase_amount)))
+                line.update(package_size=None, packages=None, purchase_amount=str(positive(edit.purchase_amount) * unit_factor))
             else:
                 if edit.packages is not None:
                     raise HTTPException(422, "A package count requires a package size")
@@ -203,9 +212,17 @@ def update(engine, actor, identity, payload):
             if edit.remember_size:
                 if not line.get("food_id") or not unit or not line.get("package_size"):
                     raise HTTPException(422, "Choose a food and package size before remembering it")
-                saved = save_default(c, actor, line["food_id"], unit, line.get("state") or "",
-                                     line.get("basis") or "", line["package_size"], line.get("default_version", 0), payload.operation_id)
-                line["default_version"] = saved["version"]
+                if edit.expected_default_version is None:
+                    raise HTTPException(422, "Reload the draft before remembering a package size")
+                identity_key = (line["food_id"], unit, line.get("state") or "", line.get("basis") or "")
+                proposed = (line["package_size"], edit.expected_default_version)
+                if identity_key in saved_defaults:
+                    if saved_defaults[identity_key] != proposed:
+                        raise HTTPException(422, "Conflicting package sizes for the same food")
+                else:
+                    save_default(c, actor, *identity_key, line["package_size"], edit.expected_default_version, payload.operation_id)
+                    saved_defaults[identity_key] = proposed
+
         execute(c, "UPDATE grocery_lists SET data=:data,version=version+1 WHERE id=:id",
                 data=encode(list(lines.values())), id=identity)
         result = read(c, actor, identity)

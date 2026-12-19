@@ -3,7 +3,7 @@ import { request, RequestError } from "./api";
 
 export type GroceryLine = {
   id: string; food_id: string | null; food: string; original: string; unit: string | null;
-  state?: string; shortfall: string | null; package_size: string | null; packages: number | null;
+  state?: string; default_version?: number; remembered_size?: string | null; required_shortfall?: string; optional_shortfall?: string; shortfall: string | null; package_size: string | null; packages: number | null;
   purchase_amount: string | null; selected: boolean; optional: boolean; estimated: boolean; uncertain: boolean;
 };
 export type GroceryDraft = {
@@ -56,7 +56,8 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
         package_size: e.mode === "package" ? e.size || null : null,
         packages: e.mode === "package" && e.count ? Number(e.count) : null,
         purchase_amount: e.mode === "amount" ? e.amount || null : null,
-        remember_size: e.mode === "package" && e.remember };
+        remember_size: e.mode === "package" && e.remember,
+        expected_default_version: e.mode === "package" && e.remember ? line.default_version ?? 0 : null };
     });
     const body = { version: draft.version, lines };
     const next = await request<GroceryDraft>("/groceries/" + draft.id, "PUT", { ...body, operation_id: operation(["save", body]) });
@@ -86,6 +87,9 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
           <label><input type="checkbox" checked={e.selected} onChange={v => update(line.id, { selected: v.target.checked })} /> Mark for purchase</label>
           <p>{line.shortfall ? "Shortfall " + line.shortfall + " " + (line.unit ?? "") : "Quantity unresolved"}
             {line.optional && " · Optional"}{line.estimated && " · Estimated"}{line.uncertain && " · Uncertain"}</p>
+          {line.required_shortfall && line.optional_shortfall && line.required_shortfall !== "0" && line.optional_shortfall !== "0" &&
+            <p>Required {line.required_shortfall} {line.unit} · Optional {line.optional_shortfall} {line.unit}</p>}
+          {line.remembered_size && <p>Remembered package · {line.remembered_size} {line.unit}</p>}
           <p>Source · {line.original}</p>
           {!line.unit && <label>Purchase unit<select value={e.unit} onChange={v => update(line.id, { unit: v.target.value })}>
             <option value="">Choose unit</option>{["g","ml","unit","clove","bulb","can","jar","bunch","bag","bottle","box","package"].map(u => <option key={u}>{u}</option>)}

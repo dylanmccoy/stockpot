@@ -68,6 +68,17 @@ def scale_amount(amount, multiplier):
     return result
 
 
+def scale_choice(choice, multiplier):
+    """Scale total quantities and equivalents while retaining per-package facts."""
+    result = {**choice, "amount": scale_amount(choice["amount"], multiplier)}
+    for key in ("equivalents", "additional"):
+        result[key] = [{**item, **({"amount": scale_amount(item["amount"], multiplier)}
+            if key == "equivalents" else scale_amount(item, multiplier))} for item in choice.get(key) or []]
+    if choice.get("yield"):
+        result["yield"] = {**choice["yield"], "amount": scale_amount(choice["yield"]["amount"], multiplier)}
+    return result
+
+
 def requirements(document):
     for line in document.get("ingredients", []):
         interpretation = line.get("interpretation") or {}
@@ -197,15 +208,8 @@ def resolve_plan(document, scale="1", selections=None):
             n = Fraction(amount["value"])
             if n.denominator != 1:
                 practical = f"Buy {(-(-n.numerator // n.denominator))} whole eggs"
-        structured = {**choice, "amount": amount}
-        if selection.substitute:
-            structured = {"id": choice["id"], "food": food, "amount": amount}
-        else:
-            for key in ("equivalents", "additional"):
-                structured[key] = [{**item, **({"amount": scale_amount(item["amount"], effective)}
-                    if key == "equivalents" else scale_amount(item, effective))} for item in choice.get(key) or []]
-            if choice.get("yield"):
-                structured["yield"] = {**choice["yield"], "amount": scale_amount(choice["yield"]["amount"], effective)}
+        structured = ({"id": choice["id"], "food": food, "amount": amount} if selection.substitute
+                      else scale_choice(choice, effective))
         resolved.append({"id": identity, "line_id": line["id"], "original": line["text"],
                          "food": food, "choices": [{"id": c["id"], "food": choice_label(c)} for c in choices],
                          "optional": optional, "included": selection.included,
