@@ -1,10 +1,8 @@
 # Future Features and Roadmap
 
-This file owns work outside the shipped v1 product: deferred capabilities,
-infrastructure upgrades, extension invariants, and deliberately excluded
-directions. The backend phase order and normative behavior live in
-[`plan.md`](plan.md) and [`spec.md`](spec.md); the frontend equivalents live in
-[`frontend/plan.md`](frontend/plan.md) and [`frontend/spec.md`](frontend/spec.md).
+Historical v1 backlog. For the next release use the [platform plan](platform/README.md).
+It supersedes the previous URL import, flat ingredient, AI exclusion and compatibility
+assumptions. Unrelated ideas here remain deferred.
 
 The pre-trim plan and its original review detail remain available at
 `git show 5144c25:docs/plan.md`.

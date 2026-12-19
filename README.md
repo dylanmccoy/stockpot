@@ -5,10 +5,9 @@ logging with optional stock deduction, and netted grocery lists — served by a
 FastAPI + SQLAlchemy + SQLite backend, with a React + TypeScript (Vite)
 frontend as its client.
 
-> **Direction:** `.scratch/backend-v1/plan.md` is the backend-v1 delivery
-> roadmap and `.scratch/backend-v1/spec.md` is its technical contract (both
-> archived there from `docs/` once v1 shipped). Deferred work (v2 and beyond)
-> lives in `docs/features.md`.
+> **Next release planning** — [Architecture, specification and tickets](docs/platform/README.md).
+> The commands below describe the existing app. Planning a fresh schema does
+> not authorize a database reset.
 
 ## Layout
 

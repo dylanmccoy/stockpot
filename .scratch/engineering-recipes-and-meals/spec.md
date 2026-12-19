@@ -1,6 +1,9 @@
 # Engineering recipes and coordinated meals
 
-Status: ready-for-agent
+Planning history. The [platform plan](../../docs/platform/README.md) now owns delivery.
+Retain the 51 stories and eight acceptance scenarios subject to the
+[reconciliation](../../docs/platform/engineering.md). The adjacent issue files are
+historical inputs, including any earlier ready status. Use the new ticket index.
 
 ## Problem Statement
 

@@ -37,3 +37,17 @@ Decide:
 - Read `CONTEXT.md` first: *author's unit*, *canonical unit*, *display unit*,
   and *unit bucket* are four different things and this ticket touches all four.
   If the decision needs a fifth term, add it there.
+
+## Comments
+
+**2026-09-26 — design review evidence** (`.scratch/design-review/`, cross-seam A #2):
+author unit is dropped after the recipe body; every downstream screen shows
+canonical units. Probe: "2 cups milk, 3 cans tomatoes" → availability need
+"473 ml", grocery "237 ml milk"; the same RecipeDetail page shows "2 cups" in
+the ingredient list and "473 ml" in availability (`RecipeDetail.tsx:80` vs
+`:167-170`). Two rounding policies for one value: display 3 sig figs
+(`lib/format.ts:41`) vs edit draft `toPrecision(6)` (`GroceryListDetail.tsx:84`,
+`Inventory.tsx:221`). Reviewer's recommendation: backend emits
+`display: {amount, unit}` per line, chosen as inventory `display_unit` →
+group's first author unit → canonical. Related fix ticket:
+`design-review/issues/10` (submit clobbers `display_unit`).
