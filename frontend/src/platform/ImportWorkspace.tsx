@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request, RequestError, type Document } from "./api";
 
-type ImportItem = { id: string; state: "review" | "approved" | "rejected" };
+type ImportItem = { id: string; title?: string; state: "review" | "approved" | "rejected" };
 type ImportDraft = ImportItem & {
   revision: string;
   recipe_id: string | null;
@@ -17,6 +17,7 @@ type ImportDraft = ImportItem & {
     spans: Array<{ locator: number; kind: string; text: string }>;
     warnings: string[];
     selected?: number;
+    recheck_of?: string;
     candidates?: Array<{ title: string; conflicts?: Array<{ field: string; visible: string[]; structured: string[] }> }>;
   };
 };
@@ -37,11 +38,14 @@ export function ImportWorkspace({
   );
   const [file, setFile] = useState<File | null>(null);
   const [origin, setOrigin] = useState("");
+  const [url, setUrl] = useState("");
+  const [matches, setMatches] = useState<ImportItem[]>([]);
   const [error, setError] = useState("");
   const [reviewedConflicts, setReviewedConflicts] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const keys = useRef(new Map<string, string>());
+  const [previous, setPrevious] = useState<ImportDraft | null>(null);
   const [latest, setLatest] = useState<ImportDraft | null>(null);
 
   function key(signature: string) {
@@ -79,6 +83,7 @@ export function ImportWorkspace({
     setReviewedConflicts(false);
     setDocument(value.document);
     setLatest(null);
+    setMatches([]);
   }
   useEffect(() => {
     let active = true;
@@ -98,6 +103,15 @@ export function ImportWorkspace({
       active = false;
     };
   }, [initialId]);
+  useEffect(() => {
+    let active = true;
+    const id = draft?.evidence.recheck_of;
+    setPrevious(null);
+    if (id) request<ImportDraft>("/imports/" + id).then((value) => {
+      if (active) setPrevious(value);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [draft?.evidence.recheck_of]);
   async function capture() {
     const body = file ?? new Blob([source], { type: format });
     if (!body.size || body.size > 20 * 1024 * 1024)
@@ -140,6 +154,33 @@ export function ImportWorkspace({
     setSource("");
     setFile(null);
     setOrigin("");
+  }
+  async function captureUrl(decision?: "recheck" | "copy") {
+    const signature = JSON.stringify(["url", url.trim(), decision ?? null]);
+    const response = await fetch("/api/imports/url", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + sessionStorage.getItem("platform-token"),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ url: url.trim(), operation_id: key(signature), decision }),
+    });
+    const result = await response.json();
+    if (response.status === 409 && Array.isArray(result.detail?.matches)) {
+      setMatches(result.detail.matches);
+      return;
+    }
+    if (!response.ok) {
+      setMatches([]);
+      throw new Error(typeof result.detail === "string" ? result.detail :
+        result.detail?.message ?? "URL import failed. Paste the page instead.");
+    }
+    keys.current.delete(signature);
+    setMatches([]);
+    setDraft(result);
+    setDocument(result.document);
+    setReviewedConflicts(false);
+    setUrl("");
   }
   async function persist() {
     if (!draft || !document) throw new Error("No draft");
@@ -207,11 +248,38 @@ export function ImportWorkspace({
     <fieldset disabled={busy}>
       <legend>Import recipe</legend>
       {error && <p role="alert">{error}</p>}
+      <p role="status">{matches.length ? "Previously imported source found." : ""}</p>
       <button type="button" onClick={onClose}>
         Back to library
       </button>
       {!draft ? (
         <>
+          <form onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => captureUrl());
+          }}>
+            <label>
+              Public recipe URL
+              <input type="url" required value={url} onChange={(e) => {
+                setUrl(e.target.value);
+                setMatches([]);
+              }} />
+            </label>
+            <button>Fetch URL for review</button>
+          </form>
+          {!!matches.length && (
+            <section aria-label="Previously imported source">
+              <h3>This source was imported before</h3>
+              <p>Open an existing import, fetch a fresh review, or intentionally create a copy. Existing recipes stay unchanged.</p>
+              {matches.map((item) => (
+                <button key={item.id} type="button" onClick={() => void run(() => open(item.id))}>
+                  Open existing import {item.title ?? item.id.slice(0, 8)} · {item.state}
+                </button>
+              ))}
+              <button type="button" onClick={() => void run(() => captureUrl("recheck"))}>Recheck source</button>
+              <button type="button" onClick={() => void run(() => captureUrl("copy"))}>Import intentional copy</button>
+            </section>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -279,6 +347,14 @@ export function ImportWorkspace({
         <>
           <h2>Review {draft.document.title}</h2>
           <p>Status · {draft.state}</p>
+          {previous && (
+            <section aria-label="Previous source review">
+              <h3>Previous review · {previous.document.title}</h3>
+              <ul>{previous.document.ingredients.map((line, i) => <li key={i}>{line.text}</li>)}</ul>
+              <ol>{previous.document.steps.map((line, i) => <li key={i}>{line.text}</li>)}</ol>
+              <p>This fresh review leaves the previous recipe unchanged. Saving creates a separate recipe.</p>
+            </section>
+          )}
           <p className="source-digest">Source digest · {draft.source.digest}</p>
           {draft.source.origin && <p>Origin · {draft.source.origin}</p>}
           {(draft.evidence.candidates?.length ?? 0) > 1 && (

@@ -5,6 +5,7 @@ import os
 import secrets
 import time
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +17,8 @@ from sqlalchemy.exc import IntegrityError
 
 from platform_app.capture import MAX_BYTES
 from platform_app.imports import (Approval, Candidate, Correction, Review, capture, list_imports, read_import, review, select_candidate, source_bytes)
+from platform_app.public_url import FetchError, destination, fetch_public
+from platform_app.imports import existing_url_matches, record_url_failure, url_receipt
 from platform_app.database import one, open_database, write_transaction
 from platform_app.recipes import Save, StrictModel, execute, read_recipe, save_recipe, uid
 
@@ -25,6 +28,12 @@ passwords = PasswordHash.recommended()
 class Credentials(StrictModel):
     username: str = Field(pattern=r"^[A-Za-z0-9_.-]{3,50}$")
     password: str = Field(min_length=8, max_length=128)
+
+
+class URLImport(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
+    url: str = Field(min_length=1, max_length=2048)
+    decision: Literal["recheck", "copy"] | None = None
 
 
 def token_hash(token):
@@ -120,6 +129,31 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             data.extend(chunk)
         return await run_in_threadpool(capture, engine, actor, x_import_key, bytes(data),
                                        media_type, x_source_method, x_source_origin)
+
+    @app.post("/api/imports/url", status_code=201)
+    def import_url(payload: URLImport, actor=Depends(authenticate)):
+        url = None
+        try:
+            url, _, _ = destination(payload.url)
+            identity = ["url", url, payload.decision]
+            prior = url_receipt(engine, actor, payload.operation_id, identity)
+            if prior:
+                return prior
+            if payload.decision is None:
+                matches = existing_url_matches(engine, actor, url)
+                if matches:
+                    raise HTTPException(409, {"message": "This source was imported before.", "matches": matches})
+            raw, media, final_url = fetch_public(url)
+            return capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
+                           identity=identity, decision=payload.decision)
+        except FetchError as exc:
+            record_url_failure(engine, actor, payload.operation_id, url, str(exc))
+            raise HTTPException(422, {"message": str(exc), "fallback": "paste"}) from exc
+        except HTTPException as exc:
+            if exc.status_code == 422:
+                record_url_failure(engine, actor, payload.operation_id, url, "Source could not be reviewed.")
+                raise HTTPException(422, {"message": str(exc.detail), "fallback": "paste"}) from exc
+            raise
 
     @app.get("/api/imports")
     def imports_list(actor=Depends(authenticate)):
