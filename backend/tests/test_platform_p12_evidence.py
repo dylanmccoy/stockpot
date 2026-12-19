@@ -15,12 +15,14 @@ def test_directed_satisfaction_and_candidate_evidence(tmp_path):
         parsed = client.post("/api/ingredients/interpret", headers=alice, json={"text": "1 onion"}).json()
         choice = parsed["requirements"][0]["choices"][0]
         choice.update(food="Yellow onion", food_id="food:yellow-onion",
-                      satisfaction={"relation_id": "relation:yellow-onion", "requested_food": "Onion", "requested_form": "fresh"},
+                      satisfaction={"relation_id": "relation:yellow-onion", "requested_food": "Onion"},
                       selection_evidence={"suggestion": "food:onion", "alternatives": ["food:yellow-onion"]})
         payload = {"operation_id": "save", "document": {"title": "Soup",
                    "ingredients": [{"text": "1 onion", "interpretation": parsed}]}}
         saved = client.post("/api/recipes", headers=alice, json=payload)
         assert saved.status_code == 201, saved.text
+        stored_choice = saved.json()["document"]["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]
+        assert stored_choice["satisfaction"]["requested_form"] == "fresh"
         assert client.post("/api/recipes", headers=alice, json=payload).json() == saved.json()
         with app.state.engine.connect() as connection:
             events = [json.loads(row[0]) for row in connection.execute(text("SELECT envelope FROM observations"))]

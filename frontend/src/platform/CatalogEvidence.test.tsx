@@ -38,7 +38,27 @@ test("invalid substitution amounts can be corrected and restored", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Apply interpretation" }));
   expect(apply).toHaveBeenCalledWith(expect.objectContaining({
     requirements: [expect.objectContaining({ choices: [expect.objectContaining({
-      food: "Garlic", substitution: null, amount: expect.objectContaining({ value: "2", unit: "clove" }),
+      food: "Garlic", substitution: null, form_constraint: "fresh", amount: expect.objectContaining({ value: "2", unit: "clove" }),
+    })] })],
+  }));
+});
+
+test("restores the requested form from portable relationship evidence", () => {
+  const apply = vi.fn();
+  render(<IngredientReview line={{ id: "line", text: "mint", interpretation: {
+    unresolved: [], requirements: [{ optional: false, divided: false, choices: [{
+      food: "Mint blend", satisfaction: { relation_id: null, requested_food: "Mint", requested_form: "dried" },
+      amount: { kind: "unspecified", value: null, min: null, max: null, unit: null, approximate: false },
+      package: null, size: null, preparation: [], form_constraint: null, purpose: null, notes: null,
+    }] }],
+  } }} onApply={apply} />);
+  fireEvent.click(screen.getByRole("button", { name: "Review interpretation" }));
+  expect(screen.getByText("Satisfies Mint (dried).")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Restore requested food" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply interpretation" }));
+  expect(apply).toHaveBeenCalledWith(expect.objectContaining({
+    requirements: [expect.objectContaining({ choices: [expect.objectContaining({
+      food: "Mint", form_constraint: "dried", satisfaction: null,
     })] })],
   }));
 });

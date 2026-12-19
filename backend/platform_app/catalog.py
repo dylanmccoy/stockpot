@@ -92,6 +92,7 @@ def validate_choices(connection, document, household):
                                 or key(satisfaction["requested_food"]) not in [target["normalized"], *aliases]
                                 or (satisfaction.get("requested_form") is not None and key(satisfaction["requested_form"]) != target["form"])):
                             raise HTTPException(422, "Satisfaction does not match the approved relationship")
+                        satisfaction["requested_form"] = target["form"] or None
                 if substitution:
                     requested = substitution["requested_amount"]
                     actual = choice["amount"]
@@ -128,6 +129,7 @@ def validate_choices(connection, document, household):
                             or key(substitution["requested_food"]) not in [target["normalized"], *target_aliases]
                             or (substitution.get("requested_form") is not None and key(substitution["requested_form"]) != target["form"])):
                         raise HTTPException(422, "Substitution does not match the approved relationship")
+                    substitution["requested_form"] = target["form"] or None
 
 
 def search(connection, household, query):

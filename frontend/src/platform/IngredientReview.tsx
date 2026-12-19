@@ -168,6 +168,8 @@ export function IngredientReview({ line, onApply }: {
               const change = (updated: Choice) => changeRequirement(ri, { ...r, choices: r.choices.map((c, i) => i === ci ? updated : c) });
               const amount = choice.amount;
               const requestedFood = choice.substitution?.requested_food ?? choice.satisfaction?.requested_food ?? choice.food;
+              const requestedForm = choice.substitution?.requested_form ?? choice.satisfaction?.requested_form;
+              const requestedLabel = requestedFood + (requestedForm ? " (" + requestedForm + ")" : "");
               const requestedAmount = choice.substitution?.requested_amount ?? amount;
               return <fieldset key={ci}>
                 <legend>Choice {ci + 1}</legend>
@@ -175,11 +177,16 @@ export function IngredientReview({ line, onApply }: {
                   change({ ...choice, food: e.target.value, food_id: null, substitution: null, satisfaction: null, selection_evidence: null })} /></label>
                 {choice.food_id && <p role="status">Catalog identity selected.</p>}
                 {choice.substitution && <p role="status">
-                  Substitution for {requestedFood} · {amountLabel(requestedAmount)} → {amountLabel(amount)} · factor {choice.substitution.quantity_factor}.
+                  Substitution for {requestedLabel} · {amountLabel(requestedAmount)} → {amountLabel(amount)} · factor {choice.substitution.quantity_factor}.
                   <button type="button" onClick={() => change({ ...choice, food: requestedFood, food_id: null,
-                    amount: requestedAmount, substitution: null, selection_evidence: null })}>Restore requested food and amount</button>
+                    amount: requestedAmount, form_constraint: requestedForm ?? choice.form_constraint,
+                    substitution: null, selection_evidence: null })}>Restore requested food and amount</button>
                 </p>}
-                {choice.satisfaction && <p role="status">Satisfies {requestedFood}.</p>}
+                {choice.satisfaction && <p role="status">Satisfies {requestedLabel}.
+                  <button type="button" onClick={() => change({ ...choice, food: requestedFood, food_id: null,
+                    form_constraint: requestedForm ?? choice.form_constraint, satisfaction: null,
+                    selection_evidence: null })}>Restore requested food</button>
+                </p>}
                 <details><summary>Resolve with catalog</summary>
                   <ChoicePicker key={requestedFood} initial={requestedFood} amount={requestedAmount} onSelect={(food, factor, unit) => {
                     const target = food.relationship?.target_name ?? requestedFood;
