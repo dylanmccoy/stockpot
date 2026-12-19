@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState } from "react";
+import { request, type Recipe } from "./api";
+
+type Revision = { id: string; number: number; actor: string; created_at: string;
+  reason: string | null; document: Recipe["document"]; summary: Change[] };
+type Change = { kind: string; field?: string; before?: unknown; after?: unknown; from?: number; to?: number };
+type Family = { id: string; title: string; archived: boolean };
+type History = { current: string; revisions: Revision[]; related: Family[] };
+type Dependencies = { variants: string[]; preserved_imports: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
+
+export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
+  recipe: Recipe; onChange: (recipe: Recipe) => void; onRemoved: () => void;
+  onOpen: (id: string) => void; onClose: () => void;
+}) {
+  const [history, setHistory] = useState<History | null>(null);
+  const [before, setBefore] = useState(recipe.revision_id);
+  const [after, setAfter] = useState(recipe.revision_id);
+  const [changes, setChanges] = useState<Change[] | null>(null);
+  const [selected, setSelected] = useState(recipe.revision_id);
+  const [reason, setReason] = useState("");
+  const [title, setTitle] = useState("");
+  const [archivePreview, setArchivePreview] = useState<Dependencies | null>(null);
+  const [deps, setDeps] = useState<Dependencies | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const mounted = useRef(false);
+  const pending = useRef<{ signature: string; id: string } | null>(null);
+  const base = "/recipes/" + recipe.id;
+
+  useEffect(() => {
+    mounted.current = true;
+    let active = true;
+    request<History>(base + "/history").then(data => {
+      if (active) setHistory(data);
+    }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; mounted.current = false; };
+  }, [base, recipe.revision_id]);
+
+  async function run(fn: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError("");
+    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Request failed"); }
+    finally { running.current = false; setBusy(false); }
+  }
+
+  async function act(action: string, fields: object = {}) {
+    const signature = JSON.stringify([recipe.id, action, recipe.revision_id, fields]);
+    if (pending.current?.signature !== signature)
+      pending.current = { signature, id: crypto.randomUUID() };
+    const token = sessionStorage.getItem("platform-token");
+    const result = await request<Recipe | { removed: string }>(base + "/" + action, "POST", {
+      operation_id: pending.current.id, base_revision: recipe.revision_id, ...fields,
+    });
+    if (!mounted.current || token !== sessionStorage.getItem("platform-token")) return;
+    pending.current = null;
+    if ("removed" in result) onRemoved();
+    else onChange(result);
+  }
+
+  function describe(value: unknown) {
+    if (value && typeof value === "object" && "text" in value) {
+      const line = value as { text: string; group?: string; unresolved?: boolean; optional?: boolean };
+      return (line.group ? line.group + " · " : "") + line.text +
+        (line.unresolved ? " (unresolved)" : "") + (line.optional ? " (optional)" : "");
+    }
+    if (value && typeof value === "object" && "title" in value) return String(value.title);
+    return typeof value === "string" ? value : JSON.stringify(value);
+  }
+
+  function displayChanges(items: Change[]) {
+    return items.length ? <ul>{items.map((change, i) => <li key={i}>
+      {change.kind} {change.field ?? ""}{" "}
+      {change.from !== undefined && "from " + (change.from + 1)}{" "}
+      {change.to !== undefined && "to " + (change.to + 1)}{" "}
+      {change.before !== undefined && describe(change.before)}{" "}
+      {change.after !== undefined && " to " + describe(change.after)}
+    </li>)}</ul> : <p>No changes.</p>;
+  }
+
+  return <section aria-label="Recipe history">
+    <h2>History and related recipes</h2>
+    <button disabled={busy} onClick={onClose}>Close history</button>
+    {error && <><p role="alert">{error}</p><button onClick={() => void run(async () => {
+      const token = sessionStorage.getItem("platform-token");
+      const latest = await request<Recipe>(base);
+      if (mounted.current && token === sessionStorage.getItem("platform-token")) onChange(latest);
+    })}>Refresh recipe</button></>}
+    <fieldset disabled={busy}>
+      {history && <>
+        <label>Revision to use
+          <select value={selected} onChange={e => setSelected(e.target.value)}>
+            {history.revisions.map(r => <option key={r.id} value={r.id}>Revision {r.number}</option>)}
+          </select>
+        </label>
+        {history.revisions.map(r => <details key={r.id}>
+          <summary>Revision {r.number} by {r.actor} · {r.created_at}{r.reason && " · " + r.reason}</summary>
+          {displayChanges(r.summary)}
+        </details>)}
+        {(["before", "after"] as const).map(which => <label key={which}>{which === "before" ? "Compare from" : "Compare to"}
+          <select value={which === "before" ? before : after} onChange={e =>
+            which === "before" ? setBefore(e.target.value) : setAfter(e.target.value)}>
+            {history.revisions.map(r => <option key={r.id} value={r.id}>Revision {r.number}</option>)}
+          </select>
+        </label>)}
+        <button onClick={() => void run(async () => setChanges(await request<Change[]>(
+          base + "/compare?before=" + encodeURIComponent(before) + "&after=" + encodeURIComponent(after)
+        )))}>Compare revisions</button>
+        {changes && <section aria-label="Comparison">{displayChanges(changes)}</section>}
+        <label>Reason (optional)<input value={reason} onChange={e => setReason(e.target.value)} /></label>
+        <button disabled={!!recipe.archived} onClick={() => void run(() => act("restore", {
+          revision_id: selected, reason: reason || null,
+        }))}>Restore selected revision</button>
+        <label>Variant title (optional)<input value={title} onChange={e => setTitle(e.target.value)} /></label>
+        <button disabled={!!recipe.archived} onClick={() => void run(() => act("fork", {
+          revision_id: selected, title: title || null, reason: reason || null,
+        }))}>Create variant</button>
+        <h3>Related recipes</h3>
+        <ul>{history.related.map(r => <li key={r.id}><button onClick={() => onOpen(r.id)}>
+          {r.title}{r.archived ? " (archived)" : ""}
+        </button></li>)}</ul>
+      </>}
+      {recipe.archived ? <button onClick={() => void run(() => act("unarchive"))}>Restore to library</button> :
+        <><button onClick={() => void run(async () => setArchivePreview(await request<Dependencies>(base + "/dependencies")))}>
+          Archive recipe
+        </button>
+        {archivePreview && <section>
+          <p>Archiving hides this recipe from new selections. {archivePreview.variants.length} variants and {archivePreview.preserved_imports.length} source imports remain intact.</p>
+          {!!archivePreview.dependent_prompt_exchanges.length && <p>Restore the recipe to resume editing its {archivePreview.dependent_prompt_exchanges.length} linked prompt exchanges.</p>}
+          <button onClick={() => void run(() => act("archive"))}>Confirm archive</button>
+          <button onClick={() => setArchivePreview(null)}>Cancel archive</button>
+        </section>}</>}
+      {recipe.archived && <>
+        <button onClick={() => void run(async () => {
+          setDeps(await request<Dependencies>(base + "/dependencies"));
+          setConfirmed(false);
+        })}>Preview permanent removal</button>
+        {deps && <section>
+          <p>{deps.variants.length} dependent variants. {deps.preserved_imports.length} source imports will be preserved.</p>
+          {!!deps.variants.length && <p>Removal is blocked while variants depend on this recipe.</p>}
+          {!!deps.dependent_prompt_exchanges.length && <p>Linked prompt exchanges block removal ({deps.dependent_prompt_exchanges.length}).</p>}
+          <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+            Confirm permanent removal
+          </label>
+          <button disabled={!confirmed || !!deps.variants.length || !!deps.dependent_prompt_exchanges.length} onClick={() => void run(() =>
+            act("purge", { confirmation: deps.confirmation }))}>Remove permanently</button>
+        </section>}
+      </>}
+    </fieldset>
+  </section>;
+}

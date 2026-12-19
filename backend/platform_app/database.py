@@ -117,7 +117,7 @@ MIGRATION_3 = (
     "UPDATE platform_version SET version = 3",
 )
 
-CURRENT_SCHEMA_VERSION = 3
+CURRENT_SCHEMA_VERSION = 4
 SCHEMA_TABLES = frozenset(
     {
         "platform_version",
@@ -135,7 +135,23 @@ SCHEMA_TABLES = frozenset(
         "import_runs",
         "import_operations",
         "prompt_exchanges",
+        "purge_authorizations",
+        "lifecycle_operations",
     }
+)
+
+
+MIGRATION_4 = (
+    "ALTER TABLE recipes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE recipes ADD COLUMN source_revision_id TEXT REFERENCES revisions(id)",
+    "ALTER TABLE revisions ADD COLUMN reason TEXT",
+    "CREATE TABLE purge_authorizations (recipe_id TEXT PRIMARY KEY REFERENCES recipes(id))",
+    "DROP TRIGGER immutable_revision_delete",
+    """CREATE TRIGGER immutable_revision_delete BEFORE DELETE ON revisions
+       WHEN NOT EXISTS (SELECT 1 FROM purge_authorizations WHERE recipe_id = OLD.recipe_id)
+       BEGIN SELECT RAISE(ABORT, 'Revisions are immutable'); END""",
+    "CREATE TABLE lifecycle_operations (actor_id TEXT NOT NULL REFERENCES users(id), operation_id TEXT NOT NULL, payload_hash TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(actor_id, operation_id))",
+    "UPDATE platform_version SET version = 4",
 )
 
 
@@ -148,7 +164,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)], [(3,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -182,6 +198,10 @@ def open_database(path: Path):
         if version == 2:
             for statement in MIGRATION_3:
                 connection.exec_driver_sql(statement)
+            version = 3
+        if version == 3:
+            for statement in MIGRATION_4:
+                connection.exec_driver_sql(statement)
     return engine
 
 
@@ -200,3 +220,13 @@ def write_transaction(engine):
 
 def one(connection, sql, **params):
     return connection.execute(text(sql), params).mappings().first()
+
+@contextmanager
+def read_transaction(engine):
+    """Keep multi-query reads on one SQLite snapshot, including during removal."""
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN")
+        try:
+            yield connection
+        finally:
+            connection.rollback()

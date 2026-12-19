@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./main";
@@ -195,4 +195,38 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
   );
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
   await screen.findByText("Revision 3");
+});
+
+test("late interchange save cannot populate another household", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  let finish!: (response: object) => void;
+  const delayed = new Promise<object>(resolve => { finish = resolve; });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ valid: true, errors: [], mode: "import",
+      summary: { title: "Private soup", ingredient_groups_count: 0, ingredients_count: 0,
+        instruction_groups_count: 0, steps_count: 0, unresolved_count: 0, remapped_ids_count: 0 } }) })
+    .mockReturnValueOnce(delayed)
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "bob" }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => [] });
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
+  await user.type(screen.getByLabelText("Recipe YAML document"), "version: 1\ntitle: Private soup");
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  await user.click(screen.getByRole("button", { name: "Approve import" }));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await user.type(screen.getByLabelText("Username"), "bob");
+  await user.type(screen.getByLabelText("Password"), "password123");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("button", { name: "New recipe" });
+  await act(async () => {
+    finish({ ok: true, json: async () => ({ id: "private", revision_id: "r", number: 1,
+      document: { version: 1, title: "Private soup", ingredients: [], steps: [] } }) });
+  });
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Private soup" })).toBeNull());
+  expect(sessionStorage.getItem("platform-token")).toBe("bob");
 });

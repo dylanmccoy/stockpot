@@ -13,6 +13,7 @@ type ImportItem = { id: string; title?: string; state: "review" | "approved" | "
 type ImportDraft = ImportItem & {
   revision: string;
   recipe_id: string | null;
+  recipe_removed?: boolean;
   document: Document;
   original_document: Document;
   source: {
@@ -445,6 +446,7 @@ export function ImportWorkspace({
           {draft.state !== "review" && (
             <section aria-label="Reviewed interpretation">
               <h3>Reviewed interpretation</h3>
+              {draft.recipe_removed && <p role="status">The saved recipe was permanently removed. Source evidence remains available.</p>}
               {!draft.document.steps.length && (
                 <p role="status">Incomplete recipe · Steps are missing.</p>
               )}

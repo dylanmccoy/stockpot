@@ -146,6 +146,10 @@ export type Recipe = {
   id: string;
   revision_id: string;
   source_import_id?: string;
+  archived?: boolean;
+  source_revision_id?: string;
+  family_id?: string;
+  family_title?: string;
   number: number;
   document: Document;
 };
@@ -179,11 +183,10 @@ export async function request<T>(
   const data = await response.json();
   if (!response.ok)
     throw new RequestError(
-      response.status === 409
-        ? "This recipe changed. Your edits are preserved. Reopen the latest version to continue."
-        : typeof data.detail === "string"
-          ? data.detail
-          : "Request failed",
+      typeof data.detail === "string" ? data.detail :
+        data.detail?.message === "Recipe changed"
+          ? "This recipe changed. Your edits are preserved. Reopen the latest version to continue."
+          : typeof data.detail?.message === "string" ? data.detail.message : "Request failed",
       response.status,
       data.detail,
     );

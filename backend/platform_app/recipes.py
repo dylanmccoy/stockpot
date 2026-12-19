@@ -48,6 +48,7 @@ class Save(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     document: Document
     base_revision: str | None = None
+    reason: str | None = Field(default=None, max_length=500)
 
 
 def encode(value):
@@ -189,7 +190,7 @@ def normalize(document, previous):
 
 
 def read_recipe(connection, actor, recipe_id):
-    row = one(connection, """SELECT r.id, v.id AS revision_id, v.number, v.document
+    row = one(connection, """SELECT r.id, r.archived, r.source_revision_id, v.id AS revision_id, v.number, v.document
         FROM recipes r JOIN revisions v ON v.id = r.head_id
         WHERE r.id = :id AND r.household_id = :household""",
         id=recipe_id, household=actor["household_id"])
@@ -199,15 +200,22 @@ def read_recipe(connection, actor, recipe_id):
               "number": row["number"], "document": json.loads(row["document"])}
     origin = one(connection, """SELECT id FROM imports WHERE recipe_id = :id
         AND household_id = :household""", id=recipe_id, household=actor["household_id"])
+    if row["archived"]:
+        result["archived"] = True
+    if row["source_revision_id"]:
+        result["source_revision_id"] = row["source_revision_id"]
     if origin:
         result["source_import_id"] = origin["id"]
     return result
 
 
-def persist_document(connection, actor, recipe_id, current, document, operation_id, fingerprint, action="recipe.saved", *, record_operation=True):
+def persist_document(connection, actor, recipe_id, current, document, operation_id, fingerprint,
+                     action="recipe.saved", *, reason=None, force=False, record_operation=True):
     """Write a normalized document as an immutable revision unless unchanged."""
+    if current and current.get("archived"):
+        raise HTTPException(409, "Restore the archived recipe before editing")
     previous = current["document"] if current else None
-    if previous is not None and canonical_document(previous) == canonical_document(document):
+    if previous is not None and canonical_document(previous) == canonical_document(document) and not force:
         result = current
     else:
         if current is None:
@@ -219,22 +227,18 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
         revision = uid()
         timestamp = datetime.now(timezone.utc).isoformat()
         execute(connection, """INSERT INTO revisions
-            (id, recipe_id, number, parent_id, actor_id, created_at, document)
-            VALUES (:id, :recipe, :number, :parent, :actor, :time, :document)""",
+            (id, recipe_id, number, parent_id, actor_id, created_at, document, reason)
+            VALUES (:id, :recipe, :number, :parent, :actor, :time, :document, :reason)""",
             id=revision, recipe=recipe_id, number=number, parent=parent,
-            actor=actor["id"], time=timestamp, document=encode(document))
+            actor=actor["id"], time=timestamp, document=encode(document), reason=reason)
         execute(connection, "UPDATE recipes SET head_id = :head WHERE id = :id",
                 head=revision, id=recipe_id)
         result = read_recipe(connection, actor, recipe_id)
-        if action == "recipe.imported":
-            outcome = "imported"
-        else:
-            outcome = "created" if parent is None else "edited"
+        outcome = "imported" if action == "recipe.imported" else "created" if parent is None else "edited"
         record(connection, operation_id, action, Observation(
             actor_id=actor["id"], household_id=actor["household_id"],
             time=datetime.fromisoformat(timestamp), action=action,
-            source=recipe_id, revision=revision,
-            result=outcome, choice="deliberate",
+            source=recipe_id, revision=revision, result=outcome, choice="deliberate",
         ))
     if record_operation:
         execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
@@ -244,7 +248,10 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
 
 
 def lookup_operation(connection, actor, operation_id, fingerprint):
-    """Return the cached response for an idempotent retry, or raise 409 on payload mismatch."""
+    """Return a cached response for an identical operation."""
+    if one(connection, "SELECT operation_id FROM lifecycle_operations WHERE actor_id = :actor AND operation_id = :operation",
+           actor=actor["id"], operation=operation_id):
+        raise HTTPException(409, "Operation key was used for different input")
     prior = one(connection, """SELECT payload_hash, response FROM operations
         WHERE actor_id = :actor AND operation_id = :operation""",
         actor=actor["id"], operation=operation_id)
@@ -252,26 +259,42 @@ def lookup_operation(connection, actor, operation_id, fingerprint):
         return None
     if prior["payload_hash"] != fingerprint:
         raise HTTPException(409, "Operation key was used for different input")
-    return json.loads(prior["response"])
+    response = json.loads(prior["response"])
+    if response.get("_removed"):
+        raise HTTPException(410, "The recipe was permanently removed")
+    return response
 
 
-def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None):
+def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, restore_revision=None, reason=None):
     fingerprint = hashlib.sha256(encode({
-        "recipe_id": recipe_id, **payload.model_dump()
+        "recipe_id": recipe_id, **payload.model_dump(exclude={"reason"}),
+        **({"reason": payload.reason} if payload.reason is not None else {}),
+        **({"restore_revision": restore_revision, "reason": reason} if restore_revision else {})
     }).encode()).hexdigest()
     with (write_transaction(engine) if connection is None else nullcontext(connection)) as connection:
         cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
         if cached is not None:
             return cached
-
         current = None
         if recipe_id:
             current = read_recipe(connection, actor, recipe_id)
             if payload.base_revision != current["revision_id"]:
                 raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})
+            if current.get("archived"):
+                raise HTTPException(409, "Restore the archived recipe before editing")
         else:
             if payload.base_revision is not None:
                 raise HTTPException(422, "A new recipe cannot have a base revision")
             recipe_id = uid()
-        document = normalize(payload.document, current["document"] if current else None)
-        return persist_document(connection, actor, recipe_id, current, document, payload.operation_id, fingerprint)
+        if restore_revision:
+            historical = one(connection, "SELECT document FROM revisions WHERE id = :id AND recipe_id = :recipe",
+                             id=restore_revision, recipe=recipe_id)
+            if not historical:
+                raise HTTPException(404, "Revision not found")
+            original = json.loads(historical["document"])
+            target = Document.model_validate(promote_group_labels(original))
+            document = normalize(target, original)
+        else:
+            document = normalize(payload.document, current["document"] if current else None)
+        return persist_document(connection, actor, recipe_id, current, document, payload.operation_id,
+            fingerprint, reason=reason if restore_revision else payload.reason, force=bool(restore_revision))
