@@ -150,7 +150,7 @@ def test_sealed_held_out_and_unverified_examples_excluded_by_default():
     assert excluded["sealed_pasta"] == "held_out_sealed"
     assert excluded["excl_unreviewed"] == "unreviewed"
     assert excluded["excl_accepted_not_verified"] == "accepted_not_verified"
-    assert excluded["excl_household_pref"] == "accepted_not_verified"
+    assert excluded["excl_household_pref"] == "household_preference_excluded"
     assert "Sealed Garlic Pasta" not in json.dumps(run)
     assert run["sealed_mode"] is False
     assert run["splits"]["held_out"]["scorable_cases"] == 0
@@ -177,20 +177,31 @@ def test_sealed_held_out_and_unverified_examples_excluded_by_default():
 
 
 def test_replay_twice_offline_is_deterministic_and_records_provenance():
-    first = replay_manifest(MANIFEST_PATH, baseline="platform_cards", run_id="r1")
-    second = replay_manifest(MANIFEST_PATH, baseline="platform_cards", run_id="r2")
+    for baseline in ("platform_cards", "library_recipe_scrapers", "existing_website_import"):
+        first = replay_manifest(MANIFEST_PATH, baseline=baseline, run_id=f"{baseline}-r1")
+        second = replay_manifest(MANIFEST_PATH, baseline=baseline, run_id=f"{baseline}-r2")
 
-    assert first["dataset_version"] == "p09-synthetic-1"
-    assert first["manifest_sha256"] == second["manifest_sha256"]
-    assert first["baseline"] == "platform_cards"
-    assert first["baseline_version"]
-    assert first["recipe_scrapers_version"]
-    assert first["python_version"]
-    assert first["offline"] is True
+        assert first["dataset_version"] == "p09-synthetic-1"
+        assert first["manifest_sha256"] == second["manifest_sha256"]
+        assert first["baseline"] == baseline
+        assert first["baseline_version"]
+        assert first["code_version"]
+        assert first["recipe_scrapers_version"]
+        assert first["python_version"]
+        assert first["offline"] is True
+        assert first["splits"]["representative"]["denominators"]["expected_ingredients"] > 0
+        assert first["splits"]["representative"]["median_elapsed_ms"] is not None
+        assert first["splits"]["representative"]["per_source_family"]
 
-    diff = compare_runs(first, second)
-    assert diff["changed_cases"] == []
-    assert diff["deterministic"] is True
+        diff = compare_runs(first, second)
+        assert diff["changed_cases"] == []
+        assert diff["deterministic"] is True
+
+    # compare_runs flags mismatched manifest_sha256 or sealed_mode even when cases match
+    base = replay_manifest(MANIFEST_PATH, baseline="platform_cards", run_id="m1")
+    other = {**base, "manifest_sha256": "0" * 64}
+    assert compare_runs(base, other)["deterministic"] is False
+    assert compare_runs(base, {**base, "sealed_mode": True})["deterministic"] is False
 
 
 def test_compare_all_three_baselines_exposes_per_case_differences():
@@ -207,6 +218,12 @@ def test_compare_all_three_baselines_exposes_per_case_differences():
     assert cards_by_id["chal_temp_conflict"]["score"]["passed"] is True
     assert cards_by_id["chal_plain_unstructured"]["score"]["passed"] is True
     assert cards_by_id["reg_nested_howto"]["score"]["passed"] is True
+
+    # library_recipe_scrapers loses groups/duplicates and misses plain HTML fallback
+    lib_by_id = {c["id"]: c for c in runs["library_recipe_scrapers"]["cases"]}
+    assert lib_by_id["rep_grouped_bread"]["score"]["passed"] is False
+    assert lib_by_id["chal_plain_unstructured"]["score"]["passed"] is False
+    assert lib_by_id["reg_nested_howto"]["score"]["passed"] is False
 
     # existing_website_import exposes real regressions on plain HTML, 350 vs 375 temp conflict, and lost groups
     assert legacy_by_id["chal_plain_unstructured"]["score"]["passed"] is False
@@ -225,9 +242,144 @@ def test_block_network_prevents_outbound_sockets():
     import socket
     from platform_app.evaluation import _block_network
 
-    with _block_network():
-        with pytest.raises(RuntimeError, match="Network access is blocked"):
-            socket.create_connection(("192.0.2.1", 80), timeout=1)
+    orig_getaddrinfo = socket.getaddrinfo
+    with pytest.raises(RuntimeError, match="sentinel"):
+        with _block_network():
+            with pytest.raises(RuntimeError, match="Network access is blocked"):
+                socket.create_connection(("192.0.2.1", 80), timeout=1)
+            with pytest.raises(RuntimeError, match="Network access is blocked"):
+                socket.getaddrinfo("example.invalid", 80)
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                with pytest.raises(RuntimeError, match="Network access is blocked"):
+                    sock.connect(("192.0.2.1", 80))
+                with pytest.raises(RuntimeError, match="Network access is blocked"):
+                    sock.connect_ex(("192.0.2.1", 80))
+            finally:
+                sock.close()
+            raise RuntimeError("sentinel")
+    assert socket.getaddrinfo is orig_getaddrinfo
+
+
+def test_mixed_numbers_unsealed_missing_file_and_cross_split_leakage(tmp_path):
+    from platform_app.evaluation import _extract_numbers
+
+    # Mixed numbers agree across plain, Unicode fraction, and decimal spellings
+    assert _extract_numbers("1 1/2 cups flour") == ["3/2"]
+    assert _extract_numbers("1½ cups flour") == ["3/2"]
+    assert _extract_numbers("1.5 cups flour") == ["3/2"]
+
+    digest = _copy_fixture(tmp_path, "rep_jsonld_soup.html")
+    # Unsealed held_out fixture is never opened even when missing from disk
+    unsealed_missing = {
+        "schema_version": 1,
+        "dataset_version": "unsealed-1",
+        "frozen_at": "2026-12-18T00:00:00+00:00",
+        "cases": [
+            {
+                "id": "sealed_missing",
+                "split": "held_out",
+                "source_family": "fam-sealed",
+                "input_path": "does_not_exist.html",
+                "media_type": "text/html",
+                "input_sha256": "a" * 64,
+                "review_level": "verified",
+                "accepted": True,
+                "correction_origin": "source_correction",
+                "verification": {"verified_by": "c", "verified_at": "2026-12-18T00:00:00+00:00", "source_digest": "a" * 64, "reason": "ok"},
+                "expected": {"title": "Hidden", "ingredients": [], "steps": []},
+            }
+        ],
+    }
+    res = replay_manifest(_write_manifest(tmp_path, unsealed_missing), baseline="platform_cards")
+    assert res["cases"] == []
+    assert res["excluded"][0]["reason"] == "held_out_sealed"
+
+    # Path traversal rejected
+    traversal = {
+        "schema_version": 1,
+        "dataset_version": "trav-1",
+        "frozen_at": "2026-12-18T00:00:00+00:00",
+        "cases": [
+            {
+                "id": "bad",
+                "split": "representative",
+                "source_family": "fam-a",
+                "input_path": "../escape.html",
+                "media_type": "text/html",
+                "input_sha256": digest,
+                "review_level": "verified",
+                "accepted": True,
+                "correction_origin": "source_correction",
+                "verification": {"verified_by": "c", "verified_at": "2026-12-18T00:00:00+00:00", "source_digest": digest, "reason": "ok"},
+                "expected": {"title": "X", "ingredients": [], "steps": []},
+            }
+        ],
+    }
+    with pytest.raises(ValueError, match="escapes"):
+        load_manifest(_write_manifest(tmp_path, traversal))
+
+    # Case-insensitive source_family and shared input_sha256 cross-split leakage rejected
+    case_leak = {
+        "schema_version": 1,
+        "dataset_version": "leak-2",
+        "frozen_at": "2026-12-18T00:00:00+00:00",
+        "cases": [
+            {
+                "id": "c1",
+                "split": "representative",
+                "source_family": "Family-One",
+                "input_path": "rep_jsonld_soup.html",
+                "media_type": "text/html",
+                "input_sha256": digest,
+                "review_level": "verified",
+                "accepted": True,
+                "correction_origin": "source_correction",
+                "verification": {"verified_by": "c", "verified_at": "2026-12-18T00:00:00+00:00", "source_digest": digest, "reason": "ok"},
+                "expected": {"title": "Soup", "ingredients": [], "steps": []},
+            },
+            {
+                "id": "c2",
+                "split": "challenge",
+                "source_family": "family-one ",
+                "input_path": "rep_jsonld_soup.html",
+                "media_type": "text/html",
+                "input_sha256": "b" * 64,
+                "review_level": "verified",
+                "accepted": True,
+                "correction_origin": "source_correction",
+                "verification": {"verified_by": "c", "verified_at": "2026-12-18T00:00:00+00:00", "source_digest": "b" * 64, "reason": "ok"},
+                "expected": {"title": "Soup", "ingredients": [], "steps": []},
+            },
+        ],
+    }
+    with pytest.raises(ValueError, match="source_family"):
+        load_manifest(_write_manifest(tmp_path, case_leak))
+
+    hash_leak = {
+        **case_leak,
+        "cases": [
+            case_leak["cases"][0],
+            {**case_leak["cases"][1], "source_family": "family-two", "input_sha256": digest},
+        ],
+    }
+    with pytest.raises(ValueError, match="input_sha256"):
+        load_manifest(_write_manifest(tmp_path, hash_leak))
+
+    # Missing verification metadata (blank verified_by) excludes case cleanly
+    bad_ver = {
+        "schema_version": 1,
+        "dataset_version": "ver-1",
+        "frozen_at": "2026-12-18T00:00:00+00:00",
+        "cases": [
+            {
+                **case_leak["cases"][0],
+                "verification": {"verified_by": " ", "verified_at": "2026-12-18T00:00:00+00:00", "source_digest": digest, "reason": "ok"},
+            }
+        ],
+    }
+    bad_ver_run = replay_manifest(_write_manifest(tmp_path, bad_ver), baseline="platform_cards")
+    assert bad_ver_run["excluded"][0]["reason"] == "missing_or_mismatched_verification"
 
 
 # --- Direct scorer checks: missing, duplicate, wrong numbers, step order, empty denominators ---

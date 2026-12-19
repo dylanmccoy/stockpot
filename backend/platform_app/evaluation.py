@@ -18,15 +18,16 @@ import pathlib
 import platform
 import re
 import socket
+import statistics
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Callable
 from uuid import uuid4
 
 from recipe_scrapers import scrape_html
 
-from app.services.website_import import extract_recipe as legacy_extract_recipe
 from platform_app.cards import VERSION as CARDS_VERSION, extract_cards
 
 ALLOWED_SPLITS = ("representative", "challenge", "regression", "held_out")
@@ -50,30 +51,42 @@ _UNICODE_FRACTIONS = {
     "⅝": " 5/8 ",
     "⅞": " 7/8 ",
 }
-_NUMBER_RE = re.compile(r"\d+\s*/\s*\d+|\d+(?:\.\d+)?")
+_NUMBER_RE = re.compile(r"(?P<whole>\d+)\s+(?P<num>\d+)\s*/\s*(?P<den>\d+)|(?P<frac>\d+\s*/\s*\d+)|(?P<dec>\d+(?:\.\d+)?)")
 _WS_RE = re.compile(r"\s+")
+_NET_LOCK = threading.Lock()
+_NET_DEPTH = 0
+_ORIG_NET: dict[str, Any] = {}
 
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _normalize_text(value: str) -> str:
+def _expand_unicode_fractions(value: str) -> str:
     text = value
     for glyph, replacement in _UNICODE_FRACTIONS.items():
         text = text.replace(glyph, replacement)
-    return _WS_RE.sub(" ", text.casefold().strip())
+    return text
+
+
+def _normalize_text(value: str) -> str:
+    return _WS_RE.sub(" ", _expand_unicode_fractions(value).casefold().strip())
 
 
 def _extract_numbers(value: str) -> list[str]:
-    text = value
-    for glyph, replacement in _UNICODE_FRACTIONS.items():
-        text = text.replace(glyph, replacement)
+    text = _expand_unicode_fractions(value)
     normalized: list[str] = []
-    for token in _NUMBER_RE.findall(text):
-        cleaned = token.replace(" ", "")
+    for match in _NUMBER_RE.finditer(text):
         try:
-            frac = Fraction(cleaned)
+            if match.group("whole") is not None:
+                den = int(match.group("den"))
+                if den == 0:
+                    continue
+                frac = Fraction(int(match.group("whole"))) + Fraction(int(match.group("num")), den)
+            elif match.group("frac") is not None:
+                frac = Fraction(match.group("frac").replace(" ", ""))
+            else:
+                frac = Fraction(match.group("dec"))
         except (ValueError, ZeroDivisionError):
             continue
         if frac.denominator == 1:
@@ -113,19 +126,41 @@ def _code_version() -> str:
 
 @contextmanager
 def _block_network():
-    orig_connect = socket.socket.connect
-    orig_create = socket.create_connection
+    global _NET_DEPTH
 
     def denied(*_args, **_kwargs):
         raise RuntimeError("Network access is blocked during offline evaluation replay.")
 
-    socket.socket.connect = denied  # type: ignore[method-assign]
-    socket.create_connection = denied  # type: ignore[assignment]
+    with _NET_LOCK:
+        if _NET_DEPTH == 0:
+            _ORIG_NET["connect"] = socket.socket.connect
+            _ORIG_NET["connect_ex"] = socket.socket.connect_ex
+            _ORIG_NET["sendto"] = socket.socket.sendto
+            _ORIG_NET["sendmsg"] = getattr(socket.socket, "sendmsg", None)
+            _ORIG_NET["create_connection"] = socket.create_connection
+            _ORIG_NET["getaddrinfo"] = socket.getaddrinfo
+            socket.socket.connect = denied  # type: ignore[method-assign]
+            socket.socket.connect_ex = denied  # type: ignore[method-assign]
+            socket.socket.sendto = denied  # type: ignore[method-assign]
+            if _ORIG_NET["sendmsg"] is not None:
+                socket.socket.sendmsg = denied  # type: ignore[method-assign]
+            socket.create_connection = denied  # type: ignore[assignment]
+            socket.getaddrinfo = denied  # type: ignore[assignment]
+        _NET_DEPTH += 1
     try:
         yield
     finally:
-        socket.socket.connect = orig_connect  # type: ignore[method-assign]
-        socket.create_connection = orig_create  # type: ignore[assignment]
+        with _NET_LOCK:
+            _NET_DEPTH -= 1
+            if _NET_DEPTH == 0:
+                socket.socket.connect = _ORIG_NET["connect"]  # type: ignore[method-assign]
+                socket.socket.connect_ex = _ORIG_NET["connect_ex"]  # type: ignore[method-assign]
+                socket.socket.sendto = _ORIG_NET["sendto"]  # type: ignore[method-assign]
+                if _ORIG_NET["sendmsg"] is not None:
+                    socket.socket.sendmsg = _ORIG_NET["sendmsg"]  # type: ignore[method-assign]
+                socket.create_connection = _ORIG_NET["create_connection"]  # type: ignore[assignment]
+                socket.getaddrinfo = _ORIG_NET["getaddrinfo"]  # type: ignore[assignment]
+                _ORIG_NET.clear()
 
 
 def promote_verification(
@@ -182,21 +217,31 @@ def load_manifest(
 ) -> dict[str, Any]:
     """Load and validate a frozen dataset manifest and enforce source-family split isolation."""
     raw_bytes = manifest_path.read_bytes()
-    manifest = json.loads(raw_bytes.decode("utf-8"))
-    if manifest.get("schema_version") != 1:
-        raise ValueError(f"Unsupported manifest schema_version: {manifest.get('schema_version')!r}")
-    if not manifest.get("dataset_version"):
-        raise ValueError("Manifest requires dataset_version.")
+    try:
+        manifest = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid manifest JSON/UTF-8: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise ValueError("Manifest root must be a JSON object.")
+    schema_version = manifest.get("schema_version")
+    if type(schema_version) is not int or schema_version != 1:
+        raise ValueError(f"Unsupported manifest schema_version: {schema_version!r}")
+    dataset_version = manifest.get("dataset_version")
+    if not isinstance(dataset_version, str) or not dataset_version.strip():
+        raise ValueError("Manifest requires a non-empty string dataset_version.")
     cases = manifest.get("cases")
     if not isinstance(cases, list):
         raise ValueError("Manifest requires a cases list.")
 
     seen_ids: set[str] = set()
     family_split: dict[str, str] = {}
+    hash_split: dict[str, str] = {}
     base_dir = manifest_path.parent
     for idx, case in enumerate(cases):
+        if not isinstance(case, dict):
+            raise ValueError(f"Case at index {idx} must be a JSON object.")
         case_id = case.get("id")
-        if not case_id or case_id in seen_ids:
+        if not isinstance(case_id, str) or not case_id.strip() or case_id in seen_ids:
             raise ValueError(f"Invalid or duplicate case id at index {idx}: {case_id!r}")
         seen_ids.add(case_id)
 
@@ -205,24 +250,35 @@ def load_manifest(
             raise ValueError(f"Case {case_id!r} has invalid split {split!r}")
 
         family = case.get("source_family")
-        if not family or not isinstance(family, str):
+        if not isinstance(family, str) or not family.strip():
             raise ValueError(f"Case {case_id!r} requires a non-empty source_family.")
-        if family in family_split and family_split[family] != split:
+        family_key = family.casefold().strip()
+        if family_key in family_split and family_split[family_key] != split:
             raise ValueError(
-                f"source_family {family!r} leaks across splits ({family_split[family]!r} and {split!r})."
+                f"source_family {family!r} leaks across splits ({family_split[family_key]!r} and {split!r})."
             )
-        family_split[family] = split
+        family_split[family_key] = split
 
         review_level = case.get("review_level")
         if review_level not in ALLOWED_REVIEW_LEVELS:
             raise ValueError(f"Case {case_id!r} has invalid review_level {review_level!r}")
 
+        expected_hash = case.get("input_sha256")
+        if isinstance(expected_hash, str) and expected_hash:
+            if expected_hash in hash_split and hash_split[expected_hash] != split:
+                raise ValueError(
+                    f"Identical input_sha256 {expected_hash[:12]}... leaks across splits ({hash_split[expected_hash]!r} and {split!r})."
+                )
+            hash_split[expected_hash] = split
+
         if split == "held_out" and not verify_held_out_hashes:
             continue
 
-        fixture_path = _safe_fixture_path(base_dir, case["input_path"])
+        rel_path = case.get("input_path")
+        if not isinstance(rel_path, str) or not rel_path.strip():
+            raise ValueError(f"Case {case_id!r} requires a non-empty string input_path.")
+        fixture_path = _safe_fixture_path(base_dir, rel_path)
         actual_hash = _sha256(fixture_path.read_bytes())
-        expected_hash = case.get("input_sha256")
         if expected_hash != actual_hash:
             raise ValueError(
                 f"Fixture hash mismatch for case {case_id!r}: expected {expected_hash!r}, got {actual_hash!r}"
@@ -274,6 +330,8 @@ def _run_library_recipe_scrapers(raw: bytes, media_type: str, origin: str | None
 def _run_existing_website_import(raw: bytes, media_type: str, origin: str | None) -> dict[str, Any]:
     if media_type != "text/html":
         return {"title": "", "ingredients": [], "steps": [], "error": "Unsupported media type"}
+    from app.services.website_import import extract_recipe as legacy_extract_recipe
+
     html = raw.decode("utf-8-sig")
     _orig, proposal, _attr = legacy_extract_recipe(html, origin or "https://stockpot.invalid/recipe")
     return {
@@ -435,6 +493,13 @@ def score_case(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, An
         "step_precision": _ratio(exact_steps, len(act_steps)),
         "step_recall": _ratio(exact_steps, len(exp_steps)),
         "group_retention": group_retention,
+        "denominators": {
+            "expected_ingredients": len(exp_ing),
+            "actual_ingredients": len(act_ing),
+            "expected_steps": len(exp_steps),
+            "actual_steps": len(act_steps),
+            "expected_groups": grouped_total,
+        },
         "missing_ingredients": {
             "count": len(ing_missing_idx),
             "items": [exp_ing[i]["text"] for i in ing_missing_idx],
@@ -470,6 +535,7 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
     if not split_cases:
         return {
             "scorable_cases": 0,
+            "unscorable_cases": 0,
             "passed_cases": 0,
             "ingredient_precision": None,
             "ingredient_recall": None,
@@ -481,6 +547,16 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
             "step_order_violations_count": 0,
             "missing_ingredients_count": 0,
             "missing_steps_count": 0,
+            "median_elapsed_ms": None,
+            "max_elapsed_ms": None,
+            "per_source_family": {},
+            "denominators": {
+                "expected_ingredients": 0,
+                "actual_ingredients": 0,
+                "expected_steps": 0,
+                "actual_steps": 0,
+                "expected_groups": 0,
+            },
         }
 
     def mean_defined(key: str) -> float | None:
@@ -489,8 +565,18 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
             return None
         return round(sum(values) / len(values), 4)
 
+    timings = [c["elapsed_ms"] for c in split_cases]
+    per_family: dict[str, dict[str, int]] = {}
+    for c in split_cases:
+        fam = c["source_family"]
+        bucket = per_family.setdefault(fam, {"scorable": 0, "passed": 0})
+        bucket["scorable"] += 1
+        if c["score"]["passed"]:
+            bucket["passed"] += 1
+
     return {
         "scorable_cases": len(split_cases),
+        "unscorable_cases": 0,
         "passed_cases": sum(1 for c in split_cases if c["score"]["passed"]),
         "ingredient_precision": mean_defined("ingredient_precision"),
         "ingredient_recall": mean_defined("ingredient_recall"),
@@ -504,6 +590,19 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
         "step_order_violations_count": sum(c["score"]["step_order_violations"]["count"] for c in split_cases),
         "missing_ingredients_count": sum(c["score"]["missing_ingredients"]["count"] for c in split_cases),
         "missing_steps_count": sum(c["score"]["missing_steps"]["count"] for c in split_cases),
+        "median_elapsed_ms": round(statistics.median(timings), 3),
+        "max_elapsed_ms": round(max(timings), 3),
+        "per_source_family": per_family,
+        "denominators": {
+            key: sum(c["score"]["denominators"][key] for c in split_cases)
+            for key in (
+                "expected_ingredients",
+                "actual_ingredients",
+                "expected_steps",
+                "actual_steps",
+                "expected_groups",
+            )
+        },
     }
 
 
@@ -539,17 +638,24 @@ def replay_manifest(
             if split == "held_out" and not (include_held_out and sealed_evaluator):
                 excluded.append({"id": case_id, "split": split, "reason": "held_out_sealed"})
                 continue
+            if case.get("correction_origin") == "household_preference":
+                excluded.append({"id": case_id, "split": split, "reason": "household_preference_excluded"})
+                continue
             if review_level == "unreviewed":
                 excluded.append({"id": case_id, "split": split, "reason": "unreviewed"})
                 continue
             if review_level == "accepted":
                 excluded.append({"id": case_id, "split": split, "reason": "accepted_not_verified"})
                 continue
-            if case.get("correction_origin") == "household_preference":
-                excluded.append({"id": case_id, "split": split, "reason": "household_preference_excluded"})
-                continue
             verification = case.get("verification")
-            if not verification or verification.get("source_digest") != case.get("input_sha256"):
+            if (
+                not isinstance(verification, dict)
+                or verification.get("source_digest") != case.get("input_sha256")
+                or not all(
+                    isinstance(verification.get(k), str) and verification.get(k, "").strip()
+                    for k in ("verified_by", "verified_at", "reason")
+                )
+            ):
                 excluded.append({"id": case_id, "split": split, "reason": "missing_or_mismatched_verification"})
                 continue
 
@@ -627,11 +733,19 @@ def compare_runs(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any
                 }
             )
 
+    same_meta = (
+        before.get("baseline") == after.get("baseline")
+        and before.get("baseline_version") == after.get("baseline_version")
+        and before.get("dataset_version") == after.get("dataset_version")
+        and before.get("manifest_sha256") == after.get("manifest_sha256")
+        and before.get("sealed_mode") == after.get("sealed_mode")
+        and before.get("excluded") == after.get("excluded")
+    )
     return {
         "before_baseline": before.get("baseline"),
         "after_baseline": after.get("baseline"),
         "dataset_version": after.get("dataset_version"),
-        "deterministic": before.get("baseline") == after.get("baseline") and not changed,
+        "deterministic": same_meta and not changed,
         "changed_cases": changed,
         "details": details,
     }
@@ -644,6 +758,7 @@ def main(argv: list[str] | None = None) -> int:
     replay_cmd = sub.add_parser("replay", help="Replay verified fixtures offline")
     replay_cmd.add_argument("--manifest", required=True, type=pathlib.Path)
     replay_cmd.add_argument("--baseline", required=True, choices=sorted(BASELINES))
+    replay_cmd.add_argument("--run-id")
     replay_cmd.add_argument("--include-held-out", action="store_true")
     replay_cmd.add_argument("--sealed-evaluator", action="store_true")
     replay_cmd.add_argument("--output", type=pathlib.Path)
@@ -651,25 +766,31 @@ def main(argv: list[str] | None = None) -> int:
     compare_cmd = sub.add_parser("compare", help="Compare two saved replay JSON reports")
     compare_cmd.add_argument("--before", required=True, type=pathlib.Path)
     compare_cmd.add_argument("--after", required=True, type=pathlib.Path)
+    compare_cmd.add_argument("--output", type=pathlib.Path)
 
     args = parser.parse_args(argv)
-    if args.command == "replay":
-        report = replay_manifest(
-            args.manifest,
-            baseline=args.baseline,
-            include_held_out=args.include_held_out,
-            sealed_evaluator=args.sealed_evaluator,
-        )
-        encoded = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
-        if args.output:
-            args.output.write_text(encoded, encoding="utf-8")
+    try:
+        if args.command == "replay":
+            report = replay_manifest(
+                args.manifest,
+                baseline=args.baseline,
+                include_held_out=args.include_held_out,
+                sealed_evaluator=args.sealed_evaluator,
+                run_id=args.run_id,
+            )
         else:
-            sys.stdout.write(encoded)
-        return 0
+            before = json.loads(args.before.read_text(encoding="utf-8"))
+            after = json.loads(args.after.read_text(encoding="utf-8"))
+            report = compare_runs(before, after)
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        sys.stderr.write(f"evaluation error: {exc}\n")
+        return 2
 
-    before = json.loads(args.before.read_text(encoding="utf-8"))
-    after = json.loads(args.after.read_text(encoding="utf-8"))
-    sys.stdout.write(json.dumps(compare_runs(before, after), indent=2, ensure_ascii=False) + "\n")
+    encoded = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+    if args.output:
+        args.output.write_text(encoded, encoding="utf-8")
+    else:
+        sys.stdout.write(encoded)
     return 0
 
 
