@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import re
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from fastapi import HTTPException
 from pydantic import Field
@@ -36,41 +36,38 @@ from platform_app.recipes import (
 PROMPT_VERSION = "manual-exchange/1"
 MAX_NOTE_LENGTH = 2000
 
+_PRIVATE_KEY_BEGIN = re.compile(r"-----BEGIN (?:[A-Z0-9 ]{0,32} )?PRIVATE KEY-----", re.I)
+_PRIVATE_KEY_END = re.compile(r"-----END (?:[A-Z0-9 ]{0,32} )?PRIVATE KEY-----", re.I)
+
+_SECRET_KEYS = (
+    r"password|passwd|secret|token|csrf[-_]?token|xsrf[-_]?token"
+    r"|api[-_]?key|access[-_]?token|auth[-_]?token|session[-_]?id"
+)
+_QUERY_SECRET_KEYS = r"password|passwd|secret|csrf|xsrf|token|api[-_]?key|access[-_]?token|authorization|session[-_]?id|sig|signature|credential"
+
 _REDACTION_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("private_key", re.compile(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z ]+ )?PRIVATE KEY-----", re.S | re.I)),
     ("bearer_token", re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.I)),
-    ("credential_url", re.compile(r"(https?://)[^\s/<>@:]+:[^\s/<>@]+@", re.I)),
-    ("secret_query", re.compile(r"([?&](?:password|passwd|secret|csrf|xsrf|token|api[-_]?key|access[-_]?token|authorization|session[-_]?id|sig|signature|credential)=)[^&\s\"'<>]+", re.I)),
-    ("secret_assignment", re.compile(r"(\b(?:password|passwd|secret|token|csrf[-_]?token|xsrf[-_]?token|api[-_]?key|access[-_]?token|auth[-_]?token|session[-_]?id)\s*[:=]\s*[\"']?)[^\s\"'<>;,]+", re.I)),
+    ("credential_url", re.compile(r"(https?://)[^\s/<>@:]{1,200}:[^\s/<>@]{1,200}@", re.I)),
+    ("secret_query", re.compile(rf"([?&](?:{_QUERY_SECRET_KEYS})=)[^&\s\"'<>]+", re.I)),
+    (
+        "secret_assignment",
+        re.compile(
+            rf"""(\b(?:{_SECRET_KEYS})\s*[:=]\s*)(?:"[^"\r\n]{{1,500}}"|'[^'\r\n]{{1,500}}'|[^\s"'<>;,]+)""",
+            re.I,
+        ),
+    ),
     ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
     ("phone", re.compile(r"(?<!\d)(?:\+?\d[\d\s().-]{8,}\d)(?!\d)")),
 )
 
 _SECRET_LEAK_CHECK = re.compile(
-    r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----"
+    r"-----BEGIN (?:[A-Z0-9 ]{0,32} )?PRIVATE KEY-----"
     r"|\bBearer\s+(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{8,}"
-    r"|https?://(?!\[REDACTED\])[^\s/<>@:]+:[^\s/<>@]+@"
-    r"|\b(?:password|passwd|secret|token|api[-_]?key|access[-_]?token|csrf[-_]?token|xsrf[-_]?token|auth[-_]?token|session[-_]?id)\s*[:=]\s*[\"']?(?!\[REDACTED\])[^\s\"'<>;,]{4,}",
+    r"|https?://(?!\[REDACTED\])[^\s/<>@:]{1,200}:[^\s/<>@]{1,200}@"
+    rf"|[?&](?:{_QUERY_SECRET_KEYS})=(?!\[REDACTED\])[^&\s\"'<>]+"
+    rf"""|\b(?:{_SECRET_KEYS})\s*[:=]\s*(?!\[REDACTED\]|\"\[REDACTED\]\"|'\[REDACTED\]')(?:\"[^\"\r\n]{{1,500}}\"|'[^'\r\n]{{1,500}}'|[^\s\"'<>;,]{{4,}})""",
     re.I,
 )
-
-CREATE_TABLE_SQL = """CREATE TABLE IF NOT EXISTS prompt_exchanges (
-    id TEXT PRIMARY KEY NOT NULL,
-    household_id TEXT NOT NULL REFERENCES households(id),
-    recipe_id TEXT NOT NULL REFERENCES recipes(id),
-    base_revision TEXT NOT NULL REFERENCES revisions(id),
-    actor_id TEXT NOT NULL REFERENCES users(id),
-    state TEXT NOT NULL,
-    prompt_version TEXT NOT NULL,
-    prompt_sha256 TEXT NOT NULL,
-    redaction_count INTEGER NOT NULL,
-    draft_response TEXT,
-    draft_format TEXT,
-    validated_document TEXT,
-    applied_revision TEXT REFERENCES revisions(id),
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-)"""
 
 
 class ExchangePreviewRequest(StrictModel):
@@ -88,27 +85,55 @@ class ExchangeValidateRequest(StrictModel):
     prompt_sha256: str | None = Field(default=None, max_length=128)
 
 
+class ExchangeApproveRequest(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
+
+
 class ExchangeActionRequest(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     response: str | None = Field(default=None, max_length=512_000)
 
 
-def ensure_exchange_table(engine) -> None:
-    """Create the additive prompt_exchanges table without changing platform_version v2."""
-    with write_transaction(engine) as connection:
-        connection.exec_driver_sql(CREATE_TABLE_SQL)
+def _redact_private_keys(value: str) -> tuple[str, int]:
+    """Linear-time private key redaction (handles unclosed headers without backtracking)."""
+    parts: list[str] = []
+    pos = 0
+    count = 0
+    while True:
+        begin = _PRIVATE_KEY_BEGIN.search(value, pos)
+        if not begin:
+            parts.append(value[pos:])
+            break
+        parts.append(value[pos : begin.start()])
+        parts.append("[REDACTED]")
+        count += 1
+        end = _PRIVATE_KEY_END.search(value, begin.end())
+        if end:
+            pos = end.end()
+        else:
+            # Unclosed key block: redact to end of text so no key material leaks.
+            break
+    return "".join(parts), count
 
 
 def redact_text(value: str) -> tuple[str, int, list[str]]:
     """Redact recognizable credentials, emails, and phone numbers from prompt text."""
-    text = value
-    total = 0
-    categories: list[str] = []
+    text, pk_count = _redact_private_keys(value)
+    total = pk_count
+    categories: list[str] = ["private_key"] if pk_count else []
+
     for name, pattern in _REDACTION_RULES:
-        if name in ("credential_url", "secret_query", "secret_assignment"):
-            def _sub(match: re.Match[str]) -> str:
-                return f"{match.group(1)}[REDACTED]"
-            text, count = pattern.subn(_sub, text)
+        if name in ("credential_url", "secret_query"):
+            text, count = pattern.subn(lambda m: f"{m.group(1)}[REDACTED]", text)
+        elif name == "secret_assignment":
+            def _sub_assign(m: re.Match[str]) -> str:
+                full = m.group(0)
+                prefix = m.group(1)
+                val = full[len(prefix) :]
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                    return f"{prefix}{val[0]}[REDACTED]{val[-1]}"
+                return f"{prefix}[REDACTED]"
+            text, count = pattern.subn(_sub_assign, text)
         elif name == "bearer_token":
             text, count = pattern.subn("Bearer [REDACTED]", text)
         else:
@@ -192,14 +217,33 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportRequest) -> dict[str, Any]:
-    fingerprint = hashlib.sha256(
-        encode({"action": "prompt_exchange.export", "recipe_id": recipe_id, **payload.model_dump()}).encode()
-    ).hexdigest()
+def _run_exchange_op(
+    engine,
+    actor,
+    operation_id: str,
+    fingerprint_payload: dict[str, Any],
+    action_fn: Callable[[Any], dict[str, Any]],
+) -> dict[str, Any]:
+    fingerprint = hashlib.sha256(encode(fingerprint_payload).encode()).hexdigest()
     with write_transaction(engine) as connection:
-        cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
+        cached = lookup_operation(connection, actor, operation_id, fingerprint)
         if cached is not None:
             return cached
+        result = action_fn(connection, fingerprint)
+        execute(
+            connection,
+            """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
+            VALUES (:actor, :operation, :hash, :response)""",
+            actor=actor["id"],
+            operation=operation_id,
+            hash=fingerprint,
+            response=encode(result),
+        )
+        return result
+
+
+def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportRequest) -> dict[str, Any]:
+    def action(connection, _fp):
         current = read_recipe(connection, actor, recipe_id)
         preview = build_prompt_preview(current["document"], current["revision_id"], payload.instructions)
         exchange_id = uid()
@@ -237,17 +281,15 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
                 choice="deliberate",
             ),
         )
-        result = {**_format_exchange(_read_exchange(connection, actor, exchange_id), current["revision_id"]), **preview}
-        execute(
-            connection,
-            """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :operation, :hash, :response)""",
-            actor=actor["id"],
-            operation=payload.operation_id,
-            hash=fingerprint,
-            response=encode(result),
-        )
-        return result
+        return {**_format_exchange(_read_exchange(connection, actor, exchange_id), current["revision_id"]), **preview}
+
+    return _run_exchange_op(
+        engine,
+        actor,
+        payload.operation_id,
+        {"action": "prompt_exchange.export", "recipe_id": recipe_id, **payload.model_dump()},
+        action,
+    )
 
 
 def get_exchange(engine, actor, exchange_id: str) -> dict[str, Any]:
@@ -266,12 +308,13 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
         if row["state"] == "approved":
             raise HTTPException(409, {"message": "Prompt exchange was already approved.", "exchange": _format_exchange(row, current["revision_id"])})
 
-        # Always preserve the user's draft response for retry/correction before checking staleness or parsing
+        # Persist draft_response and reset state='exported' so failed re-validation never stays 'validated'
         timestamp = _now_iso()
         execute(
             connection,
             """UPDATE prompt_exchanges
-            SET draft_response = :resp, draft_format = :fmt, validated_document = NULL, updated_at = :ts
+            SET state = 'exported', draft_response = :resp, draft_format = :fmt,
+                validated_document = NULL, updated_at = :ts
             WHERE id = :id""",
             resp=payload.response,
             fmt=payload.format,
@@ -279,8 +322,22 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
             id=exchange_id,
         )
 
+        # Return structured valid=False (instead of raising) so the preserved draft_response commits
         if payload.prompt_sha256 is not None and payload.prompt_sha256 != row["prompt_sha256"]:
-            raise HTTPException(422, {"message": "Prompt hash does not match the original exchange.", "errors": [{"path": "prompt_sha256", "message": "Response does not match the exported prompt digest.", "hint": "Paste the response returned for this exact exported prompt."}]})
+            updated = _read_exchange(connection, actor, exchange_id)
+            return {
+                "valid": False,
+                "conflict": False,
+                "current_revision": current["revision_id"],
+                "errors": [
+                    {
+                        "path": "prompt_sha256",
+                        "message": "Response does not match the exported prompt digest.",
+                        "hint": "Paste the response returned for this exact exported prompt.",
+                    }
+                ],
+                "exchange": _format_exchange(updated, current["revision_id"]),
+            }
 
         stale = row["base_revision"] != current["revision_id"]
         if stale:
@@ -332,20 +389,14 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
         }
 
 
-def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequest) -> dict[str, Any]:
-    fingerprint = hashlib.sha256(
-        encode({"action": "prompt_exchange.approve", "exchange_id": exchange_id, **payload.model_dump()}).encode()
-    ).hexdigest()
-    with write_transaction(engine) as connection:
-        cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if cached is not None:
-            return cached
+def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRequest) -> dict[str, Any]:
+    def action(connection, _fp):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
         if row["state"] == "cancelled":
-            raise HTTPException(409, "Prompt exchange was cancelled.")
+            raise HTTPException(409, {"message": "Prompt exchange was cancelled."})
         if row["state"] == "approved":
-            raise HTTPException(409, "Prompt exchange was already approved.")
+            raise HTTPException(409, {"message": "Prompt exchange was already approved."})
         if row["state"] != "validated" or not row["validated_document"]:
             raise HTTPException(422, "Validate a structured response before approving.")
         if row["base_revision"] != current["revision_id"]:
@@ -358,9 +409,10 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeActionReq
             row["recipe_id"],
             current,
             normalized,
-            payload.operation_id + ":save",
-            hashlib.sha256(encode({"exchange_id": exchange_id, "document": normalized}).encode()).hexdigest(),
+            payload.operation_id,
+            "",
             action="recipe.prompt_exchange_approved",
+            record_operation=False,
         )
         timestamp = _now_iso()
         execute(
@@ -387,39 +439,30 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeActionReq
                 choice="deliberate",
             ),
         )
-        result = {
+        return {
             "recipe": saved,
             "exchange": _format_exchange(_read_exchange(connection, actor, exchange_id), saved["revision_id"]),
         }
-        execute(
-            connection,
-            """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :operation, :hash, :response)""",
-            actor=actor["id"],
-            operation=payload.operation_id,
-            hash=fingerprint,
-            response=encode(result),
-        )
-        return result
+
+    return _run_exchange_op(
+        engine,
+        actor,
+        payload.operation_id,
+        {"action": "prompt_exchange.approve", "exchange_id": exchange_id, **payload.model_dump()},
+        action,
+    )
 
 
 def reject_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequest) -> dict[str, Any]:
-    fingerprint = hashlib.sha256(
-        encode({"action": "prompt_exchange.reject", "exchange_id": exchange_id, **payload.model_dump()}).encode()
-    ).hexdigest()
-    with write_transaction(engine) as connection:
-        cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if cached is not None:
-            return cached
+    def action(connection, _fp):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
         if row["state"] == "approved":
-            raise HTTPException(409, "Cannot reject an already approved exchange.")
+            raise HTTPException(409, {"message": "Cannot reject an already approved exchange."})
         if row["state"] == "cancelled":
-            raise HTTPException(409, "Prompt exchange was cancelled.")
+            raise HTTPException(409, {"message": "Prompt exchange was cancelled."})
 
         timestamp = _now_iso()
-        # Preserve draft response (or updated user correction) so retry after rejection retains edits
         preserved = payload.response if payload.response is not None else row["draft_response"]
         execute(
             connection,
@@ -445,31 +488,23 @@ def reject_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
                 choice="deliberate",
             ),
         )
-        result = _format_exchange(_read_exchange(connection, actor, exchange_id), current["revision_id"])
-        execute(
-            connection,
-            """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :operation, :hash, :response)""",
-            actor=actor["id"],
-            operation=payload.operation_id,
-            hash=fingerprint,
-            response=encode(result),
-        )
-        return result
+        return _format_exchange(_read_exchange(connection, actor, exchange_id), current["revision_id"])
+
+    return _run_exchange_op(
+        engine,
+        actor,
+        payload.operation_id,
+        {"action": "prompt_exchange.reject", "exchange_id": exchange_id, **payload.model_dump()},
+        action,
+    )
 
 
 def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequest) -> dict[str, Any]:
-    fingerprint = hashlib.sha256(
-        encode({"action": "prompt_exchange.cancel", "exchange_id": exchange_id, **payload.model_dump()}).encode()
-    ).hexdigest()
-    with write_transaction(engine) as connection:
-        cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if cached is not None:
-            return cached
+    def action(connection, _fp):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
         if row["state"] == "approved":
-            raise HTTPException(409, "Cannot cancel an already approved exchange.")
+            raise HTTPException(409, {"message": "Cannot cancel an already approved exchange."})
 
         timestamp = _now_iso()
         preserved = payload.response if payload.response is not None else row["draft_response"]
@@ -497,14 +532,12 @@ def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
                 choice="deliberate",
             ),
         )
-        result = _format_exchange(_read_exchange(connection, actor, exchange_id), current["revision_id"])
-        execute(
-            connection,
-            """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :operation, :hash, :response)""",
-            actor=actor["id"],
-            operation=payload.operation_id,
-            hash=fingerprint,
-            response=encode(result),
-        )
-        return result
+        return _format_exchange(_read_exchange(connection, actor, exchange_id), current["revision_id"])
+
+    return _run_exchange_op(
+        engine,
+        actor,
+        payload.operation_id,
+        {"action": "prompt_exchange.cancel", "exchange_id": exchange_id, **payload.model_dump()},
+        action,
+    )

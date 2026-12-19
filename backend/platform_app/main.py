@@ -30,13 +30,13 @@ from platform_app.interchange import (
 )
 from platform_app.prompt_exchange import (
     ExchangeActionRequest,
+    ExchangeApproveRequest,
     ExchangeExportRequest,
     ExchangePreviewRequest,
     ExchangeValidateRequest,
     approve_exchange,
     build_prompt_preview,
     cancel_exchange,
-    ensure_exchange_table,
     export_exchange,
     get_exchange,
     reject_exchange,
@@ -85,7 +85,6 @@ def token_hash(token):
 
 def create_app(path: Path, registration_code: str | None = None, frontend_dist: Path | None = None):
     engine = open_database(path)
-    ensure_exchange_table(engine)
     app = FastAPI(title="Stockpot platform")
     app.state.engine = engine
 
@@ -365,7 +364,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     @app.post("/api/prompt-exchanges/{exchange_id}/approve")
     def approve_prompt_exchange(
         exchange_id: str,
-        payload: ExchangeActionRequest,
+        payload: ExchangeApproveRequest,
         actor=Depends(authenticate),
     ):
         return approve_exchange(engine, actor, exchange_id, payload)

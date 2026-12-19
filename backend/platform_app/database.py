@@ -96,6 +96,48 @@ MIGRATION_2 = (
     "UPDATE platform_version SET version = 2",
 )
 
+MIGRATION_3 = (
+    """CREATE TABLE prompt_exchanges (
+        id TEXT PRIMARY KEY NOT NULL,
+        household_id TEXT NOT NULL REFERENCES households(id),
+        recipe_id TEXT NOT NULL REFERENCES recipes(id),
+        base_revision TEXT NOT NULL REFERENCES revisions(id),
+        actor_id TEXT NOT NULL REFERENCES users(id),
+        state TEXT NOT NULL CHECK (state IN ('exported', 'validated', 'approved', 'rejected', 'cancelled')),
+        prompt_version TEXT NOT NULL,
+        prompt_sha256 TEXT NOT NULL,
+        redaction_count INTEGER NOT NULL,
+        draft_response TEXT,
+        draft_format TEXT,
+        validated_document TEXT,
+        applied_revision TEXT REFERENCES revisions(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""",
+    "UPDATE platform_version SET version = 3",
+)
+
+CURRENT_SCHEMA_VERSION = 3
+SCHEMA_TABLES = frozenset(
+    {
+        "platform_version",
+        "households",
+        "users",
+        "sessions",
+        "recipes",
+        "revisions",
+        "operations",
+        "observations",
+        "source_blobs",
+        "import_sources",
+        "imports",
+        "import_drafts",
+        "import_runs",
+        "import_operations",
+        "prompt_exchanges",
+    }
+)
+
 
 def open_database(path: Path):
     """Initialize a new file or validate the platform version before opening it for writes."""
@@ -106,7 +148,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -135,6 +177,10 @@ def open_database(path: Path):
         version = connection.exec_driver_sql("SELECT version FROM platform_version").scalar_one()
         if version == 1:
             for statement in MIGRATION_2:
+                connection.exec_driver_sql(statement)
+            version = 2
+        if version == 2:
+            for statement in MIGRATION_3:
                 connection.exec_driver_sql(statement)
     return engine
 
