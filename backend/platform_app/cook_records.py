@@ -181,20 +181,27 @@ def complete(engine, actor, payload):
             VALUES (:id,:review,:actor,:h,:recipe,:revision,:time,:result)""", id=record_id,
             review=payload.review_id, actor=actor["id"], h=actor["household_id"], recipe=review["recipe_id"],
             revision=review["revision_id"], time=datetime.now(timezone.utc).isoformat(), result=encode(result))
+        req_by_id = {r["id"]: r for r in snapshot["plan"].get("requirements", [])}
         for effect in effects:
             row = by_id[effect["requirement_id"]]
-            available = [o["food_id"] for o in row["options"] if o["available"] and o["food_id"]]
+            available = list(dict.fromkeys(o["food_id"] for o in row["options"] if o["available"] and o["food_id"]))
             known = any(o["status"] in ("sufficient", "short", "out", "low", "available", "always") for o in row["options"])
             selection = snapshot["plan"]["selections"].get(row["requirement_id"], {})
+            choices = req_by_id.get(row["requirement_id"], {}).get("choices") or []
+            default_choice_id = choices[0]["id"] if choices else None
+            suggestion = next(
+                (o["food_id"] for o in row["options"] if o.get("choice_id") == default_choice_id and o.get("food_id")),
+                row["food_id"],
+            )
             edit = edits.get(row["requirement_id"])
-            deliberate = bool(selection.get("explicit") or (edit and (edit.accept_estimate or
+            deliberate = bool(not payload.deduct or selection.get("explicit") or (edit and (edit.accept_estimate or
                 edit.skip != row["default_skip"] or edit.note or edit.proposed_text or
-                (edit.amount is not None and row["requested"] is not None and
-                 Fraction(edit.amount) != Fraction(row["requested"])))))
+                (edit.amount is not None and (row["requested"] is None or
+                 Fraction(edit.amount) != Fraction(row["requested"]))))))
             record(c, payload.operation_id, "cook.consume." + row["requirement_id"], Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
                 action="cook.consume", source=review["recipe_id"], revision=review["revision_id"],
-                suggestion=row["food_id"], alternatives=available if known else None, result=encode(effect),
+                suggestion=suggestion, alternatives=available if known else None, result=encode(effect),
                 choice="deliberate" if deliberate else "passive"))
         record(c, payload.operation_id, "cook.complete", Observation(actor_id=actor["id"],
             household_id=actor["household_id"], time=datetime.now(timezone.utc), action="cook.complete",
@@ -246,8 +253,9 @@ def cancel(engine, actor, review_id):
             return {"cancelled": True}
         if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=review_id):
             raise HTTPException(409, "This cook has already been recorded")
-        execute(c, "UPDATE operations SET response=:removed WHERE actor_id=:actor AND json_extract(response,'$.id')=:id",
-                removed=encode({"_removed": True}), actor=actor["id"], id=review_id)
+        execute(c, """UPDATE operations SET response=:cancelled WHERE actor_id=:actor
+            AND json_extract(response,'$.id')=:id AND json_extract(response,'$.plan_version') IS NOT NULL""",
+                cancelled=encode({"_cancelled_review": True}), actor=actor["id"], id=review_id)
         execute(c, "DELETE FROM cook_reviews WHERE id=:id", id=review_id)
         return {"cancelled": True}
 

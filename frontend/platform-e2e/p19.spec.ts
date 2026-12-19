@@ -30,6 +30,7 @@ test("cook review records once and reopens feedback on a phone", async ({ page, 
   await page.getByLabel("Suggested ingredient wording (optional)").fill("750 g wheat flour");
   await page.getByRole("button", { name: "Confirm cook" }).press("Enter");
   await expect(page.getByText(/Actual 800 g/)).toBeVisible();
+  await expect(page.getByText(/1000 → 200 g/)).toBeVisible();
   const history = await request.get("/api/stock/history/food:flour", { headers });
   expect((await history.json())[0].after_value).toBe("200");
   await page.reload();
@@ -39,6 +40,9 @@ test("cook review records once and reopens feedback on a phone", async ({ page, 
   await expect(page.getByLabel("Recent cooks").getByText("Less flour next time")).toBeVisible();
   await page.getByRole("button", { name: "Propose from this cook" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Edit recipe" })).toBeVisible();
-  await expect(page.getByDisplayValue("750 g wheat flour")).toBeVisible();
+  await expect(page.getByLabel("Ingredient 1")).toHaveValue("750 g wheat flour");
+  await page.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+  await expect(page.getByText("800 g wheat flour")).toBeVisible();
+  await expect(page.getByText("Revision 1")).toBeVisible();
 });
 
