@@ -9,7 +9,8 @@ from urllib.parse import urlsplit, urlunsplit
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app.capture import MAX_BYTES, extract
+from platform_app.capture import MAX_BYTES
+from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, save_recipe, uid
@@ -18,6 +19,14 @@ from platform_app.recipes import Document, Save, StrictModel, encode, execute, n
 class Review(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     revision: str = Field(min_length=1, max_length=128)
+
+
+class Approval(Review):
+    reviewed_conflicts: bool = False
+
+
+class Candidate(Review):
+    index: int = Field(ge=0, lt=50)
 
 
 class Correction(Review):
@@ -94,7 +103,7 @@ def capture(engine, actor, key, raw, media_type, method, origin):
     origin = origin_url(origin)
     digest = hashlib.sha256(raw).hexdigest()
     try:
-        document, evidence = extract(raw, media_type)
+        document, evidence = extract_cards(raw, media_type, origin)
         document = normalize(Document.model_validate(document), None)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -141,6 +150,10 @@ def review(engine, actor, import_id, payload, kind):
                     action="import.corrected", source=import_id, revision=revision,
                     result="correction", choice="deliberate"))
         elif kind == "approve":
+            conflicts = current["evidence"].get("candidates", [])
+            selected = current["evidence"].get("selected", 0)
+            if conflicts and conflicts[selected].get("conflicts") and not getattr(payload, "reviewed_conflicts", False):
+                raise HTTPException(422, "Review the conflicting source evidence before approval")
             # The recipe, decision and observation commit together under the same write lock.
             # Saved recipes own fresh line identities. The reviewed snapshot remains immutable.
             copied = json.loads(encode(current["document"]))
@@ -182,3 +195,41 @@ def source_bytes(connection, actor, import_id):
     if not row:
         raise HTTPException(404, "Import not found")
     return zlib.decompress(row["compressed"])
+
+
+
+def select_candidate(engine, actor, import_id, payload):
+    def action(connection):
+        current = read_import(connection, actor, import_id)
+        if current["revision"] != payload.revision:
+            raise HTTPException(409, "Import changed")
+        evidence = current["evidence"]
+        candidates = evidence.get("candidates", [])
+        if payload.index >= len(candidates):
+            raise HTTPException(404, "Candidate not found")
+        if payload.index == evidence.get("selected"):
+            return current
+        source = one(connection, "SELECT source_id FROM imports WHERE id = :id", id=import_id)
+        existing = one(connection, """SELECT i.id FROM imports i JOIN import_runs r ON r.import_id = i.id
+            WHERE i.source_id = :source AND i.household_id = :household
+            AND json_extract(r.evidence, '$.selected') = :selected ORDER BY i.rowid LIMIT 1""",
+            source=source["source_id"], household=actor["household_id"], selected=payload.index)
+        if existing:
+            return read_import(connection, actor, existing["id"])
+        new_id, revision, timestamp = uid(), uid(), now().isoformat()
+        selected = {**evidence, "selected": payload.index}
+        document = normalize(Document.model_validate(candidates[payload.index]["document"]), None)
+        execute(connection, """INSERT INTO imports (id, household_id, source_id, state)
+            VALUES (:id, :household, :source, 'review')""", id=new_id,
+            household=actor["household_id"], source=source["source_id"])
+        execute(connection, """INSERT INTO import_drafts VALUES
+            (:id, :import, NULL, :doc, :actor, :time, 'extraction')""",
+            id=revision, **{"import": new_id}, doc=encode(document), actor=actor["id"], time=timestamp)
+        execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=new_id)
+        execute(connection, "INSERT INTO import_runs VALUES (:id, :import, :version, :evidence)",
+                id=uid(), **{"import": new_id}, version=selected["version"], evidence=encode(selected))
+        return read_import(connection, actor, new_id)
+    receipt = operation(engine, actor, payload.operation_id,
+                        ["candidate", import_id, payload.revision, payload.index], action)
+    with engine.connect() as connection:
+        return read_import(connection, actor, receipt["id"])

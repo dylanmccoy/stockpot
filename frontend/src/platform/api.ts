@@ -1,4 +1,4 @@
-export type Line = { id: string | null; text: string };
+export type Line = { id: string | null; text: string; group?: string | null };
 export type Document = {
   version: 1;
   title: string;

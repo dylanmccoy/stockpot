@@ -251,6 +251,15 @@ export function App() {
                           }
                         />
                       </label>
+                      <label>
+                        Group (optional)
+                        <input value={line.group ?? ""} maxLength={300}
+                          onChange={(e) => setDocument({
+                            ...document,
+                            [field]: document[field].map((item, i) =>
+                              i === index ? { ...item, group: e.target.value || null } : item),
+                          })} />
+                      </label>
                       <button
                         type="button"
                         disabled={index === 0}
@@ -343,13 +352,13 @@ export function App() {
                   <h4>Ingredients</h4>
                   <ul>
                     {latest.document.ingredients.map((line) => (
-                      <li key={line.id}>{line.text}</li>
+                      <li key={line.id}>{line.group && <strong>{line.group} · </strong>}{line.text}</li>
                     ))}
                   </ul>
                   <h4>Steps</h4>
                   <ol>
                     {latest.document.steps.map((line) => (
-                      <li key={line.id}>{line.text}</li>
+                      <li key={line.id}>{line.group && <strong>{line.group} · </strong>}{line.text}</li>
                     ))}
                   </ol>
                   <button
@@ -391,7 +400,7 @@ export function App() {
               <h3>Ingredients</h3>
               <ul>
                 {current.document.ingredients.map((l) => (
-                  <li key={l.id}>{l.text}</li>
+                  <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
                 ))}
               </ul>
               <h3>Steps</h3>
@@ -400,7 +409,7 @@ export function App() {
               )}
               <ol>
                 {current.document.steps.map((l) => (
-                  <li key={l.id}>{l.text}</li>
+                  <li key={l.id}>{l.group && <strong>{l.group} · </strong>}{l.text}</li>
                 ))}
               </ol>
               {current.source_import_id && (
