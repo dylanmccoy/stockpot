@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { IngredientReview } from "./IngredientReview";
 import { CatalogPanel } from "./Catalog";
+import { StockPanel } from "./StockPanel";
 import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import "./platform.css";
 import {
@@ -61,6 +62,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [stockOpen, setStockOpen] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [saveReason, setSaveReason] = useState("");
   const measurementPanel = useRef<MeasurementHandle>(null);
@@ -282,7 +284,7 @@ export function App() {
           {!loaded && (
             <button onClick={() => void run(list)}>Load library</button>
           )}
-          {catalogOpen ? (
+          {stockOpen ? <StockPanel onClose={() => setStockOpen(false)} /> : catalogOpen ? (
             <CatalogPanel onClose={() => setCatalogOpen(false)} onRecipe={id => void run(async () => {
               const recipe = await request<Recipe>("/recipes/" + id);
               clearDraft(); setCurrent(recipe);
@@ -712,6 +714,7 @@ export function App() {
             <section>
               <h2>Recipe library</h2>
               <button type="button" onClick={() => setCatalogOpen(true)}>Food catalog</button>
+              <button type="button" onClick={() => setStockOpen(true)}>Food stock</button>
               <label><input type="checkbox" checked={includeArchived} onChange={e => {
                 const checked = e.target.checked;
                 setIncludeArchived(checked);

@@ -1,0 +1,94 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, test, vi } from "vitest";
+import { StockPanel } from "./StockPanel";
+import { request } from "./api";
+
+vi.mock("./api", () => ({ request: vi.fn() }));
+const butter = { id: "food:butter", name: "Butter", form: "", mode: "quantity", origin: "curated",
+  balances: [{ unit: "g", state: "", basis: "", value: "600", estimated: 1, version: 3, stale: 0 }] };
+beforeEach(() => { vi.resetAllMocks(); });
+
+test("physical check uses the current balance version and refreshes history", async () => {
+  const user = userEvent.setup();
+  vi.mocked(request).mockImplementation(async (path, method) => {
+    if (path === "/stock?include_empty=true") return [butter];
+    if (path === "/catalog/categories") return [];
+    if (path.startsWith("/stock/history")) return [];
+    if (path === "/stock/change" && method === "POST") return { id: "change" };
+    if (path.startsWith("/stock?")) return [butter];
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Browse tracking settings" }));
+  await user.click(await screen.findByRole("button", { name: /Butter.*quantity/ }));
+  await screen.findByText("Tracking quantity · curated");
+  await user.type(screen.getByLabelText("Full package quantity in selected unit"), "800");
+  await user.click(screen.getByRole("button", { name: "Half" }));
+  await user.type(screen.getByLabelText("Reason"), "Checked package");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  await screen.findByText("Stock change saved.");
+  expect(request).toHaveBeenCalledWith("/stock/change", "POST", expect.objectContaining({
+    food_id: "food:butter", action: "recalibrate", expected_version: 3, amount: "400", estimated: true,
+  }));
+});
+
+test("category changes require a preview and explicit confirmation", async () => {
+  const user = userEvent.setup();
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path === "/catalog/categories") return [{ id: "category:dairy", name: "Dairy" }];
+    if (path === "/stock/settings/preview") return { token: "snapshot", affected: [{ id: "food:butter", name: "Butter", mode: "quantity", balances: 1 }] };
+    if (path === "/stock/settings") return {};
+    if (path.startsWith("/stock?")) return [butter];
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.selectOptions(screen.getByLabelText("Override scope"), "category");
+  await user.click(screen.getByRole("button", { name: "Load categories" }));
+  await user.selectOptions(await screen.findByLabelText("Category"), "category:dairy");
+  await user.selectOptions(screen.getByLabelText("Tracking mode"), "untracked");
+  await user.click(screen.getByRole("button", { name: "Preview tracking change" }));
+  await user.click(await screen.findByRole("button", { name: "Confirm tracking change" }));
+  await screen.findByText(/Tracking settings saved/);
+  expect(request).toHaveBeenCalledWith("/stock/settings", "POST", expect.objectContaining({
+    scope: "category", target: "category:dairy", mode: "untracked", preview_token: "snapshot",
+  }));
+});
+
+
+test("switching foods clears the draft and ignores delayed history", async () => {
+  const user = userEvent.setup();
+  const milk = { ...butter, id: "food:milk", name: "Milk" };
+  let resolveButter: (value: unknown) => void = () => {};
+  const delayed = new Promise(resolve => { resolveButter = resolve; });
+  vi.mocked(request).mockImplementation(async path => {
+    if (path.startsWith("/stock?")) return [butter, milk];
+    if (path.includes("/history/") && path.includes("butter")) return delayed;
+    if (path.includes("/history/")) return [];
+    if (path === "/catalog/categories") return [];
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /Butter.*quantity/ }));
+  await user.type(screen.getByLabelText("Quantity", { exact: true }), "600");
+  await user.type(screen.getByLabelText("Reason"), "Butter count");
+  await user.click(screen.getByRole("button", { name: /Milk.*quantity/ }));
+  expect(screen.getByLabelText("Quantity", { exact: true })).toHaveValue("");
+  expect(screen.getByLabelText("Reason")).toHaveValue("");
+  resolveButter([{ id: "old", action: "add", reason: "Butter history" }]);
+  await waitFor(() => expect(screen.queryByText(/Butter history/)).not.toBeInTheDocument());
+});
+
+test("fractional package checks retain exact decimal quantities", async () => {
+  const user = userEvent.setup();
+  vi.mocked(request).mockImplementation(async path => {
+    if (path.startsWith("/stock?")) return [butter];
+    if (path.includes("/history/")) return [];
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /Butter.*quantity/ }));
+  await user.type(screen.getByLabelText("Full package quantity in selected unit"), "1.1");
+  await user.click(screen.getByRole("button", { name: "Three quarters" }));
+  expect(screen.getByLabelText("Quantity", { exact: true })).toHaveValue("33/40");
+});
