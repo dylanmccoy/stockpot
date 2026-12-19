@@ -469,6 +469,8 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
         def frontend():
             return FileResponse(frontend_dist / "platform.html")
 
+    from platform_app.catalog_routes import install as install_catalog
+    install_catalog(app, authenticate, engine)
     return app
 
 

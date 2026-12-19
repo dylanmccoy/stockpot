@@ -669,6 +669,9 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
             if old.id:
                 id_map[old.id] = new["id"]
             for old_choice, new_choice in zip(old.choices, new["choices"]):
+                # Portable names survive export; local catalog identities never cross households.
+                new_choice["food_id"] = None
+                new_choice["substitution"] = None
                 if old_choice.id:
                     id_map[old_choice.id] = new_choice["id"]
         return {"interpretation": mapped}

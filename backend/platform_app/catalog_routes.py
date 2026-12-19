@@ -1,0 +1,70 @@
+"""Authenticated catalog HTTP boundary."""
+from fastapi import Depends, Query
+
+from platform_app import catalog
+from platform_app.database import read_transaction
+from platform_app.recipes import execute
+import json
+
+
+def install(app, authenticate, engine):
+    @app.get("/api/catalog/search")
+    def search(q: str = Query(min_length=1, max_length=300), actor=Depends(authenticate)):
+        with read_transaction(engine) as c:
+            return catalog.search(c, actor["household_id"], q)
+
+    @app.get("/api/catalog/categories")
+    def categories(actor=Depends(authenticate)):
+        with read_transaction(engine) as c:
+            return [dict(r) for r in execute(c, """SELECT * FROM food_categories
+                WHERE household_id IS NULL OR household_id=:h ORDER BY name""",
+                h=actor["household_id"]).mappings()]
+
+    @app.post("/api/catalog/categories", status_code=201)
+    def category(payload: catalog.CategoryCreate, actor=Depends(authenticate)):
+        return catalog.mutate(engine, actor, payload, "catalog.category.created",
+                              lambda c: catalog.create_category(c, actor, payload))
+
+    @app.post("/api/catalog/foods", status_code=201)
+    def food(payload: catalog.FoodCreate, actor=Depends(authenticate)):
+        return catalog.mutate(engine, actor, payload, "catalog.food.drafted",
+                              lambda c: catalog.create_food(c, actor, payload))
+
+    @app.get("/api/catalog/foods/{identity}")
+    def food_detail(identity: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as c:
+            return catalog.detail(c, actor["household_id"], identity)
+
+    @app.post("/api/catalog/foods/{identity}/approve")
+    def approve(identity: str, payload: catalog.Mutation, actor=Depends(authenticate)):
+        return catalog.mutate(engine, actor, payload, "catalog.food.approved:" + identity,
+                              lambda c: catalog.approve_food(c, actor, identity))
+
+    @app.post("/api/catalog/foods/{identity}/aliases", status_code=201)
+    def alias(identity: str, payload: catalog.AliasCreate, actor=Depends(authenticate)):
+        return catalog.mutate(engine, actor, payload, "catalog.alias.approved:" + identity,
+                              lambda c: catalog.create_alias(c, actor, identity, payload))
+
+    @app.post("/api/catalog/foods/{identity}/relations", status_code=201)
+    def relation(identity: str, payload: catalog.RelationCreate, actor=Depends(authenticate)):
+        return catalog.mutate(engine, actor, payload, "catalog.relationship.approved:" + identity,
+                              lambda c: catalog.create_relation(c, actor, identity, payload))
+
+    @app.get("/api/catalog/attention")
+    def attention(actor=Depends(authenticate)):
+        with read_transaction(engine) as c:
+            rows = execute(c, """SELECT r.id,v.document FROM recipes r JOIN revisions v ON v.id=r.head_id
+                WHERE r.household_id=:h AND r.archived=0 ORDER BY r.id""", h=actor["household_id"]).mappings()
+            result = []
+            for row in rows:
+                doc = json.loads(row["document"])
+                lines = []
+                for line in doc.get("ingredients", []):
+                    interpretation = line.get("interpretation") or {}
+                    choices = [ch for req in interpretation.get("requirements", []) for ch in req["choices"]]
+                    if (not choices or any(not ch.get("food_id") for ch in choices)
+                            or interpretation.get("needs_review") or interpretation.get("unresolved") or line.get("unresolved")):
+                        lines.append({"id": line["id"], "text": line["text"]})
+                if lines:
+                    result.append({"id": row["id"], "title": doc["title"], "lines": lines})
+            return result

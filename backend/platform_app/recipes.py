@@ -225,6 +225,8 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
     """Write a normalized document as an immutable revision unless unchanged."""
     if current and current.get("archived"):
         raise HTTPException(409, "Restore the archived recipe before editing")
+    from platform_app.catalog import validate_choices
+    validate_choices(connection, document, actor["household_id"])
     previous = current["document"] if current else None
     if previous is not None and canonical_document(previous) == canonical_document(document) and not force:
         result = current
@@ -251,6 +253,21 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
             time=datetime.fromisoformat(timestamp), action=action,
             source=recipe_id, revision=revision, result=outcome, choice="deliberate",
         ))
+        if action == "recipe.saved":
+            old_choices = {ch["id"]: ch for line in (previous or {}).get("ingredients", [])
+                for req in (line.get("interpretation") or {}).get("requirements", [])
+                for ch in req["choices"] if ch.get("id")}
+            for line in document.get("ingredients", []):
+                for req in (line.get("interpretation") or {}).get("requirements", []):
+                    for choice in req["choices"]:
+                        old = old_choices.get(choice["id"], {})
+                        if choice.get("food_id") and (old.get("food_id"), old.get("substitution")) != (
+                                choice.get("food_id"), choice.get("substitution")):
+                            record(connection, operation_id, "food.selected:" + choice["id"], Observation(
+                                actor_id=actor["id"], household_id=actor["household_id"],
+                                time=datetime.fromisoformat(timestamp), action="food.substituted" if choice.get("substitution") else "food.selected",
+                                source=recipe_id, revision=revision, suggestion=choice["food_id"],
+                                result=choice["food_id"], choice="deliberate"))
     if record_operation:
         execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
             VALUES (:actor, :operation, :hash, :response)""",

@@ -60,9 +60,17 @@ class Amount(IngredientModel):
         return self
 
 
+class Substitution(IngredientModel):
+    relation_id: str = Field(min_length=1, max_length=128)
+    requested_food: str = Field(min_length=1, max_length=300)
+    quantity_factor: str = Field(min_length=1, max_length=40)
+
+
 class Choice(IngredientModel):
     id: str | None = Field(default=None, min_length=1, max_length=128)
     food: str = Field(min_length=1, max_length=300)
+    food_id: str | None = Field(default=None, min_length=1, max_length=128)
+    substitution: Substitution | None = None
 
     @field_validator("food")
     @classmethod
@@ -115,6 +123,10 @@ def identify_interpretation(value, previous=None, *, external=False, text=None):
         old_choices = {c["id"] for c in old_requirement.get("choices", []) if c.get("id")}
         for choice in requirement["choices"]:
             choice["id"] = identity(choice, old_choices)
+            if choice.get("food_id") is None:
+                choice.pop("food_id", None)
+            if choice.get("substitution") is None:
+                choice.pop("substitution", None)
     if text is not None:
         result["source_text"] = result["source_text"] or old.get("source_text") or text
         result["needs_review"] = result["source_text"] != text

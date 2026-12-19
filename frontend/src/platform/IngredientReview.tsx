@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FoodPicker, type Food } from "./Catalog";
 import { request, type Line } from "./api";
 
 type Amount = {
@@ -12,6 +13,8 @@ type Amount = {
 type Choice = {
   id?: string | null;
   food: string;
+  food_id?: string | null;
+  substitution?: { relation_id: string; requested_food: string; quantity_factor: string } | null;
   amount: Amount;
   package: Amount | null;
   size: string | null;
@@ -26,6 +29,44 @@ export type Interpretation = { parser_version?: string | null; needs_review?: bo
 const unspecified = (): Amount => ({
   kind: "unspecified", value: null, min: null, max: null, unit: null, approximate: false,
 });
+function multiplyAmount(amount: Amount, factor: string): Amount {
+  function multiply(value: string | null): string | null {
+    if (value === null) return null;
+    const fraction = (s: string): [bigint, bigint] => {
+      if (s.includes("/")) { const [a, b] = s.split("/"); return [BigInt(a), BigInt(b)]; }
+      const [a, b = ""] = s.split("."); return [BigInt(a + b), 10n ** BigInt(b.length)];
+    };
+    const [a, b] = fraction(value), [c, d] = fraction(factor);
+    const gcd = (x: bigint, y: bigint): bigint => y ? gcd(y, x % y) : x;
+    const n = a * c, den = b * d, divisor = gcd(n, den);
+    return den / divisor === 1n ? String(n / divisor) : String(n / divisor) + "/" + String(den / divisor);
+  }
+  return { ...amount, value: multiply(amount.value), min: multiply(amount.min), max: multiply(amount.max) };
+}
+
+function ChoicePicker({ initial, amount, onSelect }: { initial: string; amount: Amount; onSelect: (food: Food, factor?: string, unit?: string) => void }) {
+  const [pending, setPending] = useState<Food | null>(null);
+  return <>
+    <FoodPicker initial={initial} onSelect={food => {
+      if (food.relationship?.kind === "substitute") setPending(food);
+      else { setPending(null); onSelect(food); }
+    }} />
+    {pending && <fieldset><legend>Confirm substitution</legend>
+      <p>Use {pending.name} with quantity factor {pending.relationship?.quantity_factor}. The original wording remains available.</p>
+      {(!amount.unit || amount.unit.toLowerCase() !== pending.relationship?.requested_unit) &&
+        <p role="status">The requested unit must match {pending.relationship?.requested_unit}.</p>}
+      <button type="button" disabled={amount.kind !== "measured" || amount.unit?.toLowerCase() !== pending.relationship?.requested_unit}
+        onClick={() => {
+        const factor = pending.relationship?.quantity_factor;
+        const unit = pending.relationship?.substitute_unit;
+        if (factor && unit) onSelect(pending, factor, unit);
+        setPending(null);
+      }}>Apply substitution</button>
+      <button type="button" onClick={() => setPending(null)}>Cancel substitution</button>
+    </fieldset>}
+  </>;
+}
+
 const blankChoice = (): Choice => ({
   food: "", amount: unspecified(), package: null, size: null, preparation: [],
   form_constraint: null, purpose: null, notes: null,
@@ -101,7 +142,18 @@ export function IngredientReview({ line, onApply }: {
               const amount = choice.amount;
               return <fieldset key={ci}>
                 <legend>Choice {ci + 1}</legend>
-                <label>Food<input required value={choice.food} onChange={e => change({ ...choice, food: e.target.value })} /></label>
+                <label>Food<input required value={choice.food} onChange={e => change({ ...choice, food: e.target.value, food_id: null, substitution: null })} /></label>
+                {choice.food_id && <p role="status">Catalog identity selected.</p>}
+                <details><summary>Resolve with catalog</summary>
+                  <ChoicePicker initial={choice.food} amount={choice.amount} onSelect={(food, factor, unit) => {
+                    change({ ...choice, food: food.name, food_id: food.id,
+                      amount: factor ? { ...multiplyAmount(choice.amount, factor), unit: unit ?? choice.amount.unit } : choice.amount,
+                      substitution: factor && food.relationship ? {
+                        relation_id: food.relationship.id, requested_food: choice.food, quantity_factor: factor,
+                      } : null,
+                      notes: factor ? [choice.notes, "Substitution for " + choice.food + " (factor " + factor + ")"].filter(Boolean).join("; ") : choice.notes });
+                  }} />
+                </details>
                 <label>Amount kind<select value={amount.kind} onChange={e => {
                   const kind = e.target.value as Amount["kind"];
                   change({ ...choice, amount: { ...unspecified(), kind, value: kind === "measured" ? "1" : null } });
