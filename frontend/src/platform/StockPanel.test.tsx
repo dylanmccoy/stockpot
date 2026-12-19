@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { StockPanel } from "./StockPanel";
@@ -53,4 +53,42 @@ test("category changes require a preview and explicit confirmation", async () =>
   expect(request).toHaveBeenCalledWith("/stock/settings", "POST", expect.objectContaining({
     scope: "category", target: "category:dairy", mode: "untracked", preview_token: "snapshot",
   }));
+});
+
+
+test("switching foods clears the draft and ignores delayed history", async () => {
+  const user = userEvent.setup();
+  const milk = { ...butter, id: "food:milk", name: "Milk" };
+  let resolveButter: (value: unknown) => void = () => {};
+  const delayed = new Promise(resolve => { resolveButter = resolve; });
+  vi.mocked(request).mockImplementation(async path => {
+    if (path.startsWith("/stock?")) return [butter, milk];
+    if (path.includes("/history/") && path.includes("butter")) return delayed;
+    if (path.includes("/history/")) return [];
+    if (path === "/catalog/categories") return [];
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /Butter.*quantity/ }));
+  await user.type(screen.getByLabelText("Quantity", { exact: true }), "600");
+  await user.type(screen.getByLabelText("Reason"), "Butter count");
+  await user.click(screen.getByRole("button", { name: /Milk.*quantity/ }));
+  expect(screen.getByLabelText("Quantity", { exact: true })).toHaveValue("");
+  expect(screen.getByLabelText("Reason")).toHaveValue("");
+  resolveButter([{ id: "old", action: "add", reason: "Butter history" }]);
+  await waitFor(() => expect(screen.queryByText(/Butter history/)).not.toBeInTheDocument());
+});
+
+test("fractional package checks retain exact decimal quantities", async () => {
+  const user = userEvent.setup();
+  vi.mocked(request).mockImplementation(async path => {
+    if (path.startsWith("/stock?")) return [butter];
+    if (path.includes("/history/")) return [];
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /Butter.*quantity/ }));
+  await user.type(screen.getByLabelText("Full package quantity in selected unit"), "1.1");
+  await user.click(screen.getByRole("button", { name: "Three quarters" }));
+  expect(screen.getByLabelText("Quantity", { exact: true })).toHaveValue("33/40");
 });

@@ -133,3 +133,35 @@ def test_compatible_buckets_reversal_and_preview_conflict(tmp_path):
         assert client.post("/api/stock/settings", headers=a,
                            json={**payload, "preview_token": preview["token"]}).status_code == 409
     app.state.engine.dispose()
+
+
+def test_preview_race_filters_units_and_observations(tmp_path):
+    import json
+    app = create_app(tmp_path / "stock.sqlite", "fixture")
+    with TestClient(app) as client:
+        a = register(client, "alice")
+        def inventory(view):
+            return {f["id"]: f for f in client.get("/api/stock", params={"view": view}, headers=a).json()}
+        assert "food:cumin" in inventory("unknown")
+        assert "food:cumin" not in inventory("available")
+        assert inventory("all")["food:tap-water"]["mode"] == "always"
+        assert "food:tap-water" not in inventory("unknown")
+        assert change(client, a, "low", "recalibrate", 0, food_id="food:cumin", presence="low").status_code == 200
+        assert "food:cumin" in inventory("low") and "food:cumin" in inventory("available")
+        assert change(client, a, "out", "recalibrate", 1, food_id="food:cumin", presence="out").status_code == 200
+        assert "food:cumin" in inventory("out") and "food:cumin" not in inventory("available")
+        for unit in ("tablespoons", "tbs", "cup.", "cups."):
+            assert change(client, a, "bad-" + unit, "add", 0, amount="1", unit=unit).status_code == 422
+        assert change(client, a, "explicit", "add", 0, amount="1", unit="us cup").status_code == 200
+        assert setting(client, a, "override", "food", "food:butter", "quantity").status_code == 200
+        payload = dict(operation_id="clear", scope="food", target="food:butter", mode=None)
+        preview = client.post("/api/stock/settings/preview", headers=a, json=payload).json()
+        assert setting(client, a, "category", "category", "category:dairy", "presence").status_code == 200
+        assert client.post("/api/stock/settings", headers=a,
+                           json={**payload, "preview_token": preview["token"]}).status_code == 409
+        with app.state.engine.begin() as c:
+            events = [json.loads(e) for e in c.execute(text("SELECT envelope FROM observations")).scalars()]
+        assert any(e["action"] == "stock.recalibrate" and e["alternatives"] ==
+                   ["available", "low", "out", "unknown"] for e in events)
+        assert any(e["action"] == "stock.setting" and "quantity" in e["alternatives"] for e in events)
+    app.state.engine.dispose()

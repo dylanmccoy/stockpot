@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { request } from "./api";
 
+type View = "available" | "low" | "out" | "unknown" | "all";
 type Mode = "quantity" | "presence" | "always" | "untracked";
 type Balance = { unit: string; state: string; basis: string; value: string; estimated: number; version: number; stale: number };
 type Food = { id: string; name: string; form: string; mode: Mode; origin: string; balances: Balance[] };
@@ -11,7 +12,20 @@ type Preview = { token: string; affected: Array<{ id: string; name: string; mode
 const modes: Mode[] = ["quantity", "presence", "always", "untracked"];
 const states = ["available", "low", "out", "unknown"];
 
+function packagePart(size: string, quarters: number) {
+  const [whole, decimal = ""] = size.split(".");
+  const numerator = BigInt(whole + decimal) * BigInt(quarters);
+  const denominator = 10n ** BigInt(decimal.length) * 4n;
+  function gcd(a: bigint, b: bigint): bigint { return b === 0n ? a : gcd(b, a % b); }
+  const divisor = gcd(numerator, denominator);
+  const n = numerator / divisor, d = denominator / divisor;
+  return d === 1n ? String(n) : String(n) + "/" + String(d);
+}
+
 export function StockPanel({ onClose }: { onClose: () => void }) {
+  const historyRequest = useRef(0);
+  const inventoryRequest = useRef(0);
+  const selection = useRef<string | null>(null);
   const pending = useRef(new Map<string, string>());
   const key = (payload: unknown) => {
     const signature = JSON.stringify(payload);
@@ -19,7 +33,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     return pending.current.get(signature)!;
   };
   const [query, setQuery] = useState("");
-  const [all, setAll] = useState(false);
+  const [view, setView] = useState<View>("available");
   const [foods, setFoods] = useState<Food[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [history, setHistory] = useState<Change[]>([]);
@@ -40,15 +54,32 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<Mode | "default">("default");
   const [preview, setPreview] = useState<Preview | null>(null);
   const food = foods.find(f => f.id === selected);
-  async function load() {
-    const rows = await request<Food[]>("/stock?q=" + encodeURIComponent(query) + "&include_empty=" + all);
-    setFoods(rows);
-    return rows;
+  async function load(q = query, filter = view) {
+    const serial = ++inventoryRequest.current;
+    const rows = await request<Food[]>("/stock?q=" + encodeURIComponent(q) + "&view=" + filter);
+    if (serial === inventoryRequest.current) setFoods(rows);
+  }
+  useEffect(() => {
+    const serial = ++inventoryRequest.current;
+    void request<Food[]>("/stock?q=&view=available").then(rows => {
+      if (serial === inventoryRequest.current) setFoods(rows);
+    }).catch(e => { if (serial === inventoryRequest.current) setError(String(e)); });
+    return () => { inventoryRequest.current++; historyRequest.current++; };
+  }, []);
+  function resetDraft() {
+    setAction("recalibrate"); setAmount(""); setPackageSize(""); setUnit("g");
+    setState(""); setBasis(""); setPresence("unknown"); setEstimated(false); setReason("");
+  }
+  function clearSelection() {
+    selection.current = null; historyRequest.current++;
+    setSelected(null); setHistory([]); setPreview(null); resetDraft();
   }
   async function show(id: string) {
-    setSelected(id);
-    setPreview(null);
-    setHistory(await request<Change[]>("/stock/history/" + encodeURIComponent(id)));
+    selection.current = id;
+    setSelected(id); setPreview(null); setHistory([]); resetDraft();
+    const serial = ++historyRequest.current;
+    const rows = await request<Change[]>("/stock/history/" + encodeURIComponent(id));
+    if (serial === historyRequest.current && selection.current === id) setHistory(rows);
   }
   async function run(fn: () => Promise<void>) {
     setError(""); setNotice("");
@@ -69,7 +100,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     return "ml";
   }
   async function change(reverse?: Change) {
-    if (!food) return;
+    if (!food || selection.current !== food.id) return;
     const u = reverse?.unit ?? (food.mode === "presence" ? "presence" : baseUnit(unit));
     const s = reverse?.state ?? (food.mode === "presence" ? "" : state);
     const b = reverse?.basis ?? (food.mode === "presence" ? "" : basis);
@@ -80,25 +111,28 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       presence: !reverse && food.mode === "presence" && action === "recalibrate" ? presence : null,
       estimated: reverse ? false : estimated, reason, reverse_id: reverse?.id ?? null,
     });
-    await load(); await show(food.id); setReason(""); setNotice("Stock change saved.");
+    await load();
+    if (selection.current === food.id) { await show(food.id); setNotice("Stock change saved."); }
   }
   function selectBalance(b: Balance) {
-    setUnit(b.unit); setState(b.state); setBasis(b.basis); setAction("recalibrate");
+    resetDraft(); setUnit(b.unit === "presence" ? "g" : b.unit); setState(b.state); setBasis(b.basis);
   }
   const target = scope === "food" ? selected : category;
   return <section aria-label="Food stock" className="stock-panel">
     <h2>Food stock</h2>
     <button type="button" onClick={onClose}>Close stock</button>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <form onSubmit={e => { e.preventDefault(); void run(async () => { await load(); setSelected(null); }); }}>
+    <form onSubmit={e => { e.preventDefault(); clearSelection(); void run(() => load()); }}>
       <label>Find stock<input value={query} onChange={e => setQuery(e.target.value)} /></label>
-      <label><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Include foods without stock</label>
+      <label>Stock filter<select value={view} onChange={e => setView(e.target.value as View)}>
+        {(["available","low","out","unknown","all"] as View[]).map(v => <option key={v}>{v}</option>)}
+      </select></label>
       <button>Search stock</button>
     </form>
-    <button type="button" onClick={() => void run(async () => { setAll(true); setQuery(""); setFoods(await request<Food[]>("/stock?include_empty=true")); setCategories(await request<Category[]>("/catalog/categories")); })}>Browse tracking settings</button>
+    <button type="button" onClick={() => void run(async () => { setView("all"); setQuery(""); clearSelection(); await load("", "all"); setCategories(await request<Category[]>("/catalog/categories")); })}>Browse tracking settings</button>
     <ul>{foods.map(f => <li key={f.id}><button type="button" onClick={() => void run(() => show(f.id))}>
       {f.name} {f.form} · {f.mode}</button>
-      {f.balances.map(b => <span key={JSON.stringify([b.unit,b.state,b.basis])}> · {b.value} {b.unit} {b.stale ? "(count required)" : b.estimated ? "(estimated)" : ""}</span>)}
+      {f.balances.map(b => <span key={JSON.stringify([b.unit,b.state,b.basis])}> · {b.value} {b.unit} {b.state} {b.basis} {b.stale ? "(count required)" : b.estimated ? "(estimated)" : ""}</span>)}
     </li>)}</ul>
     {food && <section aria-label="Selected stock">
       <h3>{food.name} {food.form}</h3><p>Tracking {food.mode} · {food.origin}</p>
@@ -114,8 +148,8 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             {action === "recalibrate" && <fieldset><legend>Check a known package</legend>
               <label>Full package quantity in selected unit<input value={packageSize} onChange={e => setPackageSize(e.target.value)} /></label>
               {[["Full", 4], ["Three quarters", 3], ["Half", 2], ["Quarter", 1], ["Empty", 0]].map(([label, quarters]) =>
-                <button type="button" key={label} disabled={!/^\d+(?:\.\d+)?$/.test(packageSize)}
-                  onClick={() => { setAmount(String(Number(packageSize) * Number(quarters) / 4)); setEstimated(true); }}>{label}</button>)}
+                <button type="button" key={label} disabled={packageSize.length > 24 || !/^\d+(?:\.\d+)?$/.test(packageSize)}
+                  onClick={() => { setAmount(packagePart(packageSize, Number(quarters))); setEstimated(true); }}>{label}</button>)}
             </fieldset>}
             <label>Unit<select value={unit} onChange={e => setUnit(e.target.value)}>{["g","kg","mg","oz","lb","ml","l","unit","dozen"].map(u => <option key={u}>{u}</option>)}</select></label>
             <label>Food state<input value={state} onChange={e => setState(e.target.value)} placeholder="e.g. drained" /></label>
@@ -128,7 +162,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         </form>
       </>}
       <h4>Stock history</h4>
-      <ul>{history.map(h => <li key={h.id}>{h.action} · {h.before_value} → {h.after_value} {h.unit} · {h.actor} · {h.created_at} · {h.reason} {h.estimated ? "(estimated)" : ""}
+      <ul>{history.map(h => <li key={h.id}>{h.action} · {h.before_value} → {h.after_value} {h.unit} {h.state} {h.basis} · {h.actor} · {h.created_at} · {h.reason} {h.estimated ? "(estimated)" : ""}
         {!h.reversed_by && ["add","remove","recalibrate"].includes(h.action) && <button type="button" disabled={!reason.trim()} onClick={() => void run(() => change(h))}>Reverse change</button>}
       </li>)}</ul>
     </section>}
