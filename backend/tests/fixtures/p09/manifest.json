@@ -1,0 +1,255 @@
+{
+  "schema_version": 1,
+  "dataset_version": "p09-synthetic-1",
+  "frozen_at": "2026-12-18T00:00:00+00:00",
+  "notes": "Frozen synthetic HTML fixtures only; no household data or live site captures.",
+  "cases": [
+    {
+      "id": "rep_grouped_bread",
+      "split": "representative",
+      "source_family": "family-bakery-a",
+      "input_path": "rep_grouped_bread.html",
+      "media_type": "text/html",
+      "origin": "https://synthetic.invalid/bakery-a/country-bread",
+      "input_sha256": "e9afee767be9cfdb7d418dced705b9730b935f213938859e2c16d059853aef0e",
+      "review_level": "verified",
+      "accepted": true,
+      "correction_origin": "source_correction",
+      "verification": {
+        "verified_by": "fixture-curator",
+        "verified_at": "2026-12-18T00:00:00+00:00",
+        "source_digest": "e9afee767be9cfdb7d418dced705b9730b935f213938859e2c16d059853aef0e",
+        "reason": "Checked visible headings, duplicate salt lines, and ordered steps against saved HTML."
+      },
+      "provenance": "Synthetic fixture authored for P09 replay",
+      "expected": {
+        "title": "Country Bread",
+        "ingredients": [
+          {"text": "2 cups flour", "group": "Dough"},
+          {"text": "1 tsp salt", "group": "Dough"},
+          {"text": "1 tsp salt", "group": "Dough"},
+          {"text": "1 cup crushed tomatoes", "group": "Sauce"}
+        ],
+        "steps": [
+          {"text": "Whisk flour and salt together.", "group": "Mix"},
+          {"text": "Fold in tomatoes and rest 10 minutes.", "group": "Mix"}
+        ]
+      }
+    },
+    {
+      "id": "rep_jsonld_soup",
+      "split": "representative",
+      "source_family": "family-soup-b",
+      "input_path": "rep_jsonld_soup.html",
+      "media_type": "text/html",
+      "origin": "https://synthetic.invalid/soup-b/lentil-soup",
+      "input_sha256": "84d6f7a746147211419370a18cc7a85b4357d530f4b2fd0a8c693c40e75683b0",
+      "review_level": "verified",
+      "accepted": true,
+      "correction_origin": "source_correction",
+      "verification": {
+        "verified_by": "fixture-curator",
+        "verified_at": "2026-12-18T00:00:00+00:00",
+        "source_digest": "84d6f7a746147211419370a18cc7a85b4357d530f4b2fd0a8c693c40e75683b0",
+        "reason": "Verified JSON-LD and visible card agree."
+      },
+      "provenance": "Synthetic fixture authored for P09 replay",
+      "expected": {
+        "title": "Simple Lentil Soup",
+        "ingredients": [
+          {"text": "1 cup red lentils", "group": null},
+          {"text": "4 cups water", "group": null},
+          {"text": "1/2 tsp salt", "group": null}
+        ],
+        "steps": [
+          {"text": "Rinse lentils thoroughly.", "group": null},
+          {"text": "Simmer lentils in water for 20 minutes.", "group": null},
+          {"text": "Season with salt and serve.", "group": null}
+        ]
+      }
+    },
+    {
+      "id": "excl_unreviewed",
+      "split": "representative",
+      "source_family": "family-bakery-a",
+      "input_path": "rep_grouped_bread.html",
+      "media_type": "text/html",
+      "origin": "https://synthetic.invalid/bakery-a/unreviewed",
+      "input_sha256": "e9afee767be9cfdb7d418dced705b9730b935f213938859e2c16d059853aef0e",
+      "review_level": "unreviewed",
+      "accepted": false,
+      "correction_origin": null,
+      "verification": null,
+      "provenance": "Synthetic unreviewed candidate; must be excluded from authoritative scoring",
+      "expected": {
+        "title": "Country Bread",
+        "ingredients": [],
+        "steps": []
+      }
+    },
+    {
+      "id": "excl_accepted_not_verified",
+      "split": "representative",
+      "source_family": "family-soup-b",
+      "input_path": "rep_jsonld_soup.html",
+      "media_type": "text/html",
+      "origin": "https://synthetic.invalid/soup-b/accepted-only",
+      "input_sha256": "84d6f7a746147211419370a18cc7a85b4357d530f4b2fd0a8c693c40e75683b0",
+      "review_level": "accepted",
+      "accepted": true,
+      "correction_origin": "source_correction",
+      "verification": null,
+      "provenance": "Synthetic accepted-only example; acceptance alone must never enter authoritative scoring",
+      "expected": {
+        "title": "Simple Lentil Soup",
+        "ingredients": [{"text": "1 cup red lentils", "group": null}],
+        "steps": []
+      }
+    },
+    {
+      "id": "excl_household_pref",
+      "split": "representative",
+      "source_family": "family-soup-b",
+      "input_path": "rep_jsonld_soup.html",
+      "media_type": "text/html",
+      "origin": "https://synthetic.invalid/soup-b/household-edit",
+      "input_sha256": "84d6f7a746147211419370a18cc7a85b4357d530f4b2fd0a8c693c40e75683b0",
+      "review_level": "accepted",
+      "accepted": true,
+      "correction_origin": "household_preference",
+      "verification": null,
+      "provenance": "Synthetic household substitution; cannot be promoted to source-verified gold label",
+      "expected": {
+        "title": "Simple Lentil Soup (low sodium)",
+        "ingredients": [
+          {"text": "1 cup red lentils", "group": null},
+          {"text": "4 cups water", "group": null}
+        ],
+        "steps": []
+      }
+    },
+    {
+      "id": "chal_temp_conflict",
+      "split": "challenge",
+      "source_family": "family-conflict-c",
+      "input_path": "chal_temp_conflict.html",
+      "media_type": "text/html",
+      "origin": "https://synthetic.invalid/conflict-c/roast-squash",
+      "input_sha256": "610eeb5a4a7f26004eb3f62149d5931ae8ca01492df7acfd45aa4bcd18b24118",
+      "review_level": "verified",
+      "accepted": true,
+      "correction_origin": "source_correction",
+      "verification": {
+        "verified_by": "fixture-curator",
+        "verified_at": "2026-12-18T00:00:00+00:00",
+        "source_digest": "610eeb5a4a7f26004eb3f62149d5931ae8ca01492df7acfd45aa4bcd18b24118",
+        "reason": "Visible source specifies 350 degrees while JSON-LD says 375 degrees; expected reflects visible wording."
+      },
+      "provenance": "Synthetic challenge fixture for conflicting numbers",
+      "expected": {
+        "title": "Roast Squash",
+        "ingredients": [
+          {"text": "1 tbsp olive oil", "group": null},
+          {"text": "2 cups squash cubes", "group": null}
+        ],
+        "steps": [
+          {"text": "Toss squash with oil.", "group": null},
+          {"text": "Bake at 350 degrees for 25 minutes.", "group": null}
+        ]
+      }
+    },
+    {
+      "id": "chal_plain_unstructured",
+      "split": "challenge",
+      "source_family": "family-blog-d",
+      "input_path": "chal_plain_unstructured.html",
+      "media_type": "text/html",
+      "origin": "https://synthetic.invalid/blog-d/skillet-toast",
+      "input_sha256": "17577bae3290941a1894db9c5927f1e861ba4e8b3e67fce051dc319227fbcfd5",
+      "review_level": "verified",
+      "accepted": true,
+      "correction_origin": "source_correction",
+      "verification": {
+        "verified_by": "fixture-curator",
+        "verified_at": "2026-12-18T00:00:00+00:00",
+        "source_digest": "17577bae3290941a1894db9c5927f1e861ba4e8b3e67fce051dc319227fbcfd5",
+        "reason": "Verified visible HTML card without JSON-LD."
+      },
+      "provenance": "Synthetic challenge fixture with no structured metadata",
+      "expected": {
+        "title": "Skillet Toast",
+        "ingredients": [
+          {"text": "2 slices bread", "group": null},
+          {"text": "1 tbsp butter", "group": null}
+        ],
+        "steps": [
+          {"text": "Melt butter in skillet.", "group": null},
+          {"text": "Toast bread 2 minutes per side.", "group": null}
+        ]
+      }
+    },
+    {
+      "id": "reg_nested_howto",
+      "split": "regression",
+      "source_family": "family-nested-e",
+      "input_path": "reg_nested_howto.html",
+      "media_type": "text/html",
+      "origin": "https://synthetic.invalid/nested-e/herb-custard",
+      "input_sha256": "e9db2d3ef320b9014371dd57e34d41e116707ed22d22125a7fddc54d7d767c17",
+      "review_level": "verified",
+      "accepted": true,
+      "correction_origin": "source_correction",
+      "verification": {
+        "verified_by": "fixture-curator",
+        "verified_at": "2026-12-18T00:00:00+00:00",
+        "source_digest": "e9db2d3ef320b9014371dd57e34d41e116707ed22d22125a7fddc54d7d767c17",
+        "reason": "Verified nested HowToSection step groups and duplicate eggs."
+      },
+      "provenance": "Synthetic regression fixture for nested HowToSection",
+      "expected": {
+        "title": "Herb Custard",
+        "ingredients": [
+          {"text": "1 egg", "group": null},
+          {"text": "1 egg", "group": null},
+          {"text": "1 cup milk", "group": null}
+        ],
+        "steps": [
+          {"text": "Whisk eggs and milk.", "group": "Base"},
+          {"text": "Bake 30 minutes at 325 degrees.", "group": "Bake"}
+        ]
+      }
+    },
+    {
+      "id": "sealed_pasta",
+      "split": "held_out",
+      "source_family": "family-sealed-f",
+      "input_path": "sealed_pasta.html",
+      "media_type": "text/html",
+      "origin": "https://synthetic.invalid/sealed-f/garlic-pasta",
+      "input_sha256": "91742d9e9279b6cac39b2d0a713bad0b8aba2b628527924935a5a2a41b392842",
+      "review_level": "verified",
+      "accepted": true,
+      "correction_origin": "source_correction",
+      "verification": {
+        "verified_by": "fixture-curator",
+        "verified_at": "2026-12-18T00:00:00+00:00",
+        "source_digest": "91742d9e9279b6cac39b2d0a713bad0b8aba2b628527924935a5a2a41b392842",
+        "reason": "Sealed held-out evaluation fixture."
+      },
+      "provenance": "Synthetic sealed held-out fixture",
+      "expected": {
+        "title": "Sealed Garlic Pasta",
+        "ingredients": [
+          {"text": "200 g pasta", "group": null},
+          {"text": "2 cloves garlic", "group": null},
+          {"text": "1 pinch salt", "group": null}
+        ],
+        "steps": [
+          {"text": "Boil pasta 9 minutes.", "group": null},
+          {"text": "Saute garlic gently.", "group": null},
+          {"text": "Toss pasta with garlic and salt.", "group": null}
+        ]
+      }
+    }
+  ]
+}
