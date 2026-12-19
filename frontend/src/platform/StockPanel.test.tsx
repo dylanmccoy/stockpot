@@ -92,3 +92,33 @@ test("fractional package checks retain exact decimal quantities", async () => {
   await user.click(screen.getByRole("button", { name: "Three quarters" }));
   expect(screen.getByLabelText("Quantity", { exact: true })).toHaveValue("33/40");
 });
+
+test("remembered package sizes offer fraction checks through the recalibration endpoint", async () => {
+  const user = userEvent.setup();
+  const remembered = { ...butter, package_sizes: [{ unit: "g", state: "", basis: "", size: "500", version: 1 }] };
+  vi.mocked(request).mockImplementation(async (path, method) => {
+    if (path.startsWith("/stock?")) return [remembered];
+    if (path.includes("/history/")) return [];
+    if (path === "/stock/recalibrate-package" && method === "POST") return { id: "change", fraction: "1/2" };
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /Butter.*quantity/ }));
+  await user.click(screen.getByRole("button", { name: "Half package" }));
+  await screen.findByText("Half package check saved.");
+  expect(request).toHaveBeenCalledWith("/stock/recalibrate-package", "POST", expect.objectContaining({
+    food_id: "food:butter", unit: "g", state: "", basis: "", fraction: "1/2", expected_version: 3,
+  }));
+});
+
+test("fraction checks are unavailable without a remembered size", async () => {
+  const user = userEvent.setup();
+  vi.mocked(request).mockImplementation(async path => {
+    if (path.startsWith("/stock?")) return [butter];
+    if (path.includes("/history/")) return [];
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /Butter.*quantity/ }));
+  expect(screen.queryByRole("button", { name: "Half package" })).not.toBeInTheDocument();
+});

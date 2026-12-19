@@ -37,8 +37,11 @@ def install(app, authenticate, engine):
                     states.add("unknown")
                 visible = view == "all" or (view == "available" and bool(states & {"available", "low"})) or view in states
                 if visible:
+                    package_sizes = [dict(r) for r in execute(c, """SELECT unit,state,basis,size,version FROM purchase_defaults
+                        WHERE household_id=:h AND food_id=:f ORDER BY unit,state,basis""", h=h, f=food["id"]).mappings()]
                     result.append(dict(id=food["id"], name=food["name"], form=food["form"], category_id=food["category_id"],
-                                       mode=mode, origin=origin, balances=active, states=sorted(states)))
+                                       mode=mode, origin=origin, balances=active, states=sorted(states),
+                                       package_sizes=package_sizes))
             return result
 
     @app.get("/api/stock/history/{food_id}")
