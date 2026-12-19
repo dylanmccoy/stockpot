@@ -4,6 +4,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { ImportWorkspace } from "./ImportWorkspace";
 import { canonicalizeDraftGroups, reconcileDraftWithLatest } from "./api";
 
+// These tests script fetch responses in order. The panel reads on its own and has its own tests.
+vi.mock("./LocalCheckPanel", () => ({ LocalCheckPanel: () => null }));
+
 afterEach(() => vi.unstubAllGlobals());
 
 test("a stale review keeps edits and offers the latest revision", async () => {

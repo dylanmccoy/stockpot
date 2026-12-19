@@ -224,7 +224,7 @@ def test_v9_migration_and_grocery_backup_restore(tmp_path):
     engine.dispose()
     # Recreate the preceding schema without modifying any household installation.
     with sqlite3.connect(db) as c:
-        for table in ("cook_records", "cook_reviews", "grocery_operations", "grocery_lists", "purchase_defaults"):
+        for table in ("import_stages", "cook_records", "cook_reviews", "grocery_operations", "grocery_lists", "purchase_defaults"):
             c.execute("DROP TABLE " + table)
         c.execute("UPDATE platform_version SET version=9")
     old_backup = create_platform_backup(db, tmp_path / "old-backups")

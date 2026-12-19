@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { IngredientReview } from "./IngredientReview";
+import { LocalCheckPanel } from "./LocalCheckPanel";
 import {
   canonicalizeDraftGroups,
   groupTitle,
@@ -447,6 +448,8 @@ export function ImportWorkspace({
               })}
             </ol>
           </details>
+          <LocalCheckPanel key={draft.id} importId={draft.id}
+            revision={draft.revision} importState={draft.state} />
           {draft.state !== "review" && (
             <section aria-label="Reviewed interpretation">
               <h3>Reviewed interpretation</h3>

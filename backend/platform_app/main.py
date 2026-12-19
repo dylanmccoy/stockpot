@@ -20,6 +20,8 @@ from platform_app.imports import (Approval, Candidate, Correction, Review, captu
 from platform_app.public_url import FetchError, destination, fetch_public
 from platform_app.imports import existing_url_matches, record_url_failure, url_receipt
 from platform_app.database import one, open_database, read_transaction, write_transaction
+from platform_app import queue_client, stages
+from platform_app.worker import worker_status
 from platform_app import history as lifecycle
 from platform_app import cook_plan, cook_records
 from platform_app.interchange import (
@@ -89,7 +91,9 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_app(path: Path, registration_code: str | None = None, frontend_dist: Path | None = None):
+def create_app(path: Path, registration_code: str | None = None, frontend_dist: Path | None = None, *,
+               inference: queue_client.Provider | None = None):
+    path = path.resolve()
     engine = open_database(path)
     app = FastAPI(title="Stockpot platform")
     app.state.engine = engine
@@ -343,7 +347,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
                 raise HTTPException(413, "Source exceeds 20 MB")
             data.extend(chunk)
         return await run_in_threadpool(capture, engine, actor, x_import_key, bytes(data),
-                                       media_type, x_source_method, x_source_origin)
+                                       media_type, x_source_method, x_source_origin, inference=inference)
 
     @app.post("/api/imports/url", status_code=201)
     def import_url(payload: URLImport, actor=Depends(authenticate)):
@@ -360,7 +364,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
                     raise HTTPException(409, {"message": "This source was imported before.", "matches": matches})
             raw, media, final_url = fetch_public(url)
             return capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
-                           identity=identity, decision=payload.decision)
+                           identity=identity, decision=payload.decision, inference=inference)
         except FetchError as exc:
             record_url_failure(engine, actor, payload.operation_id, url, str(exc))
             raise HTTPException(422, {"message": str(exc), "fallback": "paste"}) from exc
@@ -390,7 +394,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
 
     @app.post("/api/imports/{import_id}/candidate")
     def choose_candidate(import_id: str, payload: Candidate, actor=Depends(authenticate)):
-        return select_candidate(engine, actor, import_id, payload)
+        return select_candidate(engine, actor, import_id, payload, inference=inference)
 
     @app.put("/api/imports/{import_id}")
     def correct_import(import_id: str, payload: Correction, actor=Depends(authenticate)):
@@ -407,6 +411,25 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     @app.delete("/api/imports/{import_id}")
     def remove_import(import_id: str, x_operation_key: str = Header(), actor=Depends(authenticate)):
         return delete_import(engine, actor, import_id, x_operation_key)
+
+    def check_view(actor, import_id):
+        with read_transaction(engine) as connection:
+            view = stages.read_check(connection, actor, import_id)
+        return {**view, "configured": inference is not None, "worker": worker_status(path)}
+
+    @app.get("/api/imports/{import_id}/check")
+    def read_import_check(import_id: str, actor=Depends(authenticate)):
+        return check_view(actor, import_id)
+
+    @app.post("/api/imports/{import_id}/check")
+    def request_import_check(import_id: str, payload: stages.Request, actor=Depends(authenticate)):
+        stages.request_check(engine, actor, import_id, payload, inference)
+        return check_view(actor, import_id)
+
+    @app.post("/api/imports/{import_id}/check/cancel")
+    def cancel_import_check(import_id: str, payload: stages.Cancel, actor=Depends(authenticate)):
+        stages.cancel_check(engine, actor, import_id, payload)
+        return check_view(actor, import_id)
 
     @app.get("/api/recipes/{recipe_id}/export")
     def export_recipe(
@@ -599,4 +622,5 @@ def from_environment():
     if not path:
         raise RuntimeError("Set STOCKPOT_PLATFORM_DB to a separate platform database path")
     dist = os.environ.get("STOCKPOT_PLATFORM_FRONTEND")
-    return create_app(Path(path), os.environ.get("STOCKPOT_PLATFORM_REGISTRATION_CODE"), Path(dist) if dist else None)
+    return create_app(Path(path), os.environ.get("STOCKPOT_PLATFORM_REGISTRATION_CODE"), Path(dist) if dist else None,
+                      inference=queue_client.from_environment())
