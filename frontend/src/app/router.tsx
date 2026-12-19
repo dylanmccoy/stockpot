@@ -24,6 +24,9 @@ import NotFound from "../pages/NotFound";
 const DevComponentsRoute = import.meta.env.DEV
   ? lazy(() => import("../pages/dev/ComponentsDemo"))
   : null;
+const RecipePrototype = import.meta.env.DEV
+  ? lazy(() => import("../pages/dev/RecipePrototype"))
+  : null;
 
 // Classic component routing (docs/frontend/spec.md §3). TanStack Query owns data;
 // there are no data-router loaders/actions.
@@ -31,6 +34,16 @@ export function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      {RecipePrototype && (
+        <Route
+          path="/dev/recipe-prototype"
+          element={
+            <Suspense fallback={null}>
+              <RecipePrototype />
+            </Suspense>
+          }
+        />
+      )}
 
       {DevComponentsRoute && (
         <Route
