@@ -1,0 +1,29 @@
+"""Forward-only stock migration."""
+STOCK_TABLES = frozenset({"stock_settings", "stock_balances", "stock_changes", "stock_operations"})
+MIGRATION_9 = (
+    """CREATE TABLE stock_settings (
+        household_id TEXT NOT NULL REFERENCES households(id), scope TEXT NOT NULL CHECK(scope IN ('food','category')),
+        target TEXT NOT NULL, mode TEXT CHECK(mode IN ('quantity','presence','always','untracked')),
+        version INTEGER NOT NULL, PRIMARY KEY(household_id,scope,target))""",
+    """CREATE TABLE stock_balances (
+        household_id TEXT NOT NULL REFERENCES households(id), food_id TEXT NOT NULL REFERENCES foods(id),
+        unit TEXT NOT NULL, state TEXT NOT NULL, basis TEXT NOT NULL, value TEXT NOT NULL,
+        estimated INTEGER NOT NULL, version INTEGER NOT NULL, stale INTEGER NOT NULL,
+        PRIMARY KEY(household_id,food_id,unit,state,basis))""",
+    """CREATE TABLE stock_changes (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+        household_id TEXT NOT NULL REFERENCES households(id), food_id TEXT NOT NULL REFERENCES foods(id),
+        unit TEXT NOT NULL, state TEXT NOT NULL, basis TEXT NOT NULL, mode TEXT NOT NULL,
+        action TEXT NOT NULL, before_value TEXT NOT NULL, after_value TEXT NOT NULL,
+        before_estimated INTEGER NOT NULL, estimated INTEGER NOT NULL, version INTEGER NOT NULL,
+        actor_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, reason TEXT NOT NULL,
+        reverses_id TEXT UNIQUE REFERENCES stock_changes(id))""",
+    """CREATE TRIGGER immutable_stock_update BEFORE UPDATE ON stock_changes
+        BEGIN SELECT RAISE(ABORT,'Stock history is immutable'); END""",
+    """CREATE TRIGGER immutable_stock_delete BEFORE DELETE ON stock_changes
+        BEGIN SELECT RAISE(ABORT,'Stock history is immutable'); END""",
+    """CREATE TABLE stock_operations (actor_id TEXT NOT NULL REFERENCES users(id),
+        operation_id TEXT NOT NULL, payload_hash TEXT NOT NULL, response TEXT NOT NULL,
+        PRIMARY KEY(actor_id,operation_id))""",
+    "UPDATE platform_version SET version=9",
+)
