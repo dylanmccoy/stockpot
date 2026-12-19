@@ -14,6 +14,7 @@ from platform_app.database import one, write_transaction
 from platform_app.persistence import encode, execute, uid
 from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
+from platform_app.measurements import Convention
 
 
 class StrictModel(BaseModel):
@@ -37,6 +38,7 @@ class Line(StrictModel):
 class Document(StrictModel):
     version: int = Field(default=1, strict=True, ge=1, le=1)
     title: str = Field(min_length=1, max_length=300)
+    convention: Convention | None = None
     ingredient_groups: list[Group] = Field(default_factory=list, max_length=100)
     ingredients: list[Line] = Field(default_factory=list, max_length=500)
     instruction_groups: list[Group] = Field(default_factory=list, max_length=100)
@@ -55,6 +57,7 @@ def canonical_document(document):
     return {
         "version": document.get("version", 1),
         "title": document["title"],
+        **({"convention": document["convention"]} if document.get("convention") else {}),
         "ingredient_groups": [
             {"id": g["id"], "title": g["title"]}
             for g in document.get("ingredient_groups", [])

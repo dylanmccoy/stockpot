@@ -64,9 +64,10 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
   function describe(value: unknown) {
     if (value && typeof value === "object" && "text" in value) {
       const line = value as { text: string; group?: string; unresolved?: boolean; optional?: boolean;
-        interpretation?: { requirements: Array<{ choices: Array<{ food: string; amount: { value?: string; min?: string; max?: string; unit?: string; kind?: string } }> }> } };
+        interpretation?: { requirements: Array<{ choices: Array<{ food: string; amount: { value?: string; min?: string; max?: string; unit?: string; kind?: string; sum?: Array<{ value?: string; min?: string; max?: string; unit?: string }> } }> }> } };
       const interpretation = line.interpretation?.requirements.map(r => r.choices.map(c =>
-        [c.amount.value ?? (c.amount.min ? c.amount.min + "–" + c.amount.max : c.amount.kind), c.amount.unit, c.food].filter(Boolean).join(" ")
+        [c.amount.sum?.map(t => [t.value ?? (t.min + "–" + t.max), t.unit].filter(Boolean).join(" ")).join(" + ") ??
+          c.amount.value ?? (c.amount.min ? c.amount.min + "–" + c.amount.max : c.amount.kind), c.amount.unit, c.food].filter(Boolean).join(" ")
       ).join(" or ")).join("; ");
       return (line.group ? line.group + " · " : "") + line.text +
         (line.unresolved ? " (unresolved)" : "") + (line.optional ? " (optional)" : "") +

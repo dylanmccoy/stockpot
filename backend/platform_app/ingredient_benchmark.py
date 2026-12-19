@@ -17,6 +17,12 @@ def projection(value):
         requirement.pop("id", None)
         for choice in requirement["choices"]:
             choice.pop("id", None)
+            # Source spelling is preserved for display; the corpus compares normalized structure.
+            for amount in (choice.get("amount"), choice.get("package")):
+                if amount:
+                    amount.pop("source_unit", None)
+                    for term in amount.get("sum") or []:
+                        term.pop("source_unit", None)
     return data
 
 

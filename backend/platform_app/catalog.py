@@ -102,7 +102,8 @@ def validate_choices(connection, document, household):
                         if not re.fullmatch(r"\d+(?:/\d+)?", factor):
                             raise ValueError()
                         ratio = Fraction(factor)
-                        if ratio <= 0 or requested["kind"] != "measured" or actual["kind"] != "measured":
+                        if (ratio <= 0 or requested["kind"] != "measured" or actual["kind"] != "measured"
+                                or requested.get("sum") or actual.get("sum")):
                             raise ValueError()
                         for field in ("value", "min", "max"):
                             before, after = requested.get(field), actual.get(field)

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from platform_app.ingredient_models import Interpretation, Requirement, identify_interpretation
 from platform_app.recipes import canonical_document, is_temp_group_id
+from platform_app.measurements import Convention
 
 SUPPORTED_VERSION = 1
 MAX_DOCUMENT_BYTES = 256_000
@@ -507,6 +508,7 @@ class InterchangeStep(StrictInterchangeModel):
 
 class InterchangeDocument(StrictInterchangeModel):
     version: int = Field(strict=True)
+    convention: Convention | None = None
     title: str = Field(min_length=1, max_length=MAX_TITLE_LENGTH)
     ingredient_groups: list[InterchangeGroup] = Field(default_factory=list, max_length=MAX_GROUPS)
     ingredients: list[InterchangeIngredient] = Field(default_factory=list, max_length=MAX_ITEMS)
@@ -702,6 +704,7 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
         {
             "version": SUPPORTED_VERSION,
             "title": doc.title,
+            **({"convention": doc.convention} if doc.convention else {}),
             "ingredient_groups": ingredient_groups,
             "ingredients": ingredients,
             "instruction_groups": instruction_groups,
@@ -804,6 +807,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
     normalized = {
         "version": SUPPORTED_VERSION,
         "title": doc.title,
+        **({"convention": doc.convention} if doc.convention else {}),
         "ingredient_groups": out_groups["ingredient_groups"],
         "ingredients": out_lines["ingredients"],
         "instruction_groups": out_groups["instruction_groups"],
@@ -847,6 +851,8 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
         "version": SUPPORTED_VERSION,
         "title": document["title"],
     }
+    if document.get("convention"):
+        payload["convention"] = document["convention"]
     ingredient_groups = [
         {"id": g["id"], "title": g["title"]} for g in document.get("ingredient_groups", [])
     ]
