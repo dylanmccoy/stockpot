@@ -28,6 +28,20 @@ from platform_app.interchange import (
     summarize_import,
     validate_for_edit,
 )
+from platform_app.prompt_exchange import (
+    ExchangeActionRequest,
+    ExchangeApproveRequest,
+    ExchangeExportRequest,
+    ExchangePreviewRequest,
+    ExchangeValidateRequest,
+    approve_exchange,
+    build_prompt_preview,
+    cancel_exchange,
+    export_exchange,
+    get_exchange,
+    reject_exchange,
+    validate_exchange,
+)
 from platform_app.recipes import Save, StrictModel, encode, execute, lookup_operation, persist_document, read_recipe, save_recipe, uid
 
 passwords = PasswordHash.recommended()
@@ -316,6 +330,60 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
                 connection, actor, recipe_id, current, normalized,
                 payload.operation_id, fingerprint, action="recipe.interchange_saved",
             )
+
+    @app.post("/api/recipes/{recipe_id}/prompt-exchanges/preview")
+    def preview_prompt_exchange(
+        recipe_id: str,
+        payload: ExchangePreviewRequest,
+        actor=Depends(authenticate),
+    ):
+        with engine.connect() as connection:
+            current = read_recipe(connection, actor, recipe_id)
+        return build_prompt_preview(current["document"], current["revision_id"], payload.instructions)
+
+    @app.post("/api/recipes/{recipe_id}/prompt-exchanges", status_code=201)
+    def create_prompt_exchange(
+        recipe_id: str,
+        payload: ExchangeExportRequest,
+        actor=Depends(authenticate),
+    ):
+        return export_exchange(engine, actor, recipe_id, payload)
+
+    @app.get("/api/prompt-exchanges/{exchange_id}")
+    def read_prompt_exchange(exchange_id: str, actor=Depends(authenticate)):
+        return get_exchange(engine, actor, exchange_id)
+
+    @app.post("/api/prompt-exchanges/{exchange_id}/validate")
+    def validate_prompt_exchange(
+        exchange_id: str,
+        payload: ExchangeValidateRequest,
+        actor=Depends(authenticate),
+    ):
+        return validate_exchange(engine, actor, exchange_id, payload)
+
+    @app.post("/api/prompt-exchanges/{exchange_id}/approve")
+    def approve_prompt_exchange(
+        exchange_id: str,
+        payload: ExchangeApproveRequest,
+        actor=Depends(authenticate),
+    ):
+        return approve_exchange(engine, actor, exchange_id, payload)
+
+    @app.post("/api/prompt-exchanges/{exchange_id}/reject")
+    def reject_prompt_exchange(
+        exchange_id: str,
+        payload: ExchangeActionRequest,
+        actor=Depends(authenticate),
+    ):
+        return reject_exchange(engine, actor, exchange_id, payload)
+
+    @app.post("/api/prompt-exchanges/{exchange_id}/cancel")
+    def cancel_prompt_exchange(
+        exchange_id: str,
+        payload: ExchangeActionRequest,
+        actor=Depends(authenticate),
+    ):
+        return cancel_exchange(engine, actor, exchange_id, payload)
 
     if frontend_dist is not None:
         if not (frontend_dist / "platform.html").is_file():

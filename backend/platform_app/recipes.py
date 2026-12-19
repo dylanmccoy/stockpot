@@ -204,7 +204,7 @@ def read_recipe(connection, actor, recipe_id):
     return result
 
 
-def persist_document(connection, actor, recipe_id, current, document, operation_id, fingerprint, action="recipe.saved"):
+def persist_document(connection, actor, recipe_id, current, document, operation_id, fingerprint, action="recipe.saved", *, record_operation=True):
     """Write a normalized document as an immutable revision unless unchanged."""
     previous = current["document"] if current else None
     if previous is not None and canonical_document(previous) == canonical_document(document):
@@ -236,9 +236,10 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
             source=recipe_id, revision=revision,
             result=outcome, choice="deliberate",
         ))
-    execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-        VALUES (:actor, :operation, :hash, :response)""",
-        actor=actor["id"], operation=operation_id, hash=fingerprint, response=encode(result))
+    if record_operation:
+        execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
+            VALUES (:actor, :operation, :hash, :response)""",
+            actor=actor["id"], operation=operation_id, hash=fingerprint, response=encode(result))
     return result
 
 

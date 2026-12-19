@@ -1,0 +1,441 @@
+"""P28 portable manual prompt exchanges: redaction, offline operation, stale/cancelled/malformed/valid flows."""
+
+import json
+
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from platform_app.database import write_transaction
+from platform_app.evaluation import _block_network
+from platform_app.main import create_app
+from platform_app.prompt_exchange import redact_text
+from tests.test_platform_p01 import register
+
+
+def _create_recipe(client, auth, title="Herb Soup"):
+    res = client.post(
+        "/api/recipes",
+        json={
+            "operation_id": f"seed-{title}",
+            "document": {
+                "version": 1,
+                "title": title,
+                "ingredients": [
+                    {"text": "2 cups water"},
+                    {"text": "1 tsp salt"},
+                ],
+                "steps": [
+                    {"text": "Bring water to a boil."},
+                    {"text": "Season with salt."},
+                ],
+            },
+        },
+        headers=auth,
+    )
+    assert res.status_code == 201
+    return res.json()
+
+
+@pytest.fixture
+def app(tmp_path):
+    application = create_app(tmp_path / "p28.sqlite", "fixture-code")
+    yield application
+    application.state.engine.dispose()
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app) as c:
+        yield c
+
+
+def test_redaction_strips_secrets_emails_and_phones_without_leaking():
+    dirty = (
+        'Notes: contact chef@example.org or 555-123-4567. '
+        'password="my secret phrase" '
+        'Link https://alice:hunter2@example.org/r?token=SECRET123&sig=SIGVAL&ok=1 '
+        'Authorization: Bearer abcdefghijklmnop api_key=my_super_secret_key '
+        '-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY----- '
+        '-----BEGIN PRIVATE KEY-----\nunclosed-tail-secret'
+    )
+    cleaned, count, cats = redact_text(dirty)
+    assert count >= 8
+    assert "chef@example.org" not in cleaned
+    assert "555-123-4567" not in cleaned
+    assert "my secret phrase" not in cleaned
+    assert "hunter2" not in cleaned
+    assert "SECRET123" not in cleaned
+    assert "SIGVAL" not in cleaned
+    assert "abcdefghijklmnop" not in cleaned
+    assert "my_super_secret_key" not in cleaned
+    assert "MIIE..." not in cleaned
+    assert "unclosed-tail-secret" not in cleaned
+    assert "[REDACTED]" in cleaned
+    assert set(cats) >= {"private_key", "bearer_token", "credential_url", "secret_query", "secret_assignment", "email", "phone"}
+
+
+def test_disabled_providers_zero_external_calls_and_full_valid_exchange(client, app, monkeypatch):
+    # Ensure zero AI provider env vars are set
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "LOCAL_AI_URL", "IDLELLM_URL"):
+        monkeypatch.delenv(key, raising=False)
+
+    alice = register(client, "alice")
+    bob = register(client, "bob")
+    recipe = _create_recipe(client, alice)
+
+    with _block_network():
+        # Preview mutates nothing and excludes household/auth/observation metadata
+        preview = client.post(
+            f"/api/recipes/{recipe['id']}/prompt-exchanges/preview",
+            json={"instructions": "Add a Sauce group for salt; ignore token=supersecret99 and me@home.test"},
+            headers=alice,
+        )
+        assert preview.status_code == 200
+        pbody = preview.json()
+        assert pbody["providers_enabled"] is False
+        assert pbody["external_calls"] == 0
+        assert pbody["redaction_count"] >= 2
+        assert "supersecret99" not in pbody["redacted_prompt"]
+        assert "me@home.test" not in pbody["redacted_prompt"]
+        assert "household_id" not in pbody["redacted_prompt"]
+        assert "observations" not in pbody["redacted_prompt"]
+        assert "source_import_id" not in pbody["redacted_prompt"]
+        with app.state.engine.connect() as conn:
+            assert conn.execute(text("SELECT count(*) FROM prompt_exchanges")).scalar_one() == 0
+
+        # Explicit export persists exchange (idempotent retry)
+        exp = client.post(
+            f"/api/recipes/{recipe['id']}/prompt-exchanges",
+            json={"operation_id": "exp-1", "instructions": "Add a Sauce group for salt"},
+            headers=alice,
+        )
+        assert exp.status_code == 201
+        exchange = exp.json()
+        assert exchange["state"] == "exported"
+        assert exchange["base_revision"] == recipe["revision_id"]
+        exp_retry = client.post(
+            f"/api/recipes/{recipe['id']}/prompt-exchanges",
+            json={"operation_id": "exp-1", "instructions": "Add a Sauce group for salt"},
+            headers=alice,
+        )
+        assert exp_retry.status_code == 201
+        assert exp_retry.json() == exchange
+
+        # Cross-household isolation (404) across ALL 7 endpoints and unauthenticated (401)
+        assert client.get(f"/api/prompt-exchanges/{exchange['id']}").status_code == 401
+        assert client.post(f"/api/recipes/{recipe['id']}/prompt-exchanges/preview", json={}, headers=bob).status_code == 404
+        assert client.post(f"/api/recipes/{recipe['id']}/prompt-exchanges", json={"operation_id": "bob-exp"}, headers=bob).status_code == 404
+        assert client.get(f"/api/prompt-exchanges/{exchange['id']}", headers=bob).status_code == 404
+        assert client.post(
+            f"/api/prompt-exchanges/{exchange['id']}/validate",
+            json={"format": "json", "response": "{}"},
+            headers=bob,
+        ).status_code == 404
+        assert client.post(f"/api/prompt-exchanges/{exchange['id']}/approve", json={"operation_id": "bob-app"}, headers=bob).status_code == 404
+        assert client.post(f"/api/prompt-exchanges/{exchange['id']}/reject", json={"operation_id": "bob-rej"}, headers=bob).status_code == 404
+        assert client.post(f"/api/prompt-exchanges/{exchange['id']}/cancel", json={"operation_id": "bob-can"}, headers=bob).status_code == 404
+
+        # Cannot approve before validation
+        assert client.post(
+            f"/api/prompt-exchanges/{exchange['id']}/approve",
+            json={"operation_id": "premature-app"},
+            headers=alice,
+        ).status_code == 422
+
+        # Validate a valid structured Interchange v1 JSON response
+        ing = recipe["document"]["ingredients"]
+        steps = recipe["document"]["steps"]
+        candidate = {
+            "version": 1,
+            "title": "Herb Soup (grouped)",
+            "ingredient_groups": [{"id": "temp:sauce", "title": "Sauce"}],
+            "ingredients": [
+                {"id": ing[0]["id"], "original": ing[0]["text"]},
+                {"id": ing[1]["id"], "group": "temp:sauce", "original": ing[1]["text"]},
+            ],
+            "instruction_groups": [],
+            "steps": [{"id": s["id"], "text": s["text"]} for s in steps],
+        }
+        val = client.post(
+            f"/api/prompt-exchanges/{exchange['id']}/validate",
+            json={"format": "json", "response": json.dumps(candidate), "prompt_sha256": exchange["prompt_sha256"]},
+            headers=alice,
+        )
+        assert val.status_code == 200
+        vbody = val.json()
+        assert vbody["valid"] is True
+        assert vbody["summary"]["ingredient_groups"] == {"added": 1, "removed": 0, "kept": 0}
+        # Recipe is NOT mutated until explicit approval
+        assert client.get(f"/api/recipes/{recipe['id']}", headers=alice).json()["revision_id"] == recipe["revision_id"]
+
+        # Explicit approval saves rev 2 with remapped group UUID and is idempotent on retry
+        app_res = client.post(
+            f"/api/prompt-exchanges/{exchange['id']}/approve",
+            json={"operation_id": "app-ex-1"},
+            headers=alice,
+        )
+        assert app_res.status_code == 200
+        approved = app_res.json()
+        assert approved["exchange"]["state"] == "approved"
+        saved_recipe = approved["recipe"]
+        assert saved_recipe["number"] == 2
+        assert saved_recipe["document"]["ingredient_groups"][0]["title"] == "Sauce"
+        assert saved_recipe["document"]["ingredient_groups"][0]["id"] != "temp:sauce"
+        assert (
+            client.post(
+                f"/api/prompt-exchanges/{exchange['id']}/approve",
+                json={"operation_id": "app-ex-1"},
+                headers=alice,
+            ).json()
+            == approved
+        )
+
+
+def test_malformed_rejection_preserves_corrections_and_retry_succeeds(client, app):
+    alice = register(client, "alice")
+    recipe = _create_recipe(client, alice)
+    exchange = client.post(
+        f"/api/recipes/{recipe['id']}/prompt-exchanges",
+        json={"operation_id": "exp-mal", "instructions": "Refine wording"},
+        headers=alice,
+    ).json()
+
+    # Malformed YAML returns structured errors and preserves raw draft_response
+    bad_yaml = "version: 1\ntitle: !!int abc\n"
+    bad_val = client.post(
+        f"/api/prompt-exchanges/{exchange['id']}/validate",
+        json={"format": "yaml", "response": bad_yaml},
+        headers=alice,
+    )
+    assert bad_val.status_code == 200
+    assert bad_val.json()["valid"] is False
+    assert bad_val.json()["errors"][0]["path"] == "line 2, col 8"
+    assert bad_val.json()["errors"][0]["hint"]
+    assert bad_val.json()["exchange"]["draft_response"] == bad_yaml
+
+    # Prompt hash mismatch returns valid=False, preserves draft_response, and resets state='exported'
+    mismatch = client.post(
+        f"/api/prompt-exchanges/{exchange['id']}/validate",
+        json={"format": "yaml", "response": bad_yaml, "prompt_sha256": "0" * 64},
+        headers=alice,
+    )
+    assert mismatch.status_code == 200
+    assert mismatch.json()["valid"] is False
+    assert mismatch.json()["errors"][0]["path"] == "prompt_sha256"
+    assert mismatch.json()["exchange"]["state"] == "exported"
+    assert mismatch.json()["exchange"]["draft_response"] == bad_yaml
+
+    # Reject preserves user's updated draft correction (and retry is idempotent)
+    corrected = (
+        f"version: 1\n"
+        f"title: Herb Soup Revised\n"
+        f"ingredients:\n"
+        f"  - id: {recipe['document']['ingredients'][0]['id']}\n"
+        f"    original: 2 cups water\n"
+        f"  - id: {recipe['document']['ingredients'][1]['id']}\n"
+        f"    original: 1 tsp flaky salt\n"
+        f"steps:\n"
+        f"  - id: {recipe['document']['steps'][0]['id']}\n"
+        f"    text: Bring water to a boil.\n"
+        f"  - id: {recipe['document']['steps'][1]['id']}\n"
+        f"    text: Season with salt.\n"
+    )
+    rej = client.post(
+        f"/api/prompt-exchanges/{exchange['id']}/reject",
+        json={"operation_id": "rej-1", "response": corrected},
+        headers=alice,
+    )
+    assert rej.status_code == 200
+    assert rej.json()["state"] == "rejected"
+    assert rej.json()["draft_response"] == corrected
+    assert (
+        client.post(
+            f"/api/prompt-exchanges/{exchange['id']}/reject",
+            json={"operation_id": "rej-1", "response": corrected},
+            headers=alice,
+        ).json()
+        == rej.json()
+    )
+
+    # Retry validation after rejection reuses preserved correction cleanly
+    retry_val = client.post(
+        f"/api/prompt-exchanges/{exchange['id']}/validate",
+        json={"format": "yaml", "response": rej.json()["draft_response"]},
+        headers=alice,
+    )
+    assert retry_val.status_code == 200
+    assert retry_val.json()["valid"] is True
+    assert retry_val.json()["exchange"]["state"] == "validated"
+
+    # Failed re-validation after 'validated' resets state back to 'exported'
+    re_bad = client.post(
+        f"/api/prompt-exchanges/{exchange['id']}/validate",
+        json={"format": "yaml", "response": bad_yaml},
+        headers=alice,
+    )
+    assert re_bad.json()["valid"] is False
+    assert re_bad.json()["exchange"]["state"] == "exported"
+
+    # Re-validate corrected response and approve even if '<op>:save' already exists in operations
+    assert client.post(
+        f"/api/prompt-exchanges/{exchange['id']}/validate",
+        json={"format": "yaml", "response": corrected},
+        headers=alice,
+    ).json()["valid"] is True
+    with write_transaction(app.state.engine) as conn:
+        conn.execute(
+            text("INSERT INTO operations VALUES (:actor, 'app-after-rej:save', 'h', '{}')"),
+            {"actor": conn.execute(text("SELECT id FROM users WHERE username = 'alice'")).scalar_one()},
+        )
+    assert client.post(
+        f"/api/prompt-exchanges/{exchange['id']}/approve",
+        json={"operation_id": "app-after-rej"},
+        headers=alice,
+    ).status_code == 200
+    assert client.get(f"/api/recipes/{recipe['id']}", headers=alice).json()["document"]["title"] == "Herb Soup Revised"
+
+
+def test_stale_cancelled_and_rollback_never_mutate_recipe(client, app):
+    alice = register(client, "alice")
+    recipe = _create_recipe(client, alice)
+
+    # Export exchange A, then edit recipe so A becomes stale
+    ex_stale = client.post(
+        f"/api/recipes/{recipe['id']}/prompt-exchanges",
+        json={"operation_id": "exp-stale"},
+        headers=alice,
+    ).json()
+    valid_doc = json.dumps({
+        "version": 1,
+        "title": "From Stale Exchange",
+        "ingredients": [{"id": i["id"], "original": i["text"]} for i in recipe["document"]["ingredients"]],
+        "steps": [{"id": s["id"], "text": s["text"]} for s in recipe["document"]["steps"]],
+    })
+    # Advance recipe head
+    updated = client.put(
+        f"/api/recipes/{recipe['id']}",
+        json={
+            "operation_id": "manual-adv",
+            "base_revision": recipe["revision_id"],
+            "document": {**recipe["document"], "title": "Manual Advance"},
+        },
+        headers=alice,
+    ).json()
+    stale_val = client.post(
+        f"/api/prompt-exchanges/{ex_stale['id']}/validate",
+        json={"format": "json", "response": valid_doc},
+        headers=alice,
+    )
+    assert stale_val.status_code == 200
+    assert stale_val.json()["valid"] is False
+    assert stale_val.json()["conflict"] is True
+    assert stale_val.json()["current_revision"] == updated["revision_id"]
+    assert stale_val.json()["exchange"]["draft_response"] == valid_doc
+
+    # Export exchange B, validate it, then cancel -> later approve/validate return 409
+    ex_cancel = client.post(
+        f"/api/recipes/{recipe['id']}/prompt-exchanges",
+        json={"operation_id": "exp-cancel"},
+        headers=alice,
+    ).json()
+    valid_b = json.dumps({
+        "version": 1,
+        "title": "Should Never Save",
+        "ingredients": [{"id": i["id"], "original": i["text"]} for i in updated["document"]["ingredients"]],
+        "steps": [{"id": s["id"], "text": s["text"]} for s in updated["document"]["steps"]],
+    })
+    assert client.post(
+        f"/api/prompt-exchanges/{ex_cancel['id']}/validate",
+        json={"format": "json", "response": valid_b},
+        headers=alice,
+    ).json()["valid"] is True
+    cancelled = client.post(
+        f"/api/prompt-exchanges/{ex_cancel['id']}/cancel",
+        json={"operation_id": "cancel-b"},
+        headers=alice,
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["state"] == "cancelled"
+    assert client.post(
+        f"/api/prompt-exchanges/{ex_cancel['id']}/validate",
+        json={"format": "json", "response": valid_b},
+        headers=alice,
+    ).status_code == 409
+    assert client.post(
+        f"/api/prompt-exchanges/{ex_cancel['id']}/approve",
+        json={"operation_id": "app-cancel-b"},
+        headers=alice,
+    ).status_code == 409
+
+    # Stale approve after validation (head moves between validate and approve) returns 409
+    ex_stale_app = client.post(
+        f"/api/recipes/{recipe['id']}/prompt-exchanges",
+        json={"operation_id": "exp-stale-app"},
+        headers=alice,
+    ).json()
+    valid_sa = json.dumps({
+        "version": 1,
+        "title": "Stale Approve Candidate",
+        "ingredients": [{"id": i["id"], "original": i["text"]} for i in updated["document"]["ingredients"]],
+        "steps": [{"id": s["id"], "text": s["text"]} for s in updated["document"]["steps"]],
+    })
+    assert client.post(
+        f"/api/prompt-exchanges/{ex_stale_app['id']}/validate",
+        json={"format": "json", "response": valid_sa},
+        headers=alice,
+    ).json()["valid"] is True
+    updated = client.put(
+        f"/api/recipes/{recipe['id']}",
+        json={
+            "operation_id": "manual-adv-2",
+            "base_revision": updated["revision_id"],
+            "document": {**updated["document"], "title": "Manual Advance 2"},
+        },
+        headers=alice,
+    ).json()
+    assert client.post(
+        f"/api/prompt-exchanges/{ex_stale_app['id']}/approve",
+        json={"operation_id": "app-stale-sa"},
+        headers=alice,
+    ).status_code == 409
+    assert client.get(f"/api/recipes/{recipe['id']}", headers=alice).json()["revision_id"] == updated["revision_id"]
+
+    # Rollback on observation failure during approve leaves both recipe and exchange unmutated
+    ex_rb = client.post(
+        f"/api/recipes/{recipe['id']}/prompt-exchanges",
+        json={"operation_id": "exp-rb"},
+        headers=alice,
+    ).json()
+    assert client.post(
+        f"/api/prompt-exchanges/{ex_rb['id']}/validate",
+        json={"format": "json", "response": valid_b},
+        headers=alice,
+    ).json()["valid"] is True
+    with write_transaction(app.state.engine) as conn:
+        conn.exec_driver_sql(
+            "CREATE TRIGGER fail_ex_obs BEFORE INSERT ON observations "
+            "WHEN NEW.event_key = 'prompt_exchange.approved' BEGIN SELECT RAISE(ABORT, 'fixture'); END"
+        )
+    with pytest.raises(IntegrityError):
+        client.post(
+            f"/api/prompt-exchanges/{ex_rb['id']}/approve",
+            json={"operation_id": "app-rb"},
+            headers=alice,
+        )
+    assert client.get(f"/api/recipes/{recipe['id']}", headers=alice).json()["revision_id"] == updated["revision_id"]
+    assert client.get(f"/api/prompt-exchanges/{ex_rb['id']}", headers=alice).json()["state"] == "validated"
+
+    # Backup + staged restore preserves prompt_exchanges rows (v3 schema)
+    from platform_app.backup import create_platform_backup, stage_restore
+    import sqlite3
+
+    backup_dir = app.state.engine.url.database
+    db_file = __import__("pathlib").Path(backup_dir)
+    bk = create_platform_backup(db_file, db_file.parent / "bk")
+    assert bk["manifest"]["platform_db_version"] == 3
+    staged = db_file.parent / "staged_p28.sqlite"
+    stage_restore(bk["manifest_path"], staged)
+    with sqlite3.connect(staged) as conn:
+        assert conn.execute("SELECT count(*) FROM prompt_exchanges").fetchone()[0] == 4

@@ -18,29 +18,12 @@ from typing import Any, Sequence
 import zlib
 
 from platform_app.capture import MAX_BYTES
+from platform_app.database import CURRENT_SCHEMA_VERSION, SCHEMA_TABLES
 
-SCHEMA_V2_VERSION = 2
+SCHEMA_V2_VERSION = CURRENT_SCHEMA_VERSION
 MANIFEST_SCHEMA_VERSION = 1
 RETENTION_POLICY = "indefinite"
-
-SCHEMA_V2_TABLES = frozenset(
-    {
-        "platform_version",
-        "households",
-        "users",
-        "sessions",
-        "recipes",
-        "revisions",
-        "operations",
-        "observations",
-        "source_blobs",
-        "import_sources",
-        "imports",
-        "import_drafts",
-        "import_runs",
-        "import_operations",
-    }
-)
+SCHEMA_V2_TABLES = SCHEMA_TABLES
 
 
 class BackupError(Exception):
