@@ -133,8 +133,8 @@ def change(c, actor, p):
         if one(c, "SELECT id FROM stock_changes WHERE reverses_id=:id", id=target["id"]):
             raise HTTPException(409, "Change already reversed")
         later = one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND food_id=:f
-            AND unit=:u AND state=:s AND basis=:b AND sequence>:seq
-            AND action IN ('recalibrate','reverse','mode') LIMIT 1""", **key, seq=target["sequence"])
+            AND sequence>:seq AND (action='mode' OR
+            (unit=:u AND state=:s AND basis=:b AND action IN ('recalibrate','reverse'))) LIMIT 1""", **key, seq=target["sequence"])
         if later or (mode == "presence" and version != target["version"]):
             raise HTTPException(409, "A later check or correction protects this balance. Make a present-day adjustment.")
         if mode == "quantity":

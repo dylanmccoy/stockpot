@@ -78,6 +78,9 @@ def test_presence_modes_bulk_override_and_stale_counts(tmp_path):
                     if f["id"] == "food:milk")["mode"] == "quantity"
         assert setting(client, a, "off", "food", "food:butter", "always").status_code == 200
         assert setting(client, a, "back", "food", "food:butter", "quantity").status_code == 200
+        mode_history = client.get("/api/stock/history/food:butter", headers=a).json()
+        assert [(e["before_value"], e["after_value"]) for e in mode_history if e["action"] == "mode"] == [
+            ("always", "quantity"), ("quantity", "always")]
         food = client.get("/api/stock?q=Butter&include_empty=true", headers=a).json()[0]
         version = food["balances"][0]["version"]
         assert food["balances"][0]["stale"]

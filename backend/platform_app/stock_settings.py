@@ -68,16 +68,11 @@ def apply(c, actor, p):
         new_mode = setting(c, h, food["id"])[0]
         if new_mode == food["mode"]:
             continue
-        rows = list(execute(c, "SELECT * FROM stock_balances WHERE household_id=:h AND food_id=:f",
-                            h=h, f=food["id"]).mappings())
-        for row in rows:
-            execute(c, """UPDATE stock_balances SET stale=1,version=version+1 WHERE household_id=:h
-                AND food_id=:f AND unit=:u AND state=:s AND basis=:b""", h=h, f=food["id"],
-                u=row["unit"], s=row["state"], b=row["basis"])
-            execute(c, """INSERT INTO stock_changes(id,household_id,food_id,unit,state,basis,mode,action,
-                before_value,after_value,before_estimated,estimated,version,actor_id,created_at,reason)
-                VALUES (:id,:h,:f,:u,:s,:b,:m,'mode',:v,:v,:e,:e,:n,:a,:time,:reason)""",
-                id=uid(), h=h, f=food["id"], u=row["unit"], s=row["state"], b=row["basis"],
-                m=new_mode, v=row["value"], e=row["estimated"], n=row["version"]+1, a=actor["id"],
-                time=datetime.now(timezone.utc).isoformat(), reason="Tracking mode changed")
+        execute(c, """UPDATE stock_balances SET stale=1,version=version+1
+            WHERE household_id=:h AND food_id=:f""", h=h, f=food["id"])
+        execute(c, """INSERT INTO stock_changes(id,household_id,food_id,unit,state,basis,mode,action,
+            before_value,after_value,before_estimated,estimated,version,actor_id,created_at,reason)
+            VALUES (:id,:h,:f,'mode','','',:m,'mode',:before,:after,0,0,0,:a,:time,:reason)""",
+            id=uid(), h=h, f=food["id"], m=new_mode, before=food["mode"], after=new_mode,
+            a=actor["id"], time=datetime.now(timezone.utc).isoformat(), reason="Tracking mode changed")
     return dict(id=p.target, scope=p.scope, mode=p.mode)
