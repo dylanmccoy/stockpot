@@ -8,6 +8,8 @@
 
 During future implementation coordination, create one clickable nested Codex session per top-level ticket under the coordinating session. Fork when available, title it with ID and short name, link it and track status there. Keep review and follow-ups in that same session. These files define work only.
 
+**Vertical slices** — Six larger tickets are split into independently mergeable `A`/`B` slices (`P13`, `P21`, `P23`, `E02`, `E03`, `E08`). Each parent file remains as an index linking both slices; a parent ticket counts complete once both slices merge. `R01` runs as three fresh-context passes under one final acceptance gate.
+
 ## First usable importer
 
 | Ticket | Direct prerequisites |
@@ -51,9 +53,11 @@ During future implementation coordination, create one clickable nested Codex ses
 | Ticket | Direct prerequisites |
 | --- | --- |
 | [P20 — Resume queued local inference](P20.md) | P02 |
-| [P21 — Verify source selections independently](P21.md) | P20, P09 |
-| [P22 — Resolve ambiguous food and measurement cases](P22.md) | P21, P14 |
-| [P23 — Compare workflows and export datasets](P23.md) | P21, P05 |
+| [P21A — Run bounded verification policies](P21A.md) | P20, P09 |
+| [P21B — Expand context, retries and supplemental notes](P21B.md) | P21A |
+| [P22 — Resolve ambiguous food and measurement cases](P22.md) | P21A, P21B, P14 |
+| [P23A — Compare workflows and replay queued runs](P23A.md) | P21A, P21B, P05 |
+| [P23B — Export redacted bundles and challenge sets](P23B.md) | P23A |
 
 ## Personalization and additional interfaces
 
@@ -69,21 +73,25 @@ During future implementation coordination, create one clickable nested Codex ses
 | Ticket | Direct prerequisites |
 | --- | --- |
 | [E01 — Author engineering actions and allocations](E01.md) | P15, P06 |
-| [E02 — Read and refine engineering diagrams](E02.md) | E01, P29 |
-| [E03 — Convert recipes and review image sources](E03.md) | E01, P28, P21, P08 |
+| [E02A — Read diagrams, kitchen mode and print](E02A.md) | E01, P29 |
+| [E02B — Drag-edit diagrams and refine layout](E02B.md) | E02A |
+| [E03A — Author and convert recipes locally](E03A.md) | E01, P28, P21A, P21B, P08 |
+| [E03B — Review image and scanned recipe sources](E03B.md) | E03A |
 | [E04 — Reuse components and prepared stock](E04.md) | E01, P19 |
 | [E05 — Compose and shop for meals](E05.md) | E04, P18 |
-| [E06 — Present grouped dishes and meals](E06.md) | E02, E05 |
-| [E07 — Resume self-paced cooking](E07.md) | E05, E02 |
-| [E08 — Coordinate guided cooking](E08.md) | E07 |
+| [E06 — Present grouped dishes and meals](E06.md) | E02A, E05 |
+| [E07 — Resume self-paced cooking](E07.md) | E05, E02A |
+| [E08A — Compute cooking schedules and conflicts](E08A.md) | E07 |
+| [E08B — Reschedule delays and switch guidance modes](E08B.md) | E08A |
 | [E09 — Complete meals and retain leftovers atomically](E09.md) | E07, P19 |
 
 ## Integrated catalog and readiness check
 
 | Ticket | Direct prerequisites |
 | --- | --- |
-| [P13 — Merge and repair duplicate foods](P13.md) | P26, E09 |
-| [R01 — Verify the complete household release](R01.md) | P07, P13, P22, P23, E03, E06, E08 |
+| [P13A — Preview and merge duplicate foods](P13A.md) | P26, E09 |
+| [P13B — Undo merges and split foods safely](P13B.md) | P13A |
+| [R01 — Verify the complete household release](R01.md) | P07, P13A, P13B, P22, P23A, P23B, E02B, E03A, E03B, E06, E08A, E08B |
 
 ## Deferred within this backlog
 
