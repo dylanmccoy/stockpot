@@ -27,3 +27,32 @@ Never point it at the household database or expose it publicly.
 P01 covers title-only and ordered manual entry, revision tokens, stable line
 identities and saved-action observations. Import, history browsing, backup and
 other capabilities remain unavailable until their assigned tickets.
+
+## Local AI checks (optional)
+
+Without this section nothing is sent anywhere and every draft works as before.
+
+Set `STOCKPOT_PLATFORM_INFERENCE_URL` to the local queue for **both** the API and
+the worker, for example `http://127.0.0.1:8080`. Only a loopback `http://` address
+is accepted. From `backend`, start the worker beside the API with the same
+`STOCKPOT_PLATFORM_DB`:
+
+```sh
+uv run python -m platform_app.worker
+```
+
+- One worker per database. A second one exits.
+- It restarts its own child after a crash, with a delay that doubles to 60 s.
+- It touches `<database>.worker` as a heartbeat. The import review says when it is missing.
+- Nothing restarts the supervising process itself or starts it at boot.
+- Each new import queues one source-selection check. The result is a comparison only.
+- `STOCKPOT_PLATFORM_INFERENCE_MODEL_POLICY` is `default` (primary model) or `auto`
+  (lets the queue substitute). Exact model selection is not offered.
+- The queue keeps its own history of prompts and results. Deleting an import does
+  not delete that history.
+- The queue and the worker must share a loopback address. From WSL this needs
+  mirrored networking to reach a queue on Windows. That path is unverified.
+
+Replay the selection examples with
+`uv run python -m platform_app.selection_benchmark tests/fixtures/selection_p20.json`.
+

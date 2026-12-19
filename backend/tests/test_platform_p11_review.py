@@ -92,11 +92,11 @@ def test_v5_preference_migration_and_backup(tmp_path):
     engine = open_database(db)
     with engine.connect() as c:
         assert c.exec_driver_sql("SELECT mode FROM personal_display_preferences WHERE user_id='u'").scalar_one() == "us"
-        assert c.exec_driver_sql("SELECT version FROM platform_version").scalar_one() == 11
+        assert c.exec_driver_sql("SELECT version FROM platform_version").scalar_one() == 12
     engine.dispose()
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 11
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 12
     with sqlite3.connect(restored) as c:
         assert c.execute("SELECT mode FROM personal_display_preferences").fetchone()[0] == "us"
 

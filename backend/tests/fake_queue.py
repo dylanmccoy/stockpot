@@ -1,0 +1,106 @@
+"""A loopback stand-in for the local queue. It speaks the original broker contract.
+
+`dedup=True` adds the idempotency-key behaviour of the upgraded broker.
+"""
+
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Lock, Thread
+
+
+class FakeQueue:
+    def __init__(self, dedup=False):
+        self.dedup = dedup
+        self.jobs = {}
+        self.submissions = []
+        self.requests = []
+        self.lose_acknowledgement = False
+        self.poll_status = None          # force an HTTP status on every poll
+        self.on_submit = None            # called with each accepted body
+        self.gate = None                 # threading.Event that holds submit and poll
+        self.entered = Event()
+        self._lock = Lock()
+        queue = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, status, body):
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def hold(self):
+                queue.entered.set()
+                if queue.gate:
+                    queue.gate.wait(10)
+
+            def do_POST(self):
+                queue.requests.append(("POST", self.path))
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                self.hold()
+                if self.path != "/queue/submit":
+                    return self.reply(404, {"error": "Not found"})
+                job, created = queue.accept(body)
+                if queue.lose_acknowledgement:
+                    self.close_connection = True
+                    return None
+                answer = {"job_id": job["id"], "status": job["status"]}
+                if queue.dedup:
+                    answer["deduplicated"] = not created
+                return self.reply(202 if created else 200, answer)
+
+            def do_GET(self):
+                queue.requests.append(("GET", self.path))
+                self.hold()
+                if queue.poll_status:
+                    return self.reply(queue.poll_status, {"error": "unavailable"})
+                job = queue.jobs.get(self.path.removeprefix("/queue/jobs/"))
+                if not job:
+                    return self.reply(404, {"error": "Job not found"})
+                return self.reply(200, {k: v for k, v in job.items() if k != "body"})
+
+            def do_DELETE(self):
+                queue.requests.append(("DELETE", self.path))
+                job = queue.jobs.get(self.path.removeprefix("/queue/jobs/"))
+                if job and job["status"] == "queued":
+                    job["status"] = "cancelled"
+                    return self.reply(200, {"cancelled": True, "job_id": job["id"]})
+                return self.reply(404, {"cancelled": False})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def accept(self, body):
+        with self._lock:
+            key = body.get("idempotency_key")
+            if self.dedup and key:
+                for job in self.jobs.values():
+                    if job["body"].get("idempotency_key") == key:
+                        return job, False
+            job = {"id": f"job-{len(self.jobs) + 1}", "status": "queued", "attempts": 0,
+                   "error": None, "result": None, "body": body}
+            self.jobs[job["id"]] = job
+            self.submissions.append(body)
+        if self.on_submit:
+            self.on_submit(job)
+        return job, True
+
+    def job(self, number=-1):
+        return list(self.jobs.values())[number]
+
+    def complete(self, content, number=-1, **extra):
+        job = self.job(number)
+        text = content if isinstance(content, str) else json.dumps(content)
+        job.update(status="completed", result={"choices": [{"message": {"content": text}}]}, **extra)
+
+    def close(self):
+        if self.gate:
+            self.gate.set()
+        self.server.shutdown()
+        self.server.server_close()

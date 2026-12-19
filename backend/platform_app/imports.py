@@ -13,6 +13,7 @@ from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
+from platform_app.stages import queue_check, stop_import
 from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, save_recipe, uid
 
 
@@ -98,7 +99,7 @@ def read_import(connection, actor, import_id):
             "evidence": json.loads(run["evidence"])}
 
 
-def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None):
+def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None, inference=None):
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(422, "Source must contain between 1 byte and 20 MB")
     if media_type not in ("text/plain", "text/html"):
@@ -151,6 +152,9 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
                 actor_id=actor["id"], household_id=actor["household_id"], time=now(),
                 action="import.source_decision", source=matches[0]["id"], revision=revision,
                 alternatives=["existing", "recheck", "copy"], result=decision, choice="deliberate"))
+        if inference:
+            queue_check(connection, actor, import_id, inference,
+                        request_key="internal:capture:" + import_id, choice="automatic")
         return read_import(connection, actor, import_id)
     return operation(engine, actor, key, identity or ["capture", digest, media_type, method, origin], action)
 
@@ -212,6 +216,7 @@ def review(engine, actor, import_id, payload, kind):
                 result=saved["id"], choice="deliberate"))
         else:
             execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
+            stop_import(connection, actor, import_id)
             record(connection, payload.operation_id, "import.rejected", Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=now(),
                 action="import.rejected", source=import_id, revision=payload.revision,
@@ -262,6 +267,7 @@ def delete_import(engine, actor, import_id, key):
 
         source_id = row["source_id"]
         digest = row["digest"]
+        stop_import(connection, actor, import_id, erase=True)
         execute(connection, "UPDATE imports SET head_id = NULL WHERE id = :id", id=import_id)
         execute(connection, "DELETE FROM import_runs WHERE import_id = :id", id=import_id)
         execute(connection, "DELETE FROM import_drafts WHERE import_id = :id", id=import_id)
