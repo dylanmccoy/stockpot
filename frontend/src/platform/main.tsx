@@ -2,7 +2,15 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import "./platform.css";
-import { request, RequestError, type Document, type Recipe, type Line } from "./api";
+import {
+  groupTitle,
+  request,
+  RequestError,
+  updateLineGroup,
+  type Document,
+  type Recipe,
+  type Line,
+} from "./api";
 import { ImportWorkspace } from "./ImportWorkspace";
 
 type InterchangeView = {
@@ -291,6 +299,23 @@ export function App() {
                           }
                         />
                       </label>
+                      <label>
+                        Group (optional)
+                        <input
+                          value={groupTitle(document, field, line)}
+                          maxLength={300}
+                          onChange={(e) =>
+                            setDocument(
+                              updateLineGroup(
+                                document,
+                                field,
+                                index,
+                                e.target.value,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
                       <button
                         type="button"
                         disabled={index === 0}
@@ -382,15 +407,31 @@ export function App() {
                   <p>{latest.document.title}</p>
                   <h4>Ingredients</h4>
                   <ul>
-                    {latest.document.ingredients.map((line) => (
-                      <li key={line.id}>{line.text}</li>
-                    ))}
+                    {latest.document.ingredients.map((line) => {
+                      const label = groupTitle(
+                        latest.document,
+                        "ingredients",
+                        line,
+                      );
+                      return (
+                        <li key={line.id}>
+                          {label && <strong>{label} · </strong>}
+                          {line.text}
+                        </li>
+                      );
+                    })}
                   </ul>
                   <h4>Steps</h4>
                   <ol>
-                    {latest.document.steps.map((line) => (
-                      <li key={line.id}>{line.text}</li>
-                    ))}
+                    {latest.document.steps.map((line) => {
+                      const label = groupTitle(latest.document, "steps", line);
+                      return (
+                        <li key={line.id}>
+                          {label && <strong>{label} · </strong>}
+                          {line.text}
+                        </li>
+                      );
+                    })}
                   </ol>
                   <button
                     type="button"

@@ -92,6 +92,43 @@ def canonical_document(document):
     }
 
 
+def is_temp_group_id(identity, allowed):
+    """Return True when identity is a non-blank document-local temp:<name> group ID."""
+    return (
+        identity is not None
+        and identity.startswith("temp:")
+        and bool(identity[5:].strip())
+        and identity not in allowed
+    )
+
+
+def promote_group_labels(raw):
+    """Convert P03 label-only line.group strings into canonical Interchange v1 groups."""
+    copied = json.loads(encode(raw))
+    for field, group_field in (
+        ("ingredients", "ingredient_groups"),
+        ("steps", "instruction_groups"),
+    ):
+        if copied.get(group_field):
+            continue
+        groups = []
+        by_title = {}
+        for line in copied.get(field, []):
+            label = line.get("group")
+            if isinstance(label, str) and label.strip():
+                title = label.strip()[:300]
+                if title not in by_title:
+                    group_id = "temp:" + uid()
+                    by_title[title] = group_id
+                    groups.append({"id": group_id, "title": title})
+                line["group"] = by_title[title]
+            else:
+                line["group"] = None
+        if groups:
+            copied[group_field] = groups
+    return copied
+
+
 def normalize(document, previous):
     result = document.model_dump()
     result["title"] = result["title"].strip()
@@ -101,16 +138,23 @@ def normalize(document, previous):
     group_ids = {}
     for field in ("ingredient_groups", "instruction_groups"):
         allowed = {g["id"] for g in previous.get(field, [])} if previous else set()
+        group_map = {}
         for group in result[field]:
             group["title"] = group["title"].strip()
             if not group["title"]:
                 raise HTTPException(422, "Empty group titles are not allowed")
             identity = group["id"]
-            if identity is not None and (identity not in allowed or identity in seen):
+            if identity is not None and identity in seen:
                 raise HTTPException(422, "Duplicate or foreign group identity")
-            group["id"] = identity or uid()
-            seen.add(group["id"])
-        group_ids[field] = {g["id"] for g in result[field]}
+            temporary = is_temp_group_id(identity, allowed)
+            if identity is not None and identity not in allowed and not temporary:
+                raise HTTPException(422, "Duplicate or foreign group identity")
+            final_id = uid() if (identity is None or temporary) else identity
+            if identity is not None:
+                group_map[identity] = final_id
+            group["id"] = final_id
+            seen.add(final_id)
+        group_ids[field] = group_map
     for field, group_field, extra_key in (
         ("ingredients", "ingredient_groups", "unresolved"),
         ("steps", "instruction_groups", "optional"),
@@ -123,14 +167,17 @@ def normalize(document, previous):
             identity = line["id"]
             if identity is not None and (identity not in allowed or identity in seen):
                 raise HTTPException(422, "Duplicate or foreign line identity")
-            if line["group"] is not None and line["group"] not in group_ids[group_field]:
-                raise HTTPException(422, "Unknown group reference")
+            group_ref = line["group"]
+            if group_ref is not None:
+                if group_ref not in group_ids[group_field]:
+                    raise HTTPException(422, "Unknown group reference")
+                group_ref = group_ids[group_field][group_ref]
             final_id = identity or uid()
             seen.add(final_id)
             cleaned.append({
                 "id": final_id,
                 "text": line["text"],
-                "group": line["group"],
+                "group": group_ref,
                 extra_key: bool(line[extra_key]),
             })
         result[field] = cleaned

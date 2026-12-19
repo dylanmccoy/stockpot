@@ -16,7 +16,7 @@ from pydantic import Field
 from sqlalchemy.exc import IntegrityError
 
 from platform_app.capture import MAX_BYTES
-from platform_app.imports import Correction, Review, capture, list_imports, read_import, review, source_bytes
+from platform_app.imports import (Approval, Candidate, Correction, Review, capture, list_imports, read_import, review, select_candidate, source_bytes)
 from platform_app.database import one, open_database, write_transaction
 from platform_app.interchange import (
     InterchangeError,
@@ -169,12 +169,16 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             "Content-Disposition": 'attachment; filename="source.bin"',
             "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
+    @app.post("/api/imports/{import_id}/candidate")
+    def choose_candidate(import_id: str, payload: Candidate, actor=Depends(authenticate)):
+        return select_candidate(engine, actor, import_id, payload)
+
     @app.put("/api/imports/{import_id}")
     def correct_import(import_id: str, payload: Correction, actor=Depends(authenticate)):
         return review(engine, actor, import_id, payload, "edit")
 
     @app.post("/api/imports/{import_id}/approve")
-    def approve_import(import_id: str, payload: Review, actor=Depends(authenticate)):
+    def approve_import(import_id: str, payload: Approval, actor=Depends(authenticate)):
         return review(engine, actor, import_id, payload, "approve")
 
     @app.post("/api/imports/{import_id}/reject")

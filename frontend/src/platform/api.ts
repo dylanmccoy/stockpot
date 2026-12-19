@@ -1,5 +1,11 @@
 export type Group = { id: string | null; title: string };
-export type Line = { id: string | null; text: string; group?: string | null; unresolved?: boolean; optional?: boolean };
+export type Line = {
+  id: string | null;
+  text: string;
+  group?: string | null;
+  unresolved?: boolean;
+  optional?: boolean;
+};
 export type Document = {
   version: 1;
   title: string;
@@ -8,6 +14,50 @@ export type Document = {
   instruction_groups?: Group[];
   steps: Line[];
 };
+
+export function groupTitle(
+  doc: Document,
+  field: "ingredients" | "steps",
+  line: Line,
+): string {
+  if (!line.group) return "";
+  const groupField =
+    field === "ingredients" ? "ingredient_groups" : "instruction_groups";
+  const match = (doc[groupField] ?? []).find((g) => g.id === line.group);
+  return match?.title ?? "";
+}
+
+export function updateLineGroup(
+  doc: Document,
+  field: "ingredients" | "steps",
+  index: number,
+  rawTitle: string,
+): Document {
+  const groupField =
+    field === "ingredients" ? "ingredient_groups" : "instruction_groups";
+  const existingGroups = [...(doc[groupField] ?? [])];
+  const trimmed = rawTitle.trim();
+  let groupId: string | null = null;
+  if (trimmed) {
+    const match = existingGroups.find((g) => g.title === rawTitle);
+    if (match?.id) {
+      groupId = match.id;
+    } else {
+      groupId = `temp:${crypto.randomUUID()}`;
+      existingGroups.push({ id: groupId, title: rawTitle });
+    }
+  }
+  const updatedLines = doc[field].map((item, i) =>
+    i === index ? { ...item, group: groupId } : item,
+  );
+  const usedIds = new Set(updatedLines.map((l) => l.group).filter(Boolean));
+  const keptGroups = existingGroups.filter((g) => g.id && usedIds.has(g.id));
+  return {
+    ...doc,
+    [groupField]: keptGroups,
+    [field]: updatedLines,
+  };
+}
 export type Recipe = {
   id: string;
   revision_id: string;

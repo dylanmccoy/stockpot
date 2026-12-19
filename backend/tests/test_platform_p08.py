@@ -953,3 +953,125 @@ def test_mix_existing_and_temp_group_reorder_and_edit_rollback_observations(clie
     reloaded = client.get(f"/api/recipes/{created['id']}", headers=alice).json()
     assert reloaded["revision_id"] == rev2["revision_id"]
     assert reloaded["document"]["title"] != "Should rollback"
+
+
+def test_p03_extracted_grouped_recipe_round_trip_single_representation(client, app):
+    from tests.test_platform_p03 import page as p03_page
+
+    alice = register(client, "alice")
+    raw_html = p03_page()
+    captured = client.post(
+        "/api/imports",
+        content=raw_html,
+        headers={**alice, "Content-Type": "text/html", "X-Import-Key": "p03-rt"},
+    )
+    assert captured.status_code == 201
+    draft = captured.json()
+    draft_doc = draft["document"]
+
+    # Draft uses canonical group IDs — never raw heading labels in line.group
+    draft_group_ids = {g["id"] for g in draft_doc["ingredient_groups"]}
+    assert [g["title"] for g in draft_doc["ingredient_groups"]] == ["Dough", "Sauce"]
+    assert all(line["group"] in draft_group_ids for line in draft_doc["ingredients"])
+    assert "Dough" not in draft_group_ids and "Sauce" not in draft_group_ids
+
+    # Approve Bread with conflict acknowledgement
+    approved = client.post(
+        f"/api/imports/{draft['id']}/approve",
+        json={
+            "operation_id": "p03-approve",
+            "revision": draft["revision"],
+            "reviewed_conflicts": True,
+        },
+        headers=alice,
+    )
+    assert approved.status_code == 200
+    recipe_id = approved.json()["recipe_id"]
+
+    recipe = client.get(f"/api/recipes/{recipe_id}", headers=alice).json()
+    assert recipe["source_import_id"] == draft["id"]
+    saved_doc = recipe["document"]
+    saved_group_ids = {g["id"] for g in saved_doc["ingredient_groups"]}
+    # Saved recipe owns independent group and line UUIDs
+    assert saved_group_ids.isdisjoint(draft_group_ids)
+    assert {l["id"] for l in saved_doc["ingredients"]}.isdisjoint(
+        {l["id"] for l in draft_doc["ingredients"]}
+    )
+    assert [g["title"] for g in saved_doc["ingredient_groups"]] == ["Dough", "Sauce"]
+    assert [l["text"] for l in saved_doc["ingredients"]] == [
+        "1 cup flour",
+        "Salt",
+        "Salt",
+        "Tomato",
+    ]
+    assert saved_doc["ingredients"][1]["id"] != saved_doc["ingredients"][2]["id"]
+    by_id = {g["id"]: g["title"] for g in saved_doc["ingredient_groups"]}
+    assert [by_id[l["group"]] for l in saved_doc["ingredients"]] == [
+        "Dough",
+        "Dough",
+        "Dough",
+        "Sauce",
+    ]
+
+    # Round-trip through YAML (unchanged -> no revision), JSON, and ordinary editor
+    exported_yaml = client.get(
+        f"/api/recipes/{recipe_id}/export?format=yaml", headers=alice
+    ).json()["content"]
+    noop = client.put(
+        f"/api/recipes/{recipe_id}/interchange",
+        json={
+            "operation_id": "p03-yaml-noop",
+            "format": "yaml",
+            "content": exported_yaml,
+            "base_revision": recipe["revision_id"],
+        },
+        headers=alice,
+    )
+    assert noop.status_code == 200
+    assert noop.json()["revision_id"] == recipe["revision_id"]
+    assert noop.json()["source_import_id"] == draft["id"]
+
+    exported_json = client.get(
+        f"/api/recipes/{recipe_id}/export?format=json", headers=alice
+    ).json()["content"]
+    parsed_json = parse_interchange("json", exported_json)
+    assert [g.title for g in parsed_json.ingredient_groups] == ["Dough", "Sauce"]
+    assert [i.original for i in parsed_json.ingredients] == [
+        "1 cup flour",
+        "Salt",
+        "Salt",
+        "Tomato",
+    ]
+
+    # Ordinary editor save preserves headings, duplicates, raw wording, order, and source link
+    edited_doc = json.loads(json.dumps(saved_doc))
+    edited_doc["title"] = "Bread (ordinary edit)"
+    ordinary = client.put(
+        f"/api/recipes/{recipe_id}",
+        json={
+            "operation_id": "p03-ord",
+            "document": edited_doc,
+            "base_revision": recipe["revision_id"],
+        },
+        headers=alice,
+    )
+    assert ordinary.status_code == 200
+    assert ordinary.json()["source_import_id"] == draft["id"]
+    reloaded = client.get(f"/api/recipes/{recipe_id}", headers=alice).json()
+    assert reloaded["source_import_id"] == draft["id"]
+    assert [g["title"] for g in reloaded["document"]["ingredient_groups"]] == [
+        "Dough",
+        "Sauce",
+    ]
+    assert [l["text"] for l in reloaded["document"]["ingredients"]] == [
+        "1 cup flour",
+        "Salt",
+        "Salt",
+        "Tomato",
+    ]
+    assert reloaded["document"]["ingredients"][1]["id"] != reloaded["document"]["ingredients"][2]["id"]
+    assert client.get(f"/api/imports/{draft['id']}/source", headers=alice).content == raw_html
+    with app.state.engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM revisions WHERE recipe_id = :id"), {"id": recipe_id}
+        ).scalar_one() == 2

@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { request, RequestError, type Document } from "./api";
+import {
+  groupTitle,
+  request,
+  RequestError,
+  updateLineGroup,
+  type Document,
+} from "./api";
 
 type ImportItem = { id: string; state: "review" | "approved" | "rejected" };
 type ImportDraft = ImportItem & {
@@ -16,6 +22,8 @@ type ImportDraft = ImportItem & {
   evidence: {
     spans: Array<{ locator: number; kind: string; text: string }>;
     warnings: string[];
+    selected?: number;
+    candidates?: Array<{ title: string; conflicts?: Array<{ field: string; visible: string[]; structured: string[] }> }>;
   };
 };
 
@@ -36,6 +44,7 @@ export function ImportWorkspace({
   const [file, setFile] = useState<File | null>(null);
   const [origin, setOrigin] = useState("");
   const [error, setError] = useState("");
+  const [reviewedConflicts, setReviewedConflicts] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const keys = useRef(new Map<string, string>());
@@ -64,6 +73,7 @@ export function ImportWorkspace({
     }
   }
   async function list() {
+    setReviewedConflicts(false);
     setItems(await request<ImportItem[]>("/imports"));
     setDraft(null);
     setDocument(null);
@@ -72,6 +82,7 @@ export function ImportWorkspace({
   async function open(id: string) {
     const value = await request<ImportDraft>("/imports/" + id);
     setDraft(value);
+    setReviewedConflicts(false);
     setDocument(value.document);
     setLatest(null);
   }
@@ -130,6 +141,7 @@ export function ImportWorkspace({
       );
     keys.current.delete(signature);
     setDraft(result);
+    setReviewedConflicts(false);
     setDocument(result.document);
     setSource("");
     setFile(null);
@@ -173,6 +185,7 @@ export function ImportWorkspace({
             JSON.stringify([kind, current.id, current.revision]),
           ),
           revision: current.revision,
+          ...(kind === "approve" ? { reviewed_conflicts: reviewedConflicts } : {}),
         },
       );
     } catch (e) {
@@ -274,6 +287,44 @@ export function ImportWorkspace({
           <p>Status · {draft.state}</p>
           <p className="source-digest">Source digest · {draft.source.digest}</p>
           {draft.source.origin && <p>Origin · {draft.source.origin}</p>}
+          {(draft.evidence.candidates?.length ?? 0) > 1 && (
+            <section aria-label="Recipe candidates">
+              <h3>Recipes in this source</h3>
+              {draft.evidence.candidates?.map((candidate, index) => (
+                <button key={index} type="button" disabled={index === draft.evidence.selected}
+                  onClick={() => void run(async () => {
+                    const current = await persist();
+                    const selected = await request<ImportDraft>("/imports/" + current.id + "/candidate", "POST", {
+                      operation_id: crypto.randomUUID(), revision: current.revision, index,
+                    }).catch(async (e: unknown) => {
+                      if (e instanceof RequestError && e.status === 409)
+                        setLatest(await request<ImportDraft>("/imports/" + current.id));
+                      throw e;
+                    });
+                    setDraft(selected);
+                    setDocument(selected.document);
+                    setReviewedConflicts(false);
+                    setLatest(null);
+                  })}>{candidate.title}</button>
+              ))}
+            </section>
+          )}
+          {!!draft.evidence.candidates?.[draft.evidence.selected ?? 0]?.conflicts?.length && (
+            <section aria-label="Conflicting source evidence">
+              <h3>Conflicting source evidence</h3>
+              {draft.evidence.candidates[draft.evidence.selected ?? 0].conflicts?.map((conflict) => (
+                <div key={conflict.field}>
+                  <h4>{conflict.field}</h4>
+                  <p>Visible source</p><ol>{conflict.visible.map((line, i) => <li key={i}>{line}</li>)}</ol>
+                  <p>Structured source</p><ol>{conflict.structured.map((line, i) => <li key={i}>{line}</li>)}</ol>
+                </div>
+              ))}
+              <label><input type="checkbox" checked={reviewedConflicts}
+                onChange={(e) => setReviewedConflicts(e.target.checked)} />
+                I reviewed the conflicting source evidence
+              </label>
+            </section>
+          )}
           <details>
             <summary>Original source text</summary>
             <ol>
@@ -286,14 +337,30 @@ export function ImportWorkspace({
             <summary>Initial extraction</summary>
             <p>{draft.original_document.title}</p>
             <ul>
-              {draft.original_document.ingredients.map((l) => (
-                <li key={l.id}>{l.text}</li>
-              ))}
+              {draft.original_document.ingredients.map((l) => {
+                const label = groupTitle(
+                  draft.original_document,
+                  "ingredients",
+                  l,
+                );
+                return (
+                  <li key={l.id}>
+                    {label && <strong>{label} · </strong>}
+                    {l.text}
+                  </li>
+                );
+              })}
             </ul>
             <ol>
-              {draft.original_document.steps.map((l) => (
-                <li key={l.id}>{l.text}</li>
-              ))}
+              {draft.original_document.steps.map((l) => {
+                const label = groupTitle(draft.original_document, "steps", l);
+                return (
+                  <li key={l.id}>
+                    {label && <strong>{label} · </strong>}
+                    {l.text}
+                  </li>
+                );
+              })}
             </ol>
           </details>
           {draft.state !== "review" && (
@@ -304,14 +371,26 @@ export function ImportWorkspace({
               )}
               <p>{draft.document.title}</p>
               <ul>
-                {draft.document.ingredients.map((l) => (
-                  <li key={l.id}>{l.text}</li>
-                ))}
+                {draft.document.ingredients.map((l) => {
+                  const label = groupTitle(draft.document, "ingredients", l);
+                  return (
+                    <li key={l.id}>
+                      {label && <strong>{label} · </strong>}
+                      {l.text}
+                    </li>
+                  );
+                })}
               </ul>
               <ol>
-                {draft.document.steps.map((l) => (
-                  <li key={l.id}>{l.text}</li>
-                ))}
+                {draft.document.steps.map((l) => {
+                  const label = groupTitle(draft.document, "steps", l);
+                  return (
+                    <li key={l.id}>
+                      {label && <strong>{label} · </strong>}
+                      {l.text}
+                    </li>
+                  );
+                })}
               </ol>
             </section>
           )}
@@ -346,12 +425,32 @@ export function ImportWorkspace({
                   {document[field].map((line, index) => (
                     <div key={line.id ?? "new-" + index}>
                       <label>
+                        {groupTitle(document, field, line) && (
+                          <span>{groupTitle(document, field, line)} · </span>
+                        )}
                         {field === "ingredients" ? "Ingredient" : "Step"}{" "}
                         {index + 1}
                         <textarea
                           value={line.text}
                           onChange={(e) =>
                             changeLine(field, index, e.target.value)
+                          }
+                        />
+                      </label>
+                      <label>
+                        Group (optional)
+                        <input
+                          value={groupTitle(document, field, line)}
+                          maxLength={300}
+                          onChange={(e) =>
+                            setDocument(
+                              updateLineGroup(
+                                document,
+                                field,
+                                index,
+                                e.target.value,
+                              ),
+                            )
                           }
                         />
                       </label>
@@ -389,15 +488,31 @@ export function ImportWorkspace({
                   <p>{latest.document.title}</p>
                   <h4>Ingredients</h4>
                   <ul>
-                    {latest.document.ingredients.map((l) => (
-                      <li key={l.id}>{l.text}</li>
-                    ))}
+                    {latest.document.ingredients.map((l) => {
+                      const label = groupTitle(
+                        latest.document,
+                        "ingredients",
+                        l,
+                      );
+                      return (
+                        <li key={l.id}>
+                          {label && <strong>{label} · </strong>}
+                          {l.text}
+                        </li>
+                      );
+                    })}
                   </ul>
                   <h4>Steps</h4>
                   <ol>
-                    {latest.document.steps.map((l) => (
-                      <li key={l.id}>{l.text}</li>
-                    ))}
+                    {latest.document.steps.map((l) => {
+                      const label = groupTitle(latest.document, "steps", l);
+                      return (
+                        <li key={l.id}>
+                          {label && <strong>{label} · </strong>}
+                          {l.text}
+                        </li>
+                      );
+                    })}
                   </ol>
                   <button
                     type="button"

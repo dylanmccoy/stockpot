@@ -8,7 +8,7 @@ from uuid import uuid4
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from platform_app.recipes import canonical_document
+from platform_app.recipes import canonical_document, is_temp_group_id
 
 SUPPORTED_VERSION = 1
 MAX_DOCUMENT_BYTES = 256_000
@@ -683,12 +683,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         items = getattr(doc, field)
         out_items: list[dict[str, Any]] = []
         for index, group in enumerate(items):
-            temporary = (
-                group.id is not None
-                and group.id.startswith("temp:")
-                and bool(group.id[5:].strip())
-                and group.id not in allowed
-            )
+            temporary = is_temp_group_id(group.id, allowed)
             if group.id is not None and group.id not in allowed and not temporary:
                 errors.append(
                     _error(
