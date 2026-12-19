@@ -69,6 +69,9 @@ def compare(before, after):
 
     before, after = aligned(before, after), aligned(after, before)
     changes = []
+    if before.get("engineering") != after.get("engineering"):
+        changes.append({"kind": "replaced", "field": "engineering",
+                        "before": before.get("engineering"), "after": after.get("engineering")})
     if before["title"] != after["title"]:
         changes.append({"kind": "title", "before": before["title"], "after": after["title"]})
 
@@ -214,6 +217,7 @@ def operation(engine, actor, recipe_id, action, payload):
                 raise HTTPException(409, "Restore the archived recipe before forking")
             target = promote_group_labels(revision(connection, recipe_id, payload.revision_id)["document"])
             target["title"] = payload.title or target["title"][:290] + " (variant)"
+            line_ids = {}
             for field, groups in (("ingredients", "ingredient_groups"), ("steps", "instruction_groups")):
                 mapping = {}
                 for group in target.get(groups, []):
@@ -221,7 +225,9 @@ def operation(engine, actor, recipe_id, action, payload):
                     group["id"] = "temp:" + uid()
                     mapping[old_id] = group["id"]
                 for line in target[field]:
-                    line["id"] = None
+                    old_id = line["id"]
+                    line["id"] = "temp:" + uid()
+                    line_ids[old_id] = line["id"]
                     if line.get("interpretation"):
                         for requirement in line["interpretation"]["requirements"]:
                             requirement["id"] = None
@@ -229,6 +235,21 @@ def operation(engine, actor, recipe_id, action, payload):
                                 choice["id"] = None
                     if line.get("group") is not None:
                         line["group"] = mapping[line["group"]]
+            graph = target.get("engineering")
+            if graph:
+                action_ids = {a["id"]: uid() for a in graph["actions"]}
+                output_ids = {o["id"]: uid() for a in graph["actions"] for o in a["outputs"]}
+                for total in graph["totals"]:
+                    total["ingredient_id"] = line_ids.get(total["ingredient_id"], total["ingredient_id"])
+                for graph_action in graph["actions"]:
+                    graph_action["step_id"] = line_ids.get(graph_action["step_id"], graph_action["step_id"])
+                    graph_action["id"] = action_ids[graph_action["id"]]
+                    graph_action["prerequisites"] = [action_ids.get(i, i) for i in graph_action["prerequisites"]]
+                    for output in graph_action["outputs"]:
+                        output["id"] = output_ids[output["id"]]
+                    for item in graph_action["inputs"]:
+                        mapping = line_ids if item["source"] == "ingredient" else output_ids
+                        item["source_id"] = mapping.get(item["source_id"], item["source_id"])
             result = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
                 document=Document.model_validate(target), reason=payload.reason), connection=connection)
             execute(connection, "UPDATE recipes SET source_revision_id = :source WHERE id = :id",

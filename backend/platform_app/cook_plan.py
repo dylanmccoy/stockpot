@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app.database import one, write_transaction
+from platform_app.engineering import resolved_inputs
 from platform_app.measurements import convert_amount, scale_factor
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
@@ -101,6 +102,28 @@ def package_details(package, convention):
 def resolve_plan(document, scale="1", selections=None):
     multiplier = factor(scale)
     selections = selections or {}
+    graph = document.get("engineering")
+    source_factors = {}
+    omitted_sources = set()
+    for line in document.get("ingredients", []):
+        reqs = (line.get("interpretation") or {}).get("requirements") or []
+        if len(reqs) == 1:
+            selected = selections.get(reqs[0].get("id"))
+            if selected:
+                selected = Selection.model_validate(selected) if isinstance(selected, dict) else selected
+                if not selected.included:
+                    omitted_sources.add(line["id"])
+                source_factors[line["id"]] = (Fraction(1) if selected.scale_mode == "fixed" else
+                    factor(selected.custom_factor) if selected.scale_mode == "custom" else multiplier)
+    try:
+        graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources) if graph else []
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    action_labels = {a["id"]: a["label"] for a in (graph or {}).get("actions", [])}
+    source_labels = {l["id"]: l["text"] for l in document.get("ingredients", [])}
+    source_labels.update({o["id"]: o["label"] for a in (graph or {}).get("actions", []) for o in a["outputs"]})
+    graph_inputs = [{**i, "omitted": i["source"] == "ingredient" and i["source_id"] in omitted_sources, "action_label": action_labels.get(i["action_id"], "Action"),
+                     "source_label": source_labels.get(i["source_id"], "Missing source")} for i in graph_inputs]
     resolved, normalized, adjustments, known = [], {}, [], set()
     convention = document.get("convention") or "us_customary"
     for line, requirement in requirements(document):
@@ -130,6 +153,13 @@ def resolve_plan(document, scale="1", selections=None):
                      if selection.scale_mode == "fixed" else factor(selection.custom_factor))
         normalized[identity] = selection.model_dump()
         food = selection.substitute or choice_label(choice)
+        if graph and graph["complete"]:
+            total = next((t for t in graph["totals"] if t["ingredient_id"] == line["id"]), None)
+            parts = [i for i in graph_inputs if i["source"] == "ingredient" and i["source_id"] == line["id"]]
+            if total and parts and all(i["resolved_quantity"] is not None for i in parts):
+                original = Fraction(total["quantity"])
+                if original:
+                    effective = sum((Fraction(i["resolved_quantity"]) for i in parts), Fraction()) / original
         amount = scale_amount(choice["amount"], effective * subfactor)
         display = convert_amount(amount, convention, "original")
         details = []
@@ -206,7 +236,8 @@ def resolve_plan(document, scale="1", selections=None):
                   or not (line.get("interpretation") or {}).get("requirements")
                   or ((line.get("interpretation") or {}).get("source_text") and
                       line["interpretation"]["source_text"] != line["text"])]
-    return {"scale": scale, "selections": normalized, "requirements": resolved, "steps": steps,
+    return {**({"engineering_inputs": graph_inputs} if graph else {}),
+            "scale": scale, "selections": normalized, "requirements": resolved, "steps": steps,
             "adjustments": [a["description"] for a in adjustments], "unresolved": unresolved, "stock": "unknown"}
 
 

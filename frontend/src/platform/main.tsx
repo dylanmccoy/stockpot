@@ -19,6 +19,7 @@ import { ImportWorkspace } from "./ImportWorkspace";
 import { HistoryPanel } from "./HistoryPanel";
 import { MeasurementPanel, type MeasurementHandle } from "./MeasurementPanel";
 import { CookPlanPanel } from "./CookPlanPanel";
+import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 
 type InterchangeView = {
   mode: "import" | "edit" | "export";
@@ -391,8 +392,14 @@ export function App() {
                         type="button"
                         onClick={() => {
                           if (reviewBlocksChange()) return;
+                          const removed = document[field][index].id;
+                          const graph = document.engineering;
+                          const affected = graph?.actions.filter(a => field === "steps" ? a.step_id === removed
+                            : a.inputs.some(i => i.source === "ingredient" && i.source_id === removed)) ?? [];
+                          if (affected.length && !window.confirm("Affected actions: " + affected.map(a => a.label).join(", ") + ". Keep as draft for repair?")) return;
                           setDocument({
                             ...document,
+                            ...(graph && affected.length ? { engineering: { ...graph, complete: false } } : {}),
                             [field]: document[field].filter(
                               (_, i) => i !== index,
                             ),
@@ -507,6 +514,7 @@ export function App() {
                   </button>
                 </section>
               )}
+              <EngineeringEditor document={document} onChange={setDocument} />
               <label>Revision reason (optional)<input value={saveReason} onChange={e => setSaveReason(e.target.value)} /></label>
               <button disabled={busy}>Save recipe</button>
               <button type="button" onClick={clearDraft}>
@@ -611,6 +619,7 @@ export function App() {
                   </>
                 );
               })()}
+              <EngineeringSummary document={current.document} />
               <CookPlanPanel key={current.id + current.revision_id} recipe={current} onUnauthorized={clearSession} />
               <MeasurementPanel key={current.id + current.revision_id} panelRef={measurementPanel} recipe={current} onUnauthorized={clearSession}
                 onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />

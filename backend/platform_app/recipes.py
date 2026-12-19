@@ -15,6 +15,7 @@ from platform_app.persistence import encode, execute, uid
 from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.measurements import Convention
+from platform_app.engineering import Engineering, normalize_graph
 
 
 class StrictModel(BaseModel):
@@ -43,6 +44,7 @@ class Document(StrictModel):
     ingredients: list[Line] = Field(default_factory=list, max_length=500)
     instruction_groups: list[Group] = Field(default_factory=list, max_length=100)
     steps: list[Line] = Field(default_factory=list, max_length=500)
+    engineering: Engineering | None = None
 
 
 class Save(StrictModel):
@@ -57,6 +59,7 @@ def canonical_document(document):
     return {
         "version": document.get("version", 1),
         "title": document["title"],
+        **({"engineering": document["engineering"]} if document.get("engineering") else {}),
         **({"convention": document["convention"]} if document.get("convention") else {}),
         "ingredient_groups": [
             {"id": g["id"], "title": g["title"]}
@@ -153,24 +156,29 @@ def normalize(document, previous):
             group["id"] = final_id
             seen.add(final_id)
         group_ids[field] = group_map
+    line_maps = {}
     for field, group_field, extra_key in (
         ("ingredients", "ingredient_groups", "unresolved"),
         ("steps", "instruction_groups", "optional"),
     ):
         allowed = {line["id"] for line in previous.get(field, [])} if previous else set()
         cleaned = []
+        line_map = {}
         for line in result[field]:
             if not line["text"].strip():
                 raise HTTPException(422, "Empty lines are not allowed")
             identity = line["id"]
-            if identity is not None and (identity not in allowed or identity in seen_input or identity in seen):
+            temporary = is_temp_group_id(identity, allowed)
+            if identity is not None and ((identity not in allowed and not temporary) or identity in seen_input or identity in seen):
                 raise HTTPException(422, "Duplicate or foreign line identity")
             group_ref = line["group"]
             if group_ref is not None:
                 if group_ref not in group_ids[group_field]:
                     raise HTTPException(422, "Unknown group reference")
                 group_ref = group_ids[group_field][group_ref]
-            final_id = identity or uid()
+            final_id = uid() if temporary else identity or uid()
+            if identity is not None:
+                line_map[identity] = final_id
             if identity is not None:
                 seen_input.add(identity)
             seen.add(final_id)
@@ -189,6 +197,15 @@ def normalize(document, previous):
                 **({"interpretation": interpretation} if interpretation else {}),
             })
         result[field] = cleaned
+        line_maps[field] = {**{line["id"]: line["id"] for line in cleaned}, **line_map}
+    try:
+        graph = normalize_graph(document.engineering, line_maps["ingredients"], line_maps["steps"], result)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if graph is None:
+        result.pop("engineering", None)
+    else:
+        result["engineering"] = graph
     return result
 
 
@@ -290,7 +307,7 @@ def lookup_operation(connection, actor, operation_id, fingerprint):
 
 def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, restore_revision=None, reason=None):
     fingerprint = hashlib.sha256(encode({
-        "recipe_id": recipe_id, **payload.model_dump(exclude={"reason"}),
+        "recipe_id": recipe_id, **payload.model_dump(exclude={"reason": True, **({"document": {"engineering"}} if payload.document.engineering is None else {})}),
         **({"reason": payload.reason} if payload.reason is not None else {}),
         **({"restore_revision": restore_revision, "reason": reason} if restore_revision else {})
     }).encode()).hexdigest()

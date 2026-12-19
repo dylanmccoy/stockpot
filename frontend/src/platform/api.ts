@@ -8,7 +8,29 @@ export type Line = {
   optional?: boolean;
   interpretation?: Interpretation | null;
 };
+export type EngineeringInput = {
+  source: "ingredient" | "output";
+  source_id: string;
+  quantity?: string;
+  remainder?: boolean;
+  scale_mode?: "proportional" | "fixed" | "custom";
+  custom_factor?: string;
+  reference?: string;
+  fraction?: string;
+};
+export type EngineeringAction = {
+  id: string; step_id: string; label: string; prerequisites: string[];
+  inputs: EngineeringInput[]; outputs: Array<{ id: string; label: string; quantity?: string; unit?: string; reference?: string }>;
+  equipment?: string; temperature?: string; active_minutes?: string; passive_minutes?: string;
+  cue?: string; optional?: boolean;
+};
+export type Engineering = {
+  complete: boolean;
+  totals: Array<{ ingredient_id: string; quantity: string; unit: string }>;
+  actions: EngineeringAction[];
+};
 export type Document = {
+  engineering?: Engineering | null;
   version: 1;
   title: string;
   convention?: "us_customary" | "metric" | "uk" | null;
@@ -129,7 +151,12 @@ export function reconcileDraftWithLatest(
       groups: [...(latest[groupField] ?? []), ...keptTempGroups],
       lines: draft[field].map((line) => ({
         ...line,
-        id: ids.has(line.id) ? line.id : null,
+        ...(draft.engineering && !ids.has(line.id) && line.interpretation ? {
+          interpretation: { ...line.interpretation, requirements: line.interpretation.requirements.map(r => ({
+            ...r, id: undefined, choices: r.choices.map(c => ({ ...c, id: undefined }))
+          })) }
+        } : {}),
+        id: ids.has(line.id) ? line.id : draft.engineering && line.id ? (line.id.startsWith("temp:") ? line.id : "temp:" + line.id) : null,
         group:
           line.group && allowedGroupIds.has(line.group) ? line.group : null,
       })),
@@ -137,8 +164,18 @@ export function reconcileDraftWithLatest(
   };
   const ingredients = preserve("ingredients", "ingredient_groups");
   const steps = preserve("steps", "instruction_groups");
+  const remap = new Map<string, string>();
+  for (const [before, after] of [[draft.ingredients, ingredients.lines], [draft.steps, steps.lines]]) {
+    before.forEach((line, i) => { if (line.id && after[i].id) remap.set(line.id, after[i].id!); });
+  }
+  const graph = draft.engineering;
   return canonicalizeDraftGroups({
     ...draft,
+    ...(graph ? { engineering: { ...graph,
+      totals: graph.totals.map(t => ({ ...t, ingredient_id: remap.get(t.ingredient_id) ?? t.ingredient_id })),
+      actions: graph.actions.map(a => ({ ...a, step_id: remap.get(a.step_id) ?? a.step_id,
+        inputs: a.inputs.map(i => i.source === "ingredient" ? { ...i, source_id: remap.get(i.source_id) ?? i.source_id } : i) })),
+    } } : {}),
     ingredient_groups: ingredients.groups,
     instruction_groups: steps.groups,
     ingredients: ingredients.lines,

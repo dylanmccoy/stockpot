@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from platform_app.ingredient_models import Interpretation, Requirement, identify_interpretation
 from platform_app.recipes import canonical_document, is_temp_group_id
+from platform_app.engineering import Engineering, normalize_graph
 from platform_app.measurements import Convention
 
 SUPPORTED_VERSION = 1
@@ -514,6 +515,7 @@ class InterchangeDocument(StrictInterchangeModel):
     ingredients: list[InterchangeIngredient] = Field(default_factory=list, max_length=MAX_ITEMS)
     instruction_groups: list[InterchangeGroup] = Field(default_factory=list, max_length=MAX_GROUPS)
     steps: list[InterchangeStep] = Field(default_factory=list, max_length=MAX_ITEMS)
+    engineering: Engineering | None = None
 
     @model_validator(mode="after")
     def check_core(self) -> "InterchangeDocument":
@@ -613,6 +615,11 @@ def _validate_references(doc: InterchangeDocument) -> list[dict[str, str]]:
                 )
             )
 
+    if doc.engineering:
+        for index, action in enumerate(doc.engineering.actions):
+            register_id(action.id, f"engineering.actions[{index}].id")
+            for n, output in enumerate(action.outputs):
+                register_id(output.id, f"engineering.actions[{index}].outputs[{n}].id")
     return errors
 
 
@@ -700,8 +707,32 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
         }
         for s in doc.steps
     ]
+    graph_model = doc.engineering
+    if graph_model:
+        graph_data = graph_model.model_dump(exclude_none=True)
+        action_ids = {a["id"]: _uid() for a in graph_data["actions"]}
+        output_ids = {o["id"]: _uid() for a in graph_data["actions"] for o in a["outputs"]}
+        id_map.update(action_ids)
+        id_map.update(output_ids)
+        for action in graph_data["actions"]:
+            action["id"] = action_ids[action["id"]]
+            action["prerequisites"] = [action_ids.get(i, i) for i in action["prerequisites"]]
+            for output in action["outputs"]:
+                output["id"] = output_ids[output["id"]]
+            for item in action["inputs"]:
+                if item["source"] == "output":
+                    item["source_id"] = output_ids.get(item["source_id"], item["source_id"])
+        graph_model = Engineering.model_validate(graph_data)
+    try:
+        graph = normalize_graph(graph_model,
+            {old.id: new["id"] for old, new in zip(doc.ingredients, ingredients) if old.id},
+            {old.id: new["id"] for old, new in zip(doc.steps, steps) if old.id},
+            {"ingredients": ingredients, "steps": steps, "convention": doc.convention})
+    except ValueError as exc:
+        raise InterchangeError([_error("engineering", str(exc), "Repair the action links and allocations.")]) from exc
     return (
         {
+            **({"engineering": graph} if graph else {}),
             "version": SUPPORTED_VERSION,
             "title": doc.title,
             **({"convention": doc.convention} if doc.convention else {}),
@@ -755,7 +786,15 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         items = getattr(doc, field)
         out_items = []
         for index, item in enumerate(items):
-            if item.id is not None and item.id not in allowed:
+            referenced = set()
+            if doc.engineering:
+                if field == "ingredients":
+                    referenced.update(t.ingredient_id for t in doc.engineering.totals)
+                    referenced.update(i.source_id for a in doc.engineering.actions for i in a.inputs if i.source == "ingredient")
+                else:
+                    referenced.update(a.step_id for a in doc.engineering.actions)
+            temporary = is_temp_group_id(item.id, allowed) and item.id in referenced
+            if item.id is not None and item.id not in allowed and not temporary:
                 errors.append(
                     _error(
                         f"{field}[{index}].id",
@@ -764,7 +803,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
                     )
                 )
                 continue
-            final_id = item.id or _uid()
+            final_id = _uid() if temporary else item.id or _uid()
             group_id = group_maps[group_field].get(item.group) if item.group is not None else None
             interpretation = None
             if field == "ingredients" and item.interpretation:
@@ -814,6 +853,16 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         "steps": out_lines["steps"],
     }
 
+    try:
+        graph = normalize_graph(doc.engineering,
+            {old.id: new["id"] for old, new in zip(doc.ingredients, out_lines["ingredients"]) if old.id},
+            {old.id: new["id"] for old, new in zip(doc.steps, out_lines["steps"]) if old.id},
+            {"ingredients": out_lines["ingredients"], "steps": out_lines["steps"], "convention": doc.convention})
+        if graph:
+            normalized["engineering"] = graph
+    except ValueError as exc:
+        errors.append(_error("engineering", str(exc), "Repair the action links and allocations."))
+        raise InterchangeError(errors)
     previous_canonical = canonical_document(previous)
 
     def diff_counts(field: str) -> dict[str, int]:
@@ -851,6 +900,8 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
         "version": SUPPORTED_VERSION,
         "title": document["title"],
     }
+    if document.get("engineering"):
+        payload["engineering"] = document["engineering"]
     if document.get("convention"):
         payload["convention"] = document["convention"]
     ingredient_groups = [

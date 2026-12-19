@@ -15,6 +15,7 @@ type Plan = {
   version: number; revision_id: string; current_revision: string; scale: string;
   selections: Record<string, Selection>; requirements: Requirement[];
   steps: Array<{ id: string; text: string; planned_text: string; adjustments: string[] }>;
+  engineering_inputs?: Array<{ action_id: string; source: string; source_id: string; resolved_quantity: string | null; action_label: string; source_label: string; omitted?: boolean }>;
   adjustments: string[];
   unresolved: Array<{ line_id: string; text: string; fragments?: string[] }>;
 };
@@ -93,6 +94,13 @@ export function CookPlanPanel({ recipe, onUnauthorized }: { recipe: Recipe; onUn
         {plan.revision_id !== plan.current_revision && <p role="status">This plan uses an earlier recipe revision. Discard it to use the latest.</p>}
         <fieldset disabled={busy}><legend>Plan settings</legend>
           <label>Cooking scale<input value={scale} maxLength={20} onChange={e => { setScale(e.target.value); setDirty(true); setMessage(""); }} /></label>
+          {plan.engineering_inputs && <section aria-label="Scaled action allocations">
+            <h4>Action allocations</h4>
+            {plan.engineering_inputs.map((item, i) => <p key={i}>
+              {item.action_label} · {item.source_label}
+              {" "}{item.omitted ? "Omitted" : item.resolved_quantity ?? "Unknown quantity"}
+            </p>)}
+          </section>}
           {plan.requirements.map((req, index) => {
             const s = selections[req.id];
             if (!s) return null;
