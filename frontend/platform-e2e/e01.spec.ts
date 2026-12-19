@@ -9,9 +9,9 @@ test("engineering actions save and reopen with prose and allocations", async ({ 
   await page.getByRole("button", { name: "Register" }).press("Enter");
   await page.getByRole("button", { name: "New recipe" }).press("Enter");
   await page.getByLabel("Title").fill("Pancakes");
-  await page.getByRole("button", { name: "Add ingredients" }).press("Enter");
+  await page.getByRole("button", { name: "Add ingredient" }).press("Enter");
   await page.getByLabel("Ingredient 1", { exact: true }).fill("100 g flour");
-  await page.getByRole("button", { name: "Add steps" }).press("Enter");
+  await page.getByRole("button", { name: "Add step" }).press("Enter");
   await page.getByLabel("Step 1", { exact: true }).fill("Mix flour.");
   await page.getByRole("button", { name: "Add engineering actions" }).press("Enter");
   await page.getByRole("button", { name: "Add action" }).press("Enter");

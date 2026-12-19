@@ -1,5 +1,6 @@
 """Revision-owned engineering actions and allocation validation."""
 from fractions import Fraction
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -12,6 +13,8 @@ class GraphModel(BaseModel):
 def normalize_quantity(value):
     if value is None:
         return value
+    if not isinstance(value, str) or len(value) > 32 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+|/[0-9]+)?", value):
+        raise ValueError("Use a nonnegative number or fraction")
     try:
         number = Fraction(value)
     except (ValueError, ZeroDivisionError) as exc:
@@ -38,6 +41,7 @@ class Input(GraphModel):
     remainder: bool = False
     scale_mode: Literal["proportional", "fixed", "custom"] = "proportional"
     custom_factor: str | None = Field(default=None, max_length=32)
+    reference: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,12}$")
     _quantity = field_validator("quantity", "custom_factor")(normalize_quantity)
 
 
@@ -72,7 +76,7 @@ class Engineering(GraphModel):
     actions: list[Action] = Field(default_factory=list, max_length=500)
 
 
-def normalize_graph(graph, ingredient_map, step_map):
+def normalize_graph(graph, ingredient_map, step_map, document=None):
     if graph is None:
         return None
     data = graph.model_dump(exclude_none=True)
@@ -83,13 +87,15 @@ def normalize_graph(graph, ingredient_map, step_map):
         for item in action["inputs"]:
             if item["source"] == "ingredient":
                 item["source_id"] = ingredient_map.get(item["source_id"], item["source_id"])
-    validate_graph(data, set(ingredient_map.values()), set(step_map.values()))
+    validate_graph(data, set(ingredient_map.values()), set(step_map.values()), document)
     return data
 
 
-def validate_graph(graph, ingredients, steps):
+def validate_graph(graph, ingredients, steps, document=None):
     actions = graph["actions"]
     complete = graph["complete"]
+    if sum(1 + len(a["inputs"]) + len(a["outputs"]) + len(a["prerequisites"]) for a in actions) > 5000:
+        raise ValueError("Engineering graph exceeds 5000 actions and links")
     ids = [a["id"] for a in actions]
     outputs = [(o["id"], a["id"], o) for a in actions for o in a["outputs"]]
     output_map = {key: (owner, obj) for key, owner, obj in outputs}
@@ -109,6 +115,25 @@ def validate_graph(graph, ingredients, steps):
     for key, (_, output) in output_map.items():
         if output.get("quantity") is not None:
             totals[("output", key)] = Fraction(output["quantity"])
+    if complete and document:
+        from platform_app.measurements import unit_info
+        convention = document.get("convention") or "us_customary"
+        lines = {l["id"]: l for l in document.get("ingredients", [])}
+        for total in graph["totals"]:
+            line = lines.get(total["ingredient_id"], {})
+            requirements = (line.get("interpretation") or {}).get("requirements") or []
+            if len(requirements) != 1:
+                continue
+            for choice in requirements[0]["choices"]:
+                amount = choice["amount"]
+                if not amount.get("value") or amount.get("sum"):
+                    raise ValueError("Engineering total needs an exact ingredient amount")
+                a, b = unit_info(amount.get("unit"), convention), unit_info(total["unit"], convention)
+                if not a or not b or a[1] != b[1] or Fraction(amount["value"]) * a[2] != Fraction(total["quantity"]) * b[2]:
+                    raise ValueError("Engineering total disagrees with ingredient amount or unit")
+    order = {line["id"]: n for n, line in enumerate((document or {}).get("steps", []))}
+    action_order = {a["id"]: n for n, a in enumerate(actions)}
+    step_for = {a["id"]: a["step_id"] for a in actions}
     edges = {identity: set() for identity in ids}
     allocations = {}
     for action in actions:
@@ -126,6 +151,8 @@ def validate_graph(graph, ingredients, steps):
             known = key[1] in (ingredients if key[0] == "ingredient" else output_map)
             if complete and not known:
                 raise ValueError("Unknown input source")
+            if complete and key[0] == "ingredient" and key not in totals:
+                raise ValueError("Ingredient allocation requires a declared total")
             if key[0] == "output" and key[1] in output_map:
                 edges[identity].add(output_map[key[1]][0])
             if item.get("remainder") and item.get("quantity") is not None:
@@ -133,6 +160,12 @@ def validate_graph(graph, ingredients, steps):
             if item.get("scale_mode") == "custom" and not item.get("custom_factor"):
                 raise ValueError("Custom scaling requires a factor")
             allocations.setdefault(key, []).append(item)
+    if complete and order:
+        for action, priors in edges.items():
+            for prior in priors:
+                a, b = order.get(step_for[prior]), order.get(step_for[action])
+                if a is not None and b is not None and (a > b or (a == b and action_order[prior] > action_order[action])):
+                    raise ValueError("Prose order violates an action dependency")
     visiting, visited = set(), set()
 
     def visit(identity):
@@ -151,7 +184,7 @@ def validate_graph(graph, ingredients, steps):
     for key, items in allocations.items():
         remainders = sum(bool(item.get("remainder")) for item in items)
         amounts = sum((Fraction(item["quantity"]) for item in items if item.get("quantity") is not None), Fraction())
-        if remainders > 1 or (key in totals and amounts > totals[key]):
+        if complete and (remainders > 1 or (key in totals and amounts > totals[key])):
             raise ValueError("Invalid allocation or excess quantity")
         if complete and key in totals and not remainders and all(i.get("quantity") is not None for i in items) and amounts != totals[key]:
             raise ValueError("Complete allocation must match its total or include a remainder")
@@ -164,22 +197,34 @@ def validate_graph(graph, ingredients, steps):
 
 
 def resolved_inputs(graph, multiplier="1"):
-    """Resolve remainders and scaling without adding internal outputs to shopping."""
+    """Resolve allocations against scaled totals, preserving fixed and custom portions."""
     factor = Fraction(multiplier)
-    totals = {("ingredient", t["ingredient_id"]): Fraction(t["quantity"]) for t in graph["totals"]}
-    totals.update({("output", o["id"]): Fraction(o["quantity"]) for a in graph["actions"] for o in a["outputs"] if o.get("quantity") is not None})
-    used = {}
+    totals = {("ingredient", t["ingredient_id"]): Fraction(t["quantity"]) * factor for t in graph["totals"]}
+    totals.update({("output", o["id"]): Fraction(o["quantity"]) * factor
+                   for a in graph["actions"] for o in a["outputs"] if o.get("quantity") is not None})
+    explicit = {}
     result = []
     for action in graph["actions"]:
         for item in action["inputs"]:
             key = (item["source"], item["source_id"])
             if item.get("remainder"):
-                explicit = sum((Fraction(i["quantity"]) for a in graph["actions"] for i in a["inputs"] if (i["source"], i["source_id"]) == key and i.get("quantity") is not None), Fraction())
-                amount = totals[key] - explicit if key in totals else None
-            else:
-                amount = Fraction(item["quantity"]) if item.get("quantity") is not None else None
+                continue
+            amount = Fraction(item["quantity"]) if item.get("quantity") is not None else None
             mode = item.get("scale_mode", "proportional")
             scale = 1 if mode == "fixed" else Fraction(item["custom_factor"]) if mode == "custom" else factor
-            used[key] = True
-            result.append({"action_id": action["id"], **item, "resolved_quantity": str(amount * scale) if amount is not None else None})
+            if amount is not None:
+                explicit[key] = explicit.get(key, Fraction()) + amount * scale
+    for action in graph["actions"]:
+        for item in action["inputs"]:
+            key = (item["source"], item["source_id"])
+            if item.get("remainder"):
+                amount = totals[key] - explicit.get(key, Fraction()) if key in totals else None
+                if amount is not None and amount < 0:
+                    raise ValueError("Scaled allocations exceed the total")
+            else:
+                amount = Fraction(item["quantity"]) if item.get("quantity") is not None else None
+                mode = item.get("scale_mode", "proportional")
+                scale = 1 if mode == "fixed" else Fraction(item["custom_factor"]) if mode == "custom" else factor
+                amount = amount * scale if amount is not None else None
+            result.append({"action_id": action["id"], **item, "resolved_quantity": str(amount) if amount is not None else None})
     return result

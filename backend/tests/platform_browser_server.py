@@ -1,5 +1,6 @@
 """Disposable loopback server for Playwright. Never uses a household database."""
 
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -22,7 +23,7 @@ def main():
     with TemporaryDirectory(prefix="stockpot-platform-browser-") as directory:
         app = create_app(Path(directory) / "platform.sqlite", "p01-fixture")
         try:
-            uvicorn.run(app, host="127.0.0.1", port=8019)
+            uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PLATFORM_TEST_API_PORT", "8019")))
         finally:
             app.state.engine.dispose()
 

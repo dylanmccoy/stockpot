@@ -199,7 +199,7 @@ def normalize(document, previous):
         result[field] = cleaned
         line_maps[field] = {**{line["id"]: line["id"] for line in cleaned}, **line_map}
     try:
-        graph = normalize_graph(document.engineering, line_maps["ingredients"], line_maps["steps"])
+        graph = normalize_graph(document.engineering, line_maps["ingredients"], line_maps["steps"], result)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if graph is None:

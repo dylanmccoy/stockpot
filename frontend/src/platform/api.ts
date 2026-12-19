@@ -15,6 +15,7 @@ export type EngineeringInput = {
   remainder?: boolean;
   scale_mode?: "proportional" | "fixed" | "custom";
   custom_factor?: string;
+  reference?: string;
 };
 export type EngineeringAction = {
   id: string; step_id: string; label: string; prerequisites: string[];

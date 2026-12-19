@@ -81,6 +81,14 @@ export function EngineeringEditor({ document: doc, onChange }: {
           const change = (patch: Partial<EngineeringInput>) => editAction(a.id, {
             inputs: a.inputs.map((v, n) => n === i ? { ...v, ...patch } : v) });
           return <div key={i}>
+            <label>Linked source <select value={input.source + ":" + input.source_id} onChange={e => {
+              const next = sources.find(s => s.source + ":" + s.id === e.target.value);
+              if (next) change({ source: next.source, source_id: next.id });
+            }}>
+              {!sources.some(s => s.source === input.source && s.id === input.source_id) &&
+                <option value={input.source + ":" + input.source_id}>Missing source</option>}
+              {sources.map(s => <option key={s.source + s.id} value={s.source + ":" + s.id}>{s.label}</option>)}
+            </select></label>
             <span>{sources.find(s => s.source === input.source && s.id === input.source_id)?.label ?? "Missing source"}</span>
             <label>Quantity <input value={input.quantity ?? ""} disabled={!!input.remainder}
               onChange={e => change({ quantity: e.target.value || undefined })} /></label>
@@ -92,6 +100,13 @@ export function EngineeringEditor({ document: doc, onChange }: {
             </select></label>
             {input.scale_mode === "custom" && <label>Factor <input value={input.custom_factor ?? ""}
               onChange={e => change({ custom_factor: e.target.value })} /></label>}
+            <label>Inline reference <input maxLength={12} value={input.reference ?? ""}
+              onChange={e => change({ reference: e.target.value || undefined })} /></label>
+            <button type="button" disabled={!input.reference} onClick={() => {
+              const step = doc.steps.find(l => l.id === a.step_id);
+              if (step) onChange({ ...doc, steps: doc.steps.map(l => l.id === step.id
+                ? { ...l, text: l.text + " [" + input.reference + "]" } : l) });
+            }}>Insert input reference in prose</button>
             <button type="button" onClick={() => editAction(a.id, { inputs: a.inputs.filter((_, n) => n !== i) })}>Remove input</button>
           </div>;
         })}
@@ -107,7 +122,12 @@ export function EngineeringEditor({ document: doc, onChange }: {
             if (step) onChange({ ...doc, steps: doc.steps.map(l => l.id === step.id
               ? { ...l, text: l.text + " [" + o.reference + "]" } : l) });
           }}>Insert reference in prose</button>
-          <button type="button" onClick={() => editAction(a.id, { outputs: a.outputs.filter((_, n) => n !== i) })}>Remove result</button>
+          <button type="button" onClick={() => {
+            const affected = graph.actions.filter(v => v.inputs.some(i => i.source === "output" && i.source_id === o.id));
+            if (affected.length && !window.confirm("Affected actions: " + affected.map(v => v.label).join(", ") + ". Keep as draft for repair?")) return;
+            update({ ...graph, complete: affected.length ? false : graph.complete, actions: graph.actions.map(v =>
+              v.id === a.id ? { ...v, outputs: v.outputs.filter((_, n) => n !== i) } : v) });
+          }}>Remove result</button>
         </div>)}
         <button type="button" onClick={() => editAction(a.id, {
           outputs: [...a.outputs, { id: crypto.randomUUID(), label: "Result" }]
@@ -116,7 +136,12 @@ export function EngineeringEditor({ document: doc, onChange }: {
       {graph.actions.some(other => other.prerequisites.includes(a.id) ||
         other.inputs.some(i => i.source === "output" && a.outputs.some(o => o.id === i.source_id))) &&
         <p>Other actions depend on this action or its results. Repair those links before completing the graph.</p>}
-      <button type="button" onClick={() => update({ ...graph, actions: graph.actions.filter(v => v.id !== a.id) })}>Remove action</button>
+      <button type="button" onClick={() => {
+        const affected = graph.actions.filter(v => v.prerequisites.includes(a.id) ||
+          v.inputs.some(i => i.source === "output" && a.outputs.some(o => o.id === i.source_id)));
+        if (affected.length && !window.confirm("Affected actions: " + affected.map(v => v.label).join(", ") + ". Keep as draft for repair?")) return;
+        update({ ...graph, complete: affected.length ? false : graph.complete, actions: graph.actions.filter(v => v.id !== a.id) });
+      }}>Remove action</button>
     </fieldset>)}
     <button type="button" disabled={!doc.steps.length || doc.steps.some(l => !l.id)} onClick={() => update({ ...graph,
       actions: [...graph.actions, { id: crypto.randomUUID(), step_id: doc.steps[0].id ?? "",
@@ -135,9 +160,14 @@ export function EngineeringSummary({ document: doc }: { document: Document }) {
   return <section aria-label="Engineering actions">
     <h3>Engineering actions</h3>
     {!graph.complete && <p>Draft graph</p>}
-    <ol>{graph.actions.map(a => <li key={a.id}>
+    <ol>{graph.actions.map(a => <li key={a.id} id={"engineering-action-" + a.id}>
       <strong>{a.label}</strong> — {doc.steps.find(s => s.id === a.step_id)?.text ?? "Missing step"}
-      <ul>{a.inputs.map((input, i) => <li key={i}>{label(input.source, input.source_id)} {input.remainder ? "(remainder)" : input.quantity ?? ""}</li>)}
+      <ul>{a.inputs.map((input, i) => <li key={i}>
+        {input.source === "output" && graph.actions.some(v => v.outputs.some(o => o.id === input.source_id))
+          ? <a href={"#engineering-action-" + graph.actions.find(v => v.outputs.some(o => o.id === input.source_id))!.id}>
+            {label(input.source, input.source_id)}</a> : label(input.source, input.source_id)}
+        {input.reference && " [" + input.reference + "]"} {input.remainder ? "(remainder)" : input.quantity ?? ""}
+      </li>)}
         {a.outputs.map(o => <li key={o.id}>Result {o.label} {o.reference && "[" + o.reference + "]"}</li>)}</ul>
       {[a.equipment, a.temperature, a.active_minutes !== undefined && "Active " + a.active_minutes + " min",
         a.passive_minutes !== undefined && "Passive " + a.passive_minutes + " min", a.cue].filter(Boolean).join(" · ")}

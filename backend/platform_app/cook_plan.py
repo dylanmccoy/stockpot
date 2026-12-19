@@ -102,6 +102,16 @@ def package_details(package, convention):
 def resolve_plan(document, scale="1", selections=None):
     multiplier = factor(scale)
     selections = selections or {}
+    graph = document.get("engineering")
+    try:
+        graph_inputs = resolved_inputs(graph, scale) if graph else []
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    action_labels = {a["id"]: a["label"] for a in (graph or {}).get("actions", [])}
+    source_labels = {l["id"]: l["text"] for l in document.get("ingredients", [])}
+    source_labels.update({o["id"]: o["label"] for a in (graph or {}).get("actions", []) for o in a["outputs"]})
+    graph_inputs = [{**i, "action_label": action_labels.get(i["action_id"], "Action"),
+                     "source_label": source_labels.get(i["source_id"], "Missing source")} for i in graph_inputs]
     resolved, normalized, adjustments, known = [], {}, [], set()
     convention = document.get("convention") or "us_customary"
     for line, requirement in requirements(document):
@@ -131,6 +141,13 @@ def resolve_plan(document, scale="1", selections=None):
                      if selection.scale_mode == "fixed" else factor(selection.custom_factor))
         normalized[identity] = selection.model_dump()
         food = selection.substitute or choice_label(choice)
+        if graph and graph["complete"] and selection.scale_mode == "normal":
+            total = next((t for t in graph["totals"] if t["ingredient_id"] == line["id"]), None)
+            parts = [i for i in graph_inputs if i["source"] == "ingredient" and i["source_id"] == line["id"]]
+            if total and parts and all(i["resolved_quantity"] is not None for i in parts):
+                original = Fraction(total["quantity"])
+                if original:
+                    effective = sum((Fraction(i["resolved_quantity"]) for i in parts), Fraction()) / original
         amount = scale_amount(choice["amount"], effective * subfactor)
         display = convert_amount(amount, convention, "original")
         details = []
@@ -207,8 +224,7 @@ def resolve_plan(document, scale="1", selections=None):
                   or not (line.get("interpretation") or {}).get("requirements")
                   or ((line.get("interpretation") or {}).get("source_text") and
                       line["interpretation"]["source_text"] != line["text"])]
-    graph = document.get("engineering")
-    return {**({"engineering_inputs": resolved_inputs(graph, scale)} if graph else {}),
+    return {**({"engineering_inputs": graph_inputs} if graph else {}),
             "scale": scale, "selections": normalized, "requirements": resolved, "steps": steps,
             "adjustments": [a["description"] for a in adjustments], "unresolved": unresolved, "stock": "unknown"}
 

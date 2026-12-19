@@ -96,7 +96,8 @@ def test_carbonara_round_trip_and_scaled_reservation_is_not_a_purchase(tmp_path)
             assert imported.status_code == 201, imported.text
             graph = imported.json()["document"]["engineering"]
             assert graph["totals"][0]["ingredient_id"] != recipe["document"]["ingredients"][0]["id"]
-            assert graph["actions"][1]["inputs"][0]["source_id"] == "reserved"
+            assert graph["actions"][1]["inputs"][0]["source_id"] == graph["actions"][0]["outputs"][0]["id"]
+            assert graph["actions"][0]["outputs"][0]["id"] != "reserved"
             assert graph["actions"][0]["step_id"] == imported.json()["document"]["steps"][0]["id"]
 
 
@@ -115,3 +116,76 @@ def test_unknown_split_and_invalid_references_require_draft():
     graph["actions"][0]["inputs"] = [{"source": "output", "source_id": "missing"}]
     with pytest.raises(ValueError, match="Unknown input"):
         validate_graph(graph, {"flour"}, {"step"})
+
+def test_graph_fork_history_scaling_and_validation(tmp_path):
+    from platform_app.cook_plan import resolve_plan
+    from platform_app.history import compare
+    with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
+        token = client.post("/api/register", json={"username": "alice", "password": "password123"},
+                            headers={"X-Registration-Code": "fixture"}).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+        doc = document()
+        doc["ingredients"][0]["interpretation"] = {"requirements": [{"choices": [
+            {"food": "flour", "amount": {"value": "100", "unit": "g"}}]}]}
+        doc["engineering"]["actions"][0]["inputs"][0]["scale_mode"] = "fixed"
+        created = client.post("/api/recipes", headers=headers, json={"operation_id": "create", "document": doc}).json()
+        plan = resolve_plan(created["document"], "2")
+        assert [i["resolved_quantity"] for i in plan["engineering_inputs"]][:2] == ["60", "140"]
+        assert plan["requirements"][0]["amount"]["value"] == "200"
+        changed = {**created["document"], "engineering": {**created["document"]["engineering"], "complete": False}}
+        assert any(c.get("field") == "engineering" for c in compare(created["document"], changed))
+        url = "/api/recipes/" + created["id"]
+        fork = client.post(url + "/fork", headers=headers, json={"operation_id": "fork",
+            "base_revision": created["revision_id"], "revision_id": created["revision_id"], "title": "Variant"})
+        assert fork.status_code == 201, fork.text
+        target = fork.json()["document"]
+        assert target["engineering"]["totals"][0]["ingredient_id"] == target["ingredients"][0]["id"]
+        assert target["engineering"]["actions"][0]["step_id"] == target["steps"][0]["id"]
+        bad = document()
+        bad["engineering"]["totals"][0]["quantity"] = "1e1000000000"
+        assert client.post("/api/recipes", headers=headers, json={"operation_id": "bad", "document": bad}).status_code == 422
+        bad = document()
+        bad["ingredients"][0]["interpretation"] = {"requirements": [{"choices": [
+            {"food": "flour", "amount": {"value": "100", "unit": "g"}}]}]}
+        bad["engineering"]["totals"][0]["unit"] = "ml"
+        assert client.post("/api/recipes", headers=headers, json={"operation_id": "bad2", "document": bad}).status_code == 422
+
+def test_pancake_parallel_steps_reorder_stale_and_format_only_edit(tmp_path):
+    import json
+    with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
+        token = client.post("/api/register", json={"username": "alice", "password": "password123"},
+                            headers={"X-Registration-Code": "fixture"}).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+        doc = {
+            "title": "Pancakes",
+            "ingredients": [{"id": "temp:flour", "text": "100 g flour"}, {"id": "temp:milk", "text": "200 ml milk"}],
+            "steps": [{"id": "temp:heat", "text": "Preheat pan."}, {"id": "temp:dry", "text": "Mix dry ingredients."},
+                      {"id": "temp:wet", "text": "Mix wet ingredients."}, {"id": "temp:combine", "text": "Combine mixtures."}],
+            "engineering": {"complete": True, "totals": [
+                {"ingredient_id": "temp:flour", "quantity": "100", "unit": "g"},
+                {"ingredient_id": "temp:milk", "quantity": "200", "unit": "ml"}], "actions": [
+                {"id": "heat", "step_id": "temp:heat", "label": "Preheat", "passive_minutes": "5"},
+                {"id": "dry", "step_id": "temp:dry", "label": "Dry", "inputs": [
+                    {"source": "ingredient", "source_id": "temp:flour", "remainder": True}],
+                 "outputs": [{"id": "dry-out", "label": "Dry mix"}]},
+                {"id": "wet", "step_id": "temp:wet", "label": "Wet", "inputs": [
+                    {"source": "ingredient", "source_id": "temp:milk", "remainder": True}],
+                 "outputs": [{"id": "wet-out", "label": "Wet mix"}]},
+                {"id": "combine", "step_id": "temp:combine", "label": "Combine", "inputs": [
+                    {"source": "output", "source_id": "dry-out"}, {"source": "output", "source_id": "wet-out"}]}]}}
+        response = client.post("/api/recipes", headers=headers, json={"operation_id": "create", "document": doc})
+        assert response.status_code == 201, response.text
+        recipe = response.json()
+        url = "/api/recipes/" + recipe["id"]
+        export = client.get(url + "/export?format=json", headers=headers).json()["content"]
+        formatted = json.dumps(json.loads(export), indent=4)
+        noop = client.put(url + "/interchange", headers=headers, json={"operation_id": "format", "format": "json",
+            "content": formatted, "base_revision": recipe["revision_id"]})
+        assert noop.status_code == 200 and noop.json()["revision_id"] == recipe["revision_id"]
+        changed = recipe["document"]
+        changed["ingredients"].reverse()
+        saved = client.put(url, headers=headers, json={"operation_id": "reorder", "base_revision": recipe["revision_id"], "document": changed})
+        assert saved.status_code == 200
+        assert client.put(url, headers=headers, json={"operation_id": "stale", "base_revision": recipe["revision_id"], "document": changed}).status_code == 409
+        changed["steps"] = list(reversed(changed["steps"]))
+        assert client.put(url, headers=headers, json={"operation_id": "bad-order", "base_revision": saved.json()["revision_id"], "document": changed}).status_code == 422

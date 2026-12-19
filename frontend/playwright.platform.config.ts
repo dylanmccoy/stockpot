@@ -1,21 +1,27 @@
 import { defineConfig } from "@playwright/test";
 
+const apiPort = process.env.PLATFORM_TEST_API_PORT || "8019";
+const webPort = process.env.PLATFORM_TEST_WEB_PORT || "5179";
+const apiUrl = "http://127.0.0.1:" + apiPort;
+const webUrl = "http://127.0.0.1:" + webPort;
+
 export default defineConfig({
   testDir: "./platform-e2e",
-  use: { baseURL: "http://127.0.0.1:5179", browserName: "chromium" },
+  use: { baseURL: webUrl, browserName: "chromium" },
   webServer: [
     {
       command:
         process.env.PLATFORM_TEST_API_COMMAND ||
         "uv run python -m tests.platform_browser_server",
       cwd: "../backend",
-      url: "http://127.0.0.1:8019/docs",
+      url: apiUrl + "/docs",
       reuseExistingServer: false,
     },
     {
       command:
-        "node node_modules/vite/bin/vite.js --config vite.platform.config.ts",
-      url: "http://127.0.0.1:5179/platform.html",
+        "node node_modules/vite/bin/vite.js --config vite.platform.config.ts --port " + webPort,
+      url: webUrl + "/platform.html",
+      env: { PLATFORM_API_TARGET: apiUrl },
       reuseExistingServer: false,
     },
   ],

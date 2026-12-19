@@ -392,8 +392,14 @@ export function App() {
                         type="button"
                         onClick={() => {
                           if (reviewBlocksChange()) return;
+                          const removed = document[field][index].id;
+                          const graph = document.engineering;
+                          const affected = graph?.actions.filter(a => field === "steps" ? a.step_id === removed
+                            : a.inputs.some(i => i.source === "ingredient" && i.source_id === removed)) ?? [];
+                          if (affected.length && !window.confirm("Affected actions: " + affected.map(a => a.label).join(", ") + ". Keep as draft for repair?")) return;
                           setDocument({
                             ...document,
+                            ...(graph && affected.length ? { engineering: { ...graph, complete: false } } : {}),
                             [field]: document[field].filter(
                               (_, i) => i !== index,
                             ),
