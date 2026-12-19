@@ -95,20 +95,37 @@ def read_import(connection, actor, import_id):
             "evidence": json.loads(run["evidence"])}
 
 
-def capture(engine, actor, key, raw, media_type, method, origin):
+def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None):
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(422, "Source must contain between 1 byte and 20 MB")
     if media_type not in ("text/plain", "text/html"):
         raise HTTPException(415, "Use UTF-8 plain text or HTML")
+    resolved_url = origin
     origin = origin_url(origin)
     digest = hashlib.sha256(raw).hexdigest()
     try:
         document, evidence = extract_cards(raw, media_type, origin)
         document = normalize(Document.model_validate(promote_group_labels(document)), None)
+        if method == "url" and not any(c["document"]["ingredients"] or c["document"]["steps"]
+                                        for c in evidence.get("candidates", [])):
+            raise ValueError("No recipe content was found. Paste the recipe instead.")
+        if method == "url":
+            evidence["url_identity"] = {
+                "requested": url_hash(identity[1]),
+                "resolved": url_hash(resolved_url),
+            }
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     compressed = zlib.compress(raw)
     def action(connection):
+        matches = []
+        if method == "url":
+            matches = url_matches(connection, actor, url_hash(identity[1]), digest, url_hash(resolved_url),
+                                  identity[1], resolved_url)
+            if matches and decision == "recheck":
+                evidence["recheck_of"] = matches[0]["id"]
+            if matches and decision is None:
+                raise HTTPException(409, {"message": "This source was imported before.", "matches": matches})
         source_id, import_id, revision = uid(), uid(), uid()
         timestamp = now().isoformat()
         execute(connection, """INSERT OR IGNORE INTO source_blobs VALUES (:household, :digest, :blob, :size)""",
@@ -126,8 +143,13 @@ def capture(engine, actor, key, raw, media_type, method, origin):
         execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=import_id)
         execute(connection, "INSERT INTO import_runs VALUES (:id, :import, :version, :evidence)",
                 id=uid(), **{"import": import_id}, version=evidence["version"], evidence=encode(evidence))
+        if method == "url" and decision and matches:
+            record(connection, key, "import.source_decision", Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=now(),
+                action="import.source_decision", source=matches[0]["id"], revision=revision,
+                alternatives=["existing", "recheck", "copy"], result=decision, choice="deliberate"))
         return read_import(connection, actor, import_id)
-    return operation(engine, actor, key, ["capture", digest, media_type, method, origin], action)
+    return operation(engine, actor, key, identity or ["capture", digest, media_type, method, origin], action)
 
 
 def review(engine, actor, import_id, payload, kind):
@@ -247,3 +269,67 @@ def select_candidate(engine, actor, import_id, payload):
                         ["candidate", import_id, payload.revision, payload.index], action)
     with engine.connect() as connection:
         return read_import(connection, actor, receipt["id"])
+
+
+def url_hash(url):
+    return hashlib.sha256(url.encode()).hexdigest()
+
+
+def url_matches(connection, actor, requested, digest=None, resolved=None, requested_url=None, resolved_url=None):
+    rows = execute(connection, """SELECT i.id, i.state, i.recipe_id,
+        json_extract(d.document, '$.title') AS title
+        FROM imports i JOIN import_sources s ON s.id = i.source_id
+        JOIN import_drafts d ON d.id = i.head_id
+        JOIN import_runs r ON r.import_id = i.id
+        WHERE i.household_id = :household AND s.household_id = :household
+        AND (s.digest = :digest OR (s.method IN ('paste', 'upload') AND s.origin IN (:origin1, :origin2))
+            OR json_extract(r.evidence, '$.url_identity.requested') IN (:requested, :resolved)
+            OR json_extract(r.evidence, '$.url_identity.resolved') IN (:requested, :resolved))
+        ORDER BY CASE i.state WHEN 'approved' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,
+        i.rowid DESC LIMIT 20""", household=actor["household_id"],
+        requested=requested, resolved=resolved or requested, digest=digest,
+        origin1=query_free(requested_url), origin2=query_free(resolved_url)).mappings()
+    return [dict(row) for row in rows]
+
+
+def query_free(url):
+    # Older paste and upload origins omit queries. Match only unambiguous URLs.
+    return url if url and "?" not in url and "#" not in url else None
+
+
+def existing_url_matches(engine, actor, url):
+    with engine.connect() as connection:
+        return url_matches(connection, actor, url_hash(url), requested_url=url)
+
+
+def url_receipt(engine, actor, key, identity):
+    if not key or len(key) > 128:
+        raise HTTPException(422, "A valid operation key is required")
+    fingerprint = hashlib.sha256(encode(identity).encode()).hexdigest()
+    with engine.connect() as connection:
+        prior = one(connection, """SELECT payload_hash, response FROM import_operations
+            WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
+        if not prior:
+            return None
+        if prior["payload_hash"] != fingerprint:
+            raise HTTPException(409, "Operation key was used for different input")
+        receipt = json.loads(prior["response"])
+        current = read_import(connection, actor, receipt["id"])
+        snapshot = one(connection, """SELECT document FROM import_drafts
+            WHERE id = :revision AND import_id = :id""", revision=receipt["revision"], id=receipt["id"])
+        return {**current, **receipt, "document": json.loads(snapshot["document"])}
+
+
+
+def record_url_failure(engine, actor, key, url, reason):
+    with write_transaction(engine) as connection:
+        if one(connection, """SELECT operation_id FROM import_operations
+            WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key):
+            return
+        prior = one(connection, """SELECT id FROM observations WHERE actor_id = :actor
+            AND operation_id = :key AND event_key = 'import.url_failed'""", actor=actor["id"], key=key)
+        if not prior:
+            record(connection, key, "import.url_failed", Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=now(),
+                action="import.url_failed", source=url_hash(url) if url else None,
+                revision=None, result=reason, choice="automatic"))

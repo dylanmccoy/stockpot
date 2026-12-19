@@ -1641,11 +1641,16 @@ def test_keeper_run_refuses_a_second_keeper_and_never_duplicates(
     with _keeper_run(keeper_env):
         assert _wait_health(30, SUPERVISE_PORT)
         assert _wait_for(
-            lambda: _read_pid(tmp_path.joinpath(*KEEPER_PIDFILE)), timeout=15
+            lambda: all(
+                (pid := _read_pid(tmp_path.joinpath(*path))) and _pid_alive(pid)
+                for path in (KEEPER_PIDFILE, SUPERVISOR_PIDFILE, APP_PIDFILE)
+            ),
+            timeout=15,
         )
         keeper_pid = _read_pid(tmp_path.joinpath(*KEEPER_PIDFILE))
         sup_pid = _read_pid(tmp_path.joinpath(*SUPERVISOR_PIDFILE))
         app_pid = _read_pid(tmp_path.joinpath(*APP_PIDFILE))
+        assert keeper_pid and sup_pid and app_pid
 
         dup = _run(KEEPER, "run", env=keeper_env)
         assert dup.returncode != 0
