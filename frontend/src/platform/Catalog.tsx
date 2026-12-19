@@ -1,14 +1,22 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { request } from "./api";
 
 type Relation = { id: string; source_id: string; target_id: string; kind: "satisfies" | "substitute"; note: string; quantity_factor: string | null; requested_unit?: string | null; substitute_unit?: string | null; source_name?: string; target_name?: string };
-export type Food = { id: string; name: string; form: string; status: string; category_id: string | null; household_id: string | null; relationship?: Relation };
+export type Food = { id: string; name: string; form: string; status: string; category_id: string | null; household_id: string | null; relationship?: Relation; relationships?: Relation[] };
 type Category = { id: string; name: string };
 type Detail = Food & { aliases: Array<{ id: string; name: string }>; relations: Relation[]; recipes: Array<{ id: string; title: string }> };
 type Attention = { id: string; title: string; lines: Array<{ id: string; text: string }> };
-const operation = () => crypto.randomUUID();
+function useOperationKeys() {
+  const keys = useRef(new Map<string, string>());
+  return (payload: unknown) => {
+    const signature = JSON.stringify(payload);
+    if (!keys.current.has(signature)) keys.current.set(signature, crypto.randomUUID());
+    return keys.current.get(signature)!;
+  };
+}
 
 export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (food: Food) => void }) {
+  const operation = useOperationKeys();
   const [query, setQuery] = useState(initial);
   const [results, setResults] = useState<Food[] | null>(null);
   const [error, setError] = useState("");
@@ -26,7 +34,7 @@ export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (
   async function create() {
     setError("");
     try {
-      const food = await request<Food>("/catalog/foods", "POST", { operation_id: operation(), name: draftName, form, category_id: category || null });
+      const food = await request<Food>("/catalog/foods", "POST", { operation_id: operation(["food", draftName, form, category]), name: draftName, form, category_id: category || null });
       setCreating(false); setResults([food]);
     } catch (e) { setError(String(e)); }
   }
@@ -37,9 +45,14 @@ export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (
     {results && <><p role="status">{results.length ? "Choose a matching food explicitly." : "No match. Keep this ingredient unresolved or create a draft."}</p>
       <ul>{results.map(food => <li key={food.id}>
         {food.name} {food.form && "(" + food.form + ")"} · {food.status}
-        {food.relationship && <p>{food.relationship.kind === "satisfies" ? "Specific food satisfies requested food." :
-          "Possible substitution. " + food.relationship.quantity_factor + " " + food.relationship.substitute_unit + " per " + food.relationship.requested_unit + "."} {food.relationship.note}</p>}
-        <button type="button" onClick={() => onSelect(food)}>Select {food.name}</button>
+        {(!food.relationships?.length || food.relationships.some(r => r.kind === "satisfies")) &&
+          <button type="button" aria-label={"Select " + food.name + (food.form ? " " + food.form : "")}
+            onClick={() => onSelect({ ...food, relationship: food.relationships?.find(r => r.kind === "satisfies") })}>Select {food.name}</button>}
+        {food.relationships?.filter(r => r.kind === "substitute").map(r => <div key={r.id}>
+          <p>Possible substitution. {r.quantity_factor} {r.substitute_unit} per {r.requested_unit}. {r.note}</p>
+          <button type="button" aria-label={"Substitute " + food.name + (food.form ? " " + food.form : "")}
+            onClick={() => onSelect({ ...food, relationship: r })}>Substitute {food.name}</button>
+        </div>)}
         <button type="button" onClick={() => void (async () => {
           try { setDetail(await request<Detail>("/catalog/foods/" + encodeURIComponent(food.id))); }
           catch (e) { setError(String(e)); }
@@ -68,6 +81,7 @@ export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (
 }
 
 export function CatalogPanel({ onClose, onRecipe }: { onClose: () => void; onRecipe: (id: string) => void }) {
+  const operation = useOperationKeys();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Food[]>([]);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -92,7 +106,7 @@ export function CatalogPanel({ onClose, onRecipe }: { onClose: () => void; onRec
   }
   async function change(suffix: string, data: object) {
     if (!detail) return;
-    await request("/catalog/foods/" + encodeURIComponent(detail.id) + suffix, "POST", { operation_id: operation(), ...data });
+    await request("/catalog/foods/" + encodeURIComponent(detail.id) + suffix, "POST", { operation_id: operation([detail.id, suffix, data]), ...data });
     await open(detail.id);
   }
   return <section aria-label="Household food catalog">
@@ -135,7 +149,7 @@ export function CatalogPanel({ onClose, onRecipe }: { onClose: () => void; onRec
     {categories && <ul>{categories.map(c => <li key={c.id}>{c.name}</li>)}</ul>}
     <label>New category<input value={categoryName} onChange={e => setCategoryName(e.target.value)} /></label>
     <button type="button" disabled={!categoryName.trim()} onClick={() => void perform(async () => {
-      await request("/catalog/categories", "POST", { operation_id: operation(), name: categoryName });
+      await request("/catalog/categories", "POST", { operation_id: operation(["category", categoryName]), name: categoryName });
       setCategoryName(""); setCategories(await request<Category[]>("/catalog/categories"));
     })}>Create category</button>
     <h3>Needs attention</h3>

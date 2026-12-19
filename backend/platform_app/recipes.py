@@ -11,12 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from platform_app.database import one, write_transaction
+from platform_app.persistence import encode, execute, uid
 from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
-
-
-def uid():
-    return str(uuid4())
 
 
 class StrictModel(BaseModel):
@@ -51,14 +48,6 @@ class Save(StrictModel):
     document: Document
     base_revision: str | None = None
     reason: str | None = Field(default=None, max_length=500)
-
-
-def encode(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def execute(connection, sql, **params):
-    return connection.execute(text(sql), params)
 
 
 def canonical_document(document):

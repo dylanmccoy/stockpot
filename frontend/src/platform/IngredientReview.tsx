@@ -14,7 +14,7 @@ type Choice = {
   id?: string | null;
   food: string;
   food_id?: string | null;
-  substitution?: { relation_id: string; requested_food: string; quantity_factor: string } | null;
+  substitution?: { relation_id: string | null; requested_food: string; requested_amount: Amount; quantity_factor: string } | null;
   amount: Amount;
   package: Amount | null;
   size: string | null;
@@ -149,7 +149,7 @@ export function IngredientReview({ line, onApply }: {
                     change({ ...choice, food: food.name, food_id: food.id,
                       amount: factor ? { ...multiplyAmount(choice.amount, factor), unit: unit ?? choice.amount.unit } : choice.amount,
                       substitution: factor && food.relationship ? {
-                        relation_id: food.relationship.id, requested_food: choice.food, quantity_factor: factor,
+                        relation_id: food.relationship.id, requested_food: choice.food, requested_amount: choice.amount, quantity_factor: factor,
                       } : null,
                       notes: factor ? [choice.notes, "Substitution for " + choice.food + " (factor " + factor + ")"].filter(Boolean).join("; ") : choice.notes });
                   }} />

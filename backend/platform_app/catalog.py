@@ -4,7 +4,6 @@ from difflib import SequenceMatcher
 import hashlib
 import json
 from fractions import Fraction
-import unicodedata
 from typing import Literal
 
 from fastapi import HTTPException
@@ -12,54 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
-from platform_app.recipes import encode, execute, uid
+from platform_app.persistence import encode, execute, uid
 
-# Stable identifiers are independent of household data and display labels.
-SEED_VERSION = "2026-12-1"
-CATEGORIES = (("produce", "Produce"), ("pantry", "Pantry"), ("dairy", "Dairy"),
-              ("herbs", "Herbs and spices"), ("protein", "Protein"))
-FOODS = (
-    ("garlic", "Garlic", "fresh", "produce"),
-    ("garlic-powder", "Garlic powder", "dried ground", "herbs"),
-    ("jarred-garlic", "Jarred minced garlic", "preserved minced", "produce"),
-    ("onion", "Onion", "fresh", "produce"),
-    ("yellow-onion", "Yellow onion", "fresh", "produce"),
-    ("red-onion", "Red onion", "fresh", "produce"),
-    ("green-onion", "Green onion", "fresh", "produce"),
-    ("butter", "Butter", "", "dairy"),
-    ("unsalted-butter", "Unsalted butter", "", "dairy"),
-    ("salt", "Salt", "", "pantry"), ("pepper", "Black pepper", "ground", "herbs"),
-    ("cream", "Cream", "", "dairy"), ("heavy-cream", "Heavy cream", "", "dairy"),
-    ("flour", "Wheat flour", "", "pantry"), ("all-purpose-flour", "All-purpose flour", "", "pantry"),
-    ("milk", "Milk", "", "dairy"), ("olive-oil", "Olive oil", "", "pantry"),
-    ("cumin", "Cumin", "", "herbs"), ("coriander", "Coriander", "", "herbs"),
-)
-ALIASES = (("scallions", "green-onion"), ("scallion", "green-onion"),
-           ("spring onion", "green-onion"), ("garlic cloves", "garlic"))
-RELATIONS = (("yellow-onion", "onion"), ("red-onion", "onion"),
-             ("unsalted-butter", "butter"), ("all-purpose-flour", "flour"),
-             ("heavy-cream", "cream"))
+from platform_app.catalog_values import key
 
-
-def key(value):
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
-
-
-def seed(connection):
-    for slug, name in CATEGORIES:
-        execute(connection, "INSERT INTO food_categories(id, household_id, name, normalized) VALUES (:id,NULL,:name,:key)",
-                id="category:" + slug, name=name, key=key(name))
-    for slug, name, form, category in FOODS:
-        execute(connection, """INSERT INTO foods(id, household_id, name, normalized, form, category_id, status)
-            VALUES (:id,NULL,:name,:key,:form,:category,'curated')""", id="food:" + slug,
-            name=name, key=key(name), form=form, category="category:" + category)
-    for alias, target in ALIASES:
-        execute(connection, "INSERT INTO food_aliases VALUES (:id,NULL,:food,:name,:key)",
-                id="alias:" + key(alias), food="food:" + target, name=alias, key=key(alias))
-    for specific, generic in RELATIONS:
-        execute(connection, """INSERT INTO food_relations(id, household_id, source_id, target_id, kind, note)
-            VALUES (:id,NULL,:source,:target,'satisfies','Curated specific-to-generic relationship')""",
-            id="relation:" + specific, source="food:" + specific, target="food:" + generic)
 
 
 class Model(BaseModel):
@@ -114,6 +69,28 @@ def validate_choices(connection, document, household):
                         raise HTTPException(422, "Food wording does not match the selected catalog identity")
                 substitution = choice.get("substitution")
                 if substitution:
+                    requested = substitution["requested_amount"]
+                    actual = choice["amount"]
+                    factor = substitution["quantity_factor"]
+                    import re
+                    try:
+                        if not re.fullmatch(r"\d+(?:/\d+)?", factor):
+                            raise ValueError()
+                        ratio = Fraction(factor)
+                        if ratio <= 0 or requested["kind"] != "measured" or actual["kind"] != "measured":
+                            raise ValueError()
+                        for field in ("value", "min", "max"):
+                            before, after = requested.get(field), actual.get(field)
+                            if (before is None) != (after is None) or (before is not None and Fraction(before) * ratio != Fraction(after)):
+                                raise ValueError()
+                        if requested["approximate"] != actual["approximate"]:
+                            raise ValueError()
+                    except (ValueError, ZeroDivisionError):
+                        raise HTTPException(422, "Substitution amount does not match the requested amount and factor")
+                    if not substitution.get("relation_id"):
+                        if choice.get("food_id"):
+                            raise HTTPException(422, "Portable substitution requires explicit catalog approval")
+                        continue
                     relation = visible(connection, "food_relations", substitution["relation_id"], household)
                     target = visible(connection, "foods", relation["target_id"], household)
                     target_aliases = execute(connection, """SELECT normalized FROM food_aliases
@@ -121,6 +98,7 @@ def validate_choices(connection, document, household):
                         id=target["id"], h=household).scalars().all()
                     if (relation["kind"] != "substitute" or relation["source_id"] != choice.get("food_id")
                             or (choice.get("amount") or {}).get("kind") != "measured"
+                            or key(requested.get("unit") or "") != relation["requested_unit"]
                             or key((choice.get("amount") or {}).get("unit") or "") != relation["substitute_unit"]
                             or relation["quantity_factor"] != substitution["quantity_factor"]
                             or key(substitution["requested_food"]) not in [target["normalized"], *target_aliases]):
@@ -163,7 +141,7 @@ def search(connection, household, query):
             entry = {**dict(source), "score": 0.8, "basis": relation["kind"]}
             ranked.append(entry)
             existing[source["id"]] = entry
-        entry["relationship"] = dict(relation)
+        entry.setdefault("relationships", []).append(dict(relation))
     return sorted(ranked, key=lambda f: (-f["score"], f["name"].casefold(), f["id"]))[:20]
 
 

@@ -208,7 +208,7 @@ def open_database(path: Path):
         if version == 4:
             for statement in MIGRATION_5:
                 connection.exec_driver_sql(statement)
-            from platform_app.catalog import seed
+            from platform_app.catalog_seed import seed
             seed(connection)
     return engine
 

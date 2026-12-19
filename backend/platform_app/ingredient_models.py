@@ -61,8 +61,9 @@ class Amount(IngredientModel):
 
 
 class Substitution(IngredientModel):
-    relation_id: str = Field(min_length=1, max_length=128)
+    relation_id: str | None = Field(default=None, min_length=1, max_length=128)
     requested_food: str = Field(min_length=1, max_length=300)
+    requested_amount: Amount
     quantity_factor: str = Field(min_length=1, max_length=40)
 
 

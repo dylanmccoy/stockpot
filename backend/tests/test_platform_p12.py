@@ -31,8 +31,8 @@ def test_catalog_scoping_relationships_and_retry(tmp_path):
 
         assert search("scallion")[0]["id"] == "food:green-onion"
         onion = {f["id"]: f for f in search("onion")}
-        assert onion["food:yellow-onion"]["relationship"]["kind"] == "satisfies"
-        assert "relationship" not in search("yellow onion")[0]
+        assert onion["food:yellow-onion"]["relationships"][0]["kind"] == "satisfies"
+        assert "relationships" not in search("yellow onion")[0]
         assert search("garlic powder")[0]["id"] == "food:garlic-powder"
         assert {f["id"] for f in search("cream")} >= {"food:cream", "food:heavy-cream"}
         category = post("categories", {"operation_id": "cat", "name": "Garden"}).json()
@@ -64,7 +64,7 @@ def test_catalog_scoping_relationships_and_retry(tmp_path):
             "note": "Adjust quantity", "quantity_factor": "1/8", "requested_unit": "clove", "substitute_unit": "tsp"
         })
         assert sub.status_code == 201
-        assert {f["id"]: f for f in search("garlic")}["food:garlic-powder"]["relationship"]["quantity_factor"] == "1/8"
+        assert {f["id"]: f for f in search("garlic")}["food:garlic-powder"]["relationships"][0]["quantity_factor"] == "1/8"
         assert post("foods/food:garlic/approve", {"operation_id": "global"}).status_code == 403
         assert post("foods/" + food["id"] + "/aliases", {"operation_id": "other", "name": "x"}, b).status_code == 404
     app.state.engine.dispose()
@@ -104,13 +104,35 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
             "operation_id": "copy", "format": "json", "content": content})
         assert imported.status_code == 201, imported.text
         assert not imported.json()["document"]["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0].get("food_id")
+        category = client.post("/api/catalog/categories", headers=a, json={"operation_id": "category", "name": "Garden"}).json()
+        food_payload = {"operation_id": "garden", "name": "Garden garlic", "category_id": category["id"]}
+        food = client.post("/api/catalog/foods", headers=a, json=food_payload).json()
+        alias = client.post("/api/catalog/foods/" + food["id"] + "/aliases", headers=a,
+                            json={"operation_id": "alias", "name": "Plot garlic"})
+        assert alias.status_code == 201
+        relation = client.post("/api/catalog/foods/" + food["id"] + "/relations", headers=a,
+                              json={"operation_id": "relation", "target_id": "food:garlic",
+                                    "kind": "satisfies", "note": "Garden harvest"})
+        assert relation.status_code == 201
     app.state.engine.dispose()
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restore.sqlite"
     assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 5
     restored_app = create_app(restored, "fixture")
-    with restored_app.state.engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM foods")).scalar_one() >= 10
+    with TestClient(restored_app) as client:
+        assert client.get("/api/catalog/foods/" + food["id"], headers=a).status_code == 401
+        def login(name):
+            response = client.post("/api/login", json={"username": name, "password": "password123"})
+            assert response.status_code == 200
+            return {"Authorization": "Bearer " + response.json()["token"]}
+        a, b = login("alice"), login("bob")
+        detail = client.get("/api/catalog/foods/" + food["id"], headers=a)
+        assert detail.status_code == 200
+        assert detail.json()["aliases"][0]["name"] == "Plot garlic"
+        assert detail.json()["relations"][0]["target_id"] == "food:garlic"
+        assert client.get("/api/catalog/foods/" + food["id"], headers=b).status_code == 404
+        assert client.post("/api/catalog/foods", headers=a, json=food_payload).json() == food
+        assert client.get("/api/recipes/" + recipe["id"], headers=a).status_code == 200
     restored_app.state.engine.dispose()
 
 
@@ -151,7 +173,8 @@ def test_substitution_is_explicit_and_observed_once(tmp_path):
         interpretation = client.post("/api/ingredients/interpret", headers=auth, json={"text": "2 cloves garlic"}).json()
         choice = interpretation["requirements"][0]["choices"][0]
         choice.update(food="Garlic powder", food_id="food:garlic-powder",
-                      substitution={"relation_id": rel["id"], "requested_food": "Garlic", "quantity_factor": "1/8"})
+                      substitution={"relation_id": rel["id"], "requested_food": "Garlic", "quantity_factor": "1/8",
+                                        "requested_amount": {"kind": "measured", "value": "2", "unit": "clove", "approximate": False}})
         choice["amount"] = {"kind": "measured", "value": "1/4", "unit": "tsp"}
         payload = {"operation_id": "save", "document": {"title": "Soup",
                    "ingredients": [{"text": "2 cloves garlic", "interpretation": interpretation}]}}
@@ -161,7 +184,42 @@ def test_substitution_is_explicit_and_observed_once(tmp_path):
         with app.state.engine.connect() as c:
             events = [json.loads(r[0]) for r in c.execute(text("SELECT envelope FROM observations"))]
         assert sum(e["action"] == "food.substituted" for e in events) == 1
+        content = client.get("/api/recipes/" + result.json()["id"] + "/export?format=json", headers=auth).json()["content"]
+        copied = client.post("/api/interchange/import", headers=auth, json={
+            "operation_id": "copy", "format": "json", "content": content})
+        assert copied.status_code == 201, copied.text
+        portable = copied.json()["document"]["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]
+        assert portable["substitution"]["relation_id"] is None
+        assert portable["substitution"]["requested_amount"]["value"] == "2"
+        assert portable.get("food_id") is None
+        choice["amount"]["value"] = "10"
+        payload["operation_id"] = "bad-quantity"
+        assert client.post("/api/recipes", headers=auth, json=payload).status_code == 422
+        choice["amount"]["value"] = "1/4"
         choice["substitution"]["quantity_factor"] = "1/4"
         payload["operation_id"] = "invalid"
         assert client.post("/api/recipes", headers=auth, json=payload).status_code == 422
+    app.state.engine.dispose()
+
+
+def test_relationships_remain_distinct_and_foreign_ids_rejected(tmp_path):
+    app = create_app(tmp_path / "relationships.sqlite", "fixture")
+    with TestClient(app) as client:
+        a, b = register(client, "alice"), register(client, "bob")
+        path = "/api/catalog/foods/food:yellow-onion/relations"
+        relation = client.post(path, headers=a, json={
+            "operation_id": "sub", "target_id": "food:onion", "kind": "substitute",
+            "quantity_factor": "1", "requested_unit": "g", "substitute_unit": "g", "note": "Fixture"})
+        assert relation.status_code == 201
+        food = next(f for f in client.get("/api/catalog/search?q=onion", headers=a).json()
+                    if f["id"] == "food:yellow-onion")
+        assert {r["kind"] for r in food["relationships"]} == {"satisfies", "substitute"}
+        private = client.post("/api/catalog/foods", headers=a, json={
+            "operation_id": "private", "name": "Private food"}).json()
+        assert client.post("/api/catalog/foods/food:onion/relations", headers=b, json={
+            "operation_id": "foreign", "target_id": private["id"], "kind": "satisfies", "note": "Invalid"}).status_code == 404
+        parsed = client.post("/api/ingredients/interpret", headers=b, json={"text": "1 onion"}).json()
+        parsed["requirements"][0]["choices"][0].update(food="Private food", food_id=private["id"])
+        assert client.post("/api/recipes", headers=b, json={"operation_id": "bad",
+            "document": {"title": "Soup", "ingredients": [{"text": "1 onion", "interpretation": parsed}]}}).status_code == 404
     app.state.engine.dispose()
