@@ -33,3 +33,16 @@ test("review records feedback and resets fields for the next cook", async () => 
     expect.objectContaining({ choices: { flour: ["choice", "food:flour"] } })));
 });
 
+
+
+test("an archived recipe can resume its pinned review without starting a new cook", async () => {
+  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce([review]);
+  const user = userEvent.setup();
+  render(<CookReviewPanel recipeId="recipe" revision="revision" currentRevision="revision" version={0}
+    choices={{ flour: ["choice", "food:flour"] }} disabled onPropose={vi.fn()} onUnauthorized={vi.fn()} />);
+  const resume = await screen.findByRole("button", { name: "Resume cook review 1" });
+  expect(screen.getByRole("button", { name: "Mark as cooked" })).toBeDisabled();
+  await user.click(resume);
+  expect(screen.getByLabelText("Actual requested amount (g)")).toHaveValue("800");
+});
+

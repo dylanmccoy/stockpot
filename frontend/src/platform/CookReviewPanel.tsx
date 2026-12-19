@@ -10,7 +10,7 @@ type Result = { id: string; effects: Effect[]; rating: number | null; feedback: 
 type Edit = { requirement_id: string; amount: string; accept_estimate: boolean; skip: boolean; note: string; proposed_text: string };
 
 export function CookReviewPanel({ recipeId, revision, currentRevision, version, choices, disabled, onPropose, onUnauthorized }: {
-  recipeId: string; revision: string; currentRevision: string; version: number; choices: Record<string, (string | null)[]>; disabled: boolean;
+  recipeId: string; revision: string; currentRevision: string; version: number; choices: Record<string, Array<string | null>>; disabled: boolean;
   onPropose: (document: Document, reason: string) => void; onUnauthorized: () => void;
 }) {
   const [review, setReview] = useState<Review | null>(null);
@@ -27,16 +27,18 @@ export function CookReviewPanel({ recipeId, revision, currentRevision, version, 
   const [busy, setBusy] = useState(false);
   const operation = useRef<{ signature: string; id: string } | null>(null);
   const running = useRef(false);
+  const changes = useRef(0);
   const mounted = useRef(true);
   const token = sessionStorage.getItem("platform-token");
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     let active = true;
+    const version = changes.current;
     void request<Result[]>("/recipes/" + recipeId + "/cooks").then(data => {
-      if (active && token === sessionStorage.getItem("platform-token")) setHistory(data);
+      if (active && version === changes.current && token === sessionStorage.getItem("platform-token")) setHistory(data);
     }).catch(() => {});
     void request<Review[]>("/recipes/" + recipeId + "/cook-reviews").then(data => {
-      if (active && token === sessionStorage.getItem("platform-token")) setPending(data);
+      if (active && version === changes.current && token === sessionStorage.getItem("platform-token")) setPending(data);
     }).catch(() => {});
     return () => { active = false; };
   }, [recipeId, token]);
@@ -58,7 +60,7 @@ export function CookReviewPanel({ recipeId, revision, currentRevision, version, 
     setDeduct(true); setRating(""); setFeedback(""); setDiscrepancies(""); setRetained("");
     const data = await request<Review>("/recipes/" + recipeId + "/cook-reviews", "POST",
       { ...body, operation_id: key(["review", body]) });
-    operation.current = null; activate(data); setPending(old => [...old, data]);
+    changes.current++; operation.current = null; activate(data); setPending(old => [...old, data]);
   }
   function activate(data: Review) {
     setDeduct(true); setRating(""); setFeedback(""); setDiscrepancies(""); setRetained("");
@@ -74,7 +76,7 @@ export function CookReviewPanel({ recipeId, revision, currentRevision, version, 
     const body = { review_id: review.id, deduct, edits: Object.values(edits).map(e => ({ ...e, amount: e.amount || null })),
       rating: rating ? Number(rating) : null, feedback, discrepancies, retained };
     const data = await request<Result>("/cooks", "POST", { ...body, operation_id: key(["complete", body]) });
-    operation.current = null; setResult(data); setReview(null); setHistory(old => [data, ...old]);
+    changes.current++; operation.current = null; setResult(data); setReview(null); setHistory(old => [data, ...old]);
     setPending(old => old.filter(r => r.id !== review.id));
   }
   async function propose(id: string) {
@@ -85,9 +87,10 @@ export function CookReviewPanel({ recipeId, revision, currentRevision, version, 
   return <section aria-label="Record a cook">
     {!review && !result && <button disabled={disabled || busy} onClick={() => void run(open)}>Mark as cooked</button>}
     {!review && !result && pending.map((r, i) => <div key={r.id}>
-      <button disabled={disabled || busy} onClick={() => activate(r)}>Resume cook review {i + 1}</button>
+      <button disabled={busy} onClick={() => activate(r)}>Resume cook review {i + 1}</button>
+      <span> · Pinned revision {r.revision_id}</span>
       <button disabled={busy} onClick={() => void run(async () => {
-        await request("/cook-reviews/" + r.id, "DELETE"); setPending(old => old.filter(item => item.id !== r.id));
+        await request("/cook-reviews/" + r.id, "DELETE"); changes.current++; setPending(old => old.filter(item => item.id !== r.id));
       })}>Discard cook review {i + 1}</button>
     </div>)}
     {review && <fieldset disabled={busy}><legend>Review cooking effects</legend>
@@ -113,7 +116,7 @@ export function CookReviewPanel({ recipeId, revision, currentRevision, version, 
       <label>Feedback<textarea value={feedback} onChange={e => setFeedback(e.target.value)} /></label>
       <button onClick={() => void run(complete)}>Confirm cook</button>
       <button onClick={() => void run(async () => {
-        await request("/cook-reviews/" + review.id, "DELETE"); setReview(null); operation.current = null;
+        await request("/cook-reviews/" + review.id, "DELETE"); changes.current++; setReview(null); operation.current = null;
         setPending(old => old.filter(r => r.id !== review.id));
       })}>Cancel review</button>
     </fieldset>}
