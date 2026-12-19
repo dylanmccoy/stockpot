@@ -108,6 +108,11 @@ def read(c, actor, identity):
         default = current_defaults.get((line.get("food_id"), line.get("unit"), line.get("state") or "", line.get("basis") or ""))
         line["default_version"] = default["version"] if default else 0
         line["remembered_size"] = default["size"] if default else None
+        line["available_defaults"] = [
+            {"unit": unit, "size": entry["size"], "version": entry["version"]}
+            for (food, unit, state, basis), entry in current_defaults.items()
+            if food == line.get("food_id") and state == (line.get("state") or "")
+            and basis == (line.get("basis") or "")]
     return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
             "plan_version": row["plan_version"], "version": row["version"], "created_at": row["created_at"],
             "lines": lines}

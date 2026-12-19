@@ -386,3 +386,48 @@ def test_recorded_package_contents_match_and_do_not_assume_size(tmp_path):
             package={"value": "400", "unit": "g"})], False)])
         row = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]["rows"][0]
         assert (row["unit"], row["allocated"], row["shortfall"]) == ("g", "400", "400")
+
+def test_competing_compatible_resources_and_distinct_state_keys(tmp_path):
+    for reverse in (False, True):
+        with TestClient(create_app(tmp_path / (str(reverse) + ".sqlite"), "fixture")) as client:
+            auth = register(client, "alice")
+            quantity(client, auth, "food:flour", "100", "g")
+            quantity(client, auth, "food:flour", "100", "ml", operation_id="stock-ml")
+            flexible = ("100 g or 100 ml flour", [choice("Wheat flour", "flour", "100", "g",
+                equivalents=[{"amount": {"value": "100", "unit": "ml"}}])], False)
+            fixed = ("100 g flour", [choice("Wheat flour", "flour", "100", "g")], False)
+            r = recipe(client, auth, [fixed, flexible] if reverse else [flexible, fixed])
+            check = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]
+            assert check["required"] == "ready", check
+            assert not check["suggestions"]
+    with TestClient(create_app(tmp_path / "states.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:flour", "50", state="Fresh", operation_id="upper")
+        quantity(client, auth, "food:flour", "50", state="fresh", operation_id="lower")
+        r = recipe(client, auth, [("100 g fresh flour", [choice("Wheat flour", "flour", "100", state="fresh")], False),
+                                  ("50 g fresh flour", [choice("Wheat flour", "flour", "50", state="fresh")], False)])
+        rows = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]["rows"]
+        assert sum(int(row["allocated"]) for row in rows) == 100
+        assert sum(int(row["shortfall"]) for row in rows) == 50
+
+
+def test_unresolved_unit_can_recover_existing_purchase_default(tmp_path):
+    with TestClient(create_app(tmp_path / "p17.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        default = {"operation_id": "size", "food_id": "food:flour", "unit": "g", "size": "500", "version": 0}
+        assert client.post("/api/groceries/purchase-defaults", headers=auth, json=default).status_code == 200
+        r = recipe(client, auth, [("flour to taste", [{"food": "Wheat flour", "food_id": "food:flour",
+            "amount": {"kind": "unspecified"}}], False)])
+        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        plan = client.get(url, headers=auth).json()
+        saved = client.put(url, headers=auth, json={"operation_id": "plan", "revision_id": plan["revision_id"],
+            "version": 0, "scale": "1", "selections": plan["selections"]}).json()
+        draft = client.post(url + "/groceries", headers=auth,
+            json={"operation_id": "draft", "version": saved["version"]}).json()
+        line = draft["lines"][0]
+        assert line["unit"] is None
+        assert {"unit": "g", "size": "500", "version": 1} in line["available_defaults"]
+        response = client.put("/api/groceries/" + draft["id"], headers=auth, json={"operation_id": "edit",
+            "version": draft["version"], "lines": [{"id": line["id"], "selected": True, "unit": "g",
+            "package_size": "750", "packages": 1, "remember_size": True, "expected_default_version": 1}]})
+        assert response.status_code == 200, response.text

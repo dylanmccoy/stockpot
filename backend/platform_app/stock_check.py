@@ -2,6 +2,7 @@
 from collections import defaultdict
 from fractions import Fraction as F
 import math
+from itertools import permutations
 import re
 
 from fastapi import HTTPException
@@ -196,7 +197,7 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
             ratio = need[1] / row_need[1]
             if need[0] != row_need[0] * ratio:
                 continue
-            identity = (actual, row["unit"], key(row["state"] or ""), row["basis"])
+            identity = (actual, row["unit"], row["state"], row["basis"])
             resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier})
             accepted.append(row)
             estimate |= row_estimate or bool(row["estimated"])
@@ -230,12 +231,14 @@ def evaluate(option, remaining):
     return status, short, used, (short / high if high else F(0))
 
 
-def consume(option, remaining):
+def consume(option, remaining, order=None):
     nxt = dict(remaining)
     if option["status"] != "quantity":
         return nxt
     needed = option["need"][1]
-    for resource in option["resources"]:
+    resources = option["resources"]
+    for index in (order if order is not None else range(len(resources))):
+        resource = resources[index]
         identity, factor = resource["key"], resource["factor"]
         available = nxt.get(identity, resource["capacity"])
         used = min(available, needed / factor)
@@ -248,19 +251,28 @@ def penalty(status, fraction):
     return (0, F(0)) if status in ("sufficient", "available", "always") else (1, fraction if fraction else F(1))
 
 
+def allocation_order(items, group):
+    def constraint(i):
+        options = items[i]["options"]
+        return (items[i]["optional"], len(options),
+                min((len(o.get("resources", [])) for o in options), default=0), i)
+    return sorted(group, key=constraint)
+
+
 def allocate(items):
-    """Search connected competitions jointly, with a bounded fallback for very large plans."""
+    """Search connected competitions for choices and resource assignments, with bounded work."""
     parent = list(range(len(items)))
     def root(i):
         while parent[i] != i:
             parent[i] = parent[parent[i]]
             i = parent[i]
         return i
-    owners = {}
+    owners, users = {}, defaultdict(set)
     for i, item in enumerate(items):
         for option in item["options"]:
             for resource in option.get("resources", []):
                 identity = resource["key"]
+                users[identity].add(i)
                 if identity in owners:
                     parent[root(i)] = root(owners[identity])
                 else:
@@ -270,11 +282,23 @@ def allocate(items):
         groups[root(i)].append(i)
     selected, incomplete = {}, set()
     for group in groups.values():
-        ordered = sorted(group, key=lambda i: (items[i]["optional"], len(items[i]["options"]), i))
-        def step(i, option, remaining):
+        ordered = allocation_order(items, group)
+        variants, truncated = {}, False
+        for i in ordered:
+            for rank, option in enumerate(items[i]["options"]):
+                resources = option.get("resources", [])
+                base = tuple(sorted(range(len(resources)), key=lambda j: len(users[resources[j]["key"]])))
+                if len(base) <= 4:
+                    orders = list(permutations(base)) if base else [()]
+                else:
+                    # Explore each early constrained resource first. Report bounded search.
+                    orders = [base] + [(j, *(k for k in base if k != j)) for j in base[1:8]]
+                    if len(group) > 1:
+                        truncated = True
+                variants[i, rank] = orders
+        def step(option, remaining, order):
             status, short, used, fraction = evaluate(option, remaining)
-            nxt = consume(option, remaining)
-            return status, short, fraction, nxt
+            return status, fraction, consume(option, remaining, order)
         def add(score, i, status, fraction, rank):
             miss, cost = penalty(status, fraction)
             optional = items[i]["optional"]
@@ -284,12 +308,15 @@ def allocate(items):
         for i in ordered:
             possibilities = []
             for rank, option in enumerate(items[i]["options"]):
-                status, short, fraction, nxt = step(i, option, remaining)
-                possibilities.append((add(score, i, status, fraction, rank), rank, nxt))
-            score, rank, remaining = min(possibilities, key=lambda p: p[0])
-            greedy[i] = rank
+                order = variants[i, rank][0]
+                status, fraction, nxt = step(option, remaining, order)
+                possibilities.append((add(score, i, status, fraction, rank), rank, order, nxt))
+            score, rank, order, remaining = min(possibilities, key=lambda p: p[0])
+            greedy[i] = (rank, order)
         best_score, best, visits, limited = score, greedy, 0, False
-        if len(ordered) <= 50 and any(len(items[i]["options"]) > 1 for i in ordered):
+        competing = any(len(items[i]["options"]) > 1 or any(len(o.get("resources", [])) > 1
+                         for o in items[i]["options"]) for i in ordered)
+        if len(ordered) <= 50 and competing:
             def visit(pos, remaining, score, path):
                 nonlocal best_score, best, visits, limited
                 visits += 1
@@ -303,17 +330,25 @@ def allocate(items):
                     return
                 i = ordered[pos]
                 for rank, option in enumerate(items[i]["options"]):
-                    status, short, fraction, nxt = step(i, option, remaining)
-                    path[i] = rank
-                    visit(pos + 1, nxt, add(score, i, status, fraction, rank), path)
+                    seen = set()
+                    for order in variants[i, rank]:
+                        status, fraction, nxt = step(option, remaining, order)
+                        signature = frozenset(nxt.items())
+                        if signature in seen:
+                            continue
+                        seen.add(signature)
+                        path[i] = (rank, order)
+                        visit(pos + 1, nxt, add(score, i, status, fraction, rank), path)
+                        if limited:
+                            break
                     if limited:
                         break
                 path.pop(i, None)
             visit(0, {}, (0, 0, F(0), 0), {})
-        elif len(ordered) > 50 and any(len(items[i]["options"]) > 1 for i in ordered):
+        elif len(ordered) > 50 and competing:
             limited = True
         selected.update(best)
-        if limited:
+        if limited or truncated:
             incomplete.update(group)
     return selected, incomplete
 
@@ -373,12 +408,13 @@ def check(c, actor, document, plan):
         items.append({"req": req, "optional": req["optional"], "options": options, "all_options": all_options})
     chosen, limited = allocate(items)
     # Evaluate in the same constrained order used by the search.
-    order = sorted(range(len(items)), key=lambda i: (items[i]["optional"], len(items[i]["options"]), i))
+    order = allocation_order(items, range(len(items)))
     remaining, rows, choices = {}, {}, {}
     for i in order:
         item = items[i]
         req = item["req"]
-        option = item["options"][chosen[i]]
+        rank, resource_order = chosen[i]
+        option = item["options"][rank]
         status, short, used, fraction = evaluate(option, remaining)
         option_rows = {}
         for candidate in item["all_options"]:
@@ -389,7 +425,7 @@ def check(c, actor, document, plan):
                      "food": candidate["food"], "status": candidate_status, "available": available}
             if option_key not in option_rows or available:
                 option_rows[option_key] = entry
-        remaining = consume(option, remaining)
+        remaining = consume(option, remaining, resource_order)
         if i in limited and status not in ("sufficient", "available", "always", "omitted"):
             status = "unknown"
         choices[req["id"]] = option["choice_id"]
