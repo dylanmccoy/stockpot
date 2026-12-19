@@ -24,7 +24,10 @@ SCHEMA_V2_VERSION = 2
 SCHEMA_CURRENT_VERSION = CURRENT_SCHEMA_VERSION
 MANIFEST_SCHEMA_VERSION = 1
 RETENTION_POLICY = "indefinite"
-SCHEMA_V4_TABLES = SCHEMA_TABLES
+from platform_app.catalog_schema import CATALOG_TABLES
+
+SCHEMA_V5_TABLES = SCHEMA_TABLES
+SCHEMA_V4_TABLES = SCHEMA_V5_TABLES - CATALOG_TABLES
 SCHEMA_V3_TABLES = SCHEMA_V4_TABLES - {"purge_authorizations", "lifecycle_operations"}
 SCHEMA_V2_TABLES = SCHEMA_V3_TABLES - {"prompt_exchanges"}
 SCHEMA_V1_TABLES = SCHEMA_V2_TABLES - {"source_blobs", "import_sources", "imports",
@@ -89,8 +92,9 @@ def _inspect_sqlite(
                 f"Unsupported platform schema version {db_version} (max supported: {max_supported_version})"
             )
 
-        required_tables = (SCHEMA_V4_TABLES if db_version >= 4 else
-                           {1: SCHEMA_V1_TABLES, 2: SCHEMA_V2_TABLES, 3: SCHEMA_V3_TABLES}.get(db_version))
+        required_tables = (SCHEMA_V5_TABLES if db_version >= 5 else
+                           {1: SCHEMA_V1_TABLES, 2: SCHEMA_V2_TABLES, 3: SCHEMA_V3_TABLES,
+                            4: SCHEMA_V4_TABLES}.get(db_version))
         if required_tables is None:
             raise RestoreError(f"Unsupported platform schema version {db_version}")
         missing = sorted(required_tables - tables)
