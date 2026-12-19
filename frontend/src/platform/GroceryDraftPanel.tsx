@@ -31,7 +31,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
 }) {
   const token = sessionStorage.getItem("platform-token");
   const scope = "grocery:" + initial.id;
-  const [restored] = useState(() => readPrivateDraft<{ draft: GroceryDraft; edits: Record<string, Edit> }>(scope, String(initial.version), token));
+  const [restored] = useState(() => readPrivateDraft<{ draft: GroceryDraft; edits: Record<string, Edit>; conflicts?: DraftConflict[] }>(scope, String(initial.version), token));
   const [draft, setDraft] = useState(restored?.value.draft ?? initial);
   const [edits, setEdits] = useState(() => restored?.value.edits ?? editsFor(initial));
   const [latest, setLatest] = useState<GroceryDraft | null>(restored && restored.revision !== String(initial.version) ? initial : null);
@@ -39,15 +39,15 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
+  const [conflicts, setConflicts] = useState<DraftConflict[]>(() => restored?.value.conflicts ?? []);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [received, setReceived] = useState<Record<string, string>>({});
   const pending = useRef<{ signature: string; id: string } | null>(null);
   useEffect(() => {
     const revision = String(draft.version);
-    if (JSON.stringify(edits) === JSON.stringify(editsFor(draft)) && !latest) removePrivateDraft(scope, revision);
-    else writePrivateDraft(scope, revision, token, { draft, edits });
-  }, [draft, edits, latest, scope, token]);
+    if (JSON.stringify(edits) === JSON.stringify(editsFor(draft)) && !latest && !conflicts.length) removePrivateDraft(scope, revision);
+    else writePrivateDraft(scope, revision, token, { draft, edits, conflicts });
+  }, [draft, edits, latest, scope, token, conflicts]);
   function update(id: string, patch: Partial<Edit>) {
     setEdits(old => ({ ...old, [id]: { ...old[id], ...patch } })); setNotice("");
   }
@@ -129,7 +129,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
     const next = await request<GroceryDraft>("/groceries/" + draft.id);
     if (token !== sessionStorage.getItem("platform-token")) return;
     removePrivateDraft(scope, String(draft.version));
-    setDraft(next); setEdits(editsFor(next)); setStale(false); setLatest(null); setNotice("Grocery draft reloaded.");
+    setDraft(next); setEdits(editsFor(next)); setConflicts([]); setStale(false); setLatest(null); setNotice("Grocery draft reloaded.");
   }
   return <section aria-label="Grocery draft" className="grocery-draft">
     <h4>Grocery draft</h4>
@@ -137,7 +137,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {!!conflicts.length && <section aria-label="Merged grocery conflicts"><p>Independent changes were merged. Your values were kept where both drafts changed.</p>
       <ul>{conflicts.map(c => <li key={c.label}>{c.label} · Yours {c.local} · Latest {c.remote}</li>)}</ul>
-      <button onClick={() => setConflicts([])}>Dismiss conflict summary</button></section>}
+      <button onClick={() => setConflicts([])}>Acknowledge conflict summary</button></section>}
     {latest && <section aria-label="Latest grocery draft">
       <h5>Latest saved draft · version {latest.version}</h5>
       <ul>{latest.lines.map(line => <li key={line.id}>{line.food} · {line.purchase_amount ?? "No purchase amount"} {line.unit}</li>)}</ul>
@@ -161,7 +161,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
         setEdits(merged); setConflicts(found); pending.current = null;
         setDraft(latest); setLatest(null); setStale(false); setError("");
       }}>Keep my edits against latest draft</button>
-      <button type="button" onClick={() => { removePrivateDraft(scope, String(draft.version)); setDraft(latest); setEdits(editsFor(latest)); setLatest(null); setStale(false); setError(""); }}>Use latest draft</button>
+      <button type="button" onClick={() => { removePrivateDraft(scope, String(draft.version)); setDraft(latest); setEdits(editsFor(latest)); setConflicts([]); setLatest(null); setStale(false); setError(""); }}>Use latest draft</button>
     </section>}
     {stale && !latest && <p role="status">Your edits are unsynced. <button type="button" onClick={() => void run(async () => {
       const next = await request<GroceryDraft>("/groceries/" + draft.id);
@@ -216,8 +216,8 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
         <button type="button" disabled={unsavedSelection} onClick={() => void run(receive)}>Receive checked purchases</button>
       </fieldset>}
       {draft.lines.some(line => line.receipts?.length) && <p>Received so far · {draft.lines.reduce((n, line) => n + (line.receipts?.length ?? 0), 0)} receipts</p>}
-      <button type="button" disabled={stale || !!latest} onClick={() => void run(save)}>Save grocery draft</button>
-      <button type="button" onClick={() => void run(reload)}>Reload grocery draft</button>
+      <button type="button" disabled={stale || !!latest || !!conflicts.length} onClick={() => void run(save)}>Save grocery draft</button>
+      <button type="button" disabled={!!conflicts.length} onClick={() => void run(reload)}>Reload grocery draft</button>
       {draft.lines.some(line => line.receipts?.length) ? <p>Received purchases keep this draft as stock history.</p>
         : confirmDelete ? <>
           <p>Remove this grocery draft?</p>

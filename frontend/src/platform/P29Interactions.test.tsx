@@ -112,6 +112,47 @@ test("stale cooking progress is kept until the user compares and retries", async
     expect.objectContaining({ version: 2, checked: expect.arrayContaining(["step:s", "ingredient:i"]) }));
 });
 
+test("same-requirement edits merge and competing values require acknowledgment after reload", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const selection = { choice_id: "c", included: true, inclusion_explicit: false, explicit: false,
+    stock_food_id: null, substitute: null, substitution_factor: "1", scale_mode: "normal", custom_factor: "1" };
+  const requirement = { id: "q", line_id: "i", original: "Milk", food: "Milk",
+    choices: [{ id: "c", food: "Milk" }], optional: false, included: true, explicit: false,
+    stock: "unknown", display: "1 cup", estimated: false, practical: null, details: [], selection };
+  const plan = { version: 1, revision_id: "v1", current_revision: "v1", scale: "1",
+    selections: { q: selection }, requirements: [requirement], steps: [], unresolved: [], checked: [],
+    checklist: { ingredients: [], steps: [] } };
+  let reads = 0;
+  const remote = { ...plan, version: 2, selections: { q: { ...selection, explicit: true,
+    stock_food_id: "food:milk", measurement_context: "remote context" } } };
+  vi.mocked(request).mockImplementation(async (_path, method) => {
+    if (method === "PUT") throw new RequestError("Plan changed", 409);
+    return ++reads === 1 ? plan : remote;
+  });
+  const user = userEvent.setup();
+  const view = render(<CookPlanPanel recipe={recipe} onUnauthorized={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  const context = await screen.findByLabelText("Measurement context (optional)");
+  await user.type(context, "local context");
+  await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
+  await user.click(await screen.findByRole("button", { name: "Compare latest plan" }));
+  await user.click(await screen.findByRole("button", { name: "Keep my edits against latest plan" }));
+  expect(context).toHaveValue("local context");
+  expect(screen.getByLabelText("Merged plan conflicts")).toHaveTextContent("Latest remote context");
+  expect(screen.getByRole("button", { name: "Save cooking plan" })).toBeDisabled();
+  view.unmount();
+  render(<CookPlanPanel recipe={recipe} onUnauthorized={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  await screen.findByLabelText("Merged plan conflicts");
+  expect(screen.getByRole("button", { name: "Save cooking plan" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Acknowledge conflict summary" }));
+  expect(screen.getByRole("button", { name: "Save cooking plan" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
+  expect(request).toHaveBeenLastCalledWith("/recipes/r/cook-plan", "PUT", expect.objectContaining({
+    selections: { q: expect.objectContaining({ explicit: true, stock_food_id: "food:milk", measurement_context: "local context" }) },
+  }));
+});
+
 test("stale grocery edits require an explicit comparison before a new save", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const draft = { id: "g", recipe_id: "r", revision_id: "v1", plan_version: 1, version: 1, lines: [{

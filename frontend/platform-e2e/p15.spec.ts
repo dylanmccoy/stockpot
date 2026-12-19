@@ -33,7 +33,7 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await expect(page.getByText("Buy 2 whole eggs", { exact: false })).toBeVisible();
-  await expect(page.getByLabel("Cooking plan").getByText("Add fresh oregano and parsley.", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Cooking plan").locator("ol").getByText("Add fresh oregano and parsley.", { exact: true })).toBeVisible();
   await expect(page.getByText(/Plan adjustment · Use dried oregano/)).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).press("Enter");
