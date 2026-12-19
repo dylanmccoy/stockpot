@@ -135,6 +135,7 @@ def normalize(document, previous):
     if not result["title"]:
         raise HTTPException(422, "Title is required")
     seen = set()
+    seen_input = set()
     group_ids = {}
     for field in ("ingredient_groups", "instruction_groups"):
         allowed = {g["id"] for g in previous.get(field, [])} if previous else set()
@@ -144,13 +145,14 @@ def normalize(document, previous):
             if not group["title"]:
                 raise HTTPException(422, "Empty group titles are not allowed")
             identity = group["id"]
-            if identity is not None and identity in seen:
+            if identity is not None and (identity in seen_input or identity in seen):
                 raise HTTPException(422, "Duplicate or foreign group identity")
             temporary = is_temp_group_id(identity, allowed)
             if identity is not None and identity not in allowed and not temporary:
                 raise HTTPException(422, "Duplicate or foreign group identity")
             final_id = uid() if (identity is None or temporary) else identity
             if identity is not None:
+                seen_input.add(identity)
                 group_map[identity] = final_id
             group["id"] = final_id
             seen.add(final_id)
@@ -165,7 +167,7 @@ def normalize(document, previous):
             if not line["text"].strip():
                 raise HTTPException(422, "Empty lines are not allowed")
             identity = line["id"]
-            if identity is not None and (identity not in allowed or identity in seen):
+            if identity is not None and (identity not in allowed or identity in seen_input or identity in seen):
                 raise HTTPException(422, "Duplicate or foreign line identity")
             group_ref = line["group"]
             if group_ref is not None:
@@ -173,6 +175,8 @@ def normalize(document, previous):
                     raise HTTPException(422, "Unknown group reference")
                 group_ref = group_ids[group_field][group_ref]
             final_id = identity or uid()
+            if identity is not None:
+                seen_input.add(identity)
             seen.add(final_id)
             cleaned.append({
                 "id": final_id,

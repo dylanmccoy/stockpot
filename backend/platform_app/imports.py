@@ -164,7 +164,7 @@ def review(engine, actor, import_id, payload, kind):
                 remap = {}
                 for group in copied.get(group_field, []):
                     old_id = group["id"]
-                    temp_id = "temp:" + old_id
+                    temp_id = "temp:" + uid()
                     remap[old_id] = temp_id
                     group["id"] = temp_id
                 for line in copied[field]:

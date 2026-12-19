@@ -223,6 +223,10 @@ test("approval 422 structured errors preserve input and preview shows group coun
 
 test("export mode supports copy, clipboard fallback, and download", async () => {
   const user = userEvent.setup();
+  const originalClipboard = Object.getOwnPropertyDescriptor(
+    navigator,
+    "clipboard",
+  );
   const writeText = vi
     .fn()
     .mockResolvedValueOnce(undefined)
@@ -281,6 +285,9 @@ test("export mode supports copy, clipboard fallback, and download", async () => 
     configurable: true,
     writable: true,
   });
+  if (originalClipboard) {
+    Object.defineProperty(navigator, "clipboard", originalClipboard);
+  }
   clickSpy.mockRestore();
 });
 

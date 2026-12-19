@@ -58,6 +58,65 @@ export function updateLineGroup(
     [field]: updatedLines,
   };
 }
+
+export function canonicalizeDraftGroups(doc: Document): Document {
+  const result: Document = { ...doc };
+  for (const [field, groupField] of [
+    ["ingredients", "ingredient_groups"],
+    ["steps", "instruction_groups"],
+  ] as const) {
+    const groups = doc[groupField] ?? [];
+    if (groups.length === 0) continue;
+    const byTitle = new Map<string, string>();
+    const remap = new Map<string, string>();
+    const deduped: Group[] = [];
+    for (const group of groups) {
+      if (!group.id) continue;
+      const title = group.title.trim();
+      if (!title) continue;
+      const existing = byTitle.get(title);
+      if (existing && group.id.startsWith("temp:")) {
+        remap.set(group.id, existing);
+      } else {
+        if (!byTitle.has(title)) byTitle.set(title, group.id);
+        deduped.push({ id: group.id, title });
+      }
+    }
+    const validIds = new Set(deduped.map((g) => g.id));
+    result[groupField] = deduped;
+    result[field] = doc[field].map((line) => {
+      if (!line.group) return line;
+      const mapped = remap.get(line.group) ?? line.group;
+      return { ...line, group: validIds.has(mapped) ? mapped : null };
+    });
+  }
+  return result;
+}
+
+export function reconcileDraftWithLatest(
+  draft: Document,
+  latest: Document,
+): Document {
+  const preserve = (
+    field: "ingredients" | "steps",
+    groupField: "ingredient_groups" | "instruction_groups",
+  ) => {
+    const ids = new Set(latest[field].map((line) => line.id));
+    const groupIds = new Set((latest[groupField] ?? []).map((g) => g.id));
+    return draft[field].map((line) => ({
+      ...line,
+      id: ids.has(line.id) ? line.id : null,
+      group: line.group && groupIds.has(line.group) ? line.group : null,
+    }));
+  };
+  return {
+    ...draft,
+    ingredient_groups: latest.ingredient_groups ?? [],
+    instruction_groups: latest.instruction_groups ?? [],
+    ingredients: preserve("ingredients", "ingredient_groups"),
+    steps: preserve("steps", "instruction_groups"),
+  };
+}
 export type Recipe = {
   id: string;
   revision_id: string;

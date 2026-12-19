@@ -1075,3 +1075,73 @@ def test_p03_extracted_grouped_recipe_round_trip_single_representation(client, a
         assert connection.execute(
             text("SELECT count(*) FROM revisions WHERE recipe_id = :id"), {"id": recipe_id}
         ).scalar_one() == 2
+
+
+def test_duplicate_temp_group_id_rejected_and_128_char_draft_group_approves(client, app):
+    alice = register(client, "alice")
+    created = client.post(
+        "/api/recipes",
+        json={"operation_id": "seed", "document": {"version": 1, "title": "Soup"}},
+        headers=alice,
+    ).json()
+
+    dup = client.put(
+        f"/api/recipes/{created['id']}",
+        json={
+            "operation_id": "dup-temp",
+            "base_revision": created["revision_id"],
+            "document": {
+                "version": 1,
+                "title": "Soup",
+                "ingredient_groups": [
+                    {"id": "temp:sauce", "title": "Sauce"},
+                    {"id": "temp:sauce", "title": "Glaze"},
+                ],
+                "ingredients": [],
+                "steps": [],
+            },
+        },
+        headers=alice,
+    )
+    assert dup.status_code == 422
+
+    # Draft with a 128-char group ID still approves cleanly via temp:<uid>
+    captured = client.post(
+        "/api/imports",
+        content=b"<html><h1>Long ID</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Steps</h2><ol><li>Stir</li></ol></html>",
+        headers={**alice, "Content-Type": "text/html", "X-Import-Key": "long-id"},
+    ).json()
+    long_id = "g" * 128
+    long_doc = {
+        "version": 1,
+        "title": "Long ID",
+        "ingredient_groups": [{"id": long_id, "title": "Base"}],
+        "ingredients": [{"id": captured["document"]["ingredients"][0]["id"], "text": "Salt", "group": long_id}],
+        "instruction_groups": [],
+        "steps": captured["document"]["steps"],
+    }
+    with write_transaction(app.state.engine) as connection:
+        connection.execute(
+            text("INSERT INTO import_drafts VALUES (:id, :imp, :parent, :doc, :actor, :time, 'correction')"),
+            {
+                "id": "rev-long",
+                "imp": captured["id"],
+                "parent": captured["revision"],
+                "doc": json.dumps(long_doc),
+                "actor": connection.execute(text("SELECT id FROM users WHERE username = 'alice'")).scalar_one(),
+                "time": "2026-12-18T00:00:00+00:00",
+            },
+        )
+        connection.execute(
+            text("UPDATE imports SET head_id = 'rev-long' WHERE id = :imp"),
+            {"imp": captured["id"]},
+        )
+    approved = client.post(
+        f"/api/imports/{captured['id']}/approve",
+        json={"operation_id": "approve-long", "revision": "rev-long"},
+        headers=alice,
+    )
+    assert approved.status_code == 200
+    recipe = client.get(f"/api/recipes/{approved.json()['recipe_id']}", headers=alice).json()
+    assert recipe["document"]["ingredient_groups"][0]["id"] != long_id
+    assert recipe["document"]["ingredient_groups"][0]["title"] == "Base"

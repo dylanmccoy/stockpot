@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  canonicalizeDraftGroups,
   groupTitle,
+  reconcileDraftWithLatest,
   request,
   RequestError,
   updateLineGroup,
@@ -149,19 +151,20 @@ export function ImportWorkspace({
   }
   async function persist() {
     if (!draft || !document) throw new Error("No draft");
-    if (JSON.stringify(document) === JSON.stringify(draft.document))
+    const normalizedDocument = canonicalizeDraftGroups(document);
+    if (JSON.stringify(normalizedDocument) === JSON.stringify(draft.document))
       return draft;
     const signature = JSON.stringify([
       "edit",
       draft.id,
       draft.revision,
-      document,
+      normalizedDocument,
     ]);
     try {
       const result = await request<ImportDraft>("/imports/" + draft.id, "PUT", {
         operation_id: key(signature),
         revision: draft.revision,
-        document,
+        document: normalizedDocument,
       });
       setDraft(result);
       setDocument(result.document);
@@ -538,20 +541,9 @@ export function ImportWorkspace({
                         type="button"
                         onClick={() => {
                           setDraft(latest);
-                          const preserve = (field: "ingredients" | "steps") => {
-                            const ids = new Set(
-                              latest.document[field].map((l) => l.id),
-                            );
-                            return document[field].map((l) => ({
-                              ...l,
-                              id: ids.has(l.id) ? l.id : null,
-                            }));
-                          };
-                          setDocument({
-                            ...document,
-                            ingredients: preserve("ingredients"),
-                            steps: preserve("steps"),
-                          });
+                          setDocument(
+                            reconcileDraftWithLatest(document, latest.document),
+                          );
                           setLatest(null);
                           setError("");
                         }}

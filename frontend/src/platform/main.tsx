@@ -3,7 +3,9 @@ import { createRoot } from "react-dom/client";
 import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import "./platform.css";
 import {
+  canonicalizeDraftGroups,
   groupTitle,
+  reconcileDraftWithLatest,
   request,
   RequestError,
   updateLineGroup,
@@ -132,16 +134,19 @@ export function App() {
     await list();
   }
   async function save() {
+    const normalizedDocument = document
+      ? canonicalizeDraftGroups(document)
+      : null;
     const signature = JSON.stringify([
       current?.id,
       current?.revision_id,
-      document,
+      normalizedDocument,
     ]);
     if (pending.current?.signature !== signature)
       pending.current = { signature, id: crypto.randomUUID() };
     const payload = {
       operation_id: pending.current.id,
-      document,
+      document: normalizedDocument,
       base_revision: current?.revision_id ?? null,
     };
     let saved: Recipe;
@@ -437,37 +442,9 @@ export function App() {
                     type="button"
                     onClick={() => {
                       if (!document || latest.id !== current?.id) return;
-                      const preserve = (
-                        field: "ingredients" | "steps",
-                        groupField: "ingredient_groups" | "instruction_groups",
-                      ) => {
-                        const ids = new Set(
-                          latest.document[field].map((line) => line.id),
-                        );
-                        const groupIds = new Set(
-                          (latest.document[groupField] ?? []).map((g) => g.id),
-                        );
-                        return document[field].map((line) => ({
-                          ...line,
-                          id: ids.has(line.id) ? line.id : null,
-                          group:
-                            line.group && groupIds.has(line.group)
-                              ? line.group
-                              : null,
-                        }));
-                      };
-                      setDocument({
-                        ...document,
-                        ingredient_groups:
-                          latest.document.ingredient_groups ?? [],
-                        instruction_groups:
-                          latest.document.instruction_groups ?? [],
-                        ingredients: preserve(
-                          "ingredients",
-                          "ingredient_groups",
-                        ),
-                        steps: preserve("steps", "instruction_groups"),
-                      });
+                      setDocument(
+                        reconcileDraftWithLatest(document, latest.document),
+                      );
                       setCurrent(latest);
                       setLatest(null);
                       setError("");
