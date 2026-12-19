@@ -76,8 +76,12 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
     if (line.package_size) return String(line.outstanding_packages ?? line.packages ?? 0);
     return line.outstanding_amount ?? line.purchase_amount ?? "";
   }
+  // Presence lines carry no unit or amount. A line whose tracking changed since it was drafted is flagged, not shown as presence.
   function isPresence(line: GroceryLine) {
-    return line.tracking === "presence";
+    return line.tracking === "presence" && !line.unit && !line.package_size && !line.purchase_amount;
+  }
+  function trackingChanged(line: GroceryLine) {
+    return line.tracking === "presence" && !isPresence(line);
   }
   function outstandingLabel(line: GroceryLine) {
     if (!line.package_size) return (line.outstanding_amount ?? "unspecified") + " " + (line.unit ?? "");
@@ -153,7 +157,8 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
         {draft.lines.filter(line => line.selected).map(line => {
           const value = received[line.id] ?? receiveDefault(line);
           return <div key={line.id}>
-            {isPresence(line) ? <p>{line.food} · marks available</p> : <label>{line.package_size
+            {trackingChanged(line) ? <p role="alert">{line.food} · tracking changed; reload the draft before receiving</p>
+              : isPresence(line) ? <p>{line.food} · marks available</p> : <label>{line.package_size
               ? "Packages received · " + line.food : "Amount received " + (line.unit ?? "") + " · " + line.food}
               <input type={line.package_size ? "number" : "text"} min={line.package_size ? "1" : undefined} step={line.package_size ? "1" : undefined}
                 value={value} onChange={v => setReceived(old => ({ ...old, [line.id]: v.target.value }))} /></label>}
@@ -165,11 +170,12 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
       {draft.lines.some(line => line.receipts?.length) && <p>Received so far · {draft.lines.reduce((n, line) => n + (line.receipts?.length ?? 0), 0)} receipts</p>}
       <button type="button" onClick={() => void run(save)}>Save grocery draft</button>
       <button type="button" onClick={() => void run(reload)}>Reload grocery draft</button>
-      {confirmDelete ? <>
-        <p>Remove this grocery draft?</p>
-        <button type="button" onClick={() => void run(remove)}>Confirm remove draft</button>
-        <button type="button" onClick={() => setConfirmDelete(false)}>Cancel removal</button>
-      </> : <button type="button" onClick={() => setConfirmDelete(true)}>Remove grocery draft</button>}
+      {draft.lines.some(line => line.receipts?.length) ? <p>Received purchases keep this draft as stock history.</p>
+        : confirmDelete ? <>
+          <p>Remove this grocery draft?</p>
+          <button type="button" onClick={() => void run(remove)}>Confirm remove draft</button>
+          <button type="button" onClick={() => setConfirmDelete(false)}>Cancel removal</button>
+        </> : <button type="button" onClick={() => setConfirmDelete(true)}>Remove grocery draft</button>}
       <button type="button" onClick={onClose}>Close grocery draft</button>
     </fieldset>
   </section>;

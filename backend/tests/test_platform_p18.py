@@ -667,3 +667,25 @@ def test_received_draft_cannot_be_removed(tmp_path):
                                  json={"operation_id": op(), "version": received["version"]})
         assert removed.status_code == 409
         assert client.get("/api/groceries/" + received["id"], headers=auth).status_code == 200
+
+
+def test_unresolved_line_is_skipped_with_a_reason_while_others_credit(tmp_path):
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:flour", "0")
+        purchase_size(client, auth, "food:flour", "g", "500")
+        r = recipe(client, auth, [
+            ("800 g flour", [choice("Wheat flour", "flour", "800")], False),
+            ("a pinch of mystery spice", [{"food": "Mystery spice", "amount": {"value": "1", "unit": "pinch"}}], False),
+        ])
+        current = draft(client, auth, r)
+        spice = next(line for line in current["lines"] if not line["food_id"])
+        flour = line_for(current, "food:flour")
+        current = mark(client, auth, current, ids=[flour["id"], spice["id"]])
+        response = receive(client, auth, current, [{"id": flour["id"], "packages": 1}, {"id": spice["id"], "packages": 1}])
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert spice["food_id"] is None
+        assert [(item["id"], item["reason"]) for item in body["skipped"]] == [
+            (spice["id"], "Resolve the line before receiving it")]
+        assert balance(client, auth, "food:flour") == "500"

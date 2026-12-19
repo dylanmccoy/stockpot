@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import Depends, Query
 
-from platform_app import groceries, stock, stock_settings
+from platform_app import stock, stock_packages, stock_settings
 from platform_app.database import read_transaction
 from platform_app.persistence import execute
 
@@ -60,9 +60,9 @@ def install(app, authenticate, engine):
                             lambda c: stock.change(c, actor, payload))
 
     @app.post("/api/stock/recalibrate-package")
-    def recalibrate_by_package(payload: groceries.Recalibrate, actor=Depends(authenticate)):
+    def recalibrate_by_package(payload: stock_packages.Recalibrate, actor=Depends(authenticate)):
         return stock.mutate(engine, actor, payload, "stock.recalibrate-package",
-                            lambda c: groceries.package_check(c, actor, payload))
+                            lambda c: stock_packages.package_check(c, actor, payload))
 
     @app.post("/api/stock/settings/preview")
     def preview(payload: stock_settings.Preview, actor=Depends(authenticate)):

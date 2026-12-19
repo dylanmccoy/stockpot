@@ -83,3 +83,15 @@ test("names lines the receipt left outstanding and why", async () => {
   await user.click(screen.getByRole("button", { name: "Receive checked purchases" }));
   expect(await screen.findByText("Receipt saved. Left outstanding: Wheat flour (Not stock-tracked; no balance changed)")).toBeVisible();
 });
+
+test("hides removal once receipts exist and flags a line whose tracking changed", async () => {
+  const received: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: false, receipts: [{ receipt_id: "r1", packages: 1, amount: "500" }] }] };
+  const { unmount } = render(<GroceryDraftPanel initial={received} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  expect(screen.queryByRole("button", { name: "Remove grocery draft" })).not.toBeInTheDocument();
+  expect(screen.getByText("Received purchases keep this draft as stock history.")).toBeVisible();
+  unmount();
+  const changed: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], tracking: "presence", selected: true }] };
+  render(<GroceryDraftPanel initial={changed} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  expect(screen.getByText(/tracking changed; reload the draft/)).toBeVisible();
+  expect(screen.queryByText(/marks available/)).not.toBeInTheDocument();
+});

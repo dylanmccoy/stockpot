@@ -8,7 +8,6 @@ from fractions import Fraction as F
 import hashlib
 import json
 import math
-from typing import Literal
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -61,15 +60,6 @@ class ReceiveLine(Model):
 class Receive(Operation):
     version: int = Field(ge=1)
     lines: list[ReceiveLine] = Field(min_length=1, max_length=15000)
-
-
-class Recalibrate(Operation):
-    food_id: str = Field(min_length=1, max_length=128)
-    unit: str = Field(min_length=1, max_length=80)
-    state: str = Field(default="", max_length=100)
-    basis: str = Field(default="", max_length=100)
-    fraction: Literal["1", "3/4", "1/2", "1/4", "0"]
-    expected_version: int = Field(ge=0)
 
 
 class Default(Operation):
@@ -307,7 +297,7 @@ def credit(c, actor, operation_id, food, receipt, *, unit=None, state="", basis=
         reason="Grocery receipt " + receipt))
 
 
-def receive_line(c, actor, operation_id, line, entry, receipt):
+def receive_line(c, actor, operation_id, line, entry, receipt, now):
     """Return (receipt entry, None) when credited, or (None, reason) when the line stays outstanding.
 
     Lines whose tracking no longer fits the draft are skipped, so one of them cannot block the others.
@@ -317,14 +307,13 @@ def receive_line(c, actor, operation_id, line, entry, receipt):
     if not food:
         return None, "Resolve the line before receiving it"
     mode = stock.setting(c, actor["household_id"], food)[0]
-    now = datetime.now(timezone.utc).isoformat()
     if mode == "presence":
         if line.get("unit") or line.get("package_size") or line.get("purchase_amount"):
             return None, "Tracking changed; reload the draft"
         if entry.packages is not None or entry.amount is not None:
             raise HTTPException(422, "Presence receipts record availability only")
         changed = credit(c, actor, operation_id, food, receipt)
-        return {"receipt_id": receipt, "operation_id": operation_id, "created_at": now, "package_size": None,
+        return {"receipt_id": receipt, "operation_id": operation_id, "created_at": now.isoformat(), "package_size": None,
                 "packages": None, "amount": None, "unit": None, "stock_change_id": changed["id"]}, None
     if mode != "quantity":
         return None, "Not stock-tracked; no balance changed"
@@ -349,7 +338,7 @@ def receive_line(c, actor, operation_id, line, entry, receipt):
         if line.get("purchase_amount") and amount > F(line["outstanding_amount"]):
             raise HTTPException(422, "Receipt exceeds the outstanding amount")
     changed = credit(c, actor, operation_id, food, receipt, unit=unit, state=state, basis=basis, amount=amount)
-    return {"receipt_id": receipt, "operation_id": operation_id, "created_at": now, "package_size": line.get("package_size"),
+    return {"receipt_id": receipt, "operation_id": operation_id, "created_at": now.isoformat(), "package_size": line.get("package_size"),
             "packages": packages, "amount": str(amount), "unit": unit, "stock_change_id": changed["id"]}, None
 
 
@@ -389,18 +378,18 @@ def receive(engine, actor, identity, payload):
         skipped, credited = [], 0
         for entry in payload.lines:
             line = lines[entry.id]
-            record_entry, reason = receive_line(c, actor, payload.operation_id, line, entry, receipt)
+            receipt_entry, reason = receive_line(c, actor, payload.operation_id, line, entry, receipt, now)
             if reason:
                 skipped.append({"id": line["id"], "food": line["food"], "reason": reason})
                 continue
             credited += 1
-            line["receipts"] = [*line.get("receipts", []), record_entry]
+            line["receipts"] = [*line.get("receipts", []), receipt_entry]
             line["selected"] = False
-            evidence = receipt_evidence(line, record_entry)
+            evidence = receipt_evidence(line, receipt_entry)
             record(c, payload.operation_id, "purchase.receive." + line["id"], Observation(actor_id=actor["id"],
                 household_id=actor["household_id"], time=now, action="purchase.receive", source=line["food_id"],
                 revision=draft["revision_id"], suggestion=evidence["suggestion"], alternatives=evidence["alternatives"],
-                result=encode(record_entry), choice=evidence["choice"]))
+                result=encode(receipt_entry), choice=evidence["choice"]))
         if not credited:
             raise HTTPException(422, "No checked line can receive stock: " + "; ".join(s["reason"] for s in skipped))
         execute(c, "UPDATE grocery_lists SET data=:data,version=version+1 WHERE id=:id",
@@ -411,22 +400,6 @@ def receive(engine, actor, identity, payload):
         remember(c, actor, payload.operation_id, digest, result, identity)
         return result
 
-
-def package_check(c, actor, payload):
-    """Set a balance to a fraction of its remembered package size. Runs inside stock.mutate."""
-    visible(c, "foods", payload.food_id, actor["household_id"])
-    unit = stock.canonical("1", payload.unit)[1]
-    default = one(c, """SELECT size FROM purchase_defaults WHERE household_id=:h AND food_id=:f
-        AND unit=:u AND state=:s AND basis=:b""", h=actor["household_id"], f=payload.food_id,
-        u=unit, s=payload.state, b=payload.basis)
-    if not default:
-        raise HTTPException(422, "Remember a package size before recalibrating by fraction")
-    amount = F(default["size"]) * F(payload.fraction)
-    changed = stock.change(c, actor, stock.Change(operation_id=payload.operation_id, food_id=payload.food_id,
-        action="recalibrate", expected_version=payload.expected_version, unit=unit, state=payload.state,
-        basis=payload.basis, amount=str(amount), estimated=False,
-        reason="Physical check: " + payload.fraction + " of a " + default["size"] + " " + unit + " package"))
-    return {**changed, "fraction": payload.fraction}
 
 
 def remove(engine, actor, identity, payload):
