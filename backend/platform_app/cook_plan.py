@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app.database import one, write_transaction
+from platform_app.engineering import resolved_inputs
 from platform_app.measurements import convert_amount, scale_factor
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
@@ -206,7 +207,9 @@ def resolve_plan(document, scale="1", selections=None):
                   or not (line.get("interpretation") or {}).get("requirements")
                   or ((line.get("interpretation") or {}).get("source_text") and
                       line["interpretation"]["source_text"] != line["text"])]
-    return {"scale": scale, "selections": normalized, "requirements": resolved, "steps": steps,
+    graph = document.get("engineering")
+    return {**({"engineering_inputs": resolved_inputs(graph, scale)} if graph else {}),
+            "scale": scale, "selections": normalized, "requirements": resolved, "steps": steps,
             "adjustments": [a["description"] for a in adjustments], "unresolved": unresolved, "stock": "unknown"}
 
 

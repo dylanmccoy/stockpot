@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from platform_app.ingredient_models import Interpretation, Requirement, identify_interpretation
 from platform_app.recipes import canonical_document, is_temp_group_id
+from platform_app.engineering import Engineering, normalize_graph
 from platform_app.measurements import Convention
 
 SUPPORTED_VERSION = 1
@@ -514,6 +515,7 @@ class InterchangeDocument(StrictInterchangeModel):
     ingredients: list[InterchangeIngredient] = Field(default_factory=list, max_length=MAX_ITEMS)
     instruction_groups: list[InterchangeGroup] = Field(default_factory=list, max_length=MAX_GROUPS)
     steps: list[InterchangeStep] = Field(default_factory=list, max_length=MAX_ITEMS)
+    engineering: Engineering | None = None
 
     @model_validator(mode="after")
     def check_core(self) -> "InterchangeDocument":
@@ -700,8 +702,15 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
         }
         for s in doc.steps
     ]
+    try:
+        graph = normalize_graph(doc.engineering,
+            {old.id: new["id"] for old, new in zip(doc.ingredients, ingredients) if old.id},
+            {old.id: new["id"] for old, new in zip(doc.steps, steps) if old.id})
+    except ValueError as exc:
+        raise InterchangeError([_error("engineering", str(exc), "Repair the action links and allocations.")]) from exc
     return (
         {
+            **({"engineering": graph} if graph else {}),
             "version": SUPPORTED_VERSION,
             "title": doc.title,
             **({"convention": doc.convention} if doc.convention else {}),
@@ -814,6 +823,15 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         "steps": out_lines["steps"],
     }
 
+    try:
+        graph = normalize_graph(doc.engineering,
+            {old.id: new["id"] for old, new in zip(doc.ingredients, out_lines["ingredients"]) if old.id},
+            {old.id: new["id"] for old, new in zip(doc.steps, out_lines["steps"]) if old.id})
+        if graph:
+            normalized["engineering"] = graph
+    except ValueError as exc:
+        errors.append(_error("engineering", str(exc), "Repair the action links and allocations."))
+        raise InterchangeError(errors)
     previous_canonical = canonical_document(previous)
 
     def diff_counts(field: str) -> dict[str, int]:
@@ -851,6 +869,8 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
         "version": SUPPORTED_VERSION,
         "title": document["title"],
     }
+    if document.get("engineering"):
+        payload["engineering"] = document["engineering"]
     if document.get("convention"):
         payload["convention"] = document["convention"]
     ingredient_groups = [

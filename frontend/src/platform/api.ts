@@ -8,7 +8,27 @@ export type Line = {
   optional?: boolean;
   interpretation?: Interpretation | null;
 };
+export type EngineeringInput = {
+  source: "ingredient" | "output";
+  source_id: string;
+  quantity?: string;
+  remainder?: boolean;
+  scale_mode?: "proportional" | "fixed" | "custom";
+  custom_factor?: string;
+};
+export type EngineeringAction = {
+  id: string; step_id: string; label: string; prerequisites: string[];
+  inputs: EngineeringInput[]; outputs: Array<{ id: string; label: string; quantity?: string; unit?: string; reference?: string }>;
+  equipment?: string; temperature?: string; active_minutes?: string; passive_minutes?: string;
+  cue?: string; optional?: boolean;
+};
+export type Engineering = {
+  complete: boolean;
+  totals: Array<{ ingredient_id: string; quantity: string; unit: string }>;
+  actions: EngineeringAction[];
+};
 export type Document = {
+  engineering?: Engineering | null;
   version: 1;
   title: string;
   convention?: "us_customary" | "metric" | "uk" | null;

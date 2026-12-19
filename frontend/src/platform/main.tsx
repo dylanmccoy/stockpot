@@ -19,6 +19,7 @@ import { ImportWorkspace } from "./ImportWorkspace";
 import { HistoryPanel } from "./HistoryPanel";
 import { MeasurementPanel, type MeasurementHandle } from "./MeasurementPanel";
 import { CookPlanPanel } from "./CookPlanPanel";
+import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 
 type InterchangeView = {
   mode: "import" | "edit" | "export";
@@ -507,6 +508,7 @@ export function App() {
                   </button>
                 </section>
               )}
+              <EngineeringEditor document={document} onChange={setDocument} />
               <label>Revision reason (optional)<input value={saveReason} onChange={e => setSaveReason(e.target.value)} /></label>
               <button disabled={busy}>Save recipe</button>
               <button type="button" onClick={clearDraft}>
@@ -611,6 +613,7 @@ export function App() {
                   </>
                 );
               })()}
+              <EngineeringSummary document={current.document} />
               <CookPlanPanel key={current.id + current.revision_id} recipe={current} onUnauthorized={clearSession} />
               <MeasurementPanel key={current.id + current.revision_id} panelRef={measurementPanel} recipe={current} onUnauthorized={clearSession}
                 onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />
