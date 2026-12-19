@@ -21,8 +21,9 @@ test("engineering actions save and reopen with prose and allocations", async ({ 
   await page.getByLabel("Add input").selectOption("0");
   await page.getByLabel("Remainder").check();
   await page.getByLabel("Inline reference").fill("A");
+  await page.getByLabel("Inline reference").press("Tab");
   await page.getByRole("button", { name: "Insert input reference in prose" }).press("Enter");
-  await page.getByLabel("Complete graph").check();
+  await page.getByLabel("Complete graph").press("Space");
   await page.getByRole("button", { name: "Save recipe" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Pancakes" })).toBeVisible();
   await page.reload();
