@@ -7,7 +7,7 @@ from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.measurements import unit_info
 
-VERSION = "ingredient-rules-1"
+VERSION = "ingredient-rules-2"
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
 NUMBER = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"
@@ -114,12 +114,17 @@ def _choice(text):
             amount.source_unit = original_unit
         if tokens and tokens[0].casefold() == "of":
             tokens.pop(0)
-    if tokens and tokens[0].casefold() in PREPS:
-        preparation.append(PREPS[tokens.pop(0).casefold()])
+    before = bool(tokens and tokens[0].casefold() in PREPS)
+    after_preparation = list(preparation)
+    if before:
+        preparation.insert(0, PREPS[tokens.pop(0).casefold()])
+    stages = ([preparation[0] + " before measuring"] if before else []) + [
+        p + " after measuring" for p in after_preparation]
     food = " ".join(tokens).strip()
     if not food or len(food) > 300 or re.search(r"[()×=]|\b(?:or|each|divided)\b", food, re.I):
         return None
-    return Choice(food=food, amount=amount or Amount(kind="unspecified"), package=package, size=size, preparation=preparation)
+    return Choice(food=food, amount=amount or Amount(kind="unspecified"), package=package, size=size, preparation=preparation,
+                  state="; ".join(stages))
 
 
 def _interpret(text: str) -> Interpretation:

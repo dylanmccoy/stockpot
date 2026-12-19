@@ -89,6 +89,10 @@ class Amount(IngredientModel):
         return self
 
 
+class AdditionalAmount(Amount):
+    purpose: str = Field(min_length=1, max_length=300)
+
+
 class Package(Amount):
     package: "Package | None" = None
 
@@ -123,6 +127,16 @@ class Evidence(IngredientModel):
     context: str = Field(default="", max_length=300)
     source: str = Field(default="author", min_length=1, max_length=300)
     certainty: Literal["exact", "estimated"] = "exact"
+    source_family: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_flat_amount(cls, value):
+        if isinstance(value, dict) and "amount" not in value:
+            fields = set(Amount.model_fields)
+            amount = {k: v for k, v in value.items() if k in fields}
+            return {**{k: v for k, v in value.items() if k not in fields}, "amount": amount}
+        return value
 
     @model_validator(mode="after")
     def measured(self):
@@ -167,7 +181,7 @@ class Choice(IngredientModel):
     def serialize_choice(self, handler):
         data = handler(self)
         data.pop("yield_evidence", None)
-        for field, default in (("per_item", None), ("equivalents", []), ("state", ""), ("basis", "consumption")):
+        for field, default in (("per_item", None), ("unit_kind", None), ("equivalents", []), ("additional", []), ("state", ""), ("basis", "consumption")):
             if data.get(field) == default:
                 data.pop(field, None)
         if self.yield_evidence:
@@ -197,7 +211,9 @@ class Choice(IngredientModel):
     amount: Amount = Field(default_factory=lambda: Amount(kind="unspecified"))
     package: Package | None = None
     basis: Literal["purchase", "consumption", "usable"] = "consumption"
+    unit_kind: Literal["item", "package"] | None = None
     per_item: Amount | None = None
+    additional: list[AdditionalAmount] = Field(default_factory=list, max_length=20)
     equivalents: list[Evidence] = Field(default_factory=list, max_length=20)
     yield_evidence: YieldEvidence | None = Field(default=None, alias="yield")
     state: str = Field(default="", max_length=100)

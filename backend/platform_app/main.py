@@ -40,7 +40,7 @@ from platform_app.prompt_exchange import (
     validate_exchange,
 )
 from platform_app.ingredient_parser import interpret
-from platform_app.measurement_evidence import (ObservationInput, AccountingPreference, list_evidence,
+from platform_app.measurement_evidence import (ObservationInput, AccountingPreference, list_evidence, recipe_candidates,
     save_evidence, read_accounting, save_accounting)
 from platform_app.measurements import (Presentation, Temperature, SumRequest, PersonalUnits, present, present_temperature, sum_amounts, read_personal_units, remember_personal_units)
 from platform_app.recipes import Save, StrictModel, encode, execute, lookup_operation, persist_document, read_recipe, save_recipe, uid
@@ -207,6 +207,11 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def measurement_evidence(food: str | None = Query(default=None, max_length=300), actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return list_evidence(connection, actor, food)
+
+    @app.get("/api/measurements/candidates")
+    def measurement_candidates(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return recipe_candidates(connection, actor)
 
     @app.post("/api/measurements/evidence")
     def record_measurement_evidence(payload: ObservationInput, actor=Depends(authenticate)):

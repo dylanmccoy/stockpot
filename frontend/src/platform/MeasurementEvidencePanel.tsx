@@ -1,21 +1,25 @@
 import { useRef, useState } from "react";
 import { request, RequestError } from "./api";
 import { AmountFields, type Amount } from "./IngredientReview";
+import { FoodPicker } from "./Catalog";
 
 type Convention = "us_customary" | "metric" | "uk";
 type Basis = "purchase" | "consumption" | "usable";
 type Provenance = "measured" | "reviewed_reference" | "derived" | "accepted_estimate";
+type Candidate = { id: string; food: string; state: string; form: string; convention: Convention | null;
+  from_amount: Amount; to_amount: Amount; context: string; evidence_state: string;
+  sources: Array<{ recipe_id: string; revision_id: string; source: string; title: string }> };
 type Evidence = {
-  id: string; food: string; state: string; form: string; convention: Convention; context: string;
-  source: string; from_amount: Amount; to_amount: Amount;
-  certainty: "exact" | "estimated"; provenance: Provenance; basis: Basis; supersedes?: string | null;
+  id: string; food: string; food_id?: string | null; state: string; form: string; convention: Convention; context: string;
+  source: string; unit_kind?: "item" | "package" | null; from_amount: Amount; to_amount: Amount;
+  certainty: "exact" | "estimated"; provenance: Provenance; basis: Basis; package_size?: Amount | null; supersedes?: string | null;
 };
-const measured = (value: string, unit: string): Amount => ({
+const measured = (value: string | null, unit: string | null): Amount => ({
   kind: "measured", value, unit, min: null, max: null, approximate: false,
 });
 const initial = () => ({
-  food: "", state: "", form: "", convention: "us_customary" as Convention, context: "",
-  source: "", basis: "consumption" as Basis, from_amount: measured("1", "cup"), to_amount: measured("120", "g"),
+  food: "", food_id: null as string | null, state: "", form: "", convention: "us_customary" as Convention, context: "",
+  source: "", unit_kind: null as "item" | "package" | null, package_size: null as Amount | null, basis: "consumption" as Basis, from_amount: measured(null, null), to_amount: measured(null, null),
   certainty: "exact" as "exact" | "estimated", provenance: "measured" as Provenance,
   supersedes: null as string | null,
 });
@@ -23,8 +27,10 @@ const initial = () => ({
 export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<Evidence[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [form, setForm] = useState(initial);
   const [food, setFood] = useState("");
+  const [foodId, setFoodId] = useState<string | null>(null);
   const [state, setState] = useState("");
   const [basis, setBasis] = useState<Basis>("consumption");
   const [unit, setUnit] = useState("");
@@ -48,8 +54,10 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
     return pending.current.id;
   }
   async function reload() {
-    const rows = await request<Evidence[]>("/measurements/evidence");
-    if (alive()) setEntries(rows);
+    const [rows, candidates] = await Promise.all([
+      request<Evidence[]>("/measurements/evidence"), request<Candidate[]>("/measurements/candidates"),
+    ]);
+    if (alive()) { setEntries(rows); setCandidates(candidates ?? []); }
   }
   return <section aria-label="Food measurement evidence">
     <button type="button" aria-expanded={open} disabled={busy} onClick={() => {
@@ -65,7 +73,10 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
         await reload();
       }); }}>
         <fieldset disabled={busy}><legend>{form.supersedes ? "Correct evidence" : "New evidence"}</legend>
-          <label>Food<input required value={form.food} onChange={e => setForm({ ...form, food: e.target.value })} /></label>
+          <label>Food<input required value={form.food} onChange={e => setForm({ ...form, food: e.target.value, food_id: null })} /></label>
+          <details><summary>Choose catalog identity</summary><FoodPicker initial={form.food} onSelect={food => {
+            if (!food.relationship) setForm({ ...form, food: food.name, food_id: food.id, form: food.form });
+          }} /></details>
           <label>State<input value={form.state} onChange={e => setForm({ ...form, state: e.target.value })} /></label>
           <label>Required form<input value={form.form} onChange={e => setForm({ ...form, form: e.target.value })} /></label>
           <label>Convention<select value={form.convention} onChange={e => setForm({ ...form, convention: e.target.value as Convention })}>
@@ -78,6 +89,14 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
           <label>Source<input required value={form.source} onChange={e => setForm({ ...form, source: e.target.value })} /></label>
           <AmountFields label="From amount" amount={form.from_amount} allowSum={false} onChange={v => setForm({ ...form, from_amount: v })} />
           <AmountFields label="To amount" amount={form.to_amount} allowSum={false} onChange={v => setForm({ ...form, to_amount: v })} />
+          <label>Custom unit meaning<select value={form.unit_kind ?? ""} onChange={e =>
+            setForm({ ...form, unit_kind: (e.target.value || null) as typeof form.unit_kind })}>
+            <option value="">Unspecified</option><option value="item">Individual item</option><option value="package">Package</option>
+          </select></label>
+          <label><input type="checkbox" checked={!!form.package_size} onChange={e =>
+            setForm({ ...form, package_size: e.target.checked ? measured(null, null) : null })} /> Identify package size</label>
+          {form.package_size && <AmountFields label="Package size" amount={form.package_size} allowSum={false}
+            onChange={v => setForm({ ...form, package_size: v })} />}
           <label>Provenance<select value={form.provenance} onChange={e => {
             const provenance = e.target.value as Provenance;
             setForm({ ...form, provenance, certainty: provenance === "derived" || provenance === "accepted_estimate" ? "estimated" : form.certainty });
@@ -91,21 +110,30 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
           {form.supersedes && <button type="button" onClick={() => setForm(initial())}>Cancel correction</button>}
         </fieldset>
       </form>
+      {!!candidates.length && <details><summary>Recipe equivalence candidates</summary>
+        <p>Recipe statements are grouped by known source family. They do not establish a physical measurement.</p>
+        <ul>{candidates.map(c => <li key={c.id}>{c.food} · {c.state} · {c.from_amount.value} {c.from_amount.unit} = {c.to_amount.value} {c.to_amount.unit}
+          · {[c.form, c.evidence_state, c.convention, c.context].filter(Boolean).join(" · ")}
+          <ul>{c.sources.map((source, i) => <li key={i}>{source.title} · {source.source} · revision {source.revision_id}</li>)}</ul></li>)}</ul>
+      </details>}
       <ul>{entries.map(row => <li key={row.id}>
         {row.food} · {row.state} · {row.from_amount.value} {row.from_amount.unit} = {row.to_amount.value} {row.to_amount.unit}
         · {row.certainty} · {row.source} · {row.context}
-        <button type="button" disabled={busy} onClick={() => setForm({ food: row.food, state: row.state, form: row.form ?? "", convention: row.convention, context: row.context,
+        <button type="button" disabled={busy} onClick={() => setForm({ food: row.food, food_id: row.food_id ?? null, state: row.state, form: row.form ?? "", convention: row.convention, context: row.context,
           source: row.source, from_amount: row.from_amount, to_amount: row.to_amount, certainty: row.certainty,
-          provenance: row.provenance, basis: row.basis, supersedes: row.id })}>Correct evidence</button>
+          provenance: row.provenance, basis: row.basis, unit_kind: row.unit_kind ?? null, package_size: row.package_size ?? null, supersedes: row.id })}>Correct evidence</button>
       </li>)}</ul>
       <form onSubmit={e => { e.preventDefault(); void perform(async () => {
-        const data = { food, state, basis, unit };
+        const data = { food, food_id: foodId, state, basis, unit };
         await request("/measurements/accounting", "POST", { ...data, operation_id: operation(["accounting", data]) });
         pending.current = null;
         if (alive()) setMessage("Accounting unit saved.");
       }); }}>
         <fieldset disabled={busy}><legend>Food accounting preference</legend>
-          <label>Accounting food<input required value={food} onChange={e => setFood(e.target.value)} /></label>
+          <label>Accounting food<input required value={food} onChange={e => { setFood(e.target.value); setFoodId(null); }} /></label>
+          <details><summary>Choose accounting food identity</summary><FoodPicker initial={food} onSelect={selected => {
+            if (!selected.relationship) { setFood(selected.name); setFoodId(selected.id); }
+          }} /></details>
           <label>Accounting state<input value={state} onChange={e => setState(e.target.value)} /></label>
           <label>Accounting basis<select value={basis} onChange={e => setBasis(e.target.value as Basis)}>
             <option value="purchase">Purchase</option><option value="consumption">Consumption</option><option value="usable">Usable</option>

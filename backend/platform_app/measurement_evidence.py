@@ -21,6 +21,7 @@ class ObservationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: str = Field(min_length=1, max_length=128)
     food: str = Field(min_length=1, max_length=300)
+    food_id: str | None = Field(default=None, max_length=128)
     state: str = Field(default="", max_length=100)
     form: str = Field(default="", max_length=100)
     convention: Literal["us_customary", "metric", "uk"]
@@ -31,6 +32,8 @@ class ObservationInput(BaseModel):
     to_amount: Amount
     certainty: Literal["exact", "estimated"]
     provenance: Literal["measured", "reviewed_reference", "derived", "accepted_estimate"]
+    unit_kind: Literal["item", "package"] | None = None
+    package_size: Amount | None = None
     supersedes: str | None = Field(default=None, max_length=128)
 
     @model_validator(mode="after")
@@ -38,6 +41,9 @@ class ObservationInput(BaseModel):
         for amount in (self.from_amount, self.to_amount):
             if amount.kind != "measured" or not amount.value or not amount.unit or amount.sum:
                 raise ValueError("Observations require single positive amounts with units")
+        if self.package_size and (self.package_size.kind != "measured" or not self.package_size.value
+                                  or not self.package_size.unit or self.package_size.sum):
+            raise ValueError("Package size requires a single amount and unit")
         if self.provenance in ("derived", "accepted_estimate") and self.certainty != "estimated":
             raise ValueError("Derived and accepted estimates remain estimated")
         if self.provenance == "measured" and self.certainty != "exact":
@@ -54,6 +60,75 @@ def list_evidence(connection, actor, food=None):
     return [e for e in entries if e["id"] not in superseded and (food is None or key(e["food"]) == key(food))]
 
 
+def recipe_candidates(connection, actor):
+    """Collect author equivalents as candidates, deduplicating known source families.
+
+    These are never physical measurements or automatic conversion evidence.
+    """
+    import hashlib
+    import json
+    rows = execute(connection, """SELECT r.id, r.head_id, r.source_revision_id, v.document,
+        (SELECT s.origin FROM imports i JOIN import_sources s ON s.id=i.source_id
+         WHERE i.recipe_id=r.id AND i.household_id=r.household_id LIMIT 1) AS origin,
+        (SELECT s.digest FROM imports i JOIN import_sources s ON s.id=i.source_id
+         WHERE i.recipe_id=r.id AND i.household_id=r.household_id LIMIT 1) AS digest
+        FROM recipes r JOIN revisions v ON v.id=r.head_id
+        WHERE r.household_id=:h AND r.archived=0 ORDER BY r.id""", h=actor["household_id"]).mappings().all()
+    parents = {}
+    def root(token):
+        parents.setdefault(token, token)
+        while parents[token] != token:
+            parents[token] = parents[parents[token]]
+            token = parents[token]
+        return token
+    def join(a, b):
+        a, b = root(a), root(b)
+        if a != b:
+            parents[max(a, b)] = min(a, b)
+    revision_recipe = dict(execute(connection, """SELECT v.id, r.id FROM revisions v
+        JOIN recipes r ON r.id=v.recipe_id WHERE r.household_id=:h""", h=actor["household_id"]).all())
+    for row in rows:
+        recipe = "recipe:" + row["id"]
+        if row["source_revision_id"]:
+            parent = revision_recipe.get(row["source_revision_id"])
+            if parent:
+                join(recipe, "recipe:" + parent)
+        if row["origin"]:
+            join(recipe, "url:" + row["origin"])
+        if row["digest"]:
+            join(recipe, "digest:" + row["digest"])
+    pending = []
+    for row in rows:
+        doc = json.loads(row["document"])
+        for line in doc.get("ingredients", []):
+            interpretation = line.get("interpretation") or {}
+            if line.get("unresolved") or interpretation.get("needs_review"):
+                continue
+            if interpretation.get("source_text") and interpretation["source_text"] != line["text"]:
+                continue
+            for requirement in interpretation.get("requirements", []):
+                for choice in requirement["choices"]:
+                    for eq in choice.get("equivalents") or []:
+                        if eq.get("source_family"):
+                            join("recipe:" + row["id"], "family:" + key(eq["source_family"]))
+                        pending.append((row, doc, choice, eq))
+    candidates = {}
+    for row, doc, choice, eq in pending:
+        family = root("recipe:" + row["id"])
+        signature = {"family": family, "food": key(choice["food"]), "state": choice.get("state") or "",
+            "form": choice.get("form_constraint") or "", "food_id": choice.get("food_id"),
+            "preparation": choice.get("preparation") or [], "evidence_state": eq.get("state") or choice.get("state") or "",
+            "convention": eq.get("convention") or doc.get("convention"),
+            "basis": eq.get("basis", "consumption"), "context": eq.get("context") or "",
+            "from_amount": choice["amount"], "to_amount": eq["amount"]}
+        identity = hashlib.sha256(encode(signature).encode()).hexdigest()
+        if identity not in candidates:
+            candidates[identity] = {"id": identity, **signature, "provenance": "candidate", "sources": []}
+        candidates[identity]["sources"].append({"recipe_id": row["id"], "revision_id": row["head_id"],
+            "choice_id": choice.get("id"), "title": doc.get("title"), "source": eq.get("source", "author")})
+    return list(candidates.values())
+
+
 def save_evidence(engine, actor, payload):
     import hashlib
     from platform_app.recipes import lookup_operation
@@ -63,10 +138,15 @@ def save_evidence(engine, actor, payload):
         prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
         if prior is not None:
             return prior
+        if payload.food_id:
+            from platform_app.catalog import visible
+            food = visible(connection, "foods", payload.food_id, actor["household_id"])
+            if key(payload.food) != food["normalized"]:
+                raise HTTPException(422, "Food wording does not match the selected identity")
         if payload.supersedes:
             active = {e["id"]: e for e in list_evidence(connection, actor)}
             old = active.get(payload.supersedes)
-            if not old or key(old["food"]) != key(payload.food):
+            if not old:
                 raise HTTPException(409, "Evidence changed or belongs to another household")
         identity = uid()
         result = {"id": identity, **data, "version": VERSION}
@@ -104,6 +184,15 @@ def scalar_ratio(a):
     return F(a["value"])
 
 
+def food_scope(food):
+    return "id:" + food["food_id"] if food.get("food_id") else "name:" + key(food.get("food") or "")
+
+
+def matches_food(record, choice):
+    return (food_scope(record) == food_scope(choice)
+            and key(record.get("form") or "") == key(choice.get("form_constraint") or ""))
+
+
 def proportional_ratio(a, b):
     """Accept ranges only when both endpoints imply the same factor."""
     if a.get("sum") or b.get("sum") or a.get("kind", "measured") != "measured" or b.get("kind", "measured") != "measured":
@@ -123,72 +212,83 @@ def token(unit, convention):
 
 
 def resolve(amount, target, convention, evidence, *, state="", basis="consumption", context=""):
-    """Resolve scoped edges, preferring direct compatible units and reviewed evidence."""
+    """Resolve scoped evidence with bounded paths and interval factors."""
     if amount.get("kind", "measured") != "measured" or amount.get("sum"):
         return {"status": "unavailable", "reason": "A single measured amount is required"}
     if not amount.get("unit") or not target:
         return {"status": "unavailable", "reason": "A source and target unit are required"}
     src, sf = token(amount.get("unit"), convention)
     dst, df = token(target, convention)
+    details = {}
+    edges = {}
+    for index, e in enumerate(evidence):
+        if e.get("state", "") != state or e.get("basis", "consumption") != basis:
+            continue
+        if e.get("convention") and e["convention"] != convention:
+            continue
+        if e.get("context") and e["context"] != context:
+            continue
+        a, b = e["from_amount"], e["to_amount"]
+        ratio = proportional_ratio(a, b)
+        if ratio:
+            bounds = (ratio, ratio)
+        elif scalar_ratio(a) and b.get("min") and b.get("max"):
+            bounds = (F(b["min"]) / scalar_ratio(a), F(b["max"]) / scalar_ratio(a))
+        else:
+            continue
+        ak, af = token(a.get("unit"), convention)
+        bk, bf = token(b.get("unit"), convention)
+        identity = e.get("id", str(index))
+        details[identity] = {"id": identity, "source": e.get("source", "recipe package"),
+            "certainty": e.get("certainty", "exact"), "context": e.get("context", ""),
+            "from_amount": a, "to_amount": b}
+        factor = (bounds[0] * bf / af, bounds[1] * bf / af)
+        if ak == bk:
+            if ak in (src, dst) and factor != (F(1), F(1)):
+                return {"status": "conflict", "reason": "Applicable evidence disagrees with conventional units",
+                        "evidence": [details[identity]]}
+            continue
+        priority = e.get("priority", 3)
+        approx = e.get("certainty") == "estimated" or a.get("approximate") or b.get("approximate")
+        edges.setdefault(ak, []).append((bk, factor, priority, approx, identity))
+        edges.setdefault(bk, []).append((ak, (1/factor[1], 1/factor[0]), priority, approx, identity))
     if src == dst:
-        ratio, path, estimated = sf / df, [], bool(amount.get("approximate"))
+        bounds, path, estimated = (sf / df, sf / df), [], bool(amount.get("approximate"))
     else:
-        edges = {}
-        for index, e in enumerate(evidence):
-            if e.get("state", "") != state or e.get("basis", "consumption") != basis:
-                continue
-            if e.get("convention") and e["convention"] != convention:
-                continue
-            if e.get("context") and e["context"] != context:
-                continue
-            a, b = e["from_amount"], e["to_amount"]
-            numeric_ratio = proportional_ratio(a, b)
-            if not numeric_ratio:
-                continue
-            ak, af = token(a.get("unit"), convention)
-            bk, bf = token(b.get("unit"), convention)
-            if ak == bk:
-                continue
-            r = numeric_ratio * bf / af
-            priority = e.get("priority", 3)
-            approx = e.get("certainty") == "estimated" or a.get("approximate") or b.get("approximate")
-            identity = e.get("id", str(index))
-            edges.setdefault(ak, []).append((bk, r, priority, approx, identity))
-            edges.setdefault(bk, []).append((ak, 1/r, priority, approx, identity))
-        queue = deque([(src, F(1), [], False, [], {src})])
+        queue = deque([(src, (F(1), F(1)), [], False, [], {src})])
         found = []
         while queue:
             node, ratio, path, approx, ranks, visited = queue.popleft()
-            if len(path) >= 4:
+            if len(path) >= 8:
                 continue
             for nxt, factor, rank, uncertain, identity in edges.get(node, []):
                 if nxt in visited:
                     continue
                 p, r = path + [identity], ranks + [rank]
-                v = ratio * factor
+                v = (ratio[0] * factor[0], ratio[1] * factor[1])
                 if nxt == dst:
                     found.append((max(r), len(p), v, p, approx or uncertain))
                 else:
                     queue.append((nxt, v, p, approx or uncertain, r, visited | {nxt}))
-            if len(queue) > 2000:
+            if len(queue) + len(found) > 2000:
                 return {"status": "conflict", "reason": "Too many evidence paths"}
         if not found:
             return {"status": "unavailable", "reason": "No applicable evidence"}
         found.sort(key=lambda f: (f[0], f[1], f[3]))
-        rank, length, ratio, path, estimated = found[0]
-        if any(f[2] != ratio for f in found):
-            return {"status": "conflict", "reason": "Applicable evidence disagrees", "paths": [f[3] for f in found[:20]]}
-        ratio *= sf / df
+        rank, length, bounds, path, estimated = found[0]
+        if any(f[2] != bounds for f in found):
+            ids = list(dict.fromkeys(i for f in found[:20] for i in f[3]))
+            return {"status": "conflict", "reason": "Applicable evidence disagrees",
+                    "paths": [f[3] for f in found[:20]], "evidence": [details[i] for i in ids]}
+        bounds = (bounds[0] * sf / df, bounds[1] * sf / df)
         estimated = bool(estimated or amount.get("approximate"))
     result = dict(amount)
-    for field in ("value", "min", "max"):
-        if result.get(field) is not None:
-            result[field] = str(F(result[field]) * ratio)
-    result.update(unit=target, source_unit=None, approximate=estimated)
-    details = [{"id": e.get("id"), "source": e.get("source", "recipe package"),
-                "certainty": e.get("certainty", "exact")} for e in evidence if e.get("id") in path]
+    low = F(amount.get("value") or amount["min"]) * bounds[0]
+    high = F(amount.get("value") or amount["max"]) * bounds[1]
+    result.update(value=str(low) if low == high else None, min=None if low == high else str(low),
+                  max=None if low == high else str(high), unit=target, source_unit=None, approximate=estimated)
     return {"status": "estimated" if estimated else "exact", "amount": result,
-            "path": path, "evidence": details, "version": VERSION, "basis": basis, "state": state}
+            "path": path, "evidence": [details[i] for i in path], "version": VERSION, "basis": basis, "state": state}
 
 
 def normalize_sum(amount, convention):
@@ -228,7 +328,10 @@ def choice_evidence(choice):
         depth += 1
     if choice.get("per_item"):
         part = choice["per_item"]
-        edge("per-item", {"value": "1", "unit": original.get("unit")}, part,
+        from platform_app.measurements import unit_info
+        info = unit_info(original.get("unit"), "us_customary")
+        item_unit = "unit" if info and info[1] == "count" else original.get("unit")
+        edge("per-item", {"value": "1", "unit": item_unit}, part,
              "estimated" if part.get("approximate") else "exact")
     for i, eq in enumerate(choice.get("equivalents") or []):
         edge("author-" + str(i), original, eq["amount"], eq.get("certainty", "exact"),
@@ -245,11 +348,38 @@ def choice_conversion(choice, target, convention, records, basis="consumption", 
     state = choice.get("state") or ""
     facts = choice_evidence(choice)
     for record in records:
-        if (key(record["food"]) != key(choice["food"]) or record["provenance"] == "accepted_estimate"
-                or key(record.get("form") or "") != key(choice.get("form_constraint") or "")):
+        if not matches_food(record, choice) or record["provenance"] == "accepted_estimate":
             continue
+        # Older interpretations may record preparation without its measurement stage.
+        if choice.get("preparation") and not state:
+            continue
+        # An estimate alone cannot establish the volume of an informal vessel.
+        import re
+        from platform_app.measurements import unit_info
+        units = [record.get(field, {}).get("unit") for field in ("from_amount", "to_amount")]
+        if record["provenance"] == "derived" and any(
+            re.search(r"\b(?:wine\s*glass(?:es)?|handfuls?|pinch(?:es)?)\b", key(u or "")) for u in units):
+            continue
+        # Every opaque endpoint needs an explicit item classification or an
+        # identified package size, including reverse and intermediate paths.
+        if any(u and not unit_info(u, convention) for u in units):
+            if choice.get("unit_kind") == record.get("unit_kind") == "item":
+                pass
+            else:
+                size, recorded = choice.get("package"), record.get("package_size")
+                if not size or not recorded or not size.get("value") or not recorded.get("value"):
+                    continue
+                sk, sf = token(size.get("unit"), convention)
+                rk, rf = token(recorded.get("unit"), convention)
+                if sk != rk or F(size["value"]) * sf != F(recorded["value"]) * rf:
+                    continue
         facts.append({**record, "priority": {"measured": 2, "reviewed_reference": 3, "derived": 4}[record["provenance"]]})
-    if basis == "usable" and choice.get("basis") != "usable":
+    source_basis = choice.get("basis") or "consumption"
+    if source_basis == "usable" and basis != "usable":
+        return {"status": "unavailable", "reason": "Usable quantity cannot establish purchase or consumption quantity"}
+    if basis != "usable" and source_basis != basis and (state or choice.get("yield")):
+        return {"status": "unavailable", "reason": "No applicable evidence for changing measurement basis"}
+    if basis == "usable" and source_basis != "usable":
         y = choice.get("yield")
         if not y:
             return {"status": "unavailable", "reason": "No applicable yield evidence"}
@@ -269,6 +399,8 @@ def choice_conversion(choice, target, convention, records, basis="consumption", 
         result = resolve(yielded, target, convention, usable_facts, state=y["state"], basis="usable", context=context)
         if result.get("path") is not None:
             result["path"] = ["yield", *result["path"]]
+            result["evidence"] = [{"id": "yield", "source": y.get("source", "author"),
+                                   "certainty": y.get("certainty", "exact")}, *result.get("evidence", [])]
         result["state"] = y["state"]
         return result
     # Package contents are physical facts for either purchase or consumption.
@@ -291,7 +423,7 @@ def available_units(choice, records):
     if choice.get("yield") and choice["yield"]["amount"].get("unit"):
         units.append(choice["yield"]["amount"]["unit"])
     for r in records:
-        if key(r["food"]) == key(choice["food"]) and r["provenance"] != "accepted_estimate":
+        if matches_food(r, choice) and r["provenance"] != "accepted_estimate":
             units.extend([r["from_amount"]["unit"], r["to_amount"]["unit"]])
     return list(dict.fromkeys(units))
 
@@ -300,6 +432,7 @@ class AccountingPreference(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: str = Field(min_length=1, max_length=128)
     food: str = Field(min_length=1, max_length=300)
+    food_id: str | None = Field(default=None, max_length=128)
     state: str = Field(default="", max_length=100)
     basis: Literal["purchase", "consumption", "usable"]
     unit: str = Field(min_length=1, max_length=80)
@@ -322,9 +455,14 @@ def save_accounting(engine, actor, payload):
         prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
         if prior is not None:
             return prior
+        if payload.food_id:
+            from platform_app.catalog import visible
+            food = visible(connection, "foods", payload.food_id, actor["household_id"])
+            if key(payload.food) != food["normalized"]:
+                raise HTTPException(422, "Food wording does not match the selected identity")
         execute(connection, """INSERT INTO measurement_preferences (household_id,food_key,state,basis,unit)
             VALUES (:h,:food,:state,:basis,:unit) ON CONFLICT(household_id,food_key,state,basis)
-            DO UPDATE SET unit=excluded.unit""", h=actor["household_id"], food=key(payload.food),
+            DO UPDATE SET unit=excluded.unit""", h=actor["household_id"], food=food_scope(data),
             state=payload.state, basis=payload.basis, unit=payload.unit)
         record(connection, payload.operation_id, "measurement.accounting", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),

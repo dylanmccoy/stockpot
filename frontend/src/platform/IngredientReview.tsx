@@ -16,7 +16,7 @@ type PackageAmount = Amount & { package?: PackageAmount | null };
 type MeasurementEvidence = {
   amount: Amount; basis?: "purchase" | "consumption" | "usable";
   state?: string; convention?: "us_customary" | "metric" | "uk" | null;
-  context?: string; source?: string; certainty?: "exact" | "estimated";
+  context?: string; source?: string; source_family?: string | null; certainty?: "exact" | "estimated";
 };
 type Choice = {
   id?: string | null;
@@ -28,6 +28,8 @@ type Choice = {
   amount: Amount;
   package: PackageAmount | null;
   per_item?: Amount | null;
+  unit_kind?: "item" | "package" | null;
+  additional?: Array<Amount & { purpose: string }>;
   equivalents?: MeasurementEvidence[];
   yield?: MeasurementEvidence | null;
   state?: string;
@@ -106,6 +108,7 @@ function EvidenceFields({ label, evidence, onChange, isYield = false }: {
     <label>Certainty<select value={evidence.certainty ?? "exact"}
       onChange={e => onChange({ ...evidence, certainty: e.target.value as MeasurementEvidence["certainty"] })}>
       <option value="exact">Exact</option><option value="estimated">Estimated</option></select></label>
+    <label>Source family<input value={evidence.source_family ?? ""} onChange={e => onChange({ ...evidence, source_family: e.target.value || null })} /></label>
     <label>Evidence context<input value={evidence.context ?? ""} onChange={e => onChange({ ...evidence, context: e.target.value })} /></label>
     <label>Evidence convention<select value={evidence.convention ?? ""} onChange={e =>
       onChange({ ...evidence, convention: (e.target.value || null) as MeasurementEvidence["convention"] })}>
@@ -195,6 +198,11 @@ export function AmountFields({ label, amount, onChange, allowSum = true }: {
   </fieldset>;
 }
 
+function clearFoodEvidence(choice: Choice): Choice {
+  return { ...choice, package: null, per_item: null, equivalents: [], yield: null, additional: [],
+    state: "", size: null, preparation: [], form_constraint: null, unit_kind: null };
+}
+
 export function IngredientReview({ line, onApply }: {
   line: Line;
   onApply: (value: Interpretation) => void;
@@ -202,6 +210,7 @@ export function IngredientReview({ line, onApply }: {
   const [draft, setDraft] = useState<Interpretation | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [factorNotice, setFactorNotice] = useState(false);
   async function preview() {
     setLoading(true);
     setError("");
@@ -227,6 +236,7 @@ export function IngredientReview({ line, onApply }: {
       {error && <p role="alert">{error}</p>}
       {draft && <>
         <p>Original wording: {line.text}</p>
+        {factorNotice && <p role="status">Food or amount changed. Review package sizes, equivalents, yields and preparation.</p>}
         {draft.source_text && draft.source_text !== line.text && <p role="status">Original wording changed. Check this interpretation before applying.</p>}
         <label>Unresolved evidence (one item per line)<textarea value={draft.unresolved.join("\n")} onChange={e => setDraft({ ...draft, unresolved: e.target.value.split("\n").filter(Boolean) })} /></label>
         {draft.requirements.map((r, ri) => (
@@ -244,23 +254,30 @@ export function IngredientReview({ line, onApply }: {
               return <fieldset key={ci}>
                 <legend>Choice {ci + 1}</legend>
                 <label>Food<input required disabled={!!choice.substitution} value={choice.food} onChange={e =>
-                  change({ ...choice, food: e.target.value, food_id: null, substitution: null, satisfaction: null, selection_evidence: null })} /></label>
+                  { setFactorNotice(true); change({ ...clearFoodEvidence(choice), food: e.target.value, food_id: null,
+                    substitution: null, satisfaction: null, selection_evidence: null }); }} /></label>
                 {choice.food_id && <p role="status">Catalog identity selected.</p>}
                 {choice.substitution && <p role="status">
                   Substitution for {requestedLabel} · {amountLabel(requestedAmount)} → {amountLabel(amount)} · factor {choice.substitution.quantity_factor}.
-                  <button type="button" onClick={() => change({ ...choice, food: requestedFood, food_id: null,
+                  <button type="button" onClick={() => { setFactorNotice(true); change({ ...clearFoodEvidence(choice), food: requestedFood, food_id: null,
                     amount: requestedAmount, form_constraint: requestedForm ?? choice.form_constraint,
-                    substitution: null, selection_evidence: null })}>Restore requested food and amount</button>
+                    substitution: null, selection_evidence: null }); }}>Restore requested food and amount</button>
                 </p>}
                 {choice.satisfaction && <p role="status">Satisfies {requestedLabel}.
-                  <button type="button" onClick={() => change({ ...choice, food: requestedFood, food_id: null,
+                  <button type="button" onClick={() => { setFactorNotice(true); change({ ...clearFoodEvidence(choice), food: requestedFood, food_id: null,
                     form_constraint: requestedForm ?? choice.form_constraint, satisfaction: null,
-                    selection_evidence: null })}>Restore requested food</button>
+                    selection_evidence: null }); }}>Restore requested food</button>
                 </p>}
                 <details><summary>Resolve with catalog</summary>
                   <ChoicePicker key={requestedFood} initial={requestedFood} amount={requestedAmount} onSelect={(food, factor, unit) => {
                     const target = food.relationship?.target_name ?? requestedFood;
-                    change({ ...choice, food: food.name, food_id: food.id, selection_evidence: food.selection_evidence ?? null,
+                    const sameName = choice.food.trim().toLocaleLowerCase() === food.name.trim().toLocaleLowerCase();
+                    const compatibleForm = !food.form || !choice.form_constraint ||
+                      food.form.toLocaleLowerCase() === choice.form_constraint.toLocaleLowerCase();
+                    const changed = choice.food_id ? choice.food_id !== food.id : !(sameName && compatibleForm);
+                    if (changed) setFactorNotice(true);
+                    change({ ...(changed ? clearFoodEvidence(choice) : choice), food: food.name, food_id: food.id,
+                      form_constraint: changed ? food.form || null : choice.form_constraint || food.form || null, selection_evidence: food.selection_evidence ?? null,
                       amount: factor ? { ...multiplyAmount(requestedAmount, factor), unit: unit ?? requestedAmount.unit,
                         source_unit: null } : requestedAmount,
                       substitution: factor && food.relationship ? {
@@ -272,8 +289,12 @@ export function IngredientReview({ line, onApply }: {
                       } : null });
                   }} />
                 </details>
-                {!choice.substitution && <AmountFields label="Amount" amount={amount} onChange={next =>
-                  change({ ...choice, amount: next })} />}
+                {!choice.substitution && <AmountFields label="Amount" amount={amount} onChange={next => {
+                  const unitChanged = next.unit !== amount.unit || !!next.sum !== !!amount.sum;
+                  if (choice.equivalents?.length || choice.yield || (unitChanged && (choice.package || choice.per_item))) setFactorNotice(true);
+                  change({ ...choice, amount: next, equivalents: [], yield: null,
+                    ...(unitChanged ? { package: null, per_item: null, unit_kind: null } : {}) });
+                }} />}
                 <label>Size<input value={choice.size ?? ""} onChange={e => change({ ...choice, size: e.target.value || null })} /></label>
                 <label>Preparation, comma separated<input value={choice.preparation.join(",")} onChange={e => change({ ...choice, preparation: e.target.value.split(",").map(s => s.trim()) })} /></label>
                 <label>Form constraint<input value={choice.form_constraint ?? ""} onChange={e => change({ ...choice, form_constraint: e.target.value || null })} /></label>
@@ -289,11 +310,24 @@ export function IngredientReview({ line, onApply }: {
                     package: e.target.checked ? null : choice.package })} /> Per-item amount</label>
                 {choice.per_item && <AmountFields label="Per item" amount={choice.per_item} allowSum={false}
                   onChange={next => change({ ...choice, per_item: next })} />}
+                <label>Custom unit meaning<select value={choice.unit_kind ?? ""} onChange={e =>
+                  change({ ...choice, unit_kind: (e.target.value || null) as Choice["unit_kind"] })}>
+                  <option value="">Unspecified</option><option value="item">Individual item</option><option value="package">Package</option>
+                </select></label>
                 <label>Food state<input value={choice.state ?? ""} onChange={e => change({ ...choice, state: e.target.value })} /></label>
                 <label>Measurement basis<select value={choice.basis ?? "consumption"} onChange={e =>
                   change({ ...choice, basis: e.target.value as Choice["basis"] })}>
                   <option value="purchase">Purchase</option><option value="consumption">Consumption</option><option value="usable">Usable</option>
                 </select></label>
+                {(choice.additional ?? []).map((extra, index) => <div key={index}>
+                  <AmountFields label={"Additional amount " + (index + 1)} amount={extra} onChange={next =>
+                    change({ ...choice, additional: choice.additional!.map((v, i) => i === index ? { ...next, purpose: v.purpose } : v) })} />
+                  <label>Additional purpose<input required value={extra.purpose} onChange={e =>
+                    change({ ...choice, additional: choice.additional!.map((v, i) => i === index ? { ...v, purpose: e.target.value } : v) })} /></label>
+                  <button type="button" onClick={() => change({ ...choice, additional: choice.additional!.filter((_, i) => i !== index) })}>Remove additional amount</button>
+                </div>)}
+                <button type="button" onClick={() => change({ ...choice, additional: [...(choice.additional ?? []),
+                  { ...unspecified(), kind: "as_needed", purpose: "greasing" }] })}>Add additional amount</button>
                 {(choice.equivalents ?? []).map((eq, index) => <div key={index}>
                   <EvidenceFields label={"Equivalent " + (index + 1)} evidence={eq} onChange={next =>
                     change({ ...choice, equivalents: choice.equivalents!.map((v, i) => i === index ? next : v) })} />

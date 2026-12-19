@@ -16,7 +16,8 @@ test("records an estimate with provenance and permits an explicit correction", a
   const row = { id: "e", food: "Flour", state: "sifted", convention: "metric", basis: "consumption",
     context: "level", source: "scale", from_amount: { kind: "measured", value: "1", unit: "cup", approximate: false },
     to_amount: { kind: "measured", value: "120", unit: "g", approximate: false }, certainty: "estimated", provenance: "derived" };
-  vi.mocked(request).mockResolvedValueOnce([row]).mockResolvedValueOnce(row).mockResolvedValueOnce([]);
+  vi.mocked(request).mockResolvedValueOnce([row]).mockResolvedValueOnce([]).mockResolvedValueOnce(row)
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([]);
   render(<MeasurementEvidencePanel onUnauthorized={vi.fn()} />);
   await user.click(screen.getByRole("button", { name: "Food measurement evidence" }));
   await user.click(await screen.findByRole("button", { name: "Correct evidence" }));
@@ -30,7 +31,7 @@ test("records an estimate with provenance and permits an explicit correction", a
 
 test("accounting preferences are saved only after an explicit action", async () => {
   const user = userEvent.setup();
-  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce({});
+  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce({});
   render(<MeasurementEvidencePanel onUnauthorized={vi.fn()} />);
   await user.click(screen.getByRole("button", { name: "Food measurement evidence" }));
   await user.type(screen.getByLabelText("Accounting food"), "Flour");

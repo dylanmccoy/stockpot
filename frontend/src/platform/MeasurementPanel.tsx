@@ -5,7 +5,9 @@ import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
 type Mode = "original" | "metric" | "us" | "personal";
 type Convention = "us_customary" | "metric" | "uk";
 type Personal = Exclude<Mode, "personal">;
-type Result = { resolution?: { status: string; reason?: string; evidence?: Array<{ source: string }> }; text: string; units: string[]; estimated: boolean; id: string; food: string; optional: boolean; requirement_id: string };
+type Result = { resolution?: { status: string; reason?: string; evidence?: Array<{ source: string; certainty?: string; context?: string;
+  from_amount?: { value?: string; min?: string; max?: string; unit?: string };
+  to_amount?: { value?: string; min?: string; max?: string; unit?: string } }> }; text: string; units: string[]; estimated: boolean; id: string; food: string; optional: boolean; requirement_id: string; additional?: Array<{ purpose: string; text: string; estimated: boolean }> };
 type Presentation = { version: string; convention: Convention; basis: string; lines: Record<string, Result[]> };
 const conventions: Array<[Convention, string]> = [
   ["us_customary", "US customary"], ["metric", "Metric"], ["uk", "UK imperial"],
@@ -137,8 +139,14 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
             {index > 0 && v.requirement_id === values[index - 1].requirement_id && <span>Or · </span>}
             <span>{v.food}{v.optional ? " (optional)" : ""} · </span>
             <span>{v.estimated ? "Approximately " : ""}{v.text}</span>
+            {v.additional?.map((a, i) => <span key={i}> · Additional {a.estimated ? "approximately " : ""}{a.text} for {a.purpose}</span>)}
             {v.resolution && <details><summary>Conversion evidence · {v.resolution.status}</summary>
-              <p>{v.resolution.reason ?? (v.resolution.evidence ?? []).map(e => e.source).join(", ")}</p>
+              {v.resolution.reason && <p>{v.resolution.reason}</p>}
+              <ul>{(v.resolution.evidence ?? []).map((e, i) => <li key={i}>
+                {e.source} · {e.from_amount && [e.from_amount.value ?? [e.from_amount.min, e.from_amount.max].join("–"), e.from_amount.unit].join(" ")}
+                {" = "}{e.to_amount && [e.to_amount.value ?? [e.to_amount.min, e.to_amount.max].join("–"), e.to_amount.unit].join(" ")}
+                {" · "}{e.certainty}{e.context ? " · " + e.context : ""}
+              </li>)}</ul>
             </details>}
             {!!v.units.length && <label>Unit for {v.food} {v.text} (ingredient {lineIndex + 1}, choice {index + 1})<select disabled={busy || (mode === "personal" && !personalLoaded)} value={units[v.id] ?? ""}
               onChange={e => {
