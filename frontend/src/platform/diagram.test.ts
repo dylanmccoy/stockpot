@@ -131,3 +131,33 @@ test("cuts cycles in draft graphs instead of recursing forever", () => {
   };
   expect(layoutGraph(graph).cells).toHaveLength(2);
 });
+
+test("a same-row action that skips a stage gets an explicit connector", () => {
+  const graph: Engineering = {
+    complete: true,
+    totals: [],
+    actions: [
+      action("a", {
+        inputs: [{ source: "ingredient", source_id: "x" }],
+        outputs: [{ id: "ao", label: "A" }],
+      }),
+      action("b", {
+        prerequisites: ["a"],
+        inputs: [{ source: "output", source_id: "ao" }],
+        outputs: [{ id: "bo", label: "B" }],
+      }),
+      action("c", {
+        prerequisites: ["a", "b"],
+        inputs: [
+          { source: "output", source_id: "ao" },
+          { source: "output", source_id: "bo" },
+        ],
+      }),
+    ],
+  };
+  const layout = layoutGraph(graph);
+  const c = layout.cells.find((x) => x.actionId === "c")!;
+  expect(c.column).toBe(2);
+  expect(c.skips).toEqual(["a"]);
+  expect(c.joins).toEqual([]);
+});

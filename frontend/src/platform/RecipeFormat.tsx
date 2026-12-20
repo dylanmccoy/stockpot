@@ -11,11 +11,14 @@ type ViewPreference = {
   effective?: Format;
 };
 type Plan = { scale?: string; engineering_inputs?: ScaledInput[] };
+type PendingWrite = { operation_id: string; body: Record<string, unknown> };
 
 const LABEL: Record<Format, string> = {
   traditional: "Traditional",
   engineering: "Engineering",
 };
+const viewPath = (recipeId: string) =>
+  "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
 
 /**
  * Chooses the recipe presentation. Saved plans and checks are untouched by switching:
@@ -37,30 +40,32 @@ export function RecipeFormat({
   const [plan, setPlan] = useState<Plan | null>(null);
   const [message, setMessage] = useState("");
   const [makeDefault, setMakeDefault] = useState(false);
-  const [pending, setPending] = useState<{
-    operation_id: string;
-    body: Record<string, unknown>;
-  } | null>(null);
+  const [pending, setPending] = useState<PendingWrite | null>(null);
   const [busy, setBusy] = useState(false);
   // Keep the latest callback without re-running the loaders on every parent render.
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
+  // Bumped when the recipe changes; responses from an older generation are dropped.
+  const generation = useRef(0);
 
   useEffect(() => {
-    let live = true;
+    const mine = ++generation.current;
+    const live = () => mine === generation.current;
     setView(null);
     setMessage("");
-    const failed = (e: unknown) => {
-      if (!live) return;
-      if (e instanceof RequestError && e.status === 401) unauthorized.current();
-      else setMessage("Could not load the view preference.");
-    };
-    request<ViewPreference>(
-      "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipe.id),
-    ).then((v) => live && setView(v), failed);
-    return () => {
-      live = false;
-    };
+    setPending(null);
+    setBusy(false);
+    request<ViewPreference>(viewPath(recipe.id)).then(
+      (v) => {
+        if (live()) setView(v);
+      },
+      (e: unknown) => {
+        if (!live()) return;
+        if (e instanceof RequestError && e.status === 401)
+          unauthorized.current();
+        else setMessage("Could not load the view preference.");
+      },
+    );
   }, [recipe.id]);
 
   useEffect(() => {
@@ -69,8 +74,10 @@ export function RecipeFormat({
     request<Plan>(
       "/recipes/" + encodeURIComponent(recipe.id) + "/cook-plan",
     ).then(
-      (p) => live && setPlan(p),
-      (e) => {
+      (p) => {
+        if (live) setPlan(p);
+      },
+      (e: unknown) => {
         if (live && e instanceof RequestError && e.status === 401)
           unauthorized.current();
       },
@@ -85,8 +92,11 @@ export function RecipeFormat({
     return (
       <>
         <p role="status">
-          Draft graph: traditional prose is shown. Repair the links in
-          Engineering actions to use the table.
+          Draft graph: traditional prose is shown.{" "}
+          <a href="#engineering-actions">
+            Repair the links in Engineering actions
+          </a>{" "}
+          to use the table.
         </p>
         {children}
       </>
@@ -95,6 +105,8 @@ export function RecipeFormat({
   const effective: Format = view?.effective ?? view?.format ?? "traditional";
 
   async function save(body: Record<string, unknown>, operation_id: string) {
+    const mine = generation.current;
+    const live = () => mine === generation.current;
     setBusy(true);
     try {
       const next = await request<ViewPreference>(
@@ -102,26 +114,31 @@ export function RecipeFormat({
         "PUT",
         { ...body, operation_id },
       );
+      if (!live()) return;
       setView(next);
       setPending(null);
       setMessage("");
     } catch (e) {
+      if (!live()) return;
       if (e instanceof RequestError && e.status === 401) unauthorized.current();
       else if (e instanceof RequestError && e.status === 409) {
         setPending(null);
         setMessage("Preferences changed elsewhere. Showing the latest view.");
         setView(null);
-        request<ViewPreference>(
-          "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipe.id),
-        ).then(setView, () =>
-          setMessage("Could not reload the view preference."),
+        request<ViewPreference>(viewPath(recipe.id)).then(
+          (v) => {
+            if (live()) setView(v);
+          },
+          () => {
+            if (live()) setMessage("Could not reload the view preference.");
+          },
         );
       } else {
         setPending({ operation_id, body });
         setMessage("Save failed. Retry sends the same change.");
       }
     } finally {
-      setBusy(false);
+      if (live()) setBusy(false);
     }
   }
 

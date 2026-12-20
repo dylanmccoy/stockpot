@@ -24,6 +24,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Plans and availability](../../.scratch/engineering-recipes-and-meals/spec.md#meal-composition-and-inventory) | [`cook_plan`](cook_plan.py), [`stock_check`](stock_check.py) | [P15](../tests/test_platform_p15.py), [P17](../tests/test_platform_p17.py) |
 | [Shopping and receipts](../../docs/platform/spec.md#tracking-and-purchases) | [`groceries`](groceries.py), [`grocery_schema`](grocery_schema.py) | [P17](../tests/test_platform_p17.py), [P18](../tests/test_platform_p18.py) |
 | [Actions and completion](../../docs/platform/engineering.md#active-behavior) | [`engineering`](engineering.py), [`cook_records`](cook_records.py) | [E01](../tests/test_platform_e01.py), [P19](../tests/test_platform_p19.py) |
+| [Recipe view format](../../docs/platform/tickets/E02A1.md#checklist) | [`view_preferences`](view_preferences.py), [`view_schema`](view_schema.py) | [E02A1](../tests/test_platform_e02a1.py) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
 ## Boundaries

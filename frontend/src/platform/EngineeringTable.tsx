@@ -91,6 +91,30 @@ export function EngineeringTable({
     );
     return matches[occurrence] ?? null;
   };
+  // Amount for a row's ingredient, using the first allocation of that input in its action.
+  const rowAmount = (
+    actionId: string,
+    input: {
+      source: "ingredient" | "output";
+      source_id: string;
+      remainder?: boolean;
+      quantity?: string;
+    },
+  ) => {
+    const resolved = amountFor(actionId, input.source, input.source_id, 0);
+    const unit = unitOf(input.source, input.source_id);
+    if (resolved === undefined)
+      return input.remainder
+        ? "remainder"
+        : input.quantity !== undefined
+          ? formatAmount(input.quantity, unit)
+          : null;
+    if (resolved === null) return "amount unknown";
+    return (
+      formatAmount(resolved.resolved_quantity, unit) +
+      (input.remainder ? " (remainder)" : "")
+    );
+  };
   const rowLabel = (row: number) =>
     layout.standaloneRow === row ? "Standalone" : "Row " + (row + 1);
   const rows = Array.from({ length: layout.rows }, (_, r) => r);
@@ -148,6 +172,15 @@ export function EngineeringTable({
         {joins.length > 0 && (
           <p>Joins {joins.join(" and ")} from another row</p>
         )}
+        {cell.skips.length > 0 && (
+          <p>
+            Connects from{" "}
+            {cell.skips
+              .map((p) => actionById.get(p)?.label ?? "action")
+              .join(" and ")}{" "}
+            across stages
+          </p>
+        )}
         {inputs.length > 0 && <ul>{inputs}</ul>}
         <details>
           <summary>Full step</summary>
@@ -195,16 +228,20 @@ export function EngineeringTable({
                   <ul>
                     {layout.cells
                       .filter((c) => c.row === r)
-                      .flatMap((c) =>
-                        actionById
-                          .get(c.actionId)!
-                          .inputs.filter((i) => i.source === "ingredient")
-                          .map((i) => (
-                            <li key={c.actionId + i.source_id}>
-                              {label(i.source, i.source_id)}
-                            </li>
-                          )),
-                      )}
+                      .flatMap((c) => {
+                        const action = actionById.get(c.actionId)!;
+                        return action.inputs
+                          .filter((i) => i.source === "ingredient")
+                          .map((input, n) => {
+                            const amount = rowAmount(action.id, input);
+                            return (
+                              <li key={c.actionId + ":" + n}>
+                                {label(input.source, input.source_id)}
+                                {amount && " · " + amount}
+                              </li>
+                            );
+                          });
+                      })}
                   </ul>
                 </th>
                 {columns.map((c) => {

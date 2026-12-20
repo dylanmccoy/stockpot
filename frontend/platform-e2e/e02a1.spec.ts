@@ -132,13 +132,17 @@ test("engineering table follows the saved scale and switches without changing th
   await expect(
     page.getByText("Joins Sift flour from another row"),
   ).toBeVisible();
-  await expect(page.getByText("150 g flour · 150 g (remainder)")).toBeVisible();
+  await expect(
+    page.getByText("150 g flour · 150 g (remainder)").first(),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
   await page.getByLabel("Cooking scale", { exact: true }).fill("2");
   await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-  await expect(page.getByText("150 g flour · 300 g (remainder)")).toBeVisible();
+  await expect(
+    page.getByText("150 g flour · 300 g (remainder)").first(),
+  ).toBeVisible();
   await expect(page.getByText("Amounts for scale 2.")).toBeVisible();
   // No page-level overflow at phone width: the long table scrolls inside its own region.
   expect(
@@ -156,7 +160,9 @@ test("engineering table follows the saved scale and switches without changing th
       .getByText("Sift the flour.", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Engineering" }).press("Enter");
-  await expect(page.getByText("150 g flour · 300 g (remainder)")).toBeVisible();
+  await expect(
+    page.getByText("150 g flour · 300 g (remainder)").first(),
+  ).toBeVisible();
 
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).press("Enter");
@@ -164,7 +170,9 @@ test("engineering table follows the saved scale and switches without changing th
   await expect(
     page.getByRole("button", { name: "Engineering" }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("150 g flour · 300 g (remainder)")).toBeVisible();
+  await expect(
+    page.getByText("150 g flour · 300 g (remainder)").first(),
+  ).toBeVisible();
 
   const unchanged = await request.get(apiUrl + "/api/recipes/" + recipe.id, {
     headers,

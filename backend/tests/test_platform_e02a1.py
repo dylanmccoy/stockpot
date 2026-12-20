@@ -176,3 +176,24 @@ def test_backup_inspection_requires_view_tables_only_from_version_15(tmp_path):
         assert "recipe_view" in str(exc)
     else:
         raise AssertionError("a version 15 backup without view tables must be rejected")
+
+
+def test_view_preferences_survive_backup_and_staged_restore(tmp_path):
+    from platform_app.backup import create_platform_backup, stage_restore
+
+    db = tmp_path / "platform.sqlite"
+    app = create_app(db, "fixture")
+    with TestClient(app) as client:
+        headers = register(client, "alice")
+        recipe = create_recipe(client, headers)
+        url = "/api/preferences/recipe-view"
+        client.put(url, headers=headers, json={"operation_id": "d", "version": 0, "format": "engineering"})
+        client.put(url, headers=headers, json={"operation_id": "o", "version": 1,
+                                               "recipe_id": recipe["id"], "recipe_format": "traditional"})
+    app.state.engine.dispose()
+    backup = create_platform_backup(db, tmp_path / "backups")
+    restored = tmp_path / "restored.sqlite"
+    stage_restore(backup["manifest_path"], restored)
+    with sqlite3.connect(restored) as conn:
+        assert conn.execute("SELECT version, format FROM recipe_view_preferences").fetchall() == [(2, "engineering")]
+        assert conn.execute("SELECT format FROM recipe_view_overrides").fetchall() == [("traditional",)]

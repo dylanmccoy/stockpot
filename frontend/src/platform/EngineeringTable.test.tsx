@@ -141,9 +141,9 @@ test("uses resolved amounts from the saved plan and keeps the scale visible", ()
   ];
   render(<EngineeringTable document={pancakes()} scaled={scaled} scale="2" />);
   expect(screen.getByText("Amounts for scale 2.")).toBeInTheDocument();
-  expect(screen.getByText("200 ml milk · 400 ml")).toBeInTheDocument();
+  expect(screen.getAllByText("200 ml milk · 400 ml").length).toBeGreaterThan(0);
   expect(
-    screen.getByText("150 g flour · 0.5 g (remainder)"),
+    screen.getAllByText("150 g flour · 0.5 g (remainder)")[0],
   ).toBeInTheDocument();
 });
 
@@ -153,4 +153,74 @@ test("a draft graph falls back to a repair message instead of a table", () => {
   render(<EngineeringTable document={draft} />);
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.getByRole("status")).toHaveTextContent("Draft graph");
+});
+
+test("the sticky ingredient column carries each row's scaled amount", () => {
+  const scaled: ScaledInput[] = [
+    {
+      action_id: "wet-a",
+      source: "ingredient",
+      source_id: "wet",
+      resolved_quantity: "400",
+    },
+    {
+      action_id: "dry-a",
+      source: "ingredient",
+      source_id: "dry",
+      resolved_quantity: "300",
+    },
+  ];
+  render(<EngineeringTable document={pancakes()} scaled={scaled} scale="2" />);
+  const headerCell = screen.getAllByRole("rowheader")[0];
+  expect(headerCell).toHaveTextContent("200 ml milk · 400 ml");
+});
+
+test("a same-row skip is described in the cell", () => {
+  const doc: Document = {
+    version: 1,
+    title: "Skip",
+    ingredients: [{ id: "x", text: "1 egg" }],
+    steps: [
+      { id: "a", text: "A" },
+      { id: "b", text: "B" },
+      { id: "c", text: "C" },
+    ],
+    engineering: {
+      complete: true,
+      totals: [],
+      actions: [
+        {
+          id: "a",
+          step_id: "a",
+          label: "Crack",
+          prerequisites: [],
+          inputs: [{ source: "ingredient", source_id: "x" }],
+          outputs: [{ id: "ao", label: "A" }],
+        },
+        {
+          id: "b",
+          step_id: "b",
+          label: "Whisk",
+          prerequisites: ["a"],
+          inputs: [{ source: "output", source_id: "ao" }],
+          outputs: [{ id: "bo", label: "B" }],
+        },
+        {
+          id: "c",
+          step_id: "c",
+          label: "Serve",
+          prerequisites: ["a", "b"],
+          inputs: [
+            { source: "output", source_id: "ao" },
+            { source: "output", source_id: "bo" },
+          ],
+          outputs: [],
+        },
+      ],
+    },
+  };
+  render(<EngineeringTable document={doc} />);
+  expect(
+    screen.getByText(/Connects from Crack across stages/),
+  ).toBeInTheDocument();
 });

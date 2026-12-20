@@ -129,7 +129,7 @@ test("switching formats changes only presentation and keeps the saved plan scale
   expect(await screen.findByRole("table")).toBeInTheDocument();
   expect(screen.queryByText("Prose")).toBeNull();
   expect(screen.getByText("Amounts for scale 2.")).toBeInTheDocument();
-  expect(screen.getByText("100 g flour · 120 g")).toBeInTheDocument();
+  expect(screen.getAllByText("100 g flour · 120 g").length).toBeGreaterThan(0);
   await user.click(screen.getByRole("button", { name: "Traditional" }));
   await waitFor(() => expect(screen.getByText("Prose")).toBeInTheDocument());
   expect(screen.queryByRole("table")).toBeNull();
@@ -191,4 +191,60 @@ test("a lost response keeps the operation key for an identical retry", async () 
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
   expect(firstKey.operation_id).toBe(keys[0]);
+});
+
+test("a response for a previous recipe cannot overwrite the current view", async () => {
+  let resolvePut!: (value: unknown) => void;
+  vi.mocked(request).mockImplementation(async (path, method) => {
+    if (path.startsWith("/preferences/recipe-view") && method === "PUT")
+      return new Promise((resolve) => {
+        resolvePut = resolve;
+      });
+    if (path.startsWith("/preferences/recipe-view")) {
+      const id = decodeURIComponent(path.split("recipe_id=")[1]);
+      return {
+        version: 0,
+        format: "traditional",
+        recipe_id: id,
+        recipe_override: null,
+        effective: "traditional",
+      };
+    }
+    if (path.endsWith("/cook-plan"))
+      return { scale: "1", engineering_inputs: [] };
+    throw new Error("unexpected " + path);
+  });
+  const user = userEvent.setup();
+  const first = recipe();
+  const second = { ...recipe(), id: "r2", revision_id: "rev2" };
+  const { rerender } = render(
+    <RecipeFormat recipe={first} planTick={0} onUnauthorized={() => {}}>
+      <p>Prose</p>
+    </RecipeFormat>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  rerender(
+    <RecipeFormat recipe={second} planTick={0} onUnauthorized={() => {}}>
+      <p>Prose</p>
+    </RecipeFormat>,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Traditional" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    ),
+  );
+  resolvePut({
+    version: 1,
+    format: "engineering",
+    recipe_id: "r1",
+    recipe_override: "engineering",
+    effective: "engineering",
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.getByRole("button", { name: "Traditional" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.queryByRole("table")).toBeNull();
 });

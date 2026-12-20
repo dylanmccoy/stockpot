@@ -11,6 +11,8 @@ export type LayoutCell = {
   wait: boolean;
   /** Parents that join this action from another row. */
   joins: string[];
+  /** Parents in the same row that skip one or more stages (explicit connectors). */
+  skips: string[];
 };
 
 export type Layout = {
@@ -137,6 +139,9 @@ export function layoutGraph(graph: Engineering): Layout {
         Number(a.passive_minutes) > 0 &&
         classify(a, ps.length, children.get(a.id)!.length > 0) !== "rest",
       joins: ps.filter((p) => laneOf.get(p) !== laneOf.get(a.id)),
+      skips: ps.filter(
+        (p) => laneOf.get(p) === row && depth.get(p)! < depth.get(a.id)! - 1,
+      ),
     };
   });
   const standaloneActions = actions.filter(standalone);
@@ -152,6 +157,7 @@ export function layoutGraph(graph: Engineering): Layout {
         Number(a.passive_minutes) > 0 &&
         classify(a, 0, false) !== "rest",
       joins: [],
+      skips: [],
     }),
   );
   const maxDepth = Math.max(-1, ...order.map((a) => depth.get(a.id)!));
