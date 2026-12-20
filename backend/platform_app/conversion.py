@@ -106,36 +106,57 @@ def _mention(food):
     modifiers = f"(?:(?:{'|'.join(map(re.escape, earlier))})\\s+)*" if earlier else ""
     return re.compile(
         r"(?<![\w./-])(?P<number>(?:\d+\s+)?\d+/[1-9]\d*|\d+(?:\.\d+)?|(?:\d+\s*)?[¼½¾⅓⅔⅛⅜⅝⅞])"
-        rf"\s*(?:a\s+)?(?:(?P<unit>{UNIT_WORDS})\b\.?)?\s*(?:(?:of|the|your|remaining|reserved|large|medium|small)\s+)*"
-        rf"{modifiers}(?:{heads})(?:es|s)?(?![\w-])", re.I)
+        rf"\s*(?:a\s+)?(?:(?P<unit>{UNIT_WORDS})\b\.?)?\s*(?:(?:of|the|your|remaining|reserved|large|medium|small|melted|softened|cold|chilled)\s+)*"
+        rf"(?P<name>{modifiers}(?:{heads})(?:es|s)?)(?![\w-])", re.I)
 
 
-def stated_amounts(step, line, total_unit):
+def _named_foods(lines):
+    """Every ingredient line's food names, with the pattern for an amount written before each."""
+    found = []
+    for identity, line in lines.items():
+        reading = line.get("interpretation") or {}
+        if reading.get("source_text") not in (None, line["text"]) or not reading.get("requirements"):
+            reading = interpret(line["text"]).model_dump()
+        for food in {choice["food"] for requirement in reading["requirements"]
+                     for choice in requirement["choices"] if choice.get("food")}:
+            found.append((identity, len(food.split()), _mention(food)))
+    return found
+
+
+def stated_amounts(step, named, identity, total_unit):
     """What a step says about one ingredient: amounts in the total's unit, and portions of the whole.
 
-    A number that is not written before the ingredient's own name says nothing about it.
+    Each number belongs to the ingredient whose name follows it most fully. A number that two
+    lines claim equally, or that ends a range, belongs to none.
     """
     measure = UNITS.get((total_unit or "").casefold().rstrip("."))
     measure = None if measure == "unit" else measure
-    reading = line.get("interpretation") or {}
-    if reading.get("source_text") not in (None, line["text"]) or not reading.get("requirements"):
-        reading = interpret(line["text"]).model_dump()
-    foods = {choice["food"] for requirement in reading["requirements"]
-             for choice in requirement["choices"] if choice.get("food")}
+    text = _digits(step)
+    spots = {}
+    for owner, words, pattern in named:
+        for match in pattern.finditer(text):
+            # The longest written name wins, then the one with the fewest words left out.
+            score = (match.end(), len(match["name"].split()) - words)
+            best = spots.get(match.start())
+            if not best or score > best[0]:
+                spots[match.start()] = (score, {owner}, match)
+            elif score == best[0]:
+                best[1].add(owner)
     amounts, portions = set(), set()
-    for food in foods:
-        for match in _mention(food).finditer(_digits(step)):
-            number = sum(Fraction(VULGAR.get(part, part)) for part in
-                         re.findall(r"\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞]", match["number"]))
-            unit = UNITS.get((match["unit"] or "").casefold())
-            if unit:
-                if unit == measure:
-                    amounts.add(number)
-                continue
-            if number < 1:
-                portions.add(number)
-            if not measure:
+    for start, (_, owners, match) in spots.items():
+        if owners != {identity} or re.search(r"\d\s*(?:to|or|-|–)\s*$", text[:start]):
+            continue
+        number = sum(Fraction(VULGAR.get(part, part)) for part in
+                     re.findall(r"\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞]", match["number"]))
+        unit = UNITS.get((match["unit"] or "").casefold())
+        if unit:
+            if unit == measure:
                 amounts.add(number)
+            continue
+        if number < 1:
+            portions.add(number)
+        if not measure:
+            amounts.add(number)
     return amounts, portions
 
 
@@ -192,16 +213,16 @@ def invented_splits(source, document):
     saved = {(a["step_id"], i["source_id"], _share(i))
              for a in (source.get("engineering") or {}).get("actions", []) for i in a["inputs"]}
     units = {total["ingredient_id"]: total["unit"] for total in graph["totals"]}
-    lines = {line["id"]: line for line in source.get("ingredients", [])}
+    named = _named_foods({line["id"]: line for line in source.get("ingredients", [])})
     steps = {line["id"]: (number, MARKER.sub("", line["text"]))
              for number, line in enumerate(source.get("steps", []), 1)}
     found = []
     for action in graph["actions"]:
         number, prose = steps.get(action["step_id"], (0, ""))
         for item in action["inputs"]:
-            line = lines.get(item["source_id"])
-            if (item["source"] == "ingredient" and line
-                    and _unstated(item, uses, totals, stated_amounts(prose, line, units.get(item["source_id"])))
+            identity = item["source_id"]
+            if (item["source"] == "ingredient"
+                    and _unstated(item, uses, totals, stated_amounts(prose, named, identity, units.get(identity)))
                     and (action["step_id"], item["source_id"], _share(item)) not in saved):
                 found.append((number, item.get("quantity") or item.get("fraction")))
     return found
@@ -216,6 +237,7 @@ def field_warnings(document):
     totals = {total["ingredient_id"]: Fraction(total["quantity"]) for total in graph["totals"]}
     units = {total["ingredient_id"]: total["unit"] for total in graph["totals"]}
     outputs = {o["id"]: o for a in actions for o in a["outputs"]}
+    named = _named_foods(lines)
     action_ids = {a["id"] for a in actions}
     uses = Counter((i["source"], i["source_id"]) for a in actions for i in a["inputs"])
     found = []
@@ -261,7 +283,7 @@ def field_warnings(document):
                 flag("allocation", field, label, "The linked ingredient is missing.")
                 continue
             subject = f"{label} · {line['text']}"
-            if _unstated(item, uses, totals, stated_amounts(prose, line, units.get(key[1]))):
+            if _unstated(item, uses, totals, stated_amounts(prose, named, key[1], units.get(key[1]))):
                 amount = item.get("quantity") or item.get("fraction")
                 flag("allocation", field, subject, f"{amount} is not stated in the source step.")
             elif uses[key] > 1 and _share(item) is None and not item.get("remainder"):

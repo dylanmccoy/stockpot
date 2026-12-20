@@ -688,3 +688,45 @@ def test_counted_ingredient_amounts_are_read_for_warnings(client):
     document["engineering"]["totals"][0]["unit"] = "clove"
     warnings = start(client, auth, recipe, document).json()["warnings"]
     assert not [w for w in warnings if "is not stated" in w["message"]]
+
+
+@pytest.mark.parametrize("lines,step,typed", [
+    (("200 g sugar", "50 g brown sugar"), "Beat 25 g sugar with some of the brown sugar.", ("brown sugar", "25")),
+    (("100 g butter", "50 g butter beans"), "Fry 50 g butter beans in some of the butter.", ("100 g butter", "50")),
+    (("100 g butter", "50 g butter"), "Grease with 50 g butter, then rub in some butter.", ("100 g butter", "50")),
+    (("200 g white sugar", "50 g brown sugar"), "Cream 25 g sugar.", ("brown sugar", "25")),
+    (("3 tbsp butter",), "Melt 1 to 2 tbsp butter.", ("butter", "2")),
+])
+def test_a_neighbouring_ingredients_amount_does_not_state_a_split(client, lines, step, typed):
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Neighbours", "ingredients": [{"text": line} for line in lines],
+                                 "steps": [{"text": step}, {"text": "Then add the rest."}]})
+    reasons = _split_reasons(client, auth, recipe, *typed)
+    assert any("is not stated" in reason for reason in reasons)
+
+
+@pytest.mark.parametrize("lines,step,typed", [
+    (("200 g sugar", "50 g brown sugar"), "Beat 25 g brown sugar.", ("brown sugar", "25")),
+    (("200 g sugar", "50 g brown sugar"), "Beat 25 g sugar.", ("200 g sugar", "25")),
+    (("100 g butter",), "Pour over 60 g melted butter.", ("butter", "60")),
+])
+def test_the_named_ingredient_gets_its_own_amount(client, lines, step, typed):
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Named", "ingredients": [{"text": line} for line in lines],
+                                 "steps": [{"text": step}, {"text": "Then add the rest."}]})
+    assert not any("is not stated" in reason for reason in _split_reasons(client, auth, recipe, *typed))
+
+
+def _split_reasons(client, auth, recipe, ending, amount):
+    """Split one ingredient: the typed amount in the first step, the remainder in the second."""
+    line = next(item for item in recipe["document"]["ingredients"] if item["text"].endswith(ending))
+    value, unit = line["text"].split()[:2]
+    first, second = (step["id"] for step in recipe["document"]["steps"])
+    use = {"source": "ingredient", "source_id": line["id"]}
+    document = draft(recipe)
+    document["engineering"] = {"complete": True,
+        "totals": [{"ingredient_id": line["id"], "quantity": value, "unit": unit}],
+        "actions": [{"id": "a", "step_id": first, "label": "First", "inputs": [{**use, "quantity": amount}]},
+                    {"id": "b", "step_id": second, "label": "Rest", "prerequisites": ["a"],
+                     "inputs": [{**use, "remainder": True}]}]}
+    return start(client, auth, recipe, document).json()["blockers"]
