@@ -1,0 +1,252 @@
+"""Which ingredient amounts a pinned source states.
+
+An ingredient used more than once needs evidence for every typed share: words in the pinned
+source that give that amount of that ingredient, in a unit that converts exactly to the total's.
+The reviewer may mark a passage the automatic reading misses; the passage still has to say it.
+Anything neither can read stays unsupported.
+
+`unsupported_shares` and `stated_numbers` are the whole interface.
+"""
+from collections import Counter
+from fractions import Fraction
+import re
+
+from platform_app.ingredient_parser import UNITS, interpret
+from platform_app.measurements import unit_info
+
+MARKER = re.compile(r"\s*\[([A-Za-z0-9_-]{1,12})\]")
+VULGAR = {"¼": "1/4", "½": "1/2", "¾": "3/4", "⅓": "1/3", "⅔": "2/3",
+          "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8"}
+NUMBER = re.compile(r"(?<![\d./])(?:(\d+)\s*(?=[¼½¾⅓⅔⅛⅜⅝⅞])|(\d+)\s+(?=\d+/\d+))?"
+                    r"(\d+/[1-9]\d*|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])(\s*(?:hours?|hrs?|h)\b)?")
+UNIT_WORDS = "|".join(sorted((word for word in UNITS if UNITS[word] != "unit"), key=len, reverse=True))
+COUNTS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+# Amounts and times written out, rewritten as digits before they are read. Order matters.
+SPELLED = [(r"\bhalf(?: an)?[ -]hour\b", "30 minutes"), (r"\bquarter of an hour\b", "15 minutes"),
+           (r"\ban hour and a half\b", "90 minutes"), (r"\ban hour\b", "1 hour"),
+           (r"\bthree[ -]quarters\b", "3/4"), (r"\btwo[ -]thirds\b", "2/3"),
+           (r"\b(?:a|one)[ -]quarter\b|\bquarter of\b", "1/4"), (r"\b(?:a|one)[ -]third\b|\bthird of\b", "1/3"),
+           *((rf"\b{word}\b", str(value)) for value, word in enumerate(COUNTS, 1)),
+           (r"\b(\d+) and a half\b", r"\1.5"), (r"\b(?:(?:a|1)[ -])?half\b", "1/2"),
+           # "a tablespoon" is one; "half a cup" and "a third of a cup" are not.
+           (rf"(?<!of )(?<![\d/] )\b(?:a|an) (?=(?:{UNIT_WORDS})\b)", "1 ")]
+# Larger number words are read only inside a passage the reviewer marked.
+TEENS = ("thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
+TENS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+
+AMOUNT = r"(?<![\w./-])(?P<amount>(?:\d+\s+)?\d+/[1-9]\d*|\d+(?:\.\d+)?|(?:\d+\s*)?[¼½¾⅓⅔⅛⅜⅝⅞])"
+UNIT = rf"(?:(?P<unit>{UNIT_WORDS})\b\.?)?"
+HANDLING = "remaining|reserved|melted|softened|cold|chilled"
+FILLERS = rf"(?:(?:of|the|your|large|medium|small|{HANDLING})\s+)*"
+DESCRIBED = (rf"(?:(?:of|the|your|this|large|medium|small|good|soft|warm|hot|fresh|unsalted|salted|"
+             rf"chopped|sliced|grated|finely|extra|{HANDLING})\s+)*")
+# A food name ends its phrase: "butter cookies" is not butter.
+END = (r"(?=\s*$|\s*[^\w\s]|\s+(?:and|or|plus|then|in|into|to|with|for|over|on|onto|at|from|until|under|"
+       r"before|after|as|so|while|through|by|the|a|an|is|are|aside|together|gently|slowly|gradually|evenly|"
+       r"briefly|lightly|completely|each|along|of|off|up|down|out|back|goes|go|gets|will|should|must|can|"
+       r"first|now|later|next|only|too|also|per|if|when|once|without|around|between|inside)\b)")
+RANGE_BEFORE = re.compile(r"\d\s*(?:to|or|-|–)\s*$")
+RANGE_AFTER = re.compile(r"\s*(?:to|or|-|–)\s*\d")
+
+
+def _digits(text):
+    for pattern, digits in SPELLED:
+        text = re.sub(pattern, digits, text, flags=re.I)
+    return text
+
+
+def _all_digits(text):
+    """As `_digits`, plus teens, tens and hundreds: "one hundred and twenty" is 120."""
+    text = _digits(re.sub(r"\ba hundred\b", "1 hundred", text, flags=re.I))
+    for value, word in enumerate(TEENS, 13):
+        text = re.sub(rf"\b{word}\b", str(value), text, flags=re.I)
+    for value, word in enumerate(TENS, 2):
+        text = re.sub(rf"\b{word}(?:[ -]([1-9])\b)?",
+                      lambda match, value=value: str(value * 10 + int(match[1] or 0)), text, flags=re.I)
+    return re.sub(r"\b(\d+) hundred(?:(?: and)? (\d{1,2})\b)?",
+                  lambda match: str(int(match[1]) * 100 + int(match[2] or 0)), text, flags=re.I)
+
+
+def _value(amount):
+    return sum(Fraction(VULGAR.get(part, part))
+               for part in re.findall(r"\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞]", amount))
+
+
+def stated_numbers(text):
+    """Every number written in source prose. Hours are also counted as minutes."""
+    found = set()
+    for whole_vulgar, whole_slash, number, hours in NUMBER.findall(_digits(text or "")):
+        amount = Fraction(VULGAR.get(number, number)) + int(whole_vulgar or whole_slash or 0)
+        found.add(amount)
+        if hours:
+            found.add(amount * 60)
+    return found
+
+
+def _name(food):
+    """A food name, its last word required and earlier ones optional."""
+    *earlier, head = food.casefold().split()
+    heads = "|".join(map(re.escape, {head, head.removesuffix("s"), head.removesuffix("es")}))
+    before = f"(?:(?:{'|'.join(map(re.escape, earlier))})\\s+)*" if earlier else ""
+    return rf"(?P<name>{before}(?:{heads})(?:es|s)?)(?![\w-])"
+
+
+def _foods(lines):
+    """The food names each ingredient line goes by, from its reading or the parser."""
+    found = {}
+    for identity, line in lines.items():
+        reading = line.get("interpretation") or {}
+        if reading.get("source_text") not in (None, line["text"]) or not reading.get("requirements"):
+            reading = interpret(line["text"]).model_dump()
+        found[identity] = frozenset(choice["food"].casefold() for requirement in reading["requirements"]
+                                    for choice in requirement["choices"] if choice.get("food"))
+    return found
+
+
+def _read(text, foods):
+    """Amounts the automatic reading can attribute: (amount text, unit word, ingredients claiming it).
+
+    Each number goes to the ingredient whose name is written with it most fully. A number
+    two lines claim equally goes to both, and so supports neither on its own.
+    """
+    spots = {}
+    for identity, names in foods.items():
+        for food in names:
+            name = _name(food)
+            for form in (rf"{AMOUNT}\s*(?:a\s+)?{UNIT}\s*{FILLERS}{name}{END}",
+                         rf"\b(?:the|your|of)\s+(?:(?:{HANDLING})\s+)*{name}\s*\(\s*{AMOUNT}\s*{UNIT}\s*\)"):
+                for match in re.finditer(form, text, re.I):
+                    start = match.start("amount")
+                    if RANGE_BEFORE.search(text[:start]):
+                        continue
+                    score = (len(match["name"]), len(match["name"].split()) - len(food.split()))
+                    best = spots.get(start)
+                    if not best or score > best[0]:
+                        spots[start] = (score, {identity}, match["amount"], match["unit"])
+                    elif score == best[0]:
+                        best[1].add(identity)
+    return [(amount, unit, owners) for _, (_, owners, amount, unit) in sorted(spots.items())]
+
+
+def _on_boundaries(line, start, end):
+    """Whether a passage starts and ends between words and numbers, not inside one."""
+    def inside(left, right):
+        return (left.isalnum() and right.isalnum()) or (left.isdigit() and right in "./") or (
+            left in "./" and right.isdigit())
+    return not ((start and inside(line[start - 1], line[start]))
+                or (end < len(line) and inside(line[end - 1], line[end])))
+
+
+def _marked(line, passage, identity, foods):
+    """Amounts a reviewer-marked passage states for this ingredient: (amount text, unit word).
+
+    The passage has to name the ingredient and no other, and each amount has to be of it:
+    followed by its name, by "of it", or by nothing. The words around the passage still count,
+    so a passage cannot cut a range or a longer food name short.
+    """
+    start = line.find(passage)
+    if start < 0 or not _on_boundaries(line, start, start + len(passage)):
+        return []
+    before, inner, after = (_all_digits(MARKER.sub("", part)) for part in
+                            (line[:start], passage, line[start + len(passage):]))
+    text, first, last = before + inner + after, len(before), len(before) + len(inner)
+
+    def named(food, pattern):
+        return [match for match in re.finditer(rf"(?<![\w-]){pattern(food)}", text, re.I)
+                if first <= match.start("name") and match.end("name") <= last]
+
+    own = [match.span("name") for food in foods.get(identity, ())
+           for match in named(food, lambda food: _name(food) + END)]
+    if not own or re.search(r"\b(?:some|little|bit)\b", inner, re.I):
+        return []
+    for other, names in foods.items():
+        for food in names - foods[identity]:
+            for match in named(food, _name):
+                begin, end = match.span("name")
+                if not any(left <= begin and end <= right for left, right in own):
+                    return []
+    found = []
+    for match in re.finditer(rf"{AMOUNT}\s*(?:a\s+)?{UNIT}", text, re.I):
+        if match.start() < first or match.end() > last:
+            continue
+        rest = text[match.end():]
+        if RANGE_BEFORE.search(text[:match.start()]) or RANGE_AFTER.match(rest):
+            continue
+        described = (re.match(rf"\s*{DESCRIBED}{_name(food)}{END}", rest, re.I) for food in foods[identity])
+        if (any(hit and match.end() + hit.end("name") <= last for hit in described)
+                or re.match(rf"\s*of\s+(?:it|them|this|that|these)\b|{END}", rest, re.I)):
+            found.append((match["amount"], match["unit"]))
+    return found
+
+
+def _measure(amount, unit, total_unit, convention):
+    """One written amount as ("amount", in the total's unit) or ("portion", of the whole)."""
+    number = _value(amount)
+    stated = UNITS.get((unit or "").casefold())
+    total = UNITS.get((total_unit or "").casefold().rstrip("."), (total_unit or "").casefold())
+    if stated:
+        ours, theirs = unit_info(stated, convention), unit_info(total_unit, convention)
+        if ours and theirs:
+            return [("amount", number * ours[2] / theirs[2])] if ours[1] == theirs[1] else []
+        return [("amount", number)] if stated == total else []
+    measured = unit_info(total_unit, convention)
+    portion = [("portion", number)] if number < 1 else []
+    return portion if measured and measured[1] != "count" else portion + [("amount", number)]
+
+
+def _share(item):
+    """The typed part of an ingredient an input takes: whether it is a fraction, and how much."""
+    amount = item.get("quantity") or item.get("fraction")
+    if item.get("remainder") or amount is None:
+        return None
+    return bool(item.get("fraction")), Fraction(amount)
+
+
+def unsupported_shares(source, graph, passages):
+    """Typed shares the pinned source does not support, as (action id, input index, step number, amount).
+
+    A share needs no evidence when it is an ingredient's one whole use, or the source's own
+    saved graph already has it. One written amount supports one input.
+    """
+    convention = source.get("convention") or "us_customary"
+    ingredients = {line["id"]: line for line in source.get("ingredients", [])}
+    steps = {line["id"]: (number, line["text"]) for number, line in enumerate(source.get("steps", []), 1)}
+    texts = {line["id"]: line["text"] for line in source.get("ingredients", []) + source.get("steps", [])}
+    foods = _foods(ingredients)
+    totals = {total["ingredient_id"]: (Fraction(total["quantity"]), total["unit"]) for total in graph["totals"]}
+    uses = Counter(item["source_id"] for action in graph["actions"] for item in action["inputs"]
+                   if item["source"] == "ingredient")
+    saved = Counter((action["step_id"], item["source_id"], _share(item))
+                    for action in (source.get("engineering") or {}).get("actions", [])
+                    for item in action["inputs"])
+    spent, found = set(), []
+    for action in graph["actions"]:
+        number, prose = steps.get(action["step_id"], (0, ""))
+        for index, item in enumerate(action["inputs"]):
+            share = _share(item)
+            if item["source"] != "ingredient" or share is None:
+                continue
+            identity, (fraction, typed) = item["source_id"], share
+            total, unit = totals.get(identity, (None, None))
+            if uses[identity] == 1 and typed == (1 if fraction else total):
+                continue
+            if saved[(action["step_id"], identity, share)]:
+                saved[(action["step_id"], identity, share)] -= 1
+                continue
+            wanted = [("portion", typed)] if fraction else [("amount", typed)]
+            if total and not fraction:
+                wanted.append(("portion", typed / total))  # "Half the butter" is 50 g of 100 g.
+            offers = [(action["step_id"], kind, value)
+                      for amount, word, owners in _read(_digits(MARKER.sub("", prose)), foods)
+                      if owners == {identity} for kind, value in _measure(amount, word, unit, convention)]
+            offers += [(passage["line_id"], kind, value)
+                       for passage in passages if passage["ingredient_id"] == identity
+                       for amount, word in _marked(texts.get(passage["line_id"], ""), passage["text"], identity, foods)
+                       for kind, value in _measure(amount, word, unit, convention)]
+            names = foods.get(identity)
+            hit = next((offer for offer in offers if offer[1:] in wanted and (offer, names) not in spent), None)
+            if hit:
+                spent.add((hit, names))
+            else:
+                found.append((action["id"], index, number, item.get("quantity") or item.get("fraction")))
+    return found

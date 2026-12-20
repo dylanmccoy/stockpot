@@ -168,11 +168,13 @@ def test_butter_split_and_unresolved(client):
         conversion = saved.json()
         assert conversion["blockers"], document["engineering"]
         assert decide(client, auth, conversion, key=f"no-{index}").status_code == 422
-    for index, (path, value) in enumerate([("step_id", "missing"), ("prerequisites", ["missing"])]):
-        document = butter_split(recipe)
-        document["engineering"]["actions"][1][path] = value
-        conversion = change(client, auth, conversion, document, key=f"broken-{index}").json()
-        assert decide(client, auth, conversion, key=f"no-broken-{index}").status_code == 422
+    outside = butter_split(recipe)
+    outside["engineering"]["actions"][1]["step_id"] = "missing"  # not a line of this recipe
+    assert change(client, auth, conversion, outside, key="broken-step").status_code == 404
+    dangling = butter_split(recipe)
+    dangling["engineering"]["actions"][1]["prerequisites"] = ["missing"]
+    conversion = change(client, auth, conversion, dangling, key="broken-link").json()
+    assert decide(client, auth, conversion, key="no-broken").status_code == 422
     assert recipe_now(client, auth, recipe)["number"] == 1
 
     conversion = change(client, auth, conversion, butter_split(recipe), key="fixed").json()
@@ -266,14 +268,14 @@ def test_incomplete_draft_stays_editable(client, tmp_path):
     auth = register(client)
     recipe = save(client, auth, butter_document())
     document = butter_split(recipe)
-    document["engineering"]["actions"][1]["step_id"] = "missing"
+    document["engineering"]["actions"][1]["inputs"].append({"source": "output", "source_id": "gone"})
     conversion = start(client, auth, recipe, document).json()
     assert conversion["document"]["engineering"]["complete"] is True
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
     document["engineering"]["complete"] = False
     changed = change(client, auth, conversion, document).json()
     assert changed["version"] == 2
-    assert changed["document"]["engineering"]["actions"][1]["step_id"] == "missing"
+    assert changed["document"]["engineering"]["actions"][1]["inputs"][-1]["source_id"] == "gone"
 
 
 def test_patch_versions_and_retry(client, app):
@@ -730,3 +732,169 @@ def _split_reasons(client, auth, recipe, ending, amount):
                     {"id": "b", "step_id": second, "label": "Rest", "prerequisites": ["a"],
                      "inputs": [{**use, "remainder": True}]}]}
     return start(client, auth, recipe, document).json()["blockers"]
+
+
+def split_one(client, line, step, total, unit, amount, key="split"):
+    """One ingredient used twice by one step: the typed amount, then the remainder."""
+    auth = register(client, key)
+    recipe = save(client, auth, {"title": "Split", "ingredients": [{"text": line}], "steps": [{"text": step}]},
+                  key=key + "-seed")
+    ingredient, step_id = recipe["document"]["ingredients"][0]["id"], recipe["document"]["steps"][0]["id"]
+    use = {"source": "ingredient", "source_id": ingredient}
+    document = draft(recipe)
+    document["engineering"] = {"complete": True,
+        "totals": [{"ingredient_id": ingredient, "quantity": total, "unit": unit}],
+        "actions": [{"id": "a", "step_id": step_id, "label": "First", "inputs": [{**use, "quantity": amount}]},
+                    {"id": "b", "step_id": step_id, "label": "Rest", "prerequisites": ["a"],
+                     "inputs": [{**use, "remainder": True}]}]}
+    return auth, recipe, start(client, auth, recipe, document, key=key + "-open").json()
+
+
+@pytest.mark.parametrize("line,step,total,unit,amount,remainder", [
+    ("100 g butter", "Use the butter (60 g), then the rest.", "100", "g", "60", "40"),           # A3
+    ("2 tbsp oil", "Heat a tablespoon of the oil, then the rest.", "2", "tbsp", "1", "1"),       # A4
+    ("1 kg flour", "Use 500 g flour, then the rest.", "1", "kg", "0.5", "1/2"),                  # A5
+    ("1 kg flour", "Use 500 g flour, then the rest.", "1000", "g", "500", "500"),                # A5
+    ("100 g butter", "Use the melted butter (60g), then the rest.", "100", "g", "60", "40"),
+])
+def test_honest_wording_permits_approval(client, line, step, total, unit, amount, remainder):
+    auth, recipe, conversion = split_one(client, line, step, total, unit, amount)
+    assert conversion["blockers"] == []
+    assert [item["quantity"] for item in conversion["allocations"] if item["remainder"]] == [remainder]
+    assert decide(client, auth, conversion).status_code == 200
+
+
+@pytest.mark.parametrize("line,step,total,unit,amount", [
+    ("100 g butter", "Crush 50 g butter cookies, then melt some butter.", "100", "g", "50"),    # A6
+    ("100 g butter", "Spread the peanut butter (50 g), then some butter.", "100", "g", "50"),
+    ("100 g butter", "Add 20–30 g butter, then the rest.", "100", "g", "30"),                   # A7
+    ("100 g butter", "Add 20–30 g butter, then the rest.", "100", "g", "20"),
+    ("100 g butter", "Add 20 to 30 g butter, then the rest.", "100", "g", "20"),
+    ("100 g butter", "Add the butter (20-30 g), then the rest.", "100", "g", "30"),
+    ("200 g flour", "Use 1 cup flour, then the rest.", "200", "g", "1"),                        # A8
+    ("200 g flour", "Use 1 cup flour, then the rest.", "200", "g", "120"),
+])
+def test_false_evidence_stays_blocked(client, line, step, total, unit, amount):
+    auth, recipe, conversion = split_one(client, line, step, total, unit, amount)
+    assert any("is not stated" in reason for reason in conversion["blockers"])
+    assert conversion["allocations"] == []
+    assert decide(client, auth, conversion).status_code == 422
+
+
+def test_one_written_amount_supports_one_use(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Melt 20 g butter.", "Stir in the rest.")))
+    document = butter_split(recipe, "20")
+    document["engineering"]["actions"].insert(1, {
+        "id": "again", "step_id": recipe["document"]["steps"][0]["id"], "label": "Again", "prerequisites": ["melt"],
+        "inputs": [{"source": "ingredient", "source_id": recipe["document"]["ingredients"][0]["id"],
+                    "quantity": "20"}]})
+    assert any("20 is not stated" in reason for reason in start(client, auth, recipe, document).json()["blockers"])
+
+
+def marked(client, auth, conversion, document, passages, key="mark"):
+    return client.patch(f"/api/conversions/{conversion['id']}", headers=auth, json={
+        "operation_id": key, "version": conversion["version"], "document": document, "passages": passages})
+
+
+def passage(conversion, text, ingredient=0, line=None):
+    """Mark words from a source step, or from the ingredient line when line is "ingredient"."""
+    source = conversion["source"]
+    lines = source["ingredients"] if line == "ingredient" else source["steps"]
+    found = next(item for item in lines if text in item["text"])
+    return {"ingredient_id": source["ingredients"][ingredient]["id"], "line_id": found["id"], "text": text}
+
+
+@pytest.mark.parametrize("step,text,amount", [
+    ("Twenty grams of butter goes in, then the rest.", "Twenty grams of butter", "20"),          # A10
+    ("Add a hundred and twenty grams of butter.", "a hundred and twenty grams of butter", "120"),
+    ("Butter: 20 g now, the rest later.", "Butter: 20 g", "20"),
+    ("Cut the butter and use 20 g of it.", "Cut the butter and use 20 g of it", "20"),
+])
+def test_marked_passage_supports_the_amount(client, step, text, amount):
+    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
+    assert conversion["blockers"], "the automatic reading should not manage this wording"
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)]).json()
+    assert saved["blockers"] == []
+    assert saved["version"] == 2
+    assert saved["passages"] == [passage(conversion, text)]
+    assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == saved          # A13
+    assert not [w for w in saved["warnings"] if "is not stated" in w["message"]]
+    assert recipe_now(client, auth, recipe) == recipe
+    approved = decide(client, auth, saved)
+    assert approved.status_code == 200
+    assert approved.json()["passages"] == saved["passages"]
+
+
+@pytest.mark.parametrize("step,text,amount", [
+    ("Use some butter, then the rest.", "Use some butter", "20"),
+    ("Toast 50 g butter cookies in some of the butter.", "Toast 50 g butter cookies in some of the butter", "50"),
+    ("Toast 50 g butter cookies.", "50 g butter cookies", "50"),
+    ("Add 50 g sugar with the butter.", "50 g sugar with the butter", "50"),
+    ("Add 20–30 g butter.", "20–30 g butter", "20"),
+    ("Twenty grams of butter goes in.", "Twenty grams of butter", "30"),
+    ("Twenty grams of butter goes in.", "grams of butter", "20"),
+    ("Toast 50 g butter cookies.", "50 g butter", "50"),           # cut short of the other food
+    ("Add 120 g butter.", "20 g butter", "20"),                    # cut into a number
+    ("Add 20–30 g butter.", "30 g butter", "30"),
+    ("Twenty grams of sugar goes in.", "Twenty grams of sugar", "20"),
+])
+def test_passage_without_the_amount_stays_blocked(client, step, text, amount):
+    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)]).json()
+    assert any("is not stated" in reason for reason in saved["blockers"])
+    assert saved["allocations"] == []
+    assert decide(client, auth, saved).status_code == 422
+
+
+def test_reviewer_chooses_between_identical_names(client):
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Two butters",
+        "ingredients": [{"text": "100 g butter"}, {"text": "80 g butter"}],
+        "steps": [{"text": "Grease with 20 g butter."}, {"text": "Use the rest."}]})
+    reasons = _split_reasons(client, auth, recipe, "100 g butter", "20")
+    assert any("20 is not stated" in reason for reason in reasons)      # neither line owns it
+    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()[0]
+    words = "20 g butter"
+    other = marked(client, auth, conversion, conversion["document"], [passage(conversion, words, ingredient=1)]).json()
+    assert other["blockers"]
+    chosen = marked(client, auth, other, other["document"], [passage(conversion, words)], key="right").json()
+    assert chosen["blockers"] == []
+
+
+def test_one_marked_amount_supports_one_use(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Twenty grams of butter goes in.", "Stir in the rest.")))
+    document = butter_split(recipe, "20")
+    again = copy.deepcopy(document["engineering"]["actions"][0])
+    again.update(id="again", label="Again", prerequisites=["melt"], outputs=[])
+    document["engineering"]["actions"].insert(1, again)
+    conversion = start(client, auth, recipe, document).json()
+    mark = passage(conversion, "Twenty grams of butter")
+    saved = marked(client, auth, conversion, document, [mark, mark]).json()
+    assert len([reason for reason in saved["blockers"] if "is not stated" in reason]) == 1
+
+
+def test_marked_passage_must_come_from_this_source(client):
+    auth, recipe, conversion = split_one(client, "200 g butter", "Twenty grams of butter goes in.", "200", "g", "20")
+    good = passage(conversion, "Twenty grams of butter")
+    foreign_auth = register(client, "bob")
+    foreign = save(client, foreign_auth, butter_document(), key="foreign")
+    for index, (bad, status) in enumerate([
+        ({**good, "text": "Thirty grams of butter"}, 422),
+        ({**good, "line_id": foreign["document"]["steps"][0]["id"]}, 404),
+        ({**good, "ingredient_id": foreign["document"]["ingredients"][0]["id"]}, 404),
+    ]):
+        response = marked(client, auth, conversion, conversion["document"], [bad], key=f"bad-{index}")
+        assert response.status_code == status, response.text
+    assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
+
+
+def test_passage_survives_an_edit_that_does_not_send_it(client):
+    auth, recipe, conversion = split_one(client, "200 g butter", "Twenty grams of butter goes in.", "200", "g", "20")
+    saved = marked(client, auth, conversion, conversion["document"],
+                   [passage(conversion, "Twenty grams of butter")]).json()
+    relabelled = copy.deepcopy(saved["document"])
+    relabelled["engineering"]["actions"][0]["label"] = "Melt"
+    again = change(client, auth, saved, relabelled, key="relabel").json()
+    assert again["passages"] == saved["passages"]

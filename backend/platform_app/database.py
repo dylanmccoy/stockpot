@@ -261,6 +261,7 @@ MIGRATION_15 = (
         version INTEGER NOT NULL,
         provenance TEXT NOT NULL,
         document TEXT NOT NULL,
+        passages TEXT NOT NULL,
         warnings TEXT NOT NULL,
         applied_revision TEXT REFERENCES revisions(id),
         created_at TEXT NOT NULL,

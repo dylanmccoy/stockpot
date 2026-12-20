@@ -14,39 +14,33 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
+from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
 from platform_app.database import one, write_transaction
 from platform_app.engineering import resolved_inputs, validate_graph
-from platform_app.ingredient_parser import UNITS, interpret
+from platform_app.ingredient_parser import interpret
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, canonical_document, encode, execute,
     lookup_operation, normalize, persist_document, read_recipe, uid)
 
-MARKER = re.compile(r"\s*\[([A-Za-z0-9_-]{1,12})\]")
-VULGAR = {"¼": "1/4", "½": "1/2", "¾": "3/4", "⅓": "1/3", "⅔": "2/3",
-          "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8"}
-NUMBER = re.compile(r"(?<![\d./])(?:(\d+)\s*(?=[¼½¾⅓⅔⅛⅜⅝⅞])|(\d+)\s+(?=\d+/\d+))?"
-                    r"(\d+/[1-9]\d*|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])(\s*(?:hours?|hrs?|h)\b)?")
-COUNTS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
-# Amounts and times written out, rewritten as digits before NUMBER reads them. Order matters.
-SPELLED = [(r"\bhalf(?: an)?[ -]hour\b", "30 minutes"), (r"\bquarter of an hour\b", "15 minutes"),
-           (r"\ban hour and a half\b", "90 minutes"), (r"\ban hour\b", "1 hour"),
-           (r"\bthree[ -]quarters\b", "3/4"), (r"\btwo[ -]thirds\b", "2/3"),
-           (r"\b(?:a|one)[ -]quarter\b|\bquarter of\b", "1/4"), (r"\b(?:a|one)[ -]third\b|\bthird of\b", "1/3"),
-           *((rf"\b{word}\b", str(value)) for value, word in enumerate(COUNTS, 1)),
-           (r"\b(\d+) and a half\b", r"\1.5"), (r"\b(?:(?:a|1)[ -])?half\b", "1/2")]
-UNIT_WORDS = "|".join(sorted((word for word in UNITS if UNITS[word] != "unit"), key=len, reverse=True))
+class Passage(StrictModel):
+    """Words in the pinned source that the reviewer says give one ingredient's amount."""
+    ingredient_id: str = Field(min_length=1, max_length=128)
+    line_id: str = Field(min_length=1, max_length=128)
+    text: str = Field(min_length=1, max_length=500)
 
 
 class Create(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     base_revision: str = Field(min_length=1, max_length=128)
     document: Document
+    passages: list[Passage] = Field(default_factory=list, max_length=200)
 
 
 class Change(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
     document: Document
+    passages: list[Passage] | None = Field(default=None, max_length=200)
 
 
 class Decision(StrictModel):
@@ -82,84 +76,6 @@ def keeps_wording(source, document):
     return before == after and all(not (a - b) for a, b in zip(original, proposed))
 
 
-def _digits(value):
-    for pattern, digits in SPELLED:
-        value = re.sub(pattern, digits, value, flags=re.I)
-    return value
-
-
-def stated_numbers(value):
-    """Numbers written in source prose. Hours are also counted as minutes."""
-    found = set()
-    for whole_vulgar, whole_slash, number, hours in NUMBER.findall(_digits(value or "")):
-        amount = Fraction(VULGAR.get(number, number)) + int(whole_vulgar or whole_slash or 0)
-        found.add(amount)
-        if hours:
-            found.add(amount * 60)
-    return found
-
-
-def _mention(food):
-    """An amount written just before this food, such as "60 g of the butter"."""
-    *earlier, head = food.casefold().split()
-    heads = "|".join(map(re.escape, {head, head.removesuffix("s"), head.removesuffix("es")}))
-    modifiers = f"(?:(?:{'|'.join(map(re.escape, earlier))})\\s+)*" if earlier else ""
-    return re.compile(
-        r"(?<![\w./-])(?P<number>(?:\d+\s+)?\d+/[1-9]\d*|\d+(?:\.\d+)?|(?:\d+\s*)?[¼½¾⅓⅔⅛⅜⅝⅞])"
-        rf"\s*(?:a\s+)?(?:(?P<unit>{UNIT_WORDS})\b\.?)?\s*(?:(?:of|the|your|remaining|reserved|large|medium|small|melted|softened|cold|chilled)\s+)*"
-        rf"(?P<name>{modifiers}(?:{heads})(?:es|s)?)(?![\w-])", re.I)
-
-
-def _named_foods(lines):
-    """Every ingredient line's food names, with the pattern for an amount written before each."""
-    found = []
-    for identity, line in lines.items():
-        reading = line.get("interpretation") or {}
-        if reading.get("source_text") not in (None, line["text"]) or not reading.get("requirements"):
-            reading = interpret(line["text"]).model_dump()
-        for food in {choice["food"] for requirement in reading["requirements"]
-                     for choice in requirement["choices"] if choice.get("food")}:
-            found.append((identity, len(food.split()), _mention(food)))
-    return found
-
-
-def stated_amounts(step, named, identity, total_unit):
-    """What a step says about one ingredient: amounts in the total's unit, and portions of the whole.
-
-    Each number belongs to the ingredient whose name follows it most fully. A number that two
-    lines claim equally, or that ends a range, belongs to none.
-    """
-    measure = UNITS.get((total_unit or "").casefold().rstrip("."))
-    measure = None if measure == "unit" else measure
-    text = _digits(step)
-    spots = {}
-    for owner, words, pattern in named:
-        for match in pattern.finditer(text):
-            # The longest written name wins, then the one with the fewest words left out.
-            score = (match.end(), len(match["name"].split()) - words)
-            best = spots.get(match.start())
-            if not best or score > best[0]:
-                spots[match.start()] = (score, {owner}, match)
-            elif score == best[0]:
-                best[1].add(owner)
-    amounts, portions = set(), set()
-    for start, (_, owners, match) in spots.items():
-        if owners != {identity} or re.search(r"\d\s*(?:to|or|-|–)\s*$", text[:start]):
-            continue
-        number = sum(Fraction(VULGAR.get(part, part)) for part in
-                     re.findall(r"\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞]", match["number"]))
-        unit = UNITS.get((match["unit"] or "").casefold())
-        if unit:
-            if unit == measure:
-                amounts.add(number)
-            continue
-        if number < 1:
-            portions.add(number)
-        if not measure:
-            amounts.add(number)
-    return amounts, portions
-
-
 def _has_exact_amount(line):
     interpretation = line.get("interpretation") or {}
     if interpretation.get("source_text") not in (None, line["text"]):
@@ -177,67 +93,15 @@ def _has_exact_amount(line):
         for requirement in requirements for choice in requirement["choices"])
 
 
-def _share(item):
-    """The typed part of an ingredient an input takes: whether it is a fraction, and how much."""
-    amount = item.get("quantity") or item.get("fraction")
-    if item.get("remainder") or amount is None:
-        return None
-    return bool(item.get("fraction")), Fraction(amount)
-
-
-def _unstated(item, uses, totals, said):
-    """A share that is not the ingredient's one whole use and that the step does not write."""
-    share = _share(item)
-    if share is None:
-        return False
-    fraction, number = share
-    amounts, portions = said
-    key = (item["source"], item["source_id"])
-    total = totals.get(key[1])
-    if uses[key] == 1 and number == (1 if fraction else total):
-        return False
-    if fraction:
-        return number not in portions
-    # "Half the butter" also states 50 g of a 100 g total.
-    return number not in amounts and not (total and number / total in portions)
-
-
-def invented_splits(source, document):
-    """Shares that neither the source step nor the source's own saved graph gives.
-
-    Returns (step number, amount as typed) pairs.
-    """
-    graph = document.get("engineering") or {"totals": [], "actions": []}
-    totals = {total["ingredient_id"]: Fraction(total["quantity"]) for total in graph["totals"]}
-    uses = Counter((i["source"], i["source_id"]) for a in graph["actions"] for i in a["inputs"])
-    saved = {(a["step_id"], i["source_id"], _share(i))
-             for a in (source.get("engineering") or {}).get("actions", []) for i in a["inputs"]}
-    units = {total["ingredient_id"]: total["unit"] for total in graph["totals"]}
-    named = _named_foods({line["id"]: line for line in source.get("ingredients", [])})
-    steps = {line["id"]: (number, MARKER.sub("", line["text"]))
-             for number, line in enumerate(source.get("steps", []), 1)}
-    found = []
-    for action in graph["actions"]:
-        number, prose = steps.get(action["step_id"], (0, ""))
-        for item in action["inputs"]:
-            identity = item["source_id"]
-            if (item["source"] == "ingredient"
-                    and _unstated(item, uses, totals, stated_amounts(prose, named, identity, units.get(identity)))
-                    and (action["step_id"], item["source_id"], _share(item)) not in saved):
-                found.append((number, item.get("quantity") or item.get("fraction")))
-    return found
-
-
-def field_warnings(document):
+def field_warnings(source, document, passages):
     """Uncertain readings, allocations, dependencies, durations and yields, one per field."""
     graph = document.get("engineering") or {"totals": [], "actions": []}
     actions = graph["actions"]
     steps = {line["id"]: line["text"] for line in document.get("steps", [])}
     lines = {line["id"]: line for line in document.get("ingredients", [])}
-    totals = {total["ingredient_id"]: Fraction(total["quantity"]) for total in graph["totals"]}
-    units = {total["ingredient_id"]: total["unit"] for total in graph["totals"]}
+    unstated = {(action, index): amount
+                for action, index, _, amount in unsupported_shares(source, graph, passages)}
     outputs = {o["id"]: o for a in actions for o in a["outputs"]}
-    named = _named_foods(lines)
     action_ids = {a["id"] for a in actions}
     uses = Counter((i["source"], i["source_id"]) for a in actions for i in a["inputs"])
     found = []
@@ -283,10 +147,10 @@ def field_warnings(document):
                 flag("allocation", field, label, "The linked ingredient is missing.")
                 continue
             subject = f"{label} · {line['text']}"
-            if _unstated(item, uses, totals, stated_amounts(prose, named, key[1], units.get(key[1]))):
-                amount = item.get("quantity") or item.get("fraction")
+            amount = item.get("quantity") or item.get("fraction")
+            if (action["id"], index) in unstated:
                 flag("allocation", field, subject, f"{amount} is not stated in the source step.")
-            elif uses[key] > 1 and _share(item) is None and not item.get("remainder"):
+            elif uses[key] > 1 and amount is None and not item.get("remainder"):
                 flag("allocation", field, subject, "The amount for this use is unknown.")
         for output in action["outputs"]:
             field = f"{base}.outputs.{output['id']}"
@@ -305,7 +169,7 @@ def _check_complete(document):
                    {line["id"] for line in document["steps"]}, document)
 
 
-def blockers(source, document):
+def blockers(source, document, passages):
     """Why this proposal cannot be approved yet."""
     found = []
     if not keeps_wording(source, document):
@@ -315,8 +179,9 @@ def blockers(source, document):
         return found + ["Add at least one action."]
     if not graph["complete"]:
         found.append("Tick Complete graph when every link is reviewed.")
-    found.extend(f"Step {number}: {amount} is not stated in the source step. Use the source's amounts or a remainder."
-                 for number, amount in invented_splits(source, document))
+    found.extend(f"Step {number}: {amount} is not stated in the source step. Use the source's amounts, "
+                 "mark the passage that states it, or use a remainder."
+                 for _, _, number, amount in unsupported_shares(source, graph, passages))
     declared = {item.get("reference") for a in graph["actions"] for item in a["inputs"] + a["outputs"]}
     originals = {line["id"]: Counter(MARKER.findall(line["text"])) for line in source.get("steps", [])}
     for number, step in enumerate(document["steps"], 1):
@@ -334,10 +199,10 @@ def blockers(source, document):
     return list(dict.fromkeys(found))
 
 
-def allocations(source, document):
+def allocations(source, document, passages):
     """Resolved amounts, only when the graph conserves its totals without inventing a split."""
     graph = document.get("engineering")
-    if not graph or invented_splits(source, document):
+    if not graph or unsupported_shares(source, graph, passages):
         return []
     try:
         _check_complete(document)
@@ -346,6 +211,32 @@ def allocations(source, document):
     return [{"action_id": item["action_id"], "source": item["source"], "source_id": item["source_id"],
              "remainder": bool(item.get("remainder")), "quantity": item["resolved_quantity"]}
             for item in resolved_inputs({**graph, "complete": False})]
+
+
+def _require_own_lines(source, document, passages):
+    """Ingredient and step references must be this source's. Anything else is not found."""
+    saved = (source.get("engineering") or {"totals": [], "actions": []})
+    graph = document.get("engineering") or {"totals": [], "actions": []}
+
+    def referenced(value):
+        steps = {action["step_id"] for action in value["actions"]}
+        ingredients = {total["ingredient_id"] for total in value["totals"]}
+        ingredients |= {item["source_id"] for action in value["actions"] for item in action["inputs"]
+                        if item["source"] == "ingredient"}
+        return steps, ingredients
+
+    own_steps = {line["id"] for line in source["steps"]}
+    own_ingredients = {line["id"] for line in source["ingredients"]}
+    saved_steps, saved_ingredients = referenced(saved)  # a saved draft may already point at a removed line
+    steps, ingredients = referenced(graph)
+    marked_ingredients = {passage["ingredient_id"] for passage in passages}
+    marked_lines = {passage["line_id"] for passage in passages}
+    if (steps - own_steps - saved_steps or ingredients - own_ingredients - saved_ingredients
+            or marked_ingredients - own_ingredients or marked_lines - own_steps - own_ingredients):
+        raise HTTPException(404, "That ingredient or step is not part of this recipe")
+    texts = {line["id"]: line["text"] for line in source["ingredients"] + source["steps"]}
+    if any(passage["text"] not in texts[passage["line_id"]] for passage in passages):
+        raise HTTPException(422, "A marked passage must be copied from that source line")
 
 
 def _proposal(document, source):
@@ -377,14 +268,14 @@ def read(connection, actor, conversion_id):
     row = _row(connection, actor, conversion_id)
     current = read_recipe(connection, actor, row["recipe_id"])
     source = _source(connection, row["base_revision"])
-    document = json.loads(row["document"])
+    document, passages = json.loads(row["document"]), json.loads(row["passages"])
     return {"id": row["id"], "recipe_id": row["recipe_id"], "state": row["state"], "version": row["version"],
             "base_revision": row["base_revision"], "current_revision": current["revision_id"],
             "stale": row["base_revision"] != current["revision_id"], "source": source,
-            "provenance": json.loads(row["provenance"]), "document": document,
+            "provenance": json.loads(row["provenance"]), "document": document, "passages": passages,
             "warnings": json.loads(row["warnings"]),
-            "blockers": blockers(source, document) if row["state"] == "review" else [],
-            "allocations": allocations(source, document), "applied_revision": row["applied_revision"]}
+            "blockers": blockers(source, document, passages) if row["state"] == "review" else [],
+            "allocations": allocations(source, document, passages), "applied_revision": row["applied_revision"]}
 
 
 def listing(connection, actor, recipe_id):
@@ -438,16 +329,19 @@ def create(engine, actor, recipe_id, payload):
         if payload.base_revision != recipe["revision_id"]:
             raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
         document = _proposal(payload.document, recipe["document"])
+        passages = [passage.model_dump() for passage in payload.passages]
+        _require_own_lines(recipe["document"], document, passages)
         conversion_id, now = uid(), datetime.now(timezone.utc).isoformat()
         execute(connection, """INSERT INTO conversions
             (id, household_id, recipe_id, base_revision, actor_id, state, version,
-             provenance, document, warnings, created_at, updated_at)
+             provenance, document, passages, warnings, created_at, updated_at)
             VALUES (:id, :household, :recipe, :base, :actor, 'review', 1,
-                    :provenance, :document, :warnings, :now, :now)""",
+                    :provenance, :document, :passages, :warnings, :now, :now)""",
             id=conversion_id, household=actor["household_id"], recipe=recipe_id,
             base=recipe["revision_id"], actor=actor["id"],
             provenance=encode(_provenance(connection, actor, recipe)), document=encode(document),
-            warnings=encode(field_warnings(document)), now=now)
+            passages=encode(passages),
+            warnings=encode(field_warnings(recipe["document"], document, passages)), now=now)
         _observe(connection, actor, payload.operation_id, "opened", conversion_id, recipe["revision_id"])
         return read(connection, actor, conversion_id)
     return _retryable(engine, actor, payload, ["conversion.create", recipe_id], action)
@@ -465,11 +359,16 @@ def change(engine, actor, conversion_id, payload):
         row = _open_row(connection, actor, conversion_id, payload.version)
         if row["state"] != "review":
             raise HTTPException(409, {"message": f"This review is already {row['state']}."})
-        document = _proposal(payload.document, _source(connection, row["base_revision"]))
-        if document != json.loads(row["document"]):
-            execute(connection, """UPDATE conversions SET document = :document, warnings = :warnings,
-                version = version + 1, updated_at = :now WHERE id = :id""",
-                document=encode(document), warnings=encode(field_warnings(document)),
+        source = _source(connection, row["base_revision"])
+        document = _proposal(payload.document, source)
+        passages = (json.loads(row["passages"]) if payload.passages is None
+                    else [passage.model_dump() for passage in payload.passages])
+        _require_own_lines(source, document, passages)
+        if document != json.loads(row["document"]) or passages != json.loads(row["passages"]):
+            execute(connection, """UPDATE conversions SET document = :document, passages = :passages,
+                warnings = :warnings, version = version + 1, updated_at = :now WHERE id = :id""",
+                document=encode(document), passages=encode(passages),
+                warnings=encode(field_warnings(source, document, passages)),
                 now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
             _observe(connection, actor, payload.operation_id, "corrected", conversion_id, row["base_revision"])
         return read(connection, actor, conversion_id)
@@ -492,7 +391,7 @@ def decide(engine, actor, conversion_id, payload):
             if recipe["revision_id"] != row["base_revision"]:
                 raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
             document = json.loads(row["document"])
-            problems = blockers(recipe["document"], document)
+            problems = blockers(recipe["document"], document, json.loads(row["passages"]))
             if problems:
                 raise HTTPException(422, {"message": problems[0], "blockers": problems})
             saved = persist_document(connection, actor, recipe["id"], recipe,
