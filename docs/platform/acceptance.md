@@ -3,7 +3,7 @@
 **Approved by Dylan on 2026-12-20** · Baseline `f55162f` · [Roadmap](tickets/README.md) · [Shared criteria](#shared-criteria) · [Ready review](#ready-review) · [Decisions and follow-ups](followups.md)
 
 48 planned tickets without a PR, six deferred tickets and E02A1 for the fixes to #194.
-P22A1a, E03A1 and E04A1 keep their existing PR checklists.
+[P22A1a](tickets/P22A1a.md#acceptance), [E03A1](tickets/E03A1.md#acceptance) and [E04A1](tickets/E04A1.md#acceptance) already have PRs. They keep their original acceptance items and gain 30 numbered criteria for the fixes that batches 2, 6 and 7 assign to them. These are not in the totals below.
 The [roadmap](tickets/README.md) tracks dependencies. Approval leaves ticket status, prerequisites and deferred triggers unchanged.
 
 Dylan approved all 16 batches together, covering 1,554 criteria across 55 tickets and 34 shared rules. The [decision record](followups.md#decisions) gives the rationale and the [gap register](followups.md#bugs-and-gaps) assigns each reported limitation.
@@ -33,7 +33,7 @@ The commit recording this approval fixes the reviewed behavior for all 16 batche
 ## Shared criteria
 
 Apply the [platform requirements](README.md#shared-requirements-for-every-ticket) to each affected behavior.
-Use the ticket prefix when recording shared evidence, e.g. `P07B-S3`.
+The criteria commit adds one box per rule that applies to the ticket, such as `P07B-S3`, and lists the rest with a reason. Those boxes block the ticket like any other criterion.
 Each rule applies only to the named surface. A solver with no route has no HTTP checks.
 Keep results with the ticket so one passing feature cannot stand in for another.
 
@@ -78,7 +78,7 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 
 1. Follow the [criteria and Ready check](implementation.md#criteria-and-ready-check). A fresh reviewer compares the approved behavior with shipped prerequisites and [assigned follow-ups](followups.md). Escalate contradictions to Dylan before coding.
 2. Add test names and paths, applicable API fields and failures, inherited limits and any reserved schema version. Existing file pointers and focused commands remain planning guidance.
-3. Record the reviewed `main` revision in the ticket branch's criteria commit before implementation. Keep all approved IDs and wording. The [roadmap](tickets/README.md#available-at-the-merge-snapshot) covers work already in progress.
+3. Record the reviewed `main` revision in the ticket branch's criteria commit before implementation. Keep all approved IDs and wording unless Dylan approves an [amendment](implementation.md#amend-a-criterion). The [roadmap](tickets/README.md#available-at-the-merge-snapshot) covers work already in progress.
 4. Use the [fixture rules](testing.md#fixture-rules) and [evidence guide](testing.md#finish-the-ticket). Cover authenticated writes through the real app, races on separate connections and controlled providers. Use signed-in browser journeys and component tests for changed screens. Visually inspect diagrams, sticky layouts and print. Record each result against its ID, including limitations and the original outcome of retries.
 
 ## Batch 1

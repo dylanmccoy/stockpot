@@ -25,8 +25,9 @@ Never count an unperformed review as passed.
 The ticket is finished only when its PR is ready. A PR is ready only when all
 of these hold. There are no waivers or exceptions.
 
-- Every acceptance criterion is ticked with evidence. Partial, failed and
-  unverified all count as unmet.
+- Every acceptance criterion is ticked with evidence, including the applicable
+  [shared criteria](../../../docs/platform/acceptance.md#shared-criteria).
+  Partial, failed and unverified all count as unmet.
 - Both reviews ran and no **blocking** finding is open. One closes only when
   it is fixed and the reviewer confirms, or the reviewer withdraws it. The
   implementer cannot close or exclude one alone.
@@ -56,8 +57,9 @@ the ticket as **not finished** with the exact blocker.
 4. Before any code, complete the criteria and Ready check in
    docs/platform/implementation.md. Have a fresh agent on the Spec reviewer's
    model write or check them, never the implementer. Commit the result alone
-   as the **criteria commit** and continue. No approval is needed. The roadmap
-   lists tickets that started before this rule.
+   as the **criteria commit**. Push it and open a draft PR before any code, so
+   parallel tickets can see its schema reservation. Continue without approval.
+   The roadmap lists tickets that started before this rule.
 
 ## Plan and implement
 
@@ -68,7 +70,8 @@ the ticket as **not finished** with the exact blocker.
   overrides before mapped issue checklists. Checked items still count.
 - `## Acceptance` is the only checklist. Plan a test or inspection for each
   criterion before coding. After the criteria commit only tick, attach
-  evidence or add a criterion. Never reword, merge, weaken or remove one.
+  evidence or add a criterion. Never reword, merge, weaken or remove one,
+  except through an approved [amendment](../../../docs/platform/implementation.md#amend-a-criterion).
   Steps, handoffs and shared requirements still apply when no criterion
   repeats them.
 - Log these in docs/platform/followups.md and link the ID from the ticket.
@@ -102,7 +105,9 @@ the ticket as **not finished** with the exact blocker.
      ticket in the criteria commit and
      `git show origin/main:docs/platform/tickets/<ID>.md`. A criterion reworded
      or removed since the criteria commit is blocking. So is a requirement on
-     main that the criteria dropped or weakened.
+     main that the criteria dropped or weakened. Only an approved amendment
+     changes either baseline. Spec also checks that no applicable shared
+     criterion was left out.
    - Standards checks repository conventions.
    - Both label each finding **blocking** or **note** and list every blocking
      one, whatever the report length. Unmet ticket requirements, bugs the diff
@@ -130,8 +135,8 @@ the ticket as **not finished** with the exact blocker.
   if needed and reverify affected behavior. Return conflict resolutions that
   change behavior to the reviewers. Use --force-with-lease only for a
   rewritten ticket branch.
-- Push and use the pr skill. A draft PR may save progress or run CI. List its
-  unmet criteria and open blocking findings first in the body, then keep
+- Push and use the pr skill to update the draft PR. While it is a draft, list
+  its unmet criteria and open blocking findings first in the body and keep
   working. Mark it ready only when every [gate](#gates) holds. Return it to
   draft and resume work if one stops holding. Never merge or bypass checks.
 - Start the final report with **finished** (ready PR) or **not finished** and

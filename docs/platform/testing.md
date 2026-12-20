@@ -95,13 +95,14 @@ criterion to its test or inspection evidence. Include changed contracts,
 fixture versions, commands and outcomes. Separate passed, failed and unrun
 checks. Record the original failure and retry result if a rerun passes.
 
-Leave partial, failed and unverified criteria unticked. Each one **blocks the
+Leave partial, failed and unverified criteria unticked, including the ticket's
+[shared criteria](acceptance.md#shared-criteria). Each one **blocks the
 ticket**, with no waivers. The ticket is finished only when every criterion is
 met and its PR is ready. A draft PR is unfinished work. Log decisions and
 pre-existing bugs or gaps in the [register](followups.md), never unmet criteria.
 
 ```md
-- [ ] **<ticket ID>-A1** <criterion> — <fixture and action> → <expected result> — <test path and name>
+- [ ] <ticket ID>-A1 <criterion> — <fixture and action> → <expected result> — <test path and name>
 - Tested <commit> with <command> on <environment or fixture version> — <actual result>
 - Contract changes — <API, data, observation or UI change>
 - Blocking — <unmet criterion ID and reason, or none>

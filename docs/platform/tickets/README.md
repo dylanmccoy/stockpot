@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-[Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Decisions and gaps](../followups.md)
+[Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
 At `origin/main` `8bba349`, **27 of 85 tickets merged**. Of 52 planned tickets, **7 are ready** and 45 await prerequisites. Six more are deferred. Assign one row per session. Recheck the branch before starting.
 
@@ -12,7 +12,7 @@ During future implementation coordination, create one clickable nested Codex ses
 
 Ready rows have their prerequisites merged. They can start without manual approval. Each session first completes the [criteria and Ready check](../implementation.md#criteria-and-ready-check).
 
-E02A1, E03A1, E04A1 and P22A1a started before this rule and may resume without a criteria commit. Their acceptance items on `origin/main` and every other gate still apply. E02A1 also needs its criteria expanded and committed before its fixes start.
+E02A1, E03A1, E04A1 and P22A1a started before this rule and may resume without a criteria commit. Merge `origin/main` into each branch first. Every item under **Acceptance** on `origin/main` applies, including those added from review of their PRs, as does every other gate. Their older `## Checklist` sections are supporting evidence only.
 
 - [P07B — Regenerate one import stage](P07B.md)
 - [P22A1a — Persist and claim owned jobs](P22A1a.md)
@@ -24,7 +24,7 @@ E02A1, E03A1, E04A1 and P22A1a started before this rule and may resume without a
 
 ## Schema versions
 
-`origin/main` is at version 14. Reserve the next number here in the ticket's criteria commit. Check open ticket PRs for numbers already taken. One ticket owns each number. Merge in this order. Mark the row merged when its PR lands.
+`origin/main` is at version 14. Reserve the next number here in the ticket's criteria commit. Push it and open a draft PR before coding so other tickets can see it. Check open ticket PRs, drafts included, for numbers already taken. If two claim one number, the lower PR number keeps it. One ticket owns each number. Merge in this order. Mark the row merged when its PR lands.
 
 | Version | Ticket | State |
 | --- | --- | --- |

@@ -8,6 +8,7 @@ One register for choices that may change later and for problems outside the tick
 - Link the ID from the ticket instead of repeating the text.
 - Give every entry an owning ticket or a revisit trigger.
 - Never log an unmet acceptance criterion here. It [blocks its own PR](testing.md#finish-the-ticket).
+- A row never blocks a PR by itself. If an open PR must fix a gap, add a criterion to its ticket and link that from the row.
 - Add entries in the PR that finds them. Keep both sides when parallel branches conflict.
 - Keep closed rows. Set a gap's status to the fixing PR. Point a replaced decision to its successor.
 
@@ -34,8 +35,8 @@ Close each entry only with a passing reproduction on the integrated revision.
 
 | ID | Problem | How to reproduce | Found in | Owning ticket | Status |
 | --- | --- | --- | --- | --- | --- |
-| E03A1-G1 | Wording can block supported amounts or assign them to the wrong food. | Try “the butter (60 g)”, “a tablespoon of the oil” and 500 g from 1 kg. Check that “50 g butter cookies” supplies no butter allocation. | [#197](https://github.com/dylanmccoy/stockpot/pull/197) | [E03A1](tickets/E03A1.md) | Open. Verify before dependent conversions. [Regression cases](tickets/E03A2.md#allocation-evidence) |
+| E03A1-G1 | Wording can block supported amounts or assign them to the wrong food. | Try “the butter (60 g)”, “a tablespoon of the oil” and 500 g from 1 kg. Check that “50 g butter cookies” supplies no butter allocation. | [#197](https://github.com/dylanmccoy/stockpot/pull/197) | [E03A1](tickets/E03A1.md) | Open. Blocks its PR as [E03A1-A3 to A13](tickets/E03A1.md#acceptance). [Regression cases](tickets/E03A2.md#allocation-evidence) |
 | E03A1-G2 | Corrections cannot follow a newer source revision. | Correct a duration, edit the source on a second device, then try to reuse the correction after the conflict. | [#197](https://github.com/dylanmccoy/stockpot/pull/197) | [E03A2](tickets/E03A2.md#carry-corrections-to-the-latest-revision) | Open. [Cross-device check](tickets/R01C2.md#recovery-across-features) |
-| E04A1-G2 | An in-place relabel drops the child link. | Export YAML, edit only the use label, save against the original revision and open the child. | [#196](https://github.com/dylanmccoy/stockpot/pull/196) | [E04A1](tickets/E04A1.md) | Open. Verify before promotion. [Round trip](tickets/E04A2.md#linked-component-interchange) |
+| E04A1-G2 | An in-place relabel drops the child link. | Export YAML, edit only the use label, save against the original revision and open the child. | [#196](https://github.com/dylanmccoy/stockpot/pull/196) | [E04A1](tickets/E04A1.md) | Open. Blocks its PR as [E04A1-A5 to A8](tickets/E04A1.md#acceptance). [Round trip](tickets/E04A2.md#linked-component-interchange) |
 | E04A1-G1 | Prompt approval can conceal a component that needs relinking. | Validate a response with an unresolved child. Check the preview’s `unlinked_components_count` against what the screen shows. | [#196](https://github.com/dylanmccoy/stockpot/pull/196) | [E03A2](tickets/E03A2.md#prompt-link-warnings) | Open. [Integrated check](tickets/R01C2.md#recovery-across-features) |
-| P22A1a-G1 | A remote job failure cannot be recorded. There is no failed state | Acknowledge a job, then have the provider report failure | [#195](https://github.com/dylanmccoy/stockpot/pull/195) | [P22A1a](tickets/P22A1a.md) for the failed state, [P22A1b](tickets/P22A1b.md#owned-job-recovery-after-restart) for the worker | Open. Verify both under P22A1a-D3. |
+| P22A1a-G1 | A remote job failure cannot be recorded. There is no failed state | Acknowledge a job, then have the provider report failure | [#195](https://github.com/dylanmccoy/stockpot/pull/195) | [P22A1a](tickets/P22A1a.md) for the failed state, [P22A1b](tickets/P22A1b.md#owned-job-recovery-after-restart) for the worker | Open. Blocks its PR as [P22A1a-A7 to A15](tickets/P22A1a.md#acceptance). The worker part stays with P22A1b. |

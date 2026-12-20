@@ -1,6 +1,6 @@
 # Recipe platform plan
 
-[Backend map](../../backend/platform_app/AGENTS.md) · [Frontend map](../../frontend/src/platform/AGENTS.md) · [Implementation guide](implementation.md) · [Test commands](testing.md) · [Ticket order](tickets/README.md) · [Decisions and gaps](followups.md)
+[Backend map](../../backend/platform_app/AGENTS.md) · [Frontend map](../../frontend/src/platform/AGENTS.md) · [Implementation guide](implementation.md) · [Test commands](testing.md) · [Ticket order](tickets/README.md) · [Acceptance criteria](acceptance.md) · [Decisions and gaps](followups.md)
 
 **First internal milestone** — Save a noisy webpage as an editable traditional recipe with its source, grouped ingredients and complete ordered steps. The first four [tickets](tickets/README.md) demonstrate this without inference, inventory setup or engineering conversion.
 
@@ -22,6 +22,7 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | [Evaluation and improvement](evaluation.md) | Datasets, scoring, replay and reviewed Codex-assisted improvements |
 | [Engineering and meals](engineering.md) | Coordinated cooking, retained scenarios and mapping of all 38 earlier issues |
 | [Roadmap](tickets/README.md) | Direct prerequisites, release passes and four conditional follow-ups |
+| [Acceptance criteria](acceptance.md) | Approved behavior for every open ticket, by batch, plus shared criteria |
 | [Decisions and gaps](followups.md) | Choices made during implementation, plus known bugs and gaps with their owners |
 | [Separate local AI handoff](../local-ai-handoff.md) | Optional broker improvements owned by another project |
 
