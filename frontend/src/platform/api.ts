@@ -209,6 +209,19 @@ export function reconcileDraftWithLatest(
     steps: steps.lines,
   });
 }
+/** Gives a draft's new outputs and uses the identities an earlier send of it was saved under. */
+export function adoptIdentities(draft: Document, sent: Document, saved: Document): Document {
+  const adopt = <T extends { id: string }>(entries: T[], asked: T[] = [], stored: T[] = []) => {
+    const names = new Map(asked.map((entry, i) => [entry.id, stored[i]?.id]));
+    return entries.map(entry => ({ ...entry, id: names.get(entry.id) ?? entry.id }));
+  };
+  return {
+    ...draft,
+    ...(draft.outputs ? { outputs: adopt(draft.outputs, sent.outputs, saved.outputs) } : {}),
+    ...(draft.components ? { components: adopt(draft.components, sent.components, saved.components) } : {}),
+  };
+}
+
 export type Recipe = {
   id: string;
   revision_id: string;

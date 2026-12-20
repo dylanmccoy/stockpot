@@ -327,24 +327,22 @@ test("edit mode guards missing recipe identity before issuing PUT", async () => 
 });
 
 test("an import preview counts linked recipes that need relinking", async () => {
-  const requestFn = vi
-    .fn()
-    .mockResolvedValueOnce({
-      valid: true,
-      errors: [],
-      mode: "import",
-      conflict: false,
-      summary: {
-        title: "Lasagna",
-        ingredient_groups_count: 0,
-        ingredients_count: 1,
-        instruction_groups_count: 0,
-        steps_count: 1,
-        unresolved_count: 0,
-        remapped_ids_count: 3,
-        unlinked_components_count: 2,
-      },
-    });
+  const requestFn = vi.fn().mockResolvedValueOnce({
+    valid: true,
+    errors: [],
+    mode: "import",
+    conflict: false,
+    summary: {
+      title: "Lasagna",
+      ingredient_groups_count: 0,
+      ingredients_count: 1,
+      instruction_groups_count: 0,
+      steps_count: 1,
+      unresolved_count: 0,
+      remapped_ids_count: 3,
+      unlinked_components_count: 2,
+    },
+  });
   const user = userEvent.setup();
   render(
     <InterchangePanel

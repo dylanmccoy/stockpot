@@ -10,6 +10,7 @@ import {
   canonicalizeDraftGroups,
   groupTitle,
   reconcileDraftWithLatest,
+  adoptIdentities,
   request,
   RequestError,
   updateLineGroup,
@@ -267,6 +268,8 @@ export function App() {
     pending.current = null;
     if (retryPrevious) {
       draftBase.current = saved.document;
+      const sent = payload.document;
+      if (sent) setDocument(draft => draft && adoptIdentities(draft, sent, saved.document));
       setCurrent(saved); setCacheRevision(saved.revision_id); setLatest(saved);
       await list();
       return;
