@@ -415,7 +415,8 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def check_view(actor, import_id):
         with read_transaction(engine) as connection:
             view = stages.read_check(connection, actor, import_id)
-        return {**view, "configured": inference is not None, "worker": worker_status(path)}
+        return {**view, "configured": inference is not None and inference.verification != "disabled",
+                "verification": inference.verification if inference else None, "worker": worker_status(path)}
 
     @app.get("/api/imports/{import_id}/check")
     def read_import_check(import_id: str, actor=Depends(authenticate)):

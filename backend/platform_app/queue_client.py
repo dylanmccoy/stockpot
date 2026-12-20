@@ -12,6 +12,8 @@ MAX_RESPONSE_BYTES = 1_000_000
 JOB_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 # Substitution of another model is permitted only by choosing "auto".
 MODEL_POLICIES = ("default", "auto")
+# always: check every import. uncertain: check only drafts that need a second opinion. disabled: no checks.
+VERIFICATIONS = ("always", "uncertain", "disabled")
 
 
 class QueueError(Exception):
@@ -44,6 +46,7 @@ class Provider:
     model_policy: str = "default"
     priority: int = 0
     timeout: float = 10
+    verification: str = "always"
 
     def __post_init__(self):
         parsed = urlsplit(self.url)
@@ -55,6 +58,8 @@ class Provider:
             raise ValueError("The inference queue must be a loopback http:// address")
         if self.model_policy not in MODEL_POLICIES:
             raise ValueError("Model policy must be default or auto. Exact selection cannot be enforced or verified.")
+        if self.verification not in VERIFICATIONS:
+            raise ValueError("Verification must be always, uncertain or disabled.")
 
 
 def from_environment():
@@ -62,7 +67,8 @@ def from_environment():
     url = os.environ.get("STOCKPOT_PLATFORM_INFERENCE_URL")
     if not url:
         return None
-    return Provider(url, os.environ.get("STOCKPOT_PLATFORM_INFERENCE_MODEL_POLICY") or "default")
+    return Provider(url, os.environ.get("STOCKPOT_PLATFORM_INFERENCE_MODEL_POLICY") or "default",
+                    verification=os.environ.get("STOCKPOT_PLATFORM_INFERENCE_VERIFICATION") or "always")
 
 
 def _exchange(provider, method, path, body=None):

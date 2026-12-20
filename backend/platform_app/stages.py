@@ -80,11 +80,39 @@ def queue_check(connection, actor, import_id, provider, *, request_key, choice, 
     observe(connection, stage, "inference.requested", selection.TASK, choice)
 
 
+def uncertain(evidence):
+    """The chosen deterministic draft needs a second opinion: incomplete or conflicting with its metadata."""
+    candidates = evidence.get("candidates") or []
+    if not candidates:
+        return True
+    chosen = candidates[evidence.get("selected", 0)]
+    document = chosen["document"]
+    return bool(not document["ingredients"] or not document["steps"] or chosen.get("conflicts"))
+
+
 def queue_new_import(connection, actor, import_id, provider):
-    """Every new import gets a check when a queue is configured, in the transaction that creates it."""
-    if provider:
-        queue_check(connection, actor, import_id, provider,
-                    request_key="internal:capture:" + import_id, choice="automatic")
+    """Queue the automatic check in the transaction that creates the import, as the policy requires."""
+    if provider is None or provider.verification == "disabled":
+        return
+    if provider.verification == "uncertain":
+        run = one(connection, "SELECT evidence FROM import_runs WHERE import_id = :import", **{"import": import_id})
+        if not uncertain(json.loads(run["evidence"])):
+            return
+    queue_check(connection, actor, import_id, provider,
+                request_key="internal:capture:" + import_id, choice="automatic")
+
+
+def compare(evidence, result):
+    """The answer against the deterministic selection, by source locator. Both sides come from one import."""
+    candidates = evidence.get("candidates") or []
+    chosen = candidates[evidence.get("selected", 0)] if candidates else {"locators": [], "conflicts": []}
+    fields = ("ingredients", "steps")
+    baseline = {f: {x["locator"] for x in chosen["locators"] if x["field"] == f and x.get("role") == "line"}
+                for f in fields}
+    answer = {f: {span["locator"] for recipe in result["recipes"] for span in recipe[f]} for f in fields}
+    report = {f: {"agreed": sorted(answer[f] & baseline[f]), "model_only": sorted(answer[f] - baseline[f]),
+                  "baseline_only": sorted(baseline[f] - answer[f])} for f in fields}
+    return {**report, "conflicts": len(chosen.get("conflicts") or [])}
 
 
 def request_check(engine, actor, import_id, payload, provider):
@@ -100,6 +128,8 @@ def request_check(engine, actor, import_id, payload, provider):
             return
         if provider is None:
             raise HTTPException(409, "Local AI is not configured")
+        if provider.verification == "disabled":
+            raise HTTPException(409, "Local AI checks are disabled")
         if source["state"] == "rejected":
             raise HTTPException(409, "This import was rejected")
         previous = _latest(connection, actor, import_id)
@@ -151,7 +181,7 @@ def stop_import(connection, actor, import_id, *, erase=False):
                 **{"import": import_id}, household=actor["household_id"])
 
 
-def _present(stage, source):
+def _present(stage, source, evidence):
     return {
         **{key: stage[key] for key in ("id", "task", "attempt", "state", "problem", "detail", "provider_status",
                                        "remote_cancel", "input_digest", "input_revision", "output_kind",
@@ -161,15 +191,18 @@ def _present(stage, source):
         "execution": json.loads(stage["execution"]) if stage["execution"] else {
             "executed_model": None, "reported_model": None, "queue_seconds": None, "compute_seconds": None},
         "result": json.loads(stage["result"]) if stage["result"] else None,
+        "comparison": compare(evidence, json.loads(stage["result"])) if stage["result"] else None,
         "stale": stage["input_revision"] != source["head_id"] or source["state"] != "review",
     }
 
 
 def read_check(connection, actor, import_id):
     source = _import(connection, actor, import_id)
+    run = one(connection, "SELECT evidence FROM import_runs WHERE import_id = :import", **{"import": import_id})
+    evidence = json.loads(run["evidence"]) if run else {}
     rows = execute(connection, """SELECT * FROM import_stages WHERE import_id = :import AND household_id = :household
         ORDER BY rowid DESC""", **{"import": import_id}, household=actor["household_id"]).mappings().all()
     return {
-        "stage": _present(rows[0], source) if rows else None,
+        "stage": _present(rows[0], source, evidence) if rows else None,
         "attempts": [{key: row[key] for key in ("id", "attempt", "state", "problem")} for row in rows],
     }
