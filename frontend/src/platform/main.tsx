@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { IngredientReview } from "./IngredientReview";
 import { CatalogPanel } from "./Catalog";
 import { StockPanel } from "./StockPanel";
+import { PreferencesPanel } from "./PreferencesPanel";
 import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import "./platform.css";
 import {
@@ -76,6 +77,7 @@ export function App() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [stockOpen, setStockOpen] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [saveReason, setSaveReason] = useState("");
   const [cacheRevision, setCacheRevision] = useState<string | null>(null);
@@ -106,6 +108,7 @@ export function App() {
     setCacheRevision(null);
     setHistoryOpen(false);
     setCatalogOpen(false);
+    setPreferencesOpen(false);
     setSaveReason("");
     setDocument(null);
     setImporting(false);
@@ -351,7 +354,11 @@ export function App() {
           {!loaded && (
             <button onClick={() => void run(list)}>Load library</button>
           )}
-          {stockOpen ? <StockPanel onClose={() => setStockOpen(false)} /> : catalogOpen ? (
+          {preferencesOpen ? (
+            <PreferencesPanel onClose={() => setPreferencesOpen(false)} onUnauthorized={clearSession} />
+          ) : stockOpen ? (
+            <StockPanel onClose={() => setStockOpen(false)} />
+          ) : catalogOpen ? (
             <CatalogPanel onClose={() => setCatalogOpen(false)} onRecipe={id => void run(async () => {
               const recipe = await request<Recipe>("/recipes/" + id);
               clearDraft(); setCurrent(recipe);
@@ -793,6 +800,7 @@ export function App() {
               <h2>Recipe library</h2>
               <button type="button" onClick={() => setCatalogOpen(true)}>Food catalog</button>
               <button type="button" onClick={() => setStockOpen(true)}>Food stock</button>
+              <button type="button" onClick={() => setPreferencesOpen(true)}>Learning preferences</button>
               <label><input type="checkbox" checked={includeArchived} onChange={e => {
                 const checked = e.target.checked;
                 setIncludeArchived(checked);

@@ -224,6 +224,10 @@ def test_v9_migration_and_grocery_backup_restore(tmp_path):
     engine.dispose()
     # Recreate the preceding schema without modifying any household installation.
     with sqlite3.connect(db) as c:
+        from platform_app.learning_schema import LEARNING_TABLES
+        c.execute("DROP TRIGGER order_learning_observation")
+        for table in LEARNING_TABLES:
+            c.execute("DROP TABLE " + table)
         for table in ("import_stages", "cook_records", "cook_reviews", "grocery_operations", "grocery_lists", "purchase_defaults"):
             c.execute("DROP TABLE " + table)
         c.execute("UPDATE platform_version SET version=9")

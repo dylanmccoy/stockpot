@@ -614,6 +614,9 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def create_groceries(recipe_id: str, payload: groceries.Create, actor=Depends(authenticate)):
         return groceries.create(engine, actor, recipe_id, payload)
 
+    from platform_app.learning import install as install_learning
+    install_learning(app, authenticate, engine)
+
     return app
 
 
