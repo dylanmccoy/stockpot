@@ -24,6 +24,7 @@ import { MeasurementPanel } from "./MeasurementPanel";
 import { QuickQuantity } from "./QuickQuantity";
 import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { CookPlanPanel } from "./CookPlanPanel";
+import { RecipeFormat } from "./RecipeFormat";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
@@ -57,6 +58,7 @@ export function App() {
   const [signedIn, setSignedIn] = useState(
     !!sessionStorage.getItem("platform-token"),
   );
+  const [planTick, setPlanTick] = useState(0);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -615,6 +617,7 @@ export function App() {
             <article>
               <h2>{current.document.title}</h2>
               <p>Revision {current.number}</p>
+              <RecipeFormat recipe={current} planTick={planTick} onUnauthorized={clearSession}>
               <h3>Ingredients</h3>
               {(() => {
                 const groups = current.document.ingredient_groups ?? [];
@@ -705,8 +708,9 @@ export function App() {
                   </>
                 );
               })()}
+              </RecipeFormat>
               <EngineeringSummary document={current.document} />
-              <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
+              <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession} onSaved={() => setPlanTick(t => t + 1)}
                 onPropose={(draft, reason) => openEditor(current, draft, reason)} />
               <MeasurementPanel key={"measure:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
                 onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />

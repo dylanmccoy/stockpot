@@ -57,7 +57,7 @@ type Plan = {
   unresolved: Array<{ line_id: string; text: string; fragments?: string[] }>;
 };
 
-export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: Recipe; onUnauthorized: () => void; onPropose?: (document: Document, reason: string) => void }) {
+export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onSaved }: { recipe: Recipe; onUnauthorized: () => void; onPropose?: (document: Document, reason: string) => void; onSaved?: () => void }) {
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [base, setBase] = useState<Plan | null>(null);
@@ -141,7 +141,7 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
     const body = payload();
     const result = await request<Plan>(url, "PUT", { ...body, operation_id: operation(["save", body]) });
     removePrivateDraft(scope, revisionKey(plan!));
-    pending.current = null; accept(result); setMessage("Cooking plan saved.");
+    pending.current = null; accept(result); setMessage("Cooking plan saved."); onSaved?.();
   }
   async function createDraft() {
     const body = { version: plan!.version };
@@ -160,6 +160,7 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
   async function discard() {
     const body = { version: plan!.version };
     await request(url, "DELETE", { ...body, operation_id: operation(["delete", body]) });
+    onSaved?.();
     removePrivateDraft(scope, revisionKey(plan!));
     pending.current = null; await load(); setMessage("Saved plan discarded. Current recipe defaults loaded.");
   }

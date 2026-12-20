@@ -25,6 +25,7 @@ from platform_app.worker import worker_status
 from platform_app import history as lifecycle
 from platform_app import refresh
 from platform_app import cook_plan, cook_records
+from platform_app import view_preferences
 from platform_app.interchange import (
     InterchangeError, export_document, parse_interchange, remap_for_import,
     summarize_import, validate_for_edit,
@@ -190,6 +191,15 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
         if payload.operation_id.startswith("internal:"):
             raise HTTPException(422, "Reserved operation key")
         return save_recipe(engine, actor, payload, recipe_id)
+
+    @app.get("/api/preferences/recipe-view")
+    def recipe_view_preference(recipe_id: str | None = Query(default=None, max_length=128), actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return view_preferences.read_view(connection, actor, recipe_id)
+
+    @app.put("/api/preferences/recipe-view")
+    def save_recipe_view_preference(payload: view_preferences.RecipeViewWrite, actor=Depends(authenticate)):
+        return view_preferences.save_view(engine, actor, payload)
 
     @app.get("/api/preferences/display")
     def personal_display(actor=Depends(authenticate)):

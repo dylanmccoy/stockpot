@@ -186,7 +186,9 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
   vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
     url.endsWith("/preferences/display")
       ? Promise.resolve({ ok: true, json: async () => ({ mode: "original" }) })
-      : fetchMock(url, init));
+      : url.includes("/preferences/recipe-view")
+        ? Promise.resolve({ ok: true, json: async () => ({ version: 0, format: "traditional", recipe_id: "r1", recipe_override: null, effective: "traditional" }) })
+        : fetchMock(url, init));
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));

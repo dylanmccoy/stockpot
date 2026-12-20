@@ -122,9 +122,10 @@ from platform_app.stock_schema import STOCK_TABLES, MIGRATION_9
 from platform_app.grocery_schema import GROCERY_TABLES, MIGRATION_10
 from platform_app.stage_schema import STAGE_TABLES, MIGRATION_12
 from platform_app.learning_schema import LEARNING_TABLES, MIGRATION_13
+from platform_app.view_schema import VIEW_TABLES, MIGRATION_15
 
-CURRENT_SCHEMA_VERSION = 14
-SCHEMA_TABLES = LEARNING_TABLES | STAGE_TABLES | GROCERY_TABLES | STOCK_TABLES | CATALOG_TABLES | frozenset(
+CURRENT_SCHEMA_VERSION = 15
+SCHEMA_TABLES = VIEW_TABLES | LEARNING_TABLES | STAGE_TABLES | GROCERY_TABLES | STOCK_TABLES | CATALOG_TABLES | frozenset(
     {
         "platform_version",
         "households",
@@ -258,7 +259,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)], [(8,)], [(9,)], [(10,)], [(11,)], [(12,)], [(13,)], [(14,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)], [(8,)], [(9,)], [(10,)], [(11,)], [(12,)], [(13,)], [(14,)], [(15,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -337,6 +338,10 @@ def open_database(path: Path):
             version = 13
         if version == 13:
             for statement in MIGRATION_14:
+                connection.exec_driver_sql(statement)
+            version = 14
+        if version == 14:
+            for statement in MIGRATION_15:
                 connection.exec_driver_sql(statement)
     return engine
 
