@@ -28,6 +28,33 @@ the checklist. For example, P01 accepts
 Expect 201 with `id` and `revision_id`. Repeat the same request and expect the
 same IDs. Change the title under that key and expect 409 with no second recipe.
 
+## Ticket conventions
+
+- Each open row describes one session. Implement its numbered steps, then
+  prove its checks and record evidence. Keep sibling features out of scope.
+  For linked original issues apply [platform overrides](engineering.md#superseded-assumptions)
+  first. Ignore prior completion marks and v1 test paths.
+  A deferred row also needs its [trigger](tickets/README.md#deferred-within-this-backlog).
+- Paths in **Files** start at the repository root. Linked files exist on the
+  planning baseline. A ticket ID beside a filename names the prerequisite
+  that introduces it. **New** names are proposed destinations.
+- Route names in tickets are relative to `/api`. Use the
+  [authenticated write pattern](#authenticated-reads-and-writes). Derive
+  household and actor on the server. Return 401 signed out, 404 for foreign
+  references, 422 for invalid input and 409 for stale state or key reuse with
+  changed input. Keep the user's edits available after a conflict.
+- A preview is read-only unless the ticket explicitly persists a review.
+  Use `operation_id` for retries (`completion_id` on meal completion).
+  Supply the expected version of each existing target. Use `base_revision` for recipe edits. Return the saved ID
+  and new version or revision. Recompute preview digests over canonical server
+  values, including IDs and mutable versions, before applying changes.
+- Use the existing observation contract for deliberate household actions.
+  Keep evaluation data out of learning. Follow the [migration and restore checklist](#schema-changes) for any new stored state.
+- Run backend commands in `backend/` and browser commands in `frontend/`.
+  Use [isolated fixtures](testing.md#fixture-rules). The focused commands
+  assume the ticket's tests have been added. Run the applicable full suites
+  and [record evidence](testing.md#finish-the-ticket) before closing a row.
+
 ## Find the existing path
 
 Search within [backend/platform_app](../../backend/platform_app) and
@@ -104,6 +131,11 @@ from failed save, and prevent late responses from updating a different
 account or revision. Scope private drafts and clear them on sign-out.
 
 ### Queued inference
+
+[Worker.tick](../../backend/platform_app/worker.py) currently reads import stages.
+[P22A1](tickets/P22A1.md) adds a second source of work for jobs tied to a
+proposal, evaluation run or conversion. Use its owner registry for new tasks.
+Keep selection and supplemental notes on the existing import path.
 
 Persist intent, release the transaction, perform bounded work, then verify
 the claim, revision and attempt before applying a result. Follow the

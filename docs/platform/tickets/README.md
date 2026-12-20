@@ -2,13 +2,25 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Implementation](../implementation.md) · [Testing](../testing.md)
 
-74 executable tickets including merged work. Assign a row, never an index. Check the direct prerequisites against fetched `origin/main` before starting. A merged change may still carry its original review label. The graph records the merge snapshot at `7069545`.
+75 executable tickets including merged work. Assign a row, never an index. Check the direct prerequisites against fetched `origin/main` before starting. A merged change may still carry its original review label. The graph records the merge snapshot at `7069545`.
 
 During future implementation coordination, create one clickable nested Codex session per top-level ticket under the coordinating session. Fork when available, title it with ID and short name, link it and track status there. Keep review and follow-ups in that same session. These files define work only.
 
+## Available at the merge snapshot
+
+- [P07A — Review a three-way source refresh](P07A.md)
+- [P22A1 — Run queued jobs without an import](P22A1.md)
+- [P23A1 — Compare frozen offline runs](P23A1.md)
+- [E02A1 — Read a scaled engineering table](E02A1.md)
+- [E03A1 — Review an engineering proposal](E03A1.md)
+- [E04A — Link reusable recipe components](E04A.md)
+- [R01A — Rehearse supervised worker recovery](R01A.md)
+
 ## Reading the splits
 
-Original IDs remain acceptance indexes. A further digit splits an existing lettered slice. Each row is a separate PR with its own tests. Work in dependency order. Siblings may run independently when they do not share edits. Recheck migrations and worker registration after merging concurrent work.
+Open rows include a bounded outcome, source and file pointers, implementation decisions, fixture checks and focused commands. Read the [ticket conventions](../implementation.md#ticket-conventions) before coding. Test commands describe work to add or run. A planned check is not a passing result.
+
+Original IDs remain acceptance indexes. [P22A1](P22A1.md) owns the worker extension for food ranking, evaluation and conversion. A further digit splits an existing lettered slice. Each row is a separate PR with its own tests. Work in dependency order. Siblings may run independently when they do not share edits. Recheck migrations and worker registration after merging concurrent work.
 
 [E02](E02.md) · [E03](E03.md) · [E04](E04.md) · [E05](E05.md) · [E06](E06.md) · [E07](E07.md) · [E08](E08.md) · [E09](E09.md) · [P07](P07.md) · [P13](P13.md) · [P22](P22.md) · [P23](P23.md) · [P31](P31.md) · [R01](R01.md)
 
@@ -58,11 +70,13 @@ Original IDs remain acceptance indexes. A further digit splits an existing lette
 | [P21A — Run bounded verification policies](P21A.md) | P20, P09 |
 | [P21B — Expand context, retries and supplemental notes](P21B.md) | P21A |
 | [P07B — Regenerate one import stage](P07B.md) | P07A, P21B |
-| [P22A — Review ranked food candidates](P22A.md) | P21B, P14 |
-| [P22B — Review measurement spans and unknowns](P22B.md) | P22A |
+| [P22A1 — Run queued jobs without an import](P22A1.md) | P21B |
+| [P22A2 — Review ranked food candidates](P22A2.md) | P22A1, P14 |
+| [P22B — Review measurement spans and unknowns](P22B.md) | P22A2, P16 |
 | [P23A1 — Compare frozen offline runs](P23A1.md) | P21B, P05 |
-| [P23A2 — Replay sequential queued evaluations](P23A2.md) | P23A1 |
-| [P23B1 — Round-trip a redacted bundle](P23B1.md) | P23A2 |
+| [P23A2 — Replay sequential queued evaluations](P23A2.md) | P23A1, P22A1 |
+| [P28 — Review portable manual prompt exchanges](P28.md) | P09 |
+| [P23B1 — Round-trip a redacted bundle](P23B1.md) | P23A2, P28 |
 | [P23B2 — Curate and replay challenge sets](P23B2.md) | P23B1 |
 | [P23B3 — Export reviewed training examples](P23B3.md) | P23B1 |
 | [P23B4 — Report advisory model qualification](P23B4.md) | P23A2 |
@@ -73,7 +87,6 @@ Original IDs remain acceptance indexes. A further digit splits an existing lette
 | --- | --- |
 | [P25 — Replay observations and rebuild preferences](P25.md) | P18, P19 |
 | [P26 — Apply household defaults and weight-first display](P26.md) | P25, P14 |
-| [P28 — Review portable manual prompt exchanges](P28.md) | P09 |
 | [P29 — Make contextual interactions accessible](P29.md) | P17, P06 |
 
 ## Engineering recipes and coordinated meals
@@ -89,7 +102,7 @@ Original IDs remain acceptance indexes. A further digit splits an existing lette
 | [E02B2 — Save manual diagram layout](E02B2.md) | E02B1 |
 | [E03A1 — Review an engineering proposal](E03A1.md) | E01, P08 |
 | [E03A2 — Exchange engineering prompts manually](E03A2.md) | E03A1, P28 |
-| [E03A3 — Request a local graph conversion](E03A3.md) | E03A1, P21B |
+| [E03A3 — Request a local graph conversion](E03A3.md) | E03A1, P22A1 |
 | [E03B1 — Review images with manual transcription](E03B1.md) | E03A1, P05 |
 | [E03B2 — Review local image recognition](E03B2.md) | E03B1, E03A3 |
 | [E04A — Link reusable recipe components](E04A.md) | E01, P19 |
@@ -112,7 +125,7 @@ Original IDs remain acceptance indexes. A further digit splits an existing lette
 
 | Ticket | Direct prerequisites |
 | --- | --- |
-| [P13A1 — Preview a food merge](P13A1.md) | P26, E09B |
+| [P13A1 — Preview a food merge](P13A1.md) | P26, E09B, E05C |
 | [P13A2 — Apply a food merge atomically](P13A2.md) | P13A1 |
 | [P13B1 — Undo a separable merge](P13B1.md) | P13A2 |
 | [P13B2 — Reconcile a manual food split](P13B2.md) | P13B1 |
