@@ -123,13 +123,14 @@ def test_another_households_references_are_404_and_show_nothing(client, app):
     assert stored(app) == before
 
     payload = export(client, auth, mine)
-    for bad in ({"components": [use(theirs)]},
-                {"outputs": [{**payload["outputs"][0], "food_id": their_food}]}):
+    for number, bad in enumerate(({"components": [use(theirs)]},
+            {"components": [use(mine, revision_id=theirs["revision_id"])]},
+            {"outputs": [{**payload["outputs"][0], "food_id": their_food}]})):
         body = {"format": "json", "mode": "edit", "recipe_id": mine["id"],
                 "content": json.dumps({**payload, **bad})}
         preview = client.post("/api/interchange/preview", headers=auth, json=body)
         assert not preview.json()["valid"] and "not found" in preview.json()["errors"][0]["message"]
-        checked = answer(client, auth, exchange(client, auth, mine, "x-" + str(list(bad))), {**payload, **bad}).json()
+        checked = answer(client, auth, exchange(client, auth, mine, f"x-{number}"), {**payload, **bad}).json()
         assert not checked["valid"] and "not found" in checked["errors"][0]["message"]
 
     response = client.post("/api/components/review", headers=auth, json={"components": [use(theirs)]})
@@ -214,6 +215,11 @@ def test_two_devices_sending_one_link_save_commit_one_set_of_effects(client, app
     assert first == second and first[0] == 200, (first, second)
     assert first[1]["number"] == 2
     assert observations(app, "same") == ["recipe.output_food_selected", "recipe.saved"]
+    with app.state.engine.connect() as connection:
+        key, envelope = connection.execute(text("""SELECT event_key, envelope FROM observations
+            WHERE operation_id = 'same' AND event_key LIKE 'output.%'""")).one()
+    assert key == "output.food_selected:" + first[1]["document"]["outputs"][0]["id"]
+    assert json.loads(envelope)["result"] == "food:garlic"
 
 
 def test_refused_restores_and_purges_leave_no_trace(client, app):
@@ -323,6 +329,12 @@ def test_archive_and_purge_add_no_demand_or_stock(client):
     child = create(client, auth, "child", {**made("Sauce"), "ingredients": [{"text": "200 g tomatoes"}]})
     parent = create(client, auth, "parent", made("Lasagna", use(child)))
     assert save(client, auth, "unknown-food", sauce(food_id="food:nowhere")).status_code == 404
+    def demand():
+        with client.app.state.engine.connect() as connection:
+            return {table: connection.execute(text("SELECT count(*) FROM " + table)).scalar_one()
+                    for table in ("grocery_lists", "stock_balances", "stock_changes")}
+
+    assert demand() == {"grocery_lists": 0, "stock_balances": 0, "stock_changes": 0}
     for number, recipe in enumerate((parent, child)):
         archived = lifecycle(client, auth, recipe, "archive", f"a{number}").json()
         confirmation = client.get(url(recipe) + "/dependencies", headers=auth).json()["confirmation"]
@@ -330,6 +342,7 @@ def test_archive_and_purge_add_no_demand_or_stock(client):
                          confirmation=confirmation).status_code == 200
     stock = client.get("/api/stock", headers=auth)
     assert stock.status_code == 200 and not stock.json(), stock.text
+    assert demand() == {"grocery_lists": 0, "stock_balances": 0, "stock_changes": 0}
 
 
 def test_interchange_edit_refusals_match_the_save(client, app):

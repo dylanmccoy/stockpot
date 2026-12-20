@@ -107,6 +107,8 @@ test("a linked child output is reviewed again after the child changes, by keyboa
   await type(page, page.getByLabel("Yield amount"), "800");
   await enter(page, save);
   await expect(links).toContainText("Red sauce — 800 g");
+  await open(page, "Tomato sauce");
+  await expect(links).toContainText("Red sauce — 800 g");
 
   await open(page, "Lasagna");
   await expect(links).toContainText("Changed since last review");

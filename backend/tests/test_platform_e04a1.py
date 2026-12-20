@@ -225,6 +225,11 @@ def test_archive_and_purge_protect_a_child_with_two_parents(client):
         gone = lifecycle(client, auth, parent, "archive", f"a{number}").json()
         confirmation = client.get(url(parent) + "/dependencies", headers=auth).json()["confirmation"]
         assert lifecycle(client, auth, gone, "purge", f"p{number}", confirmation=confirmation).status_code == 200
+        if number == 0:
+            held = client.get(url(child) + "/dependencies", headers=auth).json()
+            assert [item["id"] for item in held["dependent_recipes"]] == [parents[1]["id"]]
+            assert lifecycle(client, auth, archived, "purge", "one-left",
+                             confirmation=held["confirmation"]).status_code == 409
     preview = client.get(url(child) + "/dependencies", headers=auth).json()
     assert "dependent_recipes" not in preview
     assert lifecycle(client, auth, archived, "purge", "removed",
