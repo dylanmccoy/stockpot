@@ -218,3 +218,14 @@ test("keeps a confirmed learning change visible when its refresh fails", async (
   ).not.toBeChecked();
   expect(screen.getByText("Previous comparable choices")).toBeVisible();
 });
+
+test("retries the initial preferences load after a connection failure", async () => {
+  vi.mocked(request)
+    .mockRejectedValueOnce(new TypeError("Offline"))
+    .mockResolvedValueOnce(loadedPreferences);
+  const user = userEvent.setup();
+  render(<PreferencesPanel onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+  await user.click(screen.getByRole("button", { name: "Retry preferences" }));
+  expect(await screen.findByText("Previous comparable choices")).toBeVisible();
+});

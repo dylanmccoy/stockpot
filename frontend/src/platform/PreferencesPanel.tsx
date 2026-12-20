@@ -65,6 +65,7 @@ export function PreferencesPanel({
   const [download, setDownload] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const pending = useRef(new Map<string, string>());
   const running = useRef(false);
   const owner = useRef(sessionStorage.getItem("platform-token"));
@@ -132,7 +133,7 @@ export function PreferencesPanel({
     return () => {
       active = false;
     };
-  }, [capability, isCurrent, loadPreferences]);
+  }, [capability, isCurrent, loadPreferences, loadAttempt]);
 
   async function perform(action: () => Promise<void>) {
     if (running.current || !isCurrent()) return;
@@ -196,7 +197,16 @@ export function PreferencesPanel({
         </select>
       </label>
       {!data ? (
-        <p>Loading preferences…</p>
+        error ? (
+          <button
+            type="button"
+            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+          >
+            Retry preferences
+          </button>
+        ) : (
+          <p>Loading preferences…</p>
+        )
       ) : (
         <fieldset disabled={busy}>
           <legend>
