@@ -112,7 +112,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E03A3 — Request a local graph conversion](E03A3.md) | E03A1, P22A1b | Planned |
 | [E03B1 — Review images with manual transcription](E03B1.md) | E03A1, P05 | Planned |
 | [E03B2 — Review local image recognition](E03B2.md) | E03B1, E03A3 | Planned |
-| [E04A1 — Link existing recipe outputs](E04A1.md) | E01, P19 | Ready |
+| [E04A1 — Link existing recipe outputs](E04A1.md) | E01, P19 | In review |
 | [E04A2 — Promote a group into a linked child](E04A2.md) | E04A1 | Planned |
 | [E04B — Scale linked batches by yield](E04B.md) | E04A1 | Planned |
 | [E04C — Allocate prepared stock before expansion](E04C.md) | E04B | Planned |
