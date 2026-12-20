@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -434,4 +434,20 @@ it("selects and follows handoffs in either direction in vertical view", async ()
     "true",
   );
   expect(screen.getAllByText("In selected trace")).toHaveLength(2);
+});
+
+it("prints every dish, including ones grouped away on screen", async () => {
+  renderReference(
+    <MealEngineeringTable
+      name="Dinner"
+      dishes={[dish("Steak", 30), { ...dish("Sauce", 10), number: 4 }]}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Group dishes" }));
+  act(() => {
+    window.dispatchEvent(new Event("beforeprint"));
+  });
+  const sheet = document.querySelector("[data-print-sheet]")!;
+  expect(sheet).toHaveTextContent("Steak");
+  expect(sheet).toHaveTextContent("Sauce");
 });

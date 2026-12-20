@@ -42,6 +42,29 @@ const recipe = {
   ],
 };
 
+describe("print orientation", () => {
+  const printed = (sheetRecipe: typeof recipe) => {
+    render(
+      <RecipePrintSheet
+        sheets={[{ recipe: sheetRecipe, multiplier: 1, format: "engineering" }]}
+      />,
+    );
+    act(() => {
+      window.dispatchEvent(new Event("beforeprint"));
+    });
+    return document.querySelector("[data-print-sheet]")!;
+  };
+
+  it("prints a wide engineering table in landscape", () => {
+    const wide = { ...recipe, step_actions: [mix, mix, mix] };
+    expect(printed(wide)).toHaveAttribute("data-orientation", "landscape");
+  });
+
+  it("keeps a short engineering table portrait", () => {
+    expect(printed(recipe)).toHaveAttribute("data-orientation", "portrait");
+  });
+});
+
 describe("print sheets", () => {
   it("includes scaled quantities and full traditional instructions", () => {
     render(
