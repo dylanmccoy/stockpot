@@ -85,6 +85,9 @@ def queue_check(connection, actor, import_id, provider, *, request_key, choice, 
             attempt, revision, client_key = previous["attempt"], previous["input_revision"], previous["client_key"]
     evidence = one(connection, "SELECT version FROM import_runs WHERE import_id = :import", **{"import": import_id})
     requested = {"model_policy": provider.model_policy, "priority": provider.priority}
+    if previous and task == selection.TASK and json.loads(previous["requested"]).get("context_level") == 1:
+        # A retry of a widened check stays widened. The continuation flag never carries over.
+        requested["context_level"] = 1
     if continued:
         requested["continued"] = True
     stage = {
@@ -101,12 +104,15 @@ def queue_check(connection, actor, import_id, provider, *, request_key, choice, 
 
 
 def expand(connection, stage):
-    """Queue the same attempt again with every span. The expansion never carries a continuation flag."""
+    """Queue the same attempt again with every span. It names the narrow pass it widens, for feedback.
+
+    The expansion never carries a continuation flag.
+    """
     requested = json.loads(stage["requested"])
     _insert(connection, {
         "id": uid(), "household_id": stage["household_id"], "actor_id": stage["actor_id"],
         "import_id": stage["import_id"], "task": stage["task"], "attempt": stage["attempt"],
-        "request_key": "internal:expand:" + stage["id"], "request_after": None,
+        "request_key": "internal:expand:" + stage["id"], "request_after": stage["id"],
         "client_key": f"{stage['client_key']}:1", "input_digest": stage["input_digest"],
         "input_revision": stage["input_revision"], "output_kind": stage["output_kind"],
         "versions": stage["versions"],
@@ -199,7 +205,7 @@ def usage(connection, household, import_id, task):
     }
 
 
-def exhausted(connection, household, import_id, task, *, new_attempt):
+def limit_reason(connection, household, import_id, task, *, new_attempt):
     """Why a further submission for this task must stop, or None."""
     window = usage(connection, household, import_id, task)
     if window["calls"] >= MAX_CALLS:
@@ -216,10 +222,13 @@ def request_check(engine, actor, import_id, payload, provider):
         raise HTTPException(422, "Reserved operation key")
     with write_transaction(engine) as connection:
         source = _import(connection, actor, import_id)
-        prior = one(connection, """SELECT import_id, request_after FROM import_stages
+        prior = one(connection, """SELECT import_id, request_after, task, requested FROM import_stages
             WHERE actor_id = :actor AND request_key = :key""", actor=actor["id"], key=payload.operation_id)
         if prior:
-            if (prior["import_id"], prior["request_after"]) != (import_id, payload.after):
+            same = (prior["import_id"], prior["request_after"], prior["task"],
+                    bool(json.loads(prior["requested"]).get("continued"))) == (
+                import_id, payload.after, payload.task, payload.continue_)
+            if not same:
                 raise HTTPException(409, "Operation key was used for different input")
             return
         if provider is None:
@@ -233,7 +242,7 @@ def request_check(engine, actor, import_id, payload, provider):
             raise HTTPException(409, "The local AI check changed. Reload it.")
         if previous and previous["state"] in ACTIVE:
             raise HTTPException(409, "A local AI check is already running")
-        reason = exhausted(connection, actor["household_id"], import_id, payload.task, new_attempt=True)
+        reason = limit_reason(connection, actor["household_id"], import_id, payload.task, new_attempt=True)
         if payload.continue_ and not reason:
             raise HTTPException(409, "Nothing to continue: no inference limit has been reached.")
         if reason and not payload.continue_:

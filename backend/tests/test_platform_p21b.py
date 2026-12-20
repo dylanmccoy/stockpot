@@ -35,7 +35,7 @@ def sent_ids(queue, number):
     return [span["id"] for span in json.loads(content)]
 
 
-def expand_once(client, auth, queue, clock, worker, draft, first):
+def expand_once(queue, clock, worker, first):
     """Submit level 0, answer with `first`, then let the expansion run to submission."""
     drain(worker, clock)
     queue.complete(first)
@@ -47,7 +47,7 @@ def expand_once(client, auth, queue, clock, worker, draft, first):
 
 def test_empty_narrow_answer_expands_once(client, auth, queue, clock, worker):
     draft = capture(client, auth, body=PROSE)
-    expand_once(client, auth, queue, clock, worker, draft, {"recipes": []})
+    expand_once(queue, clock, worker, {"recipes": []})
     assert sent_ids(queue, 0) == NARROW
     assert sent_ids(queue, 1) == FULL
     queue.complete(PROSE_ANSWER)
@@ -60,8 +60,9 @@ def test_empty_narrow_answer_expands_once(client, auth, queue, clock, worker):
 
 def test_invalid_narrow_answer_expands_once(client, auth, queue, clock, worker):
     draft = capture(client, auth, body=PROSE)
-    expand_once(client, auth, queue, clock, worker, draft, "not json")
+    expand_once(queue, clock, worker, "not json")
     assert sent_ids(queue, 1) == FULL
+    assert "not the expected shape" in queue.submissions[1]["payload"]["messages"][0]["content"]
     queue.complete(PROSE_ANSWER)
     drain(worker, clock)
     assert stage_of(client, auth, draft)["state"] == "complete"
@@ -89,7 +90,7 @@ def test_page_without_prose_has_nothing_to_expand(client, auth, queue, clock, wo
 
 def test_expanded_answer_keeps_baseline_comparison(client, auth, queue, clock, worker):
     draft = capture(client, auth, body=PROSE)
-    expand_once(client, auth, queue, clock, worker, draft, {"recipes": []})
+    expand_once(queue, clock, worker, {"recipes": []})
     queue.complete(PROSE_ANSWER)
     drain(worker, clock)
     stage = stage_of(client, auth, draft)
@@ -156,9 +157,9 @@ def test_deliberate_request_refused_at_limit(monkeypatch, client, auth, queue, c
 
 def test_attempt_limit_stops_task_retries(client, auth, queue, clock, worker):
     draft = capture(client, auth)
-    for _ in range(4):
+    for attempt in range(4):
         if stage_of(client, auth, draft)["state"] == "failed":
-            assert ask(client, auth, draft, stage_of(client, auth, draft)["id"], f"r{_}").status_code == 200
+            assert ask(client, auth, draft, stage_of(client, auth, draft)["id"], f"r{attempt}").status_code == 200
         drain(worker, clock)
         queue.complete("not json")
         drain(worker, clock)
@@ -206,11 +207,13 @@ def test_explicit_continuation_opens_new_window(monkeypatch, client, auth, queue
     queue.complete("not json")
     drain(worker, clock)
     after = stage_of(client, auth, draft)["id"]
+    earlier = check(client, auth, draft)["attempts"]
     assert ask(client, auth, draft, after, "plain").status_code == 409
     assert ask(client, auth, draft, after, "go", **{"continue": True}).status_code == 200
     drain(worker, clock)
     stage = stage_of(client, auth, draft)
     assert (stage["state"], stage["requested"]["continued"]) == ("submitted", True)
+    assert check(client, auth, draft)["attempts"][1:] == earlier
     assert len(queue.submissions) == 2
 
 
@@ -282,9 +285,10 @@ def test_notes_do_not_pollute_core_verification(client, auth, queue, clock, work
     before = check(client, auth, draft)
     assert ask(client, auth, draft, None, "notes", task="supplemental-notes").status_code == 200
     drain(worker, clock)
-    queue.complete({"notes": [5, 5]})
+    queue.complete(NOTES_ANSWER)
     drain(worker, clock)
     after = check(client, auth, draft)
+    assert after["notes"]["state"] == "complete"
     assert after["stage"] == before["stage"]
     assert after["attempts"] == before["attempts"]
 
@@ -297,3 +301,58 @@ def test_invented_note_id_is_rejected(client, auth, queue, clock, worker):
     drain(worker, clock)
     notes = check(client, auth, draft)["notes"]
     assert (notes["state"], notes["problem"], notes["result"]) == ("failed", "invalid_result", None)
+
+
+def test_expansion_counts_as_a_call(monkeypatch, client, auth, queue, clock, worker):
+    monkeypatch.setattr(stages, "MAX_CALLS", 1)
+    draft = capture(client, auth, body=PROSE)
+    drain(worker, clock)
+    queue.complete({"recipes": []})
+    drain(worker, clock)
+    drain(worker, clock)
+    stage = stage_of(client, auth, draft)
+    assert (stage["state"], stage["problem"]) == ("needs_attention", "limit_reached")
+    assert len(queue.submissions) == 1
+    assert check(client, auth, draft)["guards"]["calls"] == {"used": 1, "limit": 1}
+
+
+def test_narrow_answer_cannot_cite_unsent_prose(client, auth, queue, clock, worker):
+    draft = capture(client, auth, body=PROSE)
+    drain(worker, clock)
+    queue.complete({"recipes": [{"title": 0, "ingredients": [3], "steps": [1]}]})
+    drain(worker, clock)
+    drain(worker, clock)
+    assert sent_ids(queue, 1) == FULL
+    assert "rejected" not in queue.submissions[1]["payload"]["messages"][0]["content"]
+    assert [a["state"] for a in check(client, auth, draft)["attempts"]] == ["submitted", "skipped"]
+
+
+def test_retry_after_expanded_failure_keeps_every_span(client, auth, queue, clock, worker):
+    draft = capture(client, auth, body=PROSE)
+    expand_once(queue, clock, worker, {"recipes": []})
+    queue.complete("not json")
+    drain(worker, clock)
+    failed = stage_of(client, auth, draft)
+    assert (failed["state"], failed["problem"]) == ("failed", "invalid_result")
+
+    assert ask(client, auth, draft, failed["id"], "retry").status_code == 200
+    drain(worker, clock)
+    assert sent_ids(queue, 2) == FULL
+    assert "not the expected shape" in queue.submissions[2]["payload"]["messages"][0]["content"]
+
+
+def test_operation_key_reused_for_another_task_is_refused(client, auth, queue, clock, worker):
+    draft = core_complete(client, auth, queue, clock, worker)
+    assert ask(client, auth, draft, None, "shared", task="supplemental-notes").status_code == 200
+    assert ask(client, auth, draft, None, "shared").status_code == 409
+
+
+def test_replay_differing_only_in_continue_is_refused(monkeypatch, client, auth, queue, clock, worker):
+    monkeypatch.setattr(stages, "MAX_CALLS", 1)
+    draft = capture(client, auth)
+    drain(worker, clock)
+    queue.complete("not json")
+    drain(worker, clock)
+    after = stage_of(client, auth, draft)["id"]
+    assert ask(client, auth, draft, after, "go", **{"continue": True}).status_code == 200
+    assert ask(client, auth, draft, after, "go").status_code == 409

@@ -97,8 +97,8 @@ class Worker:
                 kind, work = "cancel", None
             else:
                 kind = "submit"
-                reason = stages.exhausted(connection, stage["household_id"], stage["import_id"], stage["task"],
-                                          new_attempt=False)
+                reason = stages.limit_reason(connection, stage["household_id"], stage["import_id"], stage["task"],
+                                             new_attempt=False)
                 if reason:
                     self._finish(connection, stage, "needs_attention", problem="limit_reached",
                                  detail=f"Inference limit reached: {reason}. Continue to allow more.")
@@ -138,7 +138,7 @@ class Worker:
             build = selection.notes_messages
         else:
             build = selection.messages
-            selection.sendable(spans)
+            selection.require_sendable(spans)
             if requested.get("context_level", 0) == 0:
                 spans = selection.narrow(spans)
         return {
@@ -150,12 +150,14 @@ class Worker:
         }
 
     def _feedback(self, connection, stage):
-        """A deliberate retry after an invalid answer carries the validation message back to the model."""
+        """A retry, or the wider pass after an invalid narrow answer, carries the validation message back."""
         if not stage["request_after"]:
             return None
         previous = one(connection, "SELECT problem, detail FROM import_stages WHERE id = :id",
                        id=stage["request_after"])
-        return previous["detail"] if previous and previous["problem"] == "invalid_result" else None
+        if previous and previous["problem"] in ("invalid_result", "expanded"):
+            return previous["detail"]
+        return None
 
     def _held(self, connection, stage):
         """The stage as it is now, or None when another claim has replaced this one."""
@@ -245,25 +247,32 @@ class Worker:
             return self._finish(connection, stage, "failed", problem="invalid_result",
                                 detail="The queue result has no answer text.", **values)
         spans = self._spans(connection, stage)
+        # An answer may cite only the spans the request carried, so a narrow answer is checked against the narrow set.
+        sent = selection.narrow(spans) if self._narrow(stage) else spans
         parse = selection.parse_notes if stage["task"] == selection.NOTES_TASK else selection.parse
         try:
-            result = parse(content, spans)
+            result = parse(content, sent)
         except selection.Invalid as error:
             if self._expands(stage, spans):
-                return self._expand(connection, stage, values)
+                # An id outside the narrow pass may be valid at level 1, so it is not fed back.
+                feedback = None if str(error) == selection.UNKNOWN_ID_ERROR else str(error)
+                return self._expand(connection, stage, values, feedback)
             return self._finish(connection, stage, "failed", problem="invalid_result", detail=str(error), **values)
         if result.get("abstained") and self._expands(stage, spans):
-            return self._expand(connection, stage, values)
+            return self._expand(connection, stage, values, None)
         self._finish(connection, stage, "complete", result=encode(result), **values)
+
+    def _narrow(self, stage):
+        """Level 0 of the source-selection ladder: the request carried headings and items only."""
+        return stage["task"] == selection.TASK and json.loads(stage["requested"]).get("context_level", 0) == 0
 
     def _expands(self, stage, spans):
         """A narrow source-selection answer that abstains or fails widens to every span, once."""
-        return (stage["task"] == selection.TASK and json.loads(stage["requested"]).get("context_level", 0) == 0
-                and len(selection.narrow(spans)) < len(spans))
+        return self._narrow(stage) and len(selection.narrow(spans)) < len(spans)
 
-    def _expand(self, connection, stage, values):
-        self._finish(connection, stage, "skipped", problem="expanded",
-                     detail="Context expanded to every span.", **values)
+    def _expand(self, connection, stage, values, detail):
+        """The narrow pass is superseded. Its validation message, if any, carries into the wider request."""
+        self._finish(connection, stage, "skipped", problem="expanded", detail=detail, **values)
         stages.expand(connection, stage)
 
     def _cancel(self, stage, _):
