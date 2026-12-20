@@ -606,8 +606,10 @@ def test_a_copied_output_food_is_not_recorded_as_a_choice(client, app):
     removed = deepcopy(restored.json()["document"])
     del removed["outputs"]
     third = edit(client, auth, restored.json(), "remove", removed).json()
+    # A recovered draft offers a removed entry back as temp:<its ID>, even if renamed meanwhile.
     recovered = deepcopy(first["document"])
-    recovered["outputs"][0]["id"] = "temp:recovered"
+    recovered["outputs"][0]["id"] = "temp:" + first["document"]["outputs"][0]["id"]
+    recovered["outputs"][0]["label"] = "Renamed in the draft"
     fourth = edit(client, auth, third, "recovered", recovered)
     assert fourth.status_code == 200, fourth.text
 
@@ -617,4 +619,25 @@ def test_a_copied_output_food_is_not_recorded_as_a_choice(client, app):
     body = {"operation_id": "copy", "format": "json", "content": json.dumps(payload)}
     assert client.post("/api/interchange/import", headers=auth, json=body).status_code == 201
     assert chosen(app) == ["food:garlic", "food:onion"]
+
+
+def test_adding_an_output_again_is_a_new_choice(client, app):
+    auth = register(client)
+    first = create(client, auth, "sauce", sauce(food_id="food:garlic"))
+    removed = deepcopy(first["document"])
+    del removed["outputs"]
+    second = edit(client, auth, first, "remove", removed).json()
+    again = deepcopy(first["document"])
+    again["outputs"][0]["id"] = "temp:typed-again"
+    third = edit(client, auth, second, "again", again)
+    assert third.status_code == 200, third.text
+    assert chosen(app) == ["food:garlic", "food:garlic"]
+
+    removed = deepcopy(third.json()["document"])
+    del removed["outputs"]
+    fourth = edit(client, auth, third.json(), "remove-again", removed).json()
+    changed = deepcopy(first["document"])
+    changed["outputs"][0].update(id="temp:" + first["document"]["outputs"][0]["id"], food_id="food:onion")
+    assert edit(client, auth, fourth, "recovered-and-changed", changed).status_code == 200
+    assert chosen(app) == ["food:garlic", "food:garlic", "food:onion"]
 

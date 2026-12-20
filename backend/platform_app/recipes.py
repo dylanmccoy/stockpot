@@ -244,7 +244,8 @@ def read_recipe(connection, actor, recipe_id):
 
 
 def persist_document(connection, actor, recipe_id, current, document, operation_id, fingerprint,
-                     action="recipe.saved", *, reason=None, force=False, record_operation=True, copied=False):
+                     action="recipe.saved", *, reason=None, force=False, record_operation=True, copied=False,
+                     offered=()):
     """Write a normalized document as an immutable revision unless unchanged.
 
     A copied document, from a fork or a restore, carries food choices nobody made just now.
@@ -281,8 +282,8 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
             source=recipe_id, revision=revision, result=outcome, choice="deliberate",
         ))
         if action in ("recipe.saved", "recipe.interchange_saved") and not copied:
-            for output in component_links.chosen_foods(
-                    connection, recipe_id, revision, (previous or {}).get("outputs", []), document.get("outputs", [])):
+            for output in component_links.chosen_foods(connection, recipe_id,
+                    (previous or {}).get("outputs", []), document.get("outputs", []), offered):
                 record(connection, operation_id, "output.food_selected:" + output["id"], Observation(
                     actor_id=actor["id"], household_id=actor["household_id"],
                     time=datetime.fromisoformat(timestamp), action="recipe.output_food_selected",
@@ -377,4 +378,5 @@ def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, rest
             document = normalize(payload.document, current["document"] if current else None)
         return persist_document(connection, actor, recipe_id, current, document, payload.operation_id,
             fingerprint, reason=reason if restore_revision else payload.reason, force=bool(restore_revision),
-            copied=copied or bool(restore_revision))
+            copied=copied or bool(restore_revision),
+            offered=[output.id for output in payload.document.outputs])

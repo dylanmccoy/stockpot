@@ -236,3 +236,41 @@ test("late interchange save cannot populate another household", async () => {
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Private soup" })).toBeNull());
   expect(sessionStorage.getItem("platform-token")).toBe("bob");
 });
+
+test("a draft reopened after another device changed an output food does not choose the old one back", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const sauce = (revision: string, number: number, food: string) => ({ id: "r", revision_id: revision, number,
+    document: { version: 1, title: "Sauce", ingredients: [], steps: [],
+      outputs: [{ id: "o", label: "Jar", food_id: food }] } });
+  let head = sauce("rev1", 1, "food:garlic");
+  let sent: { base_revision: string; document: { title: string; outputs: unknown } } | undefined;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const reply = (body: unknown) => ({ ok: true, json: async () => body });
+    if (init.method === "PUT") { sent = JSON.parse(String(init.body)); return reply(head); }
+    if (url.endsWith("/preferences/display")) return reply({ mode: "original" });
+    if (url.includes("/catalog/foods/")) return reply({ id: head.document.outputs[0].food_id, name: "Food", form: "" });
+    if (url.endsWith("/dependencies")) return reply({});
+    if (url.endsWith("/recipes")) return reply([head]);
+    if (url.endsWith("/recipes/r")) return reply(head);
+    return reply([]);
+  });
+  const user = userEvent.setup();
+  const edit = async () => {
+    await user.click(screen.getByRole("button", { name: "Load library" }));
+    await user.click(await screen.findByRole("button", { name: "Sauce" }));
+    await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  };
+  const first = render(<App />);
+  await edit();
+  await user.type(screen.getByLabelText("Title"), " verde");
+  first.unmount();
+
+  head = sauce("rev2", 2, "food:onion");
+  render(<App />);
+  await edit();
+  await user.click(await screen.findByRole("button", { name: "Keep my draft against this revision" }));
+  await user.click(screen.getByRole("button", { name: "Save recipe" }));
+  await waitFor(() => expect(sent?.base_revision).toBe("rev2"));
+  expect(sent!.document.title).toBe("Sauce verde");
+  expect(sent!.document.outputs).toEqual([{ id: "o", label: "Jar", food_id: "food:onion" }]);
+});

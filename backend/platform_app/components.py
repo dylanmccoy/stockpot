@@ -5,6 +5,7 @@ the amount the parent needs. It copies nothing: the yield and method stay with
 the child, and the graph of current recipe heads must stay free of cycles.
 """
 from fractions import Fraction
+from itertools import zip_longest
 import json
 
 from fastapi import HTTPException
@@ -122,25 +123,25 @@ def preview_error(refusal):
             "message": detail["message"] if isinstance(detail, dict) else detail}
 
 
-def chosen_foods(connection, recipe_id, revision_id, previous, outputs):
+def chosen_foods(connection, recipe_id, previous, outputs, offered):
     """The outputs whose food this save chose, rather than carried over.
 
-    A new entry that repeats a label and food an earlier revision held is a copy,
-    such as a recovered draft offering back an output removed elsewhere.
+    `offered` holds the IDs as sent, in order. A recovered draft offers an entry
+    removed elsewhere back as temp:<its old ID>, so keeping that food is no choice.
     """
     before = {output["id"]: output.get("food_id") for output in previous}
-    for output in outputs:
+    for output, sent in zip_longest(outputs, offered):
         food = output.get("food_id")
         if not food:
             continue
         if output["id"] in before:
             if food != before[output["id"]]:
                 yield output
-        elif not one(connection, """SELECT v.id FROM revisions v, json_each(v.document, '$.outputs') held
-                WHERE v.recipe_id = :recipe AND v.id != :revision
-                  AND json_extract(held.value, '$.label') = :label
+        elif not (sent and sent.startswith("temp:") and one(connection, """SELECT v.id
+                FROM revisions v, json_each(v.document, '$.outputs') held
+                WHERE v.recipe_id = :recipe AND json_extract(held.value, '$.id') = :identity
                   AND json_extract(held.value, '$.food_id') = :food LIMIT 1""",
-                recipe=recipe_id, revision=revision_id, label=output["label"], food=food):
+                recipe=recipe_id, identity=sent.removeprefix("temp:"), food=food)):
             yield output
 
 
