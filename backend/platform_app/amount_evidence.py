@@ -45,8 +45,22 @@ END = (r"(?=\s*$|\s*[^\w\s]|\s+(?:and|or|plus|then|in|into|to|with|for|over|on|o
        r"before|after|as|so|while|through|by|the|a|an|is|are|aside|together|gently|slowly|gradually|evenly|"
        r"briefly|lightly|completely|each|along|of|off|up|down|out|back|goes|go|gets|will|should|must|can|"
        r"first|now|later|next|only|too|also|per|if|when|once|without|around|between|inside)\b)")
-RANGE_BEFORE = re.compile(r"\d\s*(?:to|or|-|–)\s*$")
-RANGE_AFTER = re.compile(r"\s*(?:to|or|-|–)\s*\d")
+# What may not surround an amount: the rest of a range, a hedge, a multiplier, a per-each
+# count, or a number word left over from a compound this module did not read.
+UNIT_TEXT = rf"(?:(?:{UNIT_WORDS})\b\.?\s*)?"
+JOINER = r"(?:to|or|-|–|—|x|×)"
+BEFORE = re.compile(
+    rf"(?:\d\s*{UNIT_TEXT}{JOINER}|\d[\s-]*(?:and)?|\bbetween\s+[\d./]+\s*{UNIT_TEXT}and|"
+    rf"\b(?:{'|'.join(TEENS + TENS)}|hundred|thousand|million|dozen|score)\b[\s-]*(?:and)?|"
+    r"\b(?:up to|at least|at most|about|around|roughly|approximately|nearly|than|between)|~)\s*$", re.I)
+AFTER_AMOUNT = re.compile(rf"\s*{UNIT_TEXT}{JOINER}\s*(?:(?:about|around)\s+)?\d", re.I)
+AFTER_NAME = re.compile(rf"\s*(?:(?:per|each|every|apiece|or so|or more|or less)\b|{JOINER}\s*\d)", re.I)
+
+
+def _exact(text, start, unit_end, end):
+    """Whether the amount at text[start:unit_end], in a phrase ending at `end`, is one plain number."""
+    return not (BEFORE.search(text[:start]) or AFTER_AMOUNT.match(text, unit_end)
+                or AFTER_NAME.match(text, end))
 
 
 def _digits(text):
@@ -117,7 +131,8 @@ def _read(text, foods):
                          rf"\b(?:the|your|of)\s+(?:(?:{HANDLING})\s+)*{name}\s*\(\s*{AMOUNT}\s*{UNIT}\s*\)"):
                 for match in re.finditer(form, text, re.I):
                     start = match.start("amount")
-                    if RANGE_BEFORE.search(text[:start]):
+                    unit_end = match.end("unit") if match["unit"] else match.end("amount")
+                    if not _exact(text, start, unit_end, match.end()):
                         continue
                     score = (len(match["name"]), len(match["name"].split()) - len(food.split()))
                     best = spots.get(start)
@@ -126,6 +141,21 @@ def _read(text, foods):
                     elif score == best[0]:
                         best[1].add(identity)
     return [(amount, unit, owners) for _, (_, owners, amount, unit) in sorted(spots.items())]
+
+
+def _passage_shapes(food):
+    """The only ways a marked passage can give this food's amount. Anything else is not read."""
+    name = _name(food)
+    amount = rf"{AMOUNT}\s*(?:a\s+)?{UNIT}"
+    return (
+        # "twenty grams of the good butter"
+        rf"{amount}\s*{DESCRIBED}{name}{END}",
+        # "butter: 20 g", "the butter (20 g)", "butter, 20 g now"
+        rf"(?<![\w-]){name}\s*[,:(—–-]\s*{amount}(?=\s*(?:$|[).;,!?:]|(?:now|first|later|and|then|for)\b))",
+        # "cut the butter and use 20 g of it"
+        rf"(?<![\w-]){name}\s*(?:[,;]\s*)?(?:(?:and|then)\s+)*"
+        rf"(?:(?:use|add|take|weigh|measure|reserve|melt|set aside)\s+)?{amount}\s+of\s+(?:it|them|this|that|these)\b",
+    )
 
 
 def _on_boundaries(line, start, end):
@@ -140,9 +170,9 @@ def _on_boundaries(line, start, end):
 def _marked(line, passage, identity, foods):
     """Amounts a reviewer-marked passage states for this ingredient: (amount text, unit word).
 
-    The passage has to name the ingredient and no other, and each amount has to be of it:
-    followed by its name, by "of it", or by nothing. The words around the passage still count,
-    so a passage cannot cut a range or a longer food name short.
+    The passage has to name the ingredient and no other, and give the amount in one of the
+    shapes above. The words around the passage still count, so a passage cannot cut a range,
+    a longer number or a longer food name short.
     """
     start = line.find(passage)
     if start < 0 or not _on_boundaries(line, start, start + len(passage)):
@@ -151,32 +181,28 @@ def _marked(line, passage, identity, foods):
                             (line[:start], passage, line[start + len(passage):]))
     text, first, last = before + inner + after, len(before), len(before) + len(inner)
 
-    def named(food, pattern):
-        return [match for match in re.finditer(rf"(?<![\w-]){pattern(food)}", text, re.I)
-                if first <= match.start("name") and match.end("name") <= last]
+    def named(pattern):
+        return [match for match in re.finditer(pattern, text, re.I)
+                if first <= match.start() and match.end() <= last]
 
     own = [match.span("name") for food in foods.get(identity, ())
-           for match in named(food, lambda food: _name(food) + END)]
+           for match in named(rf"(?<![\w-]){_name(food)}{END}")]
     if not own or re.search(r"\b(?:some|little|bit)\b", inner, re.I):
         return []
     for other, names in foods.items():
         for food in names - foods[identity]:
-            for match in named(food, _name):
+            for match in named(rf"(?<![\w-]){_name(food)}"):
                 begin, end = match.span("name")
                 if not any(left <= begin and end <= right for left, right in own):
                     return []
-    found = []
-    for match in re.finditer(rf"{AMOUNT}\s*(?:a\s+)?{UNIT}", text, re.I):
-        if match.start() < first or match.end() > last:
-            continue
-        rest = text[match.end():]
-        if RANGE_BEFORE.search(text[:match.start()]) or RANGE_AFTER.match(rest):
-            continue
-        described = (re.match(rf"\s*{DESCRIBED}{_name(food)}{END}", rest, re.I) for food in foods[identity])
-        if (any(hit and match.end() + hit.end("name") <= last for hit in described)
-                or re.match(rf"\s*of\s+(?:it|them|this|that|these)\b|{END}", rest, re.I)):
-            found.append((match["amount"], match["unit"]))
-    return found
+    found = {}
+    for food in foods[identity]:
+        for shape in _passage_shapes(food):
+            for match in named(shape):
+                unit_end = match.end("unit") if match["unit"] else match.end("amount")
+                if _exact(text, match.start("amount"), unit_end, match.end()):
+                    found[match.start("amount")] = (match["amount"], match["unit"])
+    return list(found.values())
 
 
 def _measure(amount, unit, total_unit, convention):
@@ -239,10 +265,15 @@ def unsupported_shares(source, graph, passages):
             offers = [(action["step_id"], kind, value)
                       for amount, word, owners in _read(_digits(MARKER.sub("", prose)), foods)
                       if owners == {identity} for kind, value in _measure(amount, word, unit, convention)]
-            offers += [(passage["line_id"], kind, value)
-                       for passage in passages if passage["ingredient_id"] == identity
-                       for amount, word in _marked(texts.get(passage["line_id"], ""), passage["text"], identity, foods)
-                       for kind, value in _measure(amount, word, unit, convention)]
+            for passage in passages:
+                line = passage["line_id"]
+                # An ingredient line speaks only for itself, and its total is not a share of it.
+                if passage["ingredient_id"] != identity or (line in ingredients and line != identity):
+                    continue
+                offers += [(line, kind, value)
+                           for amount, word in _marked(texts.get(line, ""), passage["text"], identity, foods)
+                           for kind, value in _measure(amount, word, unit, convention)
+                           if not (line in ingredients and (kind, value) in (("amount", total), ("portion", 1)))]
             names = foods.get(identity)
             hit = next((offer for offer in offers if offer[1:] in wanted and (offer, names) not in spent), None)
             if hit:

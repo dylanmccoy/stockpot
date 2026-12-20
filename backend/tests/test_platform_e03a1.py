@@ -1071,3 +1071,62 @@ def test_purge_rechecks_reviews_opened_after_the_preview(client, app):
     assert lifecycle("purge", "purge", confirmation=preview["confirmation"]).status_code == 409
     assert counts(app) == before
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).status_code == 200
+
+
+@pytest.mark.parametrize("step,amount", [
+    ("Melt 50 g to 60 g butter.", "60"), ("Melt 50 g or 60 g butter.", "60"),
+    ("Add 20g–30g butter.", "30"), ("Add between 20 and 30 g butter.", "30"),
+    ("Add between 20 g and 30 g butter.", "30"), ("Add up to 60 g butter.", "60"),
+    ("Add about 60 g butter.", "60"), ("Add 60 g butter per person.", "60"),
+    ("Add 2 x 30 g butter.", "30"), ("Add twenty five grams of butter.", "5"),
+    ("Add one hundred and five grams of butter.", "5"),
+])
+def test_an_inexact_or_compound_number_is_not_read(client, step, amount):
+    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
+    assert any("is not stated" in reason for reason in conversion["blockers"])
+
+
+@pytest.mark.parametrize("step,text,amount", [
+    ("Melt the butter, then add 60 g of the cooking liquid.", None, "60"),
+    ("Divide the dough into pieces of 50 g, then brush with butter.", None, "50"),
+    ("Melt the butter, weigh the sugar and add 20 g of it.", None, "20"),
+    ("Melt the butter, 50 g to 60 g of it.", None, "60"),
+    ("Add 20 g to 30 g of the butter.", "30 g of the butter", "30"),
+    ("Add twenty five grams of butter.", "five grams of butter", "5"),
+    ("Add two hundred and fifty grams of butter.", "fifty grams of butter", "50"),
+    ("Add one and a half grams of butter.", "a half grams of butter", "0.5"),
+])
+def test_passage_beside_the_amount_stays_blocked(client, step, text, amount):
+    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
+    mark = passage(conversion, text or step.rstrip("."))
+    saved = marked(client, auth, conversion, conversion["document"], [mark]).json()
+    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
+    assert decide(client, auth, saved).status_code == 422
+
+
+def test_an_ingredient_line_speaks_only_for_itself(client):
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Two butters",
+        "ingredients": [{"text": "100 g butter"}, {"text": "60 g butter"}],
+        "steps": [{"text": "Add some butter."}, {"text": "Then add the rest."}]})
+    _split_reasons(client, auth, recipe, "100 g butter", "60")
+    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()[0]
+    other = passage(conversion, "60 g butter", line="ingredient")
+    saved = marked(client, auth, conversion, conversion["document"], [other]).json()
+    assert any("60 is not stated" in reason for reason in saved["blockers"])
+    # Nor does a line's own total state how much one step takes.
+    whole = copy.deepcopy(saved["document"])
+    whole["engineering"]["actions"][0]["inputs"][0]["quantity"] = "100"
+    total = passage(conversion, "100 g butter", line="ingredient")
+    again = marked(client, auth, saved, whole, [total], key="total").json()
+    assert any("100 is not stated" in reason for reason in again["blockers"])
+
+
+@pytest.mark.parametrize("step,amount", [
+    ("Use the butter (20 g for the sauce), then the rest.", "20"),
+    ("Cut the butter and use 20 g of it.", "20"),
+])
+def test_marked_passage_keeps_its_plain_shapes(client, step, amount):
+    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
+    assert saved["blockers"] == []
