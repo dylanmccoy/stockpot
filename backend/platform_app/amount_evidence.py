@@ -54,7 +54,7 @@ BEFORE = re.compile(
     rf"\b(?:{'|'.join(TEENS + TENS)}|hundred|thousand|million|dozen|score)\b[\s-]*(?:and)?|"
     r"\b(?:up to|at least|at most|about|around|roughly|approximately|nearly|than|between)|~)\s*$", re.I)
 AFTER_AMOUNT = re.compile(rf"\s*{UNIT_TEXT}{JOINER}\s*(?:(?:about|around)\s+)?\d", re.I)
-AFTER_NAME = re.compile(rf"\s*(?:(?:per|each|every|apiece|an?|or so|or more|or less)\b|{JOINER}\s*\d)", re.I)
+AFTER_NAME = re.compile(rf"\s*(?:(?:per|each|every|apiece|(?:(?:to|for)\s+)?an?|or so|or more|or less)\b|{JOINER}\s*\d)", re.I)
 # Hedges, multipliers and alternatives can sit anywhere in a sentence, so all of it is read.
 SENTENCE_END = re.compile(r"[.!?](?=\s+[A-Z(\"']|\s*$)|[;\n]")
 NUM = r"(?:\d[\d./]*|[¼½¾⅓⅔⅛⅜⅝⅞])"
@@ -86,7 +86,8 @@ DENY = re.compile(
 # Said anywhere in the step, these repeat what an earlier sentence did.
 REPEATED = re.compile(
     r"\b(?:each|every|per|apiece|a time|twice|thrice|times|repeat\w*|again|batch(?:es)?|intervals?|"
-    r"do the same|(?:the )?same (?:for|with|to)|likewise|similarly|ditto)\b", re.I)
+    r"do the same|(?:the )?same (?:for|with|to|in|on|into)|do (?:this|that|it) (?:again|too|for|with|to|in|on)|"
+    r"from time to time|now and then|as you go|likewise|similarly|ditto)\b", re.I)
 
 
 def _whole_sentence(text, start, phrase_start, end):

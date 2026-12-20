@@ -1183,3 +1183,15 @@ def test_ordinary_steps_still_state_their_amount(client, step):
 def test_an_amount_taken_more_than_once_or_topped_up_is_not_read(client, step, amount):
     auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
     assert any("is not stated" in reason for reason in conversion["blockers"])
+
+
+@pytest.mark.parametrize("step,amount", [
+    ("Melt 30 g butter, and the same in the second pan.", "30"),
+    ("Melt 60 g butter. Do this with the other tin too.", "60"),
+    ("Add 20 g butter from time to time.", "20"), ("Add 20 g butter now and then.", "20"),
+    ("Add 20 g butter as you go.", "20"), ("Allow 30 g butter to a tin.", "30"),
+    ("Allow 30 g butter for a person.", "30"),
+])
+def test_a_repeat_worded_loosely_is_not_read(client, step, amount):
+    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
+    assert any("is not stated" in reason for reason in conversion["blockers"])
