@@ -373,3 +373,19 @@ def test_notes_page_instructions_are_data(client, auth, queue, clock, worker):
     drain(worker, clock)
     notes = check(client, auth, draft)["notes"]
     assert (notes["state"], notes["problem"], notes["result"]) == ("failed", "invalid_result", None)
+
+
+def test_worker_rechecks_guard_before_submit(monkeypatch, client, auth, queue, clock, worker):
+    draft = capture(client, auth)
+    monkeypatch.setattr(stages, "MAX_CALLS", 0)
+    drain(worker, clock)
+    stage = stage_of(client, auth, draft)
+    assert (stage["state"], stage["problem"]) == ("needs_attention", "limit_reached")
+    assert queue.submissions == []
+
+
+def test_narrow_prompt_omits_prose(client, auth, queue, clock, worker):
+    draft = capture(client, auth, body=PROSE)
+    drain(worker, clock)
+    assert sent_ids(queue, 0) == NARROW
+    assert b"Serve hot" not in json.dumps(queue.submissions[0]).encode()
