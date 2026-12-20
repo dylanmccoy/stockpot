@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { request, RequestError, type Document, type Recipe } from "./api";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { EngineeringEditor, EngineeringSummary, type FieldWarning } from "./EngineeringEditor";
@@ -44,6 +44,28 @@ export function dropUnlinkedReferences(document: Document, source: Document): Do
 }
 
 /** A form, not a text selection, so it works by keyboard and by tapping. */
+/** The whole source line, with every marked passage highlighted where the checks read it. */
+function Highlighted({ text, passages }: { text: string; passages: string[] }) {
+  const ranges = passages.map(passage => [text.indexOf(passage), passage.length] as const)
+    .filter(([start]) => start >= 0).map(([start, length]) => [start, start + length])
+    .sort((a, b) => a[0]! - b[0]!);
+  const merged: number[][] = [];
+  for (const [start, end] of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && start! <= last[1]!) last[1] = Math.max(last[1]!, end!);
+    else merged.push([start!, end!]);
+  }
+  let shown = 0;
+  return <>
+    {merged.map(([start, end]) => {
+      const before = text.slice(shown, start);
+      shown = end!;
+      return <Fragment key={start}>{before}<mark>{text.slice(start, end)}</mark></Fragment>;
+    })}
+    {text.slice(shown)}
+  </>;
+}
+
 function PassageMarker({ source, onMark }: { source: Document; onMark: (passage: Passage) => void }) {
   const [ingredient, setIngredient] = useState("");
   const [line, setLine] = useState("");
@@ -57,6 +79,7 @@ function PassageMarker({ source, onMark }: { source: Document; onMark: (passage:
   return <fieldset>
     <legend>Mark the passage that states an amount</legend>
     <p>Use this when the draft says an amount is not stated but the source does state it.</p>
+    <p>A marked amount is taken on your word: check the rest of its step, such as “for each tin”.</p>
     <label>Amount of
       <select value={ingredient} onChange={e => setIngredient(e.target.value)}>
         <option value="">Choose an ingredient</option>
@@ -226,6 +249,8 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         onClick={() => setPassages(passages.filter(item => item !== mark))}>Remove</button>
     </p>;
   });
+  const highlighted = (line: Document["steps"][number] | Document["ingredients"][number]) => <Highlighted text={line.text}
+    passages={passages.filter(mark => mark.line_id === line.id).map(mark => mark.text)} />;
   const total = (id: string) => document?.engineering?.totals.find(t => t.ingredient_id === id)?.unit ?? "";
   return <section aria-label="Engineering conversion" className="conversion-review">
     <h2>Convert {recipe.document.title}</h2>
@@ -254,12 +279,12 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         {review.provenance.import_method && <p>Imported by {review.provenance.import_method}
           {review.provenance.origin && <> from <span className="source-digest">{review.provenance.origin}</span></>}</p>}
         <h4>Ingredients</h4>
-        <ul>{source.ingredients.map(line => <li key={line.id}>{line.text}
+        <ul>{source.ingredients.map(line => <li key={line.id}>{highlighted(line)}
           {flagged("ingredients." + line.id).map(w => <p className="conversion-flag" key={w.message}>Check: {w.message}</p>)}
           {marks(line.id!)}
         </li>)}</ul>
         <h4>Steps</h4>
-        <ol>{source.steps.map(line => <li key={line.id}>{line.text}
+        <ol>{source.steps.map(line => <li key={line.id}>{highlighted(line)}
           {flagged("steps." + line.id).map(w => <p className="conversion-flag" key={w.message}>Check: {w.message}</p>)}
           {marks(line.id!)}
         </li>)}</ol>

@@ -310,3 +310,18 @@ test("marking the same passage twice keeps one", async () => {
   }
   expect(screen.getAllByRole("button", { name: /^Remove marked passage/ })).toHaveLength(1);
 });
+
+test("a marked passage is highlighted inside its whole source step", async () => {
+  const text = "Melt twenty grams of butter in each tin.";
+  serve({ "GET /recipes/r/conversions": () => [{ ...twoButters,
+    source: { ...twoButters.source, steps: [{ id: "melt", text }, saved.steps[1]] },
+    passages: [{ ingredient_id: "butter", line_id: "melt", text: "twenty grams of butter" },
+      { ingredient_id: "butter2", line_id: "melt", text: "butter in each tin" }] }] });
+  show();
+  const source = await screen.findByRole("region", { name: "Source" });
+  const marks = source.querySelectorAll("mark");
+  expect([...marks].map(mark => mark.textContent)).toEqual(["twenty grams of butter in each tin"]);
+  expect(marks[0]?.closest("li")).toHaveTextContent(text);
+  expect(screen.getByRole("group", { name: "Mark the passage that states an amount" }))
+    .toHaveTextContent("check the rest of its step");
+});
