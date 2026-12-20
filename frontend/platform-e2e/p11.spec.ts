@@ -22,7 +22,8 @@ test("regional display and scaling preserve the saved recipe", async ({ page }) 
   await expect(page.getByText("Revision 1")).toBeVisible();
   await expect(page.getByRole("button", { name: /Convert quantity for/ })).toBeEnabled();
   await page.getByRole("button", { name: /Convert quantity for/ }).press("Enter");
-  await expect(page.getByLabel("Unit for milk 1 cup (ingredient 1, choice 1)")).toBeFocused();
+  await expect(page.getByLabel("Quick display units")).toBeFocused();
+  await page.getByRole("button", { name: /Convert quantity for/ }).press("Enter");
   await page.getByLabel("Display units").selectOption("metric");
   await page.getByLabel("Scale factor").fill("2");
   await page.getByRole("button", { name: "Update measurements" }).focus();

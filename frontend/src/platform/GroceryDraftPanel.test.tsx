@@ -1,8 +1,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as Api from "./api";
 import { GroceryDraftPanel, type GroceryDraft } from "./GroceryDraftPanel";
+import { clearPrivateDrafts } from "./draftStorage";
 
 vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof Api>(), request: vi.fn() }));
 const draft: GroceryDraft = { id: "draft", recipe_id: "recipe", revision_id: "rev", plan_version: 7, version: 1,
@@ -10,6 +11,7 @@ const draft: GroceryDraft = { id: "draft", recipe_id: "recipe", revision_id: "re
     default_version: 3, remembered_size: "500", shortfall: "800", package_size: "500", packages: 2, purchase_amount: "1000", selected: false,
     optional: false, estimated: false, uncertain: false }] };
 beforeEach(() => { vi.resetAllMocks(); sessionStorage.setItem("platform-token", "test"); });
+afterEach(() => { clearPrivateDrafts(); sessionStorage.clear(); });
 
 test("edits purchase packages separately from the checked shortfall", async () => {
   const user = userEvent.setup();
@@ -59,6 +61,54 @@ test("blocks receipt until an unsaved selection change is saved", async () => {
   expect(screen.getByText("Save the selection before receiving.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Receive checked purchases" })).toBeDisabled();
   expect(Api.request).not.toHaveBeenCalled();
+});
+
+test("receipt inputs survive remount and unsaved purchase edits block receiving", async () => {
+  const user = userEvent.setup();
+  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }] };
+  const view = render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  const received = screen.getByLabelText(/Packages received/);
+  await user.clear(received); await user.type(received, "1");
+  view.unmount();
+  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  expect(screen.getByLabelText(/Packages received/)).toHaveValue(1);
+  await user.clear(screen.getByLabelText("Package size (g)"));
+  await user.type(screen.getByLabelText("Package size (g)"), "1000");
+  expect(screen.getByText("Save purchase edits before receiving.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Receive checked purchases" })).toBeDisabled();
+  expect(Api.request).not.toHaveBeenCalled();
+});
+
+test("saving a different purchase size clears the previous receipt entry", async () => {
+  const user = userEvent.setup();
+  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }] };
+  const next: GroceryDraft = { ...checked, version: 2, lines: [{ ...checked.lines[0], package_size: "1000", packages: 1, outstanding_packages: 1 }] };
+  vi.mocked(Api.request).mockResolvedValueOnce(next);
+  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  await user.clear(screen.getByLabelText(/Packages received/));
+  await user.type(screen.getByLabelText(/Packages received/), "2");
+  await user.clear(screen.getByLabelText("Package size (g)"));
+  await user.type(screen.getByLabelText("Package size (g)"), "1000");
+  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
+  await screen.findByText(/Grocery draft saved/);
+  expect(screen.getByLabelText(/Packages received/)).toHaveValue(1);
+});
+
+test.each(["Keep my edits against latest draft", "Use latest draft"])(
+  "adopting a changed draft clears receipt quantities with %s", async action => {
+  const user = userEvent.setup();
+  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }] };
+  const next: GroceryDraft = { ...checked, version: 2, lines: [{ ...checked.lines[0], package_size: null, packages: null,
+    purchase_amount: "800", outstanding_amount: "800" }] };
+  vi.mocked(Api.request).mockRejectedValueOnce(new Api.RequestError("Draft changed", 409)).mockResolvedValueOnce(next);
+  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  await user.clear(screen.getByLabelText(/Packages received/));
+  await user.type(screen.getByLabelText(/Packages received/), "1");
+  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
+  await screen.findByText("Draft changed");
+  await user.click(screen.getByRole("button", { name: "Compare latest draft" }));
+  await user.click(await screen.findByRole("button", { name: action }));
+  expect(screen.getByLabelText(/Amount received g/)).toHaveValue("800");
 });
 
 test("presence lines receive availability without quantities", async () => {

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request, RequestError, type Document, type Recipe } from "./api";
+import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
+import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
 import { CookReviewPanel } from "./CookReviewPanel";
 import { GroceryDraftPanel, type GroceryDraft, type GrocerySummary } from "./GroceryDraftPanel";
 
@@ -7,6 +9,28 @@ type Selection = {
   choice_id: string; included: boolean; inclusion_explicit: boolean; explicit: boolean; stock_food_id?: string | null; substitute: string | null;
   substitution_factor: string; scale_mode: "normal" | "fixed" | "custom"; custom_factor: string; measurement_context?: string;
 };
+function mergeSelection(base: Selection, local: Selection, remote: Selection, req: Requirement,
+  conflicts: DraftConflict[]): Selection {
+  const choice = (s: Selection) => ({ choice_id: s.choice_id, explicit: s.explicit, stock_food_id: s.stock_food_id ?? null,
+    substitute: s.substitute, substitution_factor: s.substitution_factor });
+  const inclusion = (s: Selection) => ({ included: s.included, inclusion_explicit: s.inclusion_explicit });
+  const scaling = (s: Selection) => ({ scale_mode: s.scale_mode, custom_factor: s.custom_factor });
+  const describeChoice = (s: ReturnType<typeof choice>) => [
+    req.choices.find(c => c.id === s.choice_id)?.food ?? s.choice_id,
+    s.explicit ? "Pinned" : "Automatic", s.stock_food_id && "Stock " + s.stock_food_id,
+    s.substitute && "Substitute " + s.substitute + " × " + s.substitution_factor,
+  ].filter(Boolean).join(" · ");
+  return { ...remote,
+    ...mergeValue(choice(base), choice(local), choice(remote), req.original + " · Choice", conflicts, describeChoice),
+    ...mergeValue(inclusion(base), inclusion(local), inclusion(remote), req.original + " · Inclusion", conflicts,
+      s => (s.included ? "Included" : "Excluded") + (s.inclusion_explicit ? " · Explicit" : " · Default")),
+    ...mergeValue(scaling(base), scaling(local), scaling(remote), req.original + " · Scaling", conflicts,
+      s => s.scale_mode + " · " + s.custom_factor),
+    measurement_context: mergeValue(base.measurement_context ?? "", local.measurement_context ?? "", remote.measurement_context ?? "",
+      req.original + " · Measurement context", conflicts),
+  };
+}
+
 type Requirement = {
   id: string; line_id: string; original: string; food: string;
   choices: Array<{ id: string; food: string }>;
@@ -21,7 +45,8 @@ type StockRow = {
   options: Array<{ choice_id: string; food_id: string | null; food: string; status: string; available: boolean }>;
 };
 type Plan = {
-  version: number; revision_id: string; current_revision: string; scale: string;
+  version: number; revision_id: string; current_revision: string; scale: string; checked?: string[];
+  checklist?: Record<"ingredients" | "steps", Array<{ id: string; text: string }>>;
   selections: Record<string, Selection>; requirements: Requirement[];
   stock_check?: { required: string; optional: string; rows: StockRow[]; search_limited: boolean;
     suggestions: Array<{ food: string; shortfall: string | null; unit: string | null; optional: boolean; uncertain: boolean }> };
@@ -34,10 +59,15 @@ type Plan = {
 export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: Recipe; onUnauthorized: () => void; onPropose?: (document: Document, reason: string) => void }) {
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [base, setBase] = useState<Plan | null>(null);
+  const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
   const [scale, setScale] = useState("1");
   const [selections, setSelections] = useState<Record<string, Selection>>({});
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [stale, setStale] = useState(false);
+  const [latest, setLatest] = useState<Plan | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -48,9 +78,11 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
   const token = sessionStorage.getItem("platform-token");
   const url = "/recipes/" + recipe.id + "/cook-plan";
 
-  function accept(next: Plan) {
+  function accept(next: Plan, asBase = true) {
     if (token !== sessionStorage.getItem("platform-token")) return;
-    setPlan(next); setScale(next.scale); setSelections(next.selections); setDirty(false);
+    if (asBase) { setBase(next); setConflicts([]); }
+    setPlan(next); setScale(next.scale); setSelections(next.selections); setChecked(next.checked ?? []); setDirty(false);
+    setStale(false); setLatest(null);
     setDraft(null); setDrafts(null);
   }
   async function perform(action: () => Promise<void>) {
@@ -59,10 +91,28 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
     try { await action(); }
     catch (e) {
       if (e instanceof RequestError && e.status === 401 && token === sessionStorage.getItem("platform-token")) onUnauthorized();
+      if (e instanceof RequestError && e.status === 409) setStale(true);
       setError(e instanceof Error ? e.message : "Cooking plan failed");
     } finally { running.current = false; setBusy(false); }
   }
-  async function load() { accept(await request<Plan>(url)); setConfirmDiscard(false); }
+  const scope = "plan:" + recipe.id;
+  const revisionKey = (p: Plan) => p.revision_id + ":" + p.version;
+  useEffect(() => {
+    if (plan && dirty) writePrivateDraft(scope, plan.revision_id + ":" + plan.version, token, { plan, base, scale, selections, checked, conflicts });
+  }, [plan, base, dirty, scope, token, scale, selections, checked, conflicts]);
+  async function load() {
+    const next = await request<Plan>(url);
+    if (token !== sessionStorage.getItem("platform-token")) return;
+    const cached = readPrivateDraft<{ plan: Plan; base?: Plan | null; scale: string; selections: Record<string, Selection>; checked: string[]; conflicts?: DraftConflict[] }>(scope, revisionKey(next), token);
+    if (cached) {
+      accept(cached.value.plan);
+      setBase(cached.value.base ?? cached.value.plan);
+      setConflicts(cached.value.conflicts ?? []);
+      setScale(cached.value.scale); setSelections(cached.value.selections); setChecked(cached.value.checked); setDirty(true);
+      if (cached.revision !== revisionKey(next)) { setStale(true); setLatest(next); }
+    } else accept(next);
+    setConfirmDiscard(false);
+  }
   useEffect(() => {
     if (open && !plan) void perform(load);
     // Loading is tied to opening this keyed panel.
@@ -73,7 +123,7 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
     setDirty(true); setMessage("");
   }
   function payload() {
-    return { revision_id: plan!.revision_id, version: plan!.version, scale, selections };
+    return { revision_id: plan!.revision_id, version: plan!.version, scale, selections, checked };
   }
   function operation(value: unknown) {
     const fingerprint = JSON.stringify(value);
@@ -82,13 +132,14 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
     return pending.current.id;
   }
   async function preview() {
-    accept(await request<Plan>(url + "/preview", "POST", payload()));
+    accept(await request<Plan>(url + "/preview", "POST", payload()), false);
     // Preview is transient until explicitly saved.
     setDirty(true); setMessage("Preview updated. Save to keep these choices.");
   }
   async function save() {
     const body = payload();
     const result = await request<Plan>(url, "PUT", { ...body, operation_id: operation(["save", body]) });
+    removePrivateDraft(scope, revisionKey(plan!));
     pending.current = null; accept(result); setMessage("Cooking plan saved.");
   }
   async function createDraft() {
@@ -108,7 +159,22 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
   async function discard() {
     const body = { version: plan!.version };
     await request(url, "DELETE", { ...body, operation_id: operation(["delete", body]) });
+    removePrivateDraft(scope, revisionKey(plan!));
     pending.current = null; await load(); setMessage("Saved plan discarded. Current recipe defaults loaded.");
+  }
+  function mergeLatest() {
+    if (!base || !latest || !plan) return;
+    const conflicts: DraftConflict[] = [];
+    const mergedScale = mergeValue(base.scale, scale, latest.scale, "Cooking scale", conflicts);
+    const mergedSelections = { ...latest.selections };
+    for (const req of latest.requirements) {
+      if (!base.selections[req.id] || !selections[req.id] || !latest.selections[req.id]) continue;
+      mergedSelections[req.id] = mergeSelection(base.selections[req.id], selections[req.id], latest.selections[req.id], req, conflicts);
+    }
+    removePrivateDraft(scope, revisionKey(plan));
+    setPlan(latest); setBase(latest); setScale(mergedScale); setSelections(mergedSelections);
+    setChecked(mergeChecks(base.checked ?? [], checked, latest.checked ?? []));
+    setConflicts(conflicts); setLatest(null); setStale(false); setDirty(true); pending.current = null;
   }
   return <section aria-label="Cooking plan" className="cook-plan">
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close cooking plan" : "Open cooking plan"}</button>
@@ -167,10 +233,20 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
               {s.scale_mode === "custom" && <label>Custom multiplier<input value={s.custom_factor} maxLength={20} onChange={e => update(req.id, { custom_factor: e.target.value })} /></label>}
             </fieldset>;
           })}
-          <button onClick={() => void perform(preview)}>Preview plan</button>
-          <button onClick={() => void perform(save)}>Save cooking plan</button>
+          <button disabled={stale || !!conflicts.length} onClick={() => void perform(preview)}>Preview plan</button>
+          <button disabled={stale || !!conflicts.length} onClick={() => void perform(save)}>Save cooking plan</button>
         </fieldset>
-        {dirty ? <p role="status">Preview or save to update the displayed requirements and steps.</p> :
+        {stale && <section aria-label="Plan conflict"><p role="alert">The saved plan changed. Your edits are unsynced.</p>
+          {!latest ? <button onClick={() => void perform(async () => { setLatest(await request<Plan>(url)); })}>Compare latest plan</button> : <>
+            <p>Latest revision {latest.revision_id} · plan version {latest.version}</p>
+            {latest.revision_id === plan.revision_id && <button onClick={mergeLatest}>Keep my edits against latest plan</button>}
+            <button onClick={() => { removePrivateDraft(scope, revisionKey(plan)); accept(latest); setMessage("Latest plan loaded."); }}>Use latest plan</button>
+          </>}
+        </section>}
+        {!!conflicts.length && <section aria-label="Merged plan conflicts"><p>Independent changes were merged. Your values were kept for these conflicts.</p>
+          <ul>{conflicts.map(c => <li key={c.label}>{c.label} · Yours {c.local} · Latest {c.remote}</li>)}</ul>
+          <button onClick={() => setConflicts([])}>Acknowledge conflict summary</button></section>}
+        {dirty ? <p role="status">Changes are unsynced. Save cooking plan to keep them, or retry after reconnecting.</p> :
           <p role="status">{plan.version ? "Saved plan" : "Provisional plan"}</p>}
         {plan.stock_check && <section aria-label="Stock readiness">
           <h4>Stock readiness</h4>
@@ -200,6 +276,20 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
             Open draft · {d.created_at}</button>)}
         </section>}
         {draft && <GroceryDraftPanel key={draft.id} initial={draft} onClose={() => setDraft(null)} onUnauthorized={onUnauthorized} />}
+        <section aria-label="Cooking checklist" className="cooking-checklist">
+          <h4>Cooking checklist</h4>
+          <p>Checks are saved with the plan. Quantity controls never change checks.</p>
+          {(["ingredients", "steps"] as const).map(field => <fieldset key={field} disabled={busy}>
+            <legend>{field === "ingredients" ? "Ingredients" : "Steps"}</legend>
+            {(plan.checklist?.[field] ?? recipe.document[field]).filter(line => line.id).map(line => {
+              const id = (field === "ingredients" ? "ingredient:" : "step:") + line.id;
+              return <label key={id}><input type="checkbox" checked={checked.includes(id)} onChange={e => {
+                setChecked(previous => e.target.checked ? [...previous, id] : previous.filter(item => item !== id));
+                setDirty(true); setMessage("");
+              }} /> {line.text}</label>;
+            })}
+          </fieldset>)}
+        </section>
         <h4>Planned requirements</h4>
         <ul>{plan.requirements.filter(r => r.included).map(r => <li key={r.id}>
           {r.food} · {r.estimated ? "Approximately " : ""}{r.display}
@@ -218,7 +308,10 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
         {plan.stock_check && <CookReviewPanel recipeId={recipe.id} revision={plan.revision_id} currentRevision={recipe.revision_id} version={plan.version}
           choices={Object.fromEntries((plan.stock_check?.rows ?? []).map(r => [r.requirement_id, [r.choice_id, r.food_id]]))}
           disabled={busy || dirty || !!recipe.archived} onPropose={onPropose} onUnauthorized={onUnauthorized} />}
-        <button disabled={busy} onClick={() => void perform(load)}>Reload saved plan</button>
+        <button disabled={busy || !!conflicts.length} onClick={() => void perform(async () => {
+          if (dirty) { setLatest(await request<Plan>(url)); setStale(true); }
+          else await load();
+        })}>Reload saved plan</button>
         {!!plan.version && (confirmDiscard ? <div>
           <p>Discard your saved choices and return to the current recipe?</p>
           <button disabled={busy} onClick={() => void perform(discard)}>Confirm discard plan</button>
