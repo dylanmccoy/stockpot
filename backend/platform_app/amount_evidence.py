@@ -41,7 +41,9 @@ UNIT = rf"(?:(?P<unit>{UNIT_WORDS})\b\.?)?"
 HANDLING = "remaining|reserved|melted|softened|cold|chilled"
 FILLERS = rf"(?:(?:of|the|your|large|medium|small|{HANDLING})\s+)*"
 DESCRIBED = (rf"(?:(?:of|the|your|this|large|medium|small|good|soft|warm|hot|fresh|unsalted|salted|"
-             rf"chopped|sliced|grated|finely|extra|{HANDLING})\s+)*")
+             rf"chopped|sliced|grated|finely|extra|diced|cubed|firm|room[- ]temperature|{HANDLING})\s+)*")
+# "60 g (2 oz) butter": the same amount again in another unit.
+SECOND_MEASURE = (rf"(?:\(\s*(?:about\s+)?(?:\d+\s+)?[\d./¼½¾⅓⅔⅛⅜⅝⅞]+\s*(?:{UNIT_WORDS})\b\.?\s*\)\s*)?")
 # A food name ends its phrase: "butter cookies" is not butter.
 END = (r"(?=\s*$|\s*[^\w\s]|\s+(?:and|or|plus|then|in|into|to|with|for|over|on|onto|at|from|until|under|"
        r"before|after|as|so|while|through|by|the|a|an|is|are|aside|together|gently|slowly|gradually|evenly|"
@@ -218,7 +220,7 @@ def _passage_shapes(food):
     amount = rf"{AMOUNT}\s*(?:a\s+)?{UNIT}"
     return (
         # "twenty grams of the good butter"
-        rf"{amount}\s*{DESCRIBED}{name}{END}",
+        rf"{amount}\s*{SECOND_MEASURE}{DESCRIBED}{name}{END}",
         # "butter: 20 g", "the butter (20 g)", "butter, 20 g now"
         rf"(?<![\w-]){name}\s*[,:(—–-]\s*{amount}(?=\s*(?:$|[).;,!?:]|(?:now|first|later|and|then|for)\b))",
         # "cut the butter and use 20 g of it"

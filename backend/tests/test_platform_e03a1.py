@@ -1251,3 +1251,20 @@ def test_a_marked_amount_of_which_only_part_is_used_stays_blocked(client, step):
     auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
     saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
     assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
+
+
+@pytest.mark.parametrize("step", [
+    "Melt 60 g (2 oz) butter.", "Melt 60 g (about 2 oz) butter.", "Add 60 g diced butter.",
+    "Add 60 g cubed cold butter.", "Use 60 g of room-temperature butter.",
+])
+def test_a_marked_amount_reads_past_a_second_measure_or_a_preparation(client, step):
+    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
+    assert saved["blockers"] == [], saved["blockers"]
+
+
+@pytest.mark.parametrize("step", ["Add 60 g peanut butter.", "Add 60 g (or 80 g) butter."])
+def test_a_marked_amount_of_another_food_or_an_alternative_stays_blocked(client, step):
+    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
+    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
