@@ -1,6 +1,6 @@
 # Recipe platform plan
 
-[Implementation guide](implementation.md) · [Test commands](testing.md) · [Ticket order](tickets/README.md)
+[Backend map](../../backend/platform_app/AGENTS.md) · [Frontend map](../../frontend/src/platform/AGENTS.md) · [Implementation guide](implementation.md) · [Test commands](testing.md) · [Ticket order](tickets/README.md)
 
 **First internal milestone** — Save a noisy webpage as an editable traditional recipe with its source, grouped ingredients and complete ordered steps. The first four [tickets](tickets/README.md) demonstrate this without inference, inventory setup or engineering conversion.
 

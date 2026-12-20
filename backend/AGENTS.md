@@ -2,6 +2,8 @@
 
 ## Platform work
 
+[Backend platform map](platform_app/AGENTS.md) pairs each feature with source files, requirements and tests.
+
 Use [the platform plan](../docs/platform/README.md) and its ticket contracts.
 Start with the [platform file map](../docs/platform/implementation.md#find-the-existing-path),
 [transaction rules](../docs/platform/implementation.md#authenticated-reads-and-writes)

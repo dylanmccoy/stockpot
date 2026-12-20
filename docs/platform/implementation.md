@@ -11,7 +11,8 @@ Use [install](install.md) only for a manual, isolated installation.
    In it, check `git merge-base --is-ancestor origin/main HEAD` exits 0.
    Verify direct prerequisites against merged changes and tests when status
    labels are stale. A split parent indexes its slices. Implement only the assigned row.
-2. Read the matching row below and the prerequisite's **limitations**. For
+2. Read the ticket’s **Handoff** and the matching row below. Follow the
+   linked prerequisites for original evidence and limitations. For
    engineering work, follow the [crosswalk](engineering.md#ticket-crosswalk)
    to the relevant original checklists. Apply the
    [superseding decisions](engineering.md#superseded-assumptions) first.
@@ -56,6 +57,8 @@ same IDs. Change the title under that key and expect 409 with no second recipe.
   and [record evidence](testing.md#finish-the-ticket) before closing a row.
 
 ## Find the existing path
+
+Use the [backend map](../../backend/platform_app/AGENTS.md) or [frontend map](../../frontend/src/platform/AGENTS.md) for links to specific files and tests.
 
 Search within [backend/platform_app](../../backend/platform_app) and
 [frontend/src/platform](../../frontend/src/platform). The similarly named v1

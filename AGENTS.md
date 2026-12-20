@@ -75,7 +75,8 @@ header point you at the exact sections.
 
 **Platform work** follows [the platform plan](docs/platform/README.md) and
 [ticket order](docs/platform/tickets/README.md). Use the
-[platform file map and workflow](docs/platform/implementation.md) and
+[backend map](backend/platform_app/AGENTS.md), [frontend map](frontend/src/platform/AGENTS.md),
+[implementation workflow](docs/platform/implementation.md) and
 [platform test commands](docs/platform/testing.md). These supersede v1 contracts
 and phase rules for this initiative. Use isolated fixtures and leave v1 data alone.
 
