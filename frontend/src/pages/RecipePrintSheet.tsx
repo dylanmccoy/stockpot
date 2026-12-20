@@ -349,6 +349,7 @@ export function RecipePrintSheet({
     <div
       hidden
       data-print-sheet=""
+      data-orientation={wide ? "landscape" : "portrait"}
       className={styles.root + (wide ? " " + styles.landscape : "")}
     >
       {title && <h1>{title}</h1>}

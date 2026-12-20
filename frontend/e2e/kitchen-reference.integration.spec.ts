@@ -59,6 +59,24 @@ test("kitchen reference displays both formats without recording cooking", async 
   await kitchen.getByLabel("Show inventory availability").check();
   await expect(kitchen.getByText(/compatible on hand/i)).toBeVisible();
   await expect(kitchen.getByText("Whisk the flour thoroughly.")).toBeVisible();
+  await kitchen.getByLabel("Monochrome").check();
+  const colours = await kitchen
+    .getByRole("table", { name: /engineering table/i })
+    .evaluate((table) => {
+      const channels = (value: string) => value.match(/\d+(\.\d+)?/g)?.slice(0, 3).map(Number) ?? [];
+      const found: string[] = [];
+      for (const element of [table, ...table.querySelectorAll("*")]) {
+        const style = getComputedStyle(element);
+        for (const value of [style.color, style.backgroundColor]) {
+          if (value === "rgba(0, 0, 0, 0)" || value === "transparent") continue;
+          const [r, g, b] = channels(value);
+          // Near-neutral ink (e.g. #1a1a1f) is grey to the eye; only chroma counts.
+          if (Math.max(r, g, b) - Math.min(r, g, b) > 8) found.push(value);
+        }
+      }
+      return found;
+    });
+  expect(colours).toEqual([]);
   await kitchen.getByRole("button", { name: "Exit kitchen reference" }).focus();
   await page.keyboard.press("Tab");
   await expect(kitchen.getByLabel("Density")).toBeFocused();
