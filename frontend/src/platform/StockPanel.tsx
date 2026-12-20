@@ -149,10 +149,15 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         expected_version: balanceVersion(u, state, basis), expected_default_version: remembered.version,
       });
       confirmed = true;
+      if (selection.current === food.id) { setNotice(label + " package check saved."); resetDraft(); }
       await load();
-      if (selection.current === food.id) { await show(food.id); setNotice(label + " package check saved."); }
+      if (selection.current === food.id) {
+        const serial = ++historyRequest.current;
+        const rows = await request<Change[]>("/stock/history/" + encodeURIComponent(food.id));
+        if (serial === historyRequest.current && selection.current === food.id) setHistory(rows);
+      }
     } catch (e) {
-      if (e instanceof RequestError && e.status === 409 && selection.current === food.id) {
+      if (!confirmed && e instanceof RequestError && e.status === 409 && selection.current === food.id) {
         setStale(true);
         throw new Error(e.message + " Refresh the balance and review your entry before retrying.");
       }

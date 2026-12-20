@@ -112,6 +112,27 @@ test("remembered package sizes offer fraction checks through the recalibration e
   }));
 });
 
+test("a confirmed package check stays confirmed when history refresh fails", async () => {
+  const user = userEvent.setup();
+  const remembered = { ...butter, package_sizes: [{ unit: "g", state: "", basis: "", size: "500", version: 1 }] };
+  let saved = false;
+  vi.mocked(request).mockImplementation(async path => {
+    if (path.startsWith("/stock?")) return [remembered];
+    if (path.includes("/history/")) {
+      if (saved) throw new Error("History unavailable");
+      return [];
+    }
+    if (path === "/stock/recalibrate-package") { saved = true; return { id: "change" }; }
+    throw new Error(path);
+  });
+  render(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /Butter.*quantity/ }));
+  await user.click(screen.getByRole("button", { name: "Half package" }));
+  await screen.findByText("Half package check saved.");
+  await screen.findByText(/History unavailable/);
+  expect(vi.mocked(request).mock.calls.filter(([path]) => path === "/stock/recalibrate-package")).toHaveLength(1);
+});
+
 test("a changed remembered package requires refresh before retrying", async () => {
   const user = userEvent.setup();
   const old = { ...butter, package_sizes: [{ unit: "g", state: "", basis: "", size: "500", version: 1 }] };
