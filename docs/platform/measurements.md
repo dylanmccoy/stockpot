@@ -64,6 +64,19 @@ steps:
 
 Optional metadata includes source attribution, author, URL, yield wording, servings, prep/cook/total time ranges, equipment, notes, tags, cuisine and language. Preserve ranges and qualifiers. Keep missing timing separate from zero. Source references point to a snapshot and ordered element IDs or text spans. An imported line with no trustworthy parse remains usable with its original text. Optional engineering data references these same IDs. Full portable export includes approved structure and attribution, with private history and observations excluded by default.
 
+### Outputs and linked recipes
+
+`outputs` lists what one batch makes. `components` lists each use of another recipe's output. Both are omitted when empty.
+
+```json
+{
+  "outputs": [{"id": "o1", "label": "Tomato sauce", "yield": {"amount": "400", "unit": "g"}}],
+  "components": [{"id": "u1", "label": "Stock · Vegetable stock", "amount": "200", "unit": "ml", "action_id": "a1"}]
+}
+```
+
+A stored output may name a household `food_id`. A stored use names `recipe_id`, `revision_id` and `output_id`. Exports omit all four. An in-place edit keeps them while the entry's ID and label stand. An import as a new recipe marks every use for relinking.
+
 ### Other valid choice fragments
 
 ```yaml

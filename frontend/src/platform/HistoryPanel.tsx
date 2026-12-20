@@ -6,7 +6,8 @@ type Revision = { id: string; number: number; actor: string; created_at: string;
 type Change = { kind: string; field?: string; before?: unknown; after?: unknown; from?: number; to?: number };
 type Family = { id: string; title: string; archived: boolean };
 type History = { current: string; revisions: Revision[]; related: Family[] };
-type Dependencies = { dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
+type Parent = { id: string; title: string; current: boolean };
+type Dependencies = { dependent_recipes?: Parent[]; dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
 
 export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
   recipe: Recipe; onChange: (recipe: Recipe) => void; onRemoved: () => void;
@@ -87,6 +88,12 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
     </li>)}</ul> : <p>No changes.</p>;
   }
 
+  function parentList(parents: Parent[]) {
+    return <ul>{parents.map(p => <li key={p.id}><button onClick={() => onOpen(p.id)}>
+      {p.title}{p.current ? "" : " (earlier revision)"}
+    </button></li>)}</ul>;
+  }
+
   return <section aria-label="Recipe history">
     <h2>History and related recipes</h2>
     <button disabled={busy} onClick={onClose}>Close history</button>
@@ -135,6 +142,10 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
         </button>
         {archivePreview && <section>
           <p>Archiving hides this recipe from new selections. {archivePreview.variants.length} variants and {archivePreview.preserved_imports.length} source imports remain intact.</p>
+          {!!archivePreview.dependent_recipes && <>
+            <p>These recipes link to this one and will show it as archived.</p>
+            {parentList(archivePreview.dependent_recipes)}
+          </>}
           {!!archivePreview.dependent_prompt_exchanges.length && <p>Restore the recipe to resume editing its {archivePreview.dependent_prompt_exchanges.length} linked prompt exchanges.</p>}
           <button onClick={() => void run(() => act("archive"))}>Confirm archive</button>
           <button onClick={() => setArchivePreview(null)}>Cancel archive</button>
@@ -146,6 +157,10 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
         })}>Preview permanent removal</button>
         {deps && <section>
           <p>{deps.variants.length} dependent variants. {deps.preserved_imports.length} source imports will be preserved.</p>
+          {!!deps.dependent_recipes && <>
+            <p>Removal is blocked while other recipes link to this one.</p>
+            {parentList(deps.dependent_recipes)}
+          </>}
           {!!deps.dependent_cook_plans && <p>Cooking plans block removal ({deps.dependent_cook_plans}). Discard them first.</p>}
           {!!deps.dependent_grocery_drafts && <p>Grocery drafts block removal ({deps.dependent_grocery_drafts}). Remove them first.</p>}
           {!!deps.variants.length && <p>Removal is blocked while variants depend on this recipe.</p>}
@@ -153,7 +168,7 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
           <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
             Confirm permanent removal
           </label>
-          <button disabled={!confirmed || !!deps.dependent_cook_plans || !!deps.dependent_grocery_drafts || !!deps.variants.length || !!deps.dependent_prompt_exchanges.length} onClick={() => void run(() =>
+          <button disabled={!confirmed || !!deps.dependent_recipes || !!deps.dependent_cook_plans || !!deps.dependent_grocery_drafts || !!deps.variants.length || !!deps.dependent_prompt_exchanges.length} onClick={() => void run(() =>
             act("purge", { confirmation: deps.confirmation }))}>Remove permanently</button>
         </section>}
       </>}

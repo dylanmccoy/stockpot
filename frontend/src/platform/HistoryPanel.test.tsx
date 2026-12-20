@@ -48,3 +48,23 @@ it("explains linked prompt exchanges and blocks permanent removal", async () => 
   fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
   expect(screen.getByRole("button", { name: "Remove permanently" })).toBeDisabled();
 });
+
+it("names the recipes that link this one and blocks permanent removal", async () => {
+  vi.mocked(request).mockImplementation((async (path: string) => {
+    if (path.endsWith("/history")) return history;
+    if (path.endsWith("/dependencies")) return { variants: [], preserved_imports: [], dependent_prompt_exchanges: [],
+      dependent_recipes: [{ id: "a", title: "Lasagna", current: true }, { id: "b", title: "Pasta", current: false }],
+      confirmation: "c" };
+    throw new Error("Unexpected request");
+  }) as typeof request);
+  const onOpen = vi.fn();
+  render(<HistoryPanel recipe={{ ...recipe, archived: true }} onChange={vi.fn()} onRemoved={vi.fn()}
+    onOpen={onOpen} onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Preview permanent removal" }));
+  await screen.findByText("Removal is blocked while other recipes link to this one.");
+  expect(screen.getByRole("button", { name: "Pasta (earlier revision)" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Lasagna" }));
+  expect(onOpen).toHaveBeenCalledWith("a");
+  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
+  expect(screen.getByRole("button", { name: "Remove permanently" })).toBeDisabled();
+});

@@ -1,0 +1,146 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { beforeEach, expect, test, vi } from "vitest";
+import { ComponentLinks, ComponentSummary, type LinkState } from "./ComponentLinks";
+import { request, type Document, type Recipe } from "./api";
+
+vi.mock("./api", () => ({ request: vi.fn() }));
+
+const output = { id: "o", label: "Red sauce", yield: { amount: "400", unit: "g" } };
+const sauce: Recipe = { id: "sauce", revision_id: "s1", number: 1,
+  document: { version: 1, title: "Sauce", ingredients: [], steps: [], outputs: [output] } };
+const parentDocument: Document = { version: 1, title: "Lasagna", ingredients: [],
+  steps: [{ id: "step", text: "Layer." }],
+  engineering: { complete: false, totals: [], actions: [
+    { id: "layer", step_id: "step", label: "Layer sheets", prerequisites: [], inputs: [], outputs: [] }] } };
+const use = { id: "u", label: "Sauce · Red sauce", recipe_id: "sauce", revision_id: "s1",
+  output_id: "o", amount: "100", unit: "g" };
+
+const snapshot = (revision: string, number: number, grams: string, step: string) => ({
+  revision_id: revision, number, title: "Sauce",
+  output: { ...output, yield: { amount: grams, unit: "g" } }, ingredients: ["200 g tomatoes"], steps: [step] });
+const unchanged: LinkState = { id: "u", flags: [],
+  reviewed: snapshot("s1", 1, "400", "Simmer briefly."), current: snapshot("s1", 1, "400", "Simmer briefly.") };
+const changed: LinkState = { id: "u", flags: ["changed"],
+  reviewed: snapshot("s1", 1, "400", "Simmer briefly."), current: snapshot("s2", 2, "800", "Simmer for an hour.") };
+
+let states: LinkState[] = [];
+beforeEach(() => {
+  sessionStorage.setItem("platform-token", "alice");
+  states = [unchanged];
+  vi.mocked(request).mockReset();
+  vi.mocked(request).mockImplementation((async (path: string) => {
+    if (path === "/recipes") return [sauce, { ...sauce, id: "parent", document: { ...sauce.document, title: "Lasagna" } }];
+    if (path === "/components/review") return states;
+    if (path.startsWith("/catalog/search")) return [{ id: "food:tomato", name: "Tomato paste", form: "" }];
+    throw new Error("Unexpected request " + path);
+  }) as typeof request);
+});
+
+let saved: Document;
+function Editor({ initial }: { initial: Document }) {
+  const [document, setDocument] = useState(initial);
+  saved = document;
+  return <form onSubmit={e => { e.preventDefault(); throw new Error("The form must not submit"); }}>
+    <ComponentLinks document={document} recipeId="parent" onChange={setDocument} />
+  </form>;
+}
+
+test("sets an output with its yield and household food", async () => {
+  const user = userEvent.setup();
+  render(<Editor initial={parentDocument} />);
+  await user.click(screen.getByRole("button", { name: "Add output" }));
+  await user.type(screen.getByLabelText("Output label"), "Lasagna tray");
+  expect(saved.outputs).toEqual([{ id: expect.stringMatching(/^temp:/), label: "Lasagna tray" }]);
+  await user.type(screen.getByLabelText("Yield amount"), "2");
+  expect(screen.getByLabelText("Yield unit")).toBeRequired();
+  await user.type(screen.getByLabelText("Yield unit"), "kg");
+  expect(saved.outputs![0].yield).toEqual({ amount: "2", unit: "kg" });
+  await user.type(screen.getByLabelText("Find household food"), "tomato{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Use Tomato paste" }));
+  expect(saved.outputs![0].food_id).toBe("food:tomato");
+  await user.click(screen.getByRole("button", { name: "Remove food link" }));
+  expect(saved.outputs![0]).not.toHaveProperty("food_id");
+  await user.clear(screen.getByLabelText("Yield amount"));
+  await user.clear(screen.getByLabelText("Yield unit"));
+  expect(saved.outputs![0]).not.toHaveProperty("yield");
+  await user.click(screen.getByRole("button", { name: "Remove output" }));
+  expect(saved.outputs).toBeUndefined();
+});
+
+test("links a saved output, offering neither this recipe nor a copy of the yield", async () => {
+  const user = userEvent.setup();
+  render(<Editor initial={parentDocument} />);
+  await user.click(screen.getByRole("button", { name: "Link a saved recipe" }));
+  const picker = await screen.findByLabelText("Recipe to link");
+  expect(within(picker).getAllByRole("option").map(o => o.textContent)).toEqual(["Select recipe", "Sauce"]);
+  await user.selectOptions(picker, "sauce");
+  await user.selectOptions(screen.getByLabelText("Output to use"), "o");
+  await user.click(screen.getByRole("button", { name: "Add link" }));
+  await user.type(screen.getByLabelText("Required amount"), "150");
+  await user.selectOptions(screen.getByLabelText("Consuming action"), "layer");
+  expect(saved.components).toEqual([{ ...use, id: expect.stringMatching(/^temp:/), amount: "150", action_id: "layer" }]);
+  await user.click(screen.getByRole("button", { name: "Remove link" }));
+  expect(saved.components).toBeUndefined();
+});
+
+test("compares revisions side by side and accepts the current one only when asked", async () => {
+  states = [changed];
+  const user = userEvent.setup();
+  render(<Editor initial={{ ...parentDocument, components: [use] }} />);
+  const before = await screen.findByRole("region", { name: "Last reviewed revision" });
+  const after = screen.getByRole("region", { name: "Current revision" });
+  expect(before).toHaveTextContent("Revision 1");
+  expect(before).toHaveTextContent("400 g");
+  expect(before).toHaveTextContent("Simmer briefly.");
+  expect(after).toHaveTextContent("800 g");
+  expect(after).toHaveTextContent("Simmer for an hour.");
+  expect(screen.getByText("Changed since last review")).toBeVisible();
+  expect(saved.components![0].revision_id).toBe("s1");
+  await user.click(screen.getByRole("button", { name: "Use current revision" }));
+  expect(saved.components![0].revision_id).toBe("s2");
+});
+
+test("relinks an imported use without giving it a new identity", async () => {
+  states = [{ id: "u", flags: ["unlinked"], reviewed: null, current: null }];
+  const user = userEvent.setup();
+  render(<Editor initial={{ ...parentDocument,
+    components: [{ id: "u", label: "Old sauce", amount: "100", unit: "g" }] }} />);
+  expect(await screen.findByText("Needs relinking")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Choose linked recipe" }));
+  await user.selectOptions(await screen.findByLabelText("Recipe to link"), "sauce");
+  await user.selectOptions(screen.getByLabelText("Output to use"), "o");
+  await user.click(screen.getByRole("button", { name: "Replace link" }));
+  expect(saved.components).toEqual([use]);
+});
+
+test("ignores a review that arrives after a newer one", async () => {
+  let finish!: (value: LinkState[]) => void;
+  vi.mocked(request).mockImplementationOnce((() =>
+    new Promise<LinkState[]>(resolve => { finish = resolve; })) as unknown as typeof request);
+  const user = userEvent.setup();
+  render(<Editor initial={{ ...parentDocument, components: [use] }} />);
+  states = [{ ...unchanged, flags: ["incompatible"] }];
+  await user.type(screen.getByLabelText("Required unit"), "x");
+  expect(await screen.findByText("Unit does not match the yield")).toBeVisible();
+  await act(async () => finish([changed]));
+  expect(screen.queryByText("Changed since last review")).not.toBeInTheDocument();
+});
+
+test("shows the linked method and opens the child without editing", async () => {
+  states = [changed];
+  const open = vi.fn();
+  const user = userEvent.setup();
+  render(<ComponentSummary document={{ ...parentDocument, components: [{ ...use, action_id: "layer" }],
+    outputs: [{ id: "dish", label: "Tray" }] }} onOpen={open} />);
+  const section = screen.getByRole("region", { name: "Outputs and linked recipes" });
+  expect(section).toHaveTextContent("Tray — yield unknown");
+  expect(section).toHaveTextContent("100 g of Sauce · Red sauce");
+  expect(section).toHaveTextContent("Used by Layer sheets");
+  expect(await screen.findByRole("region", { name: "Current revision" })).toHaveTextContent("Simmer for an hour.");
+  expect(screen.getByRole("region", { name: "Last reviewed revision" })).toHaveTextContent("Simmer briefly.");
+  expect(screen.queryByRole("button", { name: "Use current revision" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Open Sauce" }));
+  expect(open).toHaveBeenCalledWith("sauce");
+});

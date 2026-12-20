@@ -25,6 +25,7 @@ import { QuickQuantity } from "./QuickQuantity";
 import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { CookPlanPanel } from "./CookPlanPanel";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
+import { ComponentLinks, ComponentSummary } from "./ComponentLinks";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
 type PendingSave = { signature: string; id: string; payload?: RecipeSavePayload };
@@ -595,6 +596,8 @@ export function App() {
                 </section>
               )}
               <EngineeringEditor document={document} onChange={setDocument} />
+              <ComponentLinks key={current?.id ?? "new"} document={document} recipeId={current?.id}
+                onChange={setDocument} onUnauthorized={clearSession} />
               <label>Revision reason (optional)<input value={saveReason} onChange={e => setSaveReason(e.target.value)} /></label>
               {cacheRevision && <p role="status">{latest ? "Unsynced draft needs revision review." : "Draft changes are stored in this tab until saved."}</p>}
               <button disabled={busy || !!latest}>Save recipe</button>
@@ -706,6 +709,9 @@ export function App() {
                 );
               })()}
               <EngineeringSummary document={current.document} />
+              <ComponentSummary key={"links:" + current.id + ":" + current.revision_id} document={current.document}
+                onUnauthorized={clearSession}
+                onOpen={id => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + id)); })} />
               <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
                 onPropose={(draft, reason) => openEditor(current, draft, reason)} />
               <MeasurementPanel key={"measure:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}

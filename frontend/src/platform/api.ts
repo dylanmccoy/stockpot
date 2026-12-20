@@ -29,8 +29,21 @@ export type Engineering = {
   totals: Array<{ ingredient_id: string; quantity: string; unit: string }>;
   actions: EngineeringAction[];
 };
+export type Measure = { amount: string; unit: string };
+export type RecipeOutput = { id: string; label: string; food_id?: string; yield?: Measure };
+/** A use without `recipe_id` came from an import and needs relinking. */
+export type ComponentUse = Measure & {
+  id: string;
+  label: string;
+  recipe_id?: string;
+  revision_id?: string;
+  output_id?: string;
+  action_id?: string;
+};
 export type Document = {
   engineering?: Engineering | null;
+  outputs?: RecipeOutput[];
+  components?: ComponentUse[];
   version: 1;
   title: string;
   convention?: "us_customary" | "metric" | "uk" | null;
@@ -169,8 +182,13 @@ export function reconcileDraftWithLatest(
     before.forEach((line, i) => { if (line.id && after[i].id) remap.set(line.id, after[i].id!); });
   }
   const graph = draft.engineering;
+  // An identity the latest revision does not hold must be offered as a new one.
+  const identities = <T extends { id: string }>(entries: T[], saved: T[] | undefined) => entries.map(entry =>
+    entry.id.startsWith("temp:") || saved?.some(s => s.id === entry.id) ? entry : { ...entry, id: "temp:" + entry.id });
   return canonicalizeDraftGroups({
     ...draft,
+    ...(draft.outputs ? { outputs: identities(draft.outputs, latest.outputs) } : {}),
+    ...(draft.components ? { components: identities(draft.components, latest.components) } : {}),
     ...(graph ? { engineering: { ...graph,
       totals: graph.totals.map(t => ({ ...t, ingredient_id: remap.get(t.ingredient_id) ?? t.ingredient_id })),
       actions: graph.actions.map(a => ({ ...a, step_id: remap.get(a.step_id) ?? a.step_id,
