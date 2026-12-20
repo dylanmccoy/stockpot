@@ -146,3 +146,40 @@ test("a rest with a recorded interval shows it, and a plain gap never rests", ()
   render(<EngineeringTable document={d} />);
   expect(screen.getByRole("table")).toHaveTextContent("Rest 30 min");
 });
+
+test("shows waiting cells, far connectors and the full step", () => {
+  const d = doc();
+  d.ingredients.splice(1, 0, { id: "sugar", text: "10 g sugar" });
+  d.engineering!.actions.push(
+    action("top", {
+      label: "Top",
+      inputs: [
+        { source: "output", source_id: "batter" },
+        { source: "ingredient", source_id: "sugar" },
+      ],
+    }),
+  );
+  render(<EngineeringTable document={d} />);
+  const table = screen.getByRole("table");
+  const idle = table.querySelectorAll(".engineering-idle");
+  expect(idle.length).toBeGreaterThan(0);
+  idle.forEach((cell) => {
+    expect(cell).toHaveTextContent("Waiting");
+    expect(cell).not.toHaveTextContent(/rest|min/i);
+  });
+  expect(table.querySelector(".engineering-connector")).toHaveTextContent(
+    "Into",
+  );
+  expect(table.querySelector("details")).toHaveTextContent(
+    "Mix the flour and milk.",
+  );
+});
+
+test("a rest later in the step does not replace the action's own stage", () => {
+  const d = doc();
+  d.steps[0].text = "Mix the flour and milk. Let the dough rest.";
+  render(<EngineeringTable document={d} />);
+  const mix = screen.getByRole("heading", { name: /^Mix/ }).closest("article")!;
+  expect(mix).toHaveAttribute("data-kind", "combine");
+  expect(mix).toHaveTextContent("Let the dough rest.");
+});

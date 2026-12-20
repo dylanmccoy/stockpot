@@ -25,7 +25,8 @@ const KIND_TEXT: Record<Kind, string> = {
   rest: "Rest",
   finish: "Finish",
 };
-const DURATION = /\d\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)\b|overnight/i;
+const DURATION =
+  /\d\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)\b|overnight/i;
 
 /** Parse the server's exact fractions, for example "1/2". */
 export function toNumber(raw: string): number {
@@ -78,7 +79,13 @@ export function EngineeringTable({
         : outputs.get(input.source_id)?.unit;
     const same = (i: { source: string; source_id: string }) =>
       i.source === input.source && i.source_id === input.source_id;
-    const note = notes?.get(input.source_id)?.[0];
+    // A change to one of several requirements does not apply to a whole line.
+    const changes = notes?.get(input.source_id);
+    const note =
+      (doc.ingredients.find((l) => l.id === input.source_id)?.interpretation
+        ?.requirements.length ?? 0) > 1
+        ? undefined
+        : changes?.[0];
     const suffix = input.remainder ? " (remainder)" : "";
     if (scaled) {
       // The server keeps authored input order, so repeats match by position.
@@ -108,10 +115,15 @@ export function EngineeringTable({
     const marked = own(action);
     if (marked)
       return { sentence: written ?? action.cue ?? marked, isRest: true };
+    // A rest later in the step does not rename an action that already has a stage.
     if (sharing.length === 1 && written)
-      return { sentence: written, isRest: true };
+      return { sentence: written, isRest: !classify(action, 0, false) };
     // A shared step cannot say which action rests, so keep its words readable.
-    if (written && !sharing.some(own) && sharing[sharing.length - 1]?.id === action.id)
+    if (
+      written &&
+      !sharing.some(own) &&
+      sharing[sharing.length - 1]?.id === action.id
+    )
       return { sentence: written, isRest: false };
     return null;
   }
@@ -132,9 +144,7 @@ export function EngineeringTable({
     ];
     if (action.passive_minutes !== undefined)
       times.push(
-        (kind === "rest" ? "Rest " : "Wait ") +
-          action.passive_minutes +
-          " min",
+        (kind === "rest" ? "Rest " : "Wait ") + action.passive_minutes + " min",
       );
     else if (kind === "rest")
       times.push(
@@ -166,7 +176,9 @@ export function EngineeringTable({
         {action.temperature && <p>{action.temperature}</p>}
         {action.equipment && <p>{action.equipment}</p>}
         {action.cue && action.cue !== resting?.sentence && <p>{action.cue}</p>}
-        {parents.length > 0 && <p>After {parents.map(labelOf).join(" and ")}</p>}
+        {parents.length > 0 && (
+          <p>After {parents.map(labelOf).join(" and ")}</p>
+        )}
         {uses.map((use) => (
           <p key={use}>{use}</p>
         ))}
@@ -178,6 +190,8 @@ export function EngineeringTable({
     );
   };
 
+  const lineText = (id: string | null) =>
+    ingredients.find((l) => l.id === id)?.text ?? "Ingredient";
   const columns = Array.from({ length: layout.columns }, (_, c) => c);
   const renderCell = (row: number, column: number) => {
     const span = layout.actions.find(
@@ -187,15 +201,22 @@ export function EngineeringTable({
       return span.row === row ? (
         <td key={column} rowSpan={span.span}>
           {span.actionIds.map(renderAction)}
+          {span.also?.map((m) => (
+            <p key={m.actionId + m.row} className="engineering-also">
+              {lineText(layout.rows[m.row].ingredientId)} also into{" "}
+              {labelOf(m.actionId)}
+            </p>
+          ))}
         </td>
       ) : null;
     const at = (m: { row: number; column: number }) =>
       m.row === row && m.column === column;
-    const connector = layout.connectors.find(at);
-    if (connector)
+    const connected = layout.connectors.filter(at);
+    if (connected.length)
       return (
         <td key={column} className="engineering-connector">
-          <span aria-hidden="true">↳ </span>Into {labelOf(connector.actionId)}
+          <span aria-hidden="true">↳ </span>Into{" "}
+          {connected.map((m) => labelOf(m.actionId)).join(" and ")}
         </td>
       );
     const idle = layout.idle.find(at);
@@ -203,18 +224,23 @@ export function EngineeringTable({
       return (
         <td key={column} className="engineering-idle">
           Waiting
-          <span className="visually-hidden">
-            {" "}
-            for {labelOf(idle.actionId)}
-          </span>
+          <span className="visually-hidden"> for {labelOf(idle.actionId)}</span>
           <span aria-hidden="true"> →</span>
         </td>
       );
     return <td key={column} />;
   };
 
-  const rowHeader = (ingredientId: string | null) => {
-    if (ingredientId === null) return <strong>No ingredients</strong>;
+  const rowHeader = ({
+    ingredientId,
+    shared,
+  }: (typeof layout.rows)[number]) => {
+    if (ingredientId === null)
+      return (
+        <strong>
+          {shared ? "Shares ingredients above" : "No ingredients"}
+        </strong>
+      );
     const line = ingredients.find((l) => l.id === ingredientId)!;
     const changes = notes?.get(ingredientId) ?? [];
     const allocations = graph.actions.flatMap((action) =>
@@ -280,7 +306,7 @@ export function EngineeringTable({
             {layout.rows.map((row, r) => (
               <tr key={row.ingredientId ?? "lane-" + r}>
                 <th scope="row" className="sticky-ingredients">
-                  {rowHeader(row.ingredientId)}
+                  {rowHeader(row)}
                 </th>
                 {columns.map((c) => renderCell(r, c))}
               </tr>

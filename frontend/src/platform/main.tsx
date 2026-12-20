@@ -716,7 +716,7 @@ export function App() {
               </>}
               </RecipeFormat>
               <EngineeringSummary document={current.document} />
-              <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession} onPlan={plan => setLivePlan({ key: current.id + ":" + current.revision_id, plan })}
+              <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession} onPlan={plan => setLivePlan(plan && { key: current.id + ":" + current.revision_id, plan })}
                 onPropose={(draft, reason) => openEditor(current, draft, reason)} />
               <MeasurementPanel key={"measure:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
                 onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />

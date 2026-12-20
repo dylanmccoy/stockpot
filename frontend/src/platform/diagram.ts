@@ -8,14 +8,19 @@ export type Span = {
   row: number;
   span: number;
   actionIds: string[];
+  /** Rows under this cell that also feed an action shown elsewhere in the stage. */
+  also?: Array<{ row: number; actionId: string }>;
 };
 
 export type Mark = { row: number; column: number; actionId: string };
 
 export type Layout = {
   columns: number;
-  /** Ingredient occurrences in saved order, then lanes for actions that use none. */
-  rows: Array<{ ingredientId: string | null }>;
+  /**
+   * Ingredient occurrences in saved order, then lanes for actions that use none
+   * and for actions whose shared rows are all taken.
+   */
+  rows: Array<{ ingredientId: string | null; shared?: boolean }>;
   actions: Span[];
   /** Participating rows that are not adjacent to their action's cell. */
   connectors: Mark[];
@@ -27,12 +32,13 @@ export type Layout = {
 
 const unique = <T>(values: T[]) => [...new Set(values)];
 
-// "the rest of the butter" is a quantity, never a rest.
+// "the rest of the butter", a stand mixer and "rest assured" are not rests.
+const NOT_IDIOM = String.raw`(?!\s+(?:of|mixer|assured)\b)`;
 const NOT_NOUN = String.raw`(?<!\b(?:the|any|remaining)\s)`;
 const REST_PATTERNS = [
-  String.raw`(?:^|[,;:]\s*|\b(?:then|and)\s+)rest\b(?!\s+of\b)`,
-  String.raw`\b(?:let|leave|allow|set)\b.*?${NOT_NOUN}\b(?:rest|stand)\b(?!\s+of\b)`,
-  String.raw`\bto\s+(?:rest|stand)\b(?!\s+of\b)`,
+  String.raw`(?:^|[,;:]\s*|\b(?:then|and)\s+)rest\b${NOT_IDIOM}`,
+  String.raw`\b(?:let|leave|allow)\b.*?${NOT_NOUN}\b(?:rest|stand)\b${NOT_IDIOM}`,
+  String.raw`\bto\s+(?:rest|stand)\b${NOT_IDIOM}`,
   String.raw`${NOT_NOUN}\b(?:rest|stand)(?:s|ing)?\s+(?:for|at least|until|about)\b`,
   String.raw`\bgive\b.*?\ba\s+(?:short\s+|brief\s+)?rest\b`,
 ].map((source) => new RegExp(source, "i"));
@@ -176,42 +182,72 @@ export function layoutGraph(
     spans.push({ column, row: lane, span: 1, actionIds: [a.id] });
   }
 
+  const uses = (id: string, row: number) => used.get(id)!.has(row);
   for (const [column, list] of participants) {
-    for (const { id, rows: mine } of list) {
+    // Narrowest first, so a wide action cannot take the only row a narrow one uses.
+    const home = new Map<string, Span>();
+    const place = (id: string, row: number, span: number) => {
+      const cell = { column, row, span, actionIds: [id] };
+      spans.push(cell);
+      home.set(id, cell);
+    };
+    for (const { id, rows: mine } of [...list].sort(
+      (x, y) => x.rows.length - y.rows.length,
+    )) {
       const free = mine.filter((row) => !covering(row, column));
-      if (!free.length) {
-        covering(mine[0], column)!.actionIds.push(id);
+      if (free.length) {
+        const runs: number[][] = [];
+        for (const row of free) {
+          const run = runs[runs.length - 1];
+          if (run && run[run.length - 1] === row - 1) run.push(row);
+          else runs.push([row]);
+        }
+        const main = runs.reduce((best, run) =>
+          run.length > best.length ? run : best,
+        );
+        place(id, main[0], main.length);
         continue;
       }
-      const runs: number[][] = [];
-      for (const row of free) {
-        const run = runs[runs.length - 1];
-        if (run && run[run.length - 1] === row - 1) run.push(row);
-        else runs.push([row]);
+      // Share a cell only if it covers nothing this action does not use.
+      const host = mine
+        .map((row) => covering(row, column)!)
+        .find((cell) =>
+          Array.from({ length: cell.span }, (_, n) => cell.row + n).every(
+            (row) => uses(id, row),
+          ),
+        );
+      if (host) {
+        host.actionIds.push(id);
+        home.set(id, host);
+      } else {
+        rows.push({ ingredientId: null, shared: true });
+        place(id, rows.length - 1, 1);
       }
-      const main = runs.reduce((best, run) =>
-        run.length > best.length ? run : best,
-      );
-      spans.push({ column, row: main[0], span: main.length, actionIds: [id] });
     }
-    // Far participants are connected once every cell in the stage is placed.
+    // Every other used row is marked once the stage's cells are placed.
     for (const { id, rows: mine } of list)
-      for (const row of mine)
-        if (
-          !covering(row, column) &&
-          !connectors.some((c) => c.row === row && c.column === column)
-        )
-          connectors.push({ row, column, actionId: id });
+      for (const row of mine) {
+        const cell = covering(row, column);
+        if (!cell) connectors.push({ row, column, actionId: id });
+        else if (cell !== home.get(id))
+          (cell.also ??= []).push({ row, actionId: id });
+      }
   }
+  for (const span of spans)
+    span.actionIds.sort((x, y) => index.get(x)! - index.get(y)!);
 
   const columns = Math.max(0, ...ordered.map((a) => depth.get(a.id)! + 1));
   const idle: Mark[] = [];
   rows.forEach((_, row) => {
     let waiting: number[] = [];
     for (let column = 0; column < columns; column++) {
-      const next =
-        covering(row, column)?.actionIds[0] ??
-        connectors.find((c) => c.row === row && c.column === column)?.actionId;
+      const cell = covering(row, column);
+      const next = cell
+        ? (cell.actionIds.find((id) => uses(id, row)) ??
+          cell.also?.find((m) => m.row === row)?.actionId ??
+          cell.actionIds[0])
+        : connectors.find((c) => c.row === row && c.column === column)
+            ?.actionId;
       if (next === undefined) waiting.push(column);
       else {
         for (const gap of waiting)

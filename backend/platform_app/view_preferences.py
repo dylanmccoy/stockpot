@@ -43,15 +43,18 @@ def read_view(connection, actor, recipe_id=None):
 
 
 def save_view(engine, actor, payload: RecipeViewWrite):
-    if payload.format is None and payload.recipe_id is None:
+    # Only a field the caller sent can change an override; null clears it.
+    overriding = "recipe_format" in payload.model_fields_set
+    if payload.format is None and (payload.recipe_id is None or not overriding):
         raise HTTPException(422, "Choose a default format or a recipe override")
     if payload.recipe_id is None and payload.recipe_format is not None:
         raise HTTPException(422, "A recipe format requires a recipe_id")
-    fingerprint = hashlib.sha256(encode(["recipe_view", payload.model_dump(exclude={"operation_id"})]).encode()).hexdigest()
+    fingerprint = hashlib.sha256(encode(["recipe_view", payload.model_dump(exclude={"operation_id"}, exclude_unset=True)]).encode()).hexdigest()
     with write_transaction(engine) as connection:
         prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
         if prior is not None:
             return prior
+        recipe = read_recipe(connection, actor, payload.recipe_id) if payload.recipe_id is not None else None
         row = one(connection, "SELECT version, format FROM recipe_view_preferences WHERE user_id = :actor",
                   actor=actor["id"])
         if (row["version"] if row else 0) != payload.version:
@@ -64,8 +67,7 @@ def save_view(engine, actor, payload: RecipeViewWrite):
                 action="display.recipe_view", source=source, revision=revision, suggestion=suggestion,
                 alternatives=["traditional", "engineering"], result=result, choice="deliberate"))
 
-        if payload.recipe_id is not None:
-            recipe = read_recipe(connection, actor, payload.recipe_id)
+        if recipe is not None and overriding:
             prior_row = one(connection, """SELECT format FROM recipe_view_overrides
                 WHERE user_id = :actor AND recipe_id = :recipe""", actor=actor["id"], recipe=payload.recipe_id)
             prior_override = prior_row["format"] if prior_row else None

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { request, RequestError, type Recipe } from "./api";
 import {
   EngineeringTable,
+  formatAmount,
   toNumber,
   type PlanNote,
   type ScaledInput,
@@ -39,6 +40,7 @@ const LABEL: Record<Format, string> = {
   traditional: "Traditional",
   engineering: "Engineering",
 };
+const session = () => sessionStorage.getItem("platform-token");
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
 
@@ -47,11 +49,18 @@ function planNotes(recipe: Recipe, plan: CookPlanView) {
   const notes = new Map<string, PlanNote[]>();
   const add = (line: string, note: PlanNote) =>
     notes.set(line, [...(notes.get(line) ?? []), note]);
-  for (const req of plan.requirements ?? []) {
+  const requirements = plan.requirements ?? [];
+  const count = (line: string) =>
+    requirements.filter((r) => r.line_id === line).length;
+  for (const req of requirements) {
     const original = req.choices[0];
     const { substitute, choice_id, substitution_factor } = req.selection;
     if (!req.included)
-      add(req.line_id, { text: "Omitted", omitted: true, factor: 1 });
+      add(req.line_id, {
+        text: count(req.line_id) > 1 ? "Omitted " + req.food : "Omitted",
+        omitted: true,
+        factor: 1,
+      });
     else if (
       substitute ||
       choice_id !== original?.id ||
@@ -64,17 +73,20 @@ function planNotes(recipe: Recipe, plan: CookPlanView) {
         factor: substitute ? toNumber(substitution_factor) : 1,
       });
   }
-  if (toNumber(plan.scale ?? "1") !== 1) {
-    const known = new Set([
-      ...(plan.requirements ?? []).map((r) => r.line_id),
-      ...(recipe.document.engineering?.totals ?? []).map((t) => t.ingredient_id),
-    ]);
-    for (const line of recipe.document.ingredients)
-      if (line.id && !known.has(line.id))
-        add(line.id, {
-          text: "Not scaled, amount not recognised",
-          factor: 1,
-        });
+  const scale = toNumber(plan.scale ?? "1");
+  if (scale !== 1) {
+    const totals = recipe.document.engineering?.totals ?? [];
+    for (const line of recipe.document.ingredients) {
+      if (!line.id || count(line.id)) continue;
+      // The table scales a declared total even without an interpretation.
+      const total = totals.find((t) => t.ingredient_id === line.id);
+      add(line.id, {
+        text: total
+          ? formatAmount(total.quantity, total.unit, scale)
+          : "Not scaled, amount not recognised",
+        factor: 1,
+      });
+    }
   }
   return notes;
 }
@@ -111,15 +123,29 @@ export function RecipeFormat({
   // Bumped when the recipe changes; responses from an older generation are dropped.
   const generation = useRef(0);
 
-  function loadView() {
+  // A response counts only for the recipe and session that asked for it.
+  const guard = () => {
     const mine = generation.current;
+    const token = session();
+    return () => mine === generation.current && token === session();
+  };
+
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    [],
+  );
+
+  function loadView() {
+    const live = guard();
     setLoadFailed(false);
     request<ViewPreference>(viewPath(recipe.id)).then(
       (v) => {
-        if (mine === generation.current) setView(v);
+        if (live()) setView(v);
       },
       (e: unknown) => {
-        if (mine !== generation.current) return;
+        if (!live()) return;
         if (e instanceof RequestError && e.status === 401)
           unauthorized.current();
         else setLoadFailed(true);
@@ -142,22 +168,24 @@ export function RecipeFormat({
   useEffect(() => {
     setSavedPlan(null);
     if (!graph) return;
-    let live = true;
+    let current = true;
+    const signedIn = guard();
+    const live = () => current && signedIn();
     request<CookPlanView>(
       "/recipes/" + encodeURIComponent(recipe.id) + "/cook-plan",
     ).then(
       (p) => {
-        if (live) setSavedPlan(p);
+        if (live()) setSavedPlan(p);
       },
       (e: unknown) => {
-        if (!live) return;
+        if (!live()) return;
         if (e instanceof RequestError && e.status === 401)
           unauthorized.current();
         else setMessage("Your cooking plan could not load.");
       },
     );
     return () => {
-      live = false;
+      current = false;
     };
   }, [recipe.id, recipe.revision_id, !!graph]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -198,6 +226,7 @@ export function RecipeFormat({
             "Restore the recipe to repair its links."
           )}
         </p>
+        {message && <p role="status">{message}</p>}
         {stale}
         {children(planNote)}
       </>
@@ -208,8 +237,7 @@ export function RecipeFormat({
   const shown = temporary ?? saved;
 
   async function save(body: Record<string, unknown>, operation_id: string) {
-    const mine = generation.current;
-    const live = () => mine === generation.current;
+    const live = guard();
     setBusy(true);
     setMessage("");
     try {
@@ -294,9 +322,7 @@ export function RecipeFormat({
           <button
             type="button"
             disabled={busy}
-            onClick={() =>
-              write({ recipe_id: recipe.id, recipe_format: null })
-            }
+            onClick={() => write({ recipe_id: recipe.id, recipe_format: null })}
           >
             Clear saved view for this recipe
           </button>
@@ -326,7 +352,13 @@ export function RecipeFormat({
                 ? "Saved for this recipe: " + LABEL[view.recipe_override] + "."
                 : "No view saved for this recipe.",
               "Your default: " + LABEL[view.format] + ".",
-            ].join(" ")}
+              view.recipe_override === shown &&
+                LABEL[shown] + " is already saved for this recipe.",
+              view.format === shown &&
+                LABEL[shown] + " is already your default.",
+            ]
+              .filter(Boolean)
+              .join(" ")}
       </p>
       {(message || temporaryOnly) && (
         <p role="status">

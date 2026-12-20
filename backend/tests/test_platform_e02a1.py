@@ -310,3 +310,28 @@ def test_view_preferences_survive_backup_and_staged_restore(tmp_path):
     with sqlite3.connect(restored) as conn:
         assert conn.execute("SELECT version, format FROM recipe_view_preferences").fetchall() == [(2, "engineering")]
         assert conn.execute("SELECT format FROM recipe_view_overrides").fetchall() == [("traditional",)]
+
+
+def test_foreign_recipe_is_hidden_even_with_a_stale_version(tmp_path):
+    with TestClient(create_app(tmp_path / "platform.sqlite", "fixture")) as client:
+        alice = register(client, "alice")
+        bob = register(client, "bob")
+        recipe = create_recipe(client, alice)
+        response = client.put("/api/preferences/recipe-view", headers=bob, json={
+            "operation_id": "f", "version": 7, "recipe_id": recipe["id"], "recipe_format": "engineering"})
+        assert response.status_code == 404
+
+
+def test_a_default_change_that_names_a_recipe_keeps_its_override(tmp_path):
+    with TestClient(create_app(tmp_path / "platform.sqlite", "fixture")) as client:
+        headers = register(client, "alice")
+        recipe = create_recipe(client, headers)
+        url = "/api/preferences/recipe-view"
+        client.put(url, headers=headers, json={"operation_id": "o", "version": 0,
+                                               "recipe_id": recipe["id"], "recipe_format": "traditional"})
+        saved = client.put(url, headers=headers, json={"operation_id": "d", "version": 1,
+                                                       "recipe_id": recipe["id"], "format": "engineering"})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["recipe_override"] == "traditional"
+        assert client.put(url, headers=headers, json={
+            "operation_id": "bare", "version": 2, "recipe_id": recipe["id"]}).status_code == 422

@@ -61,9 +61,7 @@ describe("layoutGraph", () => {
     const layout = layoutGraph(pancakes, ["milk", "sugar", "flour"]);
     const mix = layout.actions.find((s) => s.actionIds.includes("mix"))!;
     expect([mix.row, mix.span]).toEqual([0, 1]);
-    expect(layout.connectors).toEqual([
-      { row: 2, column: 1, actionId: "mix" },
-    ]);
+    expect(layout.connectors).toEqual([{ row: 2, column: 1, actionId: "mix" }]);
   });
 
   test("marks a row idle while it waits for a later stage", () => {
@@ -83,13 +81,64 @@ describe("layoutGraph", () => {
 
   test("stacks equal-stage actions on one row in authored order", () => {
     const layout = layoutGraph(
-      graph([action("second", [ing("flour")]), action("first", [ing("flour")])]),
+      graph([
+        action("second", [ing("flour")]),
+        action("first", [ing("flour")]),
+      ]),
       ["flour"],
     );
     expect(layout.actions).toEqual([
       { column: 0, row: 0, span: 1, actionIds: ["second", "first"] },
     ]);
   });
+
+  test("waits for the latest of two prerequisites at different depths", () => {
+    const layout = layoutGraph(
+      graph([
+        action("a", [ing("milk")]),
+        action("b", [out("a-out")]),
+        action("c", [ing("flour")]),
+        action("d", [out("b-out"), out("c-out")]),
+      ]),
+      ["milk", "flour"],
+    );
+    expect(layout.actions.find((s) => s.actionIds[0] === "d")!.column).toBe(2);
+  });
+
+  // Every action's cell may cover only rows it uses, and each used row shows it.
+  test.each([
+    { a: ["flour", "milk", "egg"], c: ["milk"] },
+    { a: ["milk"], c: ["milk", "egg"] },
+    { a: ["flour", "milk"], c: ["milk", "egg"], d: ["egg", "sugar"] },
+  ] as Array<Record<string, string[]>>)(
+    "neither invents nor hides a join when rows are shared: %o",
+    (uses) => {
+      const rows = ["flour", "milk", "egg", "sugar"];
+      const layout = layoutGraph(
+        graph(
+          Object.entries(uses).map(([id, ids]) => action(id, ids.map(ing))),
+        ),
+        rows,
+      );
+      for (const [id, ids] of Object.entries(uses)) {
+        const cell = layout.actions.filter((s) => s.actionIds.includes(id));
+        expect(cell).toHaveLength(1);
+        const { row, span } = cell[0];
+        const covered = rows.slice(row, row + span);
+        expect(covered.filter((r) => !ids.includes(r))).toEqual([]);
+        for (const name of ids) {
+          const at = rows.indexOf(name);
+          const shown =
+            covered.includes(name) ||
+            layout.connectors.some((m) => m.row === at && m.actionId === id) ||
+            layout.actions.some((s) =>
+              s.also?.some((m) => m.row === at && m.actionId === id),
+            );
+          expect([id, name, shown]).toEqual([id, name, true]);
+        }
+      }
+    },
+  );
 
   test("puts standalone preheating in its own lane", () => {
     const layout = layoutGraph(
@@ -136,6 +185,9 @@ describe("rest instructions", () => {
     "Use the rest for topping.",
     "Let the butter melt and add the rest of the sugar.",
     "Stir in the remaining flour.",
+    "Set a stand mixer to medium.",
+    "Let the stand mixer run.",
+    "Rest assured it works.",
   ])("treats %s as no rest", (text) => {
     expect(restInstruction(text)).toBeNull();
   });

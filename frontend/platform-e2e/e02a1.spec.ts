@@ -15,7 +15,9 @@ function line(
     id: "temp:" + id,
     text,
     interpretation: {
-      requirements: [{ optional, choices: [{ food, amount: { value, unit } }] }],
+      requirements: [
+        { optional, choices: [{ food, amount: { value, unit } }] },
+      ],
     },
   };
 }
@@ -121,9 +123,7 @@ async function open(page: Page, title: string) {
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Traditional" }),
-  ).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Traditional" })).toBeEnabled();
 }
 
 const rowNames = (table: Locator) =>
@@ -186,9 +186,7 @@ for (const screen of [
       );
       await press(button("Engineering"));
       await expect(region).toBeVisible();
-      await expect(page.getByRole("status")).toContainText(
-        "this reading only",
-      );
+      await expect(page.getByRole("status")).toContainText("this reading only");
       expect(await rowNames(table)).toEqual([
         "200 ml milk",
         "125 g flour",
@@ -273,7 +271,9 @@ for (const screen of [
       );
       await press(button("Engineering"));
       await press(button("Save for this recipe"));
-      await expect(page.getByText("Saved for this recipe: Engineering.")).toBeVisible();
+      await expect(
+        page.getByText("Saved for this recipe: Engineering."),
+      ).toBeVisible();
       await press(button("Traditional"));
       await open(page, "Pancakes");
       await expect(button("Engineering")).toHaveAttribute(
@@ -296,6 +296,15 @@ for (const screen of [
         { headers },
       );
       expect((await unchanged.json()).revision_id).toBe(recipe.revision_id);
+
+      // An unsaved preview ends when the reader leaves the recipe view.
+      await press(button("Open cooking plan"));
+      await panel.getByLabel("Cooking scale", { exact: true }).fill("3");
+      await press(button("Preview plan"));
+      await expect(table).toContainText("Plan: 375 g flour");
+      await press(button("History and lifecycle"));
+      await press(button("Close history"));
+      await expect(table).toContainText("Plan: 250 g flour");
 
       // Reordering in the editor moves the rows; actions keep their ingredient.
       await press(page.getByRole("button", { name: /Edit recipe/ }));

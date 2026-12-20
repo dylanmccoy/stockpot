@@ -116,18 +116,13 @@ const prose = (note: (lineId: string) => React.ReactNode) => (
 
 function show(props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) {
   return render(
-    <RecipeFormat
-      recipe={recipe()}
-      onUnauthorized={() => {}}
-      {...props}
-    >
+    <RecipeFormat recipe={recipe()} onUnauthorized={() => {}} {...props}>
       {prose}
     </RecipeFormat>,
   );
 }
 
-const puts = () =>
-  vi.mocked(request).mock.calls.filter((c) => c[1] === "PUT");
+const puts = () => vi.mocked(request).mock.calls.filter((c) => c[1] === "PUT");
 const pressed = (name: string) =>
   screen.getByRole("button", { name }).getAttribute("aria-pressed");
 
@@ -221,6 +216,17 @@ test("explicit saves write one override, default or clear", async () => {
   expect(pressed("Engineering")).toBe("true");
 });
 
+test("a disabled save says why", async () => {
+  mockServer({ view: { recipe_override: "traditional" } });
+  show();
+  expect(
+    await screen.findByText(/Traditional is already saved for this recipe/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Traditional is already your default/),
+  ).toBeInTheDocument();
+});
+
 test("a stale save keeps the reader's current view and says so", async () => {
   mockServer({
     putError: new RequestError("View preferences changed.", 409),
@@ -252,10 +258,10 @@ test("a lost response keeps the operation key for an identical retry", async () 
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
   await user.click(save);
-  await user.click(
-    await screen.findByRole("button", { name: "Retry save" }),
+  await user.click(await screen.findByRole("button", { name: "Retry save" }));
+  const keys = puts().map(
+    (c) => (c[2] as { operation_id: string }).operation_id,
   );
-  const keys = puts().map((c) => (c[2] as { operation_id: string }).operation_id);
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
 });
@@ -305,4 +311,29 @@ test("a late response for a previous recipe is dropped", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(pressed("Traditional")).toBe("true");
   expect(screen.queryByRole("table")).toBeNull();
+});
+
+test("a scaled total shows in prose when the line has no interpretation", async () => {
+  mockServer({ plan: { ...plan(), requirements: [] } });
+  show();
+  expect(await screen.findByText("Plan: 250 g")).toBeInTheDocument();
+});
+
+test("a late failure from a signed-out session is ignored", async () => {
+  sessionStorage.setItem("platform-token", "first");
+  let reject!: (error: unknown) => void;
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path.startsWith("/preferences/recipe-view"))
+      return new Promise((_, fail) => {
+        reject = fail;
+      });
+    return plan();
+  });
+  const onUnauthorized = vi.fn();
+  show({ onUnauthorized });
+  sessionStorage.setItem("platform-token", "second");
+  reject(new RequestError("Sign in required", 401));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(onUnauthorized).not.toHaveBeenCalled();
+  sessionStorage.clear();
 });
