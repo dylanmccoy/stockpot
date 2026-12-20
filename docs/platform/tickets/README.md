@@ -28,7 +28,7 @@ E02A1, E03A1, E04A1 and P22A1a started before this rule and may resume without a
 
 | Version | Ticket | State |
 | --- | --- | --- |
-| 15 | [P22A1a](P22A1a.md) | Reserved |
+| 15 | [P22A1a](P22A1a.md) | Reserved by draft PR #195 |
 | 16 | [E03A1](E03A1.md) | Reserved. Its branch still uses 15 |
 | 17 | [E02A1](E02A1.md) | Reserved. Its branch still uses 15 |
 
