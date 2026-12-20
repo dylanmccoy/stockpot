@@ -3,6 +3,8 @@
 An ingredient used more than once needs evidence for every typed share: words in the pinned
 source that give that amount of that ingredient, in a unit that converts exactly to the total's.
 The reviewer may mark a passage the automatic reading misses; the passage still has to say it.
+The automatic reading refuses an amount when anything in its sentence or step could change it.
+A marked passage is judged only beside its amount: the reviewer answers for the rest.
 Anything neither can read stays unsupported.
 
 `unsupported_shares` and `stated_numbers` are the whole interface.
@@ -108,6 +110,26 @@ def _exact(text, match, unit_end):
     return (not (BEFORE.search(text[:start]) or AFTER_AMOUNT.match(text, unit_end)
                  or AFTER_NAME.match(text, match.end()))
             and _whole_sentence(text, start, match.start(), match.end()))
+
+
+# Beside a marked amount: a hedge, or words that take only part of it.
+HEDGED_BEFORE = re.compile(
+    r"(?:\b(?:under|above|below|beyond|almost|maybe|perhaps|some|maximum|minimum|max\.?|exceeding)|\bapprox\.?|"
+    + "".join(rf"(?<!\b{verb} )" for verb in ("pour", "spoon", "drizzle", "sprinkle", "brush", "scatter", "grate", "ladle"))
+    + r"\bover|\b(?:some|little|bit|part|most|rest|remainder|\d+/\d+)\s+of(?:\s+(?:the|your|this))?)\s*$", re.I)
+HEDGED_AFTER = re.compile(
+    r"\s*[,(]?\s*(?:or so|or more|or less|more or less|or thereabouts|give or take|approx\w*|maximum|minimum|"
+    r"roughly(?=\s*(?:$|[).;])))\b", re.I)
+
+
+def _plain_beside(text, match, unit_end, name):
+    """Whether a marked amount is one plain number, whatever the rest of its sentence says."""
+    start = match.start("amount")
+    # "60 g butter to 80 g" is a range; "60 g butter to 200 g flour" is not.
+    ranged = rf"\s*{JOINER}\s*{NUM}\s*{UNIT_TEXT}(?=\s*(?:$|[).,;!?])|(?:(?:of|the)\s+)*{name})"
+    return not (BEFORE.search(text[:start]) or HEDGED_BEFORE.search(text[:start])
+                or AFTER_AMOUNT.match(text, unit_end) or HEDGED_AFTER.match(text, match.end())
+                or re.compile(ranged, re.I).match(text, match.end()))
 
 
 def _digits(text):
@@ -234,7 +256,7 @@ def _marked(line, passage, identity, foods):
 
     own = [match.span("name") for food in foods.get(identity, ())
            for match in named(rf"(?<![\w-]){_name(food)}{END}")]
-    if not own or re.search(r"\b(?:some|little|bit)\b", inner, re.I):
+    if not own:
         return []
     for other, names in foods.items():
         for food in names - foods[identity]:
@@ -247,7 +269,7 @@ def _marked(line, passage, identity, foods):
         for shape in _passage_shapes(food):
             for match in named(shape):
                 unit_end = match.end("unit") if match["unit"] else match.end("amount")
-                if _exact(text, match, unit_end):
+                if _plain_beside(text, match, unit_end, _name(food)):
                     found[match.start("amount")] = (match["amount"], match["unit"])
     return list(found.values())
 

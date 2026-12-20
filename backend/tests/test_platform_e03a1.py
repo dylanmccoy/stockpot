@@ -1125,6 +1125,7 @@ def test_an_ingredient_line_speaks_only_for_itself(client):
 @pytest.mark.parametrize("step,amount", [
     ("Use the butter (20 g for the sauce), then the rest.", "20"),
     ("Cut the butter and use 20 g of it.", "20"),
+    ("Divide the butter: 20 g for each tin.", "20"),
 ])
 def test_marked_passage_keeps_its_plain_shapes(client, step, amount):
     auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
@@ -1149,10 +1150,7 @@ def test_a_hedged_or_repeated_amount_is_not_read(client, step, amount):
     assert any("is not stated" in reason for reason in conversion["blockers"])
 
 
-@pytest.mark.parametrize("step,text", [
-    ("Divide the butter: 20 g for each tin.", "butter: 20 g"),
-    ("Add over twenty grams of butter.", "twenty grams of butter"),
-])
+@pytest.mark.parametrize("step,text", [("Add over twenty grams of butter.", "twenty grams of butter")])
 def test_a_passage_cannot_drop_the_words_that_change_it(client, step, text):
     auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "20")
     saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)]).json()
@@ -1195,3 +1193,61 @@ def test_an_amount_taken_more_than_once_or_topped_up_is_not_read(client, step, a
 def test_a_repeat_worded_loosely_is_not_read(client, step, amount):
     auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
     assert any("is not stated" in reason for reason in conversion["blockers"])
+
+
+@pytest.mark.parametrize("step", [
+    "Melt 60 g butter. Stir again.",
+    "Rub the flour and 60 g butter together.",
+    "Preheat the oven to 180 C, then melt 60 g butter.",
+    "Melt 60 g butter until golden, stirring every 2 minutes.",
+    "Line a 20 cm tin and brush with 60 g butter.",
+    "Beat the sugar with 60 g butter until pale.",
+    "Melt 60 g butter in a pan with some salt.",
+    "Gently melt 60 g butter over low heat.",
+    "Toss the hot pasta with 60 g butter and season to taste.",
+    "Fry the fish in 60 g butter, turning once, until crisp.",
+    "Melt 60 g butter. Fry the pancakes in batches.",
+])
+def test_a_marked_amount_is_judged_beside_itself_only(client, step):
+    """E03A1-A9 and D5: the reviewer answers for the rest of the sentence and step."""
+    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
+    for key, text in (("phrase", "60 g butter"), ("step", step.rstrip("."))):
+        saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)], key=key).json()
+        assert saved["blockers"] == [], (text, saved["blockers"])
+        conversion = saved
+
+
+@pytest.mark.parametrize("step", [
+    "Put 60 g butter in each tin.", "Use 60 g butter a tin.", "Melt 60 g butter, plus extra for greasing.",
+    "Add 60 g butter to 200 g flour.", "Add 60 g butter each time.",
+])
+def test_the_reviewer_answers_for_wording_around_a_marked_amount(client, step):
+    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
+    assert any("is not stated" in reason for reason in conversion["blockers"])
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
+    assert saved["blockers"] == [], saved["blockers"]
+
+
+@pytest.mark.parametrize("step,text", [
+    ("Add 50 to 60 g butter.", "60 g butter"), ("Add 50 g to 60 g butter.", "60 g butter"),
+    ("Add 60 g to 70 g butter.", "60 g"), ("Add 60 g butter to 80 g.", "60 g butter"),
+    ("Add 60 g butter or 80 g butter.", "60 g butter"), ("Add 2 x 60 g butter.", "60 g butter"),
+    ("Add one hundred and 60 g butter.", "60 g butter"), ("Add 60 g butter cookies.", "60 g butter"),
+    ("Add about 60 g butter.", "60 g butter"), ("Add up to 60 g butter.", "60 g butter"),
+    ("Add over 60 g butter.", "60 g butter"), ("Under 60 g butter goes in.", "60 g butter"),
+    ("Add approx. 60 g butter.", "60 g butter"), ("Add some 60 g butter.", "60 g butter"),
+    ("Add 60 g butter or so.", "60 g butter"), ("Add 60 g butter, more or less.", "60 g butter"),
+    ("Add 60 g butter, give or take.", "60 g butter"),
+])
+def test_a_marked_amount_hedged_or_cut_short_stays_blocked(client, step, text):
+    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)]).json()
+    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
+    assert decide(client, auth, saved).status_code == 422
+
+
+@pytest.mark.parametrize("step", ["Add some of the 60 g butter.", "Add half of the 60 g butter."])
+def test_a_marked_amount_of_which_only_part_is_used_stays_blocked(client, step):
+    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
+    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
