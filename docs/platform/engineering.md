@@ -28,7 +28,7 @@ The previous 51 stories, presentation details and eight acceptance scenarios rem
 
 ## Ticket crosswalk
 
-The numbers below refer to the original [issue files](../../.scratch/engineering-recipes-and-meals/issues). Their checklists provide additional test detail under the superseding decisions above. Use only the [active dependency graph](tickets/README.md) for scheduling.
+The numbers below refer to the original [issue files](../../.scratch/engineering-recipes-and-meals/issues). Their checklists provide additional test detail under the superseding decisions above. The ownership column names topic indexes. Use the [executable slices](tickets/README.md) for scheduling and their individual issue links for scope.
 
 | Original IDs | Active ownership | Verification focus |
 | --- | --- | --- |

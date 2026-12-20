@@ -1,6 +1,6 @@
 # Implement a platform ticket
 
-Start with the assigned [ticket or A/B slice](tickets/README.md) and the
+Start with the assigned [ticket or slice](tickets/README.md) and the
 [shared requirements](README.md#shared-requirements-for-every-ticket).
 Use this guide for code locations and [testing](testing.md) for proof.
 Use [install](install.md) only for a manual, isolated installation.
@@ -10,7 +10,7 @@ Use [install](install.md) only for a manual, isolated installation.
 1. Run `git fetch origin`. Create the ticket worktree from `origin/main`.
    In it, check `git merge-base --is-ancestor origin/main HEAD` exits 0.
    Verify direct prerequisites against merged changes and tests when status
-   labels are stale. A split parent indexes its slices. Implement only the assigned slice.
+   labels are stale. A split parent indexes its slices. Implement only the assigned row.
 2. Read the matching row below and the prerequisite's **limitations**. For
    engineering work, follow the [crosswalk](engineering.md#ticket-crosswalk)
    to the relevant original checklists. Apply the
