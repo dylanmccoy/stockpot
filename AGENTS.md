@@ -74,7 +74,9 @@ header point you at the exact sections.
   phase lands.
 
 **Platform work** follows [the platform plan](docs/platform/README.md) and
-[ticket order](docs/platform/tickets/README.md). These supersede v1 contracts
+[ticket order](docs/platform/tickets/README.md). Use the
+[platform file map and workflow](docs/platform/implementation.md) and
+[platform test commands](docs/platform/testing.md). These supersede v1 contracts
 and phase rules for this initiative. Use isolated fixtures and leave v1 data alone.
 
 **V1 doc partition.**

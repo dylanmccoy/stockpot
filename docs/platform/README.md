@@ -28,6 +28,9 @@ These documents govern the next build. [Household privacy](../adr/0001-independe
 
 ## Shared requirements for every ticket
 
+Use the [implementation guide](implementation.md) to locate the existing code
+and the [testing guide](testing.md) to choose fixtures, run checks and record evidence.
+
 - Work through the smallest usable path from a household action to a visible result. Keep incomplete capabilities explicitly unavailable. Do not run two competing inventory models or require a model to save a recipe.
 - Enforce sign-in and household ownership. Preserve original evidence and manual corrections. Version generated results and maintain a manual path. Never transfer data externally without the agreed action and disclosure.
 - Test the documented public behavior. Use pure fixtures for math and parsing, the real FastAPI factory for authenticated writes, file-backed two-connection tests for races, and controlled HTTP, clocks and model responses. Include negative cases and rollback. Avoid dependence on live accounts.

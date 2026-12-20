@@ -1,0 +1,104 @@
+# Test a platform ticket
+
+Use the [implementation map](implementation.md#find-the-existing-path) to find
+the closest working example. Pick the rows below that match your change.
+One ticket can need several rows. Run focused checks first, then the
+[relevant suites](#finish-the-ticket).
+
+## Choose the test
+
+Backend examples follow `backend/tests/test_platform_<lowercase ID>.py`
+(e.g. P21B → `test_platform_p21b.py`). UI tests sit beside their components
+in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
+
+| Change | Prove | Example |
+| --- | --- | --- |
+| Parser, quantity or allocation | Exact inputs and expected outputs, boundary, ambiguous and incompatible cases. Check conservation and [measurement examples](measurements.md#required-examples) where relevant | P10, P14, E01 |
+| Authenticated resource | Success through the real HTTP boundary, 401 signed out, inaccessible foreign resource, invalid nested ID, unchanged state on failure | [P01](../../backend/tests/test_platform_p01.py) |
+| Retried or concurrent write | Same key and payload replay once. Changed payload conflicts. Race two clients on a file-backed DB. Inject failure after an early write and check all affected tables, observations and receipts | P01, P18, P19 |
+| Persistence or references | Fresh install, populated prior schema upgrade, restart and staged restore. Read back actual records. Reject damaged input before replacement. Check archive and purge for new links | [P05](../../backend/tests/test_platform_p05.py), P06, P26 |
+| Queue, acquisition or AI | Controlled HTTP, clock and provider. Cover disabled, malformed, interrupted, cancelled and late results. Preserve edits. Include a [scorer and replay](evaluation.md#scorecard) | P04, [P20](../../backend/tests/test_platform_p20.py), P21B |
+| Interaction | Vitest with user actions. Assert visible success, error recovery, stale responses and account switching where applicable | [P29 interactions](../../frontend/src/platform/P29Interactions.test.tsx) |
+| Changed user journey | Signed-in Playwright against the isolated API. Check phone, keyboard, reload and the resulting saved state. Inspect sticky layouts, diagrams and multipage print visually when changed | [E01](../../frontend/platform-e2e/e01.spec.ts), [P29](../../frontend/platform-e2e/p29.spec.ts) |
+
+### Fixture rules
+
+- Use `platform_app.main.create_app(tmp_path / "platform.sqlite", "fixture-code")`
+  with FastAPI `TestClient`. Dispose `app.state.engine` on teardown.
+  Two registrations create **different households**. For two devices on
+  one account, sign in twice. For personal preferences within one household,
+  explicitly seed two users with the same household ID.
+- Keep fixtures synthetic or permission-cleared. Use the P20 fake queue
+  and clock for worker tests. Keep evaluation writes separate from household
+  data and sealed families out of development runs.
+- The [platform Playwright config](../../frontend/playwright.platform.config.ts)
+  starts Vite and a [temporary API](../../backend/tests/platform_browser_server.py)
+  with a controlled URL fetcher and fake queue. Use `/platform.html`, a unique
+  username and fixture registration code `p01-fixture`. Use a fresh browser
+  context per account and [apiUrl](../../frontend/platform-e2e/api-url.ts)
+  for direct API calls. The database lives for the server run across tests.
+
+### Worked check for a lost response
+
+In P01, save a recipe at revision A. Submit an edit with key K and
+`base_revision=A`. Discard the successful response. Resend the identical
+request. Both responses must identify revision B. Reopen the recipe and
+count one new revision and one save observation. A fresh key with stale
+base A must return 409 and leave B intact. See
+`test_identity_reorder_edit_conflict_and_retry` for the executable example.
+
+## Run focused checks
+
+Use one environment with `uv`, Node and npm on PATH. For a fresh worktree,
+run `uv sync --frozen` in `backend/` and `npm ci` in `frontend/`.
+Install Chromium if missing with `npx playwright install chromium` in
+`frontend/`. [CI](../../.github/workflows/ci.yml) also installs Linux browser
+system dependencies.
+
+From **backend/**, substitute the test for your change. The last example
+replays recorded source selections offline. Inspect the per-case IDs and
+metrics as well as the outcome counts.
+
+```sh
+uv run pytest tests/test_platform_p01.py::test_identity_reorder_edit_conflict_and_retry
+uv run pytest tests/test_platform_p01.py tests/test_platform_p05.py
+uv run python -m platform_app.selection_benchmark tests/fixtures/selection_p20.json
+```
+
+From **frontend/**, substitute the component and signed-in journey.
+
+```sh
+npm run test:run -- src/platform/EngineeringEditor.test.tsx
+npx playwright test --config playwright.platform.config.ts platform-e2e/e01.spec.ts --workers=1
+```
+
+The default ports are API 8019 and web 5179. If occupied, set
+`PLATFORM_TEST_API_PORT` and `PLATFORM_TEST_WEB_PORT` to two free ports
+in the Playwright environment. Leave `PLATFORM_TEST_API_COMMAND` unset for
+the default fixture. The harness refuses to reuse a running server.
+
+## Finish the ticket
+
+| Scope | Working directory | Checks |
+| --- | --- | --- |
+| Backend code | `backend/` | `uv run pytest` |
+| Frontend code | `frontend/` | `npm run typecheck`, `npm run lint`, `npm run test:run`, `npm run build` |
+| Platform UI or a changed journey | `frontend/` | `npx vite build --config vite.platform.config.ts` and `npx playwright test --config playwright.platform.config.ts` |
+| Shared API contract | Both | Run the affected client and server checks above, including the signed-in journey |
+
+The default Vite build and `npm run test:e2e` target v1. The platform
+build produces `dist-platform/platform.html`. Platform Playwright exercises
+the development server. A successful browser run alone cannot verify the build.
+
+In the assigned ticket, record the tested commit and link each acceptance
+item to its test or inspection evidence. Include changed contracts,
+fixture versions, commands, outcomes, limitations and any follow-up owner.
+Separate passed, failed and unrun checks. Record the original failure and
+retry result if a rerun passes. Leave unverified items open.
+
+```md
+- [ ] <criterion> — <fixture and action> → <expected result> — <test path and name>
+- Tested <commit> with <command> on <environment or fixture version> — <actual result>
+- Contract changes — <API, data, observation or UI change>
+- Remaining work — <limitation, impact, owning ticket or reason unverified>
+```

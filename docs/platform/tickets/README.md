@@ -10,6 +10,9 @@ During future implementation coordination, create one clickable nested Codex ses
 
 **Vertical slices** — Six larger tickets are split into independently mergeable `A`/`B` slices (`P13`, `P21`, `P23`, `E02`, `E03`, `E08`). Each parent file remains as an index linking both slices; a parent ticket counts complete once both slices merge. `R01` runs as three fresh-context passes under one final acceptance gate.
 
+For each slice, use the [platform implementation guide](../implementation.md)
+and [testing guide](../testing.md) alongside the ticket's acceptance criteria.
+
 ## First usable importer
 
 | Ticket | Direct prerequisites |
