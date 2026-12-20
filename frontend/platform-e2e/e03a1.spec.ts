@@ -144,6 +144,7 @@ for (const input of ["keyboard", "touch"] as const) {
       await page.getByRole("button", { name: "Convert to engineering" }).press("Enter");
       await expect(page.getByRole("region", { name: "Source" }))
         .toContainText("Marked for ingredient 1, 200 g butter: “Twenty grams of butter goes in the pan.”");
+      await expect(page.getByText("Draft in review · saved version 3")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`passage-${input}.png`), fullPage: true });
       await press(page.getByRole("button", { name: "Approve and save recipe" }));

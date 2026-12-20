@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ConversionReview, type Conversion } from "./ConversionReview";
 import type * as api from "./api";
 import { RequestError, request, type Document, type Recipe } from "./api";
+import { clearPrivateDrafts } from "./draftStorage";
 
 vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof api>(), request: vi.fn() }));
 
@@ -227,4 +228,45 @@ test("shows the saved version and how the last review ended", async () => {
   serve({ "GET /recipes/r/conversions": () => [{ ...conversion, state: "rejected" }] });
   show();
   expect(await screen.findByText("The last review was rejected.")).toBeInTheDocument();
+});
+
+test("a save that answers after sign-out or an account switch changes nothing", async () => {
+  let finish: (value: unknown) => void = () => {};
+  serve({ "GET /recipes/r/conversions": () => [conversion],
+    "PATCH /conversions/c": () => new Promise(resolve => { finish = resolve; }) });
+  const user = userEvent.setup();
+  show();
+  await screen.findByRole("region", { name: "Source" });
+  await user.type(screen.getAllByLabelText("label")[0], " gently");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  sessionStorage.setItem("platform-token", "bob");
+  finish({ ...conversion, version: 2 });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Reject proposal" })).toBeEnabled());
+  expect(screen.queryByText("Draft saved.")).not.toBeInTheDocument();
+  expect(screen.getByText("Draft in review · saved version 1")).toBeInTheDocument();
+});
+
+test("signing out removes the unsaved conversion draft from the browser", async () => {
+  serve({ "GET /recipes/r/conversions": () => [conversion] });
+  const user = userEvent.setup();
+  const view = show();
+  await screen.findByRole("region", { name: "Source" });
+  await user.type(screen.getAllByLabelText("label")[0], " gently");
+  view.unmount();
+  const stored = () => Object.keys(sessionStorage).map(key => sessionStorage.getItem(key)).join();
+  expect(stored()).toContain("Melt gently");
+  clearPrivateDrafts();
+  expect(stored()).not.toContain("Melt gently");
+});
+
+test("every control is named and state is said in words", async () => {
+  serve({ "GET /recipes/r/conversions": () => [{ ...conversion, stale: true, blockers: ["Add at least one action."] }] });
+  show();
+  await screen.findByRole("region", { name: "Source" });
+  for (const role of ["button", "textbox", "combobox", "checkbox"]) {
+    for (const control of screen.queryAllByRole(role)) expect(control).toHaveAccessibleName();
+  }
+  expect(screen.getByText(/so it cannot be approved/)).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Before approval" })).toHaveTextContent("Add at least one action.");
+  expect(screen.getByRole("button", { name: "Approve and save recipe" })).toBeDisabled();
 });
