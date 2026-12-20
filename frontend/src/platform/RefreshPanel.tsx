@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { request, type Recipe } from "./api";
+import { request, RequestError, type Recipe } from "./api";
 
 type Status = "unchanged" | "household" | "same" | "incoming" | "conflict";
 type FieldView = {
   field: string;
   status: Status;
   default: "incoming" | "household" | null;
+  choices: Array<"incoming" | "household">;
   incoming: string[];
   household: string[];
 };
@@ -113,7 +114,7 @@ export function RefreshPanel({
     }
   }
 
-  async function apply() {
+  async function applyChoices() {
     if (!proposal) return;
     setBusy(true);
     setError("");
@@ -140,7 +141,7 @@ export function RefreshPanel({
     } catch (e) {
       pending.current = null;
       setError(e instanceof Error ? e.message : "Request failed");
-      if (e instanceof Error && e.message.startsWith("This recipe changed"))
+      if (e instanceof RequestError && e.status === 409)
         request<{ proposal: Proposal | null }>(base + "/refresh")
           .then((d) => adopt(d.proposal))
           .catch(() => undefined);
@@ -188,7 +189,7 @@ export function RefreshPanel({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void apply();
+            void applyChoices();
           }}
           aria-label="Source changes"
         >
@@ -212,7 +213,7 @@ export function RefreshPanel({
                     <td>{f.incoming.join(" · ") || "—"}</td>
                     <td>{f.household.join(" · ") || "—"}</td>
                     <td>
-                      {f.status !== "household" && f.status !== "same" && (
+                      {f.choices.includes("incoming") && (
                         <label>
                           <input
                             type="radio"

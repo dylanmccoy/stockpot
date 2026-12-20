@@ -8,7 +8,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).press("Enter");
   await page.getByRole("button", { name: "Import recipe" }).click();
-  await page.getByLabel("Public recipe URL").fill("https://recipes.example/cake");
+  await page.getByLabel("Public recipe URL").fill("https://recipes.example/cake?version=1");
   await page.getByRole("button", { name: "Fetch URL for review" }).press("Enter");
   await expect(page.getByLabel("Reviewed title")).toHaveValue("Cake");
   await page.getByRole("button", { name: "Approve and save recipe" }).press("Enter");

@@ -8,17 +8,18 @@ household head decide what is automatic and what needs a choice.
 
 import hashlib
 import json
-from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app.database import one, read_transaction
-from platform_app.imports import capture, extract_document, fresh_copy, operation, origin_url, read_import, record_url_failure
+from platform_app.database import one, read_transaction, write_transaction
+from platform_app.imports import (capture, extract_document, fresh_copy, now, operation, origin_url,
+                                  read_import, record_url_failure)
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import Document, Save, StrictModel, read_recipe, save_recipe
+from platform_app.stages import stop_import
 
 FIELDS = {
     "title": ("title",),
@@ -42,10 +43,6 @@ class Merge(StrictModel):
     revision: str = Field(min_length=1, max_length=128)
     base_revision: str = Field(min_length=1, max_length=128)
     choices: dict[str, Literal["incoming", "household"]] = Field(default_factory=dict, max_length=len(FIELDS))
-
-
-def now():
-    return datetime.now(timezone.utc)
 
 
 def _without_ids(value):
@@ -89,12 +86,18 @@ def classify(baseline, incoming, household):
     return "incoming" if household == baseline else "conflict"
 
 
+def allowed_choices(status):
+    """Only a field the source changed can take the source's value."""
+    return ["household"] if status in ("unchanged", "household", "same") else ["incoming", "household"]
+
+
 def compare(baseline, incoming, household):
-    """Pure comparison of three documents. Returns per-field status, default choice and conflicts."""
+    """Pure comparison of three documents. Returns per-field status, choices and default, plus conflicts."""
     fields = []
     for field in FIELDS:
         status = classify(canonical(baseline, field), canonical(incoming, field), canonical(household, field))
         fields.append({"field": field, "status": status, "default": DEFAULTS[status],
+                       "choices": allowed_choices(status),
                        "incoming": display(incoming, field), "household": display(household, field)})
     return {"fields": fields, "conflicts": [item["field"] for item in fields if item["status"] == "conflict"]}
 
@@ -103,7 +106,7 @@ def upstream_changed(baseline, incoming):
     return any(canonical(baseline, field) != canonical(incoming, field) for field in FIELDS)
 
 
-def apply(household, incoming, taken):
+def apply_fields(household, incoming, taken):
     """Household document with the taken fields replaced from the incoming proposal."""
     merged = json.loads(encode(household))
     for field in taken:
@@ -119,12 +122,12 @@ def _baseline(connection, actor, recipe_id):
     return read_import(connection, actor, row["id"]) if row else None
 
 
-def _open_proposal(connection, actor, recipe_id):
-    row = one(connection, """SELECT i.id FROM imports i JOIN import_runs r ON r.import_id = i.id
+def _open_proposals(connection, actor, recipe_id):
+    rows = execute(connection, """SELECT i.id FROM imports i JOIN import_runs r ON r.import_id = i.id
         WHERE i.household_id = :household AND i.state = 'review' AND i.recipe_id IS NULL
-        AND json_extract(r.evidence, '$.refresh_of') = :recipe ORDER BY i.rowid DESC LIMIT 1""",
-        household=actor["household_id"], recipe=recipe_id)
-    return row["id"] if row else None
+        AND json_extract(r.evidence, '$.refresh_of') = :recipe ORDER BY i.rowid DESC""",
+        household=actor["household_id"], recipe=recipe_id).mappings().all()
+    return [row["id"] for row in rows]
 
 
 def _proposal_view(connection, actor, recipe_id, import_id):
@@ -139,10 +142,30 @@ def _proposal_view(connection, actor, recipe_id, import_id):
 
 
 def read_proposal(connection, actor, recipe_id):
-    """The open proposal for reload, or none. Other households get 404 from read_recipe."""
+    """The newest open proposal for reload, or none. Other households get 404 from read_recipe."""
     read_recipe(connection, actor, recipe_id)
-    import_id = _open_proposal(connection, actor, recipe_id)
-    return {"proposal": _proposal_view(connection, actor, recipe_id, import_id) if import_id else None}
+    open_ids = _open_proposals(connection, actor, recipe_id)
+    return {"proposal": _proposal_view(connection, actor, recipe_id, open_ids[0]) if open_ids else None}
+
+
+def _record_check(engine, actor, key, recipe_id, outcome):
+    """One observation per check request, however often the request is retried."""
+    with write_transaction(engine) as connection:
+        if one(connection, """SELECT id FROM observations WHERE actor_id = :actor AND operation_id = :key
+            AND event_key = 'recipe.refresh_checked'""", actor=actor["id"], key=key):
+            return
+        record(connection, key, "recipe.refresh_checked", Observation(
+            actor_id=actor["id"], household_id=actor["household_id"], time=now(),
+            action="recipe.refresh_checked", source=recipe_id, revision=None,
+            result=outcome, choice="deliberate"))
+
+
+def _supersede(engine, actor, recipe_id):
+    """Only the newest open proposal survives. Concurrent refreshes keep the same one, so none is lost."""
+    with write_transaction(engine) as connection:
+        for import_id in _open_proposals(connection, actor, recipe_id)[1:]:
+            execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
+            stop_import(connection, actor, import_id)
 
 
 def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
@@ -159,24 +182,29 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     try:
         raw, media, final_url = fetch(url)
         if hashlib.sha256(raw).hexdigest() == baseline["source"]["digest"]:
-            return {"outcome": "unchanged"}
-        incoming, _ = extract_document(raw, media, origin_url(final_url), selected)
-        if not upstream_changed(baseline["document"], incoming):
-            return {"outcome": "no_source_change"}
-        imported = capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
-                           identity=["url", url, "recheck"], decision="recheck", inference=inference,
-                           refresh_of=recipe_id, selected=selected)
-    except HTTPException as exc:
-        # Fetch, origin and extraction failures leave the saved head and its history untouched.
-        message = str(exc.detail)
+            outcome = {"outcome": "unchanged"}
+        else:
+            incoming, _ = extract_document(raw, media, origin_url(final_url), selected)
+            if not upstream_changed(baseline["document"], incoming):
+                outcome = {"outcome": "no_source_change"}
+            else:
+                imported = capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
+                                   identity=["url", url, "recheck"], decision="recheck", inference=inference,
+                                   refresh_of=recipe_id, selected=selected)
+                outcome = {"outcome": "proposed", "import_id": imported["id"]}
+    except (HTTPException, ValueError) as exc:
+        # A key reused for other input is a client error, not an upstream failure.
+        if isinstance(exc, HTTPException) and exc.status_code != 422:
+            raise
+        message = str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
         record_url_failure(engine, actor, payload.operation_id, url, message)
         raise HTTPException(422, {"message": message, "fallback": "paste"}) from exc
-    except ValueError as exc:  # includes public_url.FetchError
-        message = str(exc)
-        record_url_failure(engine, actor, payload.operation_id, url, message)
-        raise HTTPException(422, {"message": message, "fallback": "paste"}) from exc
+    _record_check(engine, actor, payload.operation_id, recipe_id, outcome["outcome"])
+    if outcome["outcome"] != "proposed":
+        return {"outcome": outcome["outcome"]}
+    _supersede(engine, actor, recipe_id)
     with read_transaction(engine) as connection:
-        return {"outcome": "proposed", **_proposal_view(connection, actor, recipe_id, imported["id"])}
+        return {"outcome": "proposed", **_proposal_view(connection, actor, recipe_id, outcome["import_id"])}
 
 
 def merge(engine, actor, import_id, payload):
@@ -195,14 +223,14 @@ def merge(engine, actor, import_id, payload):
         view = compare(baseline["document"], proposal["document"], recipe["document"])
         statuses = {item["field"]: item for item in view["fields"]}
         for field, choice in payload.choices.items():
-            if choice == "incoming" and statuses[field]["status"] in ("unchanged", "household"):
+            if choice not in statuses[field]["choices"]:
                 raise HTTPException(422, f"No upstream change to accept for {field}")
         missing = [field for field in view["conflicts"] if field not in payload.choices]
         if missing:
             raise HTTPException(422, {"message": "Resolve competing edits before merging", "fields": missing})
         taken = [field for field in FIELDS
                  if (payload.choices.get(field) or statuses[field]["default"]) == "incoming"]
-        document = Document.model_validate(apply(recipe["document"], fresh_copy(proposal["document"]), taken))
+        document = Document.model_validate(apply_fields(recipe["document"], fresh_copy(proposal["document"]), taken))
         saved = save_recipe(engine, actor, Save(operation_id="merge:" + payload.operation_id, document=document,
                                                 base_revision=payload.base_revision,
                                                 reason="Applied source refresh"),
@@ -210,11 +238,16 @@ def merge(engine, actor, import_id, payload):
         execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
                 recipe=recipe_id, id=import_id)
         changed = saved["revision_id"] != recipe["revision_id"]
+        outcome = "merged" if changed else "unchanged"
         record(connection, payload.operation_id, "recipe.refresh_merged", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=now(),
             action="recipe.refresh_merged", source=recipe_id, revision=saved["revision_id"],
-            result="merged" if changed else "unchanged", choice="deliberate"))
-        return {**read_import(connection, actor, import_id), "recipe": read_recipe(connection, actor, recipe_id),
-                "outcome": "merged" if changed else "unchanged"}
-    return operation(engine, actor, payload.operation_id,
-                     ["merge", import_id, payload.model_dump(exclude={"operation_id"})], action)
+            result=outcome, choice="deliberate"))
+        return {**read_import(connection, actor, import_id), "outcome": outcome}
+    receipt = operation(engine, actor, payload.operation_id,
+                        ["merge", import_id, payload.model_dump(exclude={"operation_id"})], action)
+    # Replays return the original outcome with the saved head as it stands now.
+    if receipt.get("recipe_id") is None:  # permanently removed since the original response
+        return receipt
+    with read_transaction(engine) as connection:
+        return {**receipt, "recipe": read_recipe(connection, actor, receipt["recipe_id"])}

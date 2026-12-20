@@ -146,7 +146,8 @@ def test_merge_appends_one_revision_and_keeps_history(world):
     client, _, remote, people = world
     alice = people["alice"]
     recipe = approved_recipe(client, alice, remote)
-    original = recipe["revision_id"]
+    original, origin = recipe["revision_id"], recipe["source_import_id"]
+    original_steps = recipe["document"]["steps"]
     remote.body = page(minutes="40 minutes")
     proposal = refresh(client, alice, recipe).json()
     assert merge(client, alice, proposal, {"steps": "household"}, key="noop").status_code == 200
@@ -157,10 +158,20 @@ def test_merge_appends_one_revision_and_keeps_history(world):
     assert proposal["proposal"] is None
     remote.body = page(minutes="45 minutes")
     proposal = refresh(client, alice, recipe, key="refresh-2").json()
-    assert merge(client, alice, proposal, {"steps": "incoming"}).status_code == 200
+    applied = merge(client, alice, proposal, {"steps": "incoming"})
+    assert applied.status_code == 200
     history = client.get(f"/api/recipes/{recipe['id']}/history", headers=alice).json()
     assert len(history["revisions"]) == 2
     assert original in [item["id"] for item in history["revisions"]]
+    # The source link now names the reviewed proposal; the earlier import stays readable.
+    saved = client.get("/api/recipes/" + recipe["id"], headers=alice).json()
+    assert saved["source_import_id"] == proposal["import"]["id"]
+    assert client.get(f"/api/imports/{origin}", headers=alice).status_code == 200
+    # The earlier head is recoverable by restore, appending a new head.
+    restored = client.post(f"/api/recipes/{recipe['id']}/restore", headers=alice, json={
+        "operation_id": "undo", "base_revision": saved["revision_id"], "revision_id": original})
+    assert restored.status_code == 200, restored.text
+    assert client.get("/api/recipes/" + recipe["id"], headers=alice).json()["document"]["steps"] == original_steps
 
 
 def test_cancel_keeps_saved_head(world):
@@ -183,6 +194,15 @@ def test_unchanged_response_creates_nothing(world):
     imports = len(client.get("/api/imports", headers=alice).json())
     assert refresh(client, alice, recipe).json()["outcome"] == "unchanged"
     assert len(client.get("/api/imports", headers=alice).json()) == imports
+
+
+def test_check_observation_recorded_once_per_request(world):
+    client, app, remote, people = world
+    alice = people["alice"]
+    recipe = approved_recipe(client, alice, remote)
+    for _ in range(2):
+        assert refresh(client, alice, recipe, key="check-once").json()["outcome"] == "unchanged"
+    assert observations(app, "recipe.refresh_checked") == 1
 
 
 def test_no_upstream_change_stores_nothing(world):
@@ -248,6 +268,8 @@ def test_merge_operation_key_idempotent(world):
     first = merge(client, alice, proposal, {"steps": "incoming"}, key="same")
     again = merge(client, alice, proposal, {"steps": "incoming"}, key="same")
     assert first.status_code == again.status_code == 200
+    assert again.json()["outcome"] == first.json()["outcome"] == "merged"
+    assert again.json()["recipe"]["revision_id"] == first.json()["recipe"]["revision_id"]
     assert client.get("/api/recipes/" + recipe["id"], headers=alice).json()["revision_id"] == first.json()["recipe"]["revision_id"]
     assert merge(client, alice, proposal, {"steps": "household"}, key="same").status_code == 409
 
@@ -266,6 +288,8 @@ def test_merge_rolls_back_on_failure(world, monkeypatch):
         merge(client, alice, proposal, {"steps": "incoming"}, key="crash")
     monkeypatch.undo()
     assert client.get("/api/recipes/" + recipe["id"], headers=alice).json()["revision_id"] == recipe["revision_id"]
+    history = client.get(f"/api/recipes/{recipe['id']}/history", headers=alice).json()
+    assert len(history["revisions"]) == 1
     still_open = client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json()["proposal"]
     assert still_open["import"]["id"] == proposal["import"]["id"]
 
@@ -299,3 +323,54 @@ def test_paste_recipe_has_no_source_to_refresh(world):
         "operation_id": "manual", "document": {"title": "Toast", "ingredients": [{"text": "Bread"}],
                                                "steps": [{"text": "Toast it"}]}}).json()
     assert refresh(client, alice, recipe).status_code == 422
+
+
+def test_three_way_field_comparison_statuses():
+    from platform_app.refresh import compare
+
+    def document(sugar="200 g sugar", minutes="30 minutes"):
+        return {"title": "Cake", "convention": None, "ingredient_groups": [], "instruction_groups": [],
+                "ingredients": [{"id": "a", "text": sugar, "group": None}],
+                "steps": [{"id": "s", "text": minutes, "group": None}], "engineering": None}
+
+    baseline = document()
+    view = compare(baseline, document(minutes="40 minutes"), document(sugar="150 g sugar"))
+    statuses = {item["field"]: (item["status"], item["default"], item["choices"]) for item in view["fields"]}
+    assert statuses["title"] == ("unchanged", "household", ["household"])
+    assert statuses["ingredients"] == ("household", "household", ["household"])
+    assert statuses["steps"] == ("incoming", "incoming", ["incoming", "household"])
+    assert view["conflicts"] == []
+    by_field = {item["field"]: item for item in view["fields"]}
+    assert by_field["ingredients"]["choices"] == ["household"]
+    assert compare(baseline, document(sugar="120 g sugar"), document(sugar="150 g sugar"))["conflicts"] == ["ingredients"]
+    same = compare(baseline, document(sugar="150 g sugar"), document(sugar="150 g sugar"))
+    same_field = {item["field"]: item for item in same["fields"]}["ingredients"]
+    assert (same_field["status"], same_field["default"], same_field["choices"]) == ("same", "household", ["household"])
+    conflict = {item["field"]: item for item in compare(baseline, document(sugar="120 g sugar"),
+                                                        document(sugar="150 g sugar"))["fields"]}["ingredients"]
+    assert (conflict["status"], conflict["default"], conflict["choices"]) == (
+        "conflict", None, ["incoming", "household"])
+
+
+def test_reused_operation_key_is_a_conflict_not_an_upstream_failure(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = approved_recipe(client, alice, remote)
+    remote.body = page(minutes="40 minutes")
+    response = refresh(client, alice, recipe, key="first")
+    assert response.status_code == 409
+    assert "fallback" not in str(response.json())
+
+
+def test_newer_proposal_supersedes_older(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = approved_recipe(client, alice, remote)
+    remote.body = page(minutes="40 minutes")
+    older = refresh(client, alice, recipe, key="older").json()
+    remote.body = page(minutes="45 minutes")
+    newer = refresh(client, alice, recipe, key="newer").json()
+    assert newer["import"]["id"] != older["import"]["id"]
+    assert client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json()["proposal"]["import"]["id"] == newer["import"]["id"]
+    closed = merge(client, alice, older, {"steps": "incoming"})
+    assert closed.status_code == 409

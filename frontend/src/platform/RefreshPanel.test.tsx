@@ -23,6 +23,7 @@ const proposal = {
         field: "title",
         status: "unchanged",
         default: "household",
+        choices: ["household"],
         incoming: ["Cake"],
         household: ["Cake"],
       },
@@ -30,6 +31,7 @@ const proposal = {
         field: "ingredients",
         status: "conflict",
         default: null,
+        choices: ["incoming", "household"],
         incoming: ["120 g sugar"],
         household: ["150 g sugar"],
       },
@@ -37,6 +39,7 @@ const proposal = {
         field: "steps",
         status: "incoming",
         default: "incoming",
+        choices: ["incoming", "household"],
         incoming: ["Bake for 40 minutes"],
         household: ["Bake for 30 minutes"],
       },
@@ -94,7 +97,8 @@ it("applies the chosen fields with the reviewed head and base revision", async (
       expect.objectContaining({ revision_id: "v2" }),
     ),
   );
-  const [path, method, body] = vi.mocked(request).mock.calls.at(-1)!;
+  const [path, method, body] =
+    vi.mocked(request).mock.calls[vi.mocked(request).mock.calls.length - 1]!;
   expect(path).toBe("/imports/p/merge");
   expect(method).toBe("POST");
   expect(body).toMatchObject({
@@ -118,4 +122,13 @@ it("cancels a proposal without changing the saved recipe", async () => {
     expect.objectContaining({ revision: "pv" }),
   );
   expect(onChange).not.toHaveBeenCalled();
+});
+
+it("reports an unchanged source without showing a proposal", async () => {
+  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  vi.mocked(request).mockResolvedValueOnce({ outcome: "unchanged" } as never);
+  fireEvent.click(await screen.findByRole("button", { name: "Check source" }));
+  await screen.findByText("Source unchanged.");
+  expect(screen.queryByRole("form", { name: "Source changes" })).toBeNull();
 });

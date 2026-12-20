@@ -75,7 +75,8 @@ def operation(engine, actor, key, payload, action):
         result = action(connection)
         execute(connection, """INSERT INTO import_operations VALUES (:actor, :key, :hash, :response)""",
                 actor=actor["id"], key=key, hash=fingerprint,
-                response=encode({k: result[k] for k in ("id", "revision", "state", "recipe_id")}))
+                response=encode({k: result[k] for k in ("id", "revision", "state", "recipe_id", "outcome")
+                                 if k in result}))
         return result
 
 
