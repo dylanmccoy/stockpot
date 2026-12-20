@@ -136,7 +136,8 @@ account or revision. Scope private drafts and clear them on sign-out.
 ### Queued inference
 
 [Worker.tick](../../backend/platform_app/worker.py) currently reads import stages.
-[P22A1](tickets/P22A1.md) adds a second source of work for jobs tied to a
+[P22A1a](tickets/P22A1a.md) persists owner claims.
+[P22A1b](tickets/P22A1b.md) adds a second source of work for jobs tied to a
 proposal, evaluation run or conversion. Use its owner registry for new tasks.
 Keep selection and supplemental notes on the existing import path.
 
