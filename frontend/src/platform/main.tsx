@@ -477,7 +477,11 @@ export function App() {
                           const graph = document.engineering;
                           const affected = graph?.actions.filter(a => field === "steps" ? a.step_id === removed
                             : a.inputs.some(i => i.source === "ingredient" && i.source_id === removed)) ?? [];
-                          if (affected.length && !window.confirm("Affected actions: " + affected.map(a => a.label).join(", ") + ". Keep as draft for repair?")) return;
+                          const allocations = affected.flatMap(a => a.inputs
+                            .filter(i => i.source === "ingredient" && (field === "steps" || i.source_id === removed))
+                            .map(i => a.label + " · " + (document.ingredients.find(l => l.id === i.source_id)?.text ?? "missing ingredient")));
+                          if (affected.length && !window.confirm("Affected actions: " + affected.map(a => a.label).join(", ")
+                            + (allocations.length ? "; allocations: " + allocations.join(", ") : "") + ". Keep as draft for repair?")) return;
                           setDocument({
                             ...document,
                             ...(graph && affected.length ? { engineering: { ...graph, complete: false } } : {}),

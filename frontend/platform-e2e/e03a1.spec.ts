@@ -44,12 +44,13 @@ test("a cook reviews, resumes and approves a conversion on a phone by keyboard",
   await expect(page.getByText("Draft saved.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Before approval" })).toContainText("Tick Complete graph");
 
+  await page.getByLabel("label", { exact: true }).nth(1).fill("Stir gently");
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).press("Enter");
   await page.getByRole("button", { name: "Butter sauce" }).press("Enter");
   await expect(page.getByLabel("Engineering actions")).toHaveCount(0);
   await page.getByRole("button", { name: "Convert to engineering" }).press("Enter");
-  await expect(page.getByLabel("label", { exact: true }).nth(1)).toHaveValue("Stir");
+  await expect(page.getByLabel("label", { exact: true }).nth(1)).toHaveValue("Stir gently");
   await page.getByLabel("Complete graph").press("Space");
   await page.getByRole("button", { name: "Save draft" }).press("Enter");
   await expect(page.getByRole("region", { name: "Resolved amounts" })).toContainText("remainder 40 g");
@@ -64,4 +65,10 @@ test("a cook reviews, resumes and approves a conversion on a phone by keyboard",
   await page.getByRole("button", { name: "Load library" }).press("Enter");
   await page.getByRole("button", { name: "Butter sauce" }).press("Enter");
   await expect(page.getByLabel("Engineering actions")).toContainText("100 g butter (remainder)");
+
+  // Removing a line in the recipe editor names the actions and allocations it would break.
+  await page.getByRole("button", { name: "Edit recipe" }).press("Enter");
+  const warned = page.waitForEvent("dialog").then(async dialog => { await dialog.dismiss(); return dialog.message(); });
+  await page.getByRole("button", { name: "Remove", exact: true }).first().press("Enter");
+  expect(await warned).toContain("Affected actions: Melt, Stir gently; allocations: Melt · 100 g butter, Stir gently · 100 g butter.");
 });

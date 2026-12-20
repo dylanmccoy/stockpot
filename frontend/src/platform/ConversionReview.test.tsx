@@ -137,6 +137,35 @@ test("a draft saved elsewhere lets the cook keep their edits", async () => {
   expect(screen.getAllByLabelText("label")[0]).toHaveValue("Melt gently");
 });
 
+test("reloading before choosing still warns about the draft saved elsewhere", async () => {
+  let current = conversion;
+  serve({ "GET /recipes/r/conversions": () => [current] });
+  const user = userEvent.setup();
+  const view = show();
+  await screen.findByRole("region", { name: "Source" });
+  await user.type(screen.getAllByLabelText("label")[0], " gently");
+  view.unmount();
+  current = { ...conversion, version: 2 };
+  const second = show();
+  await screen.findByRole("button", { name: "Keep my edits" });
+  second.unmount();
+  show();
+  await screen.findByRole("button", { name: "Keep my edits" });
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+});
+
+test("a recipe that will not reload after approval is not reported as a failed save", async () => {
+  serve({ "GET /recipes/r/conversions": () => [conversion],
+    "POST /conversions/c/decision": () => ({ ...conversion, state: "approved" }),
+    "GET /recipes/r": () => { throw new TypeError("offline"); } });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Approve and save recipe" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The recipe was saved but could not be reloaded");
+  expect(screen.getByRole("status")).toHaveTextContent("Approved and saved.");
+  expect(screen.queryByRole("button", { name: "Start conversion draft" })).not.toBeInTheDocument();
+});
+
 test("an expired session signs out", async () => {
   serve({ "GET /recipes/r/conversions": () => { throw new RequestError("Sign in required", 401); } });
   const onUnauthorized = vi.fn();

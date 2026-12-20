@@ -20,7 +20,7 @@ export type Conversion = {
   applied_revision: string | null;
 };
 
-const MARKER = / ?\[([A-Za-z0-9_-]{1,12})\]/g;
+const MARKER = /\s*\[([A-Za-z0-9_-]{1,12})\]/g;
 
 /** A reference nothing links to any more is removed, keeping the source's own brackets. */
 export function dropUnlinkedReferences(document: Document, source: Document): Document {
@@ -85,7 +85,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     catch (e) {
       const detail = e instanceof RequestError ? e.detail as { message?: string; version?: number } | undefined : undefined;
       if (detail?.message === "Recipe changed") {
-        setError("The recipe changed since this draft was pinned. Your edits are preserved here. Cancel this draft and start a new one on the latest revision.");
+        setError("The recipe changed since this draft was pinned. Your edits are preserved here. A new draft starts from the saved recipe, so copy what you need before cancelling this one.");
       } else {
         setError(e instanceof Error ? e.message : "Request failed");
         if (detail?.version && review) {
@@ -100,12 +100,12 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   }
 
   function open(next: Conversion | null) {
-    setReview(next);
-    setElsewhere(null);
-    if (!next) { setDocument(null); return; }
-    const cached = readPrivateDraft<{ document: Document; version: number }>("conversion:" + next.id, "draft", token);
-    setDocument(cached?.value.document ?? next.document);
-    if (cached && cached.value.version !== next.version) setElsewhere(next);
+    const cached = next && readPrivateDraft<{ document: Document; version: number }>("conversion:" + next.id, "draft", token);
+    const behind = !!cached && cached.value.version !== next!.version;
+    // Edits keep the version they started from until the cook chooses, so a reload asks again.
+    setReview(next && behind ? { ...next, version: cached.value.version } : next);
+    setDocument(cached?.value.document ?? next?.document ?? null);
+    setElsewhere(behind ? next : null);
   }
 
   useEffect(() => {
@@ -155,8 +155,14 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
       setStatus(decision === "reject" ? "Proposal rejected. The recipe is unchanged." : "Draft cancelled. The recipe is unchanged.");
       return;
     }
-    const saved = await send<Recipe>("/recipes/" + recipe.id);
-    if (saved) onApproved(saved);
+    setStatus("Approved and saved.");
+    setLoaded(false);
+    try {
+      const saved = await send<Recipe>("/recipes/" + recipe.id);
+      if (saved) onApproved(saved);
+    } catch {
+      setError("The recipe was saved but could not be reloaded. Close the review to reload it.");
+    }
   }
 
   const source = review?.source;

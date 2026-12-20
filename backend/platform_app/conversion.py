@@ -26,6 +26,13 @@ VULGAR = {"¼": "1/4", "½": "1/2", "¾": "3/4", "⅓": "1/3", "⅔": "2/3",
           "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8"}
 NUMBER = re.compile(r"(?<![\d./])(?:(\d+)\s*(?=[¼½¾⅓⅔⅛⅜⅝⅞])|(\d+)\s+(?=\d+/\d+))?"
                     r"(\d+/[1-9]\d*|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])(\s*(?:hours?|hrs?|h)\b)?")
+COUNTS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+# Amounts and times written out, rewritten as digits before NUMBER reads them. Order matters.
+SPELLED = [(r"\bhalf an hour\b", "30 minutes"), (r"\bquarter of an hour\b", "15 minutes"),
+           (r"\ban hour and a half\b", "90 minutes"), (r"\ban hour\b", "1 hour"),
+           (r"\bthree[ -]quarters\b", "3/4"), (r"\btwo[ -]thirds\b", "2/3"),
+           (r"\b(?:a|one)[ -]quarter\b|\bquarter of\b", "1/4"), (r"\b(?:a|one)[ -]third\b|\bthird of\b", "1/3"),
+           *((rf"\b{word}\b", str(value)) for value, word in enumerate(COUNTS, 1))]
 
 
 class Create(StrictModel):
@@ -52,9 +59,19 @@ def _wording(document):
     kept.pop("engineering", None)
     markers = []
     for step in kept["steps"]:
-        markers.append(Counter(MARKER.findall(step["text"])))
-        step["text"] = MARKER.sub("", step["text"]).strip()
+        step["text"], placed = _placed(step["text"])
+        markers.append(placed)
     return kept, markers
+
+
+def _placed(text):
+    """Step text without markers, and where in that text each marker sat."""
+    plain, markers, end = "", Counter(), 0
+    for match in MARKER.finditer(text):
+        plain += text[end:match.start()]
+        markers[(len(plain.strip()), match[1])] += 1
+        end = match.end()
+    return (plain + text[end:]).strip(), markers
 
 
 def keeps_wording(source, document):
@@ -66,18 +83,24 @@ def keeps_wording(source, document):
 def stated_numbers(value):
     """Numbers written in source prose. Hours are also counted as minutes."""
     found = set()
-    for whole_vulgar, whole_slash, number, hours in NUMBER.findall(value or ""):
+    value = value or ""
+    half = re.search(r"\bhalf\b", value, re.I)
+    for pattern, digits in SPELLED:
+        value = re.sub(pattern, digits, value, flags=re.I)
+    for whole_vulgar, whole_slash, number, hours in NUMBER.findall(value):
         amount = Fraction(VULGAR.get(number, number)) + int(whole_vulgar or whole_slash or 0)
         found.add(amount)
         if hours:
             found.add(amount * 60)
-    if re.search(r"\bhalf\b", value or "", re.I):
+    if half:
         found.add(Fraction(1, 2))
     return found
 
 
 def _has_exact_amount(line):
     interpretation = line.get("interpretation") or {}
+    if interpretation.get("source_text") not in (None, line["text"]):
+        return False  # The reading describes wording the line no longer has.
     if line.get("unresolved") or interpretation.get("needs_review") or interpretation.get("unresolved"):
         return False
     requirements = interpretation.get("requirements") or []
@@ -89,6 +112,47 @@ def _has_exact_amount(line):
     return bool(requirements) and all(
         choice["amount"].get("value") or choice["amount"].get("sum")
         for requirement in requirements for choice in requirement["choices"])
+
+
+def _share(item):
+    """The typed part of an ingredient an input takes: whether it is a fraction, and how much."""
+    amount = item.get("quantity") or item.get("fraction")
+    if item.get("remainder") or amount is None:
+        return None
+    return bool(item.get("fraction")), Fraction(amount)
+
+
+def _unstated(item, uses, totals, stated):
+    """A share that is not the ingredient's one whole use and that the step does not write."""
+    share = _share(item)
+    if share is None:
+        return False
+    fraction, number = share
+    key = (item["source"], item["source_id"])
+    whole = uses[key] == 1 and number == (1 if fraction else totals.get(key[1]))
+    return not whole and number not in stated
+
+
+def invented_splits(source, document):
+    """Shares that neither the source step nor the source's own saved graph gives.
+
+    Returns (step number, amount as typed) pairs.
+    """
+    graph = document.get("engineering") or {"totals": [], "actions": []}
+    totals = {total["ingredient_id"]: Fraction(total["quantity"]) for total in graph["totals"]}
+    uses = Counter((i["source"], i["source_id"]) for a in graph["actions"] for i in a["inputs"])
+    saved = {(a["step_id"], i["source_id"], _share(i))
+             for a in (source.get("engineering") or {}).get("actions", []) for i in a["inputs"]}
+    steps = {line["id"]: (number, stated_numbers(MARKER.sub("", line["text"])))
+             for number, line in enumerate(source.get("steps", []), 1)}
+    found = []
+    for action in graph["actions"]:
+        number, stated = steps.get(action["step_id"], (0, set()))
+        for item in action["inputs"]:
+            if (item["source"] == "ingredient" and _unstated(item, uses, totals, stated)
+                    and (action["step_id"], item["source_id"], _share(item)) not in saved):
+                found.append((number, item.get("quantity") or item.get("fraction")))
+    return found
 
 
 def field_warnings(document):
@@ -143,15 +207,10 @@ def field_warnings(document):
                 flag("allocation", field, label, "The linked ingredient is missing.")
                 continue
             subject = f"{label} · {line['text']}"
-            amount = item.get("quantity") or item.get("fraction")
-            if item.get("remainder"):
-                continue
-            if amount is not None:
-                number = Fraction(amount)
-                whole = uses[key] == 1 and number == (1 if item.get("fraction") else totals.get(key[1]))
-                if not whole and number not in stated:
-                    flag("allocation", field, subject, f"{amount} is not stated in the source step.")
-            elif uses[key] > 1:
+            if _unstated(item, uses, totals, stated):
+                amount = item.get("quantity") or item.get("fraction")
+                flag("allocation", field, subject, f"{amount} is not stated in the source step.")
+            elif uses[key] > 1 and _share(item) is None and not item.get("remainder"):
                 flag("allocation", field, subject, "The amount for this use is unknown.")
         for output in action["outputs"]:
             field = f"{base}.outputs.{output['id']}"
@@ -180,6 +239,8 @@ def blockers(source, document):
         return found + ["Add at least one action."]
     if not graph["complete"]:
         found.append("Tick Complete graph when every link is reviewed.")
+    found.extend(f"Step {number}: {amount} is not stated in the source step. Use the source's amounts or a remainder."
+                 for number, amount in invented_splits(source, document))
     declared = {item.get("reference") for a in graph["actions"] for item in a["inputs"] + a["outputs"]}
     originals = {line["id"]: Counter(MARKER.findall(line["text"])) for line in source.get("steps", [])}
     for number, step in enumerate(document["steps"], 1):
@@ -197,10 +258,10 @@ def blockers(source, document):
     return found
 
 
-def allocations(document):
-    """Resolved amounts, only when the whole graph conserves its totals."""
+def allocations(source, document):
+    """Resolved amounts, only when the graph conserves its totals without inventing a split."""
     graph = document.get("engineering")
-    if not graph:
+    if not graph or invented_splits(source, document):
         return []
     try:
         _check_complete(document)
@@ -247,7 +308,7 @@ def read(connection, actor, conversion_id):
             "provenance": json.loads(row["provenance"]), "document": document,
             "warnings": json.loads(row["warnings"]),
             "blockers": blockers(source, document) if row["state"] == "review" else [],
-            "allocations": allocations(document), "applied_revision": row["applied_revision"]}
+            "allocations": allocations(source, document), "applied_revision": row["applied_revision"]}
 
 
 def listing(connection, actor, recipe_id):

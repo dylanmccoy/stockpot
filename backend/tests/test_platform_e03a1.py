@@ -1,4 +1,5 @@
 """Engineering conversion reviews stay apart from the recipe until approved."""
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
 from pathlib import Path
@@ -512,3 +513,96 @@ def test_replay():
     print(json.dumps(first, indent=2, sort_keys=True))
     assert first == replay(corpus)
     assert first["dataset"] == "e03a1-1"
+
+
+def test_unstated_split_is_rejected(client):
+    """A conserving split is still fabricated when the source gives no amount."""
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Add some butter.", "Then add the rest.")))
+    for index, document in enumerate([butter_split(recipe, "50"), butter_split(recipe, "50", second="50")]):
+        conversion = start(client, auth, recipe, document, key=f"open-{index}").json()
+        assert conversion["allocations"] == []
+        assert any("50 is not stated" in reason for reason in conversion["blockers"])
+        assert decide(client, auth, conversion, key=f"no-{index}").status_code == 422
+    assert recipe_now(client, auth, recipe) == recipe
+
+
+@pytest.mark.parametrize("step,amount", [
+    ("Melt a quarter of the butter.", {"fraction": "1/4"}),
+    ("Melt two thirds of the butter.", {"fraction": "2/3"}),
+    ("Melt half the butter.", {"fraction": "1/2"}),
+])
+def test_amounts_written_in_words(client, step, amount):
+    auth = register(client)
+    recipe = save(client, auth, butter_document((step, "Stir in the rest.")))
+    document = butter_split(recipe, first=None)
+    document["engineering"]["actions"][0]["inputs"][0].update(amount)
+    assert start(client, auth, recipe, document).json()["blockers"] == []
+
+
+def test_saved_allocations_count_as_stated(client):
+    """A graph already in the source revision is not treated as invented."""
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Add some butter.", "Then add the rest.")))
+    authored = client.put("/api/recipes/" + recipe["id"], headers=auth, json={
+        "operation_id": "authored", "base_revision": recipe["revision_id"],
+        "document": butter_split(recipe, "50")}).json()
+    conversion = start(client, auth, authored, authored["document"]).json()
+    assert conversion["blockers"] == []
+
+
+def test_word_durations_and_stale_readings(client):
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Stew", "ingredients": [{"text": "100 g butter", "interpretation": {
+        "source_text": "200 g butter", "requirements": [{"choices": [{"food": "butter", "amount": {"value": "200", "unit": "g"}}]}]}}],
+        "steps": [{"text": "Simmer for half an hour."}, {"text": "Rest for an hour."}]})
+    document = draft(recipe)
+    simmer, rest = (line["id"] for line in document["steps"])
+    document["engineering"]["actions"] = [
+        {"id": "s", "step_id": simmer, "label": "Simmer", "passive_minutes": "30"},
+        {"id": "r", "step_id": rest, "label": "Rest", "passive_minutes": "60", "prerequisites": ["s"]}]
+    warnings = start(client, auth, recipe, document).json()["warnings"]
+    assert [w for w in warnings if w["kind"] == "duration"] == []
+    assert [w["field"] for w in warnings if w["kind"] == "reading"] == [
+        "ingredients." + recipe["document"]["ingredients"][0]["id"]]
+
+
+def test_source_markers_stay_in_place(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Melt 60 g butter.", "Stir in the rest [Z].")))
+    conversion = start(client, auth, recipe).json()
+    moved = butter_split(recipe)
+    moved["steps"][1]["text"] = "Stir [Z] in the rest."
+    assert change(client, auth, conversion, moved, key="moved").status_code == 422
+    appended = butter_split(recipe)
+    appended["steps"][1]["text"] += " [A]"
+    assert change(client, auth, conversion, appended, key="appended").status_code == 200
+
+
+def test_concurrent_decisions_append_once(client, app):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe, butter_split(recipe)).json()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        approvals = list(pool.map(lambda n: decide(client, auth, conversion, key=f"approve-{n % 2}"), range(4)))
+    assert [response.status_code for response in approvals] == [200] * 4
+    assert len({response.json()["applied_revision"] for response in approvals}) == 1
+    assert recipe_now(client, auth, recipe)["number"] == 2
+    with app.state.engine.connect() as connection:
+        events = connection.execute(text("""SELECT count(*) FROM observations
+            WHERE json_extract(envelope, '$.action') = 'conversion.approved'""")).scalar_one()
+    assert events == 1
+
+
+def test_edit_racing_approval(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe, butter_split(recipe)).json()
+    relabelled = butter_split(recipe)
+    relabelled["engineering"]["actions"][0]["label"] = "Melt gently"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        edit = pool.submit(change, client, auth, conversion, relabelled)
+        approval = pool.submit(decide, client, auth, conversion)
+    assert sorted([edit.result().status_code, approval.result().status_code]) == [200, 409]
+    number = recipe_now(client, auth, recipe)["number"]
+    assert number == (2 if approval.result().status_code == 200 else 1)
