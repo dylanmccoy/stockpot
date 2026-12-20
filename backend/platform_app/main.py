@@ -510,14 +510,9 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             with read_transaction(engine) as connection:
                 components.validate_links(connection, actor, payload.recipe_id, normalized)
         except (InterchangeError, HTTPException) as exc:
-            if isinstance(exc, InterchangeError):
-                errors = exc.errors
-            else:
-                message = exc.detail["message"] if isinstance(exc.detail, dict) else exc.detail
-                errors = [{"path": "components", "message": message, "hint": "Repair the outputs or linked recipes."}]
             return {
                 "valid": False,
-                "errors": errors,
+                "errors": exc.errors if isinstance(exc, InterchangeError) else [components.preview_error(exc)],
                 "mode": "edit",
                 "conflict": conflict,
                 "current_revision": current["revision_id"],

@@ -159,6 +159,12 @@ test("names the recipes that rely on this one before an output changes", async (
   expect(screen.queryByText(/Dropped/)).not.toBeInTheDocument();
 });
 
+test("says so when it cannot check which recipes rely on this one", async () => {
+  vi.mocked(request).mockImplementationOnce((async () => { throw new Error("Offline"); }) as typeof request);
+  render(<Editor initial={{ ...parentDocument, outputs: [output] }} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not check which recipes link here: Offline");
+});
+
 test("asks only what decides a flag and clears a failure once a check succeeds", async () => {
   vi.mocked(request).mockImplementationOnce((async () => { throw new Error("Offline"); }) as typeof request);
   const user = userEvent.setup();

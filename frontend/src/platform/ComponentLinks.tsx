@@ -165,7 +165,7 @@ function FoodPicker({ foodId, onChange, onUnauthorized }: {
 /** Recipes whose current links would notice a change to this recipe's outputs. */
 function useParents(recipeId: string | undefined, onUnauthorized?: () => void) {
   const [titles, setTitles] = useState<string[]>([]);
-  const [, fail] = useFailure(onUnauthorized);
+  const [error, fail] = useFailure(onUnauthorized);
   useEffect(() => {
     if (!recipeId) return;
     let active = true;
@@ -175,7 +175,7 @@ function useParents(recipeId: string | undefined, onUnauthorized?: () => void) {
       .catch(e => { if (active && same()) fail(e); });
     return () => { active = false; };
   }, [recipeId, fail]);
-  return titles;
+  return { titles, error };
 }
 
 export function ComponentLinks({ document: doc, recipeId, onChange, onUnauthorized }: {
@@ -188,7 +188,7 @@ export function ComponentLinks({ document: doc, recipeId, onChange, onUnauthoriz
   const { error, stateOf } = useLinkStates(uses, onUnauthorized);
   // Only an output that was already saved when editing began can have recipes relying on it.
   const [published] = useState(() => outputs.some(o => !o.id.startsWith("temp:")));
-  const parents = useParents(published ? recipeId : undefined, onUnauthorized);
+  const { titles: parents, error: parentsError } = useParents(published ? recipeId : undefined, onUnauthorized);
   function setEntries<K extends "outputs" | "components">(field: K, list: NonNullable<Document[K]>) {
     const next = { ...doc, [field]: list };
     if (!list.length) delete next[field];
@@ -215,6 +215,7 @@ export function ComponentLinks({ document: doc, recipeId, onChange, onUnauthoriz
     <p>An output is what one batch makes. Leave both yield fields blank if the amount is unknown.</p>
     {!!parents.length &&
       <p><strong>Linked by {parents.join(", ")}.</strong> Changing or removing an output asks them to review.</p>}
+    {parentsError && <p role="alert">Could not check which recipes link here: {parentsError}</p>}
     {outputs.map(output => <fieldset key={output.id}>
       <legend>{output.label || "Output"}</legend>
       <label>Output label <input required maxLength={300} value={output.label}

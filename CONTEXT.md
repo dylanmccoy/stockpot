@@ -77,8 +77,8 @@ recipes can link to. Distinct from the intermediate result of a single action
 and from a prepared output, which is what a cook actually produced.
 
 **Linked recipe**:
-A recipe that uses an amount of another household recipe's output, pinned to
-the child revision that was reviewed.
+The child recipe whose output another household recipe uses. The parent keeps
+the amount it needs and the child revision it last reviewed.
 
 **Working plan**:
 The chosen dishes, scaled amounts, substitutions and sourcing decisions for one cook.

@@ -50,6 +50,12 @@ class RecipeOutput(ComponentModel):
     yield_: Measure | None = Field(default=None, alias="yield")
 
 
+def require_whole_link(link):
+    if len({value is None for value in (link.recipe_id, link.revision_id, link.output_id)}) != 1:
+        raise ValueError("A link names a recipe, its reviewed revision and an output")
+    return link
+
+
 class ComponentUse(Measure):
     """One use of a child output. No recipe means the link needs relinking."""
 
@@ -62,9 +68,7 @@ class ComponentUse(Measure):
 
     @model_validator(mode="after")
     def whole_link(self):
-        if len({value is None for value in (self.recipe_id, self.revision_id, self.output_id)}) != 1:
-            raise ValueError("A link names a recipe, its reviewed revision and an output")
-        return self
+        return require_whole_link(self)
 
 
 # The document lists this module owns, each with the keys that only mean something
@@ -113,6 +117,13 @@ def identify(entries, previous):
     return entries
 
 
+def preview_error(refusal):
+    """A save this module would refuse, in the shape the interchange preview lists."""
+    detail = refusal.detail
+    return {"path": "outputs and components", "hint": "Repair the outputs or linked recipes.",
+            "message": detail["message"] if isinstance(detail, dict) else detail}
+
+
 def validate_links(connection, actor, recipe_id, document):
     """Check every reference a revision is about to hold, inside the writing transaction."""
     from platform_app.catalog import visible
@@ -151,6 +162,10 @@ class LinkQuestion(BaseModel):
     revision_id: str | None = Field(default=None, max_length=128)
     output_id: str | None = Field(default=None, max_length=128)
     unit: str = Field(default="", max_length=40)
+
+    @model_validator(mode="after")
+    def whole_link(self):
+        return require_whole_link(self)
 
 
 class Review(ComponentModel):

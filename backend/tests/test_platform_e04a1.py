@@ -529,3 +529,18 @@ def test_review_needs_only_the_link_and_its_unit(client):
     child = create(client, auth, "child", made("Sauce"))
     link = {k: v for k, v in use(child).items() if k not in ("label", "amount")}
     assert review(client, auth, link)[0]["flags"] == []
+    half = {key: value for key, value in link.items() if key != "output_id"}
+    assert client.post("/api/components/review", headers=auth, json={"components": [half]}).status_code == 422
+
+
+def test_a_prompt_response_that_saving_would_refuse_does_not_validate(client):
+    auth = register(client)
+    stock, _, lasagna = chain(client, auth)
+    exported = client.post(url(stock) + "/prompt-exchanges", headers=auth,
+                           json={"operation_id": "export-stock"}).json()
+    payload = json.loads(client.get(url(stock) + "/export?format=json", headers=auth).json()["content"])
+    answer = json.dumps({**payload, "components": [use(lasagna)]})
+    checked = client.post("/api/prompt-exchanges/" + exported["id"] + "/validate", headers=auth,
+                          json={"format": "json", "response": answer}).json()
+    assert not checked["valid"] and "cycle" in checked["errors"][0]["message"], checked
+    assert checked["exchange"]["state"] == "exported"
