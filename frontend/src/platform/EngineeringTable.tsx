@@ -57,8 +57,11 @@ export function EngineeringTable({
   if (!graph.complete) {
     return (
       <p role="status">
-        Draft graph. Traditional prose is shown; repair the links in Engineering
-        actions to see the table.
+        Draft graph. Traditional prose is shown.{" "}
+        <a href="#engineering-actions">
+          Repair the links in Engineering actions
+        </a>{" "}
+        to see the table.
       </p>
     );
   }
@@ -100,8 +103,14 @@ export function EngineeringTable({
       remainder?: boolean;
       quantity?: string;
     },
+    occurrence: number,
   ) => {
-    const resolved = amountFor(actionId, input.source, input.source_id, 0);
+    const resolved = amountFor(
+      actionId,
+      input.source,
+      input.source_id,
+      occurrence,
+    );
     const unit = unitOf(input.source, input.source_id);
     if (resolved === undefined)
       return input.remainder
@@ -230,17 +239,28 @@ export function EngineeringTable({
                       .filter((c) => c.row === r)
                       .flatMap((c) => {
                         const action = actionById.get(c.actionId)!;
-                        return action.inputs
-                          .filter((i) => i.source === "ingredient")
-                          .map((input, n) => {
-                            const amount = rowAmount(action.id, input);
-                            return (
-                              <li key={c.actionId + ":" + n}>
-                                {label(input.source, input.source_id)}
-                                {amount && " · " + amount}
-                              </li>
-                            );
-                          });
+                        return action.inputs.flatMap((input, idx) => {
+                          if (input.source !== "ingredient") return [];
+                          // Occurrence counts earlier uses of the same ingredient in this action.
+                          const occurrence = action.inputs
+                            .slice(0, idx)
+                            .filter(
+                              (j) =>
+                                j.source === input.source &&
+                                j.source_id === input.source_id,
+                            ).length;
+                          const amount = rowAmount(
+                            action.id,
+                            input,
+                            occurrence,
+                          );
+                          return [
+                            <li key={c.actionId + ":" + idx}>
+                              {label(input.source, input.source_id)}
+                              {amount && " · " + amount}
+                            </li>,
+                          ];
+                        });
                       })}
                   </ul>
                 </th>

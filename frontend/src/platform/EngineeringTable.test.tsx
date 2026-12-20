@@ -224,3 +224,48 @@ test("a same-row skip is described in the cell", () => {
     screen.getByText(/Connects from Crack across stages/),
   ).toBeInTheDocument();
 });
+
+test("a repeated ingredient in one action shows each allocation's own amount", () => {
+  const doc: Document = {
+    version: 1,
+    title: "Split",
+    ingredients: [{ id: "flour", text: "100 g flour" }],
+    steps: [{ id: "s", text: "Measure" }],
+    engineering: {
+      complete: true,
+      totals: [{ ingredient_id: "flour", quantity: "100", unit: "g" }],
+      actions: [
+        {
+          id: "a",
+          step_id: "s",
+          label: "Measure",
+          prerequisites: [],
+          inputs: [
+            { source: "ingredient", source_id: "flour", quantity: "60" },
+            { source: "ingredient", source_id: "flour", remainder: true },
+          ],
+          outputs: [],
+        },
+      ],
+    },
+  };
+  const scaled: ScaledInput[] = [
+    {
+      action_id: "a",
+      source: "ingredient",
+      source_id: "flour",
+      resolved_quantity: "120",
+    },
+    {
+      action_id: "a",
+      source: "ingredient",
+      source_id: "flour",
+      resolved_quantity: "80",
+      remainder: true,
+    },
+  ];
+  render(<EngineeringTable document={doc} scaled={scaled} scale="2" />);
+  const header = screen.getAllByRole("rowheader")[0];
+  expect(header).toHaveTextContent("100 g flour · 120 g");
+  expect(header).toHaveTextContent("100 g flour · 80 g (remainder)");
+});

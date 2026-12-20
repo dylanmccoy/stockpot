@@ -114,6 +114,9 @@ test("a draft graph keeps prose and explains the repair", async () => {
     </RecipeFormat>,
   );
   expect(screen.getByRole("status")).toHaveTextContent("Draft graph");
+  expect(
+    screen.getByRole("link", { name: /Repair the links/ }),
+  ).toHaveAttribute("href", "#engineering-actions");
   expect(screen.getByText("Prose")).toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Recipe format" })).toBeNull();
 });
