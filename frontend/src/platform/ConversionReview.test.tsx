@@ -285,3 +285,28 @@ test("an approval that answers after the review closed updates nothing", async (
   expect(onApproved).not.toHaveBeenCalled();
   expect(calls("GET").map(call => call[0])).toEqual(["/recipes/r/conversions"]);
 });
+
+test("the last state follows the draft that was just closed", async () => {
+  serve({ "GET /recipes/r/conversions": () => [{ ...conversion, state: "rejected" }],
+    "POST /recipes/r/conversions": () => conversion,
+    "POST /conversions/c/decision": () => ({ ...conversion, state: "cancelled" }) });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Start conversion draft" }));
+  await user.click(await screen.findByRole("button", { name: "Cancel draft" }));
+  expect(await screen.findByText("The last review was cancelled.")).toBeInTheDocument();
+  expect(screen.queryByText("The last review was rejected.")).not.toBeInTheDocument();
+});
+
+test("marking the same passage twice keeps one", async () => {
+  serve({ "GET /recipes/r/conversions": () => [twoButters] });
+  const user = userEvent.setup();
+  show();
+  const mark = await screen.findByRole("group", { name: "Mark the passage that states an amount" });
+  for (let i = 0; i < 2; i++) {
+    await user.selectOptions(within(mark).getByLabelText("Amount of"), "butter");
+    await user.selectOptions(within(mark).getByLabelText("Source line"), "melt");
+    await user.click(within(mark).getByRole("button", { name: "Mark passage" }));
+  }
+  expect(screen.getAllByRole("button", { name: /^Remove marked passage/ })).toHaveLength(1);
+});

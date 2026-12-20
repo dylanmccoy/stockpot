@@ -160,9 +160,9 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     void run(async () => {
       const items = await send<Conversion[]>("/recipes/" + recipe.id + "/conversions");
       if (!items) return;
-      const pending = items.find(item => item.state === "review") ?? null;
-      setEnded(pending ? "" : items[0]?.state ?? "");
-      open(pending);
+      const unfinished = items.find(item => item.state === "review") ?? null;
+      setEnded(unfinished ? "" : items[0]?.state ?? "");
+      open(unfinished);
       setLoaded(true);
     });
     return () => { mounted.current = false; running.current = false; };
@@ -201,6 +201,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");
     open(null);
+    setEnded(next.state);
     if (decision !== "approve") {
       setStatus(decision === "reject" ? "Proposal rejected. The recipe is unchanged." : "Draft cancelled. The recipe is unchanged.");
       return;
@@ -263,7 +264,8 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
           {marks(line.id!)}
         </li>)}</ol>
       </section>
-      <PassageMarker key={review.id} source={source} onMark={mark => setPassages([...passages, mark])} />
+      <PassageMarker key={review.id} source={source} onMark={mark => setPassages([
+        ...passages.filter(item => JSON.stringify(item) !== JSON.stringify(mark)), mark])} />
       <section aria-label="Proposal">
         <h3>Proposal</h3>
         <EngineeringEditor document={document} flags={dirty ? [] : review.warnings}
