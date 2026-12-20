@@ -221,7 +221,7 @@ def read_recipe(connection, actor, recipe_id):
     result = {"id": row["id"], "revision_id": row["revision_id"],
               "number": row["number"], "document": json.loads(row["document"])}
     origin = one(connection, """SELECT id FROM imports WHERE recipe_id = :id
-        AND household_id = :household""", id=recipe_id, household=actor["household_id"])
+        AND household_id = :household ORDER BY rowid DESC LIMIT 1""", id=recipe_id, household=actor["household_id"])
     if row["archived"]:
         result["archived"] = True
     if row["source_revision_id"]:

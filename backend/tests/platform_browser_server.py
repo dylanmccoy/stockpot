@@ -16,10 +16,19 @@ import platform_app.main as platform_main
 from tests.fake_queue import FakeQueue
 
 
+CAKE_FETCHES = {"count": 0}
+
+
 def fixture_fetch(url):
     if url == "https://recipes.example/soup":
         return (b"<h1>Soup</h1><h2>Ingredients</h2><ul><li>Salt</li></ul>"
                 b"<h2>Steps</h2><p>Simmer</p>", "text/html", url)
+    if url == "https://recipes.example/cake":
+        # First fetch is the import. Later fetches are the upstream source after a time change.
+        CAKE_FETCHES["count"] += 1
+        step = b"Simmer" if CAKE_FETCHES["count"] == 1 else b"Simmer gently"
+        return (b"<h1>Cake</h1><h2>Ingredients</h2><ul><li>Salt</li></ul>"
+                b"<h2>Steps</h2><p>" + step + b"</p>", "text/html", url)
     raise FetchError("The page is blocked. Paste it instead.")
 
 

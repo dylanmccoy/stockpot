@@ -99,7 +99,45 @@ def read_import(connection, actor, import_id):
             "evidence": json.loads(run["evidence"])}
 
 
-def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None, inference=None):
+def extract_document(raw, media_type, origin, selected=0):
+    """Deterministic extraction of one candidate, normalized as a reviewable draft."""
+    document, evidence = extract_cards(raw, media_type, origin)
+    if selected:
+        candidates = evidence.get("candidates", [])
+        if selected >= len(candidates):
+            raise ValueError("Candidate not found")
+        document = candidates[selected]["document"]
+        evidence["selected"] = selected
+    return normalize(Document.model_validate(promote_group_labels(document)), None), evidence
+
+
+def fresh_copy(document):
+    """Approved recipes own fresh line and group identities. The reviewed snapshot stays immutable."""
+    copied = json.loads(encode(document))
+    for field, group_field in (
+        ("ingredients", "ingredient_groups"),
+        ("steps", "instruction_groups"),
+    ):
+        remap = {}
+        for group in copied.get(group_field, []):
+            old_id = group["id"]
+            temp_id = "temp:" + uid()
+            remap[old_id] = temp_id
+            group["id"] = temp_id
+        for line in copied[field]:
+            line["id"] = None
+            if line.get("interpretation"):
+                for requirement in line["interpretation"]["requirements"]:
+                    requirement["id"] = None
+                    for choice in requirement["choices"]:
+                        choice["id"] = None
+            if line.get("group") in remap:
+                line["group"] = remap[line["group"]]
+    return copied
+
+
+def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None, inference=None,
+            refresh_of=None, selected=0):
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(422, "Source must contain between 1 byte and 20 MB")
     if media_type not in ("text/plain", "text/html"):
@@ -108,8 +146,9 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
     origin = origin_url(origin)
     digest = hashlib.sha256(raw).hexdigest()
     try:
-        document, evidence = extract_cards(raw, media_type, origin)
-        document = normalize(Document.model_validate(promote_group_labels(document)), None)
+        document, evidence = extract_document(raw, media_type, origin, selected)
+        if refresh_of:
+            evidence["refresh_of"] = refresh_of
         if method == "url" and not any(c["document"]["ingredients"] or c["document"]["steps"]
                                         for c in evidence.get("candidates", [])):
             raise ValueError("No recipe content was found. Paste the recipe instead.")
@@ -183,27 +222,7 @@ def review(engine, actor, import_id, payload, kind):
                 raise HTTPException(422, "Review the conflicting source evidence before approval")
             # The recipe, decision and observation commit together under the same write lock.
             # Saved recipes own fresh line identities. The reviewed snapshot remains immutable.
-            copied = json.loads(encode(current["document"]))
-            for field, group_field in (
-                ("ingredients", "ingredient_groups"),
-                ("steps", "instruction_groups"),
-            ):
-                remap = {}
-                for group in copied.get(group_field, []):
-                    old_id = group["id"]
-                    temp_id = "temp:" + uid()
-                    remap[old_id] = temp_id
-                    group["id"] = temp_id
-                for line in copied[field]:
-                    line["id"] = None
-                    if line.get("interpretation"):
-                        for requirement in line["interpretation"]["requirements"]:
-                            requirement["id"] = None
-                            for choice in requirement["choices"]:
-                                choice["id"] = None
-                    if line.get("group") in remap:
-                        line["group"] = remap[line["group"]]
-            document = Document.model_validate(copied)
+            document = Document.model_validate(fresh_copy(current["document"]))
             saved = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
                                                    document=document), connection=connection)
             execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
