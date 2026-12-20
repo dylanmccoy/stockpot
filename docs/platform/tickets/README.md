@@ -2,15 +2,15 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Implementation](../implementation.md) · [Testing](../testing.md)
 
-At `origin/main` `7069545`, **25 of 85 tickets merged**. Of 54 planned tickets, **7 are ready** and 47 await prerequisites. Six more are deferred. Assign one row per session. Recheck the branch before starting.
+At `origin/main` `8bba349`, **27 of 85 tickets merged**. Of 52 planned tickets, **7 are ready** and 45 await prerequisites. Six more are deferred. Assign one row per session. Recheck the branch before starting.
 
-Merged records a landed PR. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff). Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row, the ready list and the [graph data](dependency-graph.html) together.
+Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices `E02A1–E02A4` remain open. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row, the ready list and the [graph data](dependency-graph.html) together.
 
 During future implementation coordination, create one clickable nested Codex session per top-level ticket under the coordinating session. Fork when available, title it with ID and short name, link it and track status there. Keep review and follow-ups in that same session. These files define work only.
 
 ## Available at the merge snapshot
 
-- [P07A1 — Compare source and household edits](P07A1.md)
+- [P07B — Regenerate one import stage](P07B.md)
 - [P22A1a — Persist and claim owned jobs](P22A1a.md)
 - [P23A1 — Compare frozen offline runs](P23A1.md)
 - [E02A1 — Read a scaled engineering table](E02A1.md)
@@ -43,8 +43,8 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | --- | --- | --- |
 | [P05 — Back up and restore evidence](P05.md) | P02 | Merged · #168 · `2106028` |
 | [P06 — Compare revisions and create variants](P06.md) | P01 | Merged · #170 · `b30338a` |
-| [P07A1 — Compare source and household edits](P07A1.md) | P04, P06 | Ready |
-| [P07A2 — Review and apply a source refresh](P07A2.md) | P07A1 | Planned |
+| [P07A1 — Compare source and household edits](P07A1.md) | P04, P06 | Merged · `f9822af` |
+| [P07A2 — Review and apply a source refresh](P07A2.md) | P07A1 | Merged · `f9822af` |
 | [P08 — Export and edit versioned YAML and JSON](P08.md) | P01 | Merged · #165 · `2459758` |
 
 ## Evaluation baseline and food interpretation
@@ -74,7 +74,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P20 — Resume queued local inference](P20.md) | P02 | Merged · #182 · `4c3f0c4` |
 | [P21A — Run bounded verification policies](P21A.md) | P20, P09 | Merged · #187 · `d66072c` |
 | [P21B — Expand context, retries and supplemental notes](P21B.md) | P21A | Merged · #189 · `7069545` |
-| [P07B — Regenerate one import stage](P07B.md) | P07A2, P21B | Planned |
+| [P07B — Regenerate one import stage](P07B.md) | P07A2, P21B | Ready |
 | [P22A1a — Persist and claim owned jobs](P22A1a.md) | P21B | Ready |
 | [P22A1b — Run owned jobs alongside imports](P22A1b.md) | P22A1a | Planned |
 | [P22A2 — Review ranked food candidates](P22A2.md) | P22A1b, P14 | Planned |
