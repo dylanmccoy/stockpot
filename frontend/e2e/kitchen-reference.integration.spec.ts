@@ -47,6 +47,11 @@ test("kitchen reference displays both formats without recording cooking", async 
   await expect(kitchen.getByText(/100 g.*flour/i)).toBeVisible();
   await kitchen.getByLabel("Appearance").selectOption("dark");
   await kitchen.getByLabel("Text size").selectOption("extra");
+  const overflow = await page.evaluate(() => ({
+    page: document.documentElement.scrollWidth,
+    viewport: document.documentElement.clientWidth,
+  }));
+  expect(overflow.page).toBeLessThanOrEqual(overflow.viewport);
   await kitchen.getByLabel("Density").selectOption("compact");
   await kitchen.getByLabel("Monochrome").check();
   await kitchen.getByRole("button", { name: "Exit kitchen reference" }).focus();
