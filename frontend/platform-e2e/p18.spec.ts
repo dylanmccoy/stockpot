@@ -30,8 +30,7 @@ test("checked purchases are received once, leave the remainder outstanding and s
   await page.getByRole("button", { name: "Create or open grocery draft" }).press("Enter");
   const draft = page.getByLabel("Grocery draft");
   await expect(draft.getByText("Shortfall 800 g")).toBeVisible();
-  // Phone-width layout reports this checkbox as unstable right after the draft mounts; the saved-state assertions below verify the effect.
-  await draft.getByLabel("Mark for purchase").check({ force: true });
+  await draft.getByLabel("Mark for purchase").check();
   await draft.getByRole("button", { name: "Save grocery draft" }).press("Enter");
   await expect(draft.getByText("Grocery draft saved.")).toBeVisible();
   const packages = draft.getByLabel(/Packages received/);

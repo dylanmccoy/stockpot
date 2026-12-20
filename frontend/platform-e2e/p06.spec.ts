@@ -36,7 +36,9 @@ test("history, independent variants and reversible archive", async ({ page }) =>
   await page.getByLabel("Show archived recipes").check();
   await page.getByRole("button", { name: "Soup variant (archived)" }).click();
   await page.getByRole("button", { name: "History and lifecycle" }).click();
+  const restored = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/unarchive"));
   await page.getByRole("button", { name: "Restore to library" }).click();
+  expect((await restored).ok()).toBeTruthy();
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).click();
   await page.getByRole("button", { name: "Soup variant" }).click();

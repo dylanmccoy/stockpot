@@ -16,8 +16,10 @@ for the built assets `main.py` requires).
 from __future__ import annotations
 
 import contextlib
+import http.server
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -26,6 +28,7 @@ import sqlite3
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -43,7 +46,23 @@ INSTALL = REPO_ROOT / "deploy" / "install.sh"
 CONTROL = REPO_ROOT / "deploy" / "control.sh"
 SUPERVISE = REPO_ROOT / "deploy" / "supervise.sh"
 KEEPER = REPO_ROOT / "deploy" / "wsl-keeper.sh"
-PORT = "8988"
+
+
+def _free_port() -> str:
+    """A loopback port nothing is using, so a parallel worktree or a server left
+    by an earlier run cannot answer in place of this run's deployment. Chosen
+    below the ephemeral range, where outgoing connections could take it."""
+    while True:
+        port = random.randrange(20000, 32000)
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return str(port)
+
+
+PORT = _free_port()
 
 
 def _recipe_row(title: str) -> dict:
@@ -93,6 +112,33 @@ def _stub_dist(
     return dist
 
 
+def _spawn_reaper(env: dict) -> subprocess.Popen:
+    """Start the process that tears a disposable deployment down once its stdin
+    closes: at fixture teardown, or when pytest dies without running one. The
+    deployment runs in its own session, so it would otherwise outlive a killed
+    pytest and hold its port.
+
+    Stops top-down: the keeper (which would relaunch the supervisor), then the
+    supervisor (which would restart the app), then the app. Each stop is a no-op
+    if the test never started that layer."""
+    return subprocess.Popen(
+        [
+            "bash",
+            "-c",
+            'read -r _; for script; do bash "$script" stop; done',
+            "reaper",
+            str(KEEPER),
+            str(SUPERVISE),
+            str(CONTROL),
+        ],
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,  # survives a signal to pytest's process group
+    )
+
+
 @pytest.fixture(name="deploy_env")
 def deploy_env_fixture(tmp_path: Path):
     """A disposable deployment layout: data/backup/runtime dirs and a stub build
@@ -107,31 +153,9 @@ def deploy_env_fixture(tmp_path: Path):
         "RECIPE_DEPLOY_PORT": PORT,
         "RECIPE_DEPLOY_ENV_FILE": str(tmp_path / "nonexistent.env"),
     }
+    reaper = _spawn_reaper(env)
     yield env
-    # Tear down top-down: the keeper (which would relaunch the supervisor), then
-    # the supervisor (which would restart the app), then the app. Each stop is a
-    # no-op if the test never started that layer.
-    subprocess.run(
-        ["bash", str(KEEPER), "stop"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    subprocess.run(
-        ["bash", str(SUPERVISE), "stop"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    subprocess.run(
-        ["bash", str(CONTROL), "stop"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    reaper.communicate()  # closes its stdin, then waits for the stops
 
 
 def _run(script: Path, *args: str, env: dict, cwd: Path | str | None = None):
@@ -289,6 +313,63 @@ UPDATE = REPO_ROOT / "deploy" / "update.sh"
 
 def _snapshot_count(tmp_path: Path) -> int:
     return len(list((tmp_path / "data" / "backups").glob("recipe-*.db")))
+
+
+def _port_open(port: str) -> bool:
+    with socket.socket() as probe:
+        return probe.connect_ex(("127.0.0.1", int(port))) == 0
+
+
+def test_control_start_refuses_a_port_another_server_answers_on(
+    deploy_env, tmp_path: Path
+):
+    # A foreign server that passes the health check must not be mistaken for
+    # this deployment.
+    class Healthy(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802  pylint: disable=invalid-name
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):  # pylint: disable=arguments-differ
+            pass
+
+    assert _run(INSTALL, "--skip-build", env=deploy_env).returncode == 0
+    with http.server.ThreadingHTTPServer(
+        ("127.0.0.1", int(PORT)), Healthy
+    ) as foreign:
+        threading.Thread(target=foreign.serve_forever, daemon=True).start()
+        try:
+            result = _run(CONTROL, "start", env=deploy_env)
+        finally:
+            foreign.shutdown()
+    assert result.returncode != 0, result.stdout
+    assert f"port {PORT} is already in use" in result.stderr
+    assert not (tmp_path / "data" / "run" / "recipe.pid").exists()
+
+
+def test_deployment_is_stopped_when_its_test_process_is_killed(deploy_env):
+    # SIGKILL runs no fixture teardown, so only the reaper can stop the app.
+    assert _run(INSTALL, "--skip-build", env=deploy_env).returncode == 0
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import os, time, test_deploy as t; e = dict(os.environ); "
+            "t._spawn_reaper(e); t._run(t.CONTROL, 'start', env=e); "
+            "print('up', flush=True); time.sleep(120)",
+        ],
+        cwd=Path(__file__).parent,
+        env={**deploy_env, "PYTHONPATH": str(REPO_ROOT / "backend")},
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as owner:
+        assert owner.stdout.readline() == "up\n"
+        assert _port_open(PORT)
+        owner.kill()
+    deadline = time.time() + 20
+    while _port_open(PORT) and time.time() < deadline:
+        time.sleep(0.2)
+    assert not _port_open(PORT)
 
 
 def test_update_switches_build_snapshots_first_and_preserves_data(
@@ -1242,12 +1323,11 @@ def test_recovery_selects_the_newest_good_scheduled_snapshot(
 # way an operator runs it — subprocesses against disposable data, this harness
 # owning every process it starts (the `deploy_env` teardown stops the
 # supervisor before the app). These cases run on their own port so a detached
-# watch loop cannot collide with the other deployment tests (or a parallel
-# worktree) on the shared PORT. Real Windows/WSL process-recovery is the
-# actual-host acceptance gate recorded in
+# watch loop cannot collide with the other deployment tests on PORT. Real
+# Windows/WSL process-recovery is the actual-host acceptance gate recorded in
 # .scratch/private-household-deployment/host-acceptance-06a.md.
 
-SUPERVISE_PORT = "8763"
+SUPERVISE_PORT = _free_port()
 RUN_DIR = ("data", "run")
 APP_PIDFILE = (*RUN_DIR, "recipe.pid")
 SUPERVISOR_PIDFILE = (*RUN_DIR, "recipe-supervisor.pid")
@@ -1257,8 +1337,8 @@ SUPERVISOR_LOG = (*RUN_DIR, "recipe-supervisor.log")
 @pytest.fixture(name="supervise_env")
 def supervise_env_fixture(deploy_env):
     """`deploy_env` on its own port and with a snappy supervision cadence, so
-    restart assertions neither wait on the production 3s poll nor share the
-    fixed PORT with the other deployment tests."""
+    restart assertions neither wait on the production 3s poll nor share PORT
+    with the other deployment tests."""
     return {
         **deploy_env,
         "RECIPE_DEPLOY_PORT": SUPERVISE_PORT,

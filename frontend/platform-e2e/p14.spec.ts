@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { apiUrl } from "./api-url";
 
 test("scoped evidence, package conversion and usable yield survive reload", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -10,7 +11,7 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
   const headers = { Authorization: "Bearer " + token };
-  const base = "http://127.0.0.1:8019/api";
+  const base = apiUrl + "/api";
   const created = await request.post(base + "/recipes", { headers, data: {
     operation_id: "p14-create", document: { title: "Drained chickpeas", convention: "metric",
       ingredients: [{ text: "1 400 g can chickpeas, drained", interpretation: { requirements: [{ choices: [{
@@ -53,7 +54,7 @@ test("edit an equivalent, save and reopen the converted amount", async ({ page, 
   await page.getByRole("button", { name: "Register" }).press("Enter");
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
-  const created = await request.post("http://127.0.0.1:8019/api/recipes", {
+  const created = await request.post(apiUrl + "/api/recipes", {
     headers: { Authorization: "Bearer " + token }, data: { operation_id: "p14-edit-create",
       document: { title: "Flour test", convention: "metric", ingredients: [{ text: "1 cup flour",
         interpretation: { requirements: [{ choices: [{ food: "Flour", amount: { value: "1", unit: "cup" },

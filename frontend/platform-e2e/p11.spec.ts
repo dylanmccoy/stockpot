@@ -7,6 +7,8 @@ test("regional display and scaling preserve the saved recipe", async ({ page }) 
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).press("Enter");
+  // A key press, unlike a click, does not wait for registration to re-enable this.
+  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   await page.getByRole("button", { name: "New recipe" }).press("Enter");
   await page.getByLabel("Title").fill("Regional milk");
   await page.getByLabel("Source measurement convention").selectOption("metric");
@@ -18,6 +20,7 @@ test("regional display and scaling preserve the saved recipe", async ({ page }) 
   await page.getByLabel("Step 1").fill("Bake at 350 °F");
   await page.getByRole("button", { name: "Save recipe" }).press("Enter");
   await expect(page.getByText("Revision 1")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Convert quantity for/ })).toBeEnabled();
   await page.getByRole("button", { name: /Convert quantity for/ }).press("Enter");
   await expect(page.getByLabel("Unit for milk 1 cup (ingredient 1, choice 1)")).toBeFocused();
   await page.getByLabel("Display units").selectOption("metric");

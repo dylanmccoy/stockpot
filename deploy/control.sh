@@ -22,6 +22,19 @@ set -euo pipefail
 # shellcheck source=deploy/lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
+# Whether anything accepts connections on the deployment's port.
+_port_in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$RECIPE_DEPLOY_PORT") 2>/dev/null; }
+
+# Refuse a port another process holds: its /api/health would pass for ours.
+# Allow a moment for an app that was just killed to let go of it.
+_require_free_port() {
+  for _ in $(seq 1 20); do
+    _port_in_use || return 0
+    sleep 0.25
+  done
+  _deploy_die "port $RECIPE_DEPLOY_PORT is already in use by another process — stop it first (ss -ltnp)"
+}
+
 _start() {
   if pid="$(deploy_pid_if_running)"; then
     _deploy_die "already running (pid $pid) — stop it first, or use 'restart'"
@@ -31,6 +44,7 @@ _start() {
     || _deploy_die "no frontend build at $RECIPE_DEPLOY_FRONTEND_DIST — run deploy/install.sh"
   command -v "$RECIPE_DEPLOY_UV_BIN" >/dev/null 2>&1 \
     || _deploy_die "uv not found: $RECIPE_DEPLOY_UV_BIN"
+  _require_free_port
   mkdir -p "$RECIPE_DEPLOY_RUNTIME_DIR" "$RECIPE_DEPLOY_DATA_DIR"
 
   echo "starting recipe deployment on 127.0.0.1:$RECIPE_DEPLOY_PORT"
@@ -46,7 +60,8 @@ _start() {
   local pid=$!
   echo "$pid" >"$DEPLOY_PIDFILE"
 
-  if deploy_wait_health "$RECIPE_DEPLOY_PORT" 30; then
+  # Still alive too: if our process died, something else answered the probe.
+  if deploy_wait_health "$RECIPE_DEPLOY_PORT" 30 && kill -0 "$pid" 2>/dev/null; then
     echo "started (pid $pid); GET /api/health is responding"
   else
     echo "deploy: server did not become healthy within 30s — last log lines:" >&2

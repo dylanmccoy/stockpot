@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import "./playwright.headless";
 
 /**
  * Visual E2E: headless snapshot passes of `/dev/components` in a forced

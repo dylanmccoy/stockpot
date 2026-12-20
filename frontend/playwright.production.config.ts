@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import "./playwright.headless";
 import {
   PROD_REGISTRATION_CODE,
   PROD_SEED_PASSWORD,

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import "./playwright.headless";
 import { E2E_REGISTRATION_CODE } from "./e2e/integration.env";
 
 /**
