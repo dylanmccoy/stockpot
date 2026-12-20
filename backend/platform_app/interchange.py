@@ -882,6 +882,42 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
     return normalized, summary
 
 
+def broken_links(doc: InterchangeDocument, previous: dict[str, Any]) -> list[str]:
+    """Name each saved action, allocation and output an edit would disconnect."""
+    before = previous.get("engineering")
+    if not before:
+        return []
+    after = doc.engineering.model_dump(exclude_none=True) if doc.engineering else {"totals": [], "actions": []}
+    ingredients = {item.id for item in doc.ingredients}
+    steps = {item.id for item in doc.steps}
+    actions = {a["id"] for a in after["actions"]}
+    outputs = {o["id"] for a in after["actions"] for o in a["outputs"]}
+    totals = {t["ingredient_id"] for t in after["totals"]}
+    labels = {a["id"]: a["label"] for a in before["actions"]}
+    results = {o["id"]: o["label"] for a in before["actions"] for o in a["outputs"]}
+    lines = {line["id"]: line["text"] for field in ("ingredients", "steps") for line in previous.get(field, [])}
+    found = [f"Action {label} is removed" for identity, label in labels.items() if identity not in actions]
+    found += [f"Output {label} is removed" for identity, label in results.items() if identity not in outputs]
+    for action in before["actions"]:
+        if action["id"] not in actions:
+            continue
+        label = action["label"]
+        if action["step_id"] not in steps:
+            found.append(f"{label} loses its prose step {lines.get(action['step_id'], '')}".strip())
+        found += [f"{label} loses its prerequisite {labels.get(prior, prior)}"
+                  for prior in action["prerequisites"] if prior not in actions]
+        for item in action["inputs"]:
+            source = item["source_id"]
+            if item["source"] == "output":
+                if source not in outputs:
+                    found.append(f"{label} loses its input {results.get(source, source)}")
+            elif source not in ingredients:
+                found.append(f"{label} loses its allocation of {lines.get(source, source)}")
+            elif (item.get("remainder") or item.get("fraction")) and source not in totals:
+                found.append(f"{label} loses the total behind its allocation of {lines.get(source, source)}")
+    return found
+
+
 def summarize_import(doc: dict[str, Any], id_map: dict[str, str]) -> dict[str, Any]:
     return {
         "title": doc["title"],

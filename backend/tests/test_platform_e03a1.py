@@ -1,0 +1,514 @@
+"""Engineering conversion reviews stay apart from the recipe until approved."""
+import copy
+import json
+from pathlib import Path
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from platform_app.backup import create_platform_backup, stage_restore
+from platform_app.conversion_benchmark import replay
+from platform_app.database import write_transaction
+from platform_app.main import create_app
+from tests.test_platform_p01 import register
+
+
+@pytest.fixture
+def app(tmp_path):
+    application = create_app(tmp_path / "platform.sqlite", "fixture-code")
+    yield application
+    application.state.engine.dispose()
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def save(client, auth, document, key="seed"):
+    response = client.post("/api/recipes", headers=auth, json={"operation_id": key, "document": document})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def butter_document(steps=("Melt 60 g butter.", "Stir in the rest.")):
+    return {"title": "Butter sauce", "ingredients": [{"text": "100 g butter"}],
+            "steps": [{"text": step} for step in steps]}
+
+
+def draft(recipe):
+    """A manual draft: the saved document with an empty graph."""
+    return {**copy.deepcopy(recipe["document"]),
+            "engineering": {"complete": False, "totals": [], "actions": []}}
+
+
+def butter_split(recipe, first="60", second=None, total="100"):
+    """Two actions sharing one butter total. `second` None means an explicit remainder."""
+    document = draft(recipe)
+    butter = document["ingredients"][0]["id"]
+    one, two = (step["id"] for step in document["steps"][:2])
+    rest = {"remainder": True} if second is None else {"quantity": second}
+    head = {} if first is None else {"quantity": first}
+    document["engineering"] = {
+        "complete": True,
+        "totals": [{"ingredient_id": butter, "quantity": total, "unit": "g"}] if total else [],
+        "actions": [
+            {"id": "melt", "step_id": one, "label": "Melt",
+             "inputs": [{"source": "ingredient", "source_id": butter, **head}],
+             "outputs": [{"id": "melted", "label": "Melted butter"}]},
+            {"id": "stir", "step_id": two, "label": "Stir", "prerequisites": ["melt"],
+             "inputs": [{"source": "ingredient", "source_id": butter, **rest}]},
+        ],
+    }
+    return document
+
+
+def start(client, auth, recipe, document=None, key="open"):
+    return client.post(f"/api/recipes/{recipe['id']}/conversions", headers=auth, json={
+        "operation_id": key, "base_revision": recipe["revision_id"],
+        "document": document or draft(recipe)})
+
+
+def change(client, auth, conversion, document, key="edit", version=None):
+    return client.patch(f"/api/conversions/{conversion['id']}", headers=auth, json={
+        "operation_id": key, "version": version or conversion["version"], "document": document})
+
+
+def decide(client, auth, conversion, decision="approve", key="decide", version=None):
+    return client.post(f"/api/conversions/{conversion['id']}/decision", headers=auth, json={
+        "operation_id": key, "version": version or conversion["version"], "decision": decision})
+
+
+def recipe_now(client, auth, recipe):
+    return client.get("/api/recipes/" + recipe["id"], headers=auth).json()
+
+
+def test_conversion_is_explicit_and_pinned(client, app):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    url = f"/api/recipes/{recipe['id']}/conversions"
+    recipe_now(client, auth, recipe)
+    assert client.get(url, headers=auth).json() == []
+
+    response = start(client, auth, recipe)
+    assert response.status_code == 201, response.text
+    conversion = response.json()
+    assert conversion["state"] == "review"
+    assert conversion["version"] == 1
+    assert conversion["base_revision"] == recipe["revision_id"]
+    assert conversion["stale"] is False
+    assert conversion["source"] == recipe["document"]
+    assert conversion["document"]["engineering"] == {"complete": False, "totals": [], "actions": []}
+    assert conversion["provenance"]["source_revision_id"] == recipe["revision_id"]
+    assert conversion["provenance"]["revision_number"] == 1
+    assert conversion["provenance"]["method"] == "manual"
+    assert isinstance(conversion["warnings"], list)
+    assert recipe_now(client, auth, recipe) == recipe
+    assert start(client, auth, recipe).json() == conversion
+    assert [item["id"] for item in client.get(url, headers=auth).json()] == [conversion["id"]]
+    assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
+
+
+def test_provenance_from_paste_and_url(client, monkeypatch):
+    auth = register(client)
+    html = (b"<html><h1>Soup</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>"
+            b"<h2>Directions</h2><ol><li>Melt.</li></ol></html>")
+    pasted = client.post("/api/imports", content=html, headers={
+        **auth, "Content-Type": "text/html", "X-Import-Key": "paste",
+        "X-Source-Origin": "https://example.org/paste?token=private"}).json()
+    monkeypatch.setattr("platform_app.main.destination", lambda url: (url, None, None))
+    monkeypatch.setattr("platform_app.main.fetch_public",
+                        lambda url: (html.replace(b"Soup", b"Fetched soup"), "text/html", url))
+    fetched = client.post("/api/imports/url", headers=auth, json={
+        "operation_id": "url", "url": "https://example.net/soup"}).json()
+    for index, (imported, method, origin) in enumerate(
+            [(pasted, "paste", "https://example.org/paste"), (fetched, "url", "https://example.net/soup")]):
+        approved = client.post(f"/api/imports/{imported['id']}/approve", headers=auth, json={
+            "operation_id": f"approve-{index}", "revision": imported["revision"]}).json()
+        recipe = client.get("/api/recipes/" + approved["recipe_id"], headers=auth).json()
+        provenance = start(client, auth, recipe, key=f"open-{index}").json()["provenance"]
+        assert provenance["source_import_id"] == imported["id"]
+        assert provenance["import_method"] == method
+        assert provenance["origin"] == origin
+
+
+def remainder_of(conversion):
+    return [item["quantity"] for item in conversion["allocations"] if item["remainder"]]
+
+
+def test_butter_split_and_unresolved(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe, butter_split(recipe)).json()
+    assert conversion["blockers"] == []
+    assert remainder_of(conversion) == ["40"]
+
+    vague = save(client, auth, butter_document(("Add some butter.", "Then add the rest.")), key="vague")
+    unresolved = start(client, auth, vague, butter_split(vague, first=None), key="open-vague").json()
+    assert unresolved["allocations"] == []
+    assert any(w["kind"] == "allocation" and w["field"] == "actions.melt.inputs.0" for w in unresolved["warnings"])
+    refused = decide(client, auth, unresolved, key="refused")
+    assert refused.status_code == 422, refused.text
+    assert "quantities or an explicit remainder" in " ".join(refused.json()["detail"]["blockers"])
+    assert recipe_now(client, auth, vague)["number"] == 1
+
+    for index, document in enumerate([
+        butter_split(recipe, first="101"),                       # more than the total
+        butter_split(recipe, first="60", second="60"),           # split that does not conserve
+        butter_split(recipe, total="200"),                       # total the source never gave
+        butter_split(recipe, total=None),                        # remainder of nothing
+    ]):
+        saved = change(client, auth, conversion, document, key=f"split-{index}")
+        assert saved.status_code == 200, saved.text
+        conversion = saved.json()
+        assert conversion["blockers"], document["engineering"]
+        assert decide(client, auth, conversion, key=f"no-{index}").status_code == 422
+    for index, (path, value) in enumerate([("step_id", "missing"), ("prerequisites", ["missing"])]):
+        document = butter_split(recipe)
+        document["engineering"]["actions"][1][path] = value
+        conversion = change(client, auth, conversion, document, key=f"broken-{index}").json()
+        assert decide(client, auth, conversion, key=f"no-broken-{index}").status_code == 422
+    assert recipe_now(client, auth, recipe)["number"] == 1
+
+    conversion = change(client, auth, conversion, butter_split(recipe), key="fixed").json()
+    first = decide(client, auth, conversion)
+    assert first.status_code == 200, first.text
+    assert decide(client, auth, conversion).json() == first.json()
+    again = decide(client, auth, conversion, key="second-approval")
+    assert again.status_code == 200
+    assert again.json()["applied_revision"] == first.json()["applied_revision"]
+    reopened = recipe_now(client, auth, recipe)
+    assert reopened["number"] == 2
+    assert reopened["revision_id"] == first.json()["applied_revision"]
+    assert reopened["document"]["engineering"] == first.json()["document"]["engineering"]
+    assert reopened["document"]["engineering"]["complete"] is True
+
+
+def test_approval_validation(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Melt 60 g butter.", "Stir in the rest [Z].")))
+    conversion = start(client, auth, recipe).json()
+    assert conversion["blockers"] == ["Add at least one action."]
+
+    for index, edit in enumerate([
+        lambda d: d.update(title="Other"),
+        lambda d: d["steps"][0].update(text="Melt 70 g butter."),
+        lambda d: d["ingredients"][0].update(text="200 g butter"),
+        lambda d: d["steps"].pop(),
+        lambda d: d["steps"][1].update(text="Stir in the rest."),     # drops the source's own marker
+        lambda d: d["steps"].append({"id": None, "text": "Serve."}),
+    ]):
+        document = butter_split(recipe)
+        edit(document)
+        response = change(client, auth, conversion, document, key=f"prose-{index}")
+        assert response.status_code == 422, response.text
+
+    cyclic = butter_split(recipe)
+    cyclic["engineering"]["actions"][0]["prerequisites"] = ["stir"]
+    assert change(client, auth, conversion, cyclic, key="cycle").status_code == 422
+
+    unused = butter_split(recipe)
+    for action in unused["engineering"]["actions"]:
+        action["inputs"] = []
+    conversion = change(client, auth, conversion, unused, key="unused").json()
+    assert any("not used by any action" in reason for reason in conversion["blockers"])
+
+    orphan = butter_split(recipe)
+    orphan["steps"][0]["text"] += " [B]"
+    conversion = change(client, auth, conversion, orphan, key="orphan").json()
+    assert any("[B]" in reason for reason in conversion["blockers"])
+
+    linked = butter_split(recipe)
+    linked["engineering"]["actions"][0]["outputs"][0]["reference"] = "A"
+    linked["engineering"]["actions"][1]["inputs"].append(
+        {"source": "output", "source_id": "melted", "reference": "A"})
+    linked["steps"][0]["text"] += " [A]"
+    linked["steps"][1]["text"] += " [A]"
+    conversion = change(client, auth, conversion, linked, key="linked").json()
+    assert conversion["blockers"] == []
+    assert decide(client, auth, conversion).status_code == 200
+
+
+def test_warnings_by_field(client):
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Stock", "ingredients": [{"text": "a splash of oil"}, {"text": "salt"}],
+                                 "steps": [{"text": "Fry for 5 minutes."}, {"text": "Simmer gently."}, {"text": "Serve."}]})
+    document = draft(recipe)
+    oil, salt = (line["id"] for line in document["ingredients"])
+    fry, simmer, serve = (line["id"] for line in document["steps"])
+    document["engineering"] = {"complete": False, "totals": [], "actions": [
+        {"id": "fry", "step_id": fry, "label": "Fry", "active_minutes": "5",
+         "inputs": [{"source": "ingredient", "source_id": oil}], "outputs": [{"id": "base", "label": "Base"}]},
+        {"id": "simmer", "step_id": simmer, "label": "Simmer"},
+    ]}
+    conversion = start(client, auth, recipe, document).json()
+    found = {(w["kind"], w["field"]) for w in conversion["warnings"]}
+    assert found == {
+        ("reading", "ingredients." + oil), ("reading", "ingredients." + salt),
+        ("allocation", "ingredients." + salt),
+        ("dependency", "steps." + serve), ("dependency", "actions.simmer.prerequisites"),
+        ("duration", "actions.simmer.active_minutes"),
+        ("yield", "actions.fry.outputs.base"),
+    }
+    assert "active_minutes" not in conversion["document"]["engineering"]["actions"][1]
+    assert "passive_minutes" not in conversion["document"]["engineering"]["actions"][1]
+    document["engineering"]["actions"][0]["active_minutes"] = "9"
+    changed = change(client, auth, conversion, document).json()
+    assert ("duration", "actions.fry.active_minutes") in {(w["kind"], w["field"]) for w in changed["warnings"]}
+
+
+def test_incomplete_draft_stays_editable(client, tmp_path):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    document = butter_split(recipe)
+    document["engineering"]["actions"][1]["step_id"] = "missing"
+    conversion = start(client, auth, recipe, document).json()
+    assert conversion["document"]["engineering"]["complete"] is True
+    assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
+    document["engineering"]["complete"] = False
+    changed = change(client, auth, conversion, document).json()
+    assert changed["version"] == 2
+    assert changed["document"]["engineering"]["actions"][1]["step_id"] == "missing"
+
+
+def test_patch_versions_and_retry(client, app):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe).json()
+    document = butter_split(recipe)
+    first = change(client, auth, conversion, document)
+    assert first.status_code == 200
+    assert first.json()["version"] == 2
+    assert change(client, auth, conversion, document).json() == first.json()
+    assert change(client, auth, conversion, butter_split(recipe, "50")).status_code == 409   # reused key
+    assert change(client, auth, conversion, butter_split(recipe, "50"), key="late").status_code == 409
+    assert decide(client, auth, conversion, key="late-decision").status_code == 409
+    with app.state.engine.connect() as connection:
+        events = connection.execute(text("""SELECT json_extract(envelope, '$.action') FROM observations
+            WHERE json_extract(envelope, '$.source') = :id ORDER BY rowid"""), {"id": conversion["id"]}).scalars().all()
+    assert events == ["conversion.opened", "conversion.corrected"]
+
+
+@pytest.mark.parametrize("decision", ["reject", "cancel"])
+def test_decisions(client, app, decision):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe, butter_split(recipe)).json()
+    first = decide(client, auth, conversion, decision)
+    assert first.status_code == 200
+    assert first.json()["state"] == {"reject": "rejected", "cancel": "cancelled"}[decision]
+    assert first.json()["document"] == conversion["document"]
+    assert decide(client, auth, conversion, decision).json() == first.json()
+    assert decide(client, auth, conversion, key="other").status_code == 409
+    assert change(client, auth, conversion, butter_split(recipe, "50")).status_code == 409
+    assert recipe_now(client, auth, recipe) == recipe
+    with app.state.engine.connect() as connection:
+        count = connection.execute(text("""SELECT count(*) FROM observations
+            WHERE json_extract(envelope, '$.source') = :id"""), {"id": conversion["id"]}).scalar_one()
+    assert count == 2
+
+
+def test_stale_source_keeps_edits(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe, butter_split(recipe)).json()
+    edited = {**recipe["document"], "title": "Brown butter sauce"}
+    response = client.put("/api/recipes/" + recipe["id"], headers=auth, json={
+        "operation_id": "source-edit", "base_revision": recipe["revision_id"], "document": edited})
+    assert response.status_code == 200
+    stale = decide(client, auth, conversion)
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["current_revision"] == response.json()["revision_id"]
+    kept = client.get("/api/conversions/" + conversion["id"], headers=auth).json()
+    assert kept["state"] == "review"
+    assert kept["stale"] is True
+    assert kept["document"] == conversion["document"]
+    assert kept["source"] == recipe["document"]
+    assert start(client, auth, recipe, key="stale-open").status_code == 409
+    assert recipe_now(client, auth, recipe)["number"] == 2
+
+
+def test_purge_blocked_by_open_review(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    url = "/api/recipes/" + recipe["id"]
+    conversion = start(client, auth, recipe).json()
+
+    def lifecycle(action, key, **fields):
+        return client.post(f"{url}/{action}", headers=auth, json={
+            "operation_id": key, "base_revision": recipe["revision_id"], **fields})
+
+    assert lifecycle("archive", "archive").status_code == 200
+    preview = client.get(url + "/dependencies", headers=auth).json()
+    assert preview["dependent_conversions"] == 1
+    blocked = lifecycle("purge", "purge", confirmation=preview["confirmation"])
+    assert blocked.status_code == 409
+    assert "conversion" in blocked.json()["detail"]
+    assert decide(client, auth, conversion, "cancel").status_code == 200
+    preview = client.get(url + "/dependencies", headers=auth).json()
+    assert "dependent_conversions" not in preview
+    removed = lifecycle("purge", "purge-again", confirmation=preview["confirmation"])
+    assert removed.status_code == 200, removed.text
+    assert client.get("/api/conversions/" + conversion["id"], headers=auth).status_code == 404
+    assert start(client, auth, recipe).status_code == 410
+
+
+def test_auth_and_ownership(client):
+    auth = register(client)
+    other = register(client, "bob")
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe).json()
+    url = f"/api/recipes/{recipe['id']}/conversions"
+    assert client.get(url).status_code == 401
+    assert client.get("/api/conversions/" + conversion["id"]).status_code == 401
+    assert client.get(url, headers=other).status_code == 404
+    assert client.get("/api/conversions/" + conversion["id"], headers=other).status_code == 404
+    assert change(client, other, conversion, butter_split(recipe)).status_code == 404
+    assert decide(client, other, conversion).status_code == 404
+    assert start(client, other, recipe, key="foreign").status_code == 404
+    assert decide(client, auth, conversion, key="internal:x").status_code == 422
+    foreign = save(client, other, butter_document(), key="foreign-seed")
+    assert change(client, auth, conversion, butter_split(foreign)).status_code == 422
+
+
+def test_upgrade_and_restore(tmp_path):
+    """A populated schema 14 file gains reviews, which survive restart and staged restore."""
+    path = tmp_path / "live" / "platform.sqlite"
+    app = create_app(path, "fixture-code")
+    with TestClient(app) as client:
+        auth = register(client)
+        recipe = save(client, auth, butter_document())
+    app.state.engine.dispose()
+    with sqlite3.connect(path) as raw:
+        raw.execute("DROP TABLE conversions")
+        raw.execute("UPDATE platform_version SET version = 14")
+    old = create_platform_backup(path, tmp_path / "old-archive")
+
+    app = create_app(path, "fixture-code")
+    with TestClient(app) as client:
+        assert recipe_now(client, auth, recipe) == recipe
+        conversion = start(client, auth, recipe, butter_split(recipe)).json()
+    app.state.engine.dispose()
+    assert old["manifest"]["platform_db_version"] == 14
+    assert stage_restore(old["manifest_path"], tmp_path / "old.sqlite")["platform_db_version"] == 14
+
+    backup = create_platform_backup(path, tmp_path / "archive")
+    assert backup["manifest"]["table_counts"]["conversions"] == 1
+    restored = tmp_path / "restored.sqlite"
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 15
+    app = create_app(restored, "fixture-code")
+    with TestClient(app) as client:
+        token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
+        auth = {"Authorization": "Bearer " + token}
+        kept = client.get("/api/conversions/" + conversion["id"], headers=auth).json()
+        assert kept == conversion
+    app.state.engine.dispose()
+
+
+def test_approval_rolls_back(client, app):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe, butter_split(recipe)).json()
+    counts = lambda c: [c.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()
+                        for table in ("revisions", "observations", "operations")]
+    with write_transaction(app.state.engine) as connection:
+        before = counts(connection)
+        connection.exec_driver_sql("""CREATE TRIGGER fail_approval BEFORE INSERT ON observations
+            WHEN json_extract(NEW.envelope, '$.action') = 'conversion.approved'
+            BEGIN SELECT RAISE(ABORT, 'injected'); END""")
+    with pytest.raises(IntegrityError):
+        decide(client, auth, conversion)
+    with write_transaction(app.state.engine) as connection:
+        assert counts(connection) == before
+        connection.exec_driver_sql("DROP TRIGGER fail_approval")
+    assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
+    assert decide(client, auth, conversion).status_code == 200
+
+
+def test_no_exchange_or_inference(tmp_path, monkeypatch):
+    called = []
+
+    class Provider:
+        verification = "always"
+        description = "fixture"
+
+        def __getattr__(self, name):
+            called.append(name)
+            raise AssertionError("conversion must not reach a provider: " + name)
+
+    app = create_app(tmp_path / "p.sqlite", "fixture-code", inference=Provider())
+    with TestClient(app) as client:
+        auth = register(client)
+        recipe = save(client, auth, butter_document())
+        conversion = start(client, auth, recipe).json()
+        conversion = change(client, auth, conversion, butter_split(recipe)).json()
+        assert decide(client, auth, conversion).status_code == 200
+        with app.state.engine.connect() as connection:
+            tables = [row[0] for row in connection.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%stage%' OR name = 'prompt_exchanges')")]
+            assert tables and all(connection.exec_driver_sql(f'SELECT count(*) FROM "{t}"').scalar_one() == 0 for t in tables)
+    app.state.engine.dispose()
+    assert called == []
+
+
+def test_interchange_preview_names_broken_links(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe, butter_split(recipe)).json()
+    assert decide(client, auth, conversion).status_code == 200
+    reopened = recipe_now(client, auth, recipe)
+    url = "/api/recipes/" + recipe["id"]
+    content = json.loads(client.get(url + "/export?format=json", headers=auth).json()["content"])
+
+    def preview(document):
+        return client.post("/api/interchange/preview", headers=auth, json={
+            "format": "json", "content": json.dumps(document), "mode": "edit",
+            "recipe_id": recipe["id"], "base_revision": reopened["revision_id"]}).json()
+
+    assert preview(content)["broken_links"] == []
+    no_butter = copy.deepcopy(content)
+    no_butter["ingredients"] = []
+    result = preview(no_butter)
+    assert result["valid"] is False
+    assert "Melt loses its allocation of 100 g butter" in result["broken_links"]
+    assert "Stir loses its allocation of 100 g butter" in result["broken_links"]
+    no_melt = copy.deepcopy(content)
+    no_melt["engineering"]["complete"] = False
+    no_melt["engineering"]["actions"].pop(0)
+    result = preview(no_melt)
+    assert result["valid"] is True
+    assert "Stir loses its prerequisite Melt" in result["broken_links"]
+    assert "Output Melted butter is removed" in result["broken_links"]
+
+
+CORPUS = Path(__file__).parent / "fixtures" / "conversion_e03a1.json"
+
+
+def test_scorer_cases():
+    report = replay(json.loads(CORPUS.read_text(encoding="utf-8")))
+    cases = {case["id"]: case for case in report["cases"]}
+    assert {name for name, case in cases.items() if case["passed"]} == {
+        "butter-split", "unknown-split-stays-unresolved"}
+    assert cases["butter-split"]["references"] == {"valid": 7, "total": 7}
+    assert cases["butter-split"]["repairs"] == 0
+    assert cases["fabricated-split"]["invented_amounts"] == 2
+    assert cases["broken-reference"]["references"] == {"valid": 6, "total": 7}
+    assert cases["cycle"]["acyclic"] is False
+    assert cases["changed-prose"]["prose_preserved"] is False
+    assert cases["invented-timing"]["timing"] == {"expected": 1, "matched": 0, "invented": 2}
+    assert cases["omitted-ingredient"]["omissions"] == 1
+    assert cases["excess-allocation"]["conservation_violations"] == 1
+    assert report["passed"] == 2
+    assert report["total"] == 9
+
+
+def test_replay():
+    corpus = json.loads(CORPUS.read_text(encoding="utf-8"))
+    first = replay(corpus)
+    print(json.dumps(first, indent=2, sort_keys=True))
+    assert first == replay(corpus)
+    assert first["dataset"] == "e03a1-1"

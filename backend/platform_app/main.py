@@ -25,8 +25,9 @@ from platform_app.worker import worker_status
 from platform_app import history as lifecycle
 from platform_app import refresh
 from platform_app import cook_plan, cook_records
+from platform_app import conversion
 from platform_app.interchange import (
-    InterchangeError, export_document, parse_interchange, remap_for_import,
+    InterchangeError, broken_links, export_document, parse_interchange, remap_for_import,
     summarize_import, validate_for_edit,
 )
 from platform_app.prompt_exchange import (
@@ -307,6 +308,28 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
         with read_transaction(engine) as connection:
             return cook_records.history(connection, actor, recipe_id)
 
+    @app.get("/api/recipes/{recipe_id}/conversions")
+    def list_conversions(recipe_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return conversion.listing(connection, actor, recipe_id)
+
+    @app.post("/api/recipes/{recipe_id}/conversions", status_code=201)
+    def open_conversion(recipe_id: str, payload: conversion.Create, actor=Depends(authenticate)):
+        return conversion.create(engine, actor, recipe_id, payload)
+
+    @app.get("/api/conversions/{conversion_id}")
+    def read_conversion(conversion_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return conversion.read(connection, actor, conversion_id)
+
+    @app.patch("/api/conversions/{conversion_id}")
+    def change_conversion(conversion_id: str, payload: conversion.Change, actor=Depends(authenticate)):
+        return conversion.change(engine, actor, conversion_id, payload)
+
+    @app.post("/api/conversions/{conversion_id}/decision")
+    def decide_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
+        return conversion.decide(engine, actor, conversion_id, payload)
+
     @app.get("/api/recipes/{recipe_id}/history")
     def recipe_history(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
@@ -500,12 +523,14 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
                 "hint": "Restore it to the library and reopen the editor."
             }]}
         conflict = payload.base_revision is not None and payload.base_revision != current["revision_id"]
+        broken = broken_links(doc, current["document"])
         try:
             _, summary = validate_for_edit(doc, current["document"])
         except InterchangeError as exc:
             return {
                 "valid": False,
                 "errors": exc.errors,
+                "broken_links": broken,
                 "mode": "edit",
                 "conflict": conflict,
                 "current_revision": current["revision_id"],
@@ -515,6 +540,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             "errors": [],
             "mode": "edit",
             "summary": summary,
+            "broken_links": broken,
             "conflict": conflict,
             "current_revision": current["revision_id"],
         }

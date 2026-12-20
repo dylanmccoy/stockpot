@@ -48,3 +48,18 @@ it("explains linked prompt exchanges and blocks permanent removal", async () => 
   fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
   expect(screen.getByRole("button", { name: "Remove permanently" })).toBeDisabled();
 });
+
+it("explains an open conversion review and blocks permanent removal", async () => {
+  vi.mocked(request).mockImplementation((async (path: string) => {
+    if (path.endsWith("/history")) return history;
+    if (path.endsWith("/dependencies")) return { variants: [], preserved_imports: [],
+      dependent_prompt_exchanges: [], dependent_conversions: 1, confirmation: "c" };
+    throw new Error("Unexpected request");
+  }) as typeof request);
+  render(<HistoryPanel recipe={{ ...recipe, archived: true }} onChange={vi.fn()} onRemoved={vi.fn()}
+    onOpen={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Preview permanent removal" }));
+  await screen.findByText("Open conversion reviews block removal (1). Finish or cancel them first.");
+  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
+  expect(screen.getByRole("button", { name: "Remove permanently" })).toBeDisabled();
+});

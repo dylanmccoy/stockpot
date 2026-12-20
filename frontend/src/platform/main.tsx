@@ -25,6 +25,7 @@ import { QuickQuantity } from "./QuickQuantity";
 import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { CookPlanPanel } from "./CookPlanPanel";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
+import { ConversionReview } from "./ConversionReview";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
 type PendingSave = { signature: string; id: string; payload?: RecipeSavePayload };
@@ -76,6 +77,7 @@ export function App() {
     return () => { window.removeEventListener("online", online); window.removeEventListener("offline", offline); };
   }, []);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [converting, setConverting] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [stockOpen, setStockOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
@@ -108,6 +110,7 @@ export function App() {
   function clearDraft() {
     setCacheRevision(null);
     setHistoryOpen(false);
+    setConverting(false);
     setCatalogOpen(false);
     setPreferencesOpen(false);
     setSaveReason("");
@@ -602,6 +605,13 @@ export function App() {
                 Cancel
               </button>
             </form>
+          ) : current && converting ? (
+            <ConversionReview key={current.id} recipe={current} onUnauthorized={clearSession}
+              onClose={() => void run(async () => {
+                setCurrent(await request<Recipe>("/recipes/" + current.id));
+                setConverting(false);
+              })}
+              onApproved={saved => { setCurrent(saved); setConverting(false); void run(list); }} />
           ) : current && historyOpen ? (
             <HistoryPanel key={current.id + current.revision_id + String(current.archived)} recipe={current}
               onChange={r => { setCurrent(r); setHistoryOpen(false); void run(list); }}
@@ -727,6 +737,7 @@ export function App() {
                   View import evidence
                 </button>
               )}
+              <button disabled={!!current.archived} onClick={() => setConverting(true)}>Convert to engineering</button>
               <button onClick={() => setHistoryOpen(true)}>History and lifecycle</button>
               <button
                 disabled={!!current.archived}

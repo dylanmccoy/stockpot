@@ -181,7 +181,10 @@ def dependencies(connection, actor, recipe_id):
         id=recipe_id)["count"]
     plans = one(connection, "SELECT COUNT(*) AS count FROM cook_plans WHERE recipe_id=:id", id=recipe_id)["count"]
     drafts = one(connection, "SELECT COUNT(*) AS count FROM grocery_lists WHERE recipe_id=:id", id=recipe_id)["count"]
+    conversions = one(connection, "SELECT COUNT(*) AS count FROM conversions WHERE recipe_id=:id AND state='review'",
+                      id=recipe_id)["count"]
     data = {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
+            **({"dependent_conversions": conversions} if conversions else {}),
             **({"dependent_cook_plans": plans} if plans else {}), **({"dependent_cooks": cooks} if cooks else {}),
             **({"dependent_cook_reviews": reviews} if reviews else {}),
             **({"dependent_grocery_drafts": drafts} if drafts else {}),
@@ -276,6 +279,8 @@ def operation(engine, actor, recipe_id, action, payload):
                 raise HTTPException(409, "Discard dependent cooking plans before permanent removal")
             if preview.get("dependent_grocery_drafts"):
                 raise HTTPException(409, "Remove dependent grocery drafts before permanent removal")
+            if preview.get("dependent_conversions"):
+                raise HTTPException(409, "Finish or cancel the conversion review before permanent removal")
             if preview["dependent_prompt_exchanges"]:
                 raise HTTPException(409, "Prompt exchanges still depend on this recipe")
             if not current.get("archived"):
@@ -289,6 +294,8 @@ def operation(engine, actor, recipe_id, action, payload):
                 WHERE json_extract(response, '$.id') = :id""", id=recipe_id, removed=encode({"_removed": True}))
             execute(connection, """UPDATE operations SET response = :removed WHERE json_extract(response, '$.recipe_id') = :id""",
                     id=recipe_id, removed=encode({"_removed": True}))
+            # Closed reviews no longer need the source. Open ones blocked removal above.
+            execute(connection, "DELETE FROM conversions WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM revisions WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM purge_authorizations WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM recipes WHERE id = :id", id=recipe_id)

@@ -6,7 +6,7 @@ type Revision = { id: string; number: number; actor: string; created_at: string;
 type Change = { kind: string; field?: string; before?: unknown; after?: unknown; from?: number; to?: number };
 type Family = { id: string; title: string; archived: boolean };
 type History = { current: string; revisions: Revision[]; related: Family[] };
-type Dependencies = { dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
+type Dependencies = { dependent_conversions?: number; dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
 
 export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
   recipe: Recipe; onChange: (recipe: Recipe) => void; onRemoved: () => void;
@@ -149,11 +149,12 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
           {!!deps.dependent_cook_plans && <p>Cooking plans block removal ({deps.dependent_cook_plans}). Discard them first.</p>}
           {!!deps.dependent_grocery_drafts && <p>Grocery drafts block removal ({deps.dependent_grocery_drafts}). Remove them first.</p>}
           {!!deps.variants.length && <p>Removal is blocked while variants depend on this recipe.</p>}
+          {!!deps.dependent_conversions && <p>Open conversion reviews block removal ({deps.dependent_conversions}). Finish or cancel them first.</p>}
           {!!deps.dependent_prompt_exchanges.length && <p>Linked prompt exchanges block removal ({deps.dependent_prompt_exchanges.length}).</p>}
           <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
             Confirm permanent removal
           </label>
-          <button disabled={!confirmed || !!deps.dependent_cook_plans || !!deps.dependent_grocery_drafts || !!deps.variants.length || !!deps.dependent_prompt_exchanges.length} onClick={() => void run(() =>
+          <button disabled={!confirmed || !!deps.dependent_conversions || !!deps.dependent_cook_plans || !!deps.dependent_grocery_drafts || !!deps.variants.length || !!deps.dependent_prompt_exchanges.length} onClick={() => void run(() =>
             act("purge", { confirmation: deps.confirmation }))}>Remove permanently</button>
         </section>}
       </>}

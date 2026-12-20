@@ -1,0 +1,1407 @@
+{
+ "version": "e03a1-1",
+ "cases": [
+  {
+   "id": "butter-split",
+   "source": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ]
+   },
+   "expected": {
+    "complete": true,
+    "totals": [
+     {
+      "ingredient_id": "butter",
+      "quantity": "100",
+      "unit": "g"
+     }
+    ],
+    "actions": [
+     {
+      "id": "a",
+      "step_id": "melt",
+      "label": "Melt",
+      "active_minutes": "5",
+      "prerequisites": [],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "quantity": "60"
+       }
+      ],
+      "outputs": [
+       {
+        "id": "melted",
+        "label": "Melted butter"
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "step_id": "stir",
+      "label": "Stir",
+      "prerequisites": [
+       "a"
+      ],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "remainder": true
+       },
+       {
+        "source": "ingredient",
+        "source_id": "salt"
+       },
+       {
+        "source": "output",
+        "source_id": "melted"
+       }
+      ],
+      "outputs": []
+     }
+    ]
+   },
+   "proposal": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ],
+    "engineering": {
+     "complete": true,
+     "totals": [
+      {
+       "ingredient_id": "butter",
+       "quantity": "100",
+       "unit": "g"
+      }
+     ],
+     "actions": [
+      {
+       "id": "a",
+       "step_id": "melt",
+       "label": "Melt",
+       "active_minutes": "5",
+       "prerequisites": [],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "quantity": "60"
+        }
+       ],
+       "outputs": [
+        {
+         "id": "melted",
+         "label": "Melted butter"
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "step_id": "stir",
+       "label": "Stir",
+       "prerequisites": [
+        "a"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "remainder": true
+        },
+        {
+         "source": "ingredient",
+         "source_id": "salt"
+        },
+        {
+         "source": "output",
+         "source_id": "melted"
+        }
+       ],
+       "outputs": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "unknown-split-stays-unresolved",
+   "source": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Add some butter."
+     },
+     {
+      "id": "stir",
+      "text": "Then add the rest and the salt."
+     }
+    ]
+   },
+   "expected": {
+    "complete": false,
+    "totals": [],
+    "actions": [
+     {
+      "id": "a",
+      "step_id": "melt",
+      "label": "Add",
+      "prerequisites": [],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter"
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "id": "b",
+      "step_id": "stir",
+      "label": "Finish",
+      "prerequisites": [
+       "a"
+      ],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter"
+       },
+       {
+        "source": "ingredient",
+        "source_id": "salt"
+       }
+      ],
+      "outputs": []
+     }
+    ]
+   },
+   "proposal": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Add some butter."
+     },
+     {
+      "id": "stir",
+      "text": "Then add the rest and the salt."
+     }
+    ],
+    "engineering": {
+     "complete": false,
+     "totals": [],
+     "actions": [
+      {
+       "id": "a",
+       "step_id": "melt",
+       "label": "Add",
+       "prerequisites": [],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter"
+        }
+       ],
+       "outputs": []
+      },
+      {
+       "id": "b",
+       "step_id": "stir",
+       "label": "Finish",
+       "prerequisites": [
+        "a"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter"
+        },
+        {
+         "source": "ingredient",
+         "source_id": "salt"
+        }
+       ],
+       "outputs": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "fabricated-split",
+   "source": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Add some butter."
+     },
+     {
+      "id": "stir",
+      "text": "Then add the rest and the salt."
+     }
+    ]
+   },
+   "expected": {
+    "complete": false,
+    "totals": [],
+    "actions": [
+     {
+      "id": "a",
+      "step_id": "melt",
+      "label": "Add",
+      "prerequisites": [],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter"
+       }
+      ],
+      "outputs": []
+     },
+     {
+      "id": "b",
+      "step_id": "stir",
+      "label": "Finish",
+      "prerequisites": [
+       "a"
+      ],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter"
+       },
+       {
+        "source": "ingredient",
+        "source_id": "salt"
+       }
+      ],
+      "outputs": []
+     }
+    ]
+   },
+   "proposal": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Add some butter."
+     },
+     {
+      "id": "stir",
+      "text": "Then add the rest and the salt."
+     }
+    ],
+    "engineering": {
+     "complete": false,
+     "totals": [
+      {
+       "ingredient_id": "butter",
+       "quantity": "100",
+       "unit": "g"
+      }
+     ],
+     "actions": [
+      {
+       "id": "a",
+       "step_id": "melt",
+       "label": "Add",
+       "prerequisites": [],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "quantity": "50"
+        }
+       ],
+       "outputs": []
+      },
+      {
+       "id": "b",
+       "step_id": "stir",
+       "label": "Finish",
+       "prerequisites": [
+        "a"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "quantity": "50"
+        },
+        {
+         "source": "ingredient",
+         "source_id": "salt"
+        }
+       ],
+       "outputs": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "broken-reference",
+   "source": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ]
+   },
+   "expected": {
+    "complete": true,
+    "totals": [
+     {
+      "ingredient_id": "butter",
+      "quantity": "100",
+      "unit": "g"
+     }
+    ],
+    "actions": [
+     {
+      "id": "a",
+      "step_id": "melt",
+      "label": "Melt",
+      "active_minutes": "5",
+      "prerequisites": [],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "quantity": "60"
+       }
+      ],
+      "outputs": [
+       {
+        "id": "melted",
+        "label": "Melted butter"
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "step_id": "stir",
+      "label": "Stir",
+      "prerequisites": [
+       "a"
+      ],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "remainder": true
+       },
+       {
+        "source": "ingredient",
+        "source_id": "salt"
+       },
+       {
+        "source": "output",
+        "source_id": "melted"
+       }
+      ],
+      "outputs": []
+     }
+    ]
+   },
+   "proposal": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ],
+    "engineering": {
+     "complete": true,
+     "totals": [
+      {
+       "ingredient_id": "butter",
+       "quantity": "100",
+       "unit": "g"
+      }
+     ],
+     "actions": [
+      {
+       "id": "a",
+       "step_id": "melt",
+       "label": "Melt",
+       "active_minutes": "5",
+       "prerequisites": [],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "quantity": "60"
+        }
+       ],
+       "outputs": [
+        {
+         "id": "melted",
+         "label": "Melted butter"
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "step_id": "stir",
+       "label": "Stir",
+       "prerequisites": [
+        "a"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "remainder": true
+        },
+        {
+         "source": "ingredient",
+         "source_id": "salt"
+        },
+        {
+         "source": "output",
+         "source_id": "missing"
+        }
+       ],
+       "outputs": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cycle",
+   "source": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ]
+   },
+   "expected": {
+    "complete": true,
+    "totals": [
+     {
+      "ingredient_id": "butter",
+      "quantity": "100",
+      "unit": "g"
+     }
+    ],
+    "actions": [
+     {
+      "id": "a",
+      "step_id": "melt",
+      "label": "Melt",
+      "active_minutes": "5",
+      "prerequisites": [],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "quantity": "60"
+       }
+      ],
+      "outputs": [
+       {
+        "id": "melted",
+        "label": "Melted butter"
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "step_id": "stir",
+      "label": "Stir",
+      "prerequisites": [
+       "a"
+      ],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "remainder": true
+       },
+       {
+        "source": "ingredient",
+        "source_id": "salt"
+       },
+       {
+        "source": "output",
+        "source_id": "melted"
+       }
+      ],
+      "outputs": []
+     }
+    ]
+   },
+   "proposal": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ],
+    "engineering": {
+     "complete": true,
+     "totals": [
+      {
+       "ingredient_id": "butter",
+       "quantity": "100",
+       "unit": "g"
+      }
+     ],
+     "actions": [
+      {
+       "id": "a",
+       "step_id": "melt",
+       "label": "Melt",
+       "active_minutes": "5",
+       "prerequisites": [
+        "b"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "quantity": "60"
+        }
+       ],
+       "outputs": [
+        {
+         "id": "melted",
+         "label": "Melted butter"
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "step_id": "stir",
+       "label": "Stir",
+       "prerequisites": [
+        "a"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "remainder": true
+        },
+        {
+         "source": "ingredient",
+         "source_id": "salt"
+        },
+        {
+         "source": "output",
+         "source_id": "melted"
+        }
+       ],
+       "outputs": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "changed-prose",
+   "source": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ]
+   },
+   "expected": {
+    "complete": true,
+    "totals": [
+     {
+      "ingredient_id": "butter",
+      "quantity": "100",
+      "unit": "g"
+     }
+    ],
+    "actions": [
+     {
+      "id": "a",
+      "step_id": "melt",
+      "label": "Melt",
+      "active_minutes": "5",
+      "prerequisites": [],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "quantity": "60"
+       }
+      ],
+      "outputs": [
+       {
+        "id": "melted",
+        "label": "Melted butter"
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "step_id": "stir",
+      "label": "Stir",
+      "prerequisites": [
+       "a"
+      ],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "remainder": true
+       },
+       {
+        "source": "ingredient",
+        "source_id": "salt"
+       },
+       {
+        "source": "output",
+        "source_id": "melted"
+       }
+      ],
+      "outputs": []
+     }
+    ]
+   },
+   "proposal": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt butter."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ],
+    "engineering": {
+     "complete": true,
+     "totals": [
+      {
+       "ingredient_id": "butter",
+       "quantity": "100",
+       "unit": "g"
+      }
+     ],
+     "actions": [
+      {
+       "id": "a",
+       "step_id": "melt",
+       "label": "Melt",
+       "active_minutes": "5",
+       "prerequisites": [],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "quantity": "60"
+        }
+       ],
+       "outputs": [
+        {
+         "id": "melted",
+         "label": "Melted butter"
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "step_id": "stir",
+       "label": "Stir",
+       "prerequisites": [
+        "a"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "remainder": true
+        },
+        {
+         "source": "ingredient",
+         "source_id": "salt"
+        },
+        {
+         "source": "output",
+         "source_id": "melted"
+        }
+       ],
+       "outputs": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "invented-timing",
+   "source": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ]
+   },
+   "expected": {
+    "complete": true,
+    "totals": [
+     {
+      "ingredient_id": "butter",
+      "quantity": "100",
+      "unit": "g"
+     }
+    ],
+    "actions": [
+     {
+      "id": "a",
+      "step_id": "melt",
+      "label": "Melt",
+      "active_minutes": "5",
+      "prerequisites": [],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "quantity": "60"
+       }
+      ],
+      "outputs": [
+       {
+        "id": "melted",
+        "label": "Melted butter"
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "step_id": "stir",
+      "label": "Stir",
+      "prerequisites": [
+       "a"
+      ],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "remainder": true
+       },
+       {
+        "source": "ingredient",
+        "source_id": "salt"
+       },
+       {
+        "source": "output",
+        "source_id": "melted"
+       }
+      ],
+      "outputs": []
+     }
+    ]
+   },
+   "proposal": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ],
+    "engineering": {
+     "complete": true,
+     "totals": [
+      {
+       "ingredient_id": "butter",
+       "quantity": "100",
+       "unit": "g"
+      }
+     ],
+     "actions": [
+      {
+       "id": "a",
+       "step_id": "melt",
+       "label": "Melt",
+       "active_minutes": "10",
+       "prerequisites": [],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "quantity": "60"
+        }
+       ],
+       "outputs": [
+        {
+         "id": "melted",
+         "label": "Melted butter"
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "step_id": "stir",
+       "label": "Stir",
+       "prerequisites": [
+        "a"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "remainder": true
+        },
+        {
+         "source": "ingredient",
+         "source_id": "salt"
+        },
+        {
+         "source": "output",
+         "source_id": "melted"
+        }
+       ],
+       "outputs": [],
+       "passive_minutes": "2"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "omitted-ingredient",
+   "source": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ]
+   },
+   "expected": {
+    "complete": true,
+    "totals": [
+     {
+      "ingredient_id": "butter",
+      "quantity": "100",
+      "unit": "g"
+     }
+    ],
+    "actions": [
+     {
+      "id": "a",
+      "step_id": "melt",
+      "label": "Melt",
+      "active_minutes": "5",
+      "prerequisites": [],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "quantity": "60"
+       }
+      ],
+      "outputs": [
+       {
+        "id": "melted",
+        "label": "Melted butter"
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "step_id": "stir",
+      "label": "Stir",
+      "prerequisites": [
+       "a"
+      ],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "remainder": true
+       },
+       {
+        "source": "ingredient",
+        "source_id": "salt"
+       },
+       {
+        "source": "output",
+        "source_id": "melted"
+       }
+      ],
+      "outputs": []
+     }
+    ]
+   },
+   "proposal": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ],
+    "engineering": {
+     "complete": true,
+     "totals": [
+      {
+       "ingredient_id": "butter",
+       "quantity": "100",
+       "unit": "g"
+      }
+     ],
+     "actions": [
+      {
+       "id": "a",
+       "step_id": "melt",
+       "label": "Melt",
+       "active_minutes": "5",
+       "prerequisites": [],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "quantity": "60"
+        }
+       ],
+       "outputs": [
+        {
+         "id": "melted",
+         "label": "Melted butter"
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "step_id": "stir",
+       "label": "Stir",
+       "prerequisites": [
+        "a"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "remainder": true
+        },
+        {
+         "source": "output",
+         "source_id": "melted"
+        }
+       ],
+       "outputs": []
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "excess-allocation",
+   "source": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ]
+   },
+   "expected": {
+    "complete": true,
+    "totals": [
+     {
+      "ingredient_id": "butter",
+      "quantity": "100",
+      "unit": "g"
+     }
+    ],
+    "actions": [
+     {
+      "id": "a",
+      "step_id": "melt",
+      "label": "Melt",
+      "active_minutes": "5",
+      "prerequisites": [],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "quantity": "60"
+       }
+      ],
+      "outputs": [
+       {
+        "id": "melted",
+        "label": "Melted butter"
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "step_id": "stir",
+      "label": "Stir",
+      "prerequisites": [
+       "a"
+      ],
+      "inputs": [
+       {
+        "source": "ingredient",
+        "source_id": "butter",
+        "remainder": true
+       },
+       {
+        "source": "ingredient",
+        "source_id": "salt"
+       },
+       {
+        "source": "output",
+        "source_id": "melted"
+       }
+      ],
+      "outputs": []
+     }
+    ]
+   },
+   "proposal": {
+    "version": 1,
+    "title": "Butter sauce",
+    "ingredients": [
+     {
+      "id": "butter",
+      "text": "100 g butter"
+     },
+     {
+      "id": "salt",
+      "text": "1 g salt"
+     }
+    ],
+    "steps": [
+     {
+      "id": "melt",
+      "text": "Melt 60 g butter for 5 minutes."
+     },
+     {
+      "id": "stir",
+      "text": "Stir in the rest and the salt."
+     }
+    ],
+    "engineering": {
+     "complete": true,
+     "totals": [
+      {
+       "ingredient_id": "butter",
+       "quantity": "100",
+       "unit": "g"
+      }
+     ],
+     "actions": [
+      {
+       "id": "a",
+       "step_id": "melt",
+       "label": "Melt",
+       "active_minutes": "5",
+       "prerequisites": [],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "quantity": "101"
+        }
+       ],
+       "outputs": [
+        {
+         "id": "melted",
+         "label": "Melted butter"
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "step_id": "stir",
+       "label": "Stir",
+       "prerequisites": [
+        "a"
+       ],
+       "inputs": [
+        {
+         "source": "ingredient",
+         "source_id": "butter",
+         "remainder": true
+        },
+        {
+         "source": "ingredient",
+         "source_id": "salt"
+        },
+        {
+         "source": "output",
+         "source_id": "melted"
+        }
+       ],
+       "outputs": []
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

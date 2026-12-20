@@ -1,0 +1,227 @@
+import { useEffect, useRef, useState } from "react";
+import { request, RequestError, type Document, type Recipe } from "./api";
+import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
+import { EngineeringEditor, EngineeringSummary, type FieldWarning } from "./EngineeringEditor";
+
+export type Conversion = {
+  id: string;
+  recipe_id: string;
+  state: "review" | "approved" | "rejected" | "cancelled";
+  version: number;
+  base_revision: string;
+  current_revision: string;
+  stale: boolean;
+  source: Document;
+  provenance: { method: string; revision_number: number; import_method?: string; origin?: string | null };
+  document: Document;
+  warnings: FieldWarning[];
+  blockers: string[];
+  allocations: Array<{ action_id: string; source: string; source_id: string; remainder: boolean; quantity: string | null }>;
+  applied_revision: string | null;
+};
+
+const MARKER = / ?\[([A-Za-z0-9_-]{1,12})\]/g;
+
+/** A reference nothing links to any more is removed, keeping the source's own brackets. */
+export function dropUnlinkedReferences(document: Document, source: Document): Document {
+  const graph = document.engineering;
+  const declared = new Set((graph?.actions ?? []).flatMap(a => [...a.inputs, ...a.outputs].map(item => item.reference)));
+  return { ...document, steps: document.steps.map(step => {
+    const original = source.steps.find(line => line.id === step.id)?.text ?? "";
+    const kept = new Map<string, number>();
+    for (const [, token] of original.matchAll(MARKER)) kept.set(token, (kept.get(token) ?? 0) + 1);
+    const text = step.text.replace(MARKER, (marker, token: string) => {
+      const left = kept.get(token) ?? 0;
+      kept.set(token, left - 1);
+      return left > 0 || declared.has(token) ? marker : "";
+    });
+    return text === step.text ? step : { ...step, text };
+  }) };
+}
+
+export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }: {
+  recipe: Recipe; onClose: () => void; onApproved: (recipe: Recipe) => void; onUnauthorized: () => void;
+}) {
+  const [review, setReview] = useState<Conversion | null>(null);
+  const [document, setDocument] = useState<Document | null>(null);
+  const [elsewhere, setElsewhere] = useState<Conversion | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const mounted = useRef(false);
+  const pending = useRef<{ signature: string; id: string } | null>(null);
+  const token = sessionStorage.getItem("platform-token");
+  const dirty = !!review && !!document && JSON.stringify(document) !== JSON.stringify(review.document);
+
+  /** Ignore responses that arrive after sign-out or after this panel closed. */
+  async function send<T>(path: string, method = "GET", body?: unknown): Promise<T | null> {
+    const owner = sessionStorage.getItem("platform-token");
+    const current = () => mounted.current && owner === sessionStorage.getItem("platform-token");
+    try {
+      const result = await request<T>(path, method, body);
+      return current() ? result : null;
+    } catch (e) {
+      if (!current()) return null;
+      if (e instanceof RequestError && e.status === 401) onUnauthorized();
+      throw e;
+    }
+  }
+
+  async function write<T>(path: string, method: string, body: object) {
+    const signature = JSON.stringify([path, method, body]);
+    if (pending.current?.signature !== signature) pending.current = { signature, id: crypto.randomUUID() };
+    const result = await send<T>(path, method, { operation_id: pending.current.id, ...body });
+    pending.current = null;
+    return result;
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true); setError(""); setStatus("");
+    try { await action(); }
+    catch (e) {
+      const detail = e instanceof RequestError ? e.detail as { message?: string; version?: number } | undefined : undefined;
+      if (detail?.message === "Recipe changed") {
+        setError("The recipe changed since this draft was pinned. Your edits are preserved here. Cancel this draft and start a new one on the latest revision.");
+      } else {
+        setError(e instanceof Error ? e.message : "Request failed");
+        if (detail?.version && review) {
+          const latest = await send<Conversion>("/conversions/" + review.id).catch(() => null);
+          if (latest) setElsewhere(latest);
+        }
+      }
+    } finally {
+      running.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  function open(next: Conversion | null) {
+    setReview(next);
+    setElsewhere(null);
+    if (!next) { setDocument(null); return; }
+    const cached = readPrivateDraft<{ document: Document; version: number }>("conversion:" + next.id, "draft", token);
+    setDocument(cached?.value.document ?? next.document);
+    if (cached && cached.value.version !== next.version) setElsewhere(next);
+  }
+
+  useEffect(() => {
+    mounted.current = true;
+    void run(async () => {
+      const items = await send<Conversion[]>("/recipes/" + recipe.id + "/conversions");
+      if (!items) return;
+      open(items.find(item => item.state === "review") ?? null);
+      setLoaded(true);
+    });
+    return () => { mounted.current = false; running.current = false; };
+    // Load once per recipe. The helpers only close over refs and state setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipe.id]);
+
+  useEffect(() => {
+    if (!review || !document) return;
+    if (dirty) writePrivateDraft("conversion:" + review.id, "draft", token, { document, version: review.version });
+    else removePrivateDraft("conversion:" + review.id, "draft");
+  }, [review, document, dirty, token]);
+
+  async function start() {
+    const next = await write<Conversion>("/recipes/" + recipe.id + "/conversions", "POST", {
+      base_revision: recipe.revision_id,
+      document: { ...recipe.document, engineering: recipe.document.engineering ?? { complete: false, totals: [], actions: [] } },
+    });
+    if (next) open(next);
+  }
+
+  async function save() {
+    const next = await write<Conversion>("/conversions/" + review!.id, "PATCH", { version: review!.version, document });
+    if (!next) return;
+    removePrivateDraft("conversion:" + next.id, "draft");
+    setReview(next);
+    setDocument(next.document);
+    setStatus("Draft saved.");
+  }
+
+  async function decide(decision: "approve" | "reject" | "cancel") {
+    if (dirty && !window.confirm("Unsaved edits will be discarded. Continue?")) return;
+    const next = await write<Conversion>("/conversions/" + review!.id + "/decision", "POST",
+      { version: review!.version, decision });
+    if (!next) return;
+    removePrivateDraft("conversion:" + next.id, "draft");
+    open(null);
+    if (decision !== "approve") {
+      setStatus(decision === "reject" ? "Proposal rejected. The recipe is unchanged." : "Draft cancelled. The recipe is unchanged.");
+      return;
+    }
+    const saved = await send<Recipe>("/recipes/" + recipe.id);
+    if (saved) onApproved(saved);
+  }
+
+  const source = review?.source;
+  const flagged = (field: string) => review?.warnings.filter(w => w.field === field) ?? [];
+  const total = (id: string) => document?.engineering?.totals.find(t => t.ingredient_id === id)?.unit ?? "";
+  return <section aria-label="Engineering conversion" className="conversion-review">
+    <h2>Convert {recipe.document.title}</h2>
+    <button type="button" onClick={onClose}>Close review</button>
+    {error && <p role="alert">{error}</p>}
+    {status && <p role="status">{status}</p>}
+    {loaded && !review && <>
+      <p>Draft engineering actions against revision {recipe.number}. The recipe changes only when you approve.</p>
+      <button type="button" disabled={busy} onClick={() => void run(start)}>Start conversion draft</button>
+    </>}
+    {review && source && document && <fieldset disabled={busy} className="session">
+      {elsewhere && <div role="group" aria-label="Draft changed elsewhere">
+        <p>This draft was saved elsewhere. Your edits are still here.</p>
+        <button type="button" onClick={() => { setReview(elsewhere); setElsewhere(null); setError(""); }}>Keep my edits</button>
+        <button type="button" onClick={() => {
+          removePrivateDraft("conversion:" + elsewhere.id, "draft");
+          setReview(elsewhere); setDocument(elsewhere.document); setElsewhere(null); setError("");
+        }}>Use the saved draft</button>
+      </div>}
+      {review.stale && <p role="status">The recipe changed after this draft was pinned, so it cannot be approved. Your edits stay here.</p>}
+      <section aria-label="Source">
+        <h3>Source · revision {review.provenance.revision_number}</h3>
+        {review.provenance.import_method && <p>Imported by {review.provenance.import_method}
+          {review.provenance.origin && <> from <span className="source-digest">{review.provenance.origin}</span></>}</p>}
+        <h4>Ingredients</h4>
+        <ul>{source.ingredients.map(line => <li key={line.id}>{line.text}
+          {flagged("ingredients." + line.id).map(w => <p className="conversion-flag" key={w.message}>Check: {w.message}</p>)}
+        </li>)}</ul>
+        <h4>Steps</h4>
+        <ol>{source.steps.map(line => <li key={line.id}>{line.text}
+          {flagged("steps." + line.id).map(w => <p className="conversion-flag" key={w.message}>Check: {w.message}</p>)}
+        </li>)}</ol>
+      </section>
+      <section aria-label="Proposal">
+        <h3>Proposal</h3>
+        <EngineeringEditor document={document} flags={dirty ? [] : review.warnings}
+          onChange={next => setDocument(dropUnlinkedReferences(next, source))} />
+        <EngineeringSummary document={document} />
+      </section>
+      {dirty && <p>Save the draft to refresh the checks below.</p>}
+      {!!review.allocations.length && <section aria-label="Resolved amounts">
+        <h3>Resolved amounts</h3>
+        <ul>{review.allocations.filter(a => a.quantity !== null && a.source === "ingredient").map((a, i) => <li key={i}>
+          {review.document.engineering?.actions.find(v => v.id === a.action_id)?.label}
+          {" · "}{review.document.ingredients.find(line => line.id === a.source_id)?.text}
+          {": "}{a.remainder ? "remainder " : ""}{a.quantity} {total(a.source_id)}
+        </li>)}</ul>
+      </section>}
+      {!!review.warnings.length && <section aria-label="Uncertain fields">
+        <h3>Uncertain fields</h3>
+        <ul>{review.warnings.map((w, i) => <li key={i}>{w.kind} · {w.subject}: {w.message}</li>)}</ul>
+      </section>}
+      {!!review.blockers.length && <section aria-label="Before approval">
+        <h3>Before approval</h3>
+        <ul>{review.blockers.map(reason => <li key={reason}>{reason}</li>)}</ul>
+      </section>}
+      <button type="button" disabled={!dirty || !!elsewhere} onClick={() => void run(save)}>Save draft</button>
+      <button type="button" disabled={dirty || !!elsewhere || review.stale || !!review.blockers.length}
+        onClick={() => void run(() => decide("approve"))}>Approve and save recipe</button>
+      <button type="button" onClick={() => void run(() => decide("reject"))}>Reject proposal</button>
+      <button type="button" onClick={() => void run(() => decide("cancel"))}>Cancel draft</button>
+    </fieldset>}
+  </section>;
+}

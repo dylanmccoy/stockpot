@@ -123,7 +123,7 @@ from platform_app.grocery_schema import GROCERY_TABLES, MIGRATION_10
 from platform_app.stage_schema import STAGE_TABLES, MIGRATION_12
 from platform_app.learning_schema import LEARNING_TABLES, MIGRATION_13
 
-CURRENT_SCHEMA_VERSION = 14
+CURRENT_SCHEMA_VERSION = 15
 SCHEMA_TABLES = LEARNING_TABLES | STAGE_TABLES | GROCERY_TABLES | STOCK_TABLES | CATALOG_TABLES | frozenset(
     {
         "platform_version",
@@ -150,6 +150,7 @@ SCHEMA_TABLES = LEARNING_TABLES | STAGE_TABLES | GROCERY_TABLES | STOCK_TABLES |
         "cook_plans",
         "cook_reviews",
         "cook_records",
+        "conversions",
     }
 )
 
@@ -249,6 +250,26 @@ MIGRATION_14 = (
 )
 
 
+MIGRATION_15 = (
+    """CREATE TABLE conversions (
+        id TEXT PRIMARY KEY NOT NULL,
+        household_id TEXT NOT NULL REFERENCES households(id),
+        recipe_id TEXT NOT NULL REFERENCES recipes(id),
+        base_revision TEXT NOT NULL REFERENCES revisions(id),
+        actor_id TEXT NOT NULL REFERENCES users(id),
+        state TEXT NOT NULL CHECK (state IN ('review', 'approved', 'rejected', 'cancelled')),
+        version INTEGER NOT NULL,
+        provenance TEXT NOT NULL,
+        document TEXT NOT NULL,
+        warnings TEXT NOT NULL,
+        applied_revision TEXT REFERENCES revisions(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""",
+    "UPDATE platform_version SET version = 15",
+)
+
+
 def open_database(path: Path):
     """Initialize a new file or validate the platform version before opening it for writes."""
     path = path.resolve()
@@ -258,7 +279,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)], [(8,)], [(9,)], [(10,)], [(11,)], [(12,)], [(13,)], [(14,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)], [(8,)], [(9,)], [(10,)], [(11,)], [(12,)], [(13,)], [(14,)], [(15,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -337,6 +358,10 @@ def open_database(path: Path):
             version = 13
         if version == 13:
             for statement in MIGRATION_14:
+                connection.exec_driver_sql(statement)
+            version = 14
+        if version == 14:
+            for statement in MIGRATION_15:
                 connection.exec_driver_sql(statement)
     return engine
 

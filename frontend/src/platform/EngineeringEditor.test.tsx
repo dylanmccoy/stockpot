@@ -1,9 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 import type { Document } from "./api";
+
+afterEach(() => vi.restoreAllMocks());
 
 test("links a prose step and an ingredient with accessible selectors", async () => {
   function Editor() {
@@ -44,4 +46,29 @@ test("renaming an inline reference updates its prose and linked inputs", async (
   await user.type(reference, "B");
   await user.tab();
   expect(screen.getByTestId("prose")).toHaveTextContent("Reserve [B]. Use [B]. See literal [A].");
+});
+
+test.each([
+  ["Remove total", ["allocations: Stir · 100 g butter (remainder)"]],
+  ["Remove result", ["actions: Stir", "allocations: Stir · Melted butter", "outputs: Melted butter"]],
+  ["Remove action", ["actions: Stir", "allocations: Stir · Melted butter", "outputs: Melted butter"]],
+  ["Remove engineering graph", ["actions: Melt, Stir", "outputs: Melted butter"]],
+])("%s names what would break before applying it", async (button, named) => {
+  const doc: Document = { version: 1, title: "Butter",
+    ingredients: [{ id: "butter", text: "100 g butter" }],
+    steps: [{ id: "s", text: "Melt." }, { id: "t", text: "Stir." }],
+    engineering: { complete: true, totals: [{ ingredient_id: "butter", quantity: "100", unit: "g" }], actions: [
+      { id: "melt", step_id: "s", label: "Melt", prerequisites: [], inputs: [],
+        outputs: [{ id: "melted", label: "Melted butter" }] },
+      { id: "stir", step_id: "t", label: "Stir", prerequisites: ["melt"], outputs: [], inputs: [
+        { source: "output", source_id: "melted" },
+        { source: "ingredient", source_id: "butter", remainder: true }] },
+    ] } };
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const onChange = vi.fn();
+  const user = userEvent.setup();
+  render(<EngineeringEditor document={doc} onChange={onChange} />);
+  await user.click(screen.getAllByRole("button", { name: button })[0]);
+  for (const part of named) expect(confirm.mock.calls[0][0]).toContain(part);
+  expect(onChange).not.toHaveBeenCalled();
 });

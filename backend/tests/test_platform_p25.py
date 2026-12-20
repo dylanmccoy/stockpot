@@ -396,6 +396,7 @@ def test_learning_survives_staged_restore(tmp_path):
         for table in ["learning_operations", "learning_invalidations", "learning_overrides", "learning_disabled", "learning_resets",
                       "learning_runs", "learning_state", "learning_rules", "learning_observation_order"]:
             c.execute("DROP TABLE " + table)
+        c.execute("DROP TABLE conversions")
         c.execute("DROP TABLE household_measurement_settings")
         c.execute("UPDATE platform_version SET version=12")
     app = create_app(db, "fixture")
@@ -414,7 +415,7 @@ def test_learning_survives_staged_restore(tmp_path):
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
     info = stage_restore(backup["manifest_path"], restored)
-    assert info["platform_db_version"] == 14
+    assert info["platform_db_version"] == 15
     with TestClient(create_app(restored, "fixture")) as client:
         auth = {"Authorization": "Bearer " + client.post("/api/login", json={
             "username": "alice", "password": "password123"}).json()["token"]}
