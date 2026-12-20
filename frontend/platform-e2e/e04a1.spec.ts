@@ -40,8 +40,13 @@ test("a linked child output is reviewed again after the child changes", async ({
   await page.reload();
   await newRecipe(page, "Lasagna", "Layer the pasta.");
   await page.getByRole("button", { name: "Link a saved recipe" }).press("Enter");
-  await page.getByLabel("Recipe to link").selectOption({ label: "Tomato sauce" });
-  await page.getByLabel("Output to use").selectOption({ label: "Red sauce — 400 g" });
+  // The pickers work from the keyboard: an arrow key moves past the placeholder.
+  for (const picker of ["Recipe to link", "Output to use"]) {
+    await expect(page.getByLabel(picker)).toContainText(picker === "Recipe to link" ? "Tomato sauce" : "Red sauce");
+    await page.getByLabel(picker).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByLabel(picker)).not.toHaveValue("");
+  }
   await page.getByRole("button", { name: "Add link" }).press("Enter");
   await page.getByLabel("Required amount").fill("100");
   await save(page, "Lasagna");
@@ -53,6 +58,7 @@ test("a linked child output is reviewed again after the child changes", async ({
   await expect(page.getByRole("heading", { name: "Tomato sauce", level: 2 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
   await page.getByRole("button", { name: "Edit recipe" }).press("Enter");
+  await expect(page.getByText("Linked by Lasagna.")).toBeVisible();
   await page.getByRole("textbox", { name: "Step 1", exact: true }).fill("Simmer for an hour.");
   await page.getByLabel("Yield amount").fill("800");
   await save(page, "Tomato sauce");

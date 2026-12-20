@@ -68,3 +68,18 @@ it("names the recipes that link this one and blocks permanent removal", async ()
   fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
   expect(screen.getByRole("button", { name: "Remove permanently" })).toBeDisabled();
 });
+
+it("reads link and output changes as sentences, without household identifiers", async () => {
+  const link = { id: "u", label: "Sauce · Red sauce", recipe_id: "secret-recipe", revision_id: "secret-1",
+    output_id: "secret-output", amount: "100", unit: "g" };
+  vi.mocked(request).mockResolvedValue({ ...history, revisions: [{ ...history.revisions[0], summary: [
+    { kind: "replaced", field: "components", before: link, after: { ...link, revision_id: "secret-2" } },
+    { kind: "added", field: "outputs", after: { id: "o", label: "Tray", yield: { amount: "2", unit: "kg" } } },
+    { kind: "removed", field: "outputs", before: { id: "p", label: "Crumbs" } }] }] });
+  render(<HistoryPanel recipe={recipe} onChange={vi.fn()} onRemoved={vi.fn()} onOpen={vi.fn()} onClose={vi.fn()} />);
+  const changes = (await screen.findByText(/Revision 1 by alice/)).parentElement!;
+  expect(changes).toHaveTextContent("100 g of Sauce · Red sauce to 100 g of Sauce · Red sauce (link details changed)");
+  expect(changes).toHaveTextContent("Tray — 2 kg");
+  expect(changes).toHaveTextContent("Crumbs — yield unknown");
+  expect(changes).not.toHaveTextContent("secret");
+});

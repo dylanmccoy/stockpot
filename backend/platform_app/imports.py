@@ -12,6 +12,7 @@ from pydantic import Field
 from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
+from platform_app import components as component_links
 from platform_app.observations import Observation, record
 from platform_app.stages import queue_new_import, stop_import
 from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, save_recipe, uid
@@ -134,9 +135,7 @@ def fresh_copy(document):
                         choice["id"] = None
             if line.get("group") in remap:
                 line["group"] = remap[line["group"]]
-    for field in ("outputs", "components"):
-        for entry in copied.get(field, []):
-            entry["id"] = "temp:" + uid()
+    component_links.reissue(copied)
     return copied
 
 

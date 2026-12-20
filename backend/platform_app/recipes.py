@@ -213,7 +213,7 @@ def normalize(document, previous):
         result.pop("engineering", None)
     else:
         result["engineering"] = graph
-    for field in ("outputs", "components"):
+    for field in component_links.FIELDS:
         entries = [entry.model_dump(exclude_none=True) for entry in getattr(document, field)]
         component_links.identify(entries, (previous or {}).get(field, []))
         if entries:
@@ -278,6 +278,13 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
             source=recipe_id, revision=revision, result=outcome, choice="deliberate",
         ))
         if action in ("recipe.saved", "recipe.interchange_saved"):
+            old_foods = {o["id"]: o.get("food_id") for o in (previous or {}).get("outputs", [])}
+            for output in document.get("outputs", []):
+                if output.get("food_id") and output["food_id"] != old_foods.get(output["id"]):
+                    record(connection, operation_id, "output.food_selected:" + output["id"], Observation(
+                        actor_id=actor["id"], household_id=actor["household_id"],
+                        time=datetime.fromisoformat(timestamp), action="recipe.output_food_selected",
+                        source=recipe_id, revision=revision, result=output["food_id"], choice="deliberate"))
             old_choices = {ch["id"]: ch for line in (previous or {}).get("ingredients", [])
                 for req in (line.get("interpretation") or {}).get("requirements", [])
                 for ch in req["choices"] if ch.get("id")}
@@ -334,7 +341,7 @@ def lookup_operation(connection, actor, operation_id, fingerprint):
 
 def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, restore_revision=None, reason=None):
     # Fields added after a key was first used must not change its fingerprint while empty.
-    unused = {name for name in ("engineering", "outputs", "components") if not getattr(payload.document, name)}
+    unused = {name for name in ("engineering", *component_links.FIELDS) if not getattr(payload.document, name)}
     fingerprint = hashlib.sha256(encode({
         "recipe_id": recipe_id, **payload.model_dump(exclude={"reason": True, **({"document": unused} if unused else {})}),
         **({"reason": payload.reason} if payload.reason is not None else {}),

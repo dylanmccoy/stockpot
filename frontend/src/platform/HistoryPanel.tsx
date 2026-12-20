@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { request, type Recipe } from "./api";
+import { yieldText } from "./ComponentLinks";
 
 type Revision = { id: string; number: number; actor: string; created_at: string;
   reason: string | null; document: Recipe["document"]; summary: Change[] };
@@ -74,6 +75,11 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
         (line.unresolved ? " (unresolved)" : "") + (line.optional ? " (optional)" : "") +
         (interpretation ? " · Interpretation: " + interpretation : "");
     }
+    if (value && typeof value === "object" && "label" in value) {
+      // An output or a linked use. Its household identifiers mean nothing to a reader.
+      const entry = value as { label: string; amount?: string; unit?: string; yield?: { amount: string; unit: string } };
+      return entry.amount ? entry.amount + " " + entry.unit + " of " + entry.label : entry.label + " — " + yieldText(entry);
+    }
     if (value && typeof value === "object" && "title" in value) return String(value.title);
     return typeof value === "string" ? value : JSON.stringify(value);
   }
@@ -85,6 +91,8 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
       {change.to !== undefined && "to " + (change.to + 1)}{" "}
       {change.before !== undefined && describe(change.before)}{" "}
       {change.after !== undefined && " to " + describe(change.after)}
+      {(change.field === "outputs" || change.field === "components") && change.before !== undefined &&
+        change.after !== undefined && describe(change.before) === describe(change.after) && " (link details changed)"}
     </li>)}</ul> : <p>No changes.</p>;
   }
 

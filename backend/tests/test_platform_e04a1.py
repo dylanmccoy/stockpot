@@ -142,6 +142,10 @@ def test_foreign_and_mismatched_links_are_rejected(client):
         response = save(client, alice, key, made("Parent", link))
         assert response.status_code == expected, (key, response.text)
     assert len(client.get("/api/recipes", headers=alice).json()) == 2
+    # Editing an existing parent is refused the same way and writes no revision.
+    document = {**mine["document"], "components": [use(theirs)]}
+    assert edit(client, alice, mine, "foreign-edit", document).status_code == 404
+    assert client.get(url(mine), headers=alice).json() == mine
 
 
 def lifecycle(client, auth, recipe, name, key, **fields):
@@ -339,6 +343,33 @@ def test_consuming_action_must_exist_once_the_graph_is_complete(client):
     assert edit(client, auth, parent, "draft", document).status_code == 200
 
 
+def observations(app, operation):
+    with app.state.engine.connect() as connection:
+        return sorted(json.loads(row)["action"] for row in connection.execute(text(
+            "SELECT envelope FROM observations WHERE operation_id = :operation"),
+            {"operation": operation}).scalars())
+
+
+def test_link_and_output_choices_are_observed_once(client, app):
+    auth = register(client)
+    child = create(client, auth, "child", made("Sauce"))
+    parent = create(client, auth, "parent", made("Lasagna"))
+    document = deepcopy(parent["document"])
+    document["components"] = [use(child)]
+    document["outputs"][0]["food_id"] = "food:garlic"
+    saved = edit(client, auth, parent, "link", document)
+    assert saved.status_code == 200, saved.text
+    assert edit(client, auth, parent, "link", document).json() == saved.json()
+    assert observations(app, "link") == ["recipe.output_food_selected", "recipe.saved"]
+
+    document = deepcopy(saved.json()["document"])
+    document["components"][0]["amount"] = "150"
+    assert edit(client, auth, saved.json(), "amount", document).status_code == 200
+    assert observations(app, "amount") == ["recipe.saved"]
+    assert save(client, auth, "refused", made("Bad", use(child, output_id="nope"))).status_code == 422
+    assert observations(app, "refused") == []
+
+
 def test_link_edits_are_revisions_and_retries_replay(client, app):
     auth = register(client)
     child, parent = kitchen(client, auth)
@@ -387,14 +418,20 @@ def test_fork_keeps_links_under_new_identities(client):
 
 def test_linking_adds_no_shopping_demand_or_stock_effect(client):
     auth = register(client)
-    child = create(client, auth, "child", made("Sauce"))
+    child = create(client, auth, "child", {**made("Sauce"), "ingredients": [{"text": "200 g tomatoes"}]})
     parent = create(client, auth, "parent", {
         "title": "Lasagna", "ingredients": [{"text": "250 g pasta"}], "components": [use(child)]})
-    plan = client.post(url(parent) + "/cook-plan/preview", headers=auth,
-                       json={
+    plan = client.put(url(parent) + "/cook-plan", headers=auth, json={"operation_id": "plan",
         "revision_id": parent["revision_id"], "version": 0, "scale": "1", "selections": {}})
     assert plan.status_code == 200, plan.text
-    assert "tomato" not in plan.text and "Sauce" not in plan.text
+    draft = client.post(url(parent) + "/cook-plan/groceries", headers=auth,
+                        json={"operation_id": "shop", "version": plan.json()["version"]})
+    assert draft.status_code == 201, draft.text
+    assert "pasta" in draft.text
+    for response in (plan, draft):
+        assert "tomato" not in response.text and "Sauce" not in response.text
+    stock = client.get("/api/stock", headers=auth)
+    assert stock.status_code == 200 and not stock.json(), stock.text
 
 
 def interchange_edit(client, auth, recipe, key, payload):
@@ -422,6 +459,9 @@ def test_export_omits_household_ids_and_an_edit_keeps_links(client):
 
     # A renamed use no longer describes what was linked.
     payload["components"][0]["label"] = "Pesto"
+    preview = client.post("/api/interchange/preview", headers=auth, json={
+        "format": "json", "content": json.dumps(payload), "mode": "edit", "recipe_id": parent["id"]}).json()
+    assert preview["valid"] and preview["summary"]["unlinked_components_count"] == 1
     renamed = interchange_edit(client, auth, amended, "renamed", payload).json()
     assert "recipe_id" not in renamed["document"]["components"][0]
 
@@ -460,3 +500,32 @@ def test_outputs_and_links_added_during_import_review_reach_the_recipe(client):
     saved = client.get("/api/recipes/" + approved.json()["recipe_id"], headers=auth).json()["document"]
     assert saved["components"][0]["recipe_id"] == child["id"]
     assert saved["outputs"][0]["label"] == "Dish"
+
+
+def test_renaming_an_output_in_an_export_keeps_its_food(client):
+    auth = register(client)
+    child = create(client, auth, "child", made("Sauce", food_id="food:garlic"))
+    payload = json.loads(client.get(url(child) + "/export?format=json", headers=auth).json()["content"])
+    payload["outputs"][0]["label"] = "Red sauce"
+    renamed = interchange_edit(client, auth, child, "rename", payload)
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["document"]["outputs"][0]["food_id"] == "food:garlic"
+
+
+def test_the_edit_preview_reports_what_saving_would_refuse(client):
+    auth = register(client)
+    stock, tomato, lasagna = chain(client, auth)
+    payload = json.loads(client.get(url(stock) + "/export?format=json", headers=auth).json()["content"])
+    for key, link, message in (("cycle", use(lasagna), "cycle"),
+                               ("foreign", use(tomato, recipe_id="nobody"), "Linked recipe not found")):
+        body = {"format": "json", "mode": "edit", "recipe_id": stock["id"],
+                "content": json.dumps({**payload, "components": [link]})}
+        preview = client.post("/api/interchange/preview", headers=auth, json=body).json()
+        assert not preview["valid"] and message in preview["errors"][0]["message"], (key, preview)
+
+
+def test_review_needs_only_the_link_and_its_unit(client):
+    auth = register(client)
+    child = create(client, auth, "child", made("Sauce"))
+    link = {k: v for k, v in use(child).items() if k not in ("label", "amount")}
+    assert review(client, auth, link)[0]["flags"] == []

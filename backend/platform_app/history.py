@@ -75,7 +75,7 @@ def compare(before, after):
                         "before": before.get("engineering"), "after": after.get("engineering")})
     if before["title"] != after["title"]:
         changes.append({"kind": "title", "before": before["title"], "after": after["title"]})
-    for field in ("outputs", "components"):
+    for field in components.FIELDS:
         old = {entry["id"]: entry for entry in before.get(field, [])}
         new = {entry["id"]: entry for entry in after.get(field, [])}
         for identity in {**old, **new}:
@@ -254,9 +254,7 @@ def operation(engine, actor, recipe_id, action, payload):
                                 choice["id"] = None
                     if line.get("group") is not None:
                         line["group"] = mapping[line["group"]]
-            for field in ("outputs", "components"):
-                for entry in target.get(field, []):
-                    entry["id"] = "temp:" + uid()
+            components.reissue(target)
             graph = target.get("engineering")
             if graph:
                 action_ids = {a["id"]: uid() for a in graph["actions"]}

@@ -506,11 +506,18 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             }]}
         conflict = payload.base_revision is not None and payload.base_revision != current["revision_id"]
         try:
-            _, summary = validate_for_edit(doc, current["document"])
-        except InterchangeError as exc:
+            normalized, summary = validate_for_edit(doc, current["document"])
+            with read_transaction(engine) as connection:
+                components.validate_links(connection, actor, payload.recipe_id, normalized)
+        except (InterchangeError, HTTPException) as exc:
+            if isinstance(exc, InterchangeError):
+                errors = exc.errors
+            else:
+                message = exc.detail["message"] if isinstance(exc.detail, dict) else exc.detail
+                errors = [{"path": "components", "message": message, "hint": "Repair the outputs or linked recipes."}]
             return {
                 "valid": False,
-                "errors": exc.errors,
+                "errors": errors,
                 "mode": "edit",
                 "conflict": conflict,
                 "current_revision": current["revision_id"],

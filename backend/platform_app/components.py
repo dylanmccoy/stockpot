@@ -67,21 +67,36 @@ class ComponentUse(Measure):
         return self
 
 
-# What only means something inside one household, so it never leaves in an export.
-HOUSEHOLD = {"outputs": ("food_id",), "components": ("recipe_id", "revision_id", "output_id")}
+# The document lists this module owns, each with the keys that only mean something
+# inside one household and so never leave in an export.
+HOUSEHOLD_KEYS = {"outputs": ("food_id",), "components": ("recipe_id", "revision_id", "output_id")}
+FIELDS = tuple(HOUSEHOLD_KEYS)
 
 
 def portable(field, entry):
-    return {key: value for key, value in entry.items() if key not in HOUSEHOLD[field]}
+    return {key: value for key, value in entry.items() if key not in HOUSEHOLD_KEYS[field]}
 
 
 def keep_local(field, entries, previous):
-    """Give an edited export its household references back while the same label stands."""
+    """Give an edited export its household references back.
+
+    A use describes its target only by label, so a relabelled use loses its link.
+    An output's food stays with the output, as it does in the editor.
+    """
     stored = {entry["id"]: entry for entry in previous}
+    keys = HOUSEHOLD_KEYS[field]
     for entry in entries:
         prior = stored.get(entry.get("id"))
-        if prior and prior["label"] == entry["label"] and not any(entry.get(k) for k in HOUSEHOLD[field]):
-            entry.update({key: prior[key] for key in HOUSEHOLD[field] if key in prior})
+        relabelled = prior and field == "components" and prior["label"] != entry["label"]
+        if prior and not relabelled and not any(entry.get(key) for key in keys):
+            entry.update({key: prior[key] for key in keys if key in prior})
+
+
+def reissue(document):
+    """Mark every output and use for a new identity, for a copy that becomes its own recipe."""
+    for field in FIELDS:
+        for entry in document.get(field, []):
+            entry["id"] = "temp:" + uid()
 
 
 def identify(entries, previous):
@@ -128,16 +143,26 @@ def validate_links(connection, actor, recipe_id, document):
     reject_cycle(connection, household, recipe_id, document["title"], children)
 
 
+class LinkQuestion(BaseModel):
+    """The parts of a use that decide its flags. A whole use may be sent."""
+
+    id: str | None = Field(default=None, max_length=128)
+    recipe_id: str | None = Field(default=None, max_length=128)
+    revision_id: str | None = Field(default=None, max_length=128)
+    output_id: str | None = Field(default=None, max_length=128)
+    unit: str = Field(default="", max_length=40)
+
+
 class Review(ComponentModel):
-    components: list[ComponentUse] = Field(max_length=100)
+    components: list[LinkQuestion] = Field(max_length=100)
 
 
 def review(connection, household, uses):
     """Compare each link's reviewed revision with the child as it is now. Writes nothing."""
-    return [{"id": use.id, **_state(connection, household, use)} for use in uses]
+    return [{"id": use.id, **_link_state(connection, household, use)} for use in uses]
 
 
-def _state(connection, household, use):
+def _link_state(connection, household, use):
     if not use.recipe_id:
         return {"flags": ["unlinked"], "reviewed": None, "current": None}
     recipe = one(connection, "SELECT head_id, archived FROM recipes WHERE id = :id AND household_id = :household",
@@ -155,7 +180,7 @@ def _state(connection, household, use):
         ("archived", recipe["archived"]),
         ("missing_output", not output),
         ("unknown_yield", output and not measure),
-        ("incompatible", measure and _kind(use.unit) != _kind(measure["unit"])),
+        ("incompatible", measure and use.unit.strip() and _kind(use.unit) != _kind(measure["unit"])),
     ) if raised]
     return {"flags": flags, "reviewed": reviewed, "current": current}
 

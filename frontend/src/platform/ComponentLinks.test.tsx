@@ -4,10 +4,13 @@ import { useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { ComponentLinks, ComponentSummary, type LinkState } from "./ComponentLinks";
 import { request, type Document, type Recipe } from "./api";
+import type * as Api from "./api";
 
-vi.mock("./api", () => ({ request: vi.fn() }));
+// Keep RequestError real: a failed request is told apart from a lost sign-in with it.
+vi.mock("./api", async original => ({ ...await original<typeof Api>(), request: vi.fn() }));
 
 const output = { id: "o", label: "Red sauce", yield: { amount: "400", unit: "g" } };
+let parents: Array<{ id: string; title: string; current: boolean }> = [];
 const sauce: Recipe = { id: "sauce", revision_id: "s1", number: 1,
   document: { version: 1, title: "Sauce", ingredients: [], steps: [], outputs: [output] } };
 const parentDocument: Document = { version: 1, title: "Lasagna", ingredients: [],
@@ -29,9 +32,12 @@ let states: LinkState[] = [];
 beforeEach(() => {
   sessionStorage.setItem("platform-token", "alice");
   states = [unchanged];
+  parents = [];
   vi.mocked(request).mockReset();
   vi.mocked(request).mockImplementation((async (path: string) => {
-    if (path === "/recipes") return [sauce, { ...sauce, id: "parent", document: { ...sauce.document, title: "Lasagna" } }];
+    if (path === "/recipes") return [sauce, { ...sauce, id: "parent", document: { ...sauce.document, title: "Lasagna" } },
+      { ...sauce, id: "old", archived: true, document: { ...sauce.document, title: "Old sauce" } }];
+    if (path === "/recipes/parent/dependencies") return { dependent_recipes: parents };
     if (path === "/components/review") return states;
     if (path.startsWith("/catalog/search")) return [{ id: "food:tomato", name: "Tomato paste", form: "" }];
     throw new Error("Unexpected request " + path);
@@ -69,7 +75,7 @@ test("sets an output with its yield and household food", async () => {
   expect(saved.outputs).toBeUndefined();
 });
 
-test("links a saved output, offering neither this recipe nor a copy of the yield", async () => {
+test("links a saved output, offering neither this recipe nor an archived one", async () => {
   const user = userEvent.setup();
   render(<Editor initial={parentDocument} />);
   await user.click(screen.getByRole("button", { name: "Link a saved recipe" }));
@@ -143,4 +149,49 @@ test("shows the linked method and opens the child without editing", async () => 
   expect(screen.queryByRole("button", { name: "Use current revision" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Open Sauce" }));
   expect(open).toHaveBeenCalledWith("sauce");
+});
+
+test("names the recipes that rely on this one before an output changes", async () => {
+  parents = [{ id: "a", title: "Sunday lasagna", current: true }, { id: "b", title: "Dropped", current: false }];
+  render(<Editor initial={{ ...parentDocument, outputs: [output] }} />);
+  expect((await screen.findByText(/Linked by Sunday lasagna\./)).closest("p")).toHaveTextContent(
+    "Changing or removing an output asks them to review.");
+  expect(screen.queryByText(/Dropped/)).not.toBeInTheDocument();
+});
+
+test("asks only what decides a flag and clears a failure once a check succeeds", async () => {
+  vi.mocked(request).mockImplementationOnce((async () => { throw new Error("Offline"); }) as typeof request);
+  const user = userEvent.setup();
+  render(<Editor initial={{ ...parentDocument, components: [use] }} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+  await user.type(screen.getByLabelText("Required unit"), "x");
+  await vi.waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(request).toHaveBeenLastCalledWith("/components/review", "POST", { components: [
+    { id: "u", recipe_id: "sauce", revision_id: "s1", output_id: "o", unit: "gx" }] });
+});
+
+test("refuses a zero amount in the field before saving", async () => {
+  const user = userEvent.setup();
+  render(<Editor initial={{ ...parentDocument, components: [{ ...use, amount: "" }] }} />);
+  const amount = screen.getByLabelText<HTMLInputElement>("Required amount");
+  for (const [value, valid] of [["0", false], ["0.0", false], ["0/5", false], ["1/0", false],
+    ["0.5", true], ["1/2", true], ["100", true]] as const) {
+    await user.clear(amount);
+    await user.type(amount, value);
+    expect([value, amount.validity.patternMismatch]).toEqual([value, !valid]);
+  }
+});
+
+test("drops a food search that answers after a newer one", async () => {
+  const answers: Array<(foods: unknown) => void> = [];
+  vi.mocked(request).mockImplementation((() => new Promise(resolve => answers.push(resolve))) as unknown as typeof request);
+  const user = userEvent.setup();
+  render(<Editor initial={{ ...parentDocument, outputs: [{ id: "temp:o", label: "Tray" }] }} />);
+  await user.type(screen.getByLabelText("Find household food"), "tom{Enter}");
+  await user.type(screen.getByLabelText("Find household food"), "ato{Enter}");
+  const [first, second] = answers.slice(-2);
+  await act(async () => second([{ id: "b", name: "Tomato", form: "" }]));
+  await act(async () => first([{ id: "a", name: "Tom yum", form: "" }]));
+  expect(screen.getByRole("button", { name: "Use Tomato" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Use Tom yum" })).not.toBeInTheDocument();
 });

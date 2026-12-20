@@ -624,7 +624,7 @@ def _validate_references(doc: InterchangeDocument) -> list[dict[str, str]]:
             register_id(action.id, f"engineering.actions[{index}].id")
             for n, output in enumerate(action.outputs):
                 register_id(output.id, f"engineering.actions[{index}].outputs[{n}].id")
-    for field in ("outputs", "components"):
+    for field in component_links.FIELDS:
         for index, entry in enumerate(getattr(doc, field)):
             register_id(entry.id, f"{field}[{index}].id")
     return errors
@@ -738,7 +738,7 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
     except ValueError as exc:
         raise InterchangeError([_error("engineering", str(exc), "Repair the action links and allocations.")]) from exc
     links = {}
-    for field in ("outputs", "components"):
+    for field in component_links.FIELDS:
         entries = [component_links.portable(field, e.model_dump(exclude_none=True)) for e in getattr(doc, field)]
         for entry in entries:
             entry["id"] = fresh(entry.get("id"))
@@ -858,7 +858,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         out_lines[field] = out_items
 
     links = {}
-    for field in ("outputs", "components"):
+    for field in component_links.FIELDS:
         entries = [e.model_dump(exclude_none=True) for e in getattr(doc, field)]
         component_links.keep_local(field, entries, previous.get(field, []))
         try:
@@ -993,7 +993,7 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
         steps.append(entry)
     payload["steps"] = steps
 
-    for field in ("outputs", "components"):
+    for field in component_links.FIELDS:
         if document.get(field):
             payload[field] = [component_links.portable(field, entry) for entry in document[field]]
 

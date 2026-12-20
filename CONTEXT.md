@@ -71,6 +71,15 @@ A saved state of one recipe, including its approved interpretations.
 **Variant**:
 An independently editable recipe descended from a particular revision.
 
+**Recipe output**:
+A named thing one batch of a recipe makes, with an optional yield, that other
+recipes can link to. Distinct from the intermediate result of a single action
+and from a prepared output, which is what a cook actually produced.
+
+**Linked recipe**:
+A recipe that uses an amount of another household recipe's output, pinned to
+the child revision that was reviewed.
+
 **Working plan**:
 The chosen dishes, scaled amounts, substitutions and sourcing decisions for one cook.
 
