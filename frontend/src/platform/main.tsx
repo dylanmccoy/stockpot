@@ -19,6 +19,7 @@ import {
 } from "./api";
 import { ImportWorkspace } from "./ImportWorkspace";
 import { HistoryPanel } from "./HistoryPanel";
+import { RefreshPanel } from "./RefreshPanel";
 import { MeasurementPanel } from "./MeasurementPanel";
 import { QuickQuantity } from "./QuickQuantity";
 import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
@@ -709,6 +710,10 @@ export function App() {
                 onPropose={(draft, reason) => openEditor(current, draft, reason)} />
               <MeasurementPanel key={"measure:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
                 onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />
+              {current.source_import_id && !current.archived && (
+                <RefreshPanel key={"refresh:" + current.id} recipe={current}
+                  onChange={r => setCurrent(r)} />
+              )}
               {current.source_import_id && (
                 <button
                   onClick={() => {

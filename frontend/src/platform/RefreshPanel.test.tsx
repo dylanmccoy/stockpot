@@ -1,0 +1,173 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { RefreshPanel } from "./RefreshPanel";
+import type * as ApiModule from "./api";
+import { request, RequestError, type Recipe } from "./api";
+
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
+  request: vi.fn(),
+}));
+
+const recipe: Recipe = {
+  id: "r",
+  revision_id: "v",
+  number: 1,
+  source_import_id: "i",
+  document: { version: 1, title: "Cake", ingredients: [], steps: [] },
+};
+
+const proposal = {
+  import: { id: "p", revision: "pv", state: "review" },
+  preview: {
+    base_revision: "v",
+    conflicts: ["ingredients"],
+    fields: [
+      {
+        field: "title",
+        status: "unchanged",
+        default: "household",
+        choices: ["household"],
+        incoming: ["Cake"],
+        household: ["Cake"],
+      },
+      {
+        field: "ingredients",
+        status: "conflict",
+        default: null,
+        choices: ["incoming", "household"],
+        incoming: ["120 g sugar"],
+        household: ["150 g sugar"],
+      },
+      {
+        field: "steps",
+        status: "incoming",
+        default: "incoming",
+        choices: ["incoming", "household"],
+        incoming: ["Bake for 40 minutes"],
+        household: ["Bake for 30 minutes"],
+      },
+    ],
+  },
+};
+
+beforeEach(() => {
+  vi.mocked(request).mockReset();
+  sessionStorage.setItem("platform-token", "alice");
+});
+
+it("requires a choice for competing edits before applying", async () => {
+  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  await screen.findByRole("button", { name: "Check source" });
+  vi.mocked(request).mockResolvedValueOnce({
+    outcome: "proposed",
+    ...proposal,
+  } as never);
+  fireEvent.click(screen.getByRole("button", { name: "Check source" }));
+
+  const apply = await screen.findByRole("button", {
+    name: "Apply selected changes",
+  });
+  expect(apply).toBeDisabled();
+  expect(
+    screen.getByText(/Choose a value for: Ingredients/),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getAllByLabelText("Keep household")[0]);
+  expect(apply).toBeEnabled();
+});
+
+it("applies the chosen fields with the reviewed head and base revision", async () => {
+  const onChange = vi.fn();
+  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
+  render(<RefreshPanel recipe={recipe} onChange={onChange} />);
+  vi.mocked(request).mockResolvedValueOnce({
+    outcome: "proposed",
+    ...proposal,
+  } as never);
+  fireEvent.click(await screen.findByRole("button", { name: "Check source" }));
+  await screen.findByRole("form", { name: "Source changes" });
+  fireEvent.click(screen.getAllByLabelText("Use source")[0]);
+  vi.mocked(request).mockResolvedValueOnce({
+    outcome: "merged",
+    recipe: { ...recipe, revision_id: "v2" },
+  } as never);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Apply selected changes" }),
+  );
+
+  await waitFor(() =>
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ revision_id: "v2" }),
+    ),
+  );
+  const [path, method, body] =
+    vi.mocked(request).mock.calls[vi.mocked(request).mock.calls.length - 1]!;
+  expect(path).toBe("/imports/p/merge");
+  expect(method).toBe("POST");
+  expect(body).toMatchObject({
+    revision: "pv",
+    base_revision: "v",
+    choices: { ingredients: "incoming", steps: "incoming" },
+  });
+});
+
+it("cancels a proposal without changing the saved recipe", async () => {
+  const onChange = vi.fn();
+  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
+  render(<RefreshPanel recipe={recipe} onChange={onChange} />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Cancel proposal" }),
+  );
+  await screen.findByText("Proposal cancelled. Saved recipe unchanged.");
+  expect(request).toHaveBeenLastCalledWith(
+    "/imports/p/reject",
+    "POST",
+    expect.objectContaining({ revision: "pv" }),
+  );
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it("reports an unchanged source without showing a proposal", async () => {
+  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  vi.mocked(request).mockResolvedValueOnce({ outcome: "unchanged" } as never);
+  fireEvent.click(await screen.findByRole("button", { name: "Check source" }));
+  await screen.findByText("Source unchanged.");
+  expect(screen.queryByRole("form", { name: "Source changes" })).toBeNull();
+});
+
+it("recovers from a 409 by reloading the latest proposal", async () => {
+  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  await screen.findByRole("form", { name: "Source changes" });
+  fireEvent.click(screen.getAllByLabelText("Keep household")[0]);
+  vi.mocked(request).mockRejectedValueOnce(
+    new RequestError("This recipe changed. Your edits are preserved.", 409),
+  );
+  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Apply selected changes" }),
+  );
+  await screen.findByRole("alert");
+  expect(screen.getByRole("alert")).toHaveTextContent("This recipe changed");
+  await waitFor(() =>
+    expect(screen.queryByRole("form", { name: "Source changes" })).toBeNull(),
+  );
+  expect(request).toHaveBeenLastCalledWith("/recipes/r/refresh");
+});
+
+it("keeps competing choices exclusive and enables apply once resolved", async () => {
+  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  const keep = (await screen.findAllByLabelText("Keep household"))[0];
+  const use = screen.getAllByLabelText("Use source")[0];
+  keep.focus();
+  fireEvent.keyDown(keep, { key: " " });
+  fireEvent.click(keep);
+  expect(keep).toBeChecked();
+  expect(use).not.toBeChecked();
+  expect(
+    screen.getByRole("button", { name: "Apply selected changes" }),
+  ).toBeEnabled();
+});

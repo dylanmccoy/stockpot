@@ -23,6 +23,7 @@ from platform_app.database import one, open_database, read_transaction, write_tr
 from platform_app import queue_client, stages
 from platform_app.worker import worker_status
 from platform_app import history as lifecycle
+from platform_app import refresh
 from platform_app import cook_plan, cook_records
 from platform_app.interchange import (
     InterchangeError, export_document, parse_interchange, remap_for_import,
@@ -335,6 +336,19 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     @app.post("/api/recipes/{recipe_id}/restore")
     def restore_revision(recipe_id: str, payload: lifecycle.Restore, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "restore", payload)
+
+    @app.post("/api/recipes/{recipe_id}/refresh")
+    def refresh_recipe(recipe_id: str, payload: refresh.Request, actor=Depends(authenticate)):
+        return refresh.refresh(engine, actor, recipe_id, payload, fetch=fetch_public, inference=inference)
+
+    @app.get("/api/recipes/{recipe_id}/refresh")
+    def read_refresh(recipe_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return refresh.read_proposal(connection, actor, recipe_id)
+
+    @app.post("/api/imports/{import_id}/merge")
+    def merge_refresh(import_id: str, payload: refresh.Merge, actor=Depends(authenticate)):
+        return refresh.merge(engine, actor, import_id, payload)
 
     @app.post("/api/recipes/{recipe_id}/fork", status_code=201)
     def fork_revision(recipe_id: str, payload: lifecycle.Fork, actor=Depends(authenticate)):
