@@ -30,7 +30,7 @@ compare later edits with that commit. Add this line under the ticket's
 2. **Ready check** — Run once direct prerequisites merge. Compare the criteria
    with what those tickets shipped and with the register. Add
    test names and paths, exact API fields, inherited limits and the
-   [reserved schema version](tickets/README.md#schema-versions).
+   [owning schema module](#schema-changes) for any storage change.
 
 ### Amend a criterion
 
@@ -39,6 +39,14 @@ ask Dylan. Change it only with his explicit approval, in a commit that contains
 nothing else and records the date, old wording and reason. That commit becomes
 the baseline for review. An amendment is not a waiver. The new criterion must
 still be met.
+
+## Using the foundation
+
+After [both queues](tickets/README.md#foundation) merge, use F01's shared
+examples, F02's isolated fixtures and F03's current schema for each applicable
+ticket. Follow F05's receipt and registration pattern where the operation
+has the same semantics. Keep specialized completion keys and owner checks.
+Use F04 to check dependencies and evidence. Reviewers still judge the results.
 
 ## Before editing
 
@@ -89,7 +97,7 @@ same IDs. Change the title under that key and expect 409 with no second recipe.
   and new version or revision. Recompute preview digests over canonical server
   values, including IDs and mutable versions, before applying changes.
 - Use the existing observation contract for deliberate household actions.
-  Keep evaluation data out of learning. Follow the [migration and restore checklist](#schema-changes) for any new stored state.
+  Keep evaluation data out of learning. Follow the [schema and restore checklist](#schema-changes) for any new stored state.
 - Run backend commands in `backend/` and browser commands in `frontend/`.
   Use [isolated fixtures](testing.md#fixture-rules). The focused commands
   assume the ticket's tests have been added. Run the applicable full suites
@@ -148,25 +156,26 @@ Apply only the sections below that the change touches.
 
 ### Schema changes
 
-Use the version [reserved in the roadmap](tickets/README.md#schema-versions).
-Reserve it in the criteria commit. Take the next number after that table on
-`origin/main` and in every open ticket PR, drafts included. Check again once
-your draft PR is open. If two PRs claim one number, the lower PR number keeps
-it. If the need for a migration appears later, reserve and push a number before
-writing it. If another ticket merges out
-of order, update the reservations before renumbering. Databases created on
-different unmerged branches are not interchangeable.
+[F03-D1](followups.md#decisions) applies while platform data is disposable.
+Only the [three existing PRs](tickets/README.md#schema-versions) use the
+transition sequence. [F03](tickets/F03.md) replaces it with direct creation.
 
-Check the latest migration again after rebasing. Append the next migration
-in [database.py](../../backend/platform_app/database.py) or the feature's
-schema module. Update `CURRENT_SCHEMA_VERSION`, `SCHEMA_TABLES`, accepted
-versions and the ordered `open_database` upgrade path. A fresh file also
-runs that path. Keep prior migrations reproducible.
-
-Update [backup.py](../../backend/platform_app/backup.py) historical table
-sets and version lookup. Adding a table to the current set can accidentally
-require it in old backups. Prove both upgrade and restore with populated
-fixtures. Never reset a database to make a migration pass.
+1. Check [F01](tickets/F01.md) for ownership and shared IDs. After F03, edit
+   the feature's definitions for tables, keys, indexes, constraints and seeds.
+   Register them once for fresh creation and compatibility checks. Leave
+   unrelated modules alone. No new migration number or historical backup map
+   is required. Preserve document, event and concurrency versions.
+2. Use an unused platform path per worktree when the schema changes. Rebuild
+   synthetic records through the current public operations. Never delete,
+   silently repair, overwrite or convert an existing database. Reject
+   incompatible files before writes. Keep household and v1 paths separate.
+3. Run [S18–S20](acceptance.md#shared-criteria) on the combined definitions.
+   Prove creation, populated restart and staged restore to a different path.
+   Compare actual records and references. Check incompatible and damaged
+   input leaves source and destination untouched.
+4. Before retaining real data, freeze the adopted schema. For subsequent
+   incompatible changes require versioned forward migrations, populated
+   upgrade tests and recovery with the matching build and backup.
 
 ### Browser changes
 

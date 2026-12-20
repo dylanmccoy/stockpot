@@ -30,6 +30,19 @@ The commit recording this approval fixes the reviewed behavior for all 16 batche
 | [15](#batch-15) | Release rehearsal | R01B1 · R01B2 · R01C1 · R01C2 · R01D |
 | [16](#batch-16) | Deferred | P27A · P27B · P30 · P31A · P31B · P24 |
 
+## Fresh schema amendment
+
+On 2026-12-20 Dylan chose a fresh development schema because no development SQL data needs conversion. [F03-D1](followups.md#decisions) supersedes only the historical upgrade requirements below. The original approval and counts above describe the earlier review. Keep the same criterion IDs and collect fresh evidence.
+
+| Criterion | Previous requirement at `640456c` | Current proof |
+| --- | --- | --- |
+| S19 | Upgrade a populated prior platform copy | Restart the populated current schema and compare records |
+| [P22A1a-A2](tickets/P22A1a.md#acceptance) | Migrate populated job storage | Restart and restore acknowledged and uncertain jobs |
+| [E05C-A22](tickets/E05C.md#receipt-and-history) | Preserve recipe list uniqueness through upgrade | Verify uniqueness after restart with both owner types |
+| [R01B1-A9–A14 and A19](tickets/R01B1.md#populated-restart-and-rollback) | Prior-schema upgrade and v10 → v11 grocery and cook rehearsal | Verify IDs, counts, receipts, history and sign-in across restart. Record independent results. A21 adds safe rejection of incompatible files. |
+
+The [original criteria](https://github.com/dylanmccoy/stockpot/tree/640456c/docs/platform) remain in Git. S18 still requires fresh creation and S20 still requires staged recovery. Retain version checks for records, payloads and manifests.
+
 ## Shared criteria
 
 Apply the [platform requirements](README.md#shared-requirements-for-every-ticket) to each affected behavior.
@@ -57,7 +70,7 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 | S16 | New AI capabilities | Controlled examples reproduce the documented [scorecard](evaluation.md#scorecard) on replay, including abstention and failure cases. |
 | S17 | Evaluation | Fixture results never contribute to household learning. |
 | S18 | Persisted state | A fresh installation can create and reopen the new records. |
-| S19 | Persisted state | Upgrading a populated prior platform copy preserves existing records. |
+| S19 | Persisted state | Restarting on a populated current-schema file preserves record IDs, values and references without duplication. |
 | S20 | Persisted state | A staged backup restore recovers the new records and references. |
 | S21 | Durable references | Permanent removal rechecks active dependencies before committing. |
 | S22 | Editable UI | A conflict leaves local edits recoverable. |
@@ -77,7 +90,7 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 ## Ready review
 
 1. Follow the [criteria and Ready check](implementation.md#criteria-and-ready-check). A fresh reviewer compares the approved behavior with shipped prerequisites and [assigned follow-ups](followups.md). Escalate contradictions to Dylan before coding.
-2. Add test names and paths, applicable API fields and failures, inherited limits and any reserved schema version. Existing file pointers and focused commands remain planning guidance.
+2. Add test names and paths, applicable API fields and failures, inherited limits and the owning schema module for persisted state. Existing file pointers and focused commands remain planning guidance.
 3. Record the reviewed `main` revision in the ticket branch's criteria commit before implementation. Keep all approved IDs and wording unless Dylan approves an [amendment](implementation.md#amend-a-criterion). The [roadmap](tickets/README.md#available-at-the-merge-snapshot) covers work already in progress.
 4. Use the [fixture rules](testing.md#fixture-rules) and [evidence guide](testing.md#finish-the-ticket). Cover authenticated writes through the real app, races on separate connections and controlled providers. Use signed-in browser journeys and component tests for changed screens. Visually inspect diagrams, sticky layouts and print. Record each result against its ID, including limitations and the original outcome of retries.
 
@@ -242,10 +255,10 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 
 **Release rehearsal** · Approved
 
-- **R01B1** uses populated v10 data and proves cook recording after the v11 upgrade. Existing cook history requires a later starting schema because v11 introduces the records.
+- **R01B1** records grocery receipts and a cook on the candidate’s fresh schema, restarts and records a second cook. The prior build uses its own compatible copy.
 - **R01B2** requires reconciliation before restored queue work restarts. R01C1 and R01C2 share the same build. R01C2 verifies [correction transfer and component links](tickets/R01C2.md#recovery-across-features) together. **R01D** requires an independent reviewer to issue the verdict.
 
-- [R01B1 — Verify installation and migration](tickets/R01B1.md#acceptance)
+- [R01B1 — Verify fresh installation and restart](tickets/R01B1.md#acceptance)
 - [R01B2 — Verify recovery and household isolation](tickets/R01B2.md#acceptance)
 - [R01C1 — Verify import, shopping and evaluation](tickets/R01C1.md#acceptance)
 - [R01C2 — Verify cooking and device coverage](tickets/R01C2.md#acceptance)

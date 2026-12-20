@@ -30,7 +30,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 ## Boundaries
 
 - Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. In `write_transaction` check the operation receipt before stale versions, then write effects, observations and receipt on the same connection.
-- Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Update [database.py](database.py) and [backup.py](backup.py) together for forward migrations.
+- Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Follow the [schema policy](../../docs/platform/implementation.md#schema-changes). After F03, change feature-owned definitions and prove fresh creation, populated restart and same-schema restore.
 - Keep HTTP and model work outside transactions. [Worker.tick](worker.py) handles import selection and notes. [P22A1](../../docs/platform/tickets/P22A1.md) owns the future extension. Use the [fake queue](../tests/fake_queue.py) for tests.
 - Use [platform_browser_server.py](../tests/platform_browser_server.py) for isolated signed-in browser tests. Keep v1 data untouched.
 

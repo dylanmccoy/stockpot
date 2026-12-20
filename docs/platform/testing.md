@@ -16,12 +16,14 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
 | Parser, quantity or allocation | Exact inputs and expected outputs, boundary, ambiguous and incompatible cases. Check conservation and [measurement examples](measurements.md#required-examples) where relevant | P10, P14, E01 |
 | Authenticated resource | Success through the real HTTP boundary, 401 signed out, inaccessible foreign resource, invalid nested ID, unchanged state on failure | [P01](../../backend/tests/test_platform_p01.py) |
 | Retried or concurrent write | Same key and payload replay once. Changed payload conflicts. Race two clients on a file-backed DB. Inject failure after an early write and check all affected tables, observations and receipts | P01, P18, P19 |
-| Persistence or references | Fresh install, populated prior schema upgrade, restart and staged restore. Read back actual records. Reject damaged input before replacement. Check archive and purge for new links | [P05](../../backend/tests/test_platform_p05.py), P06, P26 |
+| Persistence or references | Fresh install, populated restart and same-schema staged restore. Compare IDs, values, counts and references. Reject incompatible or damaged input before publication. Check archive and purge for new links | [P05](../../backend/tests/test_platform_p05.py), P06, P26 |
 | Queue, acquisition or AI | Controlled HTTP, clock and provider. Cover disabled, malformed, interrupted, cancelled and late results. Preserve edits. Include a [scorer and replay](evaluation.md#scorecard) | P04, [P20](../../backend/tests/test_platform_p20.py), P21B |
 | Interaction | Vitest with user actions. Assert visible success, error recovery, stale responses and account switching where applicable | [P29 interactions](../../frontend/src/platform/P29Interactions.test.tsx) |
 | Changed user journey | Signed-in Playwright against the isolated API. Check phone, keyboard, reload and the resulting saved state. Inspect sticky layouts, diagrams and multipage print visually when changed | [E01](../../frontend/platform-e2e/e01.spec.ts), [P29](../../frontend/platform-e2e/p29.spec.ts) |
 
 ### Fixture rules
+
+- For [S18–S20](acceptance.md#shared-criteria), create an unused file, seed it via public operations and reopen that same file. Restore its backup to a second unused path. An empty replacement cannot prove restart. After [F02](tickets/F02.md), reuse its setup and keep feature assertions in the owning suite. After [F03](tickets/F03.md), use current feature definitions and synthetic data instead of older database dumps.
 
 - Use `platform_app.main.create_app(tmp_path / "platform.sqlite", "fixture-code")`
   with FastAPI `TestClient`. Dispose `app.state.engine` on teardown.
@@ -72,7 +74,7 @@ npm run test:run -- src/platform/EngineeringEditor.test.tsx
 npx playwright test --config playwright.platform.config.ts platform-e2e/e01.spec.ts --workers=1
 ```
 
-The default ports are API 8019 and web 5179. If occupied, set
+Use API/web 8019/5179 in A and 8029/5189 in B. For B or if occupied, set
 `PLATFORM_TEST_API_PORT` and `PLATFORM_TEST_WEB_PORT` to two free ports
 in the Playwright environment. Leave `PLATFORM_TEST_API_COMMAND` unset for
 the default fixture. The harness refuses to reuse a running server.
@@ -90,6 +92,7 @@ The default Vite build and `npm run test:e2e` target v1. The platform
 build produces `dist-platform/platform.html`. Platform Playwright exercises
 the development server. A successful browser run alone cannot verify the build.
 
+After [F04](tickets/F04.md) lands, include its roadmap and evidence checks.
 In the assigned ticket, record the tested commit and link each acceptance
 criterion to its test or inspection evidence. Include changed contracts,
 fixture versions, commands and outcomes. Separate passed, failed and unrun
