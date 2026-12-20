@@ -24,7 +24,8 @@ const conversion: Conversion = { id: "c", recipe_id: "r", state: "review", versi
   provenance: { method: "manual", revision_number: 1, import_method: "url", origin: "https://example.org/soup" },
   document: proposal, blockers: [], applied_revision: null,
   warnings: [{ kind: "duration", field: "actions.a.active_minutes", subject: "Melt", message: "Timing is unknown." }],
-  allocations: [{ action_id: "b", source: "ingredient", source_id: "butter", remainder: true, quantity: "40" }] };
+  allocations: [{ action_id: "b", source: "ingredient", source_id: "butter", remainder: true, quantity: "40" }],
+  passages: [] };
 
 function serve(handlers: Record<string, (body?: unknown) => unknown>) {
   vi.mocked(request).mockImplementation((async (path: string, method = "GET", body?: unknown) => {
@@ -171,4 +172,59 @@ test("an expired session signs out", async () => {
   const onUnauthorized = vi.fn();
   show({ onUnauthorized });
   await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+});
+
+const twoButters: Conversion = { ...conversion,
+  source: { ...saved, ingredients: [...saved.ingredients, { id: "butter2", text: "100 g butter" }],
+    steps: [{ id: "melt", text: "Melt twenty grams of butter." }, saved.steps[1]] } };
+
+test("a cook chooses the occurrence and the passage that states an amount", async () => {
+  serve({ "GET /recipes/r/conversions": () => [twoButters],
+    "PATCH /conversions/c": body => ({ ...twoButters, version: 2, passages: (body as { passages: unknown[] }).passages }) });
+  const user = userEvent.setup();
+  show();
+  const mark = await screen.findByRole("group", { name: "Mark the passage that states an amount" });
+  const button = within(mark).getByRole("button", { name: "Mark passage" });
+  await user.selectOptions(within(mark).getByLabelText("Source line"), "melt");
+  expect(within(mark).getByLabelText("Passage")).toHaveValue("Melt twenty grams of butter.");
+  expect(button).toBeDisabled();   // two identical names: the cook has to say which
+  await user.selectOptions(within(mark).getByLabelText("Amount of"), "butter2");
+  await user.clear(within(mark).getByLabelText("Passage"));
+  await user.type(within(mark).getByLabelText("Passage"), "Thirty grams");
+  expect(button).toBeDisabled();
+  expect(mark).toHaveTextContent("Copy the words exactly as the source has them.");
+  await user.clear(within(mark).getByLabelText("Passage"));
+  await user.type(within(mark).getByLabelText("Passage"), "twenty grams of butter");
+  await user.click(button);
+  expect(screen.getByRole("region", { name: "Source" }))
+    .toHaveTextContent("Marked for ingredient 2, 100 g butter: “twenty grams of butter”");
+  expect(screen.getByRole("button", { name: "Approve and save recipe" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await screen.findByText("Draft saved.");
+  expect(calls("PATCH")[0][2]).toMatchObject({ version: 1,
+    passages: [{ ingredient_id: "butter2", line_id: "melt", text: "twenty grams of butter" }] });
+});
+
+test("a saved passage shows on reopening, and removing it survives a reload before saving", async () => {
+  const marked = { ...twoButters,
+    passages: [{ ingredient_id: "butter", line_id: "melt", text: "twenty grams of butter" }] };
+  serve({ "GET /recipes/r/conversions": () => [marked] });
+  const user = userEvent.setup();
+  const view = show();
+  expect(await screen.findByRole("region", { name: "Source" })).toHaveTextContent("“twenty grams of butter”");
+  await user.click(screen.getByRole("button", { name: "Remove marked passage “twenty grams of butter”" }));
+  view.unmount();
+  show();
+  expect(await screen.findByRole("region", { name: "Source" })).not.toHaveTextContent("“twenty grams of butter”");
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
+});
+
+test("shows the saved version and how the last review ended", async () => {
+  serve({ "GET /recipes/r/conversions": () => [{ ...conversion, version: 4 }] });
+  const view = show();
+  expect(await screen.findByText("Draft in review · saved version 4")).toBeInTheDocument();
+  view.unmount();
+  serve({ "GET /recipes/r/conversions": () => [{ ...conversion, state: "rejected" }] });
+  show();
+  expect(await screen.findByText("The last review was rejected.")).toBeInTheDocument();
 });

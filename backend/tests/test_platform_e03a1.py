@@ -394,13 +394,17 @@ def test_upgrade_and_restore(tmp_path):
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
         assert recipe_now(client, auth, recipe) == recipe
-        conversion = start(client, auth, recipe, butter_split(recipe)).json()
+        first = start(client, auth, recipe, butter_split(recipe), key="first").json()
+        closed = decide(client, auth, first).json()
+        recipe = recipe_now(client, auth, recipe)
+        opened = start(client, auth, recipe, butter_split(recipe)).json()
+        conversion = marked(client, auth, opened, butter_split(recipe), [passage(opened, "Melt 60 g butter")]).json()
     app.state.engine.dispose()
     assert old["manifest"]["platform_db_version"] == 14
     assert stage_restore(old["manifest_path"], tmp_path / "old.sqlite")["platform_db_version"] == 14
 
     backup = create_platform_backup(path, tmp_path / "archive")
-    assert backup["manifest"]["table_counts"]["conversions"] == 1
+    assert backup["manifest"]["table_counts"]["conversions"] == 2
     restored = tmp_path / "restored.sqlite"
     assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 15
     app = create_app(restored, "fixture-code")
@@ -409,6 +413,9 @@ def test_upgrade_and_restore(tmp_path):
         auth = {"Authorization": "Bearer " + token}
         kept = client.get("/api/conversions/" + conversion["id"], headers=auth).json()
         assert kept == conversion
+        assert client.get("/api/conversions/" + closed["id"], headers=auth).json() == {
+            **closed, "current_revision": recipe["revision_id"], "stale": True}
+        assert recipe_now(client, auth, recipe) == recipe
     app.state.engine.dispose()
 
 
@@ -898,3 +905,169 @@ def test_passage_survives_an_edit_that_does_not_send_it(client):
     relabelled["engineering"]["actions"][0]["label"] = "Melt"
     again = change(client, auth, saved, relabelled, key="relabel").json()
     assert again["passages"] == saved["passages"]
+
+
+def counts(app):
+    with app.state.engine.connect() as connection:
+        return {table: connection.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()
+                for table in ("recipes", "revisions", "conversions", "observations", "operations")}
+
+
+def events(app, conversion):
+    with app.state.engine.connect() as connection:
+        return connection.execute(text("""SELECT json_extract(envelope, '$.action') FROM observations
+            WHERE json_extract(envelope, '$.source') = :id ORDER BY rowid"""), {"id": conversion["id"]}).scalars().all()
+
+
+def test_every_conversion_route_needs_sign_in(client):
+    """S1"""
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe).json()
+    listing, item = f"/api/recipes/{recipe['id']}/conversions", "/api/conversions/" + conversion["id"]
+    body = {"operation_id": "out", "version": 1, "base_revision": recipe["revision_id"], "document": draft(recipe)}
+    for response in (client.get(listing), client.post(listing, json=body), client.get(item),
+                     client.patch(item, json=body), client.post(item + "/decision", json=body)):
+        assert response.status_code == 401
+
+
+@pytest.mark.parametrize("edit", [
+    lambda d, other: d["engineering"]["actions"][0].update(step_id=other["steps"][0]["id"]),
+    lambda d, other: d["engineering"]["totals"][0].update(ingredient_id=other["ingredients"][0]["id"]),
+    lambda d, other: d["engineering"]["actions"][0]["inputs"][0].update(source_id=other["ingredients"][0]["id"]),
+])
+def test_foreign_nested_references_are_not_found(client, edit):
+    """S2"""
+    auth, stranger = register(client), register(client, "bob")
+    recipe = save(client, auth, butter_document())
+    foreign = save(client, stranger, butter_document(), key="foreign")["document"]
+    conversion = start(client, auth, recipe).json()
+    document = butter_split(recipe)
+    edit(document, foreign)
+    for response in (start(client, auth, recipe, document, key="create"),
+                     change(client, auth, conversion, document)):
+        assert response.status_code == 404
+        assert "butter" not in response.text.lower()
+
+
+def test_invalid_writes_have_no_effect(client, app):
+    """S3"""
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    conversion = start(client, auth, recipe).json()
+    before = counts(app)
+    reworded = butter_split(recipe)
+    reworded["title"] = "Other"
+    assert change(client, auth, conversion, reworded).status_code == 422
+    assert change(client, auth, conversion, butter_split(recipe), key="internal:x").status_code == 422
+    assert decide(client, auth, conversion, "maybe").status_code == 422
+    assert counts(app) == before
+    assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
+    assert recipe_now(client, auth, recipe) == recipe
+
+
+def test_stale_versions_and_reused_keys(client, app):
+    """S4, S5, S6"""
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    opened = start(client, auth, recipe)
+    first = change(client, auth, opened.json(), butter_split(recipe), key="one").json()
+    second = change(client, auth, first, butter_split(recipe, "50"), key="two").json()
+    before = counts(app)
+    for response in (change(client, auth, first, butter_split(recipe), key="stale"),
+                     decide(client, auth, first, "cancel", key="stale-decision")):
+        assert response.status_code == 409
+        assert response.json()["detail"]["version"] == second["version"]
+    # A lost reply is replayed even though the version has moved on.
+    assert start(client, auth, recipe).json() == opened.json()
+    assert change(client, auth, opened.json(), butter_split(recipe), key="one").json() == first
+    assert start(client, auth, recipe, butter_split(recipe)).status_code == 409
+    assert change(client, auth, opened.json(), butter_split(recipe, "40"), key="one").status_code == 409
+    assert counts(app) == before
+    cancelled = decide(client, auth, second, "cancel", key="end")
+    assert decide(client, auth, second, "reject", key="end").status_code == 409
+    assert decide(client, auth, second, "cancel", key="end").json() == cancelled.json()
+
+
+@pytest.mark.parametrize("decision,event", [("approve", "approved"), ("reject", "rejected"), ("cancel", "cancelled")])
+def test_one_event_per_deliberate_action(client, app, decision, event):
+    """S9, S33"""
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    for _ in range(2):
+        conversion = start(client, auth, recipe).json()
+    for _ in range(2):
+        changed = change(client, auth, conversion, butter_split(recipe)).json()
+    change(client, auth, changed, butter_split(recipe), key="unchanged")
+    before = counts(app)["observations"]
+    for _ in range(2):  # reading derives warnings, blockers and allocations, and records nothing
+        client.get("/api/conversions/" + conversion["id"], headers=auth)
+        client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth)
+    assert counts(app)["observations"] == before
+    for _ in range(2):
+        assert decide(client, auth, changed, decision).status_code == 200
+    assert events(app, conversion) == ["conversion.opened", "conversion.corrected", "conversion." + event]
+
+
+def test_review_work_leaves_the_recipe_alone(client):
+    """S10, S11"""
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Twenty grams of butter goes in.", "Stir in the rest.")))
+    url = "/api/recipes/" + recipe["id"]
+    history = client.get(url + "/revisions", headers=auth).json()
+    conversion = start(client, auth, recipe, butter_split(recipe, "20")).json()
+    saved = marked(client, auth, conversion, butter_split(recipe, "20"),
+                   [passage(conversion, "Twenty grams of butter")]).json()
+    preview = client.post("/api/interchange/preview", headers=auth, json={
+        "format": "json", "content": json.dumps(butter_split(recipe)), "mode": "edit",
+        "recipe_id": recipe["id"], "base_revision": recipe["revision_id"]})
+    assert preview.status_code == 200, preview.text
+    rejected = decide(client, auth, saved, "reject").json()
+    assert recipe_now(client, auth, recipe) == recipe
+    assert client.get(url + "/revisions", headers=auth).json() == history
+    assert rejected["base_revision"] == rejected["provenance"]["source_revision_id"] == recipe["revision_id"]
+    assert (rejected["version"], rejected["applied_revision"]) == (2, None)
+
+
+def test_pinned_source_and_passage_outlive_later_edits(client):
+    """S15"""
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Twenty grams of butter goes in.", "Stir in the rest.")))
+    conversion = start(client, auth, recipe, butter_split(recipe, "20")).json()
+    saved = marked(client, auth, conversion, butter_split(recipe, "20"),
+                   [passage(conversion, "Twenty grams of butter")]).json()
+    edited = copy.deepcopy(recipe["document"])
+    edited["steps"][0]["text"] = "Melt it all."
+    assert client.put("/api/recipes/" + recipe["id"], headers=auth, json={
+        "operation_id": "later", "base_revision": recipe["revision_id"], "document": edited}).status_code == 200
+    reopened = client.get("/api/conversions/" + conversion["id"], headers=auth).json()
+    assert reopened["source"] == saved["source"]
+    assert reopened["passages"] == saved["passages"]
+    assert reopened["stale"] is True
+
+
+def test_scoring_touches_no_household_data(client, app):
+    """S17"""
+    register(client)
+    before = counts(app)
+    replay(json.loads((Path(__file__).parent / "fixtures" / "conversion_e03a1.json").read_text()))
+    assert counts(app) == before
+
+
+def test_purge_rechecks_reviews_opened_after_the_preview(client, app):
+    """S21"""
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    url = "/api/recipes/" + recipe["id"]
+    preview = client.get(url + "/dependencies", headers=auth).json()
+    conversion = start(client, auth, recipe).json()
+
+    def lifecycle(action, key, **fields):
+        return client.post(f"{url}/{action}", headers=auth, json={
+            "operation_id": key, "base_revision": recipe["revision_id"], **fields})
+
+    assert lifecycle("archive", "archive").status_code == 200
+    before = counts(app)
+    assert lifecycle("purge", "purge", confirmation=preview["confirmation"]).status_code == 409
+    assert counts(app) == before
+    assert client.get("/api/conversions/" + conversion["id"], headers=auth).status_code == 200

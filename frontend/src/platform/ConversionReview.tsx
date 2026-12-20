@@ -3,6 +3,9 @@ import { request, RequestError, type Document, type Recipe } from "./api";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { EngineeringEditor, EngineeringSummary, type FieldWarning } from "./EngineeringEditor";
 
+/** Words in the pinned source that the cook says give one ingredient's amount. */
+export type Passage = { ingredient_id: string; line_id: string; text: string };
+
 export type Conversion = {
   id: string;
   recipe_id: string;
@@ -14,6 +17,7 @@ export type Conversion = {
   source: Document;
   provenance: { method: string; revision_number: number; import_method?: string; origin?: string | null };
   document: Document;
+  passages: Passage[];
   warnings: FieldWarning[];
   blockers: string[];
   allocations: Array<{ action_id: string; source: string; source_id: string; remainder: boolean; quantity: string | null }>;
@@ -39,11 +43,51 @@ export function dropUnlinkedReferences(document: Document, source: Document): Do
   }) };
 }
 
+/** A form, not a text selection, so it works by keyboard and by tapping. */
+function PassageMarker({ source, onMark }: { source: Document; onMark: (passage: Passage) => void }) {
+  const [ingredient, setIngredient] = useState("");
+  const [line, setLine] = useState("");
+  const [text, setText] = useState("");
+  const lines = [
+    ...source.steps.map((item, i) => ({ id: item.id, text: item.text, name: `Step ${i + 1}: ${item.text}` })),
+    ...source.ingredients.map((item, i) => ({ id: item.id, text: item.text, name: `Ingredient ${i + 1}: ${item.text}` })),
+  ];
+  const chosen = lines.find(item => item.id === line);
+  const copied = !!chosen && !!text && chosen.text.includes(text);
+  return <fieldset>
+    <legend>Mark the passage that states an amount</legend>
+    <p>Use this when the draft says an amount is not stated but the source does state it.</p>
+    <label>Amount of
+      <select value={ingredient} onChange={e => setIngredient(e.target.value)}>
+        <option value="">Choose an ingredient</option>
+        {source.ingredients.map((item, i) => <option key={item.id} value={item.id ?? ""}>{i + 1}. {item.text}</option>)}
+      </select>
+    </label>
+    <label>Source line
+      <select value={line} onChange={e => {
+        setLine(e.target.value);
+        setText(lines.find(item => item.id === e.target.value)?.text ?? "");
+      }}>
+        <option value="">Choose a line</option>
+        {lines.map(item => <option key={item.id} value={item.id ?? ""}>{item.name}</option>)}
+      </select>
+    </label>
+    <label>Passage<input value={text} maxLength={500} onChange={e => setText(e.target.value)} /></label>
+    {!!chosen && !!text && !copied && <p>Copy the words exactly as the source has them.</p>}
+    <button type="button" disabled={!ingredient || !copied} onClick={() => {
+      onMark({ ingredient_id: ingredient, line_id: line, text });
+      setLine(""); setText("");
+    }}>Mark passage</button>
+  </fieldset>;
+}
+
 export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }: {
   recipe: Recipe; onClose: () => void; onApproved: (recipe: Recipe) => void; onUnauthorized: () => void;
 }) {
   const [review, setReview] = useState<Conversion | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
+  const [passages, setPassages] = useState<Passage[]>([]);
+  const [ended, setEnded] = useState("");
   const [elsewhere, setElsewhere] = useState<Conversion | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -53,7 +97,8 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   const mounted = useRef(false);
   const pending = useRef<{ signature: string; id: string } | null>(null);
   const token = sessionStorage.getItem("platform-token");
-  const dirty = !!review && !!document && JSON.stringify(document) !== JSON.stringify(review.document);
+  const dirty = !!review && !!document
+    && JSON.stringify([document, passages]) !== JSON.stringify([review.document, review.passages]);
 
   /** Ignore responses that arrive after sign-out or after this panel closed. */
   async function send<T>(path: string, method = "GET", body?: unknown): Promise<T | null> {
@@ -100,11 +145,13 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   }
 
   function open(next: Conversion | null) {
-    const cached = next && readPrivateDraft<{ document: Document; version: number }>("conversion:" + next.id, "draft", token);
+    const cached = next && readPrivateDraft<{ document: Document; passages?: Passage[]; version: number }>(
+      "conversion:" + next.id, "draft", token);
     const behind = !!cached && cached.value.version !== next!.version;
     // Edits keep the version they started from until the cook chooses, so a reload asks again.
     setReview(next && behind ? { ...next, version: cached.value.version } : next);
     setDocument(cached?.value.document ?? next?.document ?? null);
+    setPassages(cached?.value.passages ?? next?.passages ?? []);
     setElsewhere(behind ? next : null);
   }
 
@@ -113,7 +160,9 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     void run(async () => {
       const items = await send<Conversion[]>("/recipes/" + recipe.id + "/conversions");
       if (!items) return;
-      open(items.find(item => item.state === "review") ?? null);
+      const pending = items.find(item => item.state === "review") ?? null;
+      setEnded(pending ? "" : items[0]?.state ?? "");
+      open(pending);
       setLoaded(true);
     });
     return () => { mounted.current = false; running.current = false; };
@@ -123,9 +172,9 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
 
   useEffect(() => {
     if (!review || !document) return;
-    if (dirty) writePrivateDraft("conversion:" + review.id, "draft", token, { document, version: review.version });
+    if (dirty) writePrivateDraft("conversion:" + review.id, "draft", token, { document, passages, version: review.version });
     else removePrivateDraft("conversion:" + review.id, "draft");
-  }, [review, document, dirty, token]);
+  }, [review, document, passages, dirty, token]);
 
   async function start() {
     const next = await write<Conversion>("/recipes/" + recipe.id + "/conversions", "POST", {
@@ -136,11 +185,12 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   }
 
   async function save() {
-    const next = await write<Conversion>("/conversions/" + review!.id, "PATCH", { version: review!.version, document });
+    const next = await write<Conversion>("/conversions/" + review!.id, "PATCH", { version: review!.version, document, passages });
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");
     setReview(next);
     setDocument(next.document);
+    setPassages(next.passages);
     setStatus("Draft saved.");
   }
 
@@ -167,6 +217,14 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
 
   const source = review?.source;
   const flagged = (field: string) => review?.warnings.filter(w => w.field === field) ?? [];
+  const marks = (lineId: string) => passages.filter(mark => mark.line_id === lineId).map(mark => {
+    const number = (source?.ingredients.findIndex(item => item.id === mark.ingredient_id) ?? -1) + 1;
+    return <p key={mark.ingredient_id + mark.text}>
+      Marked for ingredient {number}, {source?.ingredients[number - 1]?.text}: “{mark.text}”{" "}
+      <button type="button" aria-label={`Remove marked passage “${mark.text}”`}
+        onClick={() => setPassages(passages.filter(item => item !== mark))}>Remove</button>
+    </p>;
+  });
   const total = (id: string) => document?.engineering?.totals.find(t => t.ingredient_id === id)?.unit ?? "";
   return <section aria-label="Engineering conversion" className="conversion-review">
     <h2>Convert {recipe.document.title}</h2>
@@ -174,6 +232,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     {error && <p role="alert">{error}</p>}
     {status && <p role="status">{status}</p>}
     {loaded && !review && <>
+      {ended && <p>The last review was {ended}.</p>}
       <p>Draft engineering actions against revision {recipe.number}. The recipe changes only when you approve.</p>
       <button type="button" disabled={busy} onClick={() => void run(start)}>Start conversion draft</button>
     </>}
@@ -183,9 +242,11 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         <button type="button" onClick={() => { setReview(elsewhere); setElsewhere(null); setError(""); }}>Keep my edits</button>
         <button type="button" onClick={() => {
           removePrivateDraft("conversion:" + elsewhere.id, "draft");
-          setReview(elsewhere); setDocument(elsewhere.document); setElsewhere(null); setError("");
+          setReview(elsewhere); setDocument(elsewhere.document); setPassages(elsewhere.passages);
+          setElsewhere(null); setError("");
         }}>Use the saved draft</button>
       </div>}
+      <p>Draft in review · saved version {review.version}</p>
       {review.stale && <p role="status">The recipe changed after this draft was pinned, so it cannot be approved. Your edits stay here.</p>}
       <section aria-label="Source">
         <h3>Source · revision {review.provenance.revision_number}</h3>
@@ -194,12 +255,15 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         <h4>Ingredients</h4>
         <ul>{source.ingredients.map(line => <li key={line.id}>{line.text}
           {flagged("ingredients." + line.id).map(w => <p className="conversion-flag" key={w.message}>Check: {w.message}</p>)}
+          {marks(line.id!)}
         </li>)}</ul>
         <h4>Steps</h4>
         <ol>{source.steps.map(line => <li key={line.id}>{line.text}
           {flagged("steps." + line.id).map(w => <p className="conversion-flag" key={w.message}>Check: {w.message}</p>)}
+          {marks(line.id!)}
         </li>)}</ol>
       </section>
+      <PassageMarker key={review.id} source={source} onMark={mark => setPassages([...passages, mark])} />
       <section aria-label="Proposal">
         <h3>Proposal</h3>
         <EngineeringEditor document={document} flags={dirty ? [] : review.warnings}
