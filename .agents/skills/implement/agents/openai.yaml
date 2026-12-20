@@ -1,0 +1,5 @@
+interface:
+  display_name: "Stockpot Implement"
+  short_description: "Implement one Stockpot platform ticket"
+policy:
+  allow_implicit_invocation: false
