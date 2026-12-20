@@ -64,7 +64,12 @@ def mutate(engine, actor, payload, action, perform, *, fingerprint_data=None):
         return result
 
 
-def setting(c, h, food):
+def tracking_preferences(c, household):
+    from platform_app.learning import effective_preferences
+    return effective_preferences(c, {"household_id": household}, "stock.tracking")
+
+
+def setting(c, h, food, learned=None):
     item = visible(c, "foods", food, h)
     for scope, identity in (("food", food), ("category", item["category_id"])):
         if identity:
@@ -73,9 +78,13 @@ def setting(c, h, food):
             if row and row["mode"]:
                 own = one(c, "SELECT version FROM stock_settings WHERE household_id=:h AND scope='food' AND target=:t", h=h, t=food)
                 return row["mode"], scope, own["version"] if own else 0
-    mode = default_mode(item)
+    if learned is None:
+        learned = tracking_preferences(c, h)
+    category = learned.get(item["category_id"])
+    mode = category["value"] if category else default_mode(item)
     own = one(c, "SELECT version FROM stock_settings WHERE household_id=:h AND scope='food' AND target=:t", h=h, t=food)
-    return mode, "curated" if mode != "untracked" else "unknown", own["version"] if own else 0
+    return mode, ("manual_category" if category and category["origin"] == "manual" else
+                  "learned_category" if category else "curated" if mode != "untracked" else "unknown"), own["version"] if own else 0
 
 
 def default_mode(item):

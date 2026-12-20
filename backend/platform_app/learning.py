@@ -359,8 +359,18 @@ def validate_subject(connection, household, capability, subject):
             raise HTTPException(422, "Invalid accounting basis")
         return
     if capability == "display.personal_units":
-        if subject != "personal.units":
+        if subject == "personal.units":
+            return
+        from platform_app.catalog import visible
+        activity, kind, target = parse_subject(subject, "display", 3)
+        if activity not in ("cooking", "shopping", "inventory") or kind not in ("food", "category", "name"):
             raise HTTPException(422, "Invalid personal units scope")
+        if kind == "name":
+            from platform_app.catalog_values import key
+            if not target or len(target) > 300 or key(target) != target:
+                raise HTTPException(422, "Invalid food name")
+        else:
+            visible(connection, "foods" if kind == "food" else "food_categories", target, household)
         return
     if capability == "purchase.size":
         from platform_app.catalog import visible
@@ -396,7 +406,11 @@ def override(connection, actor, payload):
         valid = (payload.capability == "food.choice" and permitted_food(
                     connection, household, payload.subject, payload.value))
         valid = valid or (payload.capability == "cook.optional" and payload.value in ("include", "omit"))
-        valid = valid or (payload.capability == "display.personal_units" and payload.value in ("original", "metric", "us"))
+        valid = valid or (payload.capability == "display.personal_units" and payload.value in ("original", "metric", "us", "weight_first"))
+        if payload.capability == "display.personal_units" and payload.subject.startswith("display:"):
+            from platform_app.measurements import unit_info
+            valid = (payload.value in ("original", "metric", "us", "weight_first") or
+                     any(unit_info(payload.value, convention) for convention in ("metric", "us_customary", "uk")))
         if payload.capability == "stock.tracking":
             category = one(connection, """SELECT id FROM food_categories WHERE id=:id
                 AND (household_id IS NULL OR household_id=:h)""", id=payload.subject, h=household)
@@ -552,6 +566,19 @@ def permitted_food(connection, household, requested, actual):
         AND (household_id IS NULL OR household_id=:h)""", a=actual, r=requested, h=household) is not None
 
 
+def effective_preferences(connection, actor, capability):
+    """Resolve manual and enabled learned values once for a workflow."""
+    household, owner = scope(actor, capability)
+    current = state(connection, actor, capability)
+    entries = calculate(connection, actor, capability,
+        read_rule(connection, actor, capability, current["active_version"]))["preferences"] if current["enabled"] else []
+    result = {entry["subject"]: {**entry, "reason": "Previous comparable choices"}
+              for entry in entries if entry["value"] is not None}
+    for subject, value in overrides(connection, household, owner, capability).items():
+        result[subject] = {"value": value, "origin": "manual", "reason": "Saved preference"}
+    return result
+
+
 def explain_preference(connection, actor, capability, subject, available=None, explicit=None, learned=None):
     household, owner = scope(actor, capability)
     validate_subject(connection, household, capability, subject)
@@ -630,6 +657,10 @@ def explain_preference(connection, actor, capability, subject, available=None, e
         return {**result, "value": mode, "origin": origin,
                 "reason": "No curated tracking default" if origin == "unknown" else "Curated tracking default"}
     if capability == "display.personal_units":
+        if subject != "personal.units":
+            manual = overrides(connection, household, owner, capability).get(subject)
+            if manual:
+                return {**result, "value": manual, "origin": "manual", "reason": "Saved personal display unit"}
         row = one(connection, "SELECT mode FROM personal_display_preferences WHERE user_id=:a", a=actor["id"])
         if row:
             return {**result, "value": row["mode"], "origin": "explicit_personal", "reason": "Saved personal units"}

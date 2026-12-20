@@ -26,6 +26,8 @@ const initial = () => ({
 
 export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [open, setOpen] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const [trusted, setTrusted] = useState<boolean | null>(null);
   const [entries, setEntries] = useState<Evidence[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [form, setForm] = useState(initial);
@@ -60,6 +62,22 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
     if (alive()) { setEntries(rows); setCandidates(candidates ?? []); }
   }
   return <section aria-label="Food measurement evidence">
+    <button type="button" aria-expanded={policyOpen} disabled={busy} onClick={() => {
+      setPolicyOpen(!policyOpen);
+      if (!policyOpen) { setTrusted(null); void perform(async () => {
+        const policy = await request<{ enabled: boolean }>("/preferences/trusted-estimates");
+        if (alive()) setTrusted(policy.enabled);
+      }); }
+    }}>Household estimate policy</button>
+    {policyOpen && trusted !== null && <fieldset disabled={busy}><legend>Household estimate policy</legend>
+      <label><input type="checkbox" checked={trusted} onChange={e => setTrusted(e.target.checked)} /> Trust estimated deductions</label>
+      <p>Trusted estimates may be deducted without individual confirmation. Recorded amounts remain estimated.</p>
+      <button type="button" onClick={() => void perform(async () => {
+        await request("/preferences/trusted-estimates", "POST", { operation_id: operation(["trust", trusted]), enabled: trusted });
+        pending.current = null;
+        if (alive()) setMessage("Estimate policy saved.");
+      })}>Save estimate policy</button>
+    </fieldset>}
     <button type="button" aria-expanded={open} disabled={busy} onClick={() => {
       setOpen(!open);
       if (!open) void perform(reload);

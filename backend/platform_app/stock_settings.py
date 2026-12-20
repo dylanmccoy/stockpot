@@ -9,7 +9,7 @@ from typing import Literal
 from platform_app.catalog import visible
 from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
-from platform_app.stock import Mode, Mutation, default_mode, setting
+from platform_app.stock import Mode, Mutation, default_mode, setting, tracking_preferences
 
 
 class SettingChange(Mutation):
@@ -36,8 +36,9 @@ def preview(c, h, p):
                   h=h, s=p.scope, t=p.target)
     affected = []
     snapshot = []
+    learned = tracking_preferences(c, h)
     for food in foods:
-        mode, origin, _ = setting(c, h, food["id"])
+        mode, origin, _ = setting(c, h, food["id"], learned)
         balances = [dict(r) for r in execute(c, """SELECT unit,state,basis,value,estimated,version,stale
             FROM stock_balances WHERE household_id=:h AND food_id=:f ORDER BY unit,state,basis""",
             h=h, f=food["id"]).mappings()]
@@ -47,7 +48,7 @@ def preview(c, h, p):
                        h=h, t=food["category_id"]) if food["category_id"] else None
         food_mode = p.mode if p.scope == "food" else own["mode"] if own else None
         category_mode = p.mode if p.scope == "category" else category["mode"] if category else None
-        next_mode = food_mode or category_mode or default_mode(food)
+        next_mode = food_mode or category_mode or (learned.get(food["category_id"]) or {}).get("value") or default_mode(food)
         snapshot.append([food["id"], mode, next_mode, dict(own) if own else None, balances])
         affected.append(dict(id=food["id"], name=food["name"], mode=mode, next_mode=next_mode, origin=origin,
                              overridden=bool(own and own["mode"]), balances=len(balances)))

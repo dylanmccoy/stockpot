@@ -113,7 +113,7 @@ def package_details(package, convention):
     return " × ".join(parts)
 
 
-def resolve_plan(document, scale="1", selections=None):
+def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False):
     multiplier = factor(scale)
     selections = selections or {}
     graph = document.get("engineering")
@@ -159,7 +159,7 @@ def resolve_plan(document, scale="1", selections=None):
             raise HTTPException(422, "Only optional requirements can be omitted")
         if not selection.explicit and (choice != choices[0] or selection.substitute):
             raise HTTPException(422, "Changed food choices must be explicit")
-        if not selection.included and not selection.inclusion_explicit:
+        if not selection.included and not selection.inclusion_explicit and not allow_inherited:
             raise HTTPException(422, "Omitting an optional requirement must be explicit")
         if selection.substitute is not None and not selection.substitute.strip():
             raise HTTPException(422, "Substitute cannot be blank")
@@ -254,7 +254,7 @@ def resolve_plan(document, scale="1", selections=None):
             "adjustments": [a["description"] for a in adjustments], "unresolved": unresolved, "stock": "unknown"}
 
 
-def resolve_checked(connection, actor, document, scale="1", selections=None):
+def resolve_checked(connection, actor, document, scale="1", selections=None, *, recipe_id=None, pinned=None):
     """Resolve source choices, then jointly allocate the current household stock."""
     from platform_app import stock_check
     supplied = {}
@@ -267,14 +267,31 @@ def resolve_checked(connection, actor, document, scale="1", selections=None):
                 raise HTTPException(422, "A personal substitution must be explicit")
             selection = selection.model_copy(update={"choice_id": by_id[identity]["choices"][0]["id"]})
         supplied[identity] = selection
-    initial = resolve_plan(document, scale, supplied)
+    from platform_app.learning import effective_preferences, subject_key
+    optional = {req["id"]: req for line, req in requirements(document) if req.get("optional") or line.get("optional")}
+    preferences = effective_preferences(connection, actor, "cook.optional") if optional and recipe_id else {}
+    explanations = {}
+    for identity, req in optional.items():
+        preference = preferences.get(subject_key("optional", recipe_id, identity)) if recipe_id else None
+        preference = preference or {"value": "include", "origin": "curated", "reason": "Optional ingredients start selected"}
+        explanations[identity] = preference
+        selection = supplied.get(identity) or Selection(choice_id=req["choices"][0]["id"])
+        if not selection.inclusion_explicit:
+            inherited = (pinned or {}).get(identity)
+            include = inherited["included"] if inherited else preference["value"] == "include"
+            if not selection.included and include and identity in supplied:
+                raise HTTPException(422, "Omitting an optional requirement must be explicit")
+            supplied[identity] = selection.model_copy(update={"included": include})
+    initial = resolve_plan(document, scale, supplied, allow_inherited=True)
     choices, checked = stock_check.check(connection, actor, document, initial)
     temporary = {identity: {**value, "choice_id": choices.get(identity, value["choice_id"]),
                             "explicit": True if choices.get(identity) != value["choice_id"] else value["explicit"]}
                  for identity, value in initial["selections"].items()}
-    result = resolve_plan(document, scale, temporary)
+    result = resolve_plan(document, scale, temporary, allow_inherited=True)
     stock_rows = {r["requirement_id"]: r for r in checked["rows"]}
     for req in result["requirements"]:
+        if req["id"] in explanations:
+            req["optional_preference"] = explanations[req["id"]]
         original = initial["selections"][req["id"]]
         req["explicit"] = original["explicit"]
         req["selection"]["explicit"] = original["explicit"]
@@ -315,14 +332,14 @@ def read_plan(connection, actor, recipe_id):
               actor=actor["id"], recipe=recipe_id)
     if not row:
         return {"version": 0, "revision_id": current["revision_id"], "current_revision": current["revision_id"], "checked": [], "checklist": progress_lines(current["document"]),
-                **resolve_checked(connection, actor, current["document"])}
+                **resolve_checked(connection, actor, current["document"], recipe_id=recipe_id)}
     rev = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
               revision=row["revision_id"], recipe=recipe_id)
     data = json.loads(row["data"])
     return {"version": row["version"], "revision_id": row["revision_id"],
             "current_revision": current["revision_id"], "checked": data.get("checked", []),
             "checklist": progress_lines(json.loads(rev["document"])),
-            **resolve_checked(connection, actor, json.loads(rev["document"]), data["scale"], data["selections"])}
+            **resolve_checked(connection, actor, json.loads(rev["document"]), data["scale"], data["selections"], recipe_id=recipe_id, pinned=data["selections"])}
 
 
 def preview_plan(connection, actor, recipe_id, payload):
@@ -340,9 +357,10 @@ def preview_plan(connection, actor, recipe_id, payload):
     document = json.loads(revision["document"])
     previous = json.loads(row["data"]).get("checked", []) if row else []
     checked = progress_checks(document, payload.checked if payload.checked is not None else previous)
+    pinned = json.loads(row["data"])["selections"] if row else None
     return {"version": payload.version, "revision_id": payload.revision_id, "checked": checked, "checklist": progress_lines(document),
             "current_revision": current["revision_id"],
-            **resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections)}
+            **resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections, recipe_id=recipe_id, pinned=pinned)}
 
 
 def save_plan(engine, actor, recipe_id, payload):
@@ -367,7 +385,8 @@ def save_plan(engine, actor, recipe_id, payload):
             raise HTTPException(409, "Recipe changed. Reload before planning.")
         if row and payload.revision_id != row["revision_id"]:
             raise HTTPException(409, "Discard the old plan before planning a new revision")
-        result = resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections)
+        pinned = json.loads(row["data"])["selections"] if row else None
+        result = resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections, recipe_id=recipe_id, pinned=pinned)
         version = secrets.randbelow(2**53 - 1) + 1
         document = json.loads(revision["document"])
         old_checks = json.loads(row["data"]).get("checked", []) if row else []

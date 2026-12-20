@@ -126,7 +126,7 @@ def test_evidence_api_scoping_correction_backup_and_roundtrip(tmp_path):
             assert imported["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]["state"] == "sifted"
     backup = create_platform_backup(tmp_path / "platform.sqlite", tmp_path / "backups")
     restored = stage_restore(backup["manifest_path"], tmp_path / "restored.sqlite")
-    assert restored["platform_db_version"] == 13
+    assert restored["platform_db_version"] == 14
     app.state.engine.dispose()
 
 

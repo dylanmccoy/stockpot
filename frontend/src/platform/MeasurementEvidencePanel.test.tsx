@@ -41,3 +41,17 @@ test("accounting preferences are saved only after an explicit action", async () 
   expect(request).toHaveBeenLastCalledWith("/measurements/accounting", "POST",
     expect.objectContaining({ food: "Flour", unit: "g", basis: "consumption" }));
 });
+
+test("changes the household estimate policy only on explicit save", async () => {
+  const user = userEvent.setup();
+  vi.mocked(request).mockResolvedValueOnce({ enabled: false }).mockResolvedValueOnce({ enabled: true });
+  render(<MeasurementEvidencePanel onUnauthorized={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Household estimate policy" }));
+  const checkbox = await screen.findByLabelText("Trust estimated deductions");
+  await user.click(checkbox);
+  expect(request).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Save estimate policy" }));
+  expect(await screen.findByText("Estimate policy saved.")).toBeInTheDocument();
+  expect(request).toHaveBeenLastCalledWith("/preferences/trusted-estimates", "POST",
+    expect.objectContaining({ enabled: true }));
+});

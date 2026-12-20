@@ -113,6 +113,8 @@ def complete(engine, actor, payload):
         record_id = uid()
         effects = []
         by_id = {r["requirement_id"]: r for r in rows}
+        from platform_app.measurements import trusted_estimates
+        trust = trusted_estimates(c, actor["household_id"])["enabled"]
         for row in sorted(rows, key=lambda r: r.get("deduction_priority", 0)):
             edit = edits.get(row["requirement_id"])
             raw = edit.amount if edit and edit.amount is not None else row["requested"]
@@ -130,7 +132,7 @@ def complete(engine, actor, payload):
             if not row["included"] or row["default_skip"] or (edit and edit.skip):
                 effect["reason"] = "Omitted or unresolved"
                 continue
-            if row["estimated"] and not (edit and edit.accept_estimate):
+            if row["estimated"] and not (trust or (edit and edit.accept_estimate)):
                 effect["reason"] = "Estimate not approved"
                 continue
             if not requested or not row["unit"]:
@@ -153,7 +155,7 @@ def complete(engine, actor, payload):
                     u=key[1], s=key[2], b=key[3])
                 if not balance or balance["stale"]:
                     continue
-                if balance["estimated"] and not (edit and edit.accept_estimate):
+                if balance["estimated"] and not (trust or (edit and edit.accept_estimate)):
                     unapproved_current = True
                     continue
                 before = Fraction(balance["value"])

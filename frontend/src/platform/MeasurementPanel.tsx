@@ -2,12 +2,12 @@ import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from
 import { request, RequestError, type Recipe } from "./api";
 import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
 
-type Mode = "original" | "metric" | "us" | "personal";
+type Mode = "original" | "metric" | "us" | "weight_first" | "personal";
 type Convention = "us_customary" | "metric" | "uk";
 type Personal = Exclude<Mode, "personal">;
 type Result = { resolution?: { status: string; reason?: string; evidence?: Array<{ source: string; certainty?: string; context?: string;
   from_amount?: { value?: string; min?: string; max?: string; unit?: string };
-  to_amount?: { value?: string; min?: string; max?: string; unit?: string } }> }; text: string; units: string[]; estimated: boolean; id: string; food: string; optional: boolean; requirement_id: string; additional?: Array<{ purpose: string; text: string; estimated: boolean }> };
+  to_amount?: { value?: string; min?: string; max?: string; unit?: string } }> }; text: string; units: string[]; estimated: boolean; id: string; food: string; optional: boolean; requirement_id: string; additional?: Array<{ purpose: string; text: string; estimated: boolean }>; display_subjects?: { food: string; category?: string } };
 type Presentation = { version: string; convention: Convention; basis: string; lines: Record<string, Result[]> };
 const conventions: Array<[Convention, string]> = [
   ["us_customary", "US customary"], ["metric", "Metric"], ["uk", "UK imperial"],
@@ -18,6 +18,7 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
   recipe: Recipe; onUnauthorized: () => void; onRefresh: () => void; panelRef?: RefObject<MeasurementHandle>;
 }) {
   const [mode, setMode] = useState<Mode>("original");
+  const touched = useRef(false);
   const [personal, setPersonal] = useState<Personal>("original");
   const pendingPreference = useRef<{ mode: Personal; id: string } | null>(null);
   const [remembered, setRemembered] = useState(false);
@@ -25,6 +26,8 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
   const [fallback, setFallback] = useState<Convention>("us_customary");
   const [override, setOverride] = useState<Convention | "">("");
   const [scale, setScale] = useState("1");
+  const [activity, setActivity] = useState<"cooking" | "shopping" | "inventory">("cooking");
+  const [scopeSaved, setScopeSaved] = useState("");
   const [basis, setBasis] = useState<"purchase" | "consumption" | "usable">("consumption");
   const [context, setContext] = useState("");
   const [accounting, setAccounting] = useState(false);
@@ -39,6 +42,16 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
   const [from, setFrom] = useState<"F" | "C">("F");
   const [tempResult, setTempResult] = useState("");
   const token = sessionStorage.getItem("platform-token");
+  useEffect(() => {
+    let active = true;
+    void request<{ mode: Personal }>("/preferences/display").then(saved => {
+      if (active && !touched.current && token === sessionStorage.getItem("platform-token") &&
+          saved.mode && saved.mode !== "original") {
+        setPersonal(saved.mode); setPersonalLoaded(true); setMode("personal");
+      }
+    }).catch(() => { /* Loading personal units remains available from the selector. */ });
+    return () => { active = false; };
+  }, [token]);
   async function loadPersonal() {
     const saved = await request<{ mode: Personal }>("/preferences/display");
     if (token === sessionStorage.getItem("platform-token")) {
@@ -63,7 +76,7 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
   async function display(nextUnits = units) {
     if (mode === "personal" && !personalLoaded) throw new Error("Load personal units before converting.");
     const response = await request<Presentation>(`/recipes/${recipe.id}/measurements`, "POST", {
-      mode, personal, fallback, override: override || null, scale, units: nextUnits, basis, context, accounting, revision_id: recipe.revision_id,
+      mode, personal, activity, fallback, override: override || null, scale, units: nextUnits, basis, context, accounting, revision_id: recipe.revision_id,
     });
     if (token !== sessionStorage.getItem("platform-token")) return;
     setResult(response);
@@ -89,16 +102,18 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
     <form onSubmit={e => { e.preventDefault(); void perform(() => display({})); }}>
       <fieldset disabled={busy}><legend>Display settings</legend>
       <label>Display units<select value={mode} onChange={e => {
+        touched.current = true;
         const next = e.target.value as Mode;
         setMode(next);
         setRemembered(false);
         if (next === "personal") { setPersonalLoaded(false); void perform(loadPersonal); }
       }}>
         <option value="original">Original</option><option value="metric">Metric</option>
-        <option value="us">US</option><option value="personal">Personal</option>
+        <option value="us">US</option><option value="weight_first">Weight-first</option><option value="personal">Personal</option>
       </select></label>
       {mode === "personal" && <label>Personal units for this view<select disabled={!personalLoaded} value={personal} onChange={e => { setPersonal(e.target.value as Personal); setRemembered(false); }}>
         <option value="original">Original</option><option value="metric">Metric</option><option value="us">US</option>
+        <option value="weight_first">Weight-first</option>
       </select></label>}
       {mode === "personal" && !personalLoaded && !busy && <button type="button" onClick={() => void perform(loadPersonal)}>Retry loading personal units</button>}
       {mode === "personal" && <button type="button" disabled={busy || !personalLoaded} onClick={() => void perform(async () => {
@@ -117,6 +132,9 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
       <label>Override source convention<select value={override} onChange={e => setOverride(e.target.value as Convention | "")}>
         <option value="">Use source or fallback</option>
         {conventions.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+      </select></label>
+      <label>Display activity<select value={activity} onChange={e => setActivity(e.target.value as typeof activity)}>
+        <option value="cooking">Cooking</option><option value="shopping">Shopping</option><option value="inventory">Inventory</option>
       </select></label>
       <label>Scale factor<input value={scale} onChange={e => setScale(e.target.value)} required maxLength={20} /></label>
       <label>Measurement basis<select value={basis} onChange={e => setBasis(e.target.value as typeof basis)}>
@@ -158,10 +176,18 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
               <option value="">Display default</option>
               {v.units.map(u => <option key={u} value={u}>{u}</option>)}
             </select></label>}
+            {v.display_subjects && units[v.id] && (["food", "category"] as const).map(scope =>
+              v.display_subjects?.[scope] && <button key={scope} type="button" disabled={busy} onClick={() => void perform(async () => {
+                await request("/learning/override", "POST", { operation_id: crypto.randomUUID(), capability: "display.personal_units",
+                  subject: v.display_subjects?.[scope], value: units[v.id] });
+                setScopeSaved("Personal " + scope + " unit saved.");
+              })}>Remember unit for {scope}</button>
+            )}
           </div>)}
         </div>;
       })}
     </div>}
+    {scopeSaved && <p role="status">{scopeSaved}</p>}
     <MeasurementEvidencePanel onUnauthorized={onUnauthorized} />
     <form onSubmit={e => { e.preventDefault(); void perform(async () => {
       const r = await request<{ text: string; estimated: boolean }>("/measurements/temperature", "POST", { value: temperature, from, to: from === "F" ? "C" : "F" });
