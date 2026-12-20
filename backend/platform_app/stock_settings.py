@@ -9,7 +9,7 @@ from typing import Literal
 from platform_app.catalog import visible
 from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
-from platform_app.stock import Mode, Mutation, default_mode, setting
+from platform_app.stock import Mode, Mutation, default_mode, setting, tracking_preferences
 
 
 class SettingChange(Mutation):
@@ -36,8 +36,9 @@ def preview(c, h, p):
                   h=h, s=p.scope, t=p.target)
     affected = []
     snapshot = []
+    learned = tracking_preferences(c, h)
     for food in foods:
-        mode, origin, _ = setting(c, h, food["id"])
+        mode, origin, _ = setting(c, h, food["id"], learned)
         balances = [dict(r) for r in execute(c, """SELECT unit,state,basis,value,estimated,version,stale
             FROM stock_balances WHERE household_id=:h AND food_id=:f ORDER BY unit,state,basis""",
             h=h, f=food["id"]).mappings()]
@@ -47,7 +48,7 @@ def preview(c, h, p):
                        h=h, t=food["category_id"]) if food["category_id"] else None
         food_mode = p.mode if p.scope == "food" else own["mode"] if own else None
         category_mode = p.mode if p.scope == "category" else category["mode"] if category else None
-        next_mode = food_mode or category_mode or default_mode(food)
+        next_mode = food_mode or category_mode or (learned.get(food["category_id"]) or {}).get("value") or default_mode(food)
         snapshot.append([food["id"], mode, next_mode, dict(own) if own else None, balances])
         affected.append(dict(id=food["id"], name=food["name"], mode=mode, next_mode=next_mode, origin=origin,
                              overridden=bool(own and own["mode"]), balances=len(balances)))
@@ -64,8 +65,21 @@ def apply(c, actor, p):
         VALUES (:h,:s,:t,:m,1) ON CONFLICT(household_id,scope,target)
         DO UPDATE SET mode=excluded.mode,version=stock_settings.version+1""",
         h=h, s=p.scope, t=p.target, m=p.mode)
-    for food in result["affected"]:
-        new_mode = setting(c, h, food["id"])[0]
+    record_mode_changes(c, actor, result["affected"])
+    return dict(id=p.target, scope=p.scope, mode=p.mode,
+                alternatives=["quantity", "presence", "always", "untracked", "inherit"])
+
+def tracking_snapshot(c, household):
+    learned = tracking_preferences(c, household)
+    foods = execute(c, """SELECT id FROM foods WHERE household_id IS NULL OR household_id=:h""", h=household).scalars()
+    return [{"id": f, "mode": setting(c, household, f, learned)[0]} for f in foods]
+
+
+def record_mode_changes(c, actor, affected):
+    h = actor["household_id"]
+    learned = tracking_preferences(c, h)
+    for food in affected:
+        new_mode = setting(c, h, food["id"], learned)[0]
         if new_mode == food["mode"]:
             continue
         execute(c, """UPDATE stock_balances SET stale=1,version=version+1
@@ -75,5 +89,3 @@ def apply(c, actor, p):
             VALUES (:id,:h,:f,'mode','','',:m,'mode',:before,:after,0,0,0,:a,:time,:reason)""",
             id=uid(), h=h, f=food["id"], m=new_mode, before=food["mode"], after=new_mode,
             a=actor["id"], time=datetime.now(timezone.utc).isoformat(), reason="Tracking mode changed")
-    return dict(id=p.target, scope=p.scope, mode=p.mode,
-                alternatives=["quantity", "presence", "always", "untracked", "inherit"])

@@ -3,7 +3,7 @@ import { request, type Document } from "./api";
 
 type Row = { requirement_id: string; food: string; unit: string | null; requested: string | null;
   estimated: boolean; default_skip: boolean; included: boolean; status: string };
-type Review = { id: string; revision_id: string; rows: Row[]; unresolved: Array<{ text: string }> };
+type Review = { trusted_estimates?: boolean; id: string; revision_id: string; rows: Row[]; unresolved: Array<{ text: string }> };
 type Change = { id: string; unit: string; before: string; after: string; amount: string; estimated: boolean };
 type Effect = { requirement_id: string; food: string; unit: string | null; requested: string | null;
   actual: string; reason: string; note: string; changes?: Change[] };
@@ -118,7 +118,9 @@ export function CookReviewPanel({ recipeId, revision, currentRevision, version, 
           onChange={e => update(r.requirement_id, { amount: e.target.value })} /></label>}
         <label><input type="checkbox" checked={edits[r.requirement_id].skip}
           onChange={e => update(r.requirement_id, { skip: e.target.checked })} /> Skip deduction</label>
-        {r.estimated && <p>Estimated quantity requires approval.</p>}
+        {r.estimated && <p>{review.trusted_estimates
+          ? "Household policy permits estimated deductions. Policy is checked when recording."
+          : "Estimated quantity requires approval unless household policy permits it."}</p>}
         <label><input type="checkbox" checked={edits[r.requirement_id].accept_estimate}
           onChange={e => update(r.requirement_id, { accept_estimate: e.target.checked })} /> Accept estimates</label>
         <label>Actual correction or note<input value={edits[r.requirement_id].note}

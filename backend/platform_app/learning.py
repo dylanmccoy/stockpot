@@ -194,9 +194,14 @@ def extract(connection, household, capability, key, event, identity):
         return Evidence(subject_key("accounting", context["food_key"], context["state"], context["basis"]),
                         event.result, None, None, event.time, event.choice, identity, unconstrained=True)
     if capability == "display.personal_units":
-        if event.source != "personal.units" or event.result not in ("original", "metric", "us"):
+        if event.source and event.source.startswith("display:"):
+            if not event.result:
+                return None
+            return Evidence(event.source, event.result, event.alternatives, None, event.time,
+                            event.choice, identity, unconstrained=True)
+        if event.source != "personal.units" or event.result not in ("original", "metric", "us", "weight_first"):
             return None
-        return Evidence("personal.units", event.result, ["original", "metric", "us"], "original",
+        return Evidence("personal.units", event.result, event.alternatives, "original",
                         event.time, event.choice, identity)
     if capability == "purchase.size":
         # Receipts record quantities purchased, not a choice of package size.
@@ -359,8 +364,18 @@ def validate_subject(connection, household, capability, subject):
             raise HTTPException(422, "Invalid accounting basis")
         return
     if capability == "display.personal_units":
-        if subject != "personal.units":
+        if subject == "personal.units":
+            return
+        from platform_app.catalog import visible
+        activity, kind, target = parse_subject(subject, "display", 3)
+        if activity not in ("cooking", "shopping", "inventory") or kind not in ("food", "category", "name"):
             raise HTTPException(422, "Invalid personal units scope")
+        if kind == "name":
+            from platform_app.catalog_values import key
+            if not target or len(target) > 300 or key(target) != target:
+                raise HTTPException(422, "Invalid food name")
+        else:
+            visible(connection, "foods" if kind == "food" else "food_categories", target, household)
         return
     if capability == "purchase.size":
         from platform_app.catalog import visible
@@ -396,7 +411,11 @@ def override(connection, actor, payload):
         valid = (payload.capability == "food.choice" and permitted_food(
                     connection, household, payload.subject, payload.value))
         valid = valid or (payload.capability == "cook.optional" and payload.value in ("include", "omit"))
-        valid = valid or (payload.capability == "display.personal_units" and payload.value in ("original", "metric", "us"))
+        valid = valid or (payload.capability == "display.personal_units" and payload.value in ("original", "metric", "us", "weight_first"))
+        if payload.capability == "display.personal_units" and payload.subject.startswith("display:"):
+            from platform_app.measurements import unit_info
+            valid = (payload.value in ("original", "metric", "us", "weight_first") or
+                     any(unit_info(payload.value, convention) for convention in ("metric", "us_customary", "uk")))
         if payload.capability == "stock.tracking":
             category = one(connection, """SELECT id FROM food_categories WHERE id=:id
                 AND (household_id IS NULL OR household_id=:h)""", id=payload.subject, h=household)
@@ -412,6 +431,13 @@ def override(connection, actor, payload):
         execute(connection, """INSERT INTO learning_overrides VALUES (:h,:o,:c,:s,:v)
             ON CONFLICT(household_id,owner_id,capability,subject) DO UPDATE SET value=excluded.value""",
             h=household, o=owner, c=payload.capability, s=payload.subject, v=payload.value)
+    if payload.capability == "display.personal_units" and payload.subject.startswith("display:"):
+        from datetime import timezone
+        from platform_app.observations import record
+        record(connection, payload.operation_id, "display.scoped", Observation(
+            actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+            action="display.personal_units", source=payload.subject, revision=None,
+            result=payload.value or "", choice="deliberate"))
     return {"capability": payload.capability, "subject": payload.subject, "value": payload.value}
 
 
@@ -465,7 +491,19 @@ def operation(connection, actor, payload, action, perform):
         if response.get("_deleted"):
             raise HTTPException(410, "This learning result was deleted")
         return response
+    capability = getattr(payload, "capability", None)
+    if action == "activate":
+        run = one(connection, "SELECT capability FROM learning_runs WHERE id=:id AND household_id=:h",
+                  id=payload.run_id, h=actor["household_id"])
+        capability = run["capability"] if run else None
+    before = None
+    if capability == "stock.tracking" and action in ("control", "override", "reset", "delete", "activate"):
+        from platform_app.stock_settings import tracking_snapshot
+        before = tracking_snapshot(connection, actor["household_id"])
     result = perform()
+    if before is not None:
+        from platform_app.stock_settings import record_mode_changes
+        record_mode_changes(connection, actor, before)
     execute(connection, "INSERT INTO learning_operations VALUES (:a,:op,:hash,:response)",
             a=actor["id"], op=payload.operation_id, hash=digest, response=encode(result))
     return result
@@ -552,6 +590,19 @@ def permitted_food(connection, household, requested, actual):
         AND (household_id IS NULL OR household_id=:h)""", a=actual, r=requested, h=household) is not None
 
 
+def effective_preferences(connection, actor, capability):
+    """Resolve manual and enabled learned values once for a workflow."""
+    household, owner = scope(actor, capability)
+    current = state(connection, actor, capability)
+    entries = calculate(connection, actor, capability,
+        read_rule(connection, actor, capability, current["active_version"]))["preferences"] if current["enabled"] else []
+    result = {entry["subject"]: {**entry, "reason": "Previous comparable choices"}
+              for entry in entries if entry["value"] is not None}
+    for subject, value in overrides(connection, household, owner, capability).items():
+        result[subject] = {"value": value, "origin": "manual", "reason": "Saved preference"}
+    return result
+
+
 def explain_preference(connection, actor, capability, subject, available=None, explicit=None, learned=None):
     household, owner = scope(actor, capability)
     validate_subject(connection, household, capability, subject)
@@ -630,6 +681,17 @@ def explain_preference(connection, actor, capability, subject, available=None, e
         return {**result, "value": mode, "origin": origin,
                 "reason": "No curated tracking default" if origin == "unknown" else "Curated tracking default"}
     if capability == "display.personal_units":
+        if subject != "personal.units":
+            manual = overrides(connection, household, owner, capability).get(subject)
+            if manual:
+                return {**result, "value": manual, "origin": "manual", "reason": "Saved personal display unit"}
+            activity, kind, target = parse_subject(subject, "display", 3)
+            if kind == "food":
+                category = one(connection, "SELECT category_id FROM foods WHERE id=:id", id=target)
+                fallback = overrides(connection, household, owner, capability).get(
+                    subject_key("display", activity, "category", category["category_id"])) if category and category["category_id"] else None
+                if fallback:
+                    return {**result, "value": fallback, "origin": "manual_category", "reason": "Saved personal category display unit"}
         row = one(connection, "SELECT mode FROM personal_display_preferences WHERE user_id=:a", a=actor["id"])
         if row:
             return {**result, "value": row["mode"], "origin": "explicit_personal", "reason": "Saved personal units"}

@@ -6,6 +6,7 @@ import { mergeValue, type DraftConflict } from "./draftMerge";
 export type GroceryLine = {
   id: string; food_id: string | null; food: string; original: string; unit: string | null;
   state?: string; available_defaults?: Array<{ unit: string; size: string; version: number }>; default_version?: number; remembered_size?: string | null; required_shortfall?: string; optional_shortfall?: string; shortfall: string | null; package_size: string | null; packages: number | null;
+  package_origin?: string; package_reason?: string;
   purchase_amount: string | null; selected: boolean; optional: boolean; estimated: boolean; uncertain: boolean;
   tracking?: "quantity" | "presence" | "always" | "untracked" | null;
   received_packages?: number; received_amount?: string; outstanding?: boolean;
@@ -183,6 +184,7 @@ export function GroceryDraftPanel({ initial, onClose, onUnauthorized }: {
             {line.optional && " · Optional"}{line.estimated && " · Estimated"}{line.uncertain && " · Uncertain"}</p>
           {line.required_shortfall && line.optional_shortfall && line.required_shortfall !== "0" && line.optional_shortfall !== "0" &&
             <p>Required {line.required_shortfall} {line.unit} · Optional {line.optional_shortfall} {line.unit}</p>}
+          {line.package_reason && <p>Package suggestion · {line.package_reason}</p>}
           {remembered && <p>Remembered package · {remembered} {e.unit}</p>}
           <p>Source · {line.original}</p>
           {!line.unit && <label>Purchase unit<select value={e.unit} onChange={v => update(line.id, { unit: v.target.value })}>

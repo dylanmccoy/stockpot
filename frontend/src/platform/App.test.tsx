@@ -183,7 +183,10 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
       };
     })
     .mockResolvedValueOnce({ ok: true, json: async () => [latest] });
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url.endsWith("/preferences/display")
+      ? Promise.resolve({ ok: true, json: async () => ({ mode: "original" }) })
+      : fetchMock(url, init));
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));

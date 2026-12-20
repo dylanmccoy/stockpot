@@ -130,7 +130,7 @@ def balance_measure(row, choice):
     return unit, F(1)
 
 
-def candidates(choice, food_id, foods, relations, balances, modes, convention, evidence, connection, household, context=""):
+def candidates(choice, food_id, foods, relations, balances, modes, convention, evidence, connection, household, context="", tracking=None):
     if not food_id or food_id not in foods:
         return [{"food_id": None, "food": choice["food"], "status": "unresolved", "estimated": False}]
     ids = [food_id]
@@ -144,7 +144,7 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
     for actual in dict.fromkeys(ids):
         food = foods[actual]
         if actual not in modes:
-            modes[actual] = stock.setting(connection, household, actual)[0]
+            modes[actual] = stock.setting(connection, household, actual, tracking)[0]
         mode = modes[actual]
         rows = [r for r in balances.get(actual, []) if (r["unit"] == "presence") == (mode == "presence")]
         base = {"food_id": actual, "food": food["name"], "mode": mode, "estimated": False}
@@ -371,10 +371,13 @@ def check(c, actor, document, plan):
     from platform_app.cook_plan import scale_choice
     foods, relations, balances = snapshot(c, actor["household_id"])
     modes = {}
+    tracking = stock.tracking_preferences(c, actor["household_id"])
+    from platform_app.learning import effective_preferences
+    food_preferences = effective_preferences(c, actor, "food.choice")
     # These are read-only request-local dependencies, passed explicitly to the resolver.
     convention = document.get("convention") or "us_customary"
-    from platform_app.groceries import defaults
-    purchase_defaults = defaults(c, actor["household_id"])
+    from platform_app.groceries import effective_defaults
+    purchase_defaults = effective_defaults(c, actor)
     evidence = list_evidence(c, actor)
     requirements = {r["id"]: r for line in document.get("ingredients", [])
                     for r in (line.get("interpretation") or {}).get("requirements", [])}
@@ -397,13 +400,18 @@ def check(c, actor, document, plan):
             scaled = normalize_units(scaled)
             options_for_choice = candidates(scaled, scaled.get("food_id"), foods, relations, balances, modes,
                                             convention, evidence, c, actor["household_id"],
-                                            selected.get("measurement_context", ""))
+                                            selected.get("measurement_context", ""), tracking)
             for option in options_for_choice:
                 option = {**option, "choice_id": ch["id"]}
                 if not req["included"]:
                     option = {**option, "status": "omitted"}
                 all_options.append(option)
         options = [o for o in all_options if o["choice_id"] in {ch["id"] for ch in allowed}]
+        preference = None
+        if not selected["explicit"] and len(choices) == 1 and not choices[0].get("substitution"):
+            preference = food_preferences.get(choices[0].get("food_id"))
+            if preference:
+                options.sort(key=lambda o: o.get("food_id") != preference["value"])
         pinned = selected.get("stock_food_id")
         if pinned:
             options = [o for o in options if o.get("food_id") == pinned]
@@ -412,7 +420,8 @@ def check(c, actor, document, plan):
         # Omitted lines never compete for stock.
         if not options:
             options = [{"choice_id": selected["choice_id"], "food_id": None, "food": req["food"], "status": "unresolved"}]
-        items.append({"req": req, "optional": req["optional"], "options": options, "all_options": all_options})
+        items.append({"req": req, "optional": req["optional"], "options": options, "all_options": all_options,
+                      "preference": preference})
     chosen, limited = allocate(items)
     # Evaluate in the same constrained order used by the search.
     order = allocation_order(items, range(len(items)))
@@ -451,6 +460,8 @@ def check(c, actor, document, plan):
                "quantity_unverified": status == "available" and
                    (req["amount"].get("kind", "measured") == "measured"),
                "options": list(option_rows.values())}
+        if item["preference"]:
+            row["food_preference"] = item["preference"]
         row["deduction_priority"] = priority
         row["deduction_resources"] = [
             {"key": list(option["resources"][j]["key"]), "factor": str(option["resources"][j]["factor"]),
@@ -494,6 +505,8 @@ def grocery_suggestions(rows, unresolved, defaults):
                 "optional": True, "required_shortfall": "0", "optional_shortfall": "0", "estimated": row["estimated"],
                 "uncertain": row["status"] in ("unknown", "unresolved"), "original": row["original"],
                 "requirements": []}
+            if default:
+                groups[identity].update(package_origin=default["origin"], package_reason=default["reason"])
         group = groups[identity]
         if group["package_size"] != size:
             group["package_size"] = None

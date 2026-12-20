@@ -138,6 +138,19 @@ def defaults(c, household):
         "SELECT * FROM purchase_defaults WHERE household_id=:h", h=household).mappings()}
 
 
+def effective_defaults(c, actor):
+    """Saved package sizes take precedence over comparable learned choices."""
+    from platform_app.learning import effective_preferences, parse_subject
+    result = {}
+    for subject, entry in effective_preferences(c, actor, "purchase.size").items():
+        food, unit, state, basis = parse_subject(subject, "purchase", 4)
+        result[(food, unit, state, basis)] = {
+            "size": entry["value"], "version": 0, "origin": entry["origin"], "reason": entry["reason"]}
+    for key, entry in defaults(c, actor["household_id"]).items():
+        result[key] = {**entry, "origin": "household", "reason": "Saved household purchase size"}
+    return result
+
+
 def save_default(c, actor, food_id, unit, state, basis, size, version, operation):
     visible(c, "foods", food_id, actor["household_id"])
     size = positive(size)
@@ -232,6 +245,9 @@ def update(engine, actor, identity, payload):
             guard_received(line, unit, planned)
             previous_size = line.get("package_size")
             line.update(**planned, unit=unit, selected=edit.selected)
+            if planned["package_size"] != previous_size:
+                line.pop("package_origin", None)
+                line.pop("package_reason", None)
             if (not edit.remember_size and line.get("food_id") and unit and planned["package_size"]
                     and planned["package_size"] != previous_size):
                 record(c, "grocery:" + payload.operation_id, "purchase.package_chosen." + line["id"], Observation(

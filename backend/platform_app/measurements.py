@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from platform_app.ingredient_models import Amount
 
 Convention = Literal["us_customary", "metric", "uk"]
-Mode = Literal["original", "metric", "us", "personal"]
+Mode = Literal["original", "metric", "us", "weight_first", "personal"]
+DisplayMode = Literal["original", "metric", "us", "weight_first"]
 VERSION = "conventional-1"
 
 MASS = {"g": F(1), "kg": F(1000), "mg": F(1, 1000),
@@ -154,7 +155,8 @@ def temperature(value, source, target):
 class Presentation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Mode = "original"
-    personal: Literal["original", "metric", "us"] | None = None
+    personal: DisplayMode | None = None
+    activity: Literal["cooking", "shopping", "inventory"] = "cooking"
     fallback: Convention = "us_customary"
     override: Convention | None = None
     scale: str = Field(default="1", min_length=1, max_length=20)
@@ -177,7 +179,7 @@ def scale_factor(raw):
         raise ValueError("Scale must be a positive fraction or number up to 1000") from exc
 
 
-def present(document, options, records=(), accounting=()):
+def present(document, options, records=(), accounting=(), display_preferences=None, categories=None):
     from platform_app.measurement_evidence import available_units, choice_conversion, food_scope
     scale = scale_factor(options.scale)
     explicit = document.get("convention")
@@ -198,7 +200,35 @@ def present(document, options, records=(), accounting=()):
                 amount = choice["amount"]
                 preferred = next((p["unit"] for p in accounting if p["food_key"] == food_scope(choice)
                     and p["state"] == (choice.get("state") or "") and p["basis"] == options.basis), None)
-                target = options.units.get(identity) or preferred
+                from platform_app.learning import subject_key
+                from platform_app.catalog_values import key
+                food_id = choice.get("food_id")
+                category = (categories or {}).get(food_id)
+                food_kind, food_target = ("food", food_id) if food_id else ("name", key(choice["food"]))
+                subjects = {"food": subject_key("display", options.activity, food_kind, food_target)}
+                if category:
+                    subjects["category"] = subject_key("display", options.activity, "category", category)
+                scoped = None
+                if options.mode == "personal" and display_preferences:
+                    food_id = choice.get("food_id")
+                    category = (categories or {}).get(food_id)
+                    scoped = (display_preferences.get((options.activity, food_kind, food_target)) or
+                              display_preferences.get((options.activity, "category", category)))
+                choice_mode = mode
+                scoped_unit = None
+                if scoped in ("original", "metric", "us", "weight_first"):
+                    choice_mode = scoped
+                elif scoped:
+                    scoped_unit = scoped
+                target = options.units.get(identity) or scoped_unit or preferred
+                if choice_mode == "weight_first" and not target:
+                    unit = amount.get("unit") or ((amount.get("sum") or [{}])[0].get("unit"))
+                    info = unit_info(unit, convention)
+                    if info and info[1] == "volume":
+                        check = choice_conversion(choice, "g", convention, records, options.basis, options.context)
+                        if check["status"] in ("exact", "estimated", "conflict"):
+                            target = "g"
+                    choice_mode = "original" if not info or info[1] == "count" else "metric"
                 source_basis = choice.get("basis") or "consumption"
                 requested = target
                 if not requested and options.basis != source_basis:
@@ -217,7 +247,7 @@ def present(document, options, records=(), accounting=()):
                         additional = [{"purpose": a["purpose"], **convert_amount(a, convention, "original", scale)}
                                       for a in choice.get("additional") or []]
                         results.append({"id": identity, "food": choice["food"], "requirement_id": req.get("id"),
-                            "optional": req.get("optional", False), "additional": additional, **converted, **details})
+                            "optional": req.get("optional", False), "additional": additional, "display_subjects": subjects, **converted, **details})
                         continue
                 elif options.basis != source_basis:
                     details = {"resolution": {"status": "unavailable", "reason": "No applicable yield evidence"}}
@@ -226,7 +256,7 @@ def present(document, options, records=(), accounting=()):
                     check = choice_conversion(choice, amount["unit"], convention, records, options.basis, options.context)
                     if check["status"] == "conflict":
                         details = {"resolution": check}
-                converted = convert_amount(amount, convention, "original" if requested or details.get("resolution", {}).get("status") == "unavailable" else mode,
+                converted = convert_amount(amount, convention, "original" if requested or details.get("resolution", {}).get("status") == "unavailable" else choice_mode,
                                            scale, presentation_precision=bool(requested and details.get("resolution", {}).get("status") in ("exact", "estimated")))
                 converted["units"] = list(dict.fromkeys([*converted["units"], *available_units(choice, records)]))
                 if details.get("resolution", {}).get("status") == "estimated":
@@ -241,7 +271,7 @@ def present(document, options, records=(), accounting=()):
                 additional = [{"purpose": a["purpose"], **convert_amount(a, convention, "original", scale)}
                               for a in choice.get("additional") or []]
                 results.append({"id": identity, "food": choice["food"], "requirement_id": req.get("id"),
-                    "optional": req.get("optional", False), "additional": additional, **converted, **details})
+                    "optional": req.get("optional", False), "additional": additional, "display_subjects": subjects, **converted, **details})
         lines[line["id"]] = results
     return {"version": VERSION, "convention": convention,
             "basis": "override" if options.override else "source" if explicit else "fallback",
@@ -298,14 +328,19 @@ def present_temperature(payload):
 class PersonalUnits(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: str = Field(min_length=1, max_length=128)
-    mode: Literal["original", "metric", "us"]
+    mode: DisplayMode
 
 
 def read_personal_units(connection, actor):
     from platform_app.database import one
     row = one(connection, """SELECT mode FROM personal_display_preferences
         WHERE user_id = :actor""", actor=actor["id"])
-    return {"mode": row["mode"] if row else "original"}
+    result = {"mode": row["mode"] if row else "original"}
+    from platform_app.learning import overrides, scope
+    household, owner = scope(actor, "display.personal_units")
+    if any(s.startswith("display:") for s in overrides(connection, household, owner, "display.personal_units")):
+        result["scoped"] = True
+    return result
 
 
 def remember_personal_units(engine, actor, payload):
@@ -326,8 +361,46 @@ def remember_personal_units(engine, actor, payload):
         record(connection, payload.operation_id, "display.personal_units", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action="display.personal_units", source="personal.units", revision=None,
-            alternatives=["original", "metric", "us"], result=payload.mode, choice="deliberate"))
+            alternatives=["original", "metric", "us", "weight_first"], result=payload.mode, choice="deliberate"))
         execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
             VALUES (:actor, :operation, :hash, :response)""", actor=actor["id"], operation=payload.operation_id,
             hash=fingerprint, response=encode(result))
         return result
+
+
+class TrustedEstimates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation_id: str = Field(min_length=1, max_length=128)
+    enabled: bool
+
+
+def trusted_estimates(connection, household):
+    from platform_app.database import one
+    row = one(connection, "SELECT trusted_estimates FROM household_measurement_settings WHERE household_id=:h", h=household)
+    return {"enabled": bool(row and row["trusted_estimates"])}
+
+
+def save_trusted_estimates(engine, actor, payload):
+    from platform_app import stock
+    from platform_app.persistence import execute
+    def save(connection):
+        execute(connection, """INSERT INTO household_measurement_settings VALUES (:h,:enabled)
+            ON CONFLICT(household_id) DO UPDATE SET trusted_estimates=excluded.trusted_estimates""",
+            h=actor["household_id"], enabled=int(payload.enabled))
+        return {"enabled": payload.enabled}
+    return stock.mutate(engine, actor, payload, "measurement.trust", save)
+
+
+def scoped_display_preferences(connection, actor):
+    import json
+    from platform_app.learning import overrides, scope
+    from platform_app.persistence import execute
+    household, owner = scope(actor, "display.personal_units")
+    preferences = {}
+    for subject, value in overrides(connection, household, owner, "display.personal_units").items():
+        if subject.startswith("display:"):
+            activity, kind, target = json.loads(subject[len("display:"):])
+            preferences[(activity, kind, target)] = value
+    categories = dict(execute(connection, """SELECT id,category_id FROM foods
+        WHERE household_id IS NULL OR household_id=:h""", h=household).all())
+    return preferences, categories

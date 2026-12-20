@@ -19,8 +19,9 @@ def install(app, authenticate, engine):
             foods = execute(c, """SELECT * FROM foods WHERE (household_id IS NULL OR household_id=:h)
                 AND instr(lower(name),lower(:q))>0 ORDER BY name,id""", h=h, q=q).mappings()
             result = []
+            learned = stock.tracking_preferences(c, h)
             for food in foods:
-                mode, origin, _ = stock.setting(c, h, food["id"])
+                mode, origin, _ = stock.setting(c, h, food["id"], learned)
                 rows = [dict(r) for r in execute(c, """SELECT * FROM stock_balances
                     WHERE household_id=:h AND food_id=:f ORDER BY unit,state,basis""", h=h, f=food["id"]).mappings()]
                 active = [r for r in rows if (r["unit"] == "presence") == (mode == "presence")]

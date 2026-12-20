@@ -21,6 +21,7 @@ const result = { version: "v1", convention: "metric", basis: "source",
     text: "250 ml", units: ["ml", "cup"], estimated: false }] } };
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(request).mockResolvedValueOnce({ mode: "original" });
   sessionStorage.setItem("platform-token", "test");
 });
 
@@ -64,4 +65,16 @@ test("stale conversions clear results and offer a recipe refresh", async () => {
   expect(screen.queryByText("250 ml")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Refresh recipe" }));
   expect(refresh).toHaveBeenCalledOnce();
+});
+
+test("saves weight-first as a personal display preference", async () => {
+  const user = userEvent.setup();
+  vi.mocked(request).mockResolvedValueOnce({ mode: "original" }).mockResolvedValueOnce({ mode: "weight_first" });
+  render(<MeasurementPanel recipe={recipe} onUnauthorized={vi.fn()} onRefresh={vi.fn()} />);
+  await user.selectOptions(screen.getByLabelText("Display units"), "personal");
+  await user.selectOptions(await screen.findByLabelText("Personal units for this view"), "weight_first");
+  await user.click(screen.getByRole("button", { name: "Remember personal units" }));
+  expect(await screen.findByText("Personal units saved.")).toBeInTheDocument();
+  expect(request).toHaveBeenLastCalledWith("/preferences/display", "POST",
+    expect.objectContaining({ mode: "weight_first" }));
 });
