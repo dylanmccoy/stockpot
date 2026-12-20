@@ -100,6 +100,11 @@ and phase rules for this initiative. Use isolated fixtures and leave v1 data alo
 
 ## Agent skills
 
+- For `/implement`, `/stockpot-implement` or `$implement` on a platform ticket,
+  follow the [project workflow](.agents/skills/implement/SKILL.md) once.
+  It supersedes personal implement defaults for this repository. In Claude,
+  `/stockpot-implement` selects it directly if a personal command shadows it.
+
 - **Issue tracker** — issues and specs as markdown files under
   `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
 - **Triage labels** — five canonical roles, each label string equal to its name.
