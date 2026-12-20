@@ -1,13 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { ImportWorkspace } from "./ImportWorkspace";
+import { clearPrivateDrafts, readPrivateDraft, writePrivateDraft } from "./draftStorage";
 import { canonicalizeDraftGroups, reconcileDraftWithLatest } from "./api";
 
 // These tests script fetch responses in order. The panel reads on its own and has its own tests.
 vi.mock("./LocalCheckPanel", () => ({ LocalCheckPanel: () => null }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); clearPrivateDrafts(); sessionStorage.clear(); });
 
 test("a stale review keeps edits and offers the latest revision", async () => {
   const draft = {
@@ -60,6 +61,29 @@ test("a stale review keeps edits and offers the latest revision", async () => {
   );
   expect(title).toHaveValue("My soup");
   expect(screen.queryByText("Other soup")).toBeNull();
+});
+
+test("a late correction response cannot clear a different sign-in's draft", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const document = { version: 1, title: "Soup", ingredients: [], steps: [] };
+  const draft = { id: "import", state: "review", revision: "one", recipe_id: null, document,
+    original_document: document, source: { digest: "digest", origin: null }, evidence: { spans: [], warnings: [] } };
+  let finish!: (value: unknown) => void;
+  const delayed = new Promise(resolve => { finish = resolve; });
+  const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => draft })
+    .mockImplementationOnce(() => delayed);
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  const title = await screen.findByLabelText("Reviewed title");
+  await user.clear(title); await user.type(title, "Alice soup");
+  await user.click(screen.getByRole("button", { name: "Save review corrections" }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  sessionStorage.setItem("platform-token", "bob");
+  writePrivateDraft("import:import", "one", "bob", { document: { ...document, title: "Bob soup" }, pending: null });
+  finish({ ok: true, json: async () => ({ ...draft, revision: "two" }) });
+  await screen.findByRole("alert");
+  expect(readPrivateDraft<{ document: { title: string } }>("import:import", "one", "bob")?.value.document.title).toBe("Bob soup");
 });
 
 test("grouped import conflict merge clears removed groups and trims duplicate temp titles", async () => {

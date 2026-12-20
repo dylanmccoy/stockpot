@@ -40,6 +40,7 @@ class PlanPreview(Strict):
     version: int = Field(ge=0)
     scale: str = Field(default="1", max_length=20)
     selections: dict[str, Selection] = Field(default_factory=dict, max_length=15000)
+    checked: list[str] | None = Field(default=None, max_length=15000)
 
 
 class PlanSave(PlanPreview):
@@ -294,24 +295,39 @@ def resolve_checked(connection, actor, document, scale="1", selections=None):
     return result
 
 
+def progress_lines(document):
+    return {field: [{"id": line["id"], "text": line["text"]} for line in document.get(field, [])]
+            for field in ("ingredients", "steps")}
+
+
+def progress_checks(document, checked):
+    """Validate checklist entries against the immutable plan revision."""
+    allowed = {f"{kind}:{line['id']}" for kind, field in (("ingredient", "ingredients"), ("step", "steps"))
+               for line in document.get(field, [])}
+    if any(not isinstance(item, str) or item not in allowed for item in checked) or len(set(checked)) != len(checked):
+        raise HTTPException(422, "Checklist entries must identify unique lines in this revision")
+    return sorted(checked)
+
+
 def read_plan(connection, actor, recipe_id):
     current = read_recipe(connection, actor, recipe_id)
     row = one(connection, "SELECT * FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
               actor=actor["id"], recipe=recipe_id)
     if not row:
-        return {"version": 0, "revision_id": current["revision_id"], "current_revision": current["revision_id"],
+        return {"version": 0, "revision_id": current["revision_id"], "current_revision": current["revision_id"], "checked": [], "checklist": progress_lines(current["document"]),
                 **resolve_checked(connection, actor, current["document"])}
     rev = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
               revision=row["revision_id"], recipe=recipe_id)
     data = json.loads(row["data"])
     return {"version": row["version"], "revision_id": row["revision_id"],
-            "current_revision": current["revision_id"],
+            "current_revision": current["revision_id"], "checked": data.get("checked", []),
+            "checklist": progress_lines(json.loads(rev["document"])),
             **resolve_checked(connection, actor, json.loads(rev["document"]), data["scale"], data["selections"])}
 
 
 def preview_plan(connection, actor, recipe_id, payload):
     current = read_recipe(connection, actor, recipe_id)
-    row = one(connection, "SELECT revision_id, version FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
+    row = one(connection, "SELECT revision_id, version, data FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
               actor=actor["id"], recipe=recipe_id)
     if (row["version"] if row else 0) != payload.version:
         raise HTTPException(409, "Plan changed. Reload before previewing.")
@@ -321,13 +337,19 @@ def preview_plan(connection, actor, recipe_id, payload):
                    revision=payload.revision_id, recipe=recipe_id)
     if not revision:
         raise HTTPException(404, "Revision not found")
-    return {"version": payload.version, "revision_id": payload.revision_id,
+    document = json.loads(revision["document"])
+    previous = json.loads(row["data"]).get("checked", []) if row else []
+    checked = progress_checks(document, payload.checked if payload.checked is not None else previous)
+    return {"version": payload.version, "revision_id": payload.revision_id, "checked": checked, "checklist": progress_lines(document),
             "current_revision": current["revision_id"],
             **resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections)}
 
 
 def save_plan(engine, actor, recipe_id, payload):
-    fingerprint = hashlib.sha256(encode(["cook_plan.save", recipe_id, payload.model_dump()]).encode()).hexdigest()
+    data_for_hash = payload.model_dump()
+    if payload.checked is None:
+        data_for_hash.pop("checked")
+    fingerprint = hashlib.sha256(encode(["cook_plan.save", recipe_id, data_for_hash]).encode()).hexdigest()
     with write_transaction(engine) as connection:
         prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
         if prior is not None:
@@ -347,7 +369,10 @@ def save_plan(engine, actor, recipe_id, payload):
             raise HTTPException(409, "Discard the old plan before planning a new revision")
         result = resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections)
         version = secrets.randbelow(2**53 - 1) + 1
-        data = encode({"scale": payload.scale, "selections": result["selections"]})
+        document = json.loads(revision["document"])
+        old_checks = json.loads(row["data"]).get("checked", []) if row else []
+        checked = progress_checks(document, payload.checked if payload.checked is not None else old_checks)
+        data = encode({"scale": payload.scale, "selections": result["selections"], "checked": checked})
         execute(connection, """INSERT INTO cook_plans (actor_id, recipe_id, revision_id, version, data)
             VALUES (:actor, :recipe, :revision, :version, :data)
             ON CONFLICT(actor_id, recipe_id) DO UPDATE SET version=excluded.version, data=excluded.data""",
@@ -385,7 +410,7 @@ def save_plan(engine, actor, recipe_id, payload):
                     "substitute": selection["substitute"], "substitution_factor": selection["substitution_factor"],
                     "stock": req["stock"], "stock_food_id": selection["stock_food_id"],
                     "available_foods": available_foods}), choice="deliberate"))
-        response = {"id": recipe_id, "version": version, "revision_id": payload.revision_id,
+        response = {"id": recipe_id, "version": version, "revision_id": payload.revision_id, "checked": checked, "checklist": progress_lines(document),
                     "current_revision": current["revision_id"], **result}
         remember(connection, actor, payload.operation_id, fingerprint, recipe_id, response)
         return response

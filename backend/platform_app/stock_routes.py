@@ -61,8 +61,10 @@ def install(app, authenticate, engine):
 
     @app.post("/api/stock/recalibrate-package")
     def recalibrate_by_package(payload: stock_packages.Recalibrate, actor=Depends(authenticate)):
+        # Preserve the fingerprint of requests made before package versions were exposed.
+        fingerprint = payload.model_dump(exclude={"expected_default_version"} if payload.expected_default_version is None else set())
         return stock.mutate(engine, actor, payload, "stock.recalibrate-package",
-                            lambda c: stock_packages.package_check(c, actor, payload))
+                            lambda c: stock_packages.package_check(c, actor, payload), fingerprint_data=fingerprint)
 
     @app.post("/api/stock/settings/preview")
     def preview(payload: stock_settings.Preview, actor=Depends(authenticate)):

@@ -101,3 +101,55 @@ select {
   font-size: 0.85rem;
   color: #4b5563;
 }
+
+/* Contextual controls remain usable with touch, keyboard and browser zoom. */
+main, section, article, fieldset, .quick-quantity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+button, select, summary {
+  min-height: 2.75rem;
+  max-width: 100%;
+}
+button, summary {
+  white-space: normal;
+  text-align: start;
+}
+summary {
+  cursor: pointer;
+  padding: 0.6rem 0.75rem;
+  box-sizing: border-box;
+}
+input, textarea, select {
+  max-width: 100%;
+}
+input[type="checkbox"], input[type="radio"] {
+  display: inline-block;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0 0.4rem 0 0;
+  vertical-align: middle;
+}
+label:has(input[type="checkbox"]), label:has(input[type="radio"]) {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid #285b9e;
+  outline-offset: 3px;
+}
+.quick-quantity section, .secondary-actions, .cooking-checklist {
+  margin-block: 0.5rem;
+}
+.quick-quantity section {
+  border-inline-start: 3px solid #285b9e;
+  padding-inline-start: 0.75rem;
+}
+@media (max-width: 30rem) {
+  main { padding: 0.5rem; }
+  fieldset { padding: 0.5rem; }
+  ul, ol { padding-inline-start: 1.5rem; }
+}

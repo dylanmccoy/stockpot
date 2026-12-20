@@ -44,8 +44,9 @@ class Change(Mutation):
     reverse_id: str | None = Field(default=None, max_length=128)
 
 
-def mutate(engine, actor, payload, action, perform):
-    digest = hashlib.sha256(encode({"action": action, **payload.model_dump()}).encode()).hexdigest()
+def mutate(engine, actor, payload, action, perform, *, fingerprint_data=None):
+    data = payload.model_dump() if fingerprint_data is None else fingerprint_data
+    digest = hashlib.sha256(encode({"action": action, **data}).encode()).hexdigest()
     with write_transaction(engine) as c:
         previous = one(c, "SELECT * FROM stock_operations WHERE actor_id=:a AND operation_id=:o",
                        a=actor["id"], o=payload.operation_id)
