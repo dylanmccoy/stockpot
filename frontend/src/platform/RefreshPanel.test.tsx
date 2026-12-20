@@ -1,9 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { RefreshPanel } from "./RefreshPanel";
-import { request, type Recipe } from "./api";
+import type * as ApiModule from "./api";
+import { request, RequestError, type Recipe } from "./api";
 
-vi.mock("./api", () => ({ request: vi.fn() }));
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
+  request: vi.fn(),
+}));
 
 const recipe: Recipe = {
   id: "r",
@@ -131,4 +135,39 @@ it("reports an unchanged source without showing a proposal", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Check source" }));
   await screen.findByText("Source unchanged.");
   expect(screen.queryByRole("form", { name: "Source changes" })).toBeNull();
+});
+
+it("recovers from a 409 by reloading the latest proposal", async () => {
+  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  await screen.findByRole("form", { name: "Source changes" });
+  fireEvent.click(screen.getAllByLabelText("Keep household")[0]);
+  vi.mocked(request).mockRejectedValueOnce(
+    new RequestError("This recipe changed. Your edits are preserved.", 409),
+  );
+  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Apply selected changes" }),
+  );
+  await screen.findByRole("alert");
+  expect(screen.getByRole("alert")).toHaveTextContent("This recipe changed");
+  await waitFor(() =>
+    expect(screen.queryByRole("form", { name: "Source changes" })).toBeNull(),
+  );
+  expect(request).toHaveBeenLastCalledWith("/recipes/r/refresh");
+});
+
+it("keeps competing choices exclusive and enables apply once resolved", async () => {
+  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  const keep = (await screen.findAllByLabelText("Keep household"))[0];
+  const use = screen.getAllByLabelText("Use source")[0];
+  keep.focus();
+  fireEvent.keyDown(keep, { key: " " });
+  fireEvent.click(keep);
+  expect(keep).toBeChecked();
+  expect(use).not.toBeChecked();
+  expect(
+    screen.getByRole("button", { name: "Apply selected changes" }),
+  ).toBeEnabled();
 });

@@ -28,6 +28,13 @@ def fixture_fetch(url):
     if url == "https://recipes.example/cake":
         return (b"<h1>Cake</h1><h2>Ingredients</h2><ul><li>Salt</li></ul>"
                 b"<h2>Steps</h2><p>Simmer gently</p>", "text/html", url)
+    # Conflict fixture: the household edits one ingredient while the source changes the same one.
+    if url == "https://recipes.example/conflict?version=1":
+        return (b"<h1>Cake</h1><h2>Ingredients</h2><ul><li>Salt</li></ul>"
+                b"<h2>Steps</h2><p>Simmer</p>", "text/html", url)
+    if url == "https://recipes.example/conflict":
+        return (b"<h1>Cake</h1><h2>Ingredients</h2><ul><li>Kosher salt</li></ul>"
+                b"<h2>Steps</h2><p>Simmer gently</p>", "text/html", url)
     raise FetchError("The page is blocked. Paste it instead.")
 
 

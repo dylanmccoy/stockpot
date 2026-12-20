@@ -374,3 +374,32 @@ def test_newer_proposal_supersedes_older(world):
     assert client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json()["proposal"]["import"]["id"] == newer["import"]["id"]
     closed = merge(client, alice, older, {"steps": "incoming"})
     assert closed.status_code == 409
+
+
+def test_proposal_queues_only_its_own_verification(tmp_path, monkeypatch):
+    from tests.fake_queue import FakeQueue
+    from platform_app.queue_client import Provider
+
+    remote = Remote()
+    monkeypatch.setattr("platform_app.main.fetch_public", remote.fetch)
+    queue = FakeQueue()
+    app = create_app(tmp_path / "stages.sqlite", "fixture-code", inference=Provider(queue.url))
+    try:
+        with TestClient(app) as client:
+            alice = register(client)
+            recipe = approved_recipe(client, alice, remote)
+            origin = recipe["source_import_id"]
+            before = client.get(f"/api/imports/{origin}/check", headers=alice).json()
+            assert len(before["attempts"]) == 1
+            revision = recipe["revision_id"]
+            remote.body = page(minutes="40 minutes")
+            proposal = refresh(client, alice, recipe).json()
+            check = client.get(f"/api/imports/{proposal['import']['id']}/check", headers=alice).json()
+            assert check["stage"] is not None
+            assert len(check["attempts"]) == 1
+            # Regeneration is per import: the saved recipe and its source's stages are untouched.
+            assert client.get(f"/api/imports/{origin}/check", headers=alice).json() == before
+            assert client.get("/api/recipes/" + recipe["id"], headers=alice).json()["revision_id"] == revision
+    finally:
+        app.state.engine.dispose()
+        queue.close()
