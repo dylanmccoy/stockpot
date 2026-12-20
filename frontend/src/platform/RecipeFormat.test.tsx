@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { request, RequestError, type Recipe } from "./api";
 import type * as Api from "./api";
-import { RecipeFormat } from "./RecipeFormat";
+import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
@@ -21,21 +21,24 @@ function recipe(complete = true): Recipe {
     document: {
       version: 1,
       title: "Pancakes",
-      ingredients: [{ id: "flour", text: "100 g flour" }],
+      ingredients: [{ id: "flour", text: "125 g flour" }],
       steps: [{ id: "mix", text: "Mix flour." }],
       engineering: complete
         ? {
             complete: true,
-            totals: [{ ingredient_id: "flour", quantity: "100", unit: "g" }],
+            totals: [{ ingredient_id: "flour", quantity: "125", unit: "g" }],
             actions: [
               {
                 id: "a",
                 step_id: "mix",
                 label: "Mix",
                 prerequisites: [],
-                active_minutes: "1",
                 inputs: [
-                  { source: "ingredient", source_id: "flour", quantity: "60" },
+                  {
+                    source: "ingredient",
+                    source_id: "flour",
+                    remainder: true,
+                  },
                 ],
                 outputs: [],
               },
@@ -46,208 +49,260 @@ function recipe(complete = true): Recipe {
   };
 }
 
-function mockServer(
-  options: {
-    view?: Record<string, unknown>;
-    plan?: unknown;
-    putError?: unknown;
-  } = {},
-) {
-  const view = { version: 0, format: "traditional", ...options.view };
-  vi.mocked(request).mockImplementation(async (path, method) => {
+const plan = (revision_id = "rev1"): CookPlanView => ({
+  revision_id,
+  scale: "2",
+  engineering_inputs: [
+    {
+      action_id: "a",
+      source: "ingredient",
+      source_id: "flour",
+      resolved_quantity: "250",
+      remainder: true,
+    },
+  ],
+  requirements: [
+    {
+      line_id: "flour",
+      food: "flour",
+      display: "250 g",
+      included: true,
+      scale_factor: "2",
+      selection: { choice_id: "c", substitute: null, substitution_factor: "1" },
+      choices: [{ id: "c" }],
+    },
+  ],
+});
+
+type Options = {
+  view?: { version?: number; format?: string; recipe_override?: string | null };
+  plan?: CookPlanView;
+  putError?: unknown;
+};
+
+function mockServer(options: Options = {}) {
+  const view = {
+    version: 0,
+    format: "traditional",
+    recipe_override: null as string | null,
+    ...options.view,
+  };
+  vi.mocked(request).mockImplementation(async (path, method, body) => {
     if (path.startsWith("/preferences/recipe-view") && method === "PUT") {
       if (options.putError) throw options.putError;
-      return {
-        version: 1,
-        format: "traditional",
-        recipe_id: "r1",
-        recipe_override: "traditional",
-        effective: "traditional",
+      const write = body as {
+        format?: string;
+        recipe_id?: string;
+        recipe_format?: string | null;
       };
+      view.version += 1;
+      if (write.format) view.format = write.format;
+      if (write.recipe_id) view.recipe_override = write.recipe_format ?? null;
     }
-    if (path.startsWith("/preferences/recipe-view")) {
-      const override =
-        (view as { recipe_override?: string }).recipe_override ?? null;
+    if (path.startsWith("/preferences/recipe-view"))
       return {
         ...view,
         recipe_id: "r1",
-        recipe_override: override,
-        effective: override ?? view.format,
+        effective: view.recipe_override ?? view.format,
       };
-    }
-    if (path === "/recipes/r1/cook-plan")
-      return (
-        options.plan ?? {
-          scale: "2",
-          engineering_inputs: [
-            {
-              action_id: "a",
-              source: "ingredient",
-              source_id: "flour",
-              resolved_quantity: "120",
-            },
-          ],
-        }
-      );
+    if (path === "/recipes/r1/cook-plan") return options.plan ?? plan();
     throw new Error("unexpected " + path);
   });
 }
 
-test("a plain recipe renders its prose without a format switch", async () => {
+const prose = (note: (lineId: string) => React.ReactNode) => (
+  <p>Prose {note("flour")}</p>
+);
+
+function show(props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) {
+  return render(
+    <RecipeFormat
+      recipe={recipe()}
+      onUnauthorized={() => {}}
+      {...props}
+    >
+      {prose}
+    </RecipeFormat>,
+  );
+}
+
+const puts = () =>
+  vi.mocked(request).mock.calls.filter((c) => c[1] === "PUT");
+const pressed = (name: string) =>
+  screen.getByRole("button", { name }).getAttribute("aria-pressed");
+
+test("a plain recipe renders its prose without a format switch", () => {
   mockServer();
   const plain = recipe(false);
   plain.document.engineering = null;
-  render(
-    <RecipeFormat recipe={plain} planTick={0} onUnauthorized={() => {}}>
-      <p>Prose</p>
-    </RecipeFormat>,
-  );
-  expect(screen.getByText("Prose")).toBeInTheDocument();
+  show({ recipe: plain });
+  expect(screen.getByText(/Prose/)).toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Recipe format" })).toBeNull();
 });
 
-test("a draft graph keeps prose and explains the repair", async () => {
+test("a draft graph keeps prose and links to a repair", async () => {
   mockServer();
-  render(
-    <RecipeFormat recipe={recipe(false)} planTick={0} onUnauthorized={() => {}}>
-      <p>Prose</p>
-    </RecipeFormat>,
-  );
-  expect(screen.getByRole("status")).toHaveTextContent("Draft graph");
-  expect(
-    screen.getByRole("link", { name: /Repair the links/ }),
-  ).toHaveAttribute("href", "#engineering-actions");
-  expect(screen.getByText("Prose")).toBeInTheDocument();
-  expect(screen.queryByRole("group", { name: "Recipe format" })).toBeNull();
-});
-
-test("switching formats changes only presentation and keeps the saved plan scale", async () => {
-  mockServer({ view: { version: 0, format: "engineering" } });
+  const onRepair = vi.fn();
   const user = userEvent.setup();
-  render(
-    <RecipeFormat recipe={recipe()} planTick={0} onUnauthorized={() => {}}>
-      <p>Prose</p>
-    </RecipeFormat>,
-  );
-  expect(await screen.findByRole("table")).toBeInTheDocument();
-  expect(screen.queryByText("Prose")).toBeNull();
-  expect(screen.getByText("Amounts for scale 2.")).toBeInTheDocument();
-  expect(screen.getAllByText("100 g flour · 120 g").length).toBeGreaterThan(0);
-  await user.click(screen.getByRole("button", { name: "Traditional" }));
-  await waitFor(() => expect(screen.getByText("Prose")).toBeInTheDocument());
-  expect(screen.queryByRole("table")).toBeNull();
-  expect(request).toHaveBeenCalledWith(
-    "/preferences/recipe-view",
-    "PUT",
-    expect.objectContaining({
-      version: 0,
-      recipe_id: "r1",
-      recipe_format: "traditional",
-    }),
-  );
-  expect(request).not.toHaveBeenCalledWith(
-    "/recipes/r1/cook-plan",
-    "PUT",
-    expect.anything(),
-  );
+  show({ recipe: recipe(false), onRepair });
+  await user.click(screen.getByRole("link", { name: /Repair the links/ }));
+  expect(onRepair).toHaveBeenCalled();
+  expect(screen.getByText(/Prose/)).toBeInTheDocument();
 });
 
-test("a stale preference write reloads the latest view and says so", async () => {
+test("a temporary switch overrides the saved view without writing", async () => {
+  mockServer({ view: { recipe_override: "engineering" } });
+  const user = userEvent.setup();
+  show();
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Traditional" }));
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("this reading only");
+  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(screen.getByRole("table")).toBeInTheDocument();
+  expect(puts()).toHaveLength(0);
+});
+
+test("both formats show the plan's scaled amount", async () => {
+  mockServer();
+  const user = userEvent.setup();
+  show();
+  expect(await screen.findByText("Plan: 250 g flour")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(screen.getByRole("rowheader")).toHaveTextContent("250 g flour");
+});
+
+test("a plan for an earlier revision is not applied", async () => {
+  mockServer({ plan: plan("rev0") });
+  show();
+  expect(
+    await screen.findByText(/plan is for an earlier revision/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Plan: 250 g flour")).toBeNull();
+});
+
+test("the open cooking plan's choices show before they are saved", async () => {
+  mockServer();
+  const preview = plan();
+  preview.requirements![0] = {
+    ...preview.requirements![0],
+    included: false,
+  };
+  show({ plan: preview });
+  expect(await screen.findByText("Plan: Omitted")).toBeInTheDocument();
+});
+
+test("explicit saves write one override, default or clear", async () => {
+  mockServer();
+  const user = userEvent.setup();
+  show();
+  const engineering = await screen.findByRole("button", {
+    name: "Engineering",
+  });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  await user.click(
+    screen.getByRole("button", { name: "Save for this recipe" }),
+  );
+  expect(puts()[0][2]).toMatchObject({
+    version: 0,
+    recipe_id: "r1",
+    recipe_format: "engineering",
+  });
+  await user.click(
+    await screen.findByRole("button", { name: "Make this my default" }),
+  );
+  expect(puts()[1][2]).toMatchObject({ version: 1, format: "engineering" });
+  expect(puts()[1][2]).not.toHaveProperty("recipe_id");
+  await user.click(
+    screen.getByRole("button", { name: "Clear saved view for this recipe" }),
+  );
+  expect(puts()[2][2]).toMatchObject({ recipe_format: null });
+  expect(pressed("Engineering")).toBe("true");
+});
+
+test("a stale save keeps the reader's current view and says so", async () => {
   mockServer({
-    putError: new RequestError(
-      "View preferences changed. Reload before saving.",
-      409,
-    ),
+    putError: new RequestError("View preferences changed.", 409),
   });
   const user = userEvent.setup();
-  render(
-    <RecipeFormat recipe={recipe()} planTick={0} onUnauthorized={() => {}}>
-      <p>Prose</p>
-    </RecipeFormat>,
+  show();
+  const engineering = await screen.findByRole("button", {
+    name: "Engineering",
+  });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  await user.click(
+    screen.getByRole("button", { name: "Save for this recipe" }),
   );
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
-  await waitFor(() =>
-    expect(
-      screen.getByText(/Preferences changed elsewhere/),
-    ).toBeInTheDocument(),
-  );
+  expect(
+    await screen.findByText(/Preferences changed elsewhere/),
+  ).toBeInTheDocument();
+  expect(pressed("Engineering")).toBe("true");
 });
 
 test("a lost response keeps the operation key for an identical retry", async () => {
   mockServer({ putError: new TypeError("network down") });
   const user = userEvent.setup();
-  render(
-    <RecipeFormat recipe={recipe()} planTick={0} onUnauthorized={() => {}}>
-      <p>Prose</p>
-    </RecipeFormat>,
+  show();
+  const save = await screen.findByRole("button", {
+    name: "Make this my default",
+  });
+  const engineering = screen.getByRole("button", { name: "Engineering" });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  await user.click(save);
+  await user.click(
+    await screen.findByRole("button", { name: "Retry save" }),
   );
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
-  const retry = await screen.findByRole("button", { name: "Retry save" });
-  const firstKey = vi
-    .mocked(request)
-    .mock.calls.find((c) => c[1] === "PUT")![2] as { operation_id: string };
-  await user.click(retry);
-  const keys = vi
-    .mocked(request)
-    .mock.calls.filter((c) => c[1] === "PUT")
-    .map((c) => (c[2] as { operation_id: string }).operation_id);
+  const keys = puts().map((c) => (c[2] as { operation_id: string }).operation_id);
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
-  expect(firstKey.operation_id).toBe(keys[0]);
 });
 
-test("a response for a previous recipe cannot overwrite the current view", async () => {
+test("a late response for a previous recipe is dropped", async () => {
   let resolvePut!: (value: unknown) => void;
   vi.mocked(request).mockImplementation(async (path, method) => {
     if (path.startsWith("/preferences/recipe-view") && method === "PUT")
       return new Promise((resolve) => {
         resolvePut = resolve;
       });
-    if (path.startsWith("/preferences/recipe-view")) {
-      const id = decodeURIComponent(path.split("recipe_id=")[1]);
+    if (path.startsWith("/preferences/recipe-view"))
       return {
         version: 0,
         format: "traditional",
-        recipe_id: id,
         recipe_override: null,
         effective: "traditional",
       };
-    }
-    if (path.endsWith("/cook-plan"))
-      return { scale: "1", engineering_inputs: [] };
+    if (path.endsWith("/cook-plan")) return plan();
     throw new Error("unexpected " + path);
   });
   const user = userEvent.setup();
-  const first = recipe();
-  const second = { ...recipe(), id: "r2", revision_id: "rev2" };
-  const { rerender } = render(
-    <RecipeFormat recipe={first} planTick={0} onUnauthorized={() => {}}>
-      <p>Prose</p>
-    </RecipeFormat>,
+  const { rerender } = show();
+  const engineering = await screen.findByRole("button", {
+    name: "Engineering",
+  });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  await user.click(
+    screen.getByRole("button", { name: "Save for this recipe" }),
   );
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
   rerender(
-    <RecipeFormat recipe={second} planTick={0} onUnauthorized={() => {}}>
-      <p>Prose</p>
+    <RecipeFormat
+      recipe={{ ...recipe(), id: "r2", revision_id: "rev2" }}
+      onUnauthorized={() => {}}
+    >
+      {prose}
     </RecipeFormat>,
   );
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Traditional" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    ),
-  );
+  await waitFor(() => expect(pressed("Traditional")).toBe("true"));
   resolvePut({
     version: 1,
     format: "engineering",
-    recipe_id: "r1",
     recipe_override: "engineering",
     effective: "engineering",
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(screen.getByRole("button", { name: "Traditional" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  expect(pressed("Traditional")).toBe("true");
   expect(screen.queryByRole("table")).toBeNull();
 });

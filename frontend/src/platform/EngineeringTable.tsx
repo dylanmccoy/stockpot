@@ -1,12 +1,21 @@
-import type { Document, EngineeringAction } from "./api";
-import { layoutGraph, type Kind, type LayoutCell } from "./diagram";
+import type { Document, EngineeringAction, EngineeringInput } from "./api";
+import { classify, layoutGraph, restInstruction, type Kind } from "./diagram";
 
 export type ScaledInput = {
   action_id: string;
-  source: "ingredient" | "output";
+  source: string;
   source_id: string;
   resolved_quantity: string | null;
   remainder?: boolean;
+  omitted?: boolean;
+};
+
+/** One change the reader's cooking plan makes to an ingredient line. */
+export type PlanNote = {
+  text: string;
+  omitted?: boolean;
+  /** Substitute quantity multiplier, applied to this line's allocations. */
+  factor: number;
 };
 
 const KIND_TEXT: Record<Kind, string> = {
@@ -16,181 +25,151 @@ const KIND_TEXT: Record<Kind, string> = {
   rest: "Rest",
   finish: "Finish",
 };
+const DURATION = /\d\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)\b|overnight/i;
 
-/** Exact fractions from the server (for example "1/2") shown as decimals to two places. */
-export function formatAmount(
-  raw: string | null | undefined,
-  unit?: string,
-): string {
-  if (raw === null || raw === undefined) return "amount unknown";
+/** Parse the server's exact fractions, for example "1/2". */
+export function toNumber(raw: string): number {
   const [n, d] = raw.split("/");
-  const value = d ? Number(n) / Number(d) : Number(n);
+  return d ? Number(n) / Number(d) : Number(n);
+}
+
+export function formatAmount(raw: string, unit?: string, factor = 1): string {
+  const value = toNumber(raw) * factor;
   const text = Number.isInteger(value)
     ? String(value)
     : value.toFixed(2).replace(/\.?0+$/, "");
   return unit ? text + " " + unit : text;
 }
 
-function timeText(action: EngineeringAction, kind: Kind): string {
-  const parts: string[] = [];
-  if (action.active_minutes === undefined) parts.push("Active time unknown");
-  else parts.push("Active " + action.active_minutes + " min");
-  if (action.passive_minutes !== undefined) {
-    parts.push(
-      (kind === "rest" ? "Rest " : "Wait ") + action.passive_minutes + " min",
-    );
-  }
-  return parts.join(" · ");
-}
-
 export function EngineeringTable({
   document: doc,
   scaled,
   scale,
+  notes,
 }: {
   document: Document;
   scaled?: ScaledInput[] | null;
   scale?: string;
+  notes?: Map<string, PlanNote[]>;
 }) {
   const graph = doc.engineering;
-  if (!graph) return null;
-  if (!graph.complete) {
-    return (
-      <p role="status">
-        Draft graph. Traditional prose is shown.{" "}
-        <a href="#engineering-actions">
-          Repair the links in Engineering actions
-        </a>{" "}
-        to see the table.
-      </p>
-    );
-  }
-  const layout = layoutGraph(graph);
+  if (!graph?.complete) return null;
+  const ingredients = doc.ingredients.filter((l) => l.id);
+  const layout = layoutGraph(
+    graph,
+    ingredients.map((l) => l.id!),
+  );
   const actionById = new Map(graph.actions.map((a) => [a.id, a]));
+  const labelOf = (id: string) => actionById.get(id)?.label ?? "action";
+  const outputs = new Map(
+    graph.actions.flatMap((a) => a.outputs).map((o) => [o.id, o]),
+  );
   const stepText = (id: string) =>
     doc.steps.find((s) => s.id === id)?.text ?? "Missing step";
-  const label = (source: string, id: string) =>
-    source === "ingredient"
-      ? (doc.ingredients.find((l) => l.id === id)?.text ?? "Missing ingredient")
-      : (graph.actions.flatMap((a) => a.outputs).find((o) => o.id === id)
-          ?.label ?? "Missing result");
-  const unitOf = (source: string, id: string) =>
-    source === "ingredient"
-      ? graph.totals.find((t) => t.ingredient_id === id)?.unit
-      : graph.actions.flatMap((a) => a.outputs).find((o) => o.id === id)?.unit;
-  // Without a saved plan the table shows the authored quantities (undefined); with one, resolved amounts or null.
-  const amountFor = (
-    actionId: string,
-    source: string,
-    sourceId: string,
-    occurrence: number,
-  ) => {
-    if (!scaled) return undefined;
-    const matches = scaled.filter(
-      (i) =>
-        i.action_id === actionId &&
-        i.source === source &&
-        i.source_id === sourceId,
-    );
-    return matches[occurrence] ?? null;
-  };
-  // Amount for a row's ingredient, using the first allocation of that input in its action.
-  const rowAmount = (
-    actionId: string,
-    input: {
-      source: "ingredient" | "output";
-      source_id: string;
-      remainder?: boolean;
-      quantity?: string;
-    },
-    occurrence: number,
-  ) => {
-    const resolved = amountFor(
-      actionId,
-      input.source,
-      input.source_id,
-      occurrence,
-    );
-    const unit = unitOf(input.source, input.source_id);
-    if (resolved === undefined)
-      return input.remainder
-        ? "remainder"
-        : input.quantity !== undefined
-          ? formatAmount(input.quantity, unit)
-          : null;
-    if (resolved === null) return "amount unknown";
-    return (
-      formatAmount(resolved.resolved_quantity, unit) +
-      (input.remainder ? " (remainder)" : "")
-    );
-  };
-  const rowLabel = (row: number) =>
-    layout.standaloneRow === row ? "Standalone" : "Row " + (row + 1);
-  const rows = Array.from({ length: layout.rows }, (_, r) => r);
-  const columns = Array.from({ length: layout.columns }, (_, c) => c);
 
-  const renderCell = (cell: LayoutCell) => {
-    const action = actionById.get(cell.actionId)!;
-    const seen = new Map<string, number>();
-    const inputs = action.inputs.map((input) => {
-      const key = input.source + ":" + input.source_id;
-      const occurrence = seen.get(key) ?? 0;
-      seen.set(key, occurrence + 1);
-      const name = label(input.source, input.source_id);
-      const resolved = amountFor(
-        action.id,
-        input.source,
-        input.source_id,
-        occurrence,
+  function amount(
+    action: EngineeringAction,
+    input: EngineeringInput,
+    position: number,
+  ): string | null {
+    const unit =
+      input.source === "ingredient"
+        ? graph!.totals.find((t) => t.ingredient_id === input.source_id)?.unit
+        : outputs.get(input.source_id)?.unit;
+    const same = (i: { source: string; source_id: string }) =>
+      i.source === input.source && i.source_id === input.source_id;
+    const note = notes?.get(input.source_id)?.[0];
+    const suffix = input.remainder ? " (remainder)" : "";
+    if (scaled) {
+      // The server keeps authored input order, so repeats match by position.
+      const resolved = scaled.filter(
+        (i) => i.action_id === action.id && same(i),
+      )[action.inputs.slice(0, position).filter(same).length];
+      if (resolved?.omitted || note?.omitted) return "omitted";
+      if (resolved?.resolved_quantity)
+        return (
+          formatAmount(resolved.resolved_quantity, unit, note?.factor) + suffix
+        );
+    } else {
+      if (input.remainder) return "remainder";
+      if (input.quantity !== undefined)
+        return formatAmount(input.quantity, unit);
+      if (input.fraction !== undefined) return input.fraction + " of total";
+    }
+    // Using a whole intermediate result is not an unknown allocation.
+    return input.source === "ingredient" ? "amount unknown" : null;
+  }
+
+  function rest(action: EngineeringAction) {
+    const own = (a: EngineeringAction) =>
+      restInstruction(a.label) ?? restInstruction(a.cue ?? "");
+    const sharing = graph!.actions.filter((a) => a.step_id === action.step_id);
+    const written = restInstruction(stepText(action.step_id));
+    const marked = own(action);
+    if (marked)
+      return { sentence: written ?? action.cue ?? marked, isRest: true };
+    if (sharing.length === 1 && written)
+      return { sentence: written, isRest: true };
+    // A shared step cannot say which action rests, so keep its words readable.
+    if (written && !sharing.some(own) && sharing[sharing.length - 1]?.id === action.id)
+      return { sentence: written, isRest: false };
+    return null;
+  }
+
+  const renderAction = (id: string) => {
+    const action = actionById.get(id)!;
+    const resting = rest(action);
+    const kind = classify(
+      action,
+      layout.parents.get(id)!.length,
+      !!resting?.isRest,
+    );
+    const waits = kind !== "rest" && Number(action.passive_minutes ?? 0) > 0;
+    const times = [
+      action.active_minutes === undefined
+        ? "Active time unknown"
+        : "Active " + action.active_minutes + " min",
+    ];
+    if (action.passive_minutes !== undefined)
+      times.push(
+        (kind === "rest" ? "Rest " : "Wait ") +
+          action.passive_minutes +
+          " min",
       );
-      const unit = unitOf(input.source, input.source_id);
-      const amount =
-        resolved === undefined
-          ? input.remainder
-            ? "remainder"
-            : input.quantity !== undefined
-              ? formatAmount(input.quantity, unit)
-              : null
-          : resolved === null
-            ? "amount unknown"
-            : formatAmount(resolved.resolved_quantity, unit) +
-              (input.remainder ? " (remainder)" : "");
-      return (
-        <li key={key + occurrence}>
-          {name}
-          {amount && " · " + amount}
-        </li>
+    else if (kind === "rest")
+      times.push(
+        DURATION.test(resting!.sentence + " " + action.label)
+          ? "Rest time as written"
+          : "Rest time unknown",
       );
+    const uses = action.inputs.flatMap((input, position) => {
+      if (input.source !== "output") return [];
+      const quantity = amount(action, input, position);
+      return quantity
+        ? [(outputs.get(input.source_id)?.label ?? "Result") + " · " + quantity]
+        : [];
     });
-    const joins = cell.joins.map((p) => actionById.get(p)?.label ?? "action");
+    const parents = layout.parents.get(id)!;
     return (
       <article
+        key={id}
         className="engineering-cell"
-        data-kind={cell.kind}
-        data-wait={cell.wait ? "true" : undefined}
-        data-rest={cell.kind === "rest" ? "true" : undefined}
+        data-kind={kind ?? undefined}
+        data-wait={waits ? "true" : undefined}
       >
         <h4>
-          <span>{action.label}</span>{" "}
-          <span className="kind-tag">{KIND_TEXT[cell.kind]}</span>
+          <span>{action.label}</span>
+          {kind && <span className="kind-tag">{KIND_TEXT[kind]}</span>}
         </h4>
-        <p>{timeText(action, cell.kind)}</p>
+        <p>{times.join(" · ")}</p>
+        {resting && <p>{resting.sentence}</p>}
         {action.temperature && <p>{action.temperature}</p>}
         {action.equipment && <p>{action.equipment}</p>}
-        {action.cue && <p>{action.cue}</p>}
-        {joins.length > 0 && (
-          <p>Joins {joins.join(" and ")} from another row</p>
-        )}
-        {cell.skips.length > 0 && (
-          <p>
-            Connects from{" "}
-            {cell.skips
-              .map((p) => actionById.get(p)?.label ?? "action")
-              .join(" and ")}{" "}
-            across stages
-          </p>
-        )}
-        {inputs.length > 0 && <ul>{inputs}</ul>}
+        {action.cue && action.cue !== resting?.sentence && <p>{action.cue}</p>}
+        {parents.length > 0 && <p>After {parents.map(labelOf).join(" and ")}</p>}
+        {uses.map((use) => (
+          <p key={use}>{use}</p>
+        ))}
         <details>
           <summary>Full step</summary>
           <p>{stepText(action.step_id)}</p>
@@ -198,6 +177,74 @@ export function EngineeringTable({
       </article>
     );
   };
+
+  const columns = Array.from({ length: layout.columns }, (_, c) => c);
+  const renderCell = (row: number, column: number) => {
+    const span = layout.actions.find(
+      (s) => s.column === column && s.row <= row && row < s.row + s.span,
+    );
+    if (span)
+      return span.row === row ? (
+        <td key={column} rowSpan={span.span}>
+          {span.actionIds.map(renderAction)}
+        </td>
+      ) : null;
+    const at = (m: { row: number; column: number }) =>
+      m.row === row && m.column === column;
+    const connector = layout.connectors.find(at);
+    if (connector)
+      return (
+        <td key={column} className="engineering-connector">
+          <span aria-hidden="true">↳ </span>Into {labelOf(connector.actionId)}
+        </td>
+      );
+    const idle = layout.idle.find(at);
+    if (idle)
+      return (
+        <td key={column} className="engineering-idle">
+          Waiting
+          <span className="visually-hidden">
+            {" "}
+            for {labelOf(idle.actionId)}
+          </span>
+          <span aria-hidden="true"> →</span>
+        </td>
+      );
+    return <td key={column} />;
+  };
+
+  const rowHeader = (ingredientId: string | null) => {
+    if (ingredientId === null) return <strong>No ingredients</strong>;
+    const line = ingredients.find((l) => l.id === ingredientId)!;
+    const changes = notes?.get(ingredientId) ?? [];
+    const allocations = graph.actions.flatMap((action) =>
+      action.inputs.flatMap((input, position) =>
+        input.source === "ingredient" && input.source_id === ingredientId
+          ? [
+              <li key={action.id + ":" + position}>
+                {amount(action, input, position)} · {action.label}
+              </li>,
+            ]
+          : [],
+      ),
+    );
+    return (
+      <>
+        <strong data-omitted={changes.some((c) => c.omitted) || undefined}>
+          {line.text}
+        </strong>
+        {changes.map((change) => (
+          <span key={change.text} className="plan-note">
+            {"Plan: " + change.text}
+          </span>
+        ))}
+        {allocations.length > 0 && <ul>{allocations}</ul>}
+      </>
+    );
+  };
+
+  const linked = new Set(graph.actions.map((a) => a.step_id));
+  const loose = doc.steps.filter((s) => !linked.has(s.id ?? ""));
 
   return (
     <section
@@ -214,8 +261,8 @@ export function EngineeringTable({
       >
         <table className="engineering-table">
           <caption className="visually-hidden">
-            Stages run left to right. Each row is one chain; standalone actions
-            sit last.
+            Stages run left to right. Each row is one ingredient; a tall cell
+            joins the rows it covers.
           </caption>
           <thead>
             <tr>
@@ -230,51 +277,27 @@ export function EngineeringTable({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r}>
+            {layout.rows.map((row, r) => (
+              <tr key={row.ingredientId ?? "lane-" + r}>
                 <th scope="row" className="sticky-ingredients">
-                  {rowLabel(r)}
-                  <ul>
-                    {layout.cells
-                      .filter((c) => c.row === r)
-                      .flatMap((c) => {
-                        const action = actionById.get(c.actionId)!;
-                        return action.inputs.flatMap((input, idx) => {
-                          if (input.source !== "ingredient") return [];
-                          // Occurrence counts earlier uses of the same ingredient in this action.
-                          const occurrence = action.inputs
-                            .slice(0, idx)
-                            .filter(
-                              (j) =>
-                                j.source === input.source &&
-                                j.source_id === input.source_id,
-                            ).length;
-                          const amount = rowAmount(
-                            action.id,
-                            input,
-                            occurrence,
-                          );
-                          return [
-                            <li key={c.actionId + ":" + idx}>
-                              {label(input.source, input.source_id)}
-                              {amount && " · " + amount}
-                            </li>,
-                          ];
-                        });
-                      })}
-                  </ul>
+                  {rowHeader(row.ingredientId)}
                 </th>
-                {columns.map((c) => {
-                  const cell = layout.cells.find(
-                    (x) => x.row === r && x.column === c,
-                  );
-                  return <td key={c}>{cell && renderCell(cell)}</td>;
-                })}
+                {columns.map((c) => renderCell(r, c))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {loose.length > 0 && (
+        <section aria-label="Steps without actions">
+          <h4>Steps without actions</h4>
+          <ul>
+            {loose.map((step) => (
+              <li key={step.id}>{step.text}</li>
+            ))}
+          </ul>
+        </section>
+      )}
     </section>
   );
 }

@@ -24,7 +24,7 @@ import { MeasurementPanel } from "./MeasurementPanel";
 import { QuickQuantity } from "./QuickQuantity";
 import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { CookPlanPanel } from "./CookPlanPanel";
-import { RecipeFormat } from "./RecipeFormat";
+import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
@@ -58,7 +58,7 @@ export function App() {
   const [signedIn, setSignedIn] = useState(
     !!sessionStorage.getItem("platform-token"),
   );
-  const [planTick, setPlanTick] = useState(0);
+  const [livePlan, setLivePlan] = useState<{ key: string; plan: CookPlanView } | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -130,6 +130,7 @@ export function App() {
     clearDraft();
     setSignedIn(false);
     setCurrent(null);
+    setLivePlan(null);
     setRecipes([]);
     setUsername("");
     setPassword("");
@@ -617,7 +618,10 @@ export function App() {
             <article>
               <h2>{current.document.title}</h2>
               <p>Revision {current.number}</p>
-              <RecipeFormat recipe={current} planTick={planTick} onUnauthorized={clearSession}>
+              <RecipeFormat recipe={current} onUnauthorized={clearSession}
+                plan={livePlan?.key === current.id + ":" + current.revision_id ? livePlan.plan : null}
+                onRepair={current.archived ? undefined : () => openEditor(current)}>
+              {planNote => <>
               <h3>Ingredients</h3>
               {(() => {
                 const groups = current.document.ingredient_groups ?? [];
@@ -625,6 +629,7 @@ export function App() {
                 const renderItem = (l: Line) => (
                   <li key={l.id}>
                     {l.text}
+                    {l.id && planNote(l.id)}
                     {l.id && !l.unresolved && !l.interpretation?.needs_review &&
                       (!l.interpretation?.source_text || l.interpretation.source_text === l.text) && !!l.interpretation?.requirements.length &&
                       <QuickQuantity key={current.revision_id + ":" + l.id} line={l} index={current.document.ingredients.findIndex(item => item.id === l.id)} recipe={current}
@@ -708,9 +713,10 @@ export function App() {
                   </>
                 );
               })()}
+              </>}
               </RecipeFormat>
               <EngineeringSummary document={current.document} />
-              <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession} onSaved={() => setPlanTick(t => t + 1)}
+              <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession} onPlan={plan => setLivePlan({ key: current.id + ":" + current.revision_id, plan })}
                 onPropose={(draft, reason) => openEditor(current, draft, reason)} />
               <MeasurementPanel key={"measure:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
                 onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />

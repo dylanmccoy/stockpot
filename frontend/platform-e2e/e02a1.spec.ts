@@ -1,72 +1,104 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 
+const shots = process.env.E02A1_SHOTS;
+
+function line(
+  id: string,
+  text: string,
+  food: string,
+  value: string,
+  unit: string,
+  optional = false,
+) {
+  return {
+    id: "temp:" + id,
+    text,
+    interpretation: {
+      requirements: [{ optional, choices: [{ food, amount: { value, unit } }] }],
+    },
+  };
+}
+
 function pancakes() {
+  const link = (source: string, source_id: string) => ({
+    source,
+    source_id,
+    remainder: source === "ingredient",
+  });
+  const act = (id: string, label: string, extra: object) => ({
+    id,
+    step_id: "temp:s-" + id,
+    label,
+    prerequisites: [],
+    inputs: [],
+    outputs: [{ id: id + "-out", label: id }],
+    ...extra,
+  });
   return {
     title: "Pancakes",
     ingredients: [
-      { id: "temp:wet", text: "200 ml milk" },
-      { id: "temp:dry", text: "150 g flour" },
+      line("milk", "200 ml milk", "milk", "200", "ml"),
+      line("flour", "125 g flour", "flour", "125", "g"),
+      line("butter", "50 g butter", "butter", "50", "g"),
+      line("parsley", "10 g parsley (optional)", "parsley", "10", "g", true),
     ],
     steps: [
+      { id: "temp:s-preheat", text: "Preheat the griddle." },
       { id: "temp:s-wet", text: "Whisk the milk." },
       { id: "temp:s-dry", text: "Sift the flour." },
       { id: "temp:s-mix", text: "Combine both." },
-      { id: "temp:s-cook", text: "Cook on the griddle." },
+      { id: "temp:s-dough", text: "Let the batter rest." },
+      { id: "temp:s-fry", text: "Add the rest of the butter and fry." },
+      { id: "temp:s-garnish", text: "Scatter the parsley." },
+      { id: "temp:s-loose", text: "Serve with more flour if you like." },
     ],
     engineering: {
       complete: true,
       totals: [
-        { ingredient_id: "temp:wet", quantity: "200", unit: "ml" },
-        { ingredient_id: "temp:dry", quantity: "150", unit: "g" },
+        { ingredient_id: "temp:milk", quantity: "200", unit: "ml" },
+        { ingredient_id: "temp:flour", quantity: "125", unit: "g" },
+        { ingredient_id: "temp:butter", quantity: "50", unit: "g" },
+        { ingredient_id: "temp:parsley", quantity: "10", unit: "g" },
       ],
       actions: [
-        {
-          id: "wet-a",
-          step_id: "temp:s-wet",
-          label: "Whisk milk",
-          prerequisites: [],
-          active_minutes: "2",
-          inputs: [
-            { source: "ingredient", source_id: "temp:wet", remainder: true },
-          ],
-          outputs: [{ id: "wet-out", label: "Milk" }],
-        },
-        {
-          id: "dry-a",
-          step_id: "temp:s-dry",
-          label: "Sift flour",
-          prerequisites: [],
-          active_minutes: "1",
-          inputs: [
-            { source: "ingredient", source_id: "temp:dry", remainder: true },
-          ],
-          outputs: [{ id: "dry-out", label: "Flour" }],
-        },
-        {
-          id: "mix",
-          step_id: "temp:s-mix",
-          label: "Combine",
-          prerequisites: ["wet-a", "dry-a"],
-          active_minutes: "1",
-          inputs: [
-            { source: "output", source_id: "wet-out" },
-            { source: "output", source_id: "dry-out" },
-          ],
-          outputs: [{ id: "batter", label: "Batter" }],
-        },
-        {
-          id: "cook",
-          step_id: "temp:s-cook",
-          label: "Cook pancakes",
-          prerequisites: ["mix"],
-          active_minutes: "3",
-          passive_minutes: "2",
+        act("preheat", "Preheat griddle", {
           temperature: "180 C",
-          equipment: "griddle",
-          inputs: [{ source: "output", source_id: "batter" }],
           outputs: [],
-        },
+        }),
+        act("wet", "Whisk milk", {
+          inputs: [link("ingredient", "temp:milk")],
+        }),
+        act("dry", "Sift flour", {
+          inputs: [link("ingredient", "temp:flour")],
+        }),
+        act("mix", "Combine", {
+          inputs: [link("output", "wet-out"), link("output", "dry-out")],
+        }),
+        act("dough", "Batter", {
+          passive_minutes: "5",
+          inputs: [link("output", "mix-out")],
+        }),
+        act(
+          "fry",
+          "Fry thin pancakes in the remaining butter, turning each one once when bubbles appear",
+          {
+            prerequisites: ["preheat"],
+            temperature: "180 C",
+            equipment: "20 cm pan",
+            inputs: [
+              link("output", "dough-out"),
+              link("ingredient", "temp:butter"),
+            ],
+          },
+        ),
+        act("garnish", "Garnish", {
+          inputs: [
+            link("output", "fry-out"),
+            link("ingredient", "temp:parsley"),
+          ],
+          outputs: [],
+        }),
       ],
     },
   };
@@ -82,33 +114,238 @@ async function signUp(page: Page, name: string) {
   return page.evaluate(() => sessionStorage.getItem("platform-token"));
 }
 
-test("engineering table follows the saved scale and switches without changing the recipe", async ({
+async function open(page: Page, title: string) {
+  await page.reload();
+  await page.getByRole("button", { name: "Load library" }).press("Enter");
+  await page.getByRole("button", { name: title }).press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Save for this recipe" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Traditional" }),
+  ).toBeEnabled();
+}
+
+const rowNames = (table: Locator) =>
+  table.locator("tbody th > strong").allTextContents();
+
+/** No row overlaps the next, and no action spills out of its cell. */
+async function expectAligned(table: Locator) {
+  const problems = await table.evaluate((node) => {
+    const rows = [...node.querySelectorAll("tbody tr")].map((row) =>
+      row.getBoundingClientRect(),
+    );
+    const overlapping = rows.filter(
+      (row, i) => i > 0 && row.top < rows[i - 1].bottom - 1,
+    ).length;
+    const spilling = [...node.querySelectorAll("article")].filter((a) => {
+      const inner = a.getBoundingClientRect();
+      const outer = a.closest("td")!.getBoundingClientRect();
+      return inner.bottom > outer.bottom + 1 || inner.right > outer.right + 1;
+    }).length;
+    return { overlapping, spilling };
+  });
+  expect(problems).toEqual({ overlapping: 0, spilling: 0 });
+}
+
+for (const screen of [
+  { name: "desktop", width: 1280, height: 900, touch: false },
+  { name: "phone", width: 390, height: 844, touch: true },
+]) {
+  test.describe(screen.name, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: screen.touch,
+    });
+
+    test("reads, scales and saves the engineering view", async ({
+      page,
+      request,
+    }) => {
+      const token = await signUp(page, `e02a1_${screen.name}_${Date.now()}`);
+      const headers = { Authorization: "Bearer " + token };
+      const created = await request.post(apiUrl + "/api/recipes", {
+        headers,
+        data: { operation_id: "e02a1-" + screen.name, document: pancakes() },
+      });
+      expect(created.status()).toBe(201);
+      const recipe = await created.json();
+      const press = (locator: Locator) =>
+        screen.touch ? locator.tap() : locator.press("Enter");
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const table = page.getByRole("table");
+      const region = page.getByRole("region", {
+        name: "Scrollable engineering table",
+      });
+
+      await open(page, "Pancakes");
+      await expect(button("Traditional")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await press(button("Engineering"));
+      await expect(region).toBeVisible();
+      await expect(page.getByRole("status")).toContainText(
+        "this reading only",
+      );
+      expect(await rowNames(table)).toEqual([
+        "200 ml milk",
+        "125 g flour",
+        "50 g butter",
+        "10 g parsley (optional)",
+        "No ingredients",
+      ]);
+      await expect(table).toContainText("Let the batter rest.");
+      await expect(table).toContainText("Rest 5 min");
+      await expect(table).toContainText("After Preheat griddle and Batter");
+      await expect(
+        page.getByRole("region", { name: "Steps without actions" }),
+      ).toContainText("Serve with more flour if you like.");
+
+      await press(button("Open cooking plan"));
+      const panel = page.getByRole("region", { name: "Cooking plan" });
+      await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
+      await panel
+        .getByLabel("Personal substitute (optional)")
+        .first()
+        .fill("oat milk");
+      await panel.getByLabel("Include optional parsley").uncheck();
+      await panel.getByLabel("Whisk the milk.").check();
+      await press(button("Save cooking plan"));
+      await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+
+      await expect(table).toContainText("Plan: 400 ml oat milk (substitute)");
+      await expect(table).toContainText("Plan: 250 g flour");
+      await expect(table).toContainText("Plan: Omitted");
+      await expect(table).toContainText("Rest 5 min");
+      await expect(table).toContainText("180 C");
+
+      await press(button("Traditional"));
+      await expect(table).toHaveCount(0);
+      for (const note of [
+        "Plan: 400 ml oat milk (substitute)",
+        "Plan: 250 g flour",
+        "Plan: Omitted",
+      ])
+        await expect(page.getByText(note)).toBeVisible();
+      await press(button("Engineering"));
+      await expect(table).toContainText("Plan: 250 g flour");
+      await expect(panel.getByLabel("Whisk the milk.")).toBeChecked();
+      await expect(
+        panel.getByLabel("Cooking scale", { exact: true }),
+      ).toHaveValue("2");
+
+      // Stages scroll sideways; the ingredient column stays put.
+      await region.scrollIntoViewIfNeeded();
+      await expectAligned(table);
+      if (shots)
+        await page.screenshot({ path: `${shots}/${screen.name}-left.png` });
+      if (shots) {
+        await table
+          .locator("article", { hasText: "Fry thin" })
+          .first()
+          .scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${shots}/${screen.name}-long.png` });
+        await region.evaluate((node) => node.scrollTo(0, 0));
+      }
+      const first = table.locator("tbody th").first();
+      const before = (await first.boundingBox())!.x;
+      const scrolled = await region.evaluate((node) => {
+        node.scrollLeft = node.scrollWidth;
+        return node.scrollLeft;
+      });
+      expect(scrolled).toBeGreaterThan(0);
+      expect(Math.abs((await first.boundingBox())!.x - before)).toBeLessThan(2);
+      if (shots)
+        await page.screenshot({ path: `${shots}/${screen.name}-right.png` });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+
+      // A temporary switch is forgotten; a saved view is not.
+      await open(page, "Pancakes");
+      await expect(button("Traditional")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await press(button("Engineering"));
+      await press(button("Save for this recipe"));
+      await expect(page.getByText("Saved for this recipe: Engineering.")).toBeVisible();
+      await press(button("Traditional"));
+      await open(page, "Pancakes");
+      await expect(button("Engineering")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await press(button("Clear saved view for this recipe"));
+      await expect(button("Traditional")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await press(button("Engineering"));
+      await press(button("Make this my default"));
+      await expect(page.getByText("Your default: Engineering.")).toBeVisible();
+      await open(page, "Pancakes");
+      await expect(table).toBeVisible();
+
+      const unchanged = await request.get(
+        apiUrl + "/api/recipes/" + recipe.id,
+        { headers },
+      );
+      expect((await unchanged.json()).revision_id).toBe(recipe.revision_id);
+
+      // Reordering in the editor moves the rows; actions keep their ingredient.
+      await press(page.getByRole("button", { name: /Edit recipe/ }));
+      await page.getByRole("button", { name: "Move up" }).nth(1).press("Enter");
+      await page.getByRole("button", { name: "Save recipe" }).press("Enter");
+      await expect(table).toBeVisible();
+      expect((await rowNames(table)).slice(0, 2)).toEqual([
+        "125 g flour",
+        "200 ml milk",
+      ]);
+      await expect(table.locator("tbody tr").first()).toContainText(
+        "Sift flour",
+      );
+    });
+  });
+}
+
+test("a plain recipe stays prose and a draft offers a repair", async ({
   page,
   request,
-  browser,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const token = await signUp(page, "e02a1_" + Date.now());
+  const token = await signUp(page, "e02a1_plain_" + Date.now());
   const headers = { Authorization: "Bearer " + token };
-  const created = await request.post(apiUrl + "/api/recipes", {
-    headers,
-    data: { operation_id: "e02a1-pancakes", document: pancakes() },
-  });
-  expect(created.status()).toBe(201);
-  const recipe = await created.json();
-  const plain = await request.post(apiUrl + "/api/recipes", {
-    headers,
-    data: {
-      operation_id: "e02a1-soup",
-      document: {
+  for (const [operation_id, document] of [
+    [
+      "plain",
+      {
         title: "Plain soup",
         ingredients: [{ text: "1 onion" }],
         steps: [{ text: "Chop the onion." }],
       },
-    },
-  });
-  expect(plain.status()).toBe(201);
-
+    ],
+    [
+      "draft",
+      {
+        title: "Draft stew",
+        ingredients: [{ text: "1 carrot" }],
+        steps: [{ text: "Stew the carrot." }],
+        engineering: { complete: false, totals: [], actions: [] },
+      },
+    ],
+  ] as const)
+    expect(
+      (
+        await request.post(apiUrl + "/api/recipes", {
+          headers,
+          data: { operation_id, document },
+        })
+      ).status(),
+    ).toBe(201);
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).press("Enter");
   await page.getByRole("button", { name: "Plain soup" }).press("Enter");
@@ -116,88 +353,12 @@ test("engineering table follows the saved scale and switches without changing th
   await expect(page.getByRole("group", { name: "Recipe format" })).toHaveCount(
     0,
   );
-
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Pancakes" }).press("Enter");
-  await expect(
-    page.getByRole("group", { name: "Recipe format" }),
-  ).toBeVisible();
-  // The switch is disabled until the saved preference loads; wait so the press is not lost.
-  await expect(page.getByRole("button", { name: "Engineering" })).toBeEnabled();
-  await page.getByRole("button", { name: "Engineering" }).press("Enter");
-  await expect(
-    page.getByRole("region", { name: "Scrollable engineering table" }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Joins Sift flour from another row"),
-  ).toBeVisible();
-  await expect(
-    page.getByText("150 g flour · 150 g (remainder)").first(),
-  ).toBeVisible();
-
-  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
-  await page.getByLabel("Cooking scale", { exact: true }).fill("2");
-  await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-  await expect(
-    page.getByText("150 g flour · 300 g (remainder)").first(),
-  ).toBeVisible();
-  await expect(page.getByText("Amounts for scale 2.")).toBeVisible();
-  // No page-level overflow at phone width: the long table scrolls inside its own region.
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
-
-  await page.getByRole("button", { name: "Traditional" }).press("Enter");
-  await expect(page.getByText("Chop the onion.")).toHaveCount(0);
-  await expect(
-    page
-      .getByRole("heading", { name: "Steps" })
-      .locator("xpath=following-sibling::ol[1]")
-      .getByText("Sift the flour.", { exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Engineering" }).press("Enter");
-  await expect(
-    page.getByText("150 g flour · 300 g (remainder)").first(),
-  ).toBeVisible();
-
-  await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Pancakes" }).press("Enter");
-  await expect(
-    page.getByRole("button", { name: "Engineering" }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    page.getByText("150 g flour · 300 g (remainder)").first(),
-  ).toBeVisible();
-
-  const unchanged = await request.get(apiUrl + "/api/recipes/" + recipe.id, {
-    headers,
-  });
-  expect((await unchanged.json()).revision_id).toBe(recipe.revision_id);
-
-  const other = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-  });
-  const otherPage = await other.newPage();
-  const otherToken = await signUp(otherPage, "e02a1b_" + Date.now());
-  const otherHeaders = { Authorization: "Bearer " + otherToken };
-  const otherCreated = await request.post(apiUrl + "/api/recipes", {
-    headers: otherHeaders,
-    data: { operation_id: "e02a1-other", document: pancakes() },
-  });
-  expect(otherCreated.status()).toBe(201);
-  await otherPage.reload();
-  await otherPage.getByRole("button", { name: "Load library" }).press("Enter");
-  await otherPage.getByRole("button", { name: "Pancakes" }).press("Enter");
-  await expect(
-    otherPage.getByRole("button", { name: "Traditional" }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    otherPage.getByRole("button", { name: "Engineering" }),
-  ).toHaveAttribute("aria-pressed", "false");
-  await other.close();
+  await page.getByRole("button", { name: "Draft stew" }).press("Enter");
+  await expect(page.getByText("Stew the carrot.").first()).toBeVisible();
+  await page
+    .getByRole("link", { name: "Repair the links in the editor" })
+    .press("Enter");
+  await expect(page.getByLabel("Complete graph")).toBeVisible();
 });

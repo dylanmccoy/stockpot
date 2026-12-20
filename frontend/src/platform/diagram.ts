@@ -2,61 +2,96 @@ import type { Engineering, EngineeringAction } from "./api";
 
 export type Kind = "prep" | "combine" | "heat" | "rest" | "finish";
 
-export type LayoutCell = {
-  actionId: string;
+/** A merged action cell: one stage column, a run of adjacent rows. */
+export type Span = {
   column: number;
   row: number;
-  kind: Kind;
-  /** Passive time that is a wait, not an explicit rest. */
-  wait: boolean;
-  /** Parents that join this action from another row. */
-  joins: string[];
-  /** Parents in the same row that skip one or more stages (explicit connectors). */
-  skips: string[];
+  span: number;
+  actionIds: string[];
 };
+
+export type Mark = { row: number; column: number; actionId: string };
 
 export type Layout = {
   columns: number;
-  rows: number;
-  cells: LayoutCell[];
-  /** Standalone actions (for example preheating) sit in the last row, column 0. */
-  standaloneRow: number | null;
+  /** Ingredient occurrences in saved order, then lanes for actions that use none. */
+  rows: Array<{ ingredientId: string | null }>;
+  actions: Span[];
+  /** Participating rows that are not adjacent to their action's cell. */
+  connectors: Mark[];
+  /** Cells where a row waits for the named later action. */
+  idle: Mark[];
+  /** Direct prerequisites and output producers of each action. */
+  parents: Map<string, string[]>;
 };
 
 const unique = <T>(values: T[]) => [...new Set(values)];
 
-/** Classify an action from its text and attributes. Text is always shown with the tint. */
+// "the rest of the butter" is a quantity, never a rest.
+const NOT_NOUN = String.raw`(?<!\b(?:the|any|remaining)\s)`;
+const REST_PATTERNS = [
+  String.raw`(?:^|[,;:]\s*|\b(?:then|and)\s+)rest\b(?!\s+of\b)`,
+  String.raw`\b(?:let|leave|allow|set)\b.*?${NOT_NOUN}\b(?:rest|stand)\b(?!\s+of\b)`,
+  String.raw`\bto\s+(?:rest|stand)\b(?!\s+of\b)`,
+  String.raw`${NOT_NOUN}\b(?:rest|stand)(?:s|ing)?\s+(?:for|at least|until|about)\b`,
+  String.raw`\bgive\b.*?\ba\s+(?:short\s+|brief\s+)?rest\b`,
+].map((source) => new RegExp(source, "i"));
+
+/** The authored sentence that explicitly instructs a rest, if any. */
+export function restInstruction(text: string): string | null {
+  const sentences = text.match(/[^.!?]+[.!?]*/g) ?? [];
+  const found = sentences
+    .map((s) => s.trim())
+    .find((s) => REST_PATTERNS.some((pattern) => pattern.test(s)));
+  return found ?? null;
+}
+
+/** Name a stage only where the method identifies it. Text always accompanies the tint. */
 export function classify(
   action: EngineeringAction,
   parentCount: number,
-  hasChildren: boolean,
-): Kind {
+  rest: boolean,
+): Kind | null {
+  if (rest) return "rest";
   const words = [action.label, action.cue ?? "", action.equipment ?? ""].join(
     " ",
   );
-  if (/\b(rest|cool|stand|hold|chill)\w*/i.test(words)) return "rest";
   if (
     action.temperature ||
-    /\b(oven|stove|grill|fry|boil|bake|simmer|heat|cook|sear|griddle)\w*/i.test(
+    /\b(preheat|oven|stove|grill|fry|boil|bake|simmer|heat|cook|sear|griddle)\w*/i.test(
       words,
     )
   )
     return "heat";
   if (
+    /\b(serve|garnish|plate|finish|drizzle|decorate|sprinkle)\w*/i.test(words)
+  )
+    return "finish";
+  if (
     parentCount > 1 ||
-    /\b(mix|combine|whisk|stir|fold|beat|add|emulsify)\w*/i.test(words)
+    /\b(mix|combine|whisk|stir|fold|beat|add|emulsify|knead|toss)\w*/i.test(
+      words,
+    )
   )
     return "combine";
-  if (!hasChildren && parentCount > 0) return "finish";
-  return "prep";
+  if (
+    /\b(chop|slice|dice|sift|grate|peel|mince|measure|prep|wash|trim|melt)\w*/i.test(
+      words,
+    )
+  )
+    return "prep";
+  return null;
 }
 
 /**
- * Lay out a saved engineering graph: stage columns by longest dependency path,
- * one row per continuing chain, standalone actions in their own lane.
- * Works on drafts too; cycles are cut where they close.
+ * Lay out a saved graph as a classic engineering table: stage columns by longest
+ * dependency path, one row per ingredient occurrence, merged cells over adjacent
+ * participants only. Cycles are cut where they close.
  */
-export function layoutGraph(graph: Engineering): Layout {
+export function layoutGraph(
+  graph: Engineering,
+  ingredientIds: string[],
+): Layout {
   const actions = graph.actions;
   const index = new Map(actions.map((a, n) => [a.id, n]));
   const producer = new Map<string, string>();
@@ -77,94 +112,121 @@ export function layoutGraph(graph: Engineering): Layout {
       ),
     );
   }
-  const children = new Map<string, string[]>(actions.map((a) => [a.id, []]));
-  for (const [child, ps] of parents)
-    for (const p of ps) children.get(p)!.push(child);
 
+  const rowIndex = new Map(ingredientIds.map((id, n) => [id, n]));
   const depth = new Map<string, number>();
+  const used = new Map<string, Set<number>>();
   const visiting = new Set<string>();
-  const depthOf = (id: string): number => {
-    if (depth.has(id)) return depth.get(id)!;
-    if (visiting.has(id)) return 0;
+  const visit = (id: string) => {
+    if (depth.has(id) || visiting.has(id)) return;
     visiting.add(id);
     const ps = parents.get(id)!;
-    const value = ps.length ? 1 + Math.max(...ps.map(depthOf)) : 0;
-    visiting.delete(id);
-    depth.set(id, value);
-    return value;
-  };
-  actions.forEach((a) => depthOf(a.id));
-
-  const standalone = (a: EngineeringAction) =>
-    parents.get(a.id)!.length === 0 &&
-    children.get(a.id)!.length === 0 &&
-    a.inputs.every((i) => i.source !== "ingredient") &&
-    a.outputs.length === 0;
-
-  const order = actions
-    .filter((a) => !standalone(a))
-    .sort(
-      (x, y) =>
-        depth.get(x.id)! - depth.get(y.id)! ||
-        index.get(x.id)! - index.get(y.id)!,
-    );
-  const lanes: number[] = []; // last column used by each lane
-  const laneOf = new Map<string, number>();
-  for (const a of order) {
-    const d = depth.get(a.id)!;
-    const first = parents.get(a.id)![0];
-    let lane =
-      first !== undefined && laneOf.has(first) && lanes[laneOf.get(first)!] < d
-        ? laneOf.get(first)!
-        : -1;
-    if (lane < 0) lane = lanes.findIndex((last) => last < d);
-    if (lane < 0) {
-      lane = lanes.length;
-      lanes.push(-1);
+    ps.forEach(visit);
+    depth.set(id, Math.max(0, ...ps.map((p) => (depth.get(p) ?? -1) + 1)));
+    const rows = new Set<number>();
+    for (const input of actions[index.get(id)!].inputs) {
+      const row = rowIndex.get(input.source_id);
+      if (input.source === "ingredient" && row !== undefined) rows.add(row);
     }
-    lanes[lane] = d;
+    for (const p of ps) used.get(p)?.forEach((row) => rows.add(row));
+    used.set(id, rows);
+    visiting.delete(id);
+  };
+  actions.forEach((a) => visit(a.id));
+
+  const rows: Layout["rows"] = ingredientIds.map((ingredientId) => ({
+    ingredientId,
+  }));
+  const ordered = [...actions].sort(
+    (x, y) =>
+      depth.get(x.id)! - depth.get(y.id)! ||
+      index.get(x.id)! - index.get(y.id)!,
+  );
+
+  const spans: Span[] = [];
+  const connectors: Mark[] = [];
+  const covering = (row: number, column: number) =>
+    spans.find(
+      (s) => s.column === column && s.row <= row && row < s.row + s.span,
+    );
+
+  // Actions that use no ingredient follow their own chain in a lane.
+  const laneOf = new Map<string, number>();
+  const laneEnd = new Map<number, number>();
+  const participants = new Map<number, Array<{ id: string; rows: number[] }>>();
+  for (const a of ordered) {
+    const column = depth.get(a.id)!;
+    const mine = [...used.get(a.id)!].sort((x, y) => x - y);
+    if (mine.length) {
+      const list = participants.get(column) ?? [];
+      list.push({ id: a.id, rows: mine });
+      participants.set(column, list);
+      continue;
+    }
+    let lane = parents
+      .get(a.id)!
+      .map((p) => laneOf.get(p))
+      .find((n) => n !== undefined && laneEnd.get(n)! < column);
+    if (lane === undefined) {
+      lane = rows.length;
+      rows.push({ ingredientId: null });
+    }
     laneOf.set(a.id, lane);
+    laneEnd.set(lane, column);
+    spans.push({ column, row: lane, span: 1, actionIds: [a.id] });
   }
 
-  const cells: LayoutCell[] = order.map((a) => {
-    const ps = parents.get(a.id)!;
-    const row = laneOf.get(a.id)!;
-    return {
-      actionId: a.id,
-      column: depth.get(a.id)!,
-      row,
-      kind: classify(a, ps.length, children.get(a.id)!.length > 0),
-      wait:
-        a.passive_minutes !== undefined &&
-        Number(a.passive_minutes) > 0 &&
-        classify(a, ps.length, children.get(a.id)!.length > 0) !== "rest",
-      joins: ps.filter((p) => laneOf.get(p) !== laneOf.get(a.id)),
-      skips: ps.filter(
-        (p) => laneOf.get(p) === row && depth.get(p)! < depth.get(a.id)! - 1,
-      ),
-    };
+  for (const [column, list] of participants) {
+    for (const { id, rows: mine } of list) {
+      const free = mine.filter((row) => !covering(row, column));
+      if (!free.length) {
+        covering(mine[0], column)!.actionIds.push(id);
+        continue;
+      }
+      const runs: number[][] = [];
+      for (const row of free) {
+        const run = runs[runs.length - 1];
+        if (run && run[run.length - 1] === row - 1) run.push(row);
+        else runs.push([row]);
+      }
+      const main = runs.reduce((best, run) =>
+        run.length > best.length ? run : best,
+      );
+      spans.push({ column, row: main[0], span: main.length, actionIds: [id] });
+    }
+    // Far participants are connected once every cell in the stage is placed.
+    for (const { id, rows: mine } of list)
+      for (const row of mine)
+        if (
+          !covering(row, column) &&
+          !connectors.some((c) => c.row === row && c.column === column)
+        )
+          connectors.push({ row, column, actionId: id });
+  }
+
+  const columns = Math.max(0, ...ordered.map((a) => depth.get(a.id)! + 1));
+  const idle: Mark[] = [];
+  rows.forEach((_, row) => {
+    let waiting: number[] = [];
+    for (let column = 0; column < columns; column++) {
+      const next =
+        covering(row, column)?.actionIds[0] ??
+        connectors.find((c) => c.row === row && c.column === column)?.actionId;
+      if (next === undefined) waiting.push(column);
+      else {
+        for (const gap of waiting)
+          idle.push({ row, column: gap, actionId: next });
+        waiting = [];
+      }
+    }
   });
-  const standaloneActions = actions.filter(standalone);
-  const standaloneRow = standaloneActions.length ? lanes.length : null;
-  standaloneActions.forEach((a) =>
-    cells.push({
-      actionId: a.id,
-      column: 0,
-      row: standaloneRow!,
-      kind: classify(a, 0, false),
-      wait:
-        a.passive_minutes !== undefined &&
-        Number(a.passive_minutes) > 0 &&
-        classify(a, 0, false) !== "rest",
-      joins: [],
-      skips: [],
-    }),
-  );
-  const maxDepth = Math.max(-1, ...order.map((a) => depth.get(a.id)!));
+
   return {
-    columns: maxDepth + 1,
-    rows: lanes.length + (standaloneRow === null ? 0 : 1),
-    cells: cells.sort((x, y) => x.row - y.row || x.column - y.column),
-    standaloneRow,
+    columns,
+    rows,
+    actions: spans.sort((x, y) => x.column - y.column || x.row - y.row),
+    connectors,
+    idle,
+    parents,
   };
 }

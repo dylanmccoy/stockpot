@@ -1,7 +1,11 @@
 """Recipe view format preferences and side-effect-free engineering reads (E02A1)."""
+import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
+
+from platform_app import view_preferences
 
 from platform_app.database import open_database
 from platform_app.main import create_app
@@ -120,10 +124,118 @@ def test_recipe_view_defaults_are_per_user(tmp_path):
         assert client.get("/api/preferences/recipe-view", headers=bob).json()["format"] == "traditional"
 
 
+def view_events(path):
+    with sqlite3.connect(path) as conn:
+        rows = [json.loads(row[0]) for row in conn.execute("SELECT envelope FROM observations ORDER BY rowid")]
+    return [row for row in rows if row["action"] == "display.recipe_view"]
+
+
+def effects(path):
+    with sqlite3.connect(path) as conn:
+        return {table: conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+                for table in ("recipe_view_preferences", "recipe_view_overrides", "observations",
+                              "operations", "revisions")}
+
+
+def test_retried_default_change_records_one_deliberate_observation(tmp_path):
+    path = tmp_path / "platform.sqlite"
+    with TestClient(create_app(path, "fixture")) as client:
+        headers = register(client, "alice")
+        body = {"operation_id": "d", "version": 0, "format": "engineering"}
+        for _ in range(2):
+            assert client.put("/api/preferences/recipe-view", headers=headers, json=body).status_code == 200
+        [event] = view_events(path)
+        assert event["choice"] == "deliberate"
+        assert event["result"] == "engineering" and event["suggestion"] == "traditional"
+
+
+def test_applying_a_saved_default_records_no_observation(tmp_path):
+    path = tmp_path / "platform.sqlite"
+    with TestClient(create_app(path, "fixture")) as client:
+        headers = register(client, "alice")
+        recipe = create_recipe(client, headers)
+        client.put("/api/preferences/recipe-view", headers=headers,
+                   json={"operation_id": "d", "version": 0, "format": "engineering"})
+        before = effects(path)
+        for _ in range(2):
+            assert client.get("/api/preferences/recipe-view", headers=headers,
+                              params={"recipe_id": recipe["id"]}).json()["effective"] == "engineering"
+        assert effects(path) == before
+
+
+def test_override_save_and_clear_record_events_without_a_revision(tmp_path):
+    path = tmp_path / "platform.sqlite"
+    with TestClient(create_app(path, "fixture")) as client:
+        headers = register(client, "alice")
+        recipe = create_recipe(client, headers)
+        revisions = effects(path)["revisions"]
+        url = "/api/preferences/recipe-view"
+        for operation, version, choice in (("o1", 0, "engineering"), ("o2", 1, None)):
+            body = {"operation_id": operation, "version": version, "recipe_id": recipe["id"],
+                    "recipe_format": choice}
+            for _ in range(2):
+                assert client.put(url, headers=headers, json=body).status_code == 200
+        assert [(e["source"], e["result"]) for e in view_events(path)] == [
+            (recipe["id"], "engineering"), (recipe["id"], "default")]
+        assert effects(path)["revisions"] == revisions
+
+
+def test_two_readers_in_one_household_keep_opposite_formats(tmp_path):
+    path = tmp_path / "platform.sqlite"
+    with TestClient(create_app(path, "fixture")) as client:
+        alice = register(client, "alice")
+        bob = register(client, "bob")
+        with sqlite3.connect(path) as conn:
+            conn.execute("""UPDATE users SET household_id =
+                (SELECT household_id FROM users WHERE username = 'alice') WHERE username = 'bob'""")
+        recipe = create_recipe(client, alice)
+        url = "/api/preferences/recipe-view"
+        client.put(url, headers=alice, json={"operation_id": "a", "version": 0, "format": "engineering"})
+        client.put(url, headers=bob, json={"operation_id": "b", "version": 0, "format": "traditional"})
+        read = lambda who: client.get(url, params={"recipe_id": recipe["id"]}, headers=who).json()
+        assert (read(alice)["effective"], read(bob)["effective"]) == ("engineering", "traditional")
+        client.put(url, headers=bob, json={"operation_id": "b2", "version": 1, "recipe_id": recipe["id"],
+                                           "recipe_format": "engineering"})
+        assert read(alice)["recipe_override"] is None and read(alice)["version"] == 1
+        assert read(bob)["effective"] == "engineering"
+
+
+def test_two_devices_with_one_operation_commit_one_effect(tmp_path):
+    path = tmp_path / "platform.sqlite"
+    with TestClient(create_app(path, "fixture")) as client:
+        headers = register(client, "alice")
+        body = {"operation_id": "same", "version": 0, "format": "engineering"}
+        with ThreadPoolExecutor(2) as pool:
+            replies = list(pool.map(
+                lambda _: client.put("/api/preferences/recipe-view", headers=headers, json=body), range(2)))
+        assert [r.status_code for r in replies] == [200, 200]
+        assert replies[0].json() == replies[1].json()
+        assert len(view_events(path)) == 1
+
+
+def test_failure_after_the_first_write_rolls_back_every_effect(tmp_path, monkeypatch):
+    path = tmp_path / "platform.sqlite"
+    with TestClient(create_app(path, "fixture"), raise_server_exceptions=False) as client:
+        headers = register(client, "alice")
+        recipe = create_recipe(client, headers)
+        before = effects(path)
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("observation store unavailable")
+
+        monkeypatch.setattr(view_preferences, "record", fail)
+        response = client.put("/api/preferences/recipe-view", headers=headers, json={
+            "operation_id": "f", "version": 0, "format": "engineering",
+            "recipe_id": recipe["id"], "recipe_format": "engineering"})
+        assert response.status_code == 500
+        assert effects(path) == before
+
+
 def test_migration_15_preserves_rows_and_creates_view_tables(tmp_path):
     path = tmp_path / "platform.sqlite"
     with TestClient(create_app(path, "fixture")) as client:
-        register(client, "alice")
+        headers = register(client, "alice")
+        recipe = create_recipe(client, headers)
     with sqlite3.connect(path) as conn:
         conn.execute("DROP TABLE recipe_view_overrides")
         conn.execute("DROP TABLE recipe_view_preferences")
@@ -133,6 +245,7 @@ def test_migration_15_preserves_rows_and_creates_view_tables(tmp_path):
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 15
         assert conn.execute("SELECT count(*) FROM users").fetchone()[0] == 1
+        assert conn.execute("SELECT id FROM recipes").fetchall() == [(recipe["id"],)]
         assert conn.execute("SELECT count(*) FROM recipe_view_preferences").fetchone()[0] == 0
         assert conn.execute("SELECT count(*) FROM recipe_view_overrides").fetchone()[0] == 0
 

@@ -4,12 +4,14 @@ Reads are side-effect free. Writes use the shared operation receipt, so an ident
 retry replays the first response and a changed payload under the same key conflicts.
 """
 import hashlib
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app.database import one, write_transaction
+from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import lookup_operation, read_recipe
 
@@ -54,8 +56,19 @@ def save_view(engine, actor, payload: RecipeViewWrite):
                   actor=actor["id"])
         if (row["version"] if row else 0) != payload.version:
             raise HTTPException(409, "View preferences changed. Reload before saving.")
+        previous = row["format"] if row else "traditional"
+
+        def observe(source, revision, suggestion, result):
+            record(connection, payload.operation_id, "display.recipe_view:" + source, Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+                action="display.recipe_view", source=source, revision=revision, suggestion=suggestion,
+                alternatives=["traditional", "engineering"], result=result, choice="deliberate"))
+
         if payload.recipe_id is not None:
-            read_recipe(connection, actor, payload.recipe_id)
+            recipe = read_recipe(connection, actor, payload.recipe_id)
+            prior_row = one(connection, """SELECT format FROM recipe_view_overrides
+                WHERE user_id = :actor AND recipe_id = :recipe""", actor=actor["id"], recipe=payload.recipe_id)
+            prior_override = prior_row["format"] if prior_row else None
             if payload.recipe_format is None:
                 execute(connection, "DELETE FROM recipe_view_overrides WHERE user_id = :actor AND recipe_id = :recipe",
                         actor=actor["id"], recipe=payload.recipe_id)
@@ -64,7 +77,12 @@ def save_view(engine, actor, payload: RecipeViewWrite):
                     VALUES (:actor, :recipe, :format)
                     ON CONFLICT(user_id, recipe_id) DO UPDATE SET format = excluded.format""",
                     actor=actor["id"], recipe=payload.recipe_id, format=payload.recipe_format)
-        default = payload.format or (row["format"] if row else "traditional")
+            if payload.recipe_format != prior_override:
+                observe(payload.recipe_id, recipe["revision_id"], prior_override or previous,
+                        payload.recipe_format or "default")
+        if payload.format is not None and payload.format != previous:
+            observe("recipe.view.default", None, previous, payload.format)
+        default = payload.format or previous
         execute(connection, """INSERT INTO recipe_view_preferences (user_id, version, format)
             VALUES (:actor, :version, :format)
             ON CONFLICT(user_id) DO UPDATE SET version = excluded.version, format = excluded.format""",

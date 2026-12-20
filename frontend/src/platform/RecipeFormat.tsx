@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { request, RequestError, type Recipe } from "./api";
-import { EngineeringTable, type ScaledInput } from "./EngineeringTable";
+import {
+  EngineeringTable,
+  toNumber,
+  type PlanNote,
+  type ScaledInput,
+} from "./EngineeringTable";
 
 type Format = "traditional" | "engineering";
 type ViewPreference = {
@@ -10,7 +15,24 @@ type ViewPreference = {
   recipe_override?: Format | null;
   effective?: Format;
 };
-type Plan = { scale?: string; engineering_inputs?: ScaledInput[] };
+export type CookPlanView = {
+  revision_id: string;
+  scale?: string;
+  engineering_inputs?: ScaledInput[];
+  requirements?: Array<{
+    line_id: string;
+    food: string;
+    display: string;
+    included: boolean;
+    scale_factor: string;
+    selection: {
+      choice_id: string;
+      substitute: string | null;
+      substitution_factor: string;
+    };
+    choices: Array<{ id: string; food?: string }>;
+  }>;
+};
 type PendingWrite = { operation_id: string; body: Record<string, unknown> };
 
 const LABEL: Record<Format, string> = {
@@ -20,94 +42,176 @@ const LABEL: Record<Format, string> = {
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
 
+/** What the reader's plan changes, by ingredient line. Unchanged lines have no entry. */
+function planNotes(recipe: Recipe, plan: CookPlanView) {
+  const notes = new Map<string, PlanNote[]>();
+  const add = (line: string, note: PlanNote) =>
+    notes.set(line, [...(notes.get(line) ?? []), note]);
+  for (const req of plan.requirements ?? []) {
+    const original = req.choices[0];
+    const { substitute, choice_id, substitution_factor } = req.selection;
+    if (!req.included)
+      add(req.line_id, { text: "Omitted", omitted: true, factor: 1 });
+    else if (
+      substitute ||
+      choice_id !== original?.id ||
+      (original?.food && req.food !== original.food) ||
+      toNumber(req.scale_factor) !== 1
+    )
+      add(req.line_id, {
+        text:
+          req.display + " " + req.food + (substitute ? " (substitute)" : ""),
+        factor: substitute ? toNumber(substitution_factor) : 1,
+      });
+  }
+  if (toNumber(plan.scale ?? "1") !== 1) {
+    const known = new Set([
+      ...(plan.requirements ?? []).map((r) => r.line_id),
+      ...(recipe.document.engineering?.totals ?? []).map((t) => t.ingredient_id),
+    ]);
+    for (const line of recipe.document.ingredients)
+      if (line.id && !known.has(line.id))
+        add(line.id, {
+          text: "Not scaled, amount not recognised",
+          factor: 1,
+        });
+  }
+  return notes;
+}
+
 /**
- * Chooses the recipe presentation. Saved plans and checks are untouched by switching:
- * this component only reads the cook plan and writes the view preference.
+ * Chooses the recipe presentation. Switching is temporary; only the save buttons
+ * write a preference. The cooking plan is read, never changed.
  */
 export function RecipeFormat({
   recipe,
-  planTick,
+  plan,
   onUnauthorized,
+  onRepair,
   children,
 }: {
   recipe: Recipe;
-  planTick: number;
+  /** The open cooking plan's current choices, saved or previewed. */
+  plan?: CookPlanView | null;
   onUnauthorized: () => void;
-  children: ReactNode;
+  onRepair?: () => void;
+  children: (planNote: (lineId: string) => ReactNode) => ReactNode;
 }) {
   const graph = recipe.document.engineering;
   const [view, setView] = useState<ViewPreference | null>(null);
-  const [plan, setPlan] = useState<Plan | null>(null);
+  const [temporary, setTemporary] = useState<Format | null>(null);
+  const [savedPlan, setSavedPlan] = useState<CookPlanView | null>(null);
   const [message, setMessage] = useState("");
-  const [makeDefault, setMakeDefault] = useState(false);
   const [pending, setPending] = useState<PendingWrite | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   // Keep the latest callback without re-running the loaders on every parent render.
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
   // Bumped when the recipe changes; responses from an older generation are dropped.
   const generation = useRef(0);
 
+  function loadView() {
+    const mine = generation.current;
+    setLoadFailed(false);
+    request<ViewPreference>(viewPath(recipe.id)).then(
+      (v) => {
+        if (mine === generation.current) setView(v);
+      },
+      (e: unknown) => {
+        if (mine !== generation.current) return;
+        if (e instanceof RequestError && e.status === 401)
+          unauthorized.current();
+        else setLoadFailed(true);
+      },
+    );
+  }
+
   useEffect(() => {
-    const mine = ++generation.current;
-    const live = () => mine === generation.current;
+    generation.current++;
     setView(null);
+    setTemporary(null);
     setMessage("");
     setPending(null);
     setBusy(false);
-    request<ViewPreference>(viewPath(recipe.id)).then(
-      (v) => {
-        if (live()) setView(v);
-      },
-      (e: unknown) => {
-        if (!live()) return;
-        if (e instanceof RequestError && e.status === 401)
-          unauthorized.current();
-        else setMessage("Could not load the view preference.");
-      },
-    );
+    loadView();
+    // loadView reads only the recipe id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe.id]);
 
   useEffect(() => {
-    if (!graph?.complete) return;
+    setSavedPlan(null);
+    if (!graph) return;
     let live = true;
-    request<Plan>(
+    request<CookPlanView>(
       "/recipes/" + encodeURIComponent(recipe.id) + "/cook-plan",
     ).then(
       (p) => {
-        if (live) setPlan(p);
+        if (live) setSavedPlan(p);
       },
       (e: unknown) => {
-        if (live && e instanceof RequestError && e.status === 401)
+        if (!live) return;
+        if (e instanceof RequestError && e.status === 401)
           unauthorized.current();
+        else setMessage("Your cooking plan could not load.");
       },
     );
     return () => {
       live = false;
     };
-  }, [recipe.id, recipe.revision_id, planTick, graph?.complete]);
+  }, [recipe.id, recipe.revision_id, !!graph]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!graph) return <>{children}</>;
+  if (!graph) return <>{children(() => null)}</>;
+
+  const current = plan ?? savedPlan;
+  const applies = current?.revision_id === recipe.revision_id;
+  const notes = current && applies ? planNotes(recipe, current) : undefined;
+  const planNote = (lineId: string) =>
+    notes?.get(lineId)?.map((note) => (
+      <span key={note.text} className="plan-note">
+        {"Plan: " + note.text}
+      </span>
+    ));
+  const stale = current && !applies && (
+    <p>
+      Your saved plan is for an earlier revision, so amounts show the recipe as
+      written.
+    </p>
+  );
+
   if (!graph.complete) {
     return (
       <>
         <p role="status">
           Draft graph: traditional prose is shown.{" "}
-          <a href="#engineering-actions">
-            Repair the links in Engineering actions
-          </a>{" "}
-          to use the table.
+          {onRepair ? (
+            <a
+              href="#engineering-actions"
+              onClick={(e) => {
+                e.preventDefault();
+                onRepair();
+              }}
+            >
+              Repair the links in the editor
+            </a>
+          ) : (
+            "Restore the recipe to repair its links."
+          )}
         </p>
-        {children}
+        {stale}
+        {children(planNote)}
       </>
     );
   }
-  const effective: Format = view?.effective ?? view?.format ?? "traditional";
+
+  const saved: Format = view?.effective ?? "traditional";
+  const shown = temporary ?? saved;
 
   async function save(body: Record<string, unknown>, operation_id: string) {
     const mine = generation.current;
     const live = () => mine === generation.current;
     setBusy(true);
+    setMessage("");
     try {
       const next = await request<ViewPreference>(
         "/preferences/recipe-view",
@@ -115,24 +219,31 @@ export function RecipeFormat({
         { ...body, operation_id },
       );
       if (!live()) return;
-      setView(next);
       setPending(null);
-      setMessage("");
+      setView((old) => {
+        const override =
+          "recipe_id" in body
+            ? (body.recipe_format as Format | null)
+            : (old?.recipe_override ?? null);
+        return {
+          version: next.version,
+          format: next.format,
+          recipe_override: override,
+          effective: override ?? next.format,
+        };
+      });
+      // Clearing restores the default; other saves keep what the reader sees.
+      if (body.recipe_format === null) setTemporary(null);
     } catch (e) {
       if (!live()) return;
       if (e instanceof RequestError && e.status === 401) unauthorized.current();
       else if (e instanceof RequestError && e.status === 409) {
         setPending(null);
-        setMessage("Preferences changed elsewhere. Showing the latest view.");
-        setView(null);
-        request<ViewPreference>(viewPath(recipe.id)).then(
-          (v) => {
-            if (live()) setView(v);
-          },
-          () => {
-            if (live()) setMessage("Could not reload the view preference.");
-          },
+        setTemporary(shown);
+        setMessage(
+          "Preferences changed elsewhere. Your current view is kept; save again to apply it.",
         );
+        loadView();
       } else {
         setPending({ operation_id, body });
         setMessage("Save failed. Retry sends the same change.");
@@ -142,24 +253,11 @@ export function RecipeFormat({
     }
   }
 
-  function choose(format: Format) {
-    if (!view) return;
-    const body: Record<string, unknown> = {
-      version: view.version,
-      recipe_id: recipe.id,
-      recipe_format: format,
-    };
-    if (makeDefault) body.format = format;
-    void save(body, crypto.randomUUID());
-  }
-
-  function useDefault() {
-    if (!view) return;
-    void save(
-      { version: view.version, recipe_id: recipe.id, recipe_format: null },
-      crypto.randomUUID(),
-    );
-  }
+  const write = (body: Record<string, unknown>) => {
+    if (view)
+      void save({ version: view.version, ...body }, crypto.randomUUID());
+  };
+  const temporaryOnly = !!view && shown !== saved;
 
   return (
     <>
@@ -168,24 +266,39 @@ export function RecipeFormat({
           <button
             key={format}
             type="button"
-            aria-pressed={effective === format}
-            disabled={!view || busy}
-            onClick={() => choose(format)}
+            aria-pressed={shown === format}
+            disabled={!view && !loadFailed}
+            onClick={() => {
+              setTemporary(format);
+              setMessage("");
+            }}
           >
             {LABEL[format]}
           </button>
         ))}
-        <label>
-          <input
-            type="checkbox"
-            checked={makeDefault}
-            onChange={(e) => setMakeDefault(e.target.checked)}
-          />
-          Make this my default for all recipes
-        </label>
+        <button
+          type="button"
+          disabled={!view || busy || view.recipe_override === shown}
+          onClick={() => write({ recipe_id: recipe.id, recipe_format: shown })}
+        >
+          Save for this recipe
+        </button>
+        <button
+          type="button"
+          disabled={!view || busy || view.format === shown}
+          onClick={() => write({ format: shown })}
+        >
+          Make this my default
+        </button>
         {view?.recipe_override && (
-          <button type="button" disabled={busy} onClick={useDefault}>
-            Use my default
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              write({ recipe_id: recipe.id, recipe_format: null })
+            }
+          >
+            Clear saved view for this recipe
           </button>
         )}
         {pending && (
@@ -197,16 +310,47 @@ export function RecipeFormat({
             Retry save
           </button>
         )}
+        {loadFailed && (
+          <button type="button" onClick={loadView}>
+            Reload preference
+          </button>
+        )}
       </div>
-      {message && <p role="status">{message}</p>}
-      {effective === "engineering" ? (
+      <p className="format-hint">
+        {!view
+          ? loadFailed
+            ? "Your saved view could not load, so saving is unavailable."
+            : "Loading your saved view…"
+          : [
+              view.recipe_override
+                ? "Saved for this recipe: " + LABEL[view.recipe_override] + "."
+                : "No view saved for this recipe.",
+              "Your default: " + LABEL[view.format] + ".",
+            ].join(" ")}
+      </p>
+      {(message || temporaryOnly) && (
+        <p role="status">
+          {[
+            message,
+            temporaryOnly &&
+              "Showing " +
+                LABEL[shown] +
+                " for this reading only. Reload restores your saved view.",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </p>
+      )}
+      {stale}
+      {shown === "engineering" ? (
         <EngineeringTable
           document={recipe.document}
-          scaled={plan?.engineering_inputs ?? null}
-          scale={plan?.scale}
+          scaled={notes ? current!.engineering_inputs : null}
+          scale={current?.scale}
+          notes={notes}
         />
       ) : (
-        children
+        children(planNote)
       )}
     </>
   );

@@ -1,163 +1,166 @@
-import { expect, test } from "vitest";
-import type { Engineering } from "./api";
-import { layoutGraph } from "./diagram";
+import { describe, expect, test } from "vitest";
+import type { Engineering, EngineeringAction, EngineeringInput } from "./api";
+import { classify, layoutGraph, restInstruction } from "./diagram";
 
-const action = (id: string, extra: Record<string, unknown> = {}) => ({
-  id,
-  step_id: "s-" + id,
-  label: id,
-  prerequisites: [],
-  inputs: [],
-  outputs: [],
-  ...extra,
+const ing = (id: string): EngineeringInput => ({
+  source: "ingredient",
+  source_id: id,
 });
-
-function pancakes(): Engineering {
+const out = (id: string): EngineeringInput => ({
+  source: "output",
+  source_id: id,
+});
+function action(
+  id: string,
+  inputs: EngineeringInput[] = [],
+  extra: Partial<EngineeringAction> = {},
+): EngineeringAction {
   return {
-    complete: true,
-    totals: [
-      { ingredient_id: "wet", quantity: "200", unit: "ml" },
-      { ingredient_id: "dry", quantity: "150", unit: "g" },
-    ],
-    actions: [
-      action("wet", {
-        inputs: [{ source: "ingredient", source_id: "wet" }],
-        outputs: [{ id: "wet-out", label: "Wet" }],
-        active_minutes: "2",
-      }),
-      action("dry", {
-        inputs: [{ source: "ingredient", source_id: "dry" }],
-        outputs: [{ id: "dry-out", label: "Dry" }],
-        active_minutes: "2",
-      }),
-      action("mix", {
-        prerequisites: ["wet", "dry"],
-        inputs: [
-          { source: "output", source_id: "wet-out" },
-          { source: "output", source_id: "dry-out" },
-        ],
-        outputs: [{ id: "batter", label: "Batter" }],
-        label: "Combine",
-        active_minutes: "1",
-      }),
-      action("rest", {
-        prerequisites: ["mix"],
-        inputs: [{ source: "output", source_id: "batter" }],
-        passive_minutes: "10",
-        label: "Rest batter",
-      }),
-      action("cook", {
-        prerequisites: ["rest"],
-        inputs: [{ source: "output", source_id: "batter" }],
-        temperature: "180 C",
-        equipment: "griddle",
-        active_minutes: "1",
-      }),
-    ],
+    id,
+    step_id: "s-" + id,
+    label: id,
+    prerequisites: [],
+    inputs,
+    outputs: [{ id: id + "-out", label: id + " result" }],
+    ...extra,
   };
 }
-
-test("places pancake actions by longest path with parallel branches on separate rows", () => {
-  const layout = layoutGraph(pancakes());
-  const at = (id: string) => layout.cells.find((c) => c.actionId === id)!;
-  expect(at("wet").column).toBe(0);
-  expect(at("dry").column).toBe(0);
-  expect(at("wet").row).not.toBe(at("dry").row);
-  expect(at("mix").column).toBe(1);
-  expect(at("rest").column).toBe(2);
-  expect(at("cook").column).toBe(3);
-  expect(layout.columns).toBe(4);
+const graph = (actions: EngineeringAction[]): Engineering => ({
+  complete: true,
+  totals: [],
+  actions,
 });
 
-test("merges participating inputs once without absorbing an unrelated row", () => {
-  const layout = layoutGraph(pancakes());
-  const cells = layout.cells.filter((c) => c.actionId === "mix");
-  expect(cells).toHaveLength(1);
-  expect(cells[0].joins).toEqual(["dry"]);
-  expect(layout.cells.find((c) => c.actionId === "dry")!.row).not.toBe(
-    cells[0].row,
-  );
+describe("layoutGraph", () => {
+  const pancakes = graph([
+    action("wet", [ing("milk")]),
+    action("dry", [ing("flour")]),
+    action("mix", [out("wet-out"), out("dry-out")]),
+  ]);
+
+  test("gives each ingredient occurrence its own row in saved order", () => {
+    const rows = layoutGraph(pancakes, ["flour-a", "milk", "flour"]).rows;
+    expect(rows.map((r) => r.ingredientId)).toEqual([
+      "flour-a",
+      "milk",
+      "flour",
+    ]);
+  });
+
+  test("places consumers one stage after the latest producer", () => {
+    const layout = layoutGraph(pancakes, ["milk", "flour"]);
+    expect(layout.columns).toBe(2);
+    expect(layout.actions).toEqual([
+      { column: 0, row: 0, span: 1, actionIds: ["wet"] },
+      { column: 0, row: 1, span: 1, actionIds: ["dry"] },
+      { column: 1, row: 0, span: 2, actionIds: ["mix"] },
+    ]);
+  });
+
+  test("keeps an unrelated row outside the merge and connects the far input", () => {
+    const layout = layoutGraph(pancakes, ["milk", "sugar", "flour"]);
+    const mix = layout.actions.find((s) => s.actionIds.includes("mix"))!;
+    expect([mix.row, mix.span]).toEqual([0, 1]);
+    expect(layout.connectors).toEqual([
+      { row: 2, column: 1, actionId: "mix" },
+    ]);
+  });
+
+  test("marks a row idle while it waits for a later stage", () => {
+    const layout = layoutGraph(
+      graph([
+        action("a", [ing("milk")]),
+        action("b", [out("a-out")]),
+        action("c", [out("b-out"), ing("butter")]),
+      ]),
+      ["milk", "butter"],
+    );
+    expect(layout.idle).toEqual([
+      { row: 1, column: 0, actionId: "c" },
+      { row: 1, column: 1, actionId: "c" },
+    ]);
+  });
+
+  test("stacks equal-stage actions on one row in authored order", () => {
+    const layout = layoutGraph(
+      graph([action("second", [ing("flour")]), action("first", [ing("flour")])]),
+      ["flour"],
+    );
+    expect(layout.actions).toEqual([
+      { column: 0, row: 0, span: 1, actionIds: ["second", "first"] },
+    ]);
+  });
+
+  test("puts standalone preheating in its own lane", () => {
+    const layout = layoutGraph(
+      graph([
+        action("preheat", [], { outputs: [] }),
+        action("mix", [ing("milk")]),
+      ]),
+      ["milk"],
+    );
+    expect(layout.rows.map((r) => r.ingredientId)).toEqual(["milk", null]);
+    expect(layout.actions).toContainEqual({
+      column: 0,
+      row: 1,
+      span: 1,
+      actionIds: ["preheat"],
+    });
+  });
+
+  test("an unlinked ingredient takes part in no action", () => {
+    const layout = layoutGraph(graph([action("wet", [ing("milk")])]), [
+      "milk",
+      "flour",
+    ]);
+    expect(layout.actions.every((s) => s.row === 0 && s.span === 1)).toBe(true);
+    expect(layout.connectors).toEqual([]);
+    expect(layout.idle).toEqual([]);
+  });
 });
 
-test("classifies kinds and separates waits from explicit rests", () => {
-  const layout = layoutGraph(pancakes());
-  const at = (id: string) => layout.cells.find((c) => c.actionId === id)!;
-  expect(at("rest").kind).toBe("rest");
-  expect(at("rest").wait).toBe(false);
-  expect(at("cook").kind).toBe("heat");
-  expect(at("mix").kind).toBe("combine");
-  expect(at("wet").kind).toBe("prep");
+describe("rest instructions", () => {
+  test.each([
+    "Rest batter 5 minutes",
+    "Let the dough rest.",
+    "Cover and rest for 1 hour.",
+    "Leave to stand until cool.",
+    "Set the roast aside to rest.",
+  ])("treats %s as a rest", (text) => {
+    expect(restInstruction(text)).not.toBeNull();
+  });
+
+  test.each([
+    "Add the rest of the butter.",
+    "Add the rest.",
+    "Use the rest for topping.",
+    "Let the butter melt and add the rest of the sugar.",
+    "Stir in the remaining flour.",
+  ])("treats %s as no rest", (text) => {
+    expect(restInstruction(text)).toBeNull();
+  });
+
+  test("returns the authored sentence", () => {
+    expect(restInstruction("Knead well. Let the dough rest. Shape.")).toBe(
+      "Let the dough rest.",
+    );
+  });
 });
 
-test("puts standalone actions such as preheating in their own lane", () => {
-  const graph: Engineering = {
-    complete: true,
-    totals: [],
-    actions: [
-      action("preheat", {
-        label: "Preheat oven",
-        temperature: "200 C",
-        active_minutes: "0",
-        passive_minutes: "15",
-      }),
-      action("wet", {
-        inputs: [{ source: "ingredient", source_id: "wet" }],
-        outputs: [{ id: "o", label: "Wet" }],
-      }),
-    ],
-  };
-  const layout = layoutGraph(graph);
-  expect(layout.standaloneRow).toBe(layout.rows - 1);
-  expect(layout.cells.find((c) => c.actionId === "preheat")!.row).toBe(
-    layout.standaloneRow,
-  );
-  expect(layout.cells.find((c) => c.actionId === "preheat")!.wait).toBe(true);
-});
+describe("classify", () => {
+  const kind = (
+    label: string,
+    extra: Partial<EngineeringAction> = {},
+    parents = 0,
+    rest = false,
+  ) => classify(action("x", [], { label, ...extra }), parents, rest);
 
-test("cuts cycles in draft graphs instead of recursing forever", () => {
-  const graph: Engineering = {
-    complete: false,
-    totals: [],
-    actions: [
-      action("a", {
-        prerequisites: ["b"],
-        inputs: [{ source: "ingredient", source_id: "x" }],
-      }),
-      action("b", {
-        prerequisites: ["a"],
-        inputs: [{ source: "ingredient", source_id: "y" }],
-      }),
-    ],
-  };
-  expect(layoutGraph(graph).cells).toHaveLength(2);
-});
-
-test("a same-row action that skips a stage gets an explicit connector", () => {
-  const graph: Engineering = {
-    complete: true,
-    totals: [],
-    actions: [
-      action("a", {
-        inputs: [{ source: "ingredient", source_id: "x" }],
-        outputs: [{ id: "ao", label: "A" }],
-      }),
-      action("b", {
-        prerequisites: ["a"],
-        inputs: [{ source: "output", source_id: "ao" }],
-        outputs: [{ id: "bo", label: "B" }],
-      }),
-      action("c", {
-        prerequisites: ["a", "b"],
-        inputs: [
-          { source: "output", source_id: "ao" },
-          { source: "output", source_id: "bo" },
-        ],
-      }),
-    ],
-  };
-  const layout = layoutGraph(graph);
-  const c = layout.cells.find((x) => x.actionId === "c")!;
-  expect(c.column).toBe(2);
-  expect(c.skips).toEqual(["a"]);
-  expect(c.joins).toEqual([]);
+  test("labels only the stages the method identifies", () => {
+    expect(kind("Chop onion")).toBe("prep");
+    expect(kind("Add butter")).toBe("combine");
+    expect(kind("Cook", { temperature: "180 C" })).toBe("heat");
+    expect(kind("Dough", {}, 0, true)).toBe("rest");
+    expect(kind("Serve")).toBe("finish");
+    expect(kind("Dough")).toBeNull();
+  });
 });
