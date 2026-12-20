@@ -1169,3 +1169,17 @@ def test_a_passage_cannot_drop_the_words_that_change_it(client, step, text):
 def test_ordinary_steps_still_state_their_amount(client, step):
     auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "60")
     assert conversion["blockers"] == []
+
+
+@pytest.mark.parametrize("step,amount", [
+    ("Melt 60 g butter, plus extra for greasing.", "60"), ("Melt 60 g butter, plus extra to serve.", "60"),
+    ("Add 20 g butter as required.", "20"), ("Add 20 g butter as necessary.", "20"),
+    ("Add 20 g butter as desired.", "20"), ("Use 30 g butter a tin.", "30"), ("Allow 30 g butter a person.", "30"),
+    ("Add 20 g butter at 1-minute intervals.", "20"), ("Melt 60 g butter, minus a knob.", "60"),
+    ("Put 30 g butter in a tin. Do the same with the other tin.", "30"),
+    ("Put 30 g butter in the first pan. Same for the second pan.", "30"),
+    ("Put 30 g butter in one tin. Likewise the other.", "30"),
+])
+def test_an_amount_taken_more_than_once_or_topped_up_is_not_read(client, step, amount):
+    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
+    assert any("is not stated" in reason for reason in conversion["blockers"])

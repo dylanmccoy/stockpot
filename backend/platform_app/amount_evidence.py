@@ -54,7 +54,7 @@ BEFORE = re.compile(
     rf"\b(?:{'|'.join(TEENS + TENS)}|hundred|thousand|million|dozen|score)\b[\s-]*(?:and)?|"
     r"\b(?:up to|at least|at most|about|around|roughly|approximately|nearly|than|between)|~)\s*$", re.I)
 AFTER_AMOUNT = re.compile(rf"\s*{UNIT_TEXT}{JOINER}\s*(?:(?:about|around)\s+)?\d", re.I)
-AFTER_NAME = re.compile(rf"\s*(?:(?:per|each|every|apiece|or so|or more|or less)\b|{JOINER}\s*\d)", re.I)
+AFTER_NAME = re.compile(rf"\s*(?:(?:per|each|every|apiece|an?|or so|or more|or less)\b|{JOINER}\s*\d)", re.I)
 # Hedges, multipliers and alternatives can sit anywhere in a sentence, so all of it is read.
 SENTENCE_END = re.compile(r"[.!?](?=\s+[A-Z(\"']|\s*$)|[;\n]")
 NUM = r"(?:\d[\d./]*|[¼½¾⅓⅔⅛⅜⅝⅞])"
@@ -65,7 +65,7 @@ MEASURES = re.compile(
 # Another amount in the same list: "25 g sugar and", "the flour (100 g)".
 ITEM = (rf"(?:{NUM}\s*(?:{UNIT_WORDS})\b\.?\s+(?:[a-z]+\s+){{0,2}}?[a-z]+|"
         rf"(?:the\s+)?(?:[a-z]+\s+){{0,2}}?[a-z]+\s*\(\s*{NUM}\s*(?:{UNIT_WORDS})\b\.?\s*\))")
-JOIN = r"(?:,\s*(?:(?:and|then)\s+)?|\s+(?:and|then|plus|into|with)\s+)"
+JOIN = r"(?:,\s*(?:(?:and|then)\s+)?|\s+(?:and|then|into|with)\s+)"
 LISTED_BEFORE = re.compile(rf"(?<!\bfor )(?<!\bper )(?<![\w./]){ITEM}(?:{JOIN})", re.I)
 LISTED_AFTER = re.compile(rf"{JOIN}{ITEM}(?=\s*(?:$|[).,;!?]|and\b))", re.I)
 # What may open a sentence before the amount: a place or a moment, one verb, an article.
@@ -80,10 +80,13 @@ DENY = re.compile(
     r"\b(?:each|every|per|apiece|a time|both|twice|thrice|times|doubl\w*|tripl\w*|lots?|batch(?:es)?|"
     r"additions?|portions?|halv\w*|divid\w*|split\w*|repeat\w*|again|more|less|fewer|about|around|"
     r"roughly|approx\w*|nearly|almost|maybe|perhaps|or|even|up to|at (?:least|most)|give or take|"
-    r"generous\w*|scant\w*|heap\w*|odd|some|little|bit|optional\w*|taste|needed|if)\b|[~±]|(?:\d\s*|-)ish\b",
+    r"generous\w*|scant\w*|heap\w*|odd|some|little|bit|optional\w*|taste|needed|required|necessary|desired|"
+    r"extra|plus|minus|intervals?|if)\b|[~±]|(?:\d\s*|-)ish\b",
     re.I)
 # Said anywhere in the step, these repeat what an earlier sentence did.
-REPEATED = re.compile(r"\b(?:each|every|per|apiece|a time|twice|thrice|times|repeat\w*|again|batch(?:es)?)\b", re.I)
+REPEATED = re.compile(
+    r"\b(?:each|every|per|apiece|a time|twice|thrice|times|repeat\w*|again|batch(?:es)?|intervals?|"
+    r"do the same|(?:the )?same (?:for|with|to)|likewise|similarly|ditto)\b", re.I)
 
 
 def _whole_sentence(text, start, phrase_start, end):
