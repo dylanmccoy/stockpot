@@ -244,8 +244,14 @@ def test_a_link_added_after_the_preview_stops_the_purge(client):
 
 def test_links_survive_a_staged_backup_restore(client, app, tmp_path):
     auth = register(client)
-    child = create(client, auth, "child", made("Sauce"))
-    parent = create(client, auth, "parent", made("Lasagna", use(child)))
+    stock, tomato, lasagna = chain(client, auth)
+    fed = deepcopy(tomato["document"])
+    fed["outputs"][0]["food_id"] = "food:garlic"
+    tomato = edit(client, auth, tomato, "food", fed).json()
+    links = [*tomato["document"]["components"], *lasagna["document"]["components"]]
+    flags = review(client, auth, *links)
+    assert [state["flags"] for state in flags] == [[], ["changed"], ["changed"]]
+
     database = app.state.engine.url.database
     backup = create_platform_backup(database, tmp_path / "backups")
     stage_restore(backup["manifest_path"], tmp_path / "staged.sqlite")
@@ -253,8 +259,9 @@ def test_links_survive_a_staged_backup_restore(client, app, tmp_path):
     with TestClient(reopened) as other:
         token = other.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
         headers = {"Authorization": "Bearer " + token}
-        assert other.get(url(parent), headers=headers).json() == parent
-        assert other.get(url(child), headers=headers).json() == child
+        for recipe in (stock, tomato, lasagna):
+            assert other.get(url(recipe), headers=headers).json() == recipe
+        assert review(other, headers, *links) == flags
     reopened.state.engine.dispose()
 
 
@@ -457,14 +464,6 @@ def test_export_omits_household_ids_and_an_edit_keeps_links(client):
     amended = interchange_edit(client, auth, parent, "amount", payload).json()
     assert amended["document"]["components"] == [{**parent["document"]["components"][0], "amount": "200"}]
 
-    # A renamed use no longer describes what was linked.
-    payload["components"][0]["label"] = "Pesto"
-    preview = client.post("/api/interchange/preview", headers=auth, json={
-        "format": "json", "content": json.dumps(payload), "mode": "edit", "recipe_id": parent["id"]}).json()
-    assert preview["valid"] and preview["summary"]["unlinked_components_count"] == 1
-    renamed = interchange_edit(client, auth, amended, "renamed", payload).json()
-    assert "recipe_id" not in renamed["document"]["components"][0]
-
 
 def test_import_as_new_flags_links_for_relinking(client):
     alice, bob = register(client), register(client, "bob")
@@ -544,3 +543,73 @@ def test_a_prompt_response_that_saving_would_refuse_does_not_validate(client):
                           json={"format": "json", "response": answer}).json()
     assert not checked["valid"] and "cycle" in checked["errors"][0]["message"], checked
     assert checked["exchange"]["state"] == "exported"
+
+
+def test_a_relabelled_use_keeps_its_link_in_place_and_needs_one_in_a_copy(client):
+    auth = register(client)
+    child, parent = kitchen(client, auth)
+    [original] = parent["document"]["components"]
+    payload = json.loads(client.get(url(parent) + "/export?format=json", headers=auth).json()["content"])
+    payload["components"][0]["label"] = "Pesto"
+    preview = client.post("/api/interchange/preview", headers=auth, json={
+        "format": "json", "content": json.dumps(payload), "mode": "edit", "recipe_id": parent["id"]}).json()
+    assert preview["valid"] and "unlinked_components_count" not in preview["summary"], preview
+
+    saved = interchange_edit(client, auth, parent, "relabel", payload)
+    assert saved.status_code == 200, saved.text
+    [link] = saved.json()["document"]["components"]
+    assert link == {**original, "label": "Pesto"}
+    [state] = review(client, auth, link)
+    assert state["flags"] == []
+    assert state["reviewed"]["revision_id"] == child["revision_id"]
+    assert state["reviewed"]["output"] == child["document"]["outputs"][0]
+
+    body = {"format": "json", "content": json.dumps(payload)}
+    preview = client.post("/api/interchange/preview", headers=auth, json={**body, "mode": "import"}).json()
+    assert preview["summary"]["unlinked_components_count"] == 1
+    copy = client.post("/api/interchange/import", headers=auth, json={**body, "operation_id": "copy"})
+    assert copy.status_code == 201, copy.text
+    [unlinked] = copy.json()["document"]["components"]
+    assert unlinked["id"] != original["id"]
+    assert not {"recipe_id", "revision_id", "output_id"} & set(unlinked)
+
+
+def chosen(app):
+    """The output foods recorded as a deliberate choice, oldest first."""
+    with app.state.engine.connect() as connection:
+        events = [json.loads(row) for row in connection.execute(text(
+            "SELECT envelope FROM observations ORDER BY rowid")).scalars()]
+    return [event["result"] for event in events if event["action"] == "recipe.output_food_selected"]
+
+
+def test_a_copied_output_food_is_not_recorded_as_a_choice(client, app):
+    auth = register(client)
+    first = create(client, auth, "sauce", sauce(food_id="food:garlic"))
+    assert chosen(app) == ["food:garlic"]
+
+    fork = lifecycle(client, auth, first, "fork", "fork", revision_id=first["revision_id"])
+    assert fork.status_code == 201, fork.text
+
+    other = deepcopy(first["document"])
+    other["outputs"][0]["food_id"] = "food:onion"
+    second = edit(client, auth, first, "onion", other).json()
+    restored = lifecycle(client, auth, second, "restore", "restore", revision_id=first["revision_id"])
+    assert restored.status_code == 200, restored.text
+    assert chosen(app) == ["food:garlic", "food:onion"]
+
+    # Another device removes the output, then a recovered draft offers it back as new.
+    removed = deepcopy(restored.json()["document"])
+    del removed["outputs"]
+    third = edit(client, auth, restored.json(), "remove", removed).json()
+    recovered = deepcopy(first["document"])
+    recovered["outputs"][0]["id"] = "temp:recovered"
+    fourth = edit(client, auth, third, "recovered", recovered)
+    assert fourth.status_code == 200, fourth.text
+
+    payload = json.loads(client.get(url(first) + "/export?format=json", headers=auth).json()["content"])
+    payload["outputs"][0]["label"] = "Red sauce"
+    assert interchange_edit(client, auth, fourth.json(), "rename", payload).status_code == 200
+    body = {"operation_id": "copy", "format": "json", "content": json.dumps(payload)}
+    assert client.post("/api/interchange/import", headers=auth, json=body).status_code == 201
+    assert chosen(app) == ["food:garlic", "food:onion"]
+

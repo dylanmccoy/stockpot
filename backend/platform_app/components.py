@@ -84,15 +84,13 @@ def portable(field, entry):
 def keep_local(field, entries, previous):
     """Give an edited export its household references back.
 
-    A use describes its target only by label, so a relabelled use loses its link.
-    An output's food stays with the output, as it does in the editor.
+    They stay with the entry's ID, so renaming an output or a use keeps them.
     """
     stored = {entry["id"]: entry for entry in previous}
     keys = HOUSEHOLD_KEYS[field]
     for entry in entries:
         prior = stored.get(entry.get("id"))
-        relabelled = prior and field == "components" and prior["label"] != entry["label"]
-        if prior and not relabelled and not any(entry.get(key) for key in keys):
+        if prior and not any(entry.get(key) for key in keys):
             entry.update({key: prior[key] for key in keys if key in prior})
 
 
@@ -122,6 +120,28 @@ def preview_error(refusal):
     detail = refusal.detail
     return {"path": "outputs and components", "hint": "Repair the outputs or linked recipes.",
             "message": detail["message"] if isinstance(detail, dict) else detail}
+
+
+def chosen_foods(connection, recipe_id, revision_id, previous, outputs):
+    """The outputs whose food this save chose, rather than carried over.
+
+    A new entry that repeats a label and food an earlier revision held is a copy,
+    such as a recovered draft offering back an output removed elsewhere.
+    """
+    before = {output["id"]: output.get("food_id") for output in previous}
+    for output in outputs:
+        food = output.get("food_id")
+        if not food:
+            continue
+        if output["id"] in before:
+            if food != before[output["id"]]:
+                yield output
+        elif not one(connection, """SELECT v.id FROM revisions v, json_each(v.document, '$.outputs') held
+                WHERE v.recipe_id = :recipe AND v.id != :revision
+                  AND json_extract(held.value, '$.label') = :label
+                  AND json_extract(held.value, '$.food_id') = :food LIMIT 1""",
+                recipe=recipe_id, revision=revision_id, label=output["label"], food=food):
+            yield output
 
 
 def validate_links(connection, actor, recipe_id, document):

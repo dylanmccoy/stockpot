@@ -75,7 +75,7 @@ Optional metadata includes source attribution, author, URL, yield wording, servi
 }
 ```
 
-A stored output may name a household `food_id`. A stored use names `recipe_id`, `revision_id` and `output_id`. Exports omit all four. An in-place edit keeps an output's `food_id` while its ID stands, so renaming an output keeps its food. It keeps a use's link only while the use's ID and label stand. An import as a new recipe marks every use for relinking.
+A stored output may name a household `food_id`. A stored use names `recipe_id`, `revision_id` and `output_id`. Exports omit all four. An in-place edit keeps them while the entry's ID stands, so renaming an output keeps its food and relabelling a use keeps its link. An import as a new recipe marks every use for relinking.
 
 ### Other valid choice fragments
 

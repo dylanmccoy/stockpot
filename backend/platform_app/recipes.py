@@ -244,8 +244,11 @@ def read_recipe(connection, actor, recipe_id):
 
 
 def persist_document(connection, actor, recipe_id, current, document, operation_id, fingerprint,
-                     action="recipe.saved", *, reason=None, force=False, record_operation=True):
-    """Write a normalized document as an immutable revision unless unchanged."""
+                     action="recipe.saved", *, reason=None, force=False, record_operation=True, copied=False):
+    """Write a normalized document as an immutable revision unless unchanged.
+
+    A copied document, from a fork or a restore, carries food choices nobody made just now.
+    """
     if current and current.get("archived"):
         raise HTTPException(409, "Restore the archived recipe before editing")
     from platform_app.catalog import validate_choices
@@ -277,14 +280,13 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
             time=datetime.fromisoformat(timestamp), action=action,
             source=recipe_id, revision=revision, result=outcome, choice="deliberate",
         ))
-        if action in ("recipe.saved", "recipe.interchange_saved"):
-            old_foods = {o["id"]: o.get("food_id") for o in (previous or {}).get("outputs", [])}
-            for output in document.get("outputs", []):
-                if output.get("food_id") and output["food_id"] != old_foods.get(output["id"]):
-                    record(connection, operation_id, "output.food_selected:" + output["id"], Observation(
-                        actor_id=actor["id"], household_id=actor["household_id"],
-                        time=datetime.fromisoformat(timestamp), action="recipe.output_food_selected",
-                        source=recipe_id, revision=revision, result=output["food_id"], choice="deliberate"))
+        if action in ("recipe.saved", "recipe.interchange_saved") and not copied:
+            for output in component_links.chosen_foods(
+                    connection, recipe_id, revision, (previous or {}).get("outputs", []), document.get("outputs", [])):
+                record(connection, operation_id, "output.food_selected:" + output["id"], Observation(
+                    actor_id=actor["id"], household_id=actor["household_id"],
+                    time=datetime.fromisoformat(timestamp), action="recipe.output_food_selected",
+                    source=recipe_id, revision=revision, result=output["food_id"], choice="deliberate"))
             old_choices = {ch["id"]: ch for line in (previous or {}).get("ingredients", [])
                 for req in (line.get("interpretation") or {}).get("requirements", [])
                 for ch in req["choices"] if ch.get("id")}
@@ -339,7 +341,8 @@ def lookup_operation(connection, actor, operation_id, fingerprint):
     return response
 
 
-def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, restore_revision=None, reason=None):
+def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, restore_revision=None, reason=None,
+                copied=False):
     # Fields added after a key was first used must not change its fingerprint while empty.
     unused = {name for name in ("engineering", *component_links.FIELDS) if not getattr(payload.document, name)}
     fingerprint = hashlib.sha256(encode({
@@ -373,4 +376,5 @@ def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, rest
         else:
             document = normalize(payload.document, current["document"] if current else None)
         return persist_document(connection, actor, recipe_id, current, document, payload.operation_id,
-            fingerprint, reason=reason if restore_revision else payload.reason, force=bool(restore_revision))
+            fingerprint, reason=reason if restore_revision else payload.reason, force=bool(restore_revision),
+            copied=copied or bool(restore_revision))

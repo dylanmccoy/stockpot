@@ -16,10 +16,28 @@ test("conflict recovery keeps draft outputs and links under identities the lates
   const latest: Document = { version: 1, title: "Lasagna", ingredients: [], steps: [],
     outputs: [{ id: "kept", label: "Tray" }], components: [{ ...link, id: "used" }] };
   const draft: Document = { ...latest,
-    outputs: [{ id: "kept", label: "Big tray" }, { id: "gone", label: "Extra" }],
+    outputs: [{ id: "kept", label: "Big tray" },
+      { id: "gone", label: "Extra", food_id: "food:garlic", yield: { amount: "2", unit: "kg" } }],
     components: [{ ...link, id: "used", amount: "2" }, { ...link, id: "temp:new" }, { ...link, id: "removed-elsewhere" }] };
   const merged = reconcileDraftWithLatest(draft, latest);
-  expect(merged.outputs).toEqual([{ id: "kept", label: "Big tray" }, { id: "temp:gone", label: "Extra" }]);
+  expect(merged.outputs).toEqual([{ id: "kept", label: "Big tray" },
+    { id: "temp:gone", label: "Extra", food_id: "food:garlic", yield: { amount: "2", unit: "kg" } }]);
+  expect(merged.components![0]).toEqual({ ...link, id: "used", amount: "2" });
   expect(merged.components!.map(c => [c.id, c.amount])).toEqual(
     [["used", "2"], ["temp:new", "1"], ["temp:removed-elsewhere", "1"]]);
+});
+
+test("conflict recovery takes an output food the draft never changed from the latest revision", () => {
+  const base: Document = { version: 1, title: "Sauce", ingredients: [], steps: [], outputs: [
+    { id: "kept", label: "Jar", food_id: "food:garlic" }, { id: "picked", label: "Tub", food_id: "food:garlic" },
+    { id: "cleared", label: "Cup", food_id: "food:garlic" }] };
+  const latest: Document = { ...base, outputs: [
+    { id: "kept", label: "Jar", food_id: "food:onion" }, { id: "picked", label: "Tub", food_id: "food:onion" },
+    { id: "cleared", label: "Cup" }] };
+  const draft: Document = { ...base, outputs: [
+    base.outputs![0], { ...base.outputs![1], food_id: "food:basil" }, base.outputs![2]] };
+  expect(reconcileDraftWithLatest(draft, latest, base).outputs).toEqual([
+    { id: "kept", label: "Jar", food_id: "food:onion" },
+    { id: "picked", label: "Tub", food_id: "food:basil" },
+    { id: "cleared", label: "Cup" }]);
 });

@@ -582,7 +582,7 @@ export function App() {
                     onClick={() => {
                       if (!document || latest.id !== current?.id) return;
                       setDocument(
-                        reconcileDraftWithLatest(document, latest.document),
+                        reconcileDraftWithLatest(document, latest.document, current?.document),
                       );
                       if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
                       setCacheRevision(latest.revision_id);

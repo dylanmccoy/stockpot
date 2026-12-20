@@ -134,6 +134,7 @@ export function canonicalizeDraftGroups(doc: Document): Document {
 export function reconcileDraftWithLatest(
   draft: Document,
   latest: Document,
+  base?: Document,
 ): Document {
   const preserve = (
     field: "ingredients" | "steps",
@@ -182,12 +183,20 @@ export function reconcileDraftWithLatest(
     before.forEach((line, i) => { if (line.id && after[i].id) remap.set(line.id, after[i].id!); });
   }
   const graph = draft.engineering;
+  // A food the draft never changed follows the latest revision, so saving chooses nothing.
+  const outputs = draft.outputs?.map(output => {
+    const before = base?.outputs?.find(o => o.id === output.id);
+    const now = latest.outputs?.find(o => o.id === output.id);
+    if (!before || !now || output.food_id !== before.food_id) return output;
+    const { food_id: _stale, ...rest } = output;
+    return now.food_id ? { ...rest, food_id: now.food_id } : rest;
+  });
   // An identity the latest revision does not hold must be offered as a new one.
   const identities = <T extends { id: string }>(entries: T[], saved: T[] | undefined) => entries.map(entry =>
     entry.id.startsWith("temp:") || saved?.some(s => s.id === entry.id) ? entry : { ...entry, id: "temp:" + entry.id });
   return canonicalizeDraftGroups({
     ...draft,
-    ...(draft.outputs ? { outputs: identities(draft.outputs, latest.outputs) } : {}),
+    ...(outputs ? { outputs: identities(outputs, latest.outputs) } : {}),
     ...(draft.components ? { components: identities(draft.components, latest.components) } : {}),
     ...(graph ? { engineering: { ...graph,
       totals: graph.totals.map(t => ({ ...t, ingredient_id: remap.get(t.ingredient_id) ?? t.ingredient_id })),

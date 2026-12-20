@@ -274,7 +274,7 @@ def operation(engine, actor, recipe_id, action, payload):
                         mapping = line_ids if item["source"] == "ingredient" else output_ids
                         item["source_id"] = mapping.get(item["source_id"], item["source_id"])
             result = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
-                document=Document.model_validate(target), reason=payload.reason), connection=connection)
+                document=Document.model_validate(target), reason=payload.reason), connection=connection, copied=True)
             execute(connection, "UPDATE recipes SET source_revision_id = :source WHERE id = :id",
                     source=payload.revision_id, id=result["id"])
             result = read_recipe(connection, actor, result["id"])

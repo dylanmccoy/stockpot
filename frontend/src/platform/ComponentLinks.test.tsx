@@ -201,3 +201,76 @@ test("drops a food search that answers after a newer one", async () => {
   expect(screen.getByRole("button", { name: "Use Tomato" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Use Tom yum" })).not.toBeInTheDocument();
 });
+
+test.each([
+  ["sign-out", () => sessionStorage.removeItem("platform-token")],
+  ["an account switch", () => sessionStorage.setItem("platform-token", "bob")],
+])("ignores review, picker, dependency and food answers that arrive after %s", async (_, leave) => {
+  const answers: Record<string, (value: unknown) => void> = {};
+  vi.mocked(request).mockImplementation(((path: string) =>
+    new Promise(resolve => { answers[path.split("?")[0]] = resolve; })) as unknown as typeof request);
+  const user = userEvent.setup();
+  render(<Editor initial={{ ...parentDocument, components: [use],
+    outputs: [{ ...output, food_id: "food:tomato" }, { id: "temp:tray", label: "Tray" }] }} />);
+  await user.type(screen.getByLabelText("Find household food"), "tom{Enter}");
+  await user.click(screen.getByRole("button", { name: "Link a saved recipe" }));
+  leave();
+  await act(async () => {
+    answers["/components/review"]([changed]);
+    answers["/recipes"]([sauce]);
+    answers["/recipes/parent/dependencies"]({ dependent_recipes: [{ title: "Sunday lasagna", current: true }] });
+    answers["/catalog/foods/food%3Atomato"]({ id: "food:tomato", name: "Tomato paste", form: "" });
+    answers["/catalog/search"]([{ id: "food:tomato", name: "Tomato puree", form: "" }]);
+  });
+  for (const late of [/Changed since last review/, /Sunday lasagna/, /Tomato paste/, /Tomato puree/])
+    expect(screen.queryByText(late)).not.toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "Sauce" })).not.toBeInTheDocument();
+});
+
+test("ignores a review of a link or reviewed revision that has since changed", async () => {
+  const answers: Array<(states: LinkState[]) => void> = [];
+  vi.mocked(request).mockImplementation((() =>
+    new Promise<LinkState[]>(resolve => answers.push(resolve))) as unknown as typeof request);
+  const view = render(<ComponentSummary document={{ ...parentDocument, components: [use] }} onOpen={vi.fn()} />);
+  view.rerender(<ComponentSummary document={{ ...parentDocument,
+    components: [{ ...use, revision_id: "s2" }] }} onOpen={vi.fn()} />);
+  await act(async () => answers[0]([changed]));
+  expect(screen.queryByText("Changed since last review")).not.toBeInTheDocument();
+});
+
+test("reads every flag as text", async () => {
+  const flags = { changed: "Changed since last review", archived: "Linked recipe is archived",
+    incompatible: "Unit does not match the yield", missing_output: "Output was removed",
+    unknown_yield: "Yield unknown", unlinked: "Needs relinking", missing: "Linked recipe is unavailable" };
+  states = [{ id: "u", flags: Object.keys(flags), reviewed: null, current: null }];
+  render(<ComponentSummary document={{ ...parentDocument, components: [use] }} onOpen={vi.fn()} />);
+  for (const text of Object.values(flags)) expect(await screen.findByText(text)).toBeVisible();
+});
+
+test("explains why there is nothing to link yet", async () => {
+  vi.mocked(request).mockImplementation((async () => []) as typeof request);
+  const user = userEvent.setup();
+  render(<Editor initial={parentDocument} />);
+  await user.click(screen.getByRole("button", { name: "Link a saved recipe" }));
+  expect(await screen.findByText("Give another saved recipe an output before linking it.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add link" })).toBeDisabled();
+});
+
+test("names every control", async () => {
+  states = [changed];
+  const user = userEvent.setup();
+  const { container } = render(<Editor initial={{ ...parentDocument, components: [use],
+    outputs: [{ id: "temp:tray", label: "Tray" }] }} />);
+  await user.type(screen.getByLabelText("Find household food"), "tom{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Change linked recipe" }));
+  await screen.findByRole("button", { name: "Use Tomato paste" });
+  const controls = [...container.querySelectorAll("input, select, button")];
+  for (const control of controls) expect(control).toHaveAccessibleName();
+  for (const name of ["Output label", "Yield amount", "Yield unit", "Find household food", "Required amount",
+    "Required unit", "Consuming action", "Recipe to link", "Output to use"])
+    expect(screen.getByLabelText(name)).toBeInTheDocument();
+  for (const name of ["Search foods", "Use Tomato paste", "Use current revision", "Change linked recipe",
+    "Remove link", "Remove output", "Add output", "Replace link"])
+    expect(screen.getByRole("button", { name })).toBeInTheDocument();
+});
+
