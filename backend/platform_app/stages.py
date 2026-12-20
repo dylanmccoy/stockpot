@@ -86,8 +86,13 @@ def _chosen(evidence):
     return candidates[evidence.get("selected", 0)] if candidates else None
 
 
-def uncertain(evidence):
-    """The chosen deterministic draft needs a second opinion: incomplete or conflicting with its metadata."""
+def _evidence(connection, import_id):
+    run = one(connection, "SELECT evidence FROM import_runs WHERE import_id = :import", **{"import": import_id})
+    return json.loads(run["evidence"]) if run else {}
+
+
+def needs_second_opinion(evidence):
+    """The chosen deterministic draft is incomplete or conflicts with its metadata."""
     chosen = _chosen(evidence)
     if chosen is None:
         return True
@@ -100,19 +105,22 @@ def queue_new_import(connection, actor, import_id, provider):
     if provider is None or provider.verification == "disabled":
         return
     if provider.verification == "uncertain":
-        run = one(connection, "SELECT evidence FROM import_runs WHERE import_id = :import", **{"import": import_id})
-        if not uncertain(json.loads(run["evidence"])):
+        if not needs_second_opinion(_evidence(connection, import_id)):
             return
     queue_check(connection, actor, import_id, provider,
                 request_key="internal:capture:" + import_id, choice="automatic")
 
 
-def compare(evidence, result):
-    """The answer against the deterministic selection, by source locator. Both sides come from one import."""
-    chosen = _chosen(evidence) or {"locators": [], "conflicts": []}
+def compare_with_baseline(evidence, result):
+    """The answer against the deterministic extraction, by source locator. Both sides come from one import.
+
+    The baseline spans every candidate on the page, because the answer may select lines from any recipe.
+    """
+    chosen = _chosen(evidence) or {"conflicts": []}
+    candidates = evidence.get("candidates") or []
     fields = ("ingredients", "steps")
-    baseline = {f: {x["locator"] for x in chosen["locators"] if x["field"] == f and x.get("role") == "line"}
-                for f in fields}
+    baseline = {f: {x["locator"] for c in candidates for x in c.get("locators", [])
+                    if x["field"] == f and x.get("role") == "line"} for f in fields}
     answer = {f: {span["locator"] for recipe in result["recipes"] for span in recipe[f]} for f in fields}
     report = {f: {"agreed": sorted(answer[f] & baseline[f]), "model_only": sorted(answer[f] - baseline[f]),
                   "baseline_only": sorted(baseline[f] - answer[f])} for f in fields}
@@ -186,6 +194,7 @@ def stop_import(connection, actor, import_id, *, erase=False):
 
 
 def _present(stage, source, evidence):
+    result = json.loads(stage["result"]) if stage["result"] else None
     return {
         **{key: stage[key] for key in ("id", "task", "attempt", "state", "problem", "detail", "provider_status",
                                        "remote_cancel", "input_digest", "input_revision", "output_kind",
@@ -194,16 +203,15 @@ def _present(stage, source, evidence):
         "requested": json.loads(stage["requested"]),
         "execution": json.loads(stage["execution"]) if stage["execution"] else {
             "executed_model": None, "reported_model": None, "queue_seconds": None, "compute_seconds": None},
-        "result": json.loads(stage["result"]) if stage["result"] else None,
-        "comparison": compare(evidence, json.loads(stage["result"])) if stage["result"] else None,
+        "result": result,
+        "comparison": compare_with_baseline(evidence, result) if result else None,
         "stale": stage["input_revision"] != source["head_id"] or source["state"] != "review",
     }
 
 
 def read_check(connection, actor, import_id):
     source = _import(connection, actor, import_id)
-    run = one(connection, "SELECT evidence FROM import_runs WHERE import_id = :import", **{"import": import_id})
-    evidence = json.loads(run["evidence"]) if run else {}
+    evidence = _evidence(connection, import_id)
     rows = execute(connection, """SELECT * FROM import_stages WHERE import_id = :import AND household_id = :household
         ORDER BY rowid DESC""", **{"import": import_id}, household=actor["household_id"]).mappings().all()
     return {
