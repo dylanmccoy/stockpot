@@ -234,15 +234,36 @@ def test_edited_owner_and_households_are_isolated(engine):
     token = claim(engine)["claim_token"]
     run(engine, enqueue, household="h2", owner="recipe-1", version=1)
     run(engine, enqueue, owner="edit", version=2, digest="d2")
-    assert row(engine, sending)["state"] == "superseded"
-    with pytest.raises(jobs.StaleClaim):
-        run(engine, jobs.acknowledge, token=token, remote_id="late", now=NOW)
+    # The send was already in flight: the edit must not lose its remote ID.
+    assert row(engine, sending)["cancel_requested"] == 1
+    run(engine, jobs.acknowledge, token=token, remote_id="late", now=NOW)
+    stored = row(engine, sending)
+    assert (stored["state"], stored["remote_id"], stored["cancel_requested"]) == ("submitted", "late", 1)
 
     other = row_for_household(engine, "h2", "recipe-1")
     assert other["state"] == "queued"
     with read_transaction(engine) as conn:
         assert jobs.get(conn, household_id="h1", job_id=other["id"]) is None
         assert jobs.get(conn, household_id="h2", job_id=other["id"])["id"] == other["id"]
+
+
+def test_superseded_remote_work_stays_cancellable(engine):
+    job = submitted_job(engine, owner="remote-edit", remote="remote-5")
+    run(engine, enqueue, owner="remote-edit", version=2, digest="d2")
+    assert row(engine, job)["cancel_requested"] == 1
+    poll = claim(engine, now=NOW + 1)
+    assert (poll["id"], poll["kind"], poll["remote_id"]) == (job, "poll", "remote-5")
+    with pytest.raises(jobs.StaleClaim):  # a poll cannot publish a result for the old version
+        run(engine, jobs.complete, token=poll["claim_token"], owner_version=1, result={}, now=NOW + 1)
+
+
+def test_uncertain_only_from_sending(engine):
+    job = submitted_job(engine, owner="poll-error", remote="remote-6")
+    poll = claim(engine, now=NOW + 1)
+    with pytest.raises(jobs.StaleClaim):
+        run(engine, jobs.uncertain, token=poll["claim_token"], now=NOW + 1)
+    stored = row(engine, job)
+    assert (stored["state"], stored["remote_id"]) == ("submitted", "remote-6")
 
 
 def row_for_household(engine, household, owner):
@@ -303,6 +324,11 @@ def test_continuation_is_scoped_to_owner_and_task(engine):
 def test_retry_limit_refuses_fourth_retry(engine):
     for attempt in (1, 2, 3, 4):
         run(engine, enqueue, attempt=attempt)
+    with pytest.raises(jobs.RetryLimitReached):
+        run(engine, enqueue, attempt=5)
+    # Continuation extends calls and active time only; the retry limit stays at three.
+    run(engine, jobs.continue_budget, household_id="h1", owner_kind=OWNER_KIND, owner_id="recipe-1",
+        task="draft.check", now=NOW)
     with pytest.raises(jobs.RetryLimitReached):
         run(engine, enqueue, attempt=5)
 

@@ -99,15 +99,21 @@ def enqueue(conn, *, household_id, owner_kind, owner_id, input_version, input_di
     if attempt > 1:
         retries = budget(conn, household_id=household_id, owner_kind=owner_kind, owner_id=owner_id,
                          task=task)["retries"]
-        if retries >= RETRY_LIMIT * (1 + _grants(conn, household_id, owner_kind, owner_id, task)):
+        # Fixed at three. Continuation extends calls and active time only.
+        if retries >= RETRY_LIMIT:
             raise RetryLimitReached("This task has used its retry allowance.")
 
     if current is not None and input_version > current:
+        params = {"now": now, "h": household_id, "k": owner_kind, "o": owner_id, "v": input_version}
+        # Work with no remote job is superseded outright.
         conn.execute(text("""UPDATE owned_jobs SET state = 'superseded', cancel_requested = 1,
             claim_token = NULL, claim_expires = NULL, updated_at = :now
             WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND input_version < :v
-            AND state NOT IN ('complete', 'cancelled', 'superseded')"""),
-                     {"now": now, "h": household_id, "k": owner_kind, "o": owner_id, "v": input_version})
+            AND state IN ('queued', 'uncertain', 'needs_attention')"""), params)
+        # Work at the queue keeps its state, token and remote ID so it can still be polled and cancelled.
+        conn.execute(text("""UPDATE owned_jobs SET cancel_requested = 1, updated_at = :now
+            WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND input_version < :v
+            AND state IN ('sending', 'submitted')"""), params)
 
     job_id = uid()
     conn.execute(text("""INSERT INTO owned_jobs (id, household_id, owner_kind, owner_id, input_version,
@@ -179,6 +185,8 @@ def acknowledge(conn, *, token, remote_id, now):
 def uncertain(conn, *, token, now):
     """The submission may or may not have reached the queue. It waits for an explicit decision."""
     row = _live(conn, token, now)
+    if row["state"] != "sending":
+        raise StaleClaim("Only a submission in flight can become uncertain.")
     conn.execute(text("""UPDATE owned_jobs SET state = 'uncertain', problem = 'uncertain_submission',
         claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
                  {"now": now, "id": row["id"]})
@@ -220,8 +228,8 @@ def retry_uncertain(conn, *, household_id, job_id, now):
                id=job_id, h=household_id)
     if row is None:
         raise NotFound("No such job.")
-    if row["state"] != "uncertain":
-        raise Conflict("Only an uncertain submission can be retried.")
+    if row["state"] != "uncertain" or row["remote_id"] is not None:
+        raise Conflict("Only an uncertain submission without a remote ID can be retried.")
     conn.execute(text("""UPDATE owned_jobs SET state = 'queued', problem = NULL, next_due = :now, updated_at = :now
         WHERE id = :id"""), {"now": now, "id": job_id})
 
