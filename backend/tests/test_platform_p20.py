@@ -723,7 +723,11 @@ def test_migrates_v11_database(tmp_path, queue):
     with TestClient(app) as client:
         auth = register(client)
         draft = capture(client, auth)
+    from platform_app.learning_schema import LEARNING_TABLES
     with write_transaction(app.state.engine) as connection:
+        connection.execute(text("DROP TRIGGER order_learning_observation"))
+        for table in LEARNING_TABLES:
+            connection.exec_driver_sql("DROP TABLE " + table)
         connection.execute(text("DROP TABLE import_stages"))
         connection.execute(text("UPDATE platform_version SET version = 11"))
     app.state.engine.dispose()
@@ -865,3 +869,37 @@ def test_cancel_of_a_finished_job_is_confirmed(client, auth, queue, clock, worke
     cancel(client, auth, draft, stage_of(client, auth, draft)["id"])
     drain(worker, clock)
     assert stage_of(client, auth, draft)["remote_cancel"] == "confirmed"
+
+
+def test_v12_backup_migrates_learning_without_losing_submitted_stage(tmp_path, app, client, auth, queue, clock, worker):
+    from platform_app.learning_schema import LEARNING_TABLES
+
+    draft = capture(client, auth)
+    drain(worker, clock)
+    submitted = stage_of(client, auth, draft)
+    assert submitted["state"] == "submitted"
+    with write_transaction(app.state.engine) as connection:
+        connection.exec_driver_sql("DROP TRIGGER order_learning_observation")
+        for table in LEARNING_TABLES:
+            connection.exec_driver_sql("DROP TABLE " + table)
+        connection.exec_driver_sql("UPDATE platform_version SET version = 12")
+    app.state.engine.dispose()
+
+    backup = create_platform_backup(tmp_path / "platform.sqlite", tmp_path / "old-backups")
+    assert backup["manifest"]["platform_db_version"] == 12
+    restored = tmp_path / "restored.sqlite"
+    stage_restore(backup["manifest_path"], restored)
+    upgraded = create_app(restored, "fixture-code", inference=Provider(queue.url))
+    try:
+        with TestClient(upgraded) as restored_client:
+            login = restored_client.post("/api/login", json={"username": "alice", "password": "password123"})
+            assert login.status_code == 200
+            restored_auth = {"Authorization": "Bearer " + login.json()["token"]}
+            assert stage_of(restored_client, restored_auth, draft) == submitted
+            with upgraded.state.engine.connect() as connection:
+                assert connection.exec_driver_sql("SELECT version FROM platform_version").scalar_one() == 13
+            queue.complete(ANSWER)
+            drain(Worker(upgraded.state.engine, Provider(queue.url), clock=clock), clock)
+            assert stage_of(restored_client, restored_auth, draft)["state"] == "complete"
+    finally:
+        upgraded.state.engine.dispose()

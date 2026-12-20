@@ -277,11 +277,21 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                             evidence = choice.get("selection_evidence") or {}
                             action_name = ("food.substituted" if choice.get("substitution") else
                                            "food.satisfied" if choice.get("satisfaction") else "food.selected")
+                            context = None
+                            if action_name == "food.selected":
+                                from platform_app.catalog_values import key
+                                alias = one(connection, """SELECT a.normalized,f.form FROM food_aliases a
+                                    JOIN foods f ON f.id=a.food_id WHERE a.food_id=:food AND a.normalized=:name
+                                    AND (a.household_id IS NULL OR a.household_id=:h)""",
+                                    food=choice["food_id"], name=key(choice["food"]), h=actor["household_id"])
+                                if alias:
+                                    context = {"approved_alias": alias["normalized"], "form": alias["form"]}
                             record(connection, operation_id, "food.selected:" + choice["id"], Observation(
                                 actor_id=actor["id"], household_id=actor["household_id"],
                                 time=datetime.fromisoformat(timestamp), action=action_name,
                                 source=recipe_id, revision=revision, suggestion=evidence.get("suggestion"),
-                                alternatives=evidence.get("alternatives"), result=choice["food_id"], choice="deliberate"))
+                                alternatives=evidence.get("alternatives"), result=choice["food_id"],
+                                context=context, choice="deliberate"))
     if record_operation:
         execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
             VALUES (:actor, :operation, :hash, :response)""",

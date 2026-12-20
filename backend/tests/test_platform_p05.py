@@ -227,7 +227,7 @@ def test_backup_status_staged_restore_and_never_overwrites_live(tmp_path):
     manifest = created["manifest"]
     assert manifest["retention_policy"] == "indefinite"
     assert manifest["automated_expiry"] is False
-    assert manifest["platform_db_version"] == 12
+    assert manifest["platform_db_version"] == 13
     assert manifest["categories"] == {"recipe-source": 3}  # imp2, pending, lone
     assert manifest["pending_imports_count"] == 2  # pending + lone are both in 'review' state
     assert manifest["approved_imports_count"] == 1  # imp2 (imp1 was deleted)
@@ -411,34 +411,34 @@ def test_migration_rehearsal_succeeds_and_rolls_back_on_error(tmp_path):
     backup_dir = tmp_path / "backups"
     created = create_platform_backup(state["db_path"], backup_dir)
 
-    # Successful rehearsal: version 12 -> 13 preserving all rows and blobs
+    # Successful rehearsal: version 13 -> 14 preserving all rows and blobs
     ok_target = tmp_path / "rehearse_ok" / "platform.sqlite"
     rehearsed = rehearse_migration(
         created["manifest_path"],
         ok_target,
         [
             "CREATE TABLE retention_notes (id TEXT PRIMARY KEY NOT NULL, note TEXT NOT NULL)",
-            "UPDATE platform_version SET version = 13",
+            "UPDATE platform_version SET version = 14",
         ],
-        target_version=13,
+        target_version=14,
     )
-    assert rehearsed["from_version"] == 12
-    assert rehearsed["to_version"] == 13
+    assert rehearsed["from_version"] == 13
+    assert rehearsed["to_version"] == 14
     with sqlite3.connect(ok_target) as conn:
-        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 13
+        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 14
         assert conn.execute("SELECT count(*) FROM recipes").fetchone()[0] == 2
 
-    # Failing migration rolls back atomically leaving staged DB at version 10
+    # Failing migration rolls back atomically leaving staged DB at version 13
     fail_target = tmp_path / "rehearse_fail" / "platform.sqlite"
     with pytest.raises(RestoreError, match="rolled back"):
         rehearse_migration(
             created["manifest_path"],
             fail_target,
             [
-                "UPDATE platform_version SET version = 13",
+                "UPDATE platform_version SET version = 14",
                 "INVALID SQL STATEMENT",
             ],
-            target_version=13,
+            target_version=14,
         )
     with sqlite3.connect(fail_target) as conn:
-        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 12
+        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 13
