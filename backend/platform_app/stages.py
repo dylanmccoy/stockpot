@@ -80,12 +80,17 @@ def queue_check(connection, actor, import_id, provider, *, request_key, choice, 
     observe(connection, stage, "inference.requested", selection.TASK, choice)
 
 
+def _chosen(evidence):
+    """The candidate the draft was built from, or None when extraction found none."""
+    candidates = evidence.get("candidates") or []
+    return candidates[evidence.get("selected", 0)] if candidates else None
+
+
 def uncertain(evidence):
     """The chosen deterministic draft needs a second opinion: incomplete or conflicting with its metadata."""
-    candidates = evidence.get("candidates") or []
-    if not candidates:
+    chosen = _chosen(evidence)
+    if chosen is None:
         return True
-    chosen = candidates[evidence.get("selected", 0)]
     document = chosen["document"]
     return bool(not document["ingredients"] or not document["steps"] or chosen.get("conflicts"))
 
@@ -104,8 +109,7 @@ def queue_new_import(connection, actor, import_id, provider):
 
 def compare(evidence, result):
     """The answer against the deterministic selection, by source locator. Both sides come from one import."""
-    candidates = evidence.get("candidates") or []
-    chosen = candidates[evidence.get("selected", 0)] if candidates else {"locators": [], "conflicts": []}
+    chosen = _chosen(evidence) or {"locators": [], "conflicts": []}
     fields = ("ingredients", "steps")
     baseline = {f: {x["locator"] for x in chosen["locators"] if x["field"] == f and x.get("role") == "line"}
                 for f in fields}
