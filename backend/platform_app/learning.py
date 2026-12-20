@@ -1,10 +1,12 @@
 """Versioned learning from captured observations. Household records remain authoritative."""
 import json
 from dataclasses import replace
+from datetime import datetime
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field, ValidationError
 
+from platform_app.cook_plan import requirements as document_requirements
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.learning_scoring import Evidence, Rule, replay
 from platform_app.observations import Observation
@@ -39,16 +41,6 @@ def observations(connection, household, actor):
             continue
         result.append((row["sequence"], row["id"], row["event_key"], event))
     return sorted(result, key=lambda item: (item[3].time.timestamp(), item[0]))
-
-
-def document_requirements(document):
-    for line in document.get("ingredients", []):
-        interpretation = line.get("interpretation") or {}
-        if (line.get("unresolved") or interpretation.get("needs_review")
-                or (interpretation.get("source_text") and interpretation["source_text"] != line.get("text"))):
-            continue
-        for requirement in interpretation.get("requirements", []):
-            yield line, requirement
 
 
 def revision_requirements(connection, household, recipe, revision):
@@ -93,7 +85,18 @@ def calculate(connection, actor, capability, rule):
     intervals = disabled_intervals(connection, household, owner, capability)
     items = []
     excluded = disabled = 0
-    for sequence, identity, key, event in observations(connection, household, actor_id):
+    timeline = observations(connection, household, actor_id)
+    if capability == "measurement.estimate":
+        for row in execute(connection, """SELECT * FROM learning_invalidations WHERE household_id=:h""",
+                           h=household).mappings():
+            marker = Evidence("unknown", None, None, None, datetime.fromisoformat(row["event_time"]),
+                              "automatic", row["observation_id"], supersedes=row["supersedes"], excluded=True)
+            timeline.append((row["sequence"], row["observation_id"], None, marker))
+        timeline.sort(key=lambda item: (item[3].time.timestamp(), item[0]))
+    for sequence, identity, key, event in timeline:
+        if key is None:
+            items.append(event)
+            continue
         if event.action not in ACTIONS[capability]:
             continue
         item = extract(connection, household, capability, key, event, identity)
@@ -157,7 +160,8 @@ def extract(connection, household, capability, key, event, identity):
                 if relation:
                     return Evidence(relation["target_id"], event.result, event.alternatives, event.suggestion,
                                     event.time, event.choice, identity)
-        return None    if capability == "cook.optional":
+        return None
+    if capability == "cook.optional":
         if (not event.source or not event.revision or not key.startswith("cook.optional.")
                 or event.result not in ("include", "omit")):
             return None
@@ -204,13 +208,8 @@ def extract(connection, household, capability, key, event, identity):
             return None
         if not isinstance(result, dict):
             return None
-        if event.action in ("purchase.size", "purchase.package_chosen"):
-            food, unit, state, basis = (result.get(k) for k in ("food_id", "unit", "state", "basis"))
-            size = result.get("size")
-        else:
-            context = getattr(event, "context", None) or {}
-            food, unit, state, basis = event.source, result.get("unit"), context.get("state"), context.get("basis")
-            size = result.get("package_size")
+        food, unit, state, basis = (result.get(k) for k in ("food_id", "unit", "state", "basis"))
+        size = result.get("size")
         if not all(isinstance(x, str) for x in (food, unit, state, basis, size)) or not food or not unit or not size:
             return None
         return Evidence(subject_key("purchase", food, unit, state, basis), size, None, None,
@@ -328,12 +327,15 @@ def validate_subject(connection, household, capability, subject):
         if not row:
             raise HTTPException(404, "Recipe not found")
         revisions = execute(connection, "SELECT document FROM revisions WHERE recipe_id=:r", r=recipe).scalars()
+        found = False
         for document in revisions:
             for line, req in document_requirements(json.loads(document)):
                 if req.get("id") == requirement:
-                    if not (line.get("optional") or req.get("optional")):
-                        raise HTTPException(422, "Requirement is not optional")
-                    return
+                    found = True
+                    if line.get("optional") or req.get("optional"):
+                        return
+        if found:
+            raise HTTPException(422, "Requirement is not optional")
         raise HTTPException(404, "Optional requirement not found in this recipe")
     if capability == "measurement.estimate":
         from platform_app.catalog import visible
@@ -498,7 +500,12 @@ def fingerprint(connection, actor, capability):
     resets = reset_cutoffs(connection, household, owner, capability)
     intervals = [list(r) for r in disabled_intervals(connection, household, owner, capability)]
     manual = overrides(connection, household, owner, capability)
-    return hashlib.sha256(encode([state(connection, actor, capability), relevant, resets, intervals, manual]).encode()).hexdigest()
+    invalidations = []
+    if capability == "measurement.estimate":
+        invalidations = [list(row) for row in execute(connection, """SELECT observation_id,sequence,event_time,supersedes
+            FROM learning_invalidations WHERE household_id=:h ORDER BY sequence""", h=household)]
+    return hashlib.sha256(encode([state(connection, actor, capability), relevant, resets, intervals, manual,
+                                  invalidations]).encode()).hexdigest()
 
 
 def candidate(connection, actor, payload):
@@ -620,7 +627,8 @@ def explain_preference(connection, actor, capability, subject, available=None, e
             return {**result, "value": entry["value"], "origin": "learned_category",
                     "counts": entry["counts"], "confidence": entry["confidence"],
                     "reason": "Previous comparable category choices"}
-        return {**result, "value": mode, "origin": "curated", "reason": "Curated tracking default"}
+        return {**result, "value": mode, "origin": origin,
+                "reason": "No curated tracking default" if origin == "unknown" else "Curated tracking default"}
     if capability == "display.personal_units":
         row = one(connection, "SELECT mode FROM personal_display_preferences WHERE user_id=:a", a=actor["id"])
         if row:
@@ -687,9 +695,18 @@ def export_learning(connection, actor, capability, subject=None):
 def delete_learning(connection, actor, payload):
     household, owner = scope(actor, payload.capability)
     validate_subject(connection, household, payload.capability, payload.subject)
-    ids = [identity for identity, _, subject in learning_events(connection, actor, payload.capability)
-           if subject == payload.subject]
-    for identity in ids:
+    selected = [(identity, event) for identity, event, subject in learning_events(connection, actor, payload.capability)
+                if subject == payload.subject]
+    for identity, event in selected:
+        if payload.capability == "measurement.estimate":
+            row = one(connection, """SELECT m.payload,q.sequence FROM measurement_evidence m
+                JOIN learning_observation_order q ON q.observation_id=:o
+                WHERE m.id=:id AND m.household_id=:h""", o=identity, id=event.result, h=household)
+            supersedes = json.loads(row["payload"]).get("supersedes") if row else None
+            if supersedes:
+                # Keep only the invalidation when deleting the correction's learning data.
+                execute(connection, "INSERT INTO learning_invalidations VALUES (:h,:o,:n,:time,:s)",
+                        h=household, o=identity, n=row["sequence"], time=event.time.isoformat(), s=supersedes)
         execute(connection, "DELETE FROM observations WHERE id=:id", id=identity)
     # Candidate snapshots and cached responses can contain the deleted evidence.
     execute(connection, """DELETE FROM learning_runs WHERE household_id=:h AND owner_id=:o AND capability=:c""",
@@ -702,7 +719,7 @@ def delete_learning(connection, actor, payload):
          (json_extract(response,'$.subject')=:s AND json_type(response,'$.value') IS NOT NULL))""",
         a=actor_id, h=household, c=payload.capability, s=payload.subject, redacted=encode({"_deleted": True}))
     reset(connection, actor, payload)
-    return {"capability": payload.capability, "subject": payload.subject, "deleted": len(ids)}
+    return {"capability": payload.capability, "subject": payload.subject, "deleted": len(selected)}
 
 def list_preferences(connection, actor, capability):
     household, owner = scope(actor, capability)

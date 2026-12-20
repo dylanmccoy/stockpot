@@ -393,7 +393,7 @@ def test_learning_survives_staged_restore(tmp_path):
     # Recreate the pre-P25 schema around retained historical observations.
     with sqlite3.connect(db) as c:
         c.execute("DROP TRIGGER order_learning_observation")
-        for table in ["learning_operations", "learning_overrides", "learning_disabled", "learning_resets",
+        for table in ["learning_operations", "learning_invalidations", "learning_overrides", "learning_disabled", "learning_resets",
                       "learning_runs", "learning_state", "learning_rules", "learning_observation_order"]:
             c.execute("DROP TABLE " + table)
         c.execute("UPDATE platform_version SET version=11")
@@ -735,3 +735,46 @@ def test_explicit_package_edits_train_without_remembering(tmp_path):
             assert response.status_code == 200, response.text
         pref = replay(client, auth, "purchase.size")["preferences"][0]
         assert pref["value"] == "750" and pref["counts"]["deliberate"] == 3
+def test_optional_scope_survives_required_to_optional_revision(tmp_path):
+    with TestClient(create_app(tmp_path / "learning.sqlite", "fixture")) as client:
+        auth = register(client)
+        original = onion_recipe(client, auth)
+        document = original["document"]
+        document["ingredients"][0]["interpretation"]["requirements"][0]["optional"] = True
+        response = client.put("/api/recipes/" + original["id"], headers=auth, json={
+            "operation_id": op(), "base_revision": original["revision_id"], "document": document})
+        assert response.status_code == 200, response.text
+        updated = response.json()
+        url = "/api/recipes/" + updated["id"] + "/cook-plan"
+        plan = client.get(url, headers=auth).json()
+        req = next(iter(plan["selections"]))
+        plan["selections"][req].update(included=False, inclusion_explicit=True)
+        response = client.put(url, headers=auth, json={"operation_id": op(), "revision_id": updated["revision_id"],
+            "version": plan["version"], "scale": "1", "selections": plan["selections"]})
+        assert response.status_code == 200, response.text
+        preferences = client.get("/api/learning/preferences", headers=auth, params={"capability": "cook.optional"})
+        assert preferences.status_code == 200, preferences.text
+        subject = preferences.json()["preferences"][0]["subject"]
+        assert post(client, auth, "reset", capability="cook.optional", subject=subject).status_code == 200
+
+
+def test_deleting_corrected_measurement_cannot_revive_predecessor(tmp_path):
+    with TestClient(create_app(tmp_path / "learning.sqlite", "fixture")) as client:
+        auth = register(client)
+        data = {"food": "Wheat flour", "food_id": "food:flour", "state": "sifted", "convention": "metric",
+                "basis": "consumption", "context": "level", "source": "scale",
+                "from_amount": {"value": "1", "unit": "cup"}, "to_amount": {"value": "125", "unit": "g"},
+                "certainty": "exact", "provenance": "measured"}
+        def measure(**changes):
+            response = client.post("/api/measurements/evidence", headers=auth,
+                                   json={**data, **changes, "operation_id": op()})
+            assert response.status_code == 200, response.text
+            return response.json()["id"]
+        first = measure()
+        measure()
+        measure(supersedes=first, state="packed")
+        preferences = replay(client, auth, "measurement.estimate")["preferences"]
+        packed = next(p["subject"] for p in preferences if '"packed"' in p["subject"])
+        assert post(client, auth, "delete", capability="measurement.estimate", subject=packed).status_code == 200
+        sifted = next(p for p in replay(client, auth, "measurement.estimate")["preferences"] if '"sifted"' in p["subject"])
+        assert sifted["counts"]["deliberate"] == 1 and sifted["value"] is None

@@ -3,6 +3,7 @@
 LEARNING_TABLES = frozenset({
     "learning_observation_order", "learning_rules", "learning_operations",
     "learning_state", "learning_runs", "learning_resets", "learning_disabled", "learning_overrides",
+    "learning_invalidations",
 })
 
 MIGRATION_12 = (
@@ -42,6 +43,10 @@ MIGRATION_12 = (
         id TEXT PRIMARY KEY, household_id TEXT NOT NULL REFERENCES households(id),
         owner_id TEXT NOT NULL, capability TEXT NOT NULL,
         start_sequence INTEGER NOT NULL, end_sequence INTEGER
+    )""",
+    """CREATE TABLE learning_invalidations (
+        household_id TEXT NOT NULL REFERENCES households(id), observation_id TEXT PRIMARY KEY,
+        sequence INTEGER NOT NULL, event_time TEXT NOT NULL, supersedes TEXT NOT NULL
     )""",
     """CREATE TABLE learning_overrides (
         household_id TEXT NOT NULL REFERENCES households(id), owner_id TEXT NOT NULL,
