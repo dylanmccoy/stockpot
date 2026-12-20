@@ -1,14 +1,19 @@
 # frontend/AGENTS.md
 
-Navigation map that keeps each frontend `/implement` inside the smart zone —
-file map, spec-section table, invariants. Stack and command table: root
-`AGENTS.md`.
+## Platform work
 
-Import direction is one-way:
-`types → lib → api/client → api/<resource> → components → pages → app`.
+[Frontend platform map](src/platform/AGENTS.md) pairs each feature with source files, requirements and tests.
 
 For platform work, use the [platform plan](../docs/platform/README.md) and
-its active tickets. The v1 contract and phase rules below describe the old UI.
+its active tickets. Start with the [platform file map](../docs/platform/implementation.md#find-the-existing-path),
+[browser conventions](../docs/platform/implementation.md#browser-changes)
+and [platform tests](../docs/platform/testing.md).
+
+## V1 maintenance
+
+The remaining sections apply only to v1. Stack and commands are in the root
+`AGENTS.md`. Imports follow
+`types → lib → api/client → api/<resource> → components → pages → app`.
 
 ## Read only what the ticket cites
 

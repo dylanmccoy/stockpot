@@ -1,0 +1,151 @@
+# Implement a platform ticket
+
+Start with the assigned [ticket or slice](tickets/README.md) and the
+[shared requirements](README.md#shared-requirements-for-every-ticket).
+Use this guide for code locations and [testing](testing.md) for proof.
+Use [install](install.md) only for a manual, isolated installation.
+
+## Before editing
+
+1. Run `git fetch origin`. Create the ticket worktree from `origin/main`.
+   In it, check `git merge-base --is-ancestor origin/main HEAD` exits 0.
+   Verify direct prerequisites against merged changes and tests when status
+   labels are stale. A split parent indexes its slices. Implement only the assigned row.
+2. Read the ticket’s **Handoff** and the matching row below. Follow the
+   linked prerequisites for original evidence and limitations. For
+   engineering work, follow the [crosswalk](engineering.md#ticket-crosswalk)
+   to the relevant original checklists. Apply the
+   [superseding decisions](engineering.md#superseded-assumptions) first.
+   Old issue statuses, dependencies and v1 implementations do not govern this build.
+3. Turn each acceptance item into a check before coding. Include the starting
+   fixture, action, visible result, persisted effects and test name. Name the
+   files to change and what remains with the next ticket. Record any choice the
+   spec leaves open. If a prerequisite is missing, name the missing behavior
+   and continue independent checks.
+
+For a changed API, pin the method, path, request, success and failure in
+the checklist. For example, P01 accepts
+`POST /api/recipes` with `{"operation_id":"create-1","document":{"title":"Soup"}}`.
+Expect 201 with `id` and `revision_id`. Repeat the same request and expect the
+same IDs. Change the title under that key and expect 409 with no second recipe.
+
+## Ticket conventions
+
+- Each open row describes one session. Implement its numbered steps, then
+  prove its checks and record evidence. Keep sibling features out of scope.
+  For linked original issues apply [platform overrides](engineering.md#superseded-assumptions)
+  first. Ignore prior completion marks and v1 test paths.
+  A deferred row also needs its [trigger](tickets/README.md#deferred-within-this-backlog).
+- Paths in **Files** start at the repository root. Linked files exist on the
+  planning baseline. A ticket ID beside a filename names the prerequisite
+  that introduces it. **New** names are proposed destinations.
+- Route names in tickets are relative to `/api`. Use the
+  [authenticated write pattern](#authenticated-reads-and-writes). Derive
+  household and actor on the server. Return 401 signed out, 404 for foreign
+  references, 422 for invalid input and 409 for stale state or key reuse with
+  changed input. Keep the user's edits available after a conflict.
+- A preview is read-only unless the ticket explicitly persists a review.
+  Use `operation_id` for retries (`completion_id` on meal completion).
+  Supply the expected version of each existing target. Use `base_revision` for recipe edits. Return the saved ID
+  and new version or revision. Recompute preview digests over canonical server
+  values, including IDs and mutable versions, before applying changes.
+- Use the existing observation contract for deliberate household actions.
+  Keep evaluation data out of learning. Follow the [migration and restore checklist](#schema-changes) for any new stored state.
+- Run backend commands in `backend/` and browser commands in `frontend/`.
+  Use [isolated fixtures](testing.md#fixture-rules). The focused commands
+  assume the ticket's tests have been added. Run the applicable full suites
+  and [record evidence](testing.md#finish-the-ticket) before closing a row.
+
+## Find the existing path
+
+Use the [backend map](../../backend/platform_app/AGENTS.md) or [frontend map](../../frontend/src/platform/AGENTS.md) for links to specific files and tests.
+
+Search within [backend/platform_app](../../backend/platform_app) and
+[frontend/src/platform](../../frontend/src/platform). The similarly named v1
+features in `backend/app` and `frontend/src/pages` use different contracts.
+Python names below omit `.py`, React names omit `.tsx`. IDs identify example
+tests in [the test map](testing.md#choose-the-test).
+
+| If changing | Backend starting points | Frontend starting points | Examples |
+| --- | --- | --- | --- |
+| [Recipe saves and history](spec.md#capture-and-edit) | `recipes`, `history`, `interchange` | `main`, `HistoryPanel`, `InterchangePanel`, `draftStorage.ts` | P01, P06, P08 |
+| [Source capture and approval](import.md#from-noisy-html-to-a-draft) | `public_url`, `capture`, `cards`, `imports` | `ImportWorkspace`, `draftMerge.ts` | P02–P04 |
+| [Queued inference](import.md#durable-workflow) | `selection`, `stages`, `worker`, `queue_client` | `LocalCheckPanel` | P20, P21A/B |
+| [Evaluation](evaluation.md#replay-and-promotion) or manual exchange | `evaluation`, `selection_benchmark`, `prompt_exchange` | P28 provides an API. See `InterchangePanel` for editor patterns | P09, P28 |
+| [Food identity](spec.md#household-catalog) and [measurement](measurements.md#calculation-rules) | `ingredient_parser`, `catalog_routes`, `catalog`, `measurements`, `measurement_evidence` | `IngredientReview`, `Catalog`, `MeasurementPanel`, `MeasurementEvidencePanel` | P10–P12, P14 |
+| [Stock and shopping](spec.md#tracking-and-purchases) | `stock_routes`, `stock`, `stock_check`, `groceries` | `StockPanel`, `GroceryDraftPanel` | P16–P18 |
+| [Actions, plans and cooks](engineering.md#active-behavior) | `engineering`, `cook_plan`, `cook_records` | `EngineeringEditor`, `CookPlanPanel`, `CookReviewPanel` | E01, P15, P19 |
+| [Learning and preferences](spec.md#learning-without-maintenance) | `observations`, `learning`, `learning_scoring` | `PreferencesPanel`, `QuickQuantity` | P25, P26, P29 |
+| [Persistence and recovery](architecture.md#persistence-and-integrity) | `database`, `persistence`, `backup` | Check the restored journey in its panel | P05, P26 |
+
+## Implement one behavior at a time
+
+Write the smallest failing public test. Make it pass using the existing path.
+Run the relevant [failure cases](testing.md#choose-the-test) before moving on.
+Apply only the sections below that the change touches.
+
+### Authenticated reads and writes
+
+- Start at [main.py](../../backend/platform_app/main.py) `create_app`. Follow
+  the neighboring route's request model and `Depends(authenticate)`. Derive
+  the user and household from the actor. Scope every referenced object,
+  including nested IDs and downloaded evidence. Use `read_transaction` for a
+  consistent multi-query snapshot.
+- For a retryable write, follow [save_recipe](../../backend/platform_app/recipes.py).
+  Within one `write_transaction(engine)`, check the actor's operation ID and
+  request fingerprint **before** comparing the current revision. A lost
+  response can leave a successful client's base revision stale. Return the
+  original result for an identical retry, respect removal or cancellation
+  markers, and reject different input under the same key.
+- For a new operation, recheck ownership, version and mutable constraints
+  inside the transaction. Pass the same connection to helpers. Commit the
+  effects, receipt and [observations](spec.md#learning-without-maintenance)
+  together. Use a stable event key per effect. Unknown alternatives are
+  `null`, a known empty set is `[]`. The transaction context owns rollback.
+- For edits, preserve stable IDs and immutable history. Keep display changes
+  separate from recipe revisions. When adding durable recipe references,
+  extend [history.dependencies](../../backend/platform_app/history.py)
+  and recheck [permanent removal](spec.md#archive-and-restore) on commit.
+
+### Schema changes
+
+Check the latest migration again after rebasing. Append the next migration
+in [database.py](../../backend/platform_app/database.py) or the feature's
+schema module. Update `CURRENT_SCHEMA_VERSION`, `SCHEMA_TABLES`, accepted
+versions and the ordered `open_database` upgrade path. A fresh file also
+runs that path. Keep prior migrations reproducible.
+
+Update [backup.py](../../backend/platform_app/backup.py) historical table
+sets and version lookup. Adding a table to the current set can accidentally
+require it in old backups. Prove both upgrade and restore with populated
+fixtures. Never reset a database to make a migration pass.
+
+### Browser changes
+
+Start in [main.tsx](../../frontend/src/platform/main.tsx). Use
+[api.ts](../../frontend/src/platform/api.ts) `request<T>("/recipes")` for
+JSON. It adds `/api` and the session token. Match the route's wire types,
+handle `RequestError`, and use the existing sign-out path on 401.
+Keep styles in `platform.css` and follow the [interaction contract](spec.md#interaction-contract).
+
+Retain the payload and operation ID across a lost response. Give a changed
+submission a new ID. Preserve edits on conflict, distinguish failed refresh
+from failed save, and prevent late responses from updating a different
+account or revision. Scope private drafts and clear them on sign-out.
+
+### Queued inference
+
+[Worker.tick](../../backend/platform_app/worker.py) currently reads import stages.
+[P22A1a](tickets/P22A1a.md) persists owner claims.
+[P22A1b](tickets/P22A1b.md) adds a second source of work for jobs tied to a
+proposal, evaluation run or conversion. Use its owner registry for new tasks.
+Keep selection and supplemental notes on the existing import path.
+
+Persist intent, release the transaction, perform bounded work, then verify
+the claim, revision and attempt before applying a result. Follow the
+[inference contract](import.md#inference-seam) for uncertain submission,
+cancellation and limits. Keep manual approval available. Use a controlled
+provider and [replayable scorer](evaluation.md#required-for-every-ai-capability)
+for each new AI capability.
+
+Finish with [verification and ticket evidence](testing.md#finish-the-ticket).

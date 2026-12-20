@@ -1,0 +1,40 @@
+# backend/platform_app
+
+Use the assigned [roadmap row](../../docs/platform/tickets/README.md), its handoff and the [platform contracts](../../docs/platform/README.md#shared-requirements-for-every-ticket). The parent app’s v1 file map and phase rules apply only to v1.
+
+Start at [main.create_app](main.py) for authentication, route wiring and the application engine. [from_environment](main.py) serves a configured installation. For tests use a temporary SQLite path and registration code.
+
+## Find a change
+
+Start with one row. Test links open the matching HTTP or pure fixture suite in `backend/tests/`.
+
+| Requirement | Python modules | Tests |
+| --- | --- | --- |
+| [Sign-in and recipe saves](../../docs/platform/spec.md#capture-and-edit) | [`main`](main.py), [`recipes`](recipes.py), [`persistence`](persistence.py), [`observations`](observations.py) | [P01](../tests/test_platform_p01.py) |
+| [History, forks and purge](../../docs/platform/spec.md#archive-and-restore) | [`history`](history.py), [`recipes`](recipes.py) | [P06](../tests/test_platform_p06.py) |
+| [Schema and staged restore](../../docs/platform/architecture.md#persistence-and-integrity) | [`database`](database.py), [`backup`](backup.py) | [P05](../tests/test_platform_p05.py), [P26](../tests/test_platform_p26.py) |
+| [Paste, URL and card review](../../docs/platform/import.md#from-noisy-html-to-a-draft) | [`capture`](capture.py), [`public_url`](public_url.py), [`cards`](cards.py), [`imports`](imports.py) | [P02](../tests/test_platform_p02.py), [P03](../tests/test_platform_p03.py), [P04](../tests/test_platform_p04.py) |
+| [Queued verification](../../docs/platform/import.md#inference-seam) | [`stages`](stages.py), [`stage_schema`](stage_schema.py), [`selection`](selection.py), [`worker`](worker.py), [`queue_client`](queue_client.py) | [P20](../tests/test_platform_p20.py), [P21A](../tests/test_platform_p21a.py), [P21B](../tests/test_platform_p21b.py) |
+| [Offline scoring](../../docs/platform/evaluation.md#scorecard) | [`evaluation`](evaluation.py), [`selection_benchmark`](selection_benchmark.py), [`catalog_benchmark`](catalog_benchmark.py), [`ingredient_benchmark`](ingredient_benchmark.py) | [P09](../tests/test_platform_p09.py), [P10](../tests/test_platform_p10.py), [P12](../tests/test_platform_p12.py), [P20](../tests/test_platform_p20.py) |
+| [Interchange and manual prompts](../../docs/platform/measurements.md#interchange-v1) | [`interchange`](interchange.py), [`prompt_exchange`](prompt_exchange.py) | [P08](../tests/test_platform_p08.py), [P28](../tests/test_platform_p28.py) |
+| [Ingredient choices](../../docs/platform/measurements.md#required-examples) | [`ingredient_models`](ingredient_models.py), [`ingredient_parser`](ingredient_parser.py) | [P10](../tests/test_platform_p10.py) |
+| [Units and evidence](../../docs/platform/measurements.md#calculation-rules) | [`measurements`](measurements.py), [`measurement_evidence`](measurement_evidence.py) | [P11](../tests/test_platform_p11.py), [P11_review](../tests/test_platform_p11_review.py), [P12_evidence](../tests/test_platform_p12_evidence.py), [P14](../tests/test_platform_p14.py) |
+| [Household foods](../../docs/platform/spec.md#household-catalog) | [`catalog_routes`](catalog_routes.py), [`catalog`](catalog.py), [`catalog_schema`](catalog_schema.py), [`catalog_values`](catalog_values.py), [`catalog_seed`](catalog_seed.py) | [P12](../tests/test_platform_p12.py), [P29_knowledge](../tests/test_platform_p29_knowledge.py) |
+| [Stock and tracking](../../docs/platform/spec.md#tracking-and-purchases) | [`stock_routes`](stock_routes.py), [`stock`](stock.py), [`stock_settings`](stock_settings.py), [`stock_packages`](stock_packages.py), [`stock_schema`](stock_schema.py) | [P16](../tests/test_platform_p16.py), [P29](../tests/test_platform_p29.py) |
+| [Plans and availability](../../.scratch/engineering-recipes-and-meals/spec.md#meal-composition-and-inventory) | [`cook_plan`](cook_plan.py), [`stock_check`](stock_check.py) | [P15](../tests/test_platform_p15.py), [P17](../tests/test_platform_p17.py) |
+| [Shopping and receipts](../../docs/platform/spec.md#tracking-and-purchases) | [`groceries`](groceries.py), [`grocery_schema`](grocery_schema.py) | [P17](../tests/test_platform_p17.py), [P18](../tests/test_platform_p18.py) |
+| [Actions and completion](../../docs/platform/engineering.md#active-behavior) | [`engineering`](engineering.py), [`cook_records`](cook_records.py) | [E01](../tests/test_platform_e01.py), [P19](../tests/test_platform_p19.py) |
+| [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
+
+## Boundaries
+
+- Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. In `write_transaction` check the operation receipt before stale versions, then write effects, observations and receipt on the same connection.
+- Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Update [database.py](database.py) and [backup.py](backup.py) together for forward migrations.
+- Keep HTTP and model work outside transactions. [Worker.tick](worker.py) handles import selection and notes. [P22A1](../../docs/platform/tickets/P22A1.md) owns the future extension. Use the [fake queue](../tests/fake_queue.py) for tests.
+- Use [platform_browser_server.py](../tests/platform_browser_server.py) for isolated signed-in browser tests. Keep v1 data untouched.
+
+## Verify
+
+From `backend/` run `uv run pytest tests/test_platform_p01.py` with the relevant suite substituted. Run `uv run pytest` for the backend pass.
+
+[Implementation rules](../../docs/platform/implementation.md#ticket-conventions) · [Isolated fixtures](../../docs/platform/testing.md#fixture-rules) · [Required suites and evidence](../../docs/platform/testing.md#finish-the-ticket)

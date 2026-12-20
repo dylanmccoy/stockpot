@@ -1,6 +1,6 @@
 # Recipe platform plan
 
-18 December 2026 · Specification and backlog only · No implementation started
+[Backend map](../../backend/platform_app/AGENTS.md) · [Frontend map](../../frontend/src/platform/AGENTS.md) · [Implementation guide](implementation.md) · [Test commands](testing.md) · [Ticket order](tickets/README.md)
 
 **First internal milestone** — Save a noisy webpage as an editable traditional recipe with its source, grouped ingredients and complete ordered steps. The first four [tickets](tickets/README.md) demonstrate this without inference, inventory setup or engineering conversion.
 
@@ -21,12 +21,15 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | [Import and inference](import.md) | Source acquisition, validation, queued jobs and review |
 | [Evaluation and improvement](evaluation.md) | Datasets, scoring, replay and reviewed Codex-assisted improvements |
 | [Engineering and meals](engineering.md) | Coordinated cooking, retained scenarios and mapping of all 38 earlier issues |
-| [Roadmap and 41 tickets](tickets/README.md) | 37 through the readiness checkpoint and four conditional follow-ups |
+| [Roadmap](tickets/README.md) | Direct prerequisites, release passes and four conditional follow-ups |
 | [Separate local AI handoff](../local-ai-handoff.md) | Optional broker improvements owned by another project |
 
 These documents govern the next build. [Household privacy](../adr/0001-independent-households.md) remains in force. Earlier v1 plans describe existing behavior. The [engineering reconciliation](engineering.md) states which earlier requirements carry forward. The broker handoff creates no delivery dependency. Decisions about preferred libraries, migration tooling and numerical guardrails are initial engineering recommendations subject to evidence.
 
 ## Shared requirements for every ticket
+
+Use the [implementation guide](implementation.md) to locate the existing code
+and the [testing guide](testing.md) to choose fixtures, run checks and record evidence.
 
 - Work through the smallest usable path from a household action to a visible result. Keep incomplete capabilities explicitly unavailable. Do not run two competing inventory models or require a model to save a recipe.
 - Enforce sign-in and household ownership. Preserve original evidence and manual corrections. Version generated results and maintain a manual path. Never transfer data externally without the agreed action and disclosure.

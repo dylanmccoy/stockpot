@@ -1,9 +1,21 @@
 # backend/AGENTS.md
 
-Layered FastAPI app. Import direction is one-way:
+## Platform work
+
+[Backend platform map](platform_app/AGENTS.md) pairs each feature with source files, requirements and tests.
+
+Use [the platform plan](../docs/platform/README.md) and its ticket contracts.
+Start with the [platform file map](../docs/platform/implementation.md#find-the-existing-path),
+[transaction rules](../docs/platform/implementation.md#authenticated-reads-and-writes)
+and [platform tests](../docs/platform/testing.md).
+Use a fresh, separate database path with versioned migrations from the new
+baseline. Never reset a database as a side effect of model changes.
+
+## V1 maintenance
+
+The remaining sections apply only to v1. Import direction is one-way in `app/`.
 `config → database → models → schemas/routers → main`.
-Full architecture and the command table are in the root `AGENTS.md`; this file is
-the navigation map that keeps each `/implement` inside the smart zone.
+Full architecture and the command table are in the root `AGENTS.md`.
 
 ## Read only what the ticket cites
 
@@ -56,13 +68,6 @@ order and the R-7 rules: `.scratch/backend-v1/issues/README.md`.
 | `services/ingredient_parse.py` | Pure: pasted-line → structured ingredient. |
 | `services/inventory_math.py` | Pure calc layer for inventory / availability / grocery / cook (spec §4). |
 | `main.py` | Builds the `FastAPI` app, CORS, `include_router`; opt-in built-frontend serving when `Settings.frontend_dist` is set (`_mount_frontend`: entry doc + assets in ticket 01a, client-side-route fallback in 01b). Schema = a lifespan `Base.metadata.create_all()` — no migrations. |
-
-## Platform work
-
-Use [the platform plan](../docs/platform/README.md) and its ticket contracts.
-Use a fresh, separate database path with versioned migrations from the new
-baseline. Never reset a database as a side effect of model changes. The
-following historical v1 instructions apply only to v1 maintenance.
 
 ## V1 invariants
 
