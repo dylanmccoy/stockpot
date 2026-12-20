@@ -689,3 +689,99 @@ def test_unresolved_line_is_skipped_with_a_reason_while_others_credit(tmp_path):
         assert [(item["id"], item["reason"]) for item in body["skipped"]] == [
             (spice["id"], "Resolve the line before receiving it")]
         assert balance(client, auth, "food:flour") == "500"
+
+
+def set_mode(client, auth, food, mode):
+    body = {"operation_id": op(), "scope": "food", "target": food, "mode": mode}
+    preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
+    response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_token": preview.json()["token"]})
+    assert response.status_code == 200, response.text
+
+
+def test_line_needing_a_stock_count_is_skipped_while_others_credit(tmp_path):
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        for food, size in (("food:flour", "500"), ("food:butter", "250")):
+            quantity(client, auth, food, "0")
+            purchase_size(client, auth, food, "g", size)
+        r = recipe(client, auth, [
+            ("800 g flour", [choice("Wheat flour", "flour", "800")], False),
+            ("250 g butter", [choice("Butter", "butter", "250")], False),
+        ])
+        current = mark(client, auth, draft(client, auth, r))
+        flour, butter = line_for(current, "food:flour"), line_for(current, "food:butter")
+        set_mode(client, auth, "food:flour", "presence")
+        set_mode(client, auth, "food:flour", "quantity")
+
+        response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}, {"id": butter["id"], "packages": 1}])
+        assert response.status_code == 200, response.text
+        received = response.json()
+        assert received["skipped"] == [{"id": flour["id"], "food": "Wheat flour",
+                                        "reason": "Count this stock before receiving it"}]
+        assert balance(client, auth, "food:butter") == "250"
+        kept = line_for(received, "food:flour")
+        assert kept["selected"] is True and kept["receipts"] == []
+
+        # A tracking change moves the balance version without adding history, so read the live balance.
+        stock = client.get("/api/stock?view=all", headers=auth).json()
+        item = next(food for food in stock if food["id"] == "food:flour")
+        version = next(b["version"] for b in item["balances"] if b["unit"] == "g")
+        counted = client.post("/api/stock/change", headers=auth, json={
+            "operation_id": op(), "food_id": "food:flour", "action": "recalibrate", "expected_version": version,
+            "amount": "100", "unit": "g", "reason": "Count"})
+        assert counted.status_code == 200, counted.text
+        assert receive(client, auth, received, [{"id": flour["id"], "packages": 2}]).status_code == 200
+        assert balance(client, auth, "food:flour") == "1100"
+
+
+def test_presence_line_needing_a_check_is_skipped_while_others_credit(tmp_path):
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        checked = client.post("/api/stock/change", headers=auth, json={
+            "operation_id": op(), "food_id": "food:salt", "action": "recalibrate", "expected_version": 0,
+            "presence": "out", "reason": "Check"})
+        assert checked.status_code == 200, checked.text
+        quantity(client, auth, "food:butter", "0")
+        r = recipe(client, auth, [
+            ("salt", [choice("Salt", "salt", "5")], False),
+            ("250 g butter", [choice("Butter", "butter", "250")], False),
+        ])
+        current = mark(client, auth, draft(client, auth, r))
+        salt, butter = line_for(current, "food:salt"), line_for(current, "food:butter")
+        set_mode(client, auth, "food:salt", "quantity")
+        set_mode(client, auth, "food:salt", "presence")
+
+        response = receive(client, auth, current, [{"id": salt["id"]}, {"id": butter["id"], "amount": "250"}])
+        assert response.status_code == 200, response.text
+        assert [(s["id"], s["reason"]) for s in response.json()["skipped"]] == [
+            (salt["id"], "Count this stock before receiving it")]
+        assert balance(client, auth, "food:butter") == "250"
+
+
+def test_draft_stays_editable_after_receiving_an_unplanned_amount(tmp_path):
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:flour", "0")
+        r = recipe(client, auth, [("flour", [{"food": "Wheat flour", "food_id": "food:flour"}], False)])
+        current = draft(client, auth, r)
+        flour = line_for(current, "food:flour")
+        assert flour["unit"] is None and flour["purchase_amount"] is None
+        url = "/api/groceries/" + current["id"]
+
+        def save(version, **fields):
+            return client.put(url, headers=auth, json={"operation_id": op(), "version": version, "lines": [
+                {"id": flour["id"], "selected": False, "unit": "g", **fields}]})
+
+        current = save(current["version"], selected=True).json()
+        current = receive(client, auth, current, [{"id": flour["id"], "amount": "500"}]).json()
+        assert balance(client, auth, "food:flour") == "500"
+
+        unchanged = save(current["version"])
+        assert unchanged.status_code == 200, unchanged.text
+        version = unchanged.json()["version"]
+        assert save(version, purchase_amount="400").status_code == 422
+        planned = save(version, purchase_amount="800")
+        assert planned.status_code == 200, planned.text
+        assert line_for(planned.json(), "food:flour")["outstanding_amount"] == "300"
+        # Once an amount is planned, clearing it would hide what is still outstanding.
+        assert save(planned.json()["version"]).status_code == 422

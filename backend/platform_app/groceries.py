@@ -19,6 +19,9 @@ from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 
 
+NEEDS_COUNT = "Count this stock before receiving it"
+
+
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -287,21 +290,30 @@ def guard_received(line, unit, planned):
         raise HTTPException(422, "Received lines keep their unit and package size")
     if line.get("package_size") and planned["packages"] < line["received_packages"]:
         raise HTTPException(422, "Packages cannot drop below the packages already received")
+    if planned["purchase_amount"] is None and line.get("purchase_amount") is None:
+        return  # Nothing was planned, so there is no plan to undercut.
     amount = F(planned["purchase_amount"] or 0)
     if amount < F(line["received_amount"]):
         raise HTTPException(422, "Purchase cannot drop below the amount already received")
 
 
-def balance_version(c, household, food, unit, state, basis):
-    row = one(c, """SELECT version FROM stock_balances WHERE household_id=:h AND food_id=:f
-        AND unit=:u AND state=:s AND basis=:b""", h=household, f=food, u=unit, s=state, b=basis)
-    return row["version"] if row else 0
+def balance_row(c, household, food, unit, state, basis):
+    """The balance a receipt would credit. Presence items use the "presence" unit."""
+    return one(c, """SELECT version,stale FROM stock_balances WHERE household_id=:h AND food_id=:f
+        AND unit=:u AND state=:s AND basis=:b""", h=household, f=food, u=unit or "presence", s=state, b=basis)
+
+
+def needs_count(c, household, food, unit=None, state="", basis=""):
+    """A tracking change leaves the old balance stale. Stock refuses credits until it is counted."""
+    row = balance_row(c, household, food, unit, state, basis)
+    return bool(row and row["stale"])
 
 
 def credit(c, actor, operation_id, food, receipt, *, unit=None, state="", basis="", amount=None):
     """Add to one balance, or mark a presence item available when no unit is given."""
+    row = balance_row(c, actor["household_id"], food, unit, state, basis)
     return stock.change(c, actor, stock.Change(operation_id=operation_id, food_id=food, action="add",
-        expected_version=balance_version(c, actor["household_id"], food, unit or "presence", state, basis),
+        expected_version=row["version"] if row else 0,
         unit=unit or "g", state=state, basis=basis, amount=None if amount is None else str(amount),
         reason="Grocery receipt " + receipt))
 
@@ -309,7 +321,7 @@ def credit(c, actor, operation_id, food, receipt, *, unit=None, state="", basis=
 def receive_line(c, actor, operation_id, line, entry, receipt, now):
     """Return (receipt entry, None) when credited, or (None, reason) when the line stays outstanding.
 
-    Lines whose tracking no longer fits the draft are skipped, so one of them cannot block the others.
+    Lines whose tracking no longer fits the draft, or whose stock needs a count, are skipped so one cannot block the others.
     Input that contradicts the line's package or amount raises 422 and aborts the whole receipt.
     """
     food = line.get("food_id")
@@ -319,6 +331,8 @@ def receive_line(c, actor, operation_id, line, entry, receipt, now):
     if mode == "presence":
         if line.get("unit") or line.get("package_size") or line.get("purchase_amount"):
             return None, "Tracking changed; reload the draft"
+        if needs_count(c, actor["household_id"], food):
+            return None, NEEDS_COUNT
         if entry.packages is not None or entry.amount is not None:
             raise HTTPException(422, "Presence receipts record availability only")
         changed = credit(c, actor, operation_id, food, receipt)
@@ -330,6 +344,8 @@ def receive_line(c, actor, operation_id, line, entry, receipt, now):
     if not unit:
         return None, "Choose a purchase unit before receiving"
     state, basis = line.get("state") or "", line.get("basis") or ""
+    if needs_count(c, actor["household_id"], food, unit, state, basis):
+        return None, NEEDS_COUNT
     if line.get("package_size"):
         if entry.amount is not None:
             raise HTTPException(422, "Package receipts use a package count")
