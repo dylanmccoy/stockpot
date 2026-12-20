@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import "./playwright.headless";
 
 const apiPort = process.env.PLATFORM_TEST_API_PORT || "8019";
 const webPort = process.env.PLATFORM_TEST_WEB_PORT || "5179";

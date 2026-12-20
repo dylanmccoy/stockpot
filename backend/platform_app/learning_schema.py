@@ -1,4 +1,4 @@
-"""Version 12 learning storage and stable observation ordering."""
+"""Version 13 learning storage and stable observation ordering."""
 
 LEARNING_TABLES = frozenset({
     "learning_observation_order", "learning_rules", "learning_operations",
@@ -6,7 +6,7 @@ LEARNING_TABLES = frozenset({
     "learning_invalidations",
 })
 
-MIGRATION_12 = (
+MIGRATION_13 = (
     """CREATE TABLE learning_observation_order (
         sequence INTEGER PRIMARY KEY AUTOINCREMENT,
         observation_id TEXT NOT NULL UNIQUE REFERENCES observations(id) ON DELETE CASCADE
@@ -53,5 +53,5 @@ MIGRATION_12 = (
         capability TEXT NOT NULL, subject TEXT NOT NULL, value TEXT NOT NULL,
         PRIMARY KEY(household_id,owner_id,capability,subject)
     )""",
-    "UPDATE platform_version SET version = 12",
+    "UPDATE platform_version SET version = 13",
 )

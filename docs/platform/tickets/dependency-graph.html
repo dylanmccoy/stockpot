@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recipe ticket dependencies</title>
+<style>
+*{box-sizing:border-box}body{height:100vh;display:flex;flex-direction:column;margin:0;background:#101725;color:#e5edf8;font:15px system-ui,sans-serif}header{padding:20px 24px;border-bottom:1px solid #334155}h1{font-size:25px;margin:0 0 5px}p{margin:5px 0;color:#aab9cc}main{display:flex;flex:1;min-height:0}aside{width:295px;flex-shrink:0;padding:16px;border-right:1px solid #334155;overflow:auto}input,button,select{background:#1d293b;color:inherit;border:1px solid #475569;border-radius:7px;padding:8px;font:inherit}input{width:100%}button{cursor:pointer}button:hover,a:hover{color:#fff;border-color:#94a3b8}a{color:#91c8ff}#view{flex:1;min-width:0;overflow:auto;position:relative;background-color:#131d2d;background-image:radial-gradient(#344155 1px,transparent 1px);background-size:20px 20px}#bar{position:sticky;top:0;z-index:2;background:#172233ed;display:flex;gap:6px;align-items:center;padding:9px;flex-wrap:wrap;border-bottom:1px solid #334155}#canvas{display:block;margin:12px auto;overflow:visible}#list{margin-top:14px;display:grid;gap:5px}#list button{text-align:left;font-size:13px;padding:7px}#list button.active{border-color:#8cc9ff;background:#243e59}.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:#b8c5d6;margin-top:10px}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px}.node{cursor:pointer}.node:focus rect{stroke:white;stroke-width:3}.dim{opacity:.15}.edge{fill:none;stroke:#65758c;stroke-width:1.5}.hot{stroke:#8dccff;stroke-width:2.7}.up{stroke:#eab86a;stroke-width:2.7}.down{stroke:#74d6b0;stroke-width:2.7}#detail{margin:15px 0;padding:12px;background:#1a2638;border-radius:9px}h2{font-size:17px;margin:0 0 7px}h3{font-size:13px;margin:12px 0 5px;color:#b8c5d6}.chips{display:flex;gap:5px;flex-wrap:wrap}.chips button{font-size:12px;padding:4px 8px}small{color:#aab9cc}#zoomLabel{font-size:12px;min-width:40px;text-align:center}@media(max-width:700px){main{height:auto;display:block}aside{width:auto;max-height:300px;border-bottom:1px solid #334155}#view{height:70vh}}
+
+#sequence{max-width:980px;margin:0 auto;padding:20px 24px 50px}#sequence h2{font-size:22px}#sequence .batch{border:1px solid #334155;background:#182437;border-radius:10px;margin:14px 0;padding:14px}#sequence .batch h3{font-size:16px;color:#e5edf8;margin:0 0 10px}#sequence .entry{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin:5px 0;background:#202e42}#sequence .number{color:#aab9cc;min-width:30px;font-variant-numeric:tabular-nums}#sequence .entry span:last-child{margin-left:auto;font-size:12px;white-space:nowrap}#bar .viewToggle{border-color:#8cc9ff}#bar{gap:8px}#bar .separator{height:24px;border-left:1px solid #475569}
+</style>
+<header><h1>Ticket dependency graph</h1><p>41 tickets · arrows point from prerequisite to dependent</p><div class="legend"><span><i class="dot" style="background:#488dc7"></i>Platform</span><span><i class="dot" style="background:#9465c7"></i>Engineering</span><span><i class="dot" style="background:#ba8a35"></i>Release</span><span><i class="dot" style="background:#dcad62"></i>Prerequisites</span><span><i class="dot" style="background:#74d6b0"></i>Dependents</span></div><div id="summary" class="legend" aria-label="Filter by status"></div></header>
+<main><aside><input id="search" placeholder="Find ticket or title" aria-label="Find ticket"><label for="statusFilter"><small>Status filter</small></label><select id="statusFilter" style="width:100%;margin-top:5px"><option value="all">All statuses</option><option value="In review">In review</option><option value="Planned">Planned</option><option value="Deferred within this backlog">Deferred</option></select><div id="detail"></div><small>All tickets</small><div id="list"></div></aside><section id="view"><div id="bar"><button id="orderView" class="viewToggle">Topological order</button><button id="graphView">Graph</button><span class="separator"></span><span id="graphControls" style="display:contents"><button id="minus" aria-label="Zoom out">−</button><span id="zoomLabel"></span><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit graph</button><button id="reset">Show all paths</button><label><select id="mode" aria-label="Highlight mode"><option value="all">All related paths</option><option value="direct">Direct links only</option></select></label></span></div><svg id="canvas" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Directed ticket dependency graph"></svg><div id="sequence"></div></section></main>
+<script>
+const tickets=[{"id":"E01","title":"Author engineering actions and allocations","status":"Planned","deps":["P15","P06"]},{"id":"E02","title":"Read and refine engineering diagrams","status":"Planned","deps":["E01","P29"]},{"id":"E03","title":"Convert recipes and review image sources","status":"Planned","deps":["E01","P28","P21","P08"]},{"id":"E04","title":"Reuse components and prepared stock","status":"Planned","deps":["E01","P19"]},{"id":"E05","title":"Compose and shop for meals","status":"Planned","deps":["E04","P18"]},{"id":"E06","title":"Present grouped dishes and meals","status":"Planned","deps":["E02","E05"]},{"id":"E07","title":"Resume self-paced cooking","status":"Planned","deps":["E05","E02"]},{"id":"E08","title":"Coordinate guided cooking","status":"Planned","deps":["E07"]},{"id":"E09","title":"Complete meals and retain leftovers atomically","status":"Planned","deps":["E07","P19"]},{"id":"P01","title":"Save the first revision on a fresh database","status":"In review","deps":[]},{"id":"P02","title":"Capture and review pasted HTML or text","status":"In review","deps":["P01"]},{"id":"P03","title":"Extract real recipe cards and groups","status":"In review","deps":["P02"]},{"id":"P04","title":"Import a public URL safely","status":"In review","deps":["P03"]},{"id":"P05","title":"Back up and restore evidence","status":"In review","deps":["P02"]},{"id":"P06","title":"Compare revisions and create variants","status":"In review","deps":["P01"]},{"id":"P07","title":"Review a refreshed or regenerated recipe","status":"Planned","deps":["P04","P06"]},{"id":"P08","title":"Export and edit versioned YAML and JSON","status":"In review","deps":["P01"]},{"id":"P09","title":"Replay verified extraction examples","status":"In review","deps":["P03"]},{"id":"P10","title":"Interpret ingredient requirements","status":"In review","deps":["P08","P09"]},{"id":"P11","title":"Convert and display conventional units","status":"In review","deps":["P10"]},{"id":"P12","title":"Resolve foods through a household catalog","status":"In review","deps":["P10"]},{"id":"P13","title":"Merge and repair duplicate foods","status":"Planned","deps":["P26","E09"]},{"id":"P14","title":"Use package, yield and conversion evidence","status":"In review","deps":["P11","P12"]},{"id":"P15","title":"Resolve choices and scaling for one cook","status":"In review","deps":["P14"]},{"id":"P16","title":"Track food and recalibrate balances","status":"Planned","deps":["P12","P11"]},{"id":"P17","title":"Check stock and shop for the shortfall","status":"Planned","deps":["P15","P16"]},{"id":"P18","title":"Receive groceries and learn purchase sizes","status":"Planned","deps":["P17"]},{"id":"P19","title":"Record a cook and review its effects","status":"Planned","deps":["P17","P06"]},{"id":"P20","title":"Resume queued local inference","status":"Planned","deps":["P02"]},{"id":"P21","title":"Verify source selections independently","status":"Planned","deps":["P20","P09"]},{"id":"P22","title":"Resolve ambiguous food and measurement cases","status":"Planned","deps":["P21","P14"]},{"id":"P23","title":"Compare workflows and export datasets","status":"Planned","deps":["P21","P05"]},{"id":"P24","title":"Improve deterministic coverage with Codex","status":"Deferred within this backlog","deps":["R01"]},{"id":"P25","title":"Replay observations and rebuild preferences","status":"Planned","deps":["P18","P19"]},{"id":"P26","title":"Apply household defaults and weight-first display","status":"Planned","deps":["P25","P14"]},{"id":"P27","title":"Support rendered public pages","status":"Deferred within this backlog","deps":["R01"]},{"id":"P28","title":"Review portable manual prompt exchanges","status":"In review","deps":["P09"]},{"id":"P29","title":"Make contextual interactions accessible","status":"Planned","deps":["P17","P06"]},{"id":"P30","title":"Invoke an approved subscription CLI","status":"Deferred within this backlog","deps":["R01"]},{"id":"P31","title":"Configure retention by evidence category","status":"Deferred within this backlog","deps":["R01"]},{"id":"R01","title":"Verify the complete household release","status":"Planned","deps":["P07","P13","P22","P23","E03","E06","E08"]}];
+const byId=Object.fromEntries(tickets.map(t=>[t.id,t]));
+const next=Object.fromEntries(tickets.map(t=>[t.id,[]]));
+for(const t of tickets)for(const d of t.deps)next[d].push(t.id);
+const depth={};
+function level(id){return depth[id]??(depth[id]=byId[id].deps.length?1+Math.max(...byId[id].deps.map(level)):0)}
+tickets.forEach(t=>level(t.id));
+const rows=Array.from({length:Math.max(...Object.values(depth))+1},()=>[]);
+tickets.forEach(t=>rows[depth[t.id]].push(t.id));
+rows.forEach(r=>r.sort());
+const width=220,height=78,gap=24,step=128,pad=22,W=Math.max(...rows.map(r=>r.length))*(width+gap)-gap+pad*2,H=(rows.length-1)*step+height+pad*2;
+const pos={};
+function place(){rows.forEach((r,i)=>r.forEach((id,j)=>pos[id]={x:(W-(r.length*(width+gap)-gap))/2+j*(width+gap),y:pad+i*step}))}
+place();
+for(let pass=0;pass<6;pass++){
+ for(let i=1;i<rows.length;i++){
+  const score=id=>{const ps=byId[id].deps;return ps.length?ps.reduce((s,d)=>s+pos[d].x,0)/ps.length:pos[id].x};
+  rows[i].sort((a,b)=>score(a)-score(b)||a.localeCompare(b));place();
+ }
+}
+const svg=document.getElementById('canvas'),ns='http://www.w3.org/2000/svg';
+svg.setAttribute('viewBox',[0,0,W,H].join(' '));
+function el(tag,attrs,parent){let n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.appendChild(n);return n}
+const defs=el('defs',{},svg);
+for(const [id,c] of Object.entries({normal:'#65758c',up:'#eab86a',down:'#74d6b0'})){
+ let m=el('marker',{id:'arrow-'+id,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse'},defs);
+ el('path',{d:'M 0 0 L 10 5 L 0 10 z',fill:c},m);
+}
+const statusColors={'In review':'#f3bd68','Planned':'#9bb1ca','Deferred within this backlog':'#c4a5f0'};
+const shortStatus=s=>s==='Deferred within this backlog'?'Deferred':s;
+const filter=()=>document.getElementById('statusFilter').value;
+const matches=t=>filter()==='all'||t.status===filter();
+const edges=[],nodes={};
+for(const t of tickets)for(const d of t.deps){
+ const a=pos[d],b=pos[t.id],x1=a.x+width/2,y1=a.y+height,x2=b.x+width/2,y2=b.y;
+ const mid=y1+(y2-y1)/2;
+ const path=el('path',{d:'M '+x1+' '+y1+' C '+x1+' '+mid+' '+x2+' '+mid+' '+x2+' '+y2,class:'edge','marker-end':'url(#arrow-normal)'},svg);
+ edges.push({from:d,to:t.id,path});
+}
+function lines(s,max){let out=[''];for(const word of s.split(' ')){let i=out.length-1;if((out[i]+' '+word).trim().length>max&&out[i])out.push(word);else out[i]=(out[i]+' '+word).trim()}return out.slice(0,2).map((s,i)=>i===1&&out.length>2?s.slice(0,max-1)+'…':s)}
+for(const t of tickets){
+ const p=pos[t.id],c=t.id[0]==='E'?'#9465c7':t.id[0]==='R'?'#ba8a35':'#488dc7';
+ const g=el('g',{transform:'translate('+p.x+' '+p.y+')',class:'node',tabindex:0,role:'button','aria-label':t.id+' '+t.title},svg);
+ el('rect',{width,height,rx:8,fill:'#202e42',stroke:c,'stroke-width':1.8},g);
+ el('rect',{x:0,y:8,width:4,height:height-16,rx:2,fill:c},g);
+ let label=el('text',{x:12,y:17,fill:'#ffffff','font-size':13,'font-weight':700},g);label.textContent=t.id;
+ lines(t.title,30).forEach((s,i)=>{let n=el('text',{x:12,y:33+i*14,fill:'#c6d4e6','font-size':11.5},g);n.textContent=s});
+ let badge=el('text',{x:12,y:65,fill:statusColors[t.status],'font-size':11,'font-weight':650},g);badge.textContent=shortStatus(t.status);
+ let title=el('title',{},g);title.textContent=t.id+' — '+t.title+' · '+t.status;
+ g.onclick=()=>select(t.id);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(t.id)}};nodes[t.id]=g;
+}
+let selected=null,scale=1;
+function walk(id,adj,recursive){const found=new Set();function visit(x){for(const n of adj[x])if(!found.has(n)){found.add(n);if(recursive)visit(n)}}visit(id);return found}
+function select(id){
+ selected=id;const recursive=document.getElementById('mode').value==='all';
+ const up=id?walk(id,Object.fromEntries(tickets.map(t=>[t.id,t.deps])),recursive):new Set(),down=id?walk(id,next,recursive):new Set();
+ for(const t of tickets){let n=nodes[t.id];n.classList.toggle('dim',!!id&&t.id!==id&&!up.has(t.id)&&!down.has(t.id)||!matches(t));n.firstChild.setAttribute('stroke-width',t.id===id?4:1.8)}
+ for(const e of edges){
+ let u=id&&up.has(e.from)&& (up.has(e.to)||e.to===id),d=id&&down.has(e.to)&&(down.has(e.from)||e.from===id);
+ e.path.setAttribute('class','edge'+(u?' up':d?' down':'')+((id&&!u&&!d)||(filter()!=='all'&&(!matches(byId[e.from])||!matches(byId[e.to])))?' dim':''));e.path.setAttribute('marker-end','url(#arrow-'+(u?'up':d?'down':'normal')+')');
+ }
+ const panel=document.getElementById('detail');panel.replaceChildren();
+ if(!id){panel.textContent='Select a ticket to trace its prerequisites and dependents.'}
+ else{
+ const t=byId[id],h=document.createElement('h2');h.textContent=id+' — '+t.title;panel.append(h);
+ const status=document.createElement('p');status.textContent=t.status;status.style.color=statusColors[t.status];panel.append(status);
+ const link=document.createElement('a');link.href=id+'.md';link.textContent='Open ticket file';panel.append(link);
+ function chips(title,items){const h=document.createElement('h3');h.textContent=title;panel.append(h);const box=document.createElement('div');box.className='chips';panel.append(box);if(!items.length)box.textContent='None';for(const x of items){let b=document.createElement('button');b.textContent=x;b.onclick=()=>focusTicket(x);box.append(b)}}
+ chips('Direct prerequisites',t.deps);chips('Direct dependents',next[id]);let p=document.createElement('p');p.textContent=up.size+' upstream · '+down.size+' downstream'+(recursive?' (all levels)':' (direct only)');panel.append(p);
+ }
+ renderList();
+}
+function renderList(){const list=document.getElementById('list');list.replaceChildren();const q=document.getElementById('search').value.toLowerCase();for(const t of [...tickets].sort((a,b)=>a.id.localeCompare(b.id))){if(!matches(t)||!(t.id+' '+t.title).toLowerCase().includes(q))continue;let b=document.createElement('button');b.textContent=t.id+' · '+t.title;b.className=t.id===selected?'active':'';b.onclick=()=>focusTicket(t.id);list.append(b)}}
+function zoom(s){scale=Math.max(.12,Math.min(2.5,s));svg.style.width=W*scale+'px';svg.style.height=H*scale+'px';document.getElementById('zoomLabel').textContent=Math.round(scale*100)+'%'}
+function fit(){const v=document.getElementById('view');zoom(Math.min((v.clientWidth-30)/W,(v.clientHeight-80)/H,1));v.scrollTop=0;v.scrollLeft=0}
+document.getElementById('minus').onclick=()=>zoom(scale/1.25);document.getElementById('plus').onclick=()=>zoom(scale*1.25);document.getElementById('fit').onclick=fit;document.getElementById('reset').onclick=()=>select(null);document.getElementById('mode').onchange=()=>select(selected);document.getElementById('search').oninput=()=>{renderList();renderSequence()};
+function focusTicket(id){showView('graph');select(id);const v=document.getElementById('view'),p=pos[id];if(scale<.7)zoom(.85);v.scrollLeft=Math.max(0,(p.x+width/2)*scale-v.clientWidth/2);v.scrollTop=Math.max(0,(p.y+height/2)*scale-v.clientHeight/2)}
+function updateFilter(){renderSequence();const f=filter();if(selected&&!matches(byId[selected]))selected=null;select(selected);for(const b of document.querySelectorAll('#summary button'))b.style.borderColor=b.dataset.status===f?'#a8d7ff':'#475569'}
+const summary=document.getElementById('summary');
+for(const s of ['all','In review','Planned','Deferred within this backlog']){
+ const b=document.createElement('button');b.dataset.status=s;b.style.fontSize='12px';b.style.padding='5px 9px';
+ b.textContent=s==='all'?'All · '+tickets.length:shortStatus(s)+' · '+tickets.filter(t=>t.status===s).length;
+ if(s!=='all')b.style.color=statusColors[s];
+ b.onclick=()=>{document.getElementById('statusFilter').value=s;updateFilter()};summary.append(b);
+}
+document.getElementById('statusFilter').onchange=updateFilter;
+
+// Kahn's algorithm. Each batch contains tickets whose prerequisites are in earlier batches.
+function topologicalBatches(){
+ const degree=new Map(tickets.map(t=>[t.id,t.deps.length]));
+ let ready=tickets.filter(t=>degree.get(t.id)===0).map(t=>t.id).sort(), batches=[],seen=0;
+ while(ready.length){
+  batches.push(ready);seen+=ready.length;const following=[];
+  for(const id of ready)for(const d of next[id]){degree.set(d,degree.get(d)-1);if(degree.get(d)===0)following.push(d)}
+  ready=following.sort();
+ }
+ if(seen!==tickets.length)throw Error('Dependency cycle detected');
+ return batches;
+}
+const batches=topologicalBatches();
+function renderSequence(){
+ const panel=document.getElementById('sequence');panel.replaceChildren();
+ const heading=document.createElement('h2');heading.textContent='Topological order';panel.append(heading);
+ const intro=document.createElement('p');intro.textContent=tickets.length+' tickets in '+batches.length+' dependency batches. Tickets within a batch can be worked on in parallel when resources allow. Ties are sorted by ID.';panel.append(intro);
+ const query=document.getElementById('search').value.toLowerCase();let number=0;
+ batches.forEach((ids,index)=>{
+  const section=document.createElement('section');section.className='batch';
+  const title=document.createElement('h3');title.textContent='Batch '+(index+1)+' · '+ids.length+' '+(ids.length===1?'ticket':'tickets');section.append(title);
+  let visible=0;
+  for(const id of ids){
+   number++;const t=byId[id];if(!matches(t)||!(id+' '+t.title).toLowerCase().includes(query))continue;
+   visible++;
+   const b=document.createElement('button');b.className='entry';b.onclick=()=>focusTicket(id);
+   const n=document.createElement('span');n.className='number';n.textContent=String(number).padStart(2,'0');
+   const name=document.createElement('span');name.textContent=id+' · '+t.title;
+   const status=document.createElement('span');status.style.color=statusColors[t.status];status.textContent=shortStatus(t.status);
+   b.append(n,name,status);b.title='Prerequisites: '+(t.deps.join(', ')||'None');section.append(b);
+  }
+  if(visible)panel.append(section);
+ });
+ if(panel.children.length===2){const p=document.createElement('p');p.textContent='No tickets match the current filters.';panel.append(p)}
+}
+function showView(view){
+ const graph=view==='graph';
+ svg.style.display=graph?'block':'none';
+ document.getElementById('sequence').style.display=graph?'none':'block';
+ document.getElementById('graphControls').style.display=graph?'contents':'none';
+ document.querySelector('#bar .separator').style.display=graph?'block':'none';
+ document.getElementById('graphView').classList.toggle('viewToggle',graph);
+ document.getElementById('orderView').classList.toggle('viewToggle',!graph);
+ document.getElementById('view').scrollTop=0;
+}
+document.getElementById('orderView').onclick=()=>showView('order');
+document.getElementById('graphView').onclick=()=>{showView('graph');fit()};
+updateFilter();showView('order');fit();
+</script></html>
+
+

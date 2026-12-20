@@ -27,10 +27,12 @@ RETENTION_POLICY = "indefinite"
 from platform_app.catalog_schema import CATALOG_TABLES
 from platform_app.stock_schema import STOCK_TABLES
 from platform_app.grocery_schema import GROCERY_TABLES
+from platform_app.stage_schema import STAGE_TABLES
 
 from platform_app.learning_schema import LEARNING_TABLES
 
-SCHEMA_V11_TABLES = SCHEMA_TABLES - LEARNING_TABLES
+SCHEMA_V12_TABLES = SCHEMA_TABLES - LEARNING_TABLES
+SCHEMA_V11_TABLES = SCHEMA_V12_TABLES - STAGE_TABLES
 SCHEMA_V10_TABLES = SCHEMA_V11_TABLES - {"cook_reviews", "cook_records"}
 SCHEMA_V9_TABLES = SCHEMA_V10_TABLES - GROCERY_TABLES
 SCHEMA_V8_TABLES = SCHEMA_V9_TABLES - STOCK_TABLES
@@ -102,9 +104,13 @@ def _inspect_sqlite(
                 f"Unsupported platform schema version {db_version} (max supported: {max_supported_version})"
             )
 
-        required_tables = (SCHEMA_TABLES if db_version >= 12 else SCHEMA_V11_TABLES if db_version >= 11 else SCHEMA_V10_TABLES if db_version >= 10 else SCHEMA_V9_TABLES if db_version >= 9 else SCHEMA_V8_TABLES if db_version >= 8 else SCHEMA_V7_TABLES if db_version >= 7 else SCHEMA_V6_TABLES if db_version >= 6 else SCHEMA_V5_TABLES if db_version >= 5 else
-                           {1: SCHEMA_V1_TABLES, 2: SCHEMA_V2_TABLES, 3: SCHEMA_V3_TABLES,
-                            4: SCHEMA_V4_TABLES}.get(db_version))
+        required_tables = {
+            1: SCHEMA_V1_TABLES, 2: SCHEMA_V2_TABLES, 3: SCHEMA_V3_TABLES,
+            4: SCHEMA_V4_TABLES, 5: SCHEMA_V5_TABLES, 6: SCHEMA_V6_TABLES,
+            7: SCHEMA_V7_TABLES, 8: SCHEMA_V8_TABLES, 9: SCHEMA_V9_TABLES,
+            10: SCHEMA_V10_TABLES, 11: SCHEMA_V11_TABLES, 12: SCHEMA_V12_TABLES,
+            13: SCHEMA_TABLES,
+        }.get(min(db_version, CURRENT_SCHEMA_VERSION))
         if required_tables is None:
             raise RestoreError(f"Unsupported platform schema version {db_version}")
         missing = sorted(required_tables - tables)

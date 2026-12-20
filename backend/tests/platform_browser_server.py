@@ -1,14 +1,19 @@
 """Disposable loopback server for Playwright. Never uses a household database."""
 
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event, Thread
 
 import uvicorn
 
 from platform_app.main import create_app
 from platform_app.public_url import FetchError
+from platform_app.queue_client import Provider
+from platform_app.worker import Worker, run
 import platform_app.main as platform_main
+from tests.fake_queue import FakeQueue
 
 
 def fixture_fetch(url):
@@ -18,13 +23,33 @@ def fixture_fetch(url):
     raise FetchError("The page is blocked. Paste it instead.")
 
 
+def answer(queue, job):
+    """Select the lines between the fixture headings. A source saying HOLD stays queued."""
+    spans = json.loads(job["body"]["payload"]["messages"][1]["content"])
+    text = [span["text"] for span in spans]
+    if any("HOLD" in line for line in text) or "Ingredients" not in text or "Steps" not in text:
+        return
+    start, middle = text.index("Ingredients"), text.index("Steps")
+    queue.complete({"recipes": [{"title": 0, "ingredients": list(range(start + 1, middle)),
+                                 "steps": list(range(middle + 1, len(text)))}]},
+                   number=list(queue.jobs).index(job["id"]))
+
+
 def main():
     platform_main.fetch_public = fixture_fetch
     with TemporaryDirectory(prefix="stockpot-platform-browser-") as directory:
-        app = create_app(Path(directory) / "platform.sqlite", "p01-fixture")
+        database = Path(directory).resolve() / "platform.sqlite"
+        queue, stop = FakeQueue(), Event()
+        queue.on_submit = lambda job: answer(queue, job)
+        app = create_app(database, "p01-fixture", inference=Provider(queue.url))
+        worker = Thread(target=run, args=(Worker(app.state.engine, Provider(queue.url)), database, stop, 0.2))
+        worker.start()
         try:
             uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PLATFORM_TEST_API_PORT", "8019")))
         finally:
+            stop.set()
+            worker.join(15)
+            queue.close()
             app.state.engine.dispose()
 
 

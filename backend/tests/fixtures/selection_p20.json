@@ -1,0 +1,35 @@
+{
+  "version": "selection-v1",
+  "cases": [
+    {
+      "name": "complete",
+      "spans": ["Soup", "Ingredients", "1 cup water", "Salt", "Steps", "Simmer"],
+      "response": {"recipes": [{"title": 0, "ingredients": [2, 3], "steps": [5]}]},
+      "expected": {"outcome": "selected", "ingredients": [2, 3], "steps": [5]}
+    },
+    {
+      "name": "missed-ingredient",
+      "spans": ["Soup", "Ingredients", "1 cup water", "Salt", "Steps", "Simmer"],
+      "response": {"recipes": [{"title": 0, "ingredients": [2], "steps": [5]}]},
+      "expected": {"outcome": "selected", "ingredients": [2, 3], "steps": [5]}
+    },
+    {
+      "name": "advice-as-step",
+      "spans": ["Toast", "Bread", "Toast the bread", "My grandmother loved this"],
+      "response": {"recipes": [{"title": 0, "ingredients": [1], "steps": [2, 3]}]},
+      "expected": {"outcome": "selected", "ingredients": [1], "steps": [2]}
+    },
+    {
+      "name": "invented-line",
+      "spans": ["Toast", "Bread", "Toast the bread"],
+      "response": {"recipes": [{"title": 0, "ingredients": [1, 7], "steps": [2]}]},
+      "expected": {"outcome": "rejected", "ingredients": [1], "steps": [2]}
+    },
+    {
+      "name": "abstains",
+      "spans": ["Our new oven", "It arrived on Tuesday"],
+      "response": {"recipes": []},
+      "expected": {"outcome": "abstained", "ingredients": [], "steps": []}
+    }
+  ]
+}

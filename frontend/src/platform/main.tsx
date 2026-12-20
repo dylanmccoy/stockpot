@@ -287,8 +287,11 @@ export function App() {
           {!loaded && (
             <button onClick={() => void run(list)}>Load library</button>
           )}
-          {preferencesOpen ? <PreferencesPanel onClose={() => setPreferencesOpen(false)} onUnauthorized={clearSession} /> :
-              stockOpen ? <StockPanel onClose={() => setStockOpen(false)} /> : catalogOpen ? (
+          {preferencesOpen ? (
+            <PreferencesPanel onClose={() => setPreferencesOpen(false)} onUnauthorized={clearSession} />
+          ) : stockOpen ? (
+            <StockPanel onClose={() => setStockOpen(false)} />
+          ) : catalogOpen ? (
             <CatalogPanel onClose={() => setCatalogOpen(false)} onRecipe={id => void run(async () => {
               const recipe = await request<Recipe>("/recipes/" + id);
               clearDraft(); setCurrent(recipe);
@@ -720,7 +723,7 @@ export function App() {
               <h2>Recipe library</h2>
               <button type="button" onClick={() => setCatalogOpen(true)}>Food catalog</button>
               <button type="button" onClick={() => setStockOpen(true)}>Food stock</button>
-                <button type="button" onClick={() => setPreferencesOpen(true)}>Learning preferences</button>
+              <button type="button" onClick={() => setPreferencesOpen(true)}>Learning preferences</button>
               <label><input type="checkbox" checked={includeArchived} onChange={e => {
                 const checked = e.target.checked;
                 setIncludeArchived(checked);

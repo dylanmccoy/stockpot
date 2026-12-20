@@ -7,6 +7,8 @@ test("engineering actions save and reopen with prose and allocations", async ({ 
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).press("Enter");
+  // A key press, unlike a click, does not wait for registration to re-enable this.
+  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   await page.getByRole("button", { name: "New recipe" }).press("Enter");
   await page.getByLabel("Title").fill("Pancakes");
   await page.getByRole("button", { name: "Add ingredient" }).press("Enter");

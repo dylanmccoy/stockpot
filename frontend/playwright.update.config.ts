@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import "./playwright.headless";
 import {
   UPDATE_HANDOFF_FILE,
   UPDATE_REGISTRATION_CODE,
