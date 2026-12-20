@@ -642,3 +642,49 @@ def test_half_states_the_matching_quantity(client):
     auth = register(client)
     recipe = save(client, auth, butter_document(("Add half the butter.", "Stir in the rest.")))
     assert start(client, auth, recipe, butter_split(recipe, "50")).json()["blockers"] == []
+
+
+@pytest.mark.parametrize("step,typed", [
+    ("Add 50 g sugar and some of the butter.", {"quantity": "50"}),
+    ("Beat in 2 eggs and some of the butter.", {"quantity": "2"}),
+    ("Add 1/2 tsp salt and some of the butter.", {"fraction": "1/2"}),
+    ("Add 1/4 tsp salt and some of the butter.", {"quantity": "25"}),
+    ("Cut the onion in half and fry in some of the butter.", {"quantity": "50"}),
+    ("Stir in the half-and-half and some butter.", {"quantity": "50"}),
+    ("Melt some butter in a 10-inch skillet.", {"quantity": "10"}),
+    ("Rub some butter into the 2 cups flour.", {"quantity": "2"}),
+    ("Melt 50 g peanut butter.", {"quantity": "50"}),
+    ("Melt 2 tbsp butter.", {"quantity": "2"}),
+    ("Melt 1/2 cup butter.", {"quantity": "50"}),
+])
+def test_another_amount_in_the_step_does_not_state_a_split(client, step, typed):
+    auth = register(client)
+    recipe = save(client, auth, butter_document((step, "Then add the rest.")))
+    document = butter_split(recipe, first=None)
+    document["engineering"]["actions"][0]["inputs"][0].update(typed)
+    assert any("is not stated" in reason for reason in start(client, auth, recipe, document).json()["blockers"])
+
+
+@pytest.mark.parametrize("line,step,total,unit,split", [
+    ("200 g unsalted butter", "Melt 60g of the butter.", "200", "g", "60"),
+    ("200 g unsalted butter", "Melt 60 grams unsalted butter.", "200", "g", "60"),
+    ("3 tablespoons butter", "Melt 2 tbsp of the butter.", "3", "tbsp", "2"),
+])
+def test_an_amount_written_before_the_ingredient_is_stated(client, line, step, total, unit, split):
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Split", "ingredients": [{"text": line}],
+                                 "steps": [{"text": step}, {"text": "Use the rest."}]})
+    document = butter_split(recipe, split, total=total)
+    document["engineering"]["totals"][0]["unit"] = unit
+    assert start(client, auth, recipe, document).json()["blockers"] == []
+
+
+def test_counted_ingredient_amounts_are_read_for_warnings(client):
+    """Counts cannot be totalled yet, so this only shapes the draft's field flags."""
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Garlic", "ingredients": [{"text": "4 cloves garlic"}],
+                                 "steps": [{"text": "Mince 2 cloves of the garlic."}, {"text": "Use the rest."}]})
+    document = butter_split(recipe, "2", total="4")
+    document["engineering"]["totals"][0]["unit"] = "clove"
+    warnings = start(client, auth, recipe, document).json()["warnings"]
+    assert not [w for w in warnings if "is not stated" in w["message"]]
