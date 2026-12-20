@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
-import { request } from "./api";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { request, RequestError } from "./api";
 import type * as Api from "./api";
 import { PreferencesPanel } from "./PreferencesPanel";
 
@@ -111,4 +111,110 @@ test("changes a manual preference and switches learning independently", async ()
       screen.getByRole("checkbox", { name: "Enable learning" }),
     ).not.toBeChecked(),
   );
+});
+
+const loadedPreferences = {
+  capability: "food.choice",
+  scope: "personal",
+  enabled: true,
+  active_version: 1,
+  versions: [{ version: 1 }],
+  preferences: [
+    {
+      subject: "food:onion",
+      value: "food:yellow-onion",
+      candidate: null,
+      origin: "learned",
+      reason: "Previous comparable choices",
+      confidence: 1,
+      counts: { deliberate: 2, passive: 0 },
+    },
+  ],
+};
+
+afterEach(() => sessionStorage.removeItem("platform-token"));
+
+test("retains loaded preferences when the parent rerenders during a connection interruption", async () => {
+  vi.mocked(request)
+    .mockResolvedValueOnce(loadedPreferences)
+    .mockRejectedValueOnce(new TypeError("Offline"));
+  const { rerender } = render(
+    <PreferencesPanel onClose={vi.fn()} onUnauthorized={vi.fn()} />,
+  );
+  await screen.findByText("Previous comparable choices");
+  rerender(<PreferencesPanel onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Previous comparable choices")).toBeVisible();
+});
+
+test("ignores a delayed unauthorized response after the session changes", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  let reject!: (reason: Error) => void;
+  const pending = new Promise<never>((_, rejectRequest) => {
+    reject = rejectRequest;
+  });
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path.startsWith("/learning/preferences")) return loadedPreferences;
+    if (path === "/learning/reset") return pending;
+    throw new Error("Unexpected request");
+  });
+  const unauthorized = vi.fn();
+  const user = userEvent.setup();
+  render(<PreferencesPanel onClose={vi.fn()} onUnauthorized={unauthorized} />);
+  await screen.findByText("Previous comparable choices");
+  await user.click(screen.getByRole("button", { name: "Reset food:onion" }));
+  await user.click(screen.getByRole("button", { name: "Confirm reset" }));
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => {
+    reject(new RequestError("Sign in required", 401));
+  });
+  expect(unauthorized).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("platform-token")).toBe("bob");
+});
+
+test("does not expose a delayed export to a different session", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  let resolve!: (result: unknown) => void;
+  const pending = new Promise<unknown>((resolveRequest) => {
+    resolve = resolveRequest;
+  });
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path.startsWith("/learning/preferences")) return loadedPreferences;
+    if (path.startsWith("/learning/export")) return pending;
+    throw new Error("Unexpected request");
+  });
+  const unauthorized = vi.fn();
+  const user = userEvent.setup();
+  render(<PreferencesPanel onClose={vi.fn()} onUnauthorized={unauthorized} />);
+  await screen.findByText("Previous comparable choices");
+  await user.click(screen.getByRole("button", { name: "Export learning" }));
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => {
+    resolve({ observations: ["private"] });
+  });
+  expect(unauthorized).not.toHaveBeenCalled();
+  expect(
+    screen.queryByRole("link", { name: "Download JSON" }),
+  ).not.toBeInTheDocument();
+});
+
+test("keeps a confirmed learning change visible when its refresh fails", async () => {
+  let loads = 0;
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path.startsWith("/learning/preferences")) {
+      if (++loads === 1) return loadedPreferences;
+      throw new TypeError("Offline");
+    }
+    if (path === "/learning/control") return {};
+    throw new Error("Unexpected request");
+  });
+  const user = userEvent.setup();
+  render(<PreferencesPanel onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  await screen.findByText("Previous comparable choices");
+  await user.click(screen.getByRole("checkbox", { name: "Enable learning" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+  expect(
+    screen.getByRole("checkbox", { name: "Enable learning" }),
+  ).not.toBeChecked();
+  expect(screen.getByText("Previous comparable choices")).toBeVisible();
 });

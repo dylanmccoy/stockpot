@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { request, RequestError } from "./api";
 
 const capabilities = [
@@ -45,12 +45,6 @@ type Replay = {
   comparison: { active_version: number; score: { correct: number } };
 };
 
-function loadPreferences(capability: string) {
-  return request<Preferences>(
-    "/learning/preferences?capability=" + encodeURIComponent(capability),
-  );
-}
-
 export function PreferencesPanel({
   onClose,
   onUnauthorized,
@@ -73,6 +67,45 @@ export function PreferencesPanel({
   const [busy, setBusy] = useState(false);
   const pending = useRef(new Map<string, string>());
   const running = useRef(false);
+  const owner = useRef(sessionStorage.getItem("platform-token"));
+  const mounted = useRef(false);
+  const unauthorized = useRef(onUnauthorized);
+
+  useEffect(() => {
+    unauthorized.current = onUnauthorized;
+  }, [onUnauthorized]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const isCurrent = useCallback(
+    () =>
+      mounted.current &&
+      owner.current === sessionStorage.getItem("platform-token"),
+    [],
+  );
+
+  const ownedRequest = useCallback(
+    async <T,>(path: string, method?: string, body?: unknown) => {
+      if (!isCurrent()) throw new Error("Session changed");
+      const result = await request<T>(path, method, body);
+      if (!isCurrent()) throw new Error("Session changed");
+      return result;
+    },
+    [isCurrent],
+  );
+
+  const loadPreferences = useCallback(
+    (selected: string) =>
+      ownedRequest<Preferences>(
+        "/learning/preferences?capability=" + encodeURIComponent(selected),
+      ),
+    [ownedRequest],
+  );
 
   useEffect(() => {
     let active = true;
@@ -84,35 +117,39 @@ export function PreferencesPanel({
     setError("");
     void loadPreferences(capability)
       .then((result) => {
-        if (active) {
+        if (active && isCurrent()) {
           setData(result);
           setVersion(result.active_version);
         }
       })
       .catch((e) => {
-        if (active) {
-          if (e instanceof RequestError && e.status === 401) onUnauthorized();
+        if (active && isCurrent()) {
+          if (e instanceof RequestError && e.status === 401)
+            unauthorized.current();
           else setError(String(e));
         }
       });
     return () => {
       active = false;
     };
-  }, [capability, onUnauthorized]);
+  }, [capability, isCurrent, loadPreferences]);
 
   async function perform(action: () => Promise<void>) {
-    if (running.current) return;
+    if (running.current || !isCurrent()) return;
     running.current = true;
     setBusy(true);
     setError("");
     try {
       await action();
     } catch (e) {
-      if (e instanceof RequestError && e.status === 401) onUnauthorized();
-      else setError(String(e));
+      if (isCurrent()) {
+        if (e instanceof RequestError && e.status === 401)
+          unauthorized.current();
+        else setError(String(e));
+      }
     } finally {
       running.current = false;
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
@@ -120,7 +157,7 @@ export function PreferencesPanel({
     const signature = JSON.stringify([path, body]);
     const operation = pending.current.get(signature) ?? crypto.randomUUID();
     pending.current.set(signature, operation);
-    const result = await request<T>("/learning/" + path, "POST", {
+    const result = await ownedRequest<T>("/learning/" + path, "POST", {
       ...body,
       operation_id: operation,
     });
@@ -176,11 +213,11 @@ export function PreferencesPanel({
                 void perform(async () => {
                   try {
                     await post("control", { capability, enabled });
-                    await refresh();
                   } catch (e) {
-                    setData(previous);
+                    if (isCurrent()) setData(previous);
                     throw e;
                   }
+                  await refresh();
                 });
               }}
             />{" "}
@@ -372,7 +409,7 @@ export function PreferencesPanel({
             type="button"
             onClick={() =>
               void perform(async () => {
-                const result = await request<unknown>(
+                const result = await ownedRequest<unknown>(
                   "/learning/export?capability=" +
                     encodeURIComponent(capability),
                 );
