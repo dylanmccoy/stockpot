@@ -1,6 +1,6 @@
 # Recipe platform plan
 
-[Backend map](../../backend/platform_app/AGENTS.md) · [Frontend map](../../frontend/src/platform/AGENTS.md) · [Implementation guide](implementation.md) · [Test commands](testing.md) · [Ticket order](tickets/README.md)
+[Backend map](../../backend/platform_app/AGENTS.md) · [Frontend map](../../frontend/src/platform/AGENTS.md) · [Implementation guide](implementation.md) · [Test commands](testing.md) · [Ticket order](tickets/README.md) · [Decisions and gaps](followups.md)
 
 **First internal milestone** — Save a noisy webpage as an editable traditional recipe with its source, grouped ingredients and complete ordered steps. The first four [tickets](tickets/README.md) demonstrate this without inference, inventory setup or engineering conversion.
 
@@ -22,6 +22,7 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | [Evaluation and improvement](evaluation.md) | Datasets, scoring, replay and reviewed Codex-assisted improvements |
 | [Engineering and meals](engineering.md) | Coordinated cooking, retained scenarios and mapping of all 38 earlier issues |
 | [Roadmap](tickets/README.md) | Direct prerequisites, release passes and four conditional follow-ups |
+| [Decisions and gaps](followups.md) | Choices made during implementation, plus known bugs and gaps with their owners |
 | [Separate local AI handoff](../local-ai-handoff.md) | Optional broker improvements owned by another project |
 
 These documents govern the next build. [Household privacy](../adr/0001-independent-households.md) remains in force. Earlier v1 plans describe existing behavior. The [engineering reconciliation](engineering.md) states which earlier requirements carry forward. The broker handoff creates no delivery dependency. Decisions about preferred libraries, migration tooling and numerical guardrails are initial engineering recommendations subject to evidence.
@@ -37,7 +38,7 @@ and the [testing guide](testing.md) to choose fixtures, run checks and record ev
 - Cover changed user journeys with Vitest and signed-in Playwright against an isolated backend. Check saved state after reload, keyboard and phone use. Add deliberate visual inspection for diagrams, print and sticky layouts. Extend backup fixtures when persistence changes.
 - Include examples and a replayable scorer for each new AI capability. Keep evaluation effects separate from household data. Do not promote a parser rule based only on model agreement.
 - Capture the [observation contract](spec.md#learning-without-maintenance) wherever an action first ships. Test that retries record it once. Scoring and personalization arrive later.
-- Record changed contracts, evidence, limitations and dependencies in the ticket. The implementation session owns its review and revisions. Planning artifacts confer no permission to start development or reset data.
+- Record changed contracts, evidence and dependencies in the ticket. Record decisions, limitations and pre-existing bugs in the [register](followups.md) and link their IDs. A ticket is finished only when every acceptance criterion is met, no blocking review finding is open and its PR is ready. There are no waivers. The implementation session owns its review and revisions. Planning artifacts confer no permission to start development or reset data.
 
 ## Release checks
 

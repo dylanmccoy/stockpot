@@ -1,10 +1,11 @@
 ---
 name: implement
-description: Implement one Stockpot platform ticket from docs/platform/tickets, verify it, review it and open a ready PR.
+description: Implement one Stockpot platform ticket from docs/platform/tickets, verify it, review it and finish with a ready PR that passes every gate.
 ---
 
 Use the current host’s column throughout. Follow this project workflow once,
-even if a personal implement skill also loaded. Respect explicit user overrides.
+even if a personal implement skill also loaded. Respect explicit user overrides,
+except that nothing relaxes the [gates](#gates).
 
 | Task | Claude Code | Codex |
 | --- | --- | --- |
@@ -13,11 +14,28 @@ even if a personal implement skill also loaded. Respect explicit user overrides.
 | Spec reviewer | opus high | gpt-6.2-sol high |
 | Standards reviewer | sonnet high | gpt-6.2-sol high |
 | Second failed fix on one error | opus high | gpt-6.2-sol high |
-| Serious findings after two review rounds | fresh opus high | fresh gpt-6.3-astra high |
+| Blocking findings after two review rounds | fresh opus high | fresh gpt-6.3-astra high |
 
 Use the named review skill, never the built-in review command. For other skills
 below use the host’s native invocation. Report unavailable roles or tools.
 Never count an unperformed review as passed.
+
+## Gates
+
+The ticket is finished only when its PR is ready. A PR is ready only when all
+of these hold. There are no waivers or exceptions.
+
+- Every acceptance criterion is ticked with evidence. Partial, failed and
+  unverified all count as unmet.
+- Both reviews ran and no **blocking** finding is open. One closes only when
+  it is fixed and the reviewer confirms, or the reviewer withdraws it. The
+  implementer cannot close or exclude one alone.
+- Every behavior change since the review went back to the same reviewers.
+- Required checks pass.
+
+A draft PR is unfinished work. Keep working until every gate holds. Stop early
+only when progress needs something you cannot obtain or decide, then report
+the ticket as **not finished** with the exact blocker.
 
 ## Start one ticket
 
@@ -35,6 +53,11 @@ Never count an unperformed review as passed.
 3. Create and attach a dedicated worktree and branch from origin/main.
    Verify `git merge-base --is-ancestor origin/main HEAD` before editing.
    Reuse the assigned worktree on resume. Work only there.
+4. Before any code, complete the criteria and Ready check in
+   docs/platform/implementation.md. Have a fresh agent on the Spec reviewer's
+   model write or check them, never the implementer. Commit the result alone
+   as the **criteria commit** and continue. No approval is needed. The roadmap
+   lists tickets that started before this rule.
 
 ## Plan and implement
 
@@ -43,11 +66,18 @@ Never count an unperformed review as passed.
   for conventions and proof. Follow Read, Handoff, Files and Test examples
   to the relevant sections only. For engineering, apply engineering.md
   overrides before mapped issue checklists. Checked items still count.
-- Before coding, freeze a numbered `## Checklist` in the ticket. Map every
-  applicable rule, acceptance item, handoff and worked example to an expected
-  result and planned test or inspection. Reference existing items by ID.
-  Afterward only tick and attach evidence. Record omissions under `## Gaps`
-  and address applicable requirements without rewriting the checklist.
+- `## Acceptance` is the only checklist. Plan a test or inspection for each
+  criterion before coding. After the criteria commit only tick, attach
+  evidence or add a criterion. Never reword, merge, weaken or remove one.
+  Steps, handoffs and shared requirements still apply when no criterion
+  repeats them.
+- Log these in docs/platform/followups.md and link the ID from the ticket.
+  Do not add a `## Gaps` section.
+  - Open decision: pick a default, log it and continue. Stop and ask Dylan if
+    it contradicts a criterion.
+  - Pre-existing bug or gap: fix it if small and in code you are touching.
+    Otherwise log it. It blocks if a criterion depends on it.
+  - Unmet criterion: never log it there. It blocks this PR.
 - Follow the numbered steps one behavior at a time. Use codebase-design
   before adding a module, table or shared interface. Use the host’s TDD
   skill for behavior changes, failing test first. Reuse existing patterns.
@@ -67,26 +97,44 @@ Never count an unperformed review as passed.
    applicable verification after substantive fixes. Reuse evidence for
    unchanged code.
 3. Once implementation and checks pass, run the review skill with two fresh,
-   parallel reviewers on the same diff. Spec also audits checklist completeness.
-   Standards checks repository conventions. Batch supported fixes, explain
-   exclusions, reverify and return incremental changes to the same reviewers.
-   Repeat both full reviews only after substantial changes. Skip review of
-   tracker, typo or formatting-only updates.
-4. If serious issues survive two rounds, replace the unresolved review with
+   parallel reviewers on the same diff.
+   - Spec audits every criterion and its evidence against two baselines, the
+     ticket in the criteria commit and
+     `git show origin/main:docs/platform/tickets/<ID>.md`. A criterion reworded
+     or removed since the criteria commit is blocking. So is a requirement on
+     main that the criteria dropped or weakened.
+   - Standards checks repository conventions.
+   - Both label each finding **blocking** or **note** and list every blocking
+     one, whatever the report length. Unmet ticket requirements, bugs the diff
+     adds or worsens and broken documented rules block. Style opinions and
+     code smells are notes. Notes are optional. Pre-existing bugs follow the
+     logging rule above.
+4. Fix blocking findings in a batch and reverify. Dispute one by giving the
+   reviewer evidence. Return every fix commit to the same reviewers. If one is
+   unavailable, give a fresh reviewer the diff and prior findings. Repeat both
+   full reviews only after substantial changes. Skip review of tracker, typo
+   or formatting-only updates.
+5. If blocking findings survive two rounds, replace the unresolved review with
    a fresh agent from the last row. Give it the diff, failing evidence and
    prior findings. Obtain a root-cause diagnosis before editing, then have
    that agent verify the fix.
 
 ## Deliver
 
-- Record tested SHA, commands, results and evidence per acceptance and
-  checklist item. Leave unmet items unchecked with reasons. Include changed
-  contracts, gaps, limitations and downstream handoffs. Commit the ticket
-  with the work. Keep the roadmap and graph accurate. Only a merged PR
-  unlocks dependents.
+- Record tested SHA, commands, results and evidence per acceptance criterion.
+  Leave unmet criteria unticked with the reason. Include changed contracts,
+  review results, downstream handoffs and links to followups.md entries.
+  Commit the ticket and register with the work. Keep the roadmap and graph
+  accurate. Only a merged PR unlocks dependents.
 - Fetch origin again. Incorporate base changes, use resolving-merge-conflicts
-  if needed and reverify affected behavior. Use --force-with-lease only for
-  a rewritten ticket branch. Push and use the pr skill to open a ready PR
-  when required checks and reviews pass. Never merge or bypass checks.
-- Return PR link or blocker, base and head SHAs, verification, fixed and
-  excluded findings, and outstanding gaps.
+  if needed and reverify affected behavior. Return conflict resolutions that
+  change behavior to the reviewers. Use --force-with-lease only for a
+  rewritten ticket branch.
+- Push and use the pr skill. A draft PR may save progress or run CI. List its
+  unmet criteria and open blocking findings first in the body, then keep
+  working. Mark it ready only when every [gate](#gates) holds. Return it to
+  draft and resume work if one stops holding. Never merge or bypass checks.
+- Start the final report with **finished** (ready PR) or **not finished** and
+  the blocker. Opening a draft never counts as finished. Include the PR link,
+  base and head SHAs, verification, findings fixed or withdrawn, and new
+  followups.md IDs.

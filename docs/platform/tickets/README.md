@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-[Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Implementation](../implementation.md) · [Testing](../testing.md)
+[Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Decisions and gaps](../followups.md)
 
 At `origin/main` `8bba349`, **27 of 85 tickets merged**. Of 52 planned tickets, **7 are ready** and 45 await prerequisites. Six more are deferred. Assign one row per session. Recheck the branch before starting.
 
@@ -10,6 +10,10 @@ During future implementation coordination, create one clickable nested Codex ses
 
 ## Available at the merge snapshot
 
+Ready rows have their prerequisites merged. They can start without manual approval. Each session first completes the [criteria and Ready check](../implementation.md#criteria-and-ready-check).
+
+E02A1, E03A1, E04A1 and P22A1a started before this rule and may resume without a criteria commit. Their acceptance items on `origin/main` and every other gate still apply. E02A1 also needs its criteria expanded and committed before its fixes start.
+
 - [P07B — Regenerate one import stage](P07B.md)
 - [P22A1a — Persist and claim owned jobs](P22A1a.md)
 - [P23A1 — Compare frozen offline runs](P23A1.md)
@@ -17,6 +21,16 @@ During future implementation coordination, create one clickable nested Codex ses
 - [E03A1 — Review an engineering proposal](E03A1.md)
 - [E04A1 — Link existing recipe outputs](E04A1.md)
 - [R01A — Rehearse supervised worker recovery](R01A.md)
+
+## Schema versions
+
+`origin/main` is at version 14. Reserve the next number here in the ticket's criteria commit. Check open ticket PRs for numbers already taken. One ticket owns each number. Merge in this order. Mark the row merged when its PR lands.
+
+| Version | Ticket | State |
+| --- | --- | --- |
+| 15 | [P22A1a](P22A1a.md) | Reserved |
+| 16 | [E03A1](E03A1.md) | Reserved. Its branch still uses 15 |
+| 17 | [E02A1](E02A1.md) | Reserved. Its branch still uses 15 |
 
 ## Reading the splits
 
