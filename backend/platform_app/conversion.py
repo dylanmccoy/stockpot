@@ -28,11 +28,15 @@ NUMBER = re.compile(r"(?<![\d./])(?:(\d+)\s*(?=[¼½¾⅓⅔⅛⅜⅝⅞])|(\d+)
                     r"(\d+/[1-9]\d*|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])(\s*(?:hours?|hrs?|h)\b)?")
 COUNTS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
 # Amounts and times written out, rewritten as digits before NUMBER reads them. Order matters.
-SPELLED = [(r"\bhalf an hour\b", "30 minutes"), (r"\bquarter of an hour\b", "15 minutes"),
+SPELLED = [(r"\b(?:one at a time|one by one|in one go)\b", ""), (r"\bhalf(?: an)?[ -]hour\b", "30 minutes"), (r"\bquarter of an hour\b", "15 minutes"),
            (r"\ban hour and a half\b", "90 minutes"), (r"\ban hour\b", "1 hour"),
            (r"\bthree[ -]quarters\b", "3/4"), (r"\btwo[ -]thirds\b", "2/3"),
            (r"\b(?:a|one)[ -]quarter\b|\bquarter of\b", "1/4"), (r"\b(?:a|one)[ -]third\b|\bthird of\b", "1/3"),
-           *((rf"\b{word}\b", str(value)) for value, word in enumerate(COUNTS, 1))]
+           *((rf"\b{word}\b", str(value)) for value, word in enumerate(COUNTS, 1)),
+           (r"\b(\d+) and a half\b", r"\1.5")]
+# Times and temperatures, including ranges. Their numbers never state an ingredient amount.
+NOT_AMOUNT = re.compile(r"(?:\d[\d./]*\s*(?:-|–|to)\s*)?(?:\d+\s+)?\d[\d./]*[\s-]*"
+                        r"(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|days?|degrees?)\b|°\s*[CF]?)", re.I)
 
 
 class Create(StrictModel):
@@ -80,19 +84,27 @@ def keeps_wording(source, document):
     return before == after and all(not (a - b) for a, b in zip(original, proposed))
 
 
+def _digits(value):
+    for pattern, digits in SPELLED:
+        value = re.sub(pattern, digits, value, flags=re.I)
+    return value
+
+
+def stated_amounts(value):
+    """Numbers in source prose that can state how much of an ingredient to use."""
+    return stated_numbers(NOT_AMOUNT.sub(" ", _digits(value or "")))
+
+
 def stated_numbers(value):
     """Numbers written in source prose. Hours are also counted as minutes."""
     found = set()
-    value = value or ""
-    half = re.search(r"\bhalf\b", value, re.I)
-    for pattern, digits in SPELLED:
-        value = re.sub(pattern, digits, value, flags=re.I)
+    value = _digits(value or "")
     for whole_vulgar, whole_slash, number, hours in NUMBER.findall(value):
         amount = Fraction(VULGAR.get(number, number)) + int(whole_vulgar or whole_slash or 0)
         found.add(amount)
         if hours:
             found.add(amount * 60)
-    if half:
+    if re.search(r"\bhalf\b", value, re.I):
         found.add(Fraction(1, 2))
     return found
 
@@ -129,8 +141,11 @@ def _unstated(item, uses, totals, stated):
         return False
     fraction, number = share
     key = (item["source"], item["source_id"])
-    whole = uses[key] == 1 and number == (1 if fraction else totals.get(key[1]))
-    return not whole and number not in stated
+    total = totals.get(key[1])
+    whole = uses[key] == 1 and number == (1 if fraction else total)
+    # "Half the butter" states 50 g of a 100 g total.
+    portion = not fraction and total and number < total and number / total in stated
+    return not whole and not portion and number not in stated
 
 
 def invented_splits(source, document):
@@ -143,7 +158,7 @@ def invented_splits(source, document):
     uses = Counter((i["source"], i["source_id"]) for a in graph["actions"] for i in a["inputs"])
     saved = {(a["step_id"], i["source_id"], _share(i))
              for a in (source.get("engineering") or {}).get("actions", []) for i in a["inputs"]}
-    steps = {line["id"]: (number, stated_numbers(MARKER.sub("", line["text"])))
+    steps = {line["id"]: (number, stated_amounts(MARKER.sub("", line["text"])))
              for number, line in enumerate(source.get("steps", []), 1)}
     found = []
     for action in graph["actions"]:
@@ -182,7 +197,8 @@ def field_warnings(document):
     for position, action in enumerate(actions):
         base = "actions." + action["id"]
         label = action["label"]
-        stated = stated_numbers(MARKER.sub("", steps.get(action["step_id"], "")))
+        prose = MARKER.sub("", steps.get(action["step_id"], ""))
+        stated, amounts = stated_numbers(prose), stated_amounts(prose)
         linked = action["prerequisites"] or any(i["source"] == "output" for i in action["inputs"])
         if any(prior not in action_ids for prior in action["prerequisites"]):
             flag("dependency", base + ".prerequisites", label, "An earlier action is missing.")
@@ -207,7 +223,7 @@ def field_warnings(document):
                 flag("allocation", field, label, "The linked ingredient is missing.")
                 continue
             subject = f"{label} · {line['text']}"
-            if _unstated(item, uses, totals, stated):
+            if _unstated(item, uses, totals, amounts):
                 amount = item.get("quantity") or item.get("fraction")
                 flag("allocation", field, subject, f"{amount} is not stated in the source step.")
             elif uses[key] > 1 and _share(item) is None and not item.get("remainder"):
@@ -255,7 +271,7 @@ def blockers(source, document):
         _check_complete(document)
     except ValueError as exc:
         found.append(str(exc))
-    return found
+    return list(dict.fromkeys(found))
 
 
 def allocations(source, document):

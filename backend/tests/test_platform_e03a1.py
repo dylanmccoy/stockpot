@@ -606,3 +606,39 @@ def test_edit_racing_approval(client):
     assert sorted([edit.result().status_code, approval.result().status_code]) == [200, 409]
     number = recipe_now(client, auth, recipe)["number"]
     assert number == (2 if approval.result().status_code == 200 else 1)
+
+
+@pytest.mark.parametrize("step", ["Melt the butter for half an hour.", "Melt the butter for an hour and a half.",
+                                  "Add the butter one at a time."])
+def test_times_and_idioms_do_not_state_a_split(client, step):
+    auth = register(client)
+    recipe = save(client, auth, butter_document((step, "Then add the rest.")))
+    document = butter_split(recipe, first=None)
+    stated = {"quantity": "1"} if "one at" in step else {"fraction": "1/2"}
+    document["engineering"]["actions"][0]["inputs"][0].update(stated)
+    assert any("is not stated" in reason for reason in start(client, auth, recipe, document).json()["blockers"])
+
+
+def test_spelled_mixed_number_is_stated_and_reasons_are_unique(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Melt one and a half g butter.", "Stir in the rest.")))
+    assert start(client, auth, recipe, butter_split(recipe, "1.5")).json()["blockers"] == []
+    doubled = butter_split(recipe, "7", second="7")
+    doubled["engineering"]["actions"][1]["step_id"] = recipe["document"]["steps"][0]["id"]
+    reasons = start(client, auth, recipe, doubled, key="doubled").json()["blockers"]
+    assert len(reasons) == len(set(reasons))
+
+
+@pytest.mark.parametrize("step", ["Melt butter for 60 seconds.", "Melt butter at 60 °C.",
+                                  "Melt butter for 60-90 minutes.", "Melt butter in one go."])
+def test_times_and_temperatures_are_not_amounts(client, step):
+    auth = register(client)
+    recipe = save(client, auth, butter_document((step, "Stir in the rest.")))
+    document = butter_split(recipe, "1" if "one go" in step else "60")
+    assert any("is not stated" in reason for reason in start(client, auth, recipe, document).json()["blockers"])
+
+
+def test_half_states_the_matching_quantity(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Add half the butter.", "Stir in the rest.")))
+    assert start(client, auth, recipe, butter_split(recipe, "50")).json()["blockers"] == []
