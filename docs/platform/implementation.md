@@ -5,6 +5,41 @@ Start with the assigned [ticket or slice](tickets/README.md) and the
 Use this guide for code locations and [testing](testing.md) for proof.
 Use [install](install.md) only for a manual, isolated installation.
 
+## Criteria and Ready check
+
+Do both before any code. They need no manual approval. A fresh agent, not the
+implementer, writes or checks them. Commit the result alone as the first commit
+on the ticket branch. Push it and open a draft PR before any code. Reviewers
+compare later edits with that commit. Add this line under the ticket's
+**Status**.
+
+```md
+**Ready check** · <date> · against `<main SHA>`
+```
+
+1. **Criteria** — One assertion per box, each with an ID such as `P07B-A1`.
+   State the user action, expected result, worked examples with exact values,
+   error, ownership and retry rules, and what must not change. Cover the steps,
+   handoffs and [shared requirements](README.md#shared-requirements-for-every-ticket).
+   Keep every requirement already in the ticket. Log open choices with a
+   default in the [register](followups.md). Ask Dylan only when requirements
+   contradict each other. If the ticket already has such criteria, check them
+   instead of rewriting them. Add one unticked box for each
+   [shared criterion](acceptance.md#shared-criteria) that applies, such as
+   `P07B-S3`. List the IDs that do not apply on one line with the reason.
+2. **Ready check** — Run once direct prerequisites merge. Compare the criteria
+   with what those tickets shipped and with the register. Add
+   test names and paths, exact API fields, inherited limits and the
+   [reserved schema version](tickets/README.md#schema-versions).
+
+### Amend a criterion
+
+If a criterion proves wrong or impossible after the criteria commit, stop and
+ask Dylan. Change it only with his explicit approval, in a commit that contains
+nothing else and records the date, old wording and reason. That commit becomes
+the baseline for review. An amendment is not a waiver. The new criterion must
+still be met.
+
 ## Before editing
 
 1. Run `git fetch origin`. Create the ticket worktree from `origin/main`.
@@ -12,19 +47,23 @@ Use [install](install.md) only for a manual, isolated installation.
    Verify direct prerequisites against merged changes and tests when status
    labels are stale. A split parent indexes its slices. Implement only the assigned row.
 2. Read the ticket’s **Handoff** and the matching row below. Follow the
-   linked prerequisites for original evidence and limitations. For
+   linked prerequisites for original evidence and limitations. Check the
+   [register](followups.md) for entries this ticket owns. For
    engineering work, follow the [crosswalk](engineering.md#ticket-crosswalk)
    to the relevant original checklists. Apply the
    [superseding decisions](engineering.md#superseded-assumptions) first.
    Old issue statuses, dependencies and v1 implementations do not govern this build.
-3. Turn each acceptance item into a check before coding. Include the starting
-   fixture, action, visible result, persisted effects and test name. Name the
-   files to change and what remains with the next ticket. Record any choice the
-   spec leaves open. If a prerequisite is missing, name the missing behavior
-   and continue independent checks.
+3. Check that each acceptance criterion gives a starting fixture, action,
+   visible result, persisted effects and test name. The acceptance section is
+   the only checklist. Tick it, attach evidence or add a criterion. Reword or
+   remove one only through an [approved amendment](#amend-a-criterion). Name the files to change and
+   what remains with the next ticket. Log any choice the spec leaves open in
+   the [register](followups.md). If a prerequisite is missing, name the missing
+   behavior and continue independent checks. The ticket is not finished
+   while a criterion depends on it.
 
-For a changed API, pin the method, path, request, success and failure in
-the checklist. For example, P01 accepts
+For a changed API, the Ready check pins the method, path, request, success and
+failure in the acceptance criteria. For example, P01 accepts
 `POST /api/recipes` with `{"operation_id":"create-1","document":{"title":"Soup"}}`.
 Expect 201 with `id` and `revision_id`. Repeat the same request and expect the
 same IDs. Change the title under that key and expect 409 with no second recipe.
@@ -108,6 +147,15 @@ Apply only the sections below that the change touches.
   and recheck [permanent removal](spec.md#archive-and-restore) on commit.
 
 ### Schema changes
+
+Use the version [reserved in the roadmap](tickets/README.md#schema-versions).
+Reserve it in the criteria commit. Take the next number after that table on
+`origin/main` and in every open ticket PR, drafts included. Check again once
+your draft PR is open. If two PRs claim one number, the lower PR number keeps
+it. If the need for a migration appears later, reserve and push a number before
+writing it. If another ticket merges out
+of order, update the reservations before renumbering. Databases created on
+different unmerged branches are not interchangeable.
 
 Check the latest migration again after rebasing. Append the next migration
 in [database.py](../../backend/platform_app/database.py) or the feature's
