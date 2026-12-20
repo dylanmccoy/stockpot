@@ -55,12 +55,55 @@ BEFORE = re.compile(
     r"\b(?:up to|at least|at most|about|around|roughly|approximately|nearly|than|between)|~)\s*$", re.I)
 AFTER_AMOUNT = re.compile(rf"\s*{UNIT_TEXT}{JOINER}\s*(?:(?:about|around)\s+)?\d", re.I)
 AFTER_NAME = re.compile(rf"\s*(?:(?:per|each|every|apiece|or so|or more|or less)\b|{JOINER}\s*\d)", re.I)
+# Hedges, multipliers and alternatives can sit anywhere in a sentence, so all of it is read.
+SENTENCE_END = re.compile(r"[.!?](?=\s+[A-Z(\"']|\s*$)|[;\n]")
+NUM = r"(?:\d[\d./]*|[¼½¾⅓⅔⅛⅜⅝⅞])"
+# Times, temperatures and sizes. These numbers are never amounts of food.
+MEASURES = re.compile(
+    rf"(?:(?:about|around|roughly|another|a further)\s+)?(?<![\w./]){NUM}(?:\s*(?:-|–|to)\s*{NUM})?[\s-]*"
+    r"(?:°\s*[CF]\b|degrees(?:\s*[CF]\b)?|(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|cm|mm|inch(?:es)?)\b)", re.I)
+# Another amount in the same list: "25 g sugar and", "the flour (100 g)".
+ITEM = (rf"(?:{NUM}\s*(?:{UNIT_WORDS})\b\.?\s+(?:[a-z]+\s+){{0,2}}?[a-z]+|"
+        rf"(?:the\s+)?(?:[a-z]+\s+){{0,2}}?[a-z]+\s*\(\s*{NUM}\s*(?:{UNIT_WORDS})\b\.?\s*\))")
+JOIN = r"(?:,\s*(?:(?:and|then)\s+)?|\s+(?:and|then|plus|into|with)\s+)"
+LISTED_BEFORE = re.compile(rf"(?<!\bfor )(?<!\bper )(?<![\w./]){ITEM}(?:{JOIN})", re.I)
+LISTED_AFTER = re.compile(rf"{JOIN}{ITEM}(?=\s*(?:$|[).,;!?]|and\b))", re.I)
+# What may open a sentence before the amount: a place or a moment, one verb, an article.
+BOUND = (r"(?:over|under|above|below|than|within|beyond|past|exceed\w*|maximum|minimum|up|about|around|"
+         r"nearly|almost|roughly|approx\w*)")
+OPENING = re.compile(
+    r"\W*(?:(?:in|on|for|meanwhile)\b[^,;:\d]*,\s*)?(?:(?:then|and|now|next|first|finally)\s+)*"
+    r"(?:(?:(?:pour|spoon|drizzle|sprinkle|brush|scatter|grate|ladle)\s+(?:over|on)|"
+    rf"(?!{BOUND}\b)[a-z]+(?:\s+(?:in|out|on|together|through|with))?)\s+)?"
+    r"(?:(?:the|another|a further)\s+)?", re.I)
+DENY = re.compile(
+    r"\b(?:each|every|per|apiece|a time|both|twice|thrice|times|doubl\w*|tripl\w*|lots?|batch(?:es)?|"
+    r"additions?|portions?|halv\w*|divid\w*|split\w*|repeat\w*|again|more|less|fewer|about|around|"
+    r"roughly|approx\w*|nearly|almost|maybe|perhaps|or|even|up to|at (?:least|most)|give or take|"
+    r"generous\w*|scant\w*|heap\w*|odd|some|little|bit|optional\w*|taste|needed|if)\b|[~±]|(?:\d\s*|-)ish\b",
+    re.I)
+# Said anywhere in the step, these repeat what an earlier sentence did.
+REPEATED = re.compile(r"\b(?:each|every|per|apiece|a time|twice|thrice|times|repeat\w*|again|batch(?:es)?)\b", re.I)
 
 
-def _exact(text, start, unit_end, end):
-    """Whether the amount at text[start:unit_end], in a phrase ending at `end`, is one plain number."""
-    return not (BEFORE.search(text[:start]) or AFTER_AMOUNT.match(text, unit_end)
-                or AFTER_NAME.match(text, end))
+def _whole_sentence(text, start, phrase_start, end):
+    """Whether nothing else in the sentence changes the amount in text[phrase_start:end]."""
+    stops = [match.end() for match in SENTENCE_END.finditer(text) if match.end() <= phrase_start]
+    stop = SENTENCE_END.search(text, start)
+    prefix = MEASURES.sub(" ", text[stops[-1] if stops else 0:phrase_start])
+    suffix = MEASURES.sub(" ", text[end:max(end, stop.start() if stop else len(text))])
+    if DENY.search(prefix + " " + suffix) or REPEATED.search(text):
+        return False
+    prefix, suffix = LISTED_BEFORE.sub("", prefix), LISTED_AFTER.sub("", suffix)
+    return bool(OPENING.fullmatch(prefix)) and not re.search(NUM, prefix + " " + suffix)
+
+
+def _exact(text, match, unit_end):
+    """Whether the amount in this phrase is one plain number, taken once."""
+    start = match.start("amount")
+    return (not (BEFORE.search(text[:start]) or AFTER_AMOUNT.match(text, unit_end)
+                 or AFTER_NAME.match(text, match.end()))
+            and _whole_sentence(text, start, match.start(), match.end()))
 
 
 def _digits(text):
@@ -132,7 +175,7 @@ def _read(text, foods):
                 for match in re.finditer(form, text, re.I):
                     start = match.start("amount")
                     unit_end = match.end("unit") if match["unit"] else match.end("amount")
-                    if not _exact(text, start, unit_end, match.end()):
+                    if not _exact(text, match, unit_end):
                         continue
                     score = (len(match["name"]), len(match["name"].split()) - len(food.split()))
                     best = spots.get(start)
@@ -200,7 +243,7 @@ def _marked(line, passage, identity, foods):
         for shape in _passage_shapes(food):
             for match in named(shape):
                 unit_end = match.end("unit") if match["unit"] else match.end("amount")
-                if _exact(text, match.start("amount"), unit_end, match.end()):
+                if _exact(text, match, unit_end):
                     found[match.start("amount")] = (match["amount"], match["unit"])
     return list(found.values())
 
