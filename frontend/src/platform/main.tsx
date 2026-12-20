@@ -10,6 +10,7 @@ import {
   canonicalizeDraftGroups,
   groupTitle,
   reconcileDraftWithLatest,
+  adoptIdentities,
   request,
   RequestError,
   updateLineGroup,
@@ -25,6 +26,7 @@ import { QuickQuantity } from "./QuickQuantity";
 import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { CookPlanPanel } from "./CookPlanPanel";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
+import { ComponentLinks, ComponentSummary } from "./ComponentLinks";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
 type PendingSave = { signature: string; id: string; payload?: RecipeSavePayload };
@@ -95,10 +97,12 @@ export function App() {
     if (!signedIn || !document || !cacheRevision) return;
     const base = current?.document ?? empty();
     if (JSON.stringify(document) === JSON.stringify(base) && !saveReason && !pending.current) removePrivateDraft(cacheScope, cacheRevision);
-    else writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason, pending: pending.current });
+    else writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason, pending: pending.current, base: draftBase.current });
   }, [signedIn, document, cacheRevision, cacheScope, token, current, saveReason]);
   const running = useRef(false);
   const pending = useRef<PendingSave | null>(null);
+  // The saved document the draft's edits start from. It outlives the recipe on screen.
+  const draftBase = useRef<Document | undefined>(undefined);
   const [importing, setImporting] = useState(false);
   const [importId, setImportId] = useState<string | null>(null);
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
@@ -120,6 +124,7 @@ export function App() {
     setInterchange(null);
     setError("");
     pending.current = null;
+    draftBase.current = undefined;
   }
 
   function clearSession() {
@@ -205,7 +210,8 @@ export function App() {
     clearDraft();
     setCurrent(recipe);
     const revision = recipe?.revision_id ?? "new";
-    const cached = readPrivateDraft<{ document: Document; reason: string; pending?: PendingSave | null }>("recipe:" + (recipe?.id ?? "new"), revision, token);
+    const cached = readPrivateDraft<{ document: Document; reason: string; pending?: PendingSave | null; base?: Document }>("recipe:" + (recipe?.id ?? "new"), revision, token);
+    draftBase.current = cached ? cached.value.base : recipe?.document;
     setCacheRevision(cached?.revision ?? revision);
     setDocument(cached?.value.document ?? proposed ?? recipe?.document ?? empty());
     setSaveReason(cached?.value.reason ?? reason);
@@ -240,7 +246,7 @@ export function App() {
       base_revision: current?.revision_id ?? null,
     };
     operation.payload = payload;
-    if (cacheRevision && document) writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason, pending: operation });
+    if (cacheRevision && document) writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason, pending: operation, base: draftBase.current });
     let saved: Recipe;
     try {
       saved = await request<Recipe>(
@@ -251,7 +257,7 @@ export function App() {
     } catch (error) {
       if (error instanceof RequestError && error.status >= 400 && error.status < 500) {
         pending.current = null;
-        if (cacheRevision && document) writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason });
+        if (cacheRevision && document) writePrivateDraft(cacheScope, cacheRevision, token, { document, reason: saveReason, base: draftBase.current });
       }
       if (current && error instanceof RequestError && error.status === 409) {
         setLatest(await request<Recipe>("/recipes/" + current.id));
@@ -261,6 +267,9 @@ export function App() {
     if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
     pending.current = null;
     if (retryPrevious) {
+      draftBase.current = saved.document;
+      const sent = payload.document;
+      if (sent) setDocument(draft => draft && adoptIdentities(draft, sent, saved.document));
       setCurrent(saved); setCacheRevision(saved.revision_id); setLatest(saved);
       await list();
       return;
@@ -581,8 +590,9 @@ export function App() {
                     onClick={() => {
                       if (!document || latest.id !== current?.id) return;
                       setDocument(
-                        reconcileDraftWithLatest(document, latest.document),
+                        reconcileDraftWithLatest(document, latest.document, draftBase.current),
                       );
+                      draftBase.current = latest.document;
                       if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
                       setCacheRevision(latest.revision_id);
                       setCurrent(latest);
@@ -595,6 +605,8 @@ export function App() {
                 </section>
               )}
               <EngineeringEditor document={document} onChange={setDocument} />
+              <ComponentLinks key={current?.id ?? "new"} document={document} recipeId={current?.id}
+                onChange={setDocument} onUnauthorized={clearSession} />
               <label>Revision reason (optional)<input value={saveReason} onChange={e => setSaveReason(e.target.value)} /></label>
               {cacheRevision && <p role="status">{latest ? "Unsynced draft needs revision review." : "Draft changes are stored in this tab until saved."}</p>}
               <button disabled={busy || !!latest}>Save recipe</button>
@@ -706,6 +718,9 @@ export function App() {
                 );
               })()}
               <EngineeringSummary document={current.document} />
+              <ComponentSummary key={"links:" + current.id + ":" + current.revision_id} document={current.document}
+                onUnauthorized={clearSession}
+                onOpen={id => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + id)); })} />
               <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
                 onPropose={(draft, reason) => openEditor(current, draft, reason)} />
               <MeasurementPanel key={"measure:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}

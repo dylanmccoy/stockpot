@@ -168,8 +168,9 @@ export function EngineeringEditor({ document: doc, onChange }: {
         <p>Other actions depend on this action or its results. Repair those links before completing the graph.</p>}
       <button type="button" onClick={() => {
         const affected = graph.actions.filter(v => v.prerequisites.includes(a.id) ||
-          v.inputs.some(i => i.source === "output" && a.outputs.some(o => o.id === i.source_id)));
-        if (affected.length && !window.confirm("Affected actions: " + affected.map(v => v.label).join(", ") + ". Keep as draft for repair?")) return;
+          v.inputs.some(i => i.source === "output" && a.outputs.some(o => o.id === i.source_id))).map(v => v.label)
+          .concat((doc.components ?? []).filter(u => u.action_id === a.id).map(u => "linked " + u.label));
+        if (affected.length && !window.confirm("Affected actions: " + affected.join(", ") + ". Keep as draft for repair?")) return;
         update({ ...graph, complete: affected.length ? false : graph.complete, actions: graph.actions.filter(v => v.id !== a.id) });
       }}>Remove action</button>
     </fieldset>)}
@@ -177,7 +178,8 @@ export function EngineeringEditor({ document: doc, onChange }: {
       actions: [...graph.actions, { id: crypto.randomUUID(), step_id: doc.steps[0].id ?? "",
         label: "New action", prerequisites: [], inputs: [], outputs: [] }]
     })}>Add action</button>
-    <button type="button" onClick={() => onChange({ ...doc, engineering: null })}>Remove engineering graph</button>
+    <button type="button" onClick={() => onChange({ ...doc, engineering: null,
+      ...(doc.components ? { components: doc.components.map(({ action_id: _, ...use }) => use) } : {}) })}>Remove engineering graph</button>
   </fieldset>;
 }
 
