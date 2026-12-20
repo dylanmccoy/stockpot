@@ -730,6 +730,8 @@ def test_migrates_v11_database(tmp_path, queue):
             connection.exec_driver_sql("DROP TABLE " + table)
         connection.execute(text("DROP TABLE import_stages"))
         connection.exec_driver_sql("DROP TABLE household_measurement_settings")
+        connection.exec_driver_sql("DROP TABLE owned_job_grants")
+        connection.exec_driver_sql("DROP TABLE owned_jobs")
         connection.execute(text("UPDATE platform_version SET version = 11"))
     app.state.engine.dispose()
     backup = create_platform_backup(path, tmp_path / "old-backups")
@@ -884,6 +886,8 @@ def test_v12_backup_migrates_learning_without_losing_submitted_stage(tmp_path, a
         for table in LEARNING_TABLES:
             connection.exec_driver_sql("DROP TABLE " + table)
         connection.exec_driver_sql("DROP TABLE household_measurement_settings")
+        connection.exec_driver_sql("DROP TABLE owned_job_grants")
+        connection.exec_driver_sql("DROP TABLE owned_jobs")
         connection.exec_driver_sql("UPDATE platform_version SET version = 12")
     app.state.engine.dispose()
 
@@ -899,7 +903,7 @@ def test_v12_backup_migrates_learning_without_losing_submitted_stage(tmp_path, a
             restored_auth = {"Authorization": "Bearer " + login.json()["token"]}
             assert stage_of(restored_client, restored_auth, draft) == submitted
             with upgraded.state.engine.connect() as connection:
-                assert connection.exec_driver_sql("SELECT version FROM platform_version").scalar_one() == 14
+                assert connection.exec_driver_sql("SELECT version FROM platform_version").scalar_one() == 15
             queue.complete(ANSWER)
             drain(Worker(upgraded.state.engine, Provider(queue.url), clock=clock), clock)
             assert stage_of(restored_client, restored_auth, draft)["state"] == "complete"
