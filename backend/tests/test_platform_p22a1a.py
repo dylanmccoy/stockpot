@@ -213,7 +213,7 @@ def test_stale_tokens_cannot_publish(engine):
     run(engine, jobs.cancel, household_id="h1", job_id=cancelled, now=NOW + 1)
     assert run(engine, jobs.complete, household_id="h1", token=poll_c["claim_token"], owner_version=1, result={},
                now=NOW + 1) == "cancelled"
-    assert row(engine, cancelled)["result"] is None
+    assert (row(engine, cancelled)["state"], row(engine, cancelled)["result"]) == ("cancelled", None)  # A10
 
     expired = submitted_job(engine, owner="d")
     poll_d = claim(engine, now=NOW + 2)
@@ -229,6 +229,7 @@ def test_cancel_is_household_scoped(engine):
     queued = run(engine, enqueue)["id"]
     with pytest.raises(jobs.NotFound):
         run(engine, jobs.cancel, household_id="h2", job_id=queued, now=NOW)
+    assert row(engine, queued)["state"] == "queued"
     assert run(engine, jobs.cancel, household_id="h1", job_id=queued, now=NOW)["state"] == "cancelled"
 
     in_flight = submitted_job(engine, owner="flight")
@@ -260,9 +261,44 @@ def test_superseded_remote_work_stays_cancellable(engine):
     assert row(engine, job)["cancel_requested"] == 1
     poll = claim(engine, now=NOW + 1)
     assert (poll["id"], poll["kind"], poll["remote_id"]) == (job, "cancel", "remote-5")
-    # The remote job finishes first: no result is published and the attempt reaches a final state.
-    assert run(engine, jobs.complete, household_id="h1", token=poll["claim_token"], owner_version=1, result={}, now=NOW + 1) == "cancelled"
-    assert (row(engine, job)["state"], row(engine, job)["result"]) == ("cancelled", None)
+    # S4: a superseded result is a conflict and changes no row, even when the remote job finished.
+    with pytest.raises(jobs.StaleClaim):
+        run(engine, jobs.complete, household_id="h1", token=poll["claim_token"], owner_version=1, result={},
+            now=NOW + 1)
+    assert (row(engine, job)["state"], row(engine, job)["result"]) == ("submitted", None)
+    # The remote cancellation finalizes the superseded attempt.
+    run(engine, jobs.record_cancelled, household_id="h1", token=poll["claim_token"], now=NOW + 1)
+    assert row(engine, job)["state"] == "cancelled"
+
+
+def test_replaced_token_cannot_publish(engine):
+    job = submitted_job(engine, owner="replaced", remote="remote-r")
+    first = claim(engine, now=NOW + 1)
+    second = claim(engine, now=NOW + 1 + LEASE + 1)  # the first lease expired and was reclaimed
+    assert second["claim_token"] != first["claim_token"]
+    with pytest.raises(jobs.StaleClaim):
+        run(engine, jobs.complete, household_id="h1", token=first["claim_token"], owner_version=1, result={},
+            now=NOW + 1 + LEASE + 2)
+    assert (row(engine, job)["state"], row(engine, job)["result"]) == ("submitted", None)
+
+
+def test_superseded_remote_failure_is_refused(engine):
+    job = submitted_job(engine, owner="remote-fail", remote="remote-sf")
+    run(engine, enqueue, owner="remote-fail", version=2, digest="d2")
+    poll = claim(engine, now=NOW + 1)
+    with pytest.raises(jobs.StaleClaim):
+        run(engine, jobs.record_failed, household_id="h1", token=poll["claim_token"], now=NOW + 1, detail="x")
+    assert row(engine, job)["state"] == "submitted"
+
+
+def test_uncertain_on_cancelled_send_finishes_it(engine):
+    job = run(engine, enqueue, owner="cancel-uncertain")["id"]
+    token = claim(engine, now=NOW)["claim_token"]
+    run(engine, jobs.cancel, household_id="h1", job_id=job, now=NOW)
+    run(engine, jobs.uncertain, household_id="h1", token=token, now=NOW)
+    stored = row(engine, job)
+    assert (stored["state"], stored["problem"]) == ("cancelled", "remote_unconfirmed")
+    assert claim(engine, now=NOW + 10 * LEASE) is None
 
 
 def test_uncertain_only_from_sending(engine):
@@ -478,7 +514,7 @@ def test_expired_or_foreign_token_cannot_record_final_state(engine):
     with pytest.raises(jobs.StaleClaim):  # A12
         run(engine, jobs.record_cancelled, household_id="h1", token=poll["claim_token"],
             now=NOW + 1 + LEASE + 1)
-    with pytest.raises(jobs.StaleClaim):  # A13
+    with pytest.raises(jobs.NotFound):  # A13
         run(engine, jobs.record_cancelled, household_id="h2", token=poll["claim_token"], now=NOW + 1)
     assert row(engine, job)["state"] == "submitted"
 
@@ -504,6 +540,8 @@ def test_final_states_survive_reopen_and_restore(tmp_path):
     restored = open_database(Path(staged["target_path"]))
     try:
         assert (row(restored, cancelled)["state"], row(restored, failed)["state"]) == ("cancelled", "failed")  # A15
+        kept = [row(restored, cancelled), row(restored, failed)]
+        assert [(r["remote_id"], r["calls"]) for r in kept] == [("remote-k1", 1), ("remote-k2", 1)]  # S20
     finally:
         restored.dispose()
 
@@ -547,7 +585,7 @@ def test_foreign_household_cannot_touch_a_token(engine):
         lambda c: jobs.record_active(c, household_id="h2", token=token, now=NOW, seconds=1.0),
         lambda c: jobs.complete(c, household_id="h2", token=token, owner_version=1, result={}, now=NOW),
     ):
-        with pytest.raises(jobs.StaleClaim):
+        with pytest.raises(jobs.NotFound):  # S2: another household's token is not found
             with write_transaction(engine) as conn:
                 call(conn)
     assert dict(row(engine, job)) == before
@@ -635,5 +673,28 @@ def test_queued_jobs_and_grants_survive_reopen_and_restore(tmp_path):
         with read_transaction(restored) as conn:
             assert jobs.budget(conn, household_id="h1", owner_kind=OWNER_KIND, owner_id="queued-kept",
                                task="draft.check")["grants"] == 1
+    finally:
+        restored.dispose()
+
+
+def test_v14_backup_restores_and_upgrades_to_v15(tmp_path):
+    path = tmp_path / "platform.sqlite"
+    engine = open_database(path)
+    with write_transaction(engine) as conn:
+        conn.execute(text("INSERT INTO households (id) VALUES ('h1')"))
+    engine.dispose()
+    with sqlite3.connect(path) as raw:
+        raw.execute("DROP TABLE owned_job_grants")
+        raw.execute("DROP TABLE owned_jobs")
+        raw.execute("UPDATE platform_version SET version = 14")
+    created = create_platform_backup(path, tmp_path / "backups")
+    assert created["manifest"]["platform_db_version"] == 14
+    staged = stage_restore(created["manifest_path"], tmp_path / "restored" / "platform.sqlite")
+    restored = open_database(Path(staged["target_path"]))
+    try:
+        with read_transaction(restored) as conn:
+            assert conn.execute(text("SELECT version FROM platform_version")).scalar_one() == 15
+            assert conn.execute(text("SELECT count(*) FROM owned_jobs")).scalar_one() == 0
+            assert conn.execute(text("SELECT count(*) FROM households")).scalar_one() == 1
     finally:
         restored.dispose()

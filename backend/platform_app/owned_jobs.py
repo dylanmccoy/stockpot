@@ -168,8 +168,13 @@ def claim(conn, *, now, lease_seconds=LEASE_SECONDS):
 def _live(conn, token, now, household_id):
     row = _one(conn, "SELECT * FROM owned_jobs WHERE claim_token = :token AND household_id = :h",
                token=token, h=household_id)
-    if row is None or row["claim_expires"] is None or row["claim_expires"] <= now:
-        raise StaleClaim("The claim is unknown or expired.")
+    if row is None:
+        # A token that belongs to another household is not found; an unknown or replaced token is stale.
+        if _one(conn, "SELECT 1 AS found FROM owned_jobs WHERE claim_token = :token", token=token):
+            raise NotFound("No such job.")
+        raise StaleClaim("The claim is unknown or replaced.")
+    if row["claim_expires"] is None or row["claim_expires"] <= now:
+        raise StaleClaim("The claim is expired.")
     return row
 
 
@@ -194,6 +199,12 @@ def uncertain(conn, *, household_id, token, now):
     row = _live(conn, token, now, household_id)
     if row["state"] != "sending":
         raise StaleClaim("Only a submission in flight can become uncertain.")
+    if row["cancel_requested"]:
+        # A cancelled send has no retry path: it finishes here rather than waiting unclaimed.
+        conn.execute(text("""UPDATE owned_jobs SET state = 'cancelled', problem = 'remote_unconfirmed',
+            claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
+                     {"now": now, "id": row["id"]})
+        return
     conn.execute(text("""UPDATE owned_jobs SET state = 'uncertain', problem = 'uncertain_submission',
         claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
                  {"now": now, "id": row["id"]})
@@ -226,14 +237,15 @@ def complete(conn, *, household_id, token, owner_version, result, now):
     row = _live(conn, token, now, household_id)
     if row["state"] != "submitted":
         raise StaleClaim("Only an acknowledged submission can publish a result.")
+    current = _current_version(conn, row["household_id"], row["owner_kind"], row["owner_id"])
+    if row["input_version"] != owner_version or current != owner_version:
+        # A superseded attempt or a replaced owner version: a conflict, and no row changes.
+        raise StaleClaim("This result no longer applies to the current job.")
     if row["cancel_requested"]:
         conn.execute(text("""UPDATE owned_jobs SET state = 'cancelled', problem = 'finished_after_cancel',
             claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
                      {"now": now, "id": row["id"]})
         return "cancelled"
-    current = _current_version(conn, row["household_id"], row["owner_kind"], row["owner_id"])
-    if row["input_version"] != owner_version or current != owner_version:
-        raise StaleClaim("This result no longer applies to the current job.")
     conn.execute(text("""UPDATE owned_jobs SET state = 'complete', result = :result, claim_token = NULL,
         claim_expires = NULL, updated_at = :now WHERE id = :id"""),
                  {"result": encode(result), "now": now, "id": row["id"]})
@@ -253,8 +265,9 @@ def record_cancelled(conn, *, household_id, token, now):
 def record_failed(conn, *, household_id, token, now, detail):
     """The queue reported that the remote job failed. A final state with no result."""
     row = _live(conn, token, now, household_id)
-    if row["state"] != "submitted":
-        raise StaleClaim("Only an acknowledged job can record a remote failure.")
+    current = _current_version(conn, row["household_id"], row["owner_kind"], row["owner_id"])
+    if row["state"] != "submitted" or row["input_version"] != current:
+        raise StaleClaim("Only a current, acknowledged job can record a remote failure.")
     conn.execute(text("""UPDATE owned_jobs SET state = 'failed', problem = 'remote_failed', detail = :detail,
         claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
                  {"detail": detail, "now": now, "id": row["id"]})
