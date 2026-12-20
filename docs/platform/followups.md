@@ -1,6 +1,6 @@
 # Decisions and known gaps
 
-[Planning index](README.md) · [Ticket order](tickets/README.md) · [Implementation](implementation.md)
+[Planning index](README.md) · [Ticket order](tickets/README.md) · [Implementation](implementation.md) · [Approved acceptance criteria](acceptance.md)
 
 One register for choices that may change later and for problems outside the ticket that found them.
 
@@ -13,21 +13,29 @@ One register for choices that may change later and for problems outside the tick
 
 ## Decisions
 
-| ID | Choice made | Alternative | Why | Affects | Revisit when |
+| ID | Choice | Alternative | Why | Affects | Revisit when |
 | --- | --- | --- | --- | --- | --- |
-| E03A1-D1 | An ingredient split the source never states blocks approval | Flag it and let the cook approve | An invented amount would drive stock and schedules | Conversion approval, E03A2, E03A3 | E03A2's Ready check |
-| P22A1a-D1 | Continuing an owner extends calls and active time, not the three retries | Reset or extend retries too | Literal reading of the [inference seam](import.md#inference-seam), which sets three retries per failed task | Owned job budgets | P22A1b's Ready check |
-| P22A1a-D2 | Only submissions count as calls. Polls do not | Count every request | The limit is on inference calls, and a poll runs no inference | Owned job budgets | P22A1b's Ready check |
-| E04A1-D1 | Incompatible units and archived children are flagged, not refused | Refuse the save | The ticket asks to flag them before reuse | Linked recipes, E04B | E04B's Ready check |
-| E04A1-D2 | Old parent revisions also block purging a child | Check only the current parent revision | An old revision can be restored later | Permanent removal | First complaint that a child cannot be purged |
-| E04A1-D3 | Relabelling a use in an exported file drops its link and marks it for relinking | Keep the link by use ID | Exports omit household IDs, so the label is the only description of the target | Export and edit | First complaint about a lost link |
-| E02A1-D1 | Rest or wait is guessed from words in the action | Add a rest field to the graph | The graph has no rest field | Engineering table shading | E02A2's Ready check |
+| E02A1-D1 | Use explicit authored rest instructions for display. Schedule only recorded intervals. | Guess timing from keywords or diagram gaps | “Rest of the butter” gives no duration. | [Reading](tickets/E02A1.md#rest-instructions), [scheduling](tickets/E08A1a.md#timing-evidence) | E01 adds structured action types. |
+| E02A1-D2 | Reorder in the editor. Keep view switches temporary until the reader explicitly saves a preference. | Edit from the table or save every switch | [Presentation](engineering.md#active-behavior) separates reading, recipe edits and personal settings. | [Reader preferences](tickets/E02A1.md#reader-preferences), [layout](tickets/E02B2.md#acceptance) | The editor and reader share an editing mode. |
+| E03A1-D1 | Block invented splits. Accept exact compatible conversions or a reviewed source passage identifying the occurrence and amount. | Warn only or require a literal unit and word order | [Calculation rules](measurements.md#calculation-rules) preserve evidence and uncertainty. Confirmation cannot invent an amount. | [E03A1](tickets/E03A1.md), [manual exchange](tickets/E03A2.md#allocation-evidence), [local conversion](tickets/E03A3.md#source-evidence) | Supported measures or evidence types change. |
+| E03A2-D1 | Offer a separate draft against the latest revision after explicit comparison. Carry unchanged matches by stable ID and require conflict resolution. | Overwrite or silently retarget the existing review | [Source history](spec.md#capture-and-edit) preserves corrections and provenance. | [E03A2](tickets/E03A2.md#carry-corrections-to-the-latest-revision) | Revision or occurrence identity changes. |
+| P22A1a-D1 | Extend only the exhausted call or measured-time allowance for the confirmed owner and task. Keep the three-retry ceiling. | Reset all counters | [Inference limits](import.md#inference-seam) bound repeated failures. | [P22A1b](tickets/P22A1b.md#budgets), [import guards](tickets/P07B.md#continuation-boundaries) | The guard policy changes. |
+| P22A1a-D2 | Count every submission, including explicit same-attempt resubmission. Polls cost zero. | Count all queue traffic | Waiting for a remote job consumes no new inference. | [Recovery](tickets/P22A1b.md#recovery) | A poll can initiate new inference. |
+| P22A1a-D3 | P22A1a stores terminal cancellation and failure and refuses cancelled or superseded dispatch. P22A1b maps remote outcomes to those states. | Let the worker infer finality on each restart | A [durable attempt](import.md#durable-workflow) must survive lease expiry and restart. | [P22A1a](tickets/P22A1a.md), [worker checks](tickets/P22A1b.md#owned-job-recovery-after-restart) | Broker reconciliation changes. |
+| E04A1-D1 | Flag incompatible units and archived children on save. Keep links readable. Block new expansion until the path is usable and the current output reviewed. | Refuse to open the parent or silently scale | [Composition](engineering.md#active-behavior) allows repair before use. | [E04B](tickets/E04B.md#blocked-use-paths), [meal repair](tickets/E05A.md#acceptance) | Output compatibility changes. |
+| E04A1-D2 | Retained historical links block child purge. Recheck ownership on restore. | Check current parent heads only | [Archive and restore](spec.md#archive-and-restore) protects reproducible history. | [E04A1](tickets/E04A1.md), [restore checks](tickets/E04A2.md#linked-component-interchange) | A retention change removes the last reference. |
+| E04A1-D3 | Relabelling a use in an exported file drops its link and marks it for relinking | Keep the link by use ID | Exports omit household IDs, so the label is the only description of the target | Export and edit | Superseded by E04A1-D4 for in-place edits |
+| E04A1-D4 | Preserve the link by use ID on in-place relabel. Import copies with fresh IDs and explicit local relinking. | Match labels or trust exported IDs | [Interchange](measurements.md#interchange-v1) distinguishes edits from copies. | [E04A1](tickets/E04A1.md), [promotion](tickets/E04A2.md#linked-component-interchange), [release](tickets/R01C2.md#recovery-across-features) | Interchange gains portable component identities. |
 
 ## Bugs and gaps
 
-| ID | Problem | How to reproduce | Found in | Owning ticket or trigger | Status |
+These are reports from the reviewed branches. The owner fixes the original behavior. Later checks exercise it again through a different user journey.
+Close each entry only with a passing reproduction on the integrated revision.
+
+| ID | Problem | How to reproduce | Found in | Owning ticket | Status |
 | --- | --- | --- | --- | --- | --- |
-| E03A1-G1 | Honest wording is blocked as an unstated split. Possible fix: unit conversion plus a "source states this" confirmation | Allocate 60 g from 100 g butter when the step says "the butter (60 g)". Also "a tablespoon of the oil", or "500 g flour" from a 1 kg total | [#197](https://github.com/dylanmccoy/stockpot/pull/197) | E03A2 | Open |
-| E03A1-G2 | Edits cannot be carried to a newer recipe revision | Edit a draft, save the recipe elsewhere, then approve. It returns 409 and keeps the edits, but a new draft starts from the saved recipe and they must be copied by hand | [#197](https://github.com/dylanmccoy/stockpot/pull/197) | E03A3. Decide at its Ready check, since it already merges proposals with user edits | Open |
-| E04A1-G1 | A pasted prompt response that drops a link shows no relink warning. The API returns `unlinked_components_count`, but no screen shows it for prompt responses | Relabel a linked use in the response, then validate it | [#196](https://github.com/dylanmccoy/stockpot/pull/196) | E03A2, which builds that screen | Open |
-| P22A1a-G1 | A remote job failure cannot be recorded. There is no failed state | Acknowledge a job, then have the provider report failure | [#195](https://github.com/dylanmccoy/stockpot/pull/195) | P22A1b | Open |
+| E03A1-G1 | Wording can block supported amounts or assign them to the wrong food. | Try “the butter (60 g)”, “a tablespoon of the oil” and 500 g from 1 kg. Check that “50 g butter cookies” supplies no butter allocation. | [#197](https://github.com/dylanmccoy/stockpot/pull/197) | [E03A1](tickets/E03A1.md) | Open. Verify before dependent conversions. [Regression cases](tickets/E03A2.md#allocation-evidence) |
+| E03A1-G2 | Corrections cannot follow a newer source revision. | Correct a duration, edit the source on a second device, then try to reuse the correction after the conflict. | [#197](https://github.com/dylanmccoy/stockpot/pull/197) | [E03A2](tickets/E03A2.md#carry-corrections-to-the-latest-revision) | Open. [Cross-device check](tickets/R01C2.md#recovery-across-features) |
+| E04A1-G2 | An in-place relabel drops the child link. | Export YAML, edit only the use label, save against the original revision and open the child. | [#196](https://github.com/dylanmccoy/stockpot/pull/196) | [E04A1](tickets/E04A1.md) | Open. Verify before promotion. [Round trip](tickets/E04A2.md#linked-component-interchange) |
+| E04A1-G1 | Prompt approval can conceal a component that needs relinking. | Validate a response with an unresolved child. Check the preview’s `unlinked_components_count` against what the screen shows. | [#196](https://github.com/dylanmccoy/stockpot/pull/196) | [E03A2](tickets/E03A2.md#prompt-link-warnings) | Open. [Integrated check](tickets/R01C2.md#recovery-across-features) |
+| P22A1a-G1 | A remote job failure cannot be recorded. There is no failed state | Acknowledge a job, then have the provider report failure | [#195](https://github.com/dylanmccoy/stockpot/pull/195) | [P22A1a](tickets/P22A1a.md) for the failed state, [P22A1b](tickets/P22A1b.md#owned-job-recovery-after-restart) for the worker | Open. Verify both under P22A1a-D3. |
