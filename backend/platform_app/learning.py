@@ -194,9 +194,14 @@ def extract(connection, household, capability, key, event, identity):
         return Evidence(subject_key("accounting", context["food_key"], context["state"], context["basis"]),
                         event.result, None, None, event.time, event.choice, identity, unconstrained=True)
     if capability == "display.personal_units":
-        if event.source != "personal.units" or event.result not in ("original", "metric", "us"):
+        if event.source and event.source.startswith("display:"):
+            if not event.result:
+                return None
+            return Evidence(event.source, event.result, event.alternatives, None, event.time,
+                            event.choice, identity, unconstrained=True)
+        if event.source != "personal.units" or event.result not in ("original", "metric", "us", "weight_first"):
             return None
-        return Evidence("personal.units", event.result, ["original", "metric", "us"], "original",
+        return Evidence("personal.units", event.result, event.alternatives, "original",
                         event.time, event.choice, identity)
     if capability == "purchase.size":
         # Receipts record quantities purchased, not a choice of package size.
@@ -426,6 +431,13 @@ def override(connection, actor, payload):
         execute(connection, """INSERT INTO learning_overrides VALUES (:h,:o,:c,:s,:v)
             ON CONFLICT(household_id,owner_id,capability,subject) DO UPDATE SET value=excluded.value""",
             h=household, o=owner, c=payload.capability, s=payload.subject, v=payload.value)
+    if payload.capability == "display.personal_units" and payload.subject.startswith("display:"):
+        from datetime import timezone
+        from platform_app.observations import record
+        record(connection, payload.operation_id, "display.scoped", Observation(
+            actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+            action="display.personal_units", source=payload.subject, revision=None,
+            result=payload.value or "", choice="deliberate"))
     return {"capability": payload.capability, "subject": payload.subject, "value": payload.value}
 
 
@@ -479,7 +491,19 @@ def operation(connection, actor, payload, action, perform):
         if response.get("_deleted"):
             raise HTTPException(410, "This learning result was deleted")
         return response
+    capability = getattr(payload, "capability", None)
+    if action == "activate":
+        run = one(connection, "SELECT capability FROM learning_runs WHERE id=:id AND household_id=:h",
+                  id=payload.run_id, h=actor["household_id"])
+        capability = run["capability"] if run else None
+    before = None
+    if capability == "stock.tracking" and action in ("control", "override", "reset", "delete", "activate"):
+        from platform_app.stock_settings import tracking_snapshot
+        before = tracking_snapshot(connection, actor["household_id"])
     result = perform()
+    if before is not None:
+        from platform_app.stock_settings import record_mode_changes
+        record_mode_changes(connection, actor, before)
     execute(connection, "INSERT INTO learning_operations VALUES (:a,:op,:hash,:response)",
             a=actor["id"], op=payload.operation_id, hash=digest, response=encode(result))
     return result
@@ -661,6 +685,13 @@ def explain_preference(connection, actor, capability, subject, available=None, e
             manual = overrides(connection, household, owner, capability).get(subject)
             if manual:
                 return {**result, "value": manual, "origin": "manual", "reason": "Saved personal display unit"}
+            activity, kind, target = parse_subject(subject, "display", 3)
+            if kind == "food":
+                category = one(connection, "SELECT category_id FROM foods WHERE id=:id", id=target)
+                fallback = overrides(connection, household, owner, capability).get(
+                    subject_key("display", activity, "category", category["category_id"])) if category and category["category_id"] else None
+                if fallback:
+                    return {**result, "value": fallback, "origin": "manual_category", "reason": "Saved personal category display unit"}
         row = one(connection, "SELECT mode FROM personal_display_preferences WHERE user_id=:a", a=actor["id"])
         if row:
             return {**result, "value": row["mode"], "origin": "explicit_personal", "reason": "Saved personal units"}

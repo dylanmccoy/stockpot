@@ -208,3 +208,62 @@ def test_syndicated_candidates_and_comparable_measurements(tmp_path):
         run = replay(client, auth, "measurement.estimate")
         assert sorted(p["counts"]["deliberate"] for p in run["preferences"] if p["value"]) == [2]
         assert run["score"]["unknown"] == 1
+
+def test_tracking_learning_transitions_require_a_new_count(tmp_path):
+    with TestClient(create_app(tmp_path / "stale.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        for _ in range(2):
+            set_tracking(client, auth, "category", "category:herbs", "quantity")
+        set_tracking(client, auth, "category", "category:herbs", None)
+        response = client.post("/api/stock/change", headers=auth, json={"operation_id": op(),
+            "food_id": "food:cumin", "action": "recalibrate", "expected_version": 0,
+            "amount": "100", "unit": "g", "reason": "Count"})
+        assert response.status_code == 200
+        for enabled in (False, True):
+            response = client.post("/api/learning/control", headers=auth, json={
+                "operation_id": op(), "capability": "stock.tracking", "enabled": enabled})
+            assert response.status_code == 200
+        food = tracking(client, auth, "food:cumin")
+        assert food["mode"] == "quantity"
+        assert all(row["stale"] for row in food["balances"])
+        assert any(row["action"] == "mode" for row in client.get(
+            "/api/stock/history/food:cumin", headers=auth).json())
+
+def test_preferences_apply_with_explanations(tmp_path):
+    from tests.test_platform_p18 import quantity
+    with TestClient(create_app(tmp_path / "choices.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:yellow-onion", "100")
+        quantity(client, auth, "food:red-onion", "100")
+        response = client.post("/api/learning/override", headers=auth, json={
+            "operation_id": op(), "capability": "food.choice", "subject": "food:onion",
+            "value": "food:yellow-onion"})
+        assert response.status_code == 200
+        r = recipe(client, auth, [("100 g onion", [choice("Onion", "onion")], False)])
+        plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
+        assert plan["stock_check"]["rows"][0]["food_id"] == "food:yellow-onion"
+        assert plan["stock_check"]["rows"][0]["food_preference"]["origin"] == "manual"
+        assert plan["stock_check"]["rows"][0]["food_preference"]["reason"]
+
+def test_trust_and_display_survive_backup(tmp_path):
+    from platform_app.backup import create_platform_backup, stage_restore
+    db = tmp_path / "backup-source.sqlite"
+    app = create_app(db, "fixture")
+    with TestClient(app) as client:
+        auth = register(client, "alice")
+        assert client.post("/api/preferences/trusted-estimates", headers=auth, json={
+            "operation_id": op(), "enabled": True}).status_code == 200
+        assert client.post("/api/learning/override", headers=auth, json={
+            "operation_id": op(), "capability": "display.personal_units",
+            "subject": 'display:["cooking","food","food:flour"]', "value": "kg"}).status_code == 200
+    app.state.engine.dispose()
+    backup = create_platform_backup(db, tmp_path / "backups")
+    restored = tmp_path / "restored.sqlite"
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 14
+    with TestClient(create_app(restored, "fixture")) as client:
+        login = client.post("/api/login", json={"username": "alice", "password": "password123"})
+        auth = {"Authorization": "Bearer " + login.json()["token"]}
+        assert client.get("/api/preferences/trusted-estimates", headers=auth).json()["enabled"]
+        r = flour_recipe(client, auth)
+        shown = client.post("/api/recipes/" + r["id"] + "/measurements", headers=auth, json={"mode": "personal"}).json()
+        assert next(iter(shown["lines"].values()))[0]["text"] == "1/5 kg"

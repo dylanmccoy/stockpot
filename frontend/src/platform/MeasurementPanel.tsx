@@ -20,6 +20,7 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
   const [mode, setMode] = useState<Mode>("original");
   const touched = useRef(false);
   const [personal, setPersonal] = useState<Personal>("original");
+  const pendingScope = useRef<{ signature: string; id: string } | null>(null);
   const pendingPreference = useRef<{ mode: Personal; id: string } | null>(null);
   const [remembered, setRemembered] = useState(false);
   const [personalLoaded, setPersonalLoaded] = useState(false);
@@ -44,9 +45,9 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
   const token = sessionStorage.getItem("platform-token");
   useEffect(() => {
     let active = true;
-    void request<{ mode: Personal }>("/preferences/display").then(saved => {
+    void request<{ mode: Personal; scoped?: boolean }>("/preferences/display").then(saved => {
       if (active && !touched.current && token === sessionStorage.getItem("platform-token") &&
-          saved.mode && saved.mode !== "original") {
+          saved.mode && (saved.mode !== "original" || saved.scoped)) {
         setPersonal(saved.mode); setPersonalLoaded(true); setMode("personal");
       }
     }).catch(() => { /* Loading personal units remains available from the selector. */ });
@@ -178,8 +179,12 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
             </select></label>}
             {v.display_subjects && units[v.id] && (["food", "category"] as const).map(scope =>
               v.display_subjects?.[scope] && <button key={scope} type="button" disabled={busy} onClick={() => void perform(async () => {
-                await request("/learning/override", "POST", { operation_id: crypto.randomUUID(), capability: "display.personal_units",
-                  subject: v.display_subjects?.[scope], value: units[v.id] });
+                const subject = v.display_subjects?.[scope], value = units[v.id];
+                const signature = JSON.stringify([subject, value]);
+                if (pendingScope.current?.signature !== signature) pendingScope.current = { signature, id: crypto.randomUUID() };
+                await request("/learning/override", "POST", { operation_id: pendingScope.current.id, capability: "display.personal_units",
+                  subject, value });
+                pendingScope.current = null;
                 setScopeSaved("Personal " + scope + " unit saved.");
               })}>Remember unit for {scope}</button>
             )}

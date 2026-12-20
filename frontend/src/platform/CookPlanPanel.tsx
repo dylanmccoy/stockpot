@@ -40,7 +40,7 @@ type Requirement = {
 };
 type StockRow = {
   requirement_id: string; choice_id: string; food_id: string | null; food: string; status: string; unit: string | null;
-  needed: string[] | null; allocated: string | null; shortfall: string | null; estimated: boolean;
+  food_preference?: { value: string; reason: string }; needed: string[] | null; allocated: string | null; shortfall: string | null; estimated: boolean;
   included: boolean; optional: boolean; quantity_unverified?: boolean;
   stock_detail: Array<{ unit: string; state: string; basis: string; value: string; estimated: number; stale: number }>;
   options: Array<{ choice_id: string; food_id: string | null; food: string; status: string; available: boolean }>;
@@ -202,6 +202,7 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: R
             const stock = plan.stock_check?.rows.find(r => r.requirement_id === req.id);
             return <fieldset key={req.id}><legend>Requirement {index + 1} · {req.original}</legend>
               <p>{s.explicit ? "Explicit selection" : "Provisional choice"} · Stock {stock?.status ?? "unknown"}</p>
+              {stock?.food_preference && <p>Preferred {stock.food_preference.value} · {stock.food_preference.reason}. Available coverage takes priority.</p>}
               {req.optional && req.optional_preference && <p>Optional default · {req.optional_preference.reason}</p>}
               {req.optional && <label><input type="checkbox" checked={s.included} onChange={e => update(req.id, { included: e.target.checked, inclusion_explicit: true })} /> Include optional {req.choices[0].food}</label>}
               <label>Choice for requirement {index + 1}<select value={s.choice_id} onChange={e => update(req.id, { choice_id: e.target.value, explicit: true, stock_food_id: null, substitute: null, substitution_factor: "1" })}>

@@ -222,7 +222,8 @@ def present(document, options, records=(), accounting=(), display_preferences=No
                     scoped_unit = scoped
                 target = options.units.get(identity) or scoped_unit or preferred
                 if choice_mode == "weight_first" and not target:
-                    info = unit_info(amount.get("unit"), convention)
+                    unit = amount.get("unit") or ((amount.get("sum") or [{}])[0].get("unit"))
+                    info = unit_info(unit, convention)
                     if info and info[1] == "volume":
                         check = choice_conversion(choice, "g", convention, records, options.basis, options.context)
                         if check["status"] in ("exact", "estimated", "conflict"):
@@ -334,7 +335,12 @@ def read_personal_units(connection, actor):
     from platform_app.database import one
     row = one(connection, """SELECT mode FROM personal_display_preferences
         WHERE user_id = :actor""", actor=actor["id"])
-    return {"mode": row["mode"] if row else "original"}
+    result = {"mode": row["mode"] if row else "original"}
+    from platform_app.learning import overrides, scope
+    household, owner = scope(actor, "display.personal_units")
+    if any(s.startswith("display:") for s in overrides(connection, household, owner, "display.personal_units")):
+        result["scoped"] = True
+    return result
 
 
 def remember_personal_units(engine, actor, payload):
@@ -355,7 +361,7 @@ def remember_personal_units(engine, actor, payload):
         record(connection, payload.operation_id, "display.personal_units", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action="display.personal_units", source="personal.units", revision=None,
-            alternatives=["original", "metric", "us"], result=payload.mode, choice="deliberate"))
+            alternatives=["original", "metric", "us", "weight_first"], result=payload.mode, choice="deliberate"))
         execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
             VALUES (:actor, :operation, :hash, :response)""", actor=actor["id"], operation=payload.operation_id,
             hash=fingerprint, response=encode(result))

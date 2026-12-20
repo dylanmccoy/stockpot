@@ -274,8 +274,9 @@ def resolve_checked(connection, actor, document, scale="1", selections=None, *, 
     for identity, req in optional.items():
         preference = preferences.get(subject_key("optional", recipe_id, identity)) if recipe_id else None
         preference = preference or {"value": "include", "origin": "curated", "reason": "Optional ingredients start selected"}
-        explanations[identity] = preference
         selection = supplied.get(identity) or Selection(choice_id=req["choices"][0]["id"])
+        explanations[identity] = ({"origin": "explicit", "reason": "Explicit inclusion choice"} if selection.inclusion_explicit
+            else {"origin": "pinned", "reason": "Saved cooking plan"} if identity in (pinned or {}) else preference)
         if not selection.inclusion_explicit:
             inherited = (pinned or {}).get(identity)
             include = inherited["included"] if inherited else preference["value"] == "include"

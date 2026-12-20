@@ -372,6 +372,8 @@ def check(c, actor, document, plan):
     foods, relations, balances = snapshot(c, actor["household_id"])
     modes = {}
     tracking = stock.tracking_preferences(c, actor["household_id"])
+    from platform_app.learning import effective_preferences
+    food_preferences = effective_preferences(c, actor, "food.choice")
     # These are read-only request-local dependencies, passed explicitly to the resolver.
     convention = document.get("convention") or "us_customary"
     from platform_app.groceries import effective_defaults
@@ -405,6 +407,11 @@ def check(c, actor, document, plan):
                     option = {**option, "status": "omitted"}
                 all_options.append(option)
         options = [o for o in all_options if o["choice_id"] in {ch["id"] for ch in allowed}]
+        preference = None
+        if not selected["explicit"] and len(choices) == 1 and not choices[0].get("substitution"):
+            preference = food_preferences.get(choices[0].get("food_id"))
+            if preference:
+                options.sort(key=lambda o: o.get("food_id") != preference["value"])
         pinned = selected.get("stock_food_id")
         if pinned:
             options = [o for o in options if o.get("food_id") == pinned]
@@ -413,7 +420,8 @@ def check(c, actor, document, plan):
         # Omitted lines never compete for stock.
         if not options:
             options = [{"choice_id": selected["choice_id"], "food_id": None, "food": req["food"], "status": "unresolved"}]
-        items.append({"req": req, "optional": req["optional"], "options": options, "all_options": all_options})
+        items.append({"req": req, "optional": req["optional"], "options": options, "all_options": all_options,
+                      "preference": preference})
     chosen, limited = allocate(items)
     # Evaluate in the same constrained order used by the search.
     order = allocation_order(items, range(len(items)))
@@ -452,6 +460,8 @@ def check(c, actor, document, plan):
                "quantity_unverified": status == "available" and
                    (req["amount"].get("kind", "measured") == "measured"),
                "options": list(option_rows.values())}
+        if item["preference"]:
+            row["food_preference"] = item["preference"]
         row["deduction_priority"] = priority
         row["deduction_resources"] = [
             {"key": list(option["resources"][j]["key"]), "factor": str(option["resources"][j]["factor"]),

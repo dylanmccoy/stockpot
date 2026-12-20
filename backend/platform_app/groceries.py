@@ -242,6 +242,9 @@ def update(engine, actor, identity, payload):
             guard_received(line, unit, planned)
             previous_size = line.get("package_size")
             line.update(**planned, unit=unit, selected=edit.selected)
+            if planned["package_size"] != previous_size:
+                line.pop("package_origin", None)
+                line.pop("package_reason", None)
             if (not edit.remember_size and line.get("food_id") and unit and planned["package_size"]
                     and planned["package_size"] != previous_size):
                 record(c, "grocery:" + payload.operation_id, "purchase.package_chosen." + line["id"], Observation(

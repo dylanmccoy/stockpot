@@ -65,8 +65,21 @@ def apply(c, actor, p):
         VALUES (:h,:s,:t,:m,1) ON CONFLICT(household_id,scope,target)
         DO UPDATE SET mode=excluded.mode,version=stock_settings.version+1""",
         h=h, s=p.scope, t=p.target, m=p.mode)
-    for food in result["affected"]:
-        new_mode = setting(c, h, food["id"])[0]
+    record_mode_changes(c, actor, result["affected"])
+    return dict(id=p.target, scope=p.scope, mode=p.mode,
+                alternatives=["quantity", "presence", "always", "untracked", "inherit"])
+
+def tracking_snapshot(c, household):
+    learned = tracking_preferences(c, household)
+    foods = execute(c, """SELECT id FROM foods WHERE household_id IS NULL OR household_id=:h""", h=household).scalars()
+    return [{"id": f, "mode": setting(c, household, f, learned)[0]} for f in foods]
+
+
+def record_mode_changes(c, actor, affected):
+    h = actor["household_id"]
+    learned = tracking_preferences(c, h)
+    for food in affected:
+        new_mode = setting(c, h, food["id"], learned)[0]
         if new_mode == food["mode"]:
             continue
         execute(c, """UPDATE stock_balances SET stale=1,version=version+1
@@ -76,5 +89,3 @@ def apply(c, actor, p):
             VALUES (:id,:h,:f,'mode','','',:m,'mode',:before,:after,0,0,0,:a,:time,:reason)""",
             id=uid(), h=h, f=food["id"], m=new_mode, before=food["mode"], after=new_mode,
             a=actor["id"], time=datetime.now(timezone.utc).isoformat(), reason="Tracking mode changed")
-    return dict(id=p.target, scope=p.scope, mode=p.mode,
-                alternatives=["quantity", "presence", "always", "untracked", "inherit"])

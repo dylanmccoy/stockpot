@@ -70,8 +70,10 @@ def review(engine, actor, recipe_id, payload):
             needed = row.get("needed")
             rows.append({**row, "requested": needed[1] if needed else None,
                          "default_skip": not row["included"] or not row.get("food_id") or not needed})
+        from platform_app.measurements import trusted_estimates
         identity = uid()
-        result = {"id": identity, "recipe_id": recipe_id, "revision_id": plan["revision_id"],
+        result = {"trusted_estimates": trusted_estimates(c, actor["household_id"])["enabled"],
+                  "id": identity, "recipe_id": recipe_id, "revision_id": plan["revision_id"],
                   "plan_version": plan["version"], "rows": rows, "unresolved": plan["unresolved"]}
         execute(c, """INSERT INTO cook_reviews(id,actor_id,household_id,recipe_id,revision_id,snapshot)
             VALUES (:id,:actor,:household,:recipe,:revision,:snapshot)""",
