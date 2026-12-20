@@ -152,3 +152,22 @@ for (const input of ["keyboard", "touch"] as const) {
     });
   });
 }
+
+test("signing out clears an unsaved conversion draft", async ({ page }) => {
+  await register(page);
+  await page.getByRole("button", { name: "New recipe" }).press("Enter");
+  await page.getByLabel("Title").fill("Plain butter");
+  await page.getByRole("button", { name: "Add ingredient" }).press("Enter");
+  await page.getByLabel("Ingredient 1", { exact: true }).fill("100 g butter");
+  await page.getByRole("button", { name: "Add step" }).press("Enter");
+  await page.getByLabel("Step 1", { exact: true }).fill("Melt the butter.");
+  await page.getByRole("button", { name: "Save recipe" }).press("Enter");
+  await page.getByRole("button", { name: "Convert to engineering" }).press("Enter");
+  await page.getByRole("button", { name: "Start conversion draft" }).press("Enter");
+  await addAction(page, 0, "Melt the butter.", "Unsaved label");
+  const stored = () => page.evaluate(() => Object.values({ ...sessionStorage }).join());
+  await expect.poll(stored).toContain("Unsaved label");
+  await page.getByRole("button", { name: "Sign out" }).press("Enter");
+  await expect(page.getByLabel("Username")).toBeVisible();
+  expect(await stored()).not.toContain("Unsaved label");
+});

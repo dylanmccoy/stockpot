@@ -270,3 +270,18 @@ test("every control is named and state is said in words", async () => {
   expect(screen.getByRole("region", { name: "Before approval" })).toHaveTextContent("Add at least one action.");
   expect(screen.getByRole("button", { name: "Approve and save recipe" })).toBeDisabled();
 });
+
+test("an approval that answers after the review closed updates nothing", async () => {
+  let finish: (value: unknown) => void = () => {};
+  serve({ "GET /recipes/r/conversions": () => [conversion],
+    "POST /conversions/c/decision": () => new Promise(resolve => { finish = resolve; }) });
+  const onApproved = vi.fn();
+  const user = userEvent.setup();
+  const view = show({ onApproved });
+  await user.click(await screen.findByRole("button", { name: "Approve and save recipe" }));
+  view.unmount();
+  finish({ ...conversion, state: "approved" });
+  await Promise.resolve();
+  expect(onApproved).not.toHaveBeenCalled();
+  expect(calls("GET").map(call => call[0])).toEqual(["/recipes/r/conversions"]);
+});
