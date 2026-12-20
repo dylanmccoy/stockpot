@@ -9,6 +9,7 @@ import re
 from fastapi import HTTPException
 from pydantic import Field
 
+from platform_app import components
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, save_recipe, uid
@@ -74,6 +75,15 @@ def compare(before, after):
                         "before": before.get("engineering"), "after": after.get("engineering")})
     if before["title"] != after["title"]:
         changes.append({"kind": "title", "before": before["title"], "after": after["title"]})
+    for field in ("outputs", "components"):
+        old = {entry["id"]: entry for entry in before.get(field, [])}
+        new = {entry["id"]: entry for entry in after.get(field, [])}
+        for identity in {**old, **new}:
+            prior, entry = old.get(identity), new.get(identity)
+            if prior != entry:
+                kind = "added" if prior is None else "removed" if entry is None else "replaced"
+                changes.append({"kind": kind, "field": field, "id": identity,
+                                **({"before": prior} if prior else {}), **({"after": entry} if entry else {})})
 
     def moved_ids(old, new):
         old_ids = {item["id"] for item in old}
@@ -181,7 +191,9 @@ def dependencies(connection, actor, recipe_id):
         id=recipe_id)["count"]
     plans = one(connection, "SELECT COUNT(*) AS count FROM cook_plans WHERE recipe_id=:id", id=recipe_id)["count"]
     drafts = one(connection, "SELECT COUNT(*) AS count FROM grocery_lists WHERE recipe_id=:id", id=recipe_id)["count"]
+    parents = components.dependents(connection, actor["household_id"], recipe_id)
     data = {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
+            **({"dependent_recipes": parents} if parents else {}),
             **({"dependent_cook_plans": plans} if plans else {}), **({"dependent_cooks": cooks} if cooks else {}),
             **({"dependent_cook_reviews": reviews} if reviews else {}),
             **({"dependent_grocery_drafts": drafts} if drafts else {}),
@@ -242,9 +254,15 @@ def operation(engine, actor, recipe_id, action, payload):
                                 choice["id"] = None
                     if line.get("group") is not None:
                         line["group"] = mapping[line["group"]]
+            for field in ("outputs", "components"):
+                for entry in target.get(field, []):
+                    entry["id"] = "temp:" + uid()
             graph = target.get("engineering")
             if graph:
                 action_ids = {a["id"]: uid() for a in graph["actions"]}
+                for entry in target.get("components", []):
+                    if entry.get("action_id"):
+                        entry["action_id"] = action_ids.get(entry["action_id"], entry["action_id"])
                 output_ids = {o["id"]: uid() for a in graph["actions"] for o in a["outputs"]}
                 for total in graph["totals"]:
                     total["ingredient_id"] = line_ids.get(total["ingredient_id"], total["ingredient_id"])
@@ -268,6 +286,8 @@ def operation(engine, actor, recipe_id, action, payload):
                 raise HTTPException(409, "Dependencies changed. Review removal again.")
             if preview["variants"]:
                 raise HTTPException(409, "Variants still depend on this recipe")
+            if preview.get("dependent_recipes"):
+                raise HTTPException(409, "Other recipes link to this recipe")
             if preview.get("dependent_cooks"):
                 raise HTTPException(409, "Cooking records retain this recipe and its revision")
             if preview.get("dependent_cook_reviews"):

@@ -5,11 +5,13 @@ import math
 from typing import Any, Literal
 from uuid import uuid4
 
+from fastapi import HTTPException
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from platform_app.ingredient_models import Interpretation, Requirement, identify_interpretation
 from platform_app.recipes import canonical_document, is_temp_group_id
+from platform_app import components as component_links
 from platform_app.engineering import Engineering, normalize_graph
 from platform_app.measurements import Convention
 
@@ -516,6 +518,8 @@ class InterchangeDocument(StrictInterchangeModel):
     instruction_groups: list[InterchangeGroup] = Field(default_factory=list, max_length=MAX_GROUPS)
     steps: list[InterchangeStep] = Field(default_factory=list, max_length=MAX_ITEMS)
     engineering: Engineering | None = None
+    outputs: list[component_links.RecipeOutput] = Field(default_factory=list, max_length=50)
+    components: list[component_links.ComponentUse] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
     def check_core(self) -> "InterchangeDocument":
@@ -548,7 +552,7 @@ def _hint_for_validation_error(err: dict[str, Any]) -> str:
     if err_type == "missing":
         return f"Add the required field '{loc[-1] if loc else 'value'}'."
     if err_type == "extra_forbidden":
-        return "Remove unsupported fields. Interchange v1 core supports version, title, ingredient_groups, ingredients, instruction_groups, and steps."
+        return "Remove unsupported fields. Interchange v1 core supports version, title, ingredient_groups, ingredients, instruction_groups, steps, engineering, outputs, and components."
     if err_type in {"int_type", "int_parsing"}:
         return "Provide a plain integer value."
     if err_type == "list_type":
@@ -620,6 +624,9 @@ def _validate_references(doc: InterchangeDocument) -> list[dict[str, str]]:
             register_id(action.id, f"engineering.actions[{index}].id")
             for n, output in enumerate(action.outputs):
                 register_id(output.id, f"engineering.actions[{index}].outputs[{n}].id")
+    for field in ("outputs", "components"):
+        for index, entry in enumerate(getattr(doc, field)):
+            register_id(entry.id, f"{field}[{index}].id")
     return errors
 
 
@@ -730,8 +737,18 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
             {"ingredients": ingredients, "steps": steps, "convention": doc.convention})
     except ValueError as exc:
         raise InterchangeError([_error("engineering", str(exc), "Repair the action links and allocations.")]) from exc
+    links = {}
+    for field in ("outputs", "components"):
+        entries = [component_links.portable(field, e.model_dump(exclude_none=True)) for e in getattr(doc, field)]
+        for entry in entries:
+            entry["id"] = fresh(entry.get("id"))
+            if entry.get("action_id"):
+                entry["action_id"] = id_map.get(entry["action_id"], entry["action_id"])
+        if entries:
+            links[field] = entries
     return (
         {
+            **links,
             **({"engineering": graph} if graph else {}),
             "version": SUPPORTED_VERSION,
             "title": doc.title,
@@ -840,10 +857,22 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
             out_items.append(entry)
         out_lines[field] = out_items
 
+    links = {}
+    for field in ("outputs", "components"):
+        entries = [e.model_dump(exclude_none=True) for e in getattr(doc, field)]
+        component_links.keep_local(field, entries, previous.get(field, []))
+        try:
+            component_links.identify(entries, previous.get(field, []))
+        except HTTPException as exc:
+            errors.append(_error(field, exc.detail, "Keep the ids from this recipe or omit them for new entries."))
+        if entries:
+            links[field] = entries
+
     if errors:
         raise InterchangeError(errors)
 
     normalized = {
+        **links,
         "version": SUPPORTED_VERSION,
         "title": doc.title,
         **({"convention": doc.convention} if doc.convention else {}),
@@ -878,8 +907,14 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         "instruction_groups": diff_counts("instruction_groups"),
         "steps": diff_counts("steps"),
         "unresolved_count": sum(1 for i in normalized["ingredients"] if i["unresolved"]),
+        **_unlinked(normalized),
     }
     return normalized, summary
+
+
+def _unlinked(document):
+    count = sum(1 for use in document.get("components", []) if not use.get("recipe_id"))
+    return {"unlinked_components_count": count} if count else {}
 
 
 def summarize_import(doc: dict[str, Any], id_map: dict[str, str]) -> dict[str, Any]:
@@ -891,6 +926,7 @@ def summarize_import(doc: dict[str, Any], id_map: dict[str, str]) -> dict[str, A
         "steps_count": len(doc["steps"]),
         "unresolved_count": sum(1 for i in doc["ingredients"] if i["unresolved"]),
         "remapped_ids_count": len(id_map),
+        **_unlinked(doc),
     }
 
 
@@ -956,6 +992,10 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
             entry["optional"] = True
         steps.append(entry)
     payload["steps"] = steps
+
+    for field in ("outputs", "components"):
+        if document.get(field):
+            payload[field] = [component_links.portable(field, entry) for entry in document[field]]
 
     if fmt == "json":
         return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"

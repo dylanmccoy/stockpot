@@ -16,6 +16,7 @@ from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.measurements import Convention
 from platform_app.engineering import Engineering, normalize_graph
+from platform_app import components as component_links
 
 
 class StrictModel(BaseModel):
@@ -45,6 +46,8 @@ class Document(StrictModel):
     instruction_groups: list[Group] = Field(default_factory=list, max_length=100)
     steps: list[Line] = Field(default_factory=list, max_length=500)
     engineering: Engineering | None = None
+    outputs: list[component_links.RecipeOutput] = Field(default_factory=list, max_length=50)
+    components: list[component_links.ComponentUse] = Field(default_factory=list, max_length=100)
 
 
 class Save(StrictModel):
@@ -61,6 +64,8 @@ def canonical_document(document):
         "title": document["title"],
         **({"engineering": document["engineering"]} if document.get("engineering") else {}),
         **({"convention": document["convention"]} if document.get("convention") else {}),
+        **({"outputs": document["outputs"]} if document.get("outputs") else {}),
+        **({"components": document["components"]} if document.get("components") else {}),
         "ingredient_groups": [
             {"id": g["id"], "title": g["title"]}
             for g in document.get("ingredient_groups", [])
@@ -208,6 +213,13 @@ def normalize(document, previous):
         result.pop("engineering", None)
     else:
         result["engineering"] = graph
+    for field in ("outputs", "components"):
+        entries = [entry.model_dump(exclude_none=True) for entry in getattr(document, field)]
+        component_links.identify(entries, (previous or {}).get(field, []))
+        if entries:
+            result[field] = entries
+        else:
+            result.pop(field, None)
     return result
 
 
@@ -238,6 +250,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
         raise HTTPException(409, "Restore the archived recipe before editing")
     from platform_app.catalog import validate_choices
     validate_choices(connection, document, actor["household_id"])
+    component_links.validate_links(connection, actor, recipe_id, document)
     previous = current["document"] if current else None
     if previous is not None and canonical_document(previous) == canonical_document(document) and not force:
         result = current
@@ -320,8 +333,10 @@ def lookup_operation(connection, actor, operation_id, fingerprint):
 
 
 def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, restore_revision=None, reason=None):
+    # Fields added after a key was first used must not change its fingerprint while empty.
+    unused = {name for name in ("engineering", "outputs", "components") if not getattr(payload.document, name)}
     fingerprint = hashlib.sha256(encode({
-        "recipe_id": recipe_id, **payload.model_dump(exclude={"reason": True, **({"document": {"engineering"}} if payload.document.engineering is None else {})}),
+        "recipe_id": recipe_id, **payload.model_dump(exclude={"reason": True, **({"document": unused} if unused else {})}),
         **({"reason": payload.reason} if payload.reason is not None else {}),
         **({"restore_revision": restore_revision, "reason": reason} if restore_revision else {})
     }).encode()).hexdigest()

@@ -23,7 +23,7 @@ from platform_app.database import one, open_database, read_transaction, write_tr
 from platform_app import queue_client, stages
 from platform_app.worker import worker_status
 from platform_app import history as lifecycle
-from platform_app import refresh
+from platform_app import components, refresh
 from platform_app import cook_plan, cook_records
 from platform_app.interchange import (
     InterchangeError, export_document, parse_interchange, remap_for_import,
@@ -455,6 +455,11 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def cancel_import_check(import_id: str, payload: stages.Cancel, actor=Depends(authenticate)):
         stages.cancel_check(engine, actor, import_id, payload)
         return check_view(actor, import_id)
+
+    @app.post("/api/components/review")
+    def review_components(payload: components.Review, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return components.review(connection, actor["household_id"], payload.components)
 
     @app.get("/api/recipes/{recipe_id}/export")
     def export_recipe(

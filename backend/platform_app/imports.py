@@ -134,6 +134,9 @@ def fresh_copy(document):
                         choice["id"] = None
             if line.get("group") in remap:
                 line["group"] = remap[line["group"]]
+    for field in ("outputs", "components"):
+        for entry in copied.get(field, []):
+            entry["id"] = "temp:" + uid()
     return copied
 
 
