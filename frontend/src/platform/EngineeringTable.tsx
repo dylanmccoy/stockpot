@@ -243,6 +243,9 @@ export function EngineeringTable({
       );
     const line = ingredients.find((l) => l.id === ingredientId)!;
     const changes = notes?.get(ingredientId) ?? [];
+    const wholeLine =
+      changes.filter((c) => c.omitted).length >=
+      Math.max(1, line.interpretation?.requirements.length ?? 0);
     const allocations = graph.actions.flatMap((action) =>
       action.inputs.flatMap((input, position) =>
         input.source === "ingredient" && input.source_id === ingredientId
@@ -256,7 +259,7 @@ export function EngineeringTable({
     );
     return (
       <>
-        <strong data-omitted={changes.some((c) => c.omitted) || undefined}>
+        <strong data-omitted={wholeLine || undefined}>
           {line.text}
         </strong>
         {changes.map((change) => (

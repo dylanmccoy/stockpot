@@ -183,3 +183,17 @@ test("a rest later in the step does not replace the action's own stage", () => {
   expect(mix).toHaveAttribute("data-kind", "combine");
   expect(mix).toHaveTextContent("Let the dough rest.");
 });
+
+test("a line is struck through only when all of it is omitted", () => {
+  const d = doc();
+  d.ingredients[2].interpretation = {
+    requirements: [{ choices: [] }, { choices: [] }],
+  } as never;
+  const omitted = { text: "Omitted flour", omitted: true, factor: 1 };
+  render(
+    <EngineeringTable document={d} notes={new Map([["flour2", [omitted]]])} />,
+  );
+  const row = screen.getAllByRole("rowheader")[2];
+  expect(row).toHaveTextContent("Omitted flour");
+  expect(row.querySelector("strong")).not.toHaveAttribute("data-omitted");
+});

@@ -229,6 +229,8 @@ for (const screen of [
         await expect(page.getByText(note)).toBeVisible();
       await press(button("Engineering"));
       await expect(table).toContainText("Plan: 250 g flour");
+      await expect(table).toContainText("Plan: 400 ml oat milk (substitute)");
+      await expect(table).toContainText("Plan: Omitted");
       await expect(panel.getByLabel("Whisk the milk.")).toBeChecked();
       await expect(
         panel.getByLabel("Cooking scale", { exact: true }),

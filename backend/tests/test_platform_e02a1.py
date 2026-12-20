@@ -99,11 +99,13 @@ def test_recipe_view_stale_and_retry_writes(tmp_path):
 
 
 def test_recipe_view_rejects_invalid_and_foreign_input(tmp_path):
-    with TestClient(create_app(tmp_path / "platform.sqlite", "fixture")) as client:
+    path = tmp_path / "platform.sqlite"
+    with TestClient(create_app(path, "fixture")) as client:
         alice = register(client, "alice")
         bob = register(client, "bob")
         url = "/api/preferences/recipe-view"
         recipe = create_recipe(client, alice)
+        before = effects(path)
         assert client.put(url, headers=alice, json={"operation_id": "bad", "version": 0, "format": "grid"}).status_code == 422
         assert client.put(url, headers=alice, json={"operation_id": "none", "version": 0}).status_code == 422
         assert client.put(url, headers=alice, json={"operation_id": "orphan", "version": 0,
@@ -112,6 +114,20 @@ def test_recipe_view_rejects_invalid_and_foreign_input(tmp_path):
         assert client.put(url, headers=bob, json={"operation_id": "foreign", "version": 0, "recipe_id": recipe["id"],
                                                   "recipe_format": "engineering"}).status_code == 404
         assert client.get(url, params={"recipe_id": "missing"}, headers=alice).status_code == 404
+        assert effects(path) == before
+
+
+def test_a_fresh_install_reopens_saved_view_records(tmp_path):
+    path = tmp_path / "platform.sqlite"
+    url = "/api/preferences/recipe-view"
+    with TestClient(create_app(path, "fixture")) as client:
+        headers = register(client, "alice")
+        recipe = create_recipe(client, headers)
+        client.put(url, headers=headers, json={"operation_id": "o", "version": 0, "format": "engineering",
+                                               "recipe_id": recipe["id"], "recipe_format": "traditional"})
+    with TestClient(create_app(path, "fixture")) as client:
+        read = client.get(url, headers=headers, params={"recipe_id": recipe["id"]}).json()
+        assert (read["format"], read["recipe_override"]) == ("engineering", "traditional")
 
 
 def test_recipe_view_defaults_are_per_user(tmp_path):
