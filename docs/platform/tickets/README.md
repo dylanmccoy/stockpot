@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `b923d7c`, **35 of 90 tickets merged**. F05 is in progress, 48 tickets are planned and six are deferred. **No ticket is ready.**
+At `origin/main` `e23e108`, **36 of 90 tickets merged**. None is in progress, 48 tickets are planned and six are deferred. **[P07B](P07B.md), [P22A1b](P22A1b.md), [P23A1](P23A1.md), [E02A2](E02A2.md), [E03A2](E03A2.md), [E03B1](E03B1.md), [E04A2](E04A2.md), [E04B](E04B.md), [E05A](E05A.md) and [R01A](R01A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row and the snapshot SHA above. Then run the [roadmap update](../testing.md#check-the-roadmap-and-evidence). It rewrites the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -22,11 +22,11 @@ Run **F01 → F03 → F04** alongside **F02 → F05**. Each row starts with the 
 | [F02 — Share isolated platform test fixtures](F02.md) | P22A1a, E03A1, E02A1 | Merged · #200 · `1a3623c` |
 | [F03 — Create one fresh platform schema and validate restores](F03.md) | F01 | Merged · #201 · `b05e044` |
 | [F04 — Automate roadmap and evidence checks](F04.md) | F03 | Merged · #202 · `b923d7c` |
-| [F05 — Standardize retryable measurement writes and registration](F05.md) | F02 | In progress · [#203](https://github.com/dylanmccoy/stockpot/pull/203) |
+| [F05 — Standardize retryable measurement writes and registration](F05.md) | F02 | Merged · [#203](https://github.com/dylanmccoy/stockpot/pull/203) · `ae8ab5b` |
 
 **Both F04 and F05 must merge before any other ticket starts or resumes.** The ten entry tickets below depend on both. All other feature, release and deferred tickets inherit that requirement. Apply it to new backlog entries too. Deferred triggers still apply.
 
-Follow the [two parallel queues](parallel-plan.md) once the foundation is complete. F01 maps target storage. F03 creates the shipped schema directly. Later tickets change their own definitions and seed new fixtures.
+Follow the [two parallel queues](parallel-plan.md). See the [implementation audit](../implementation-audit.md) for suggested model assignments and test priorities. F01 maps target storage. F03 creates the shipped schema directly. Later tickets change their own definitions and seed new fixtures.
 
 ## Schema versions
 
