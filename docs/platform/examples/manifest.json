@@ -1,0 +1,20 @@
+{
+  "schema_version": 1, "dataset_version": "f01-v1",
+  "baseline": "platform_cards", "baseline_version": "recipe-cards/1",
+  "cases": [
+    {
+      "id": "expansion", "split": "regression", "source_family": "synthetic-sauce",
+      "review_level": "unreviewed", "input_path": "batch.json",
+      "input_sha256": "406f60681f879d8204167546a3d67ce8e8701f2eebf2f7eb298f3079d49455fc"
+    },
+    {
+      "id": "attempt", "split": "regression", "source_family": "synthetic-sauce",
+      "review_level": "accepted", "input_path": "job.json",
+      "input_sha256": "50e9eb526a345a105181e9f4cf42e6cc85a923268c6610377a2bbee15f771b71"
+    }
+  ],
+  "exclusions": [
+    {"id": "expansion", "split": "regression", "reason": "unreviewed"},
+    {"id": "attempt", "split": "regression", "reason": "accepted_not_verified"}
+  ]
+}

@@ -1,0 +1,293 @@
+# Platform storage and shared IDs
+
+[Plan](README.md) · [F01](tickets/F01.md) · [Executable examples](../../backend/tests/test_platform_f01.py)
+
+A component use identifies one request. A batch identifies the work shared by those requests.
+Follow [two uses](examples/batch.json) into [one cook](examples/session.json) and [one stock movement](examples/redirects.json).
+The [job](examples/job.json) and [evaluation](examples/manifest.json) reuse synthetic inputs only.
+Everything after the shipped contracts is a design for later tickets.
+
+## Shipped inventory
+
+Fresh temporary SQLite file at `9a282523b0b26383af14a8d1bfabc07bd66cfa02` (main).
+51 application tables and eight explicit indexes. SQLite owns internal tables and
+generates the other indexes from primary and unique keys. They follow the table owner.
+Each row names its [platform](../../backend/platform_app) module for [F03](tickets/F03.md).
+Names ending in `_schema` already define their SQL. All other DDL is still in
+[database.py](../../backend/platform_app/database.py), including jobs (15) and conversions (16).
+Every receipt stores an actor, operation ID, payload hash and original response.
+
+| Table | Named indexes | Feature owner | Persisted meaning |
+| --- | --- | --- | --- |
+| `platform_version` | — | `database.py` | Single compatibility marker |
+| `households` | — | `main.py` | Private data boundary |
+| `users` | — | `main.py` | Username, password hash and household |
+| `sessions` | — | `main.py` | Expiring login token hash → user |
+| `recipes` | — | `recipes.py` | Household head, archive state and fork source revision |
+| `revisions` | — | `recipes.py` | Immutable numbered document, parent, author and reason |
+| `operations` | — | `recipes.py` | Shared save and feature receipts |
+| `observations` | — | `observations.py` | Versioned event per actor, operation and effect key |
+| `purge_authorizations` | — | `history.py` | Temporary revision deletion gate |
+| `lifecycle_operations` | — | `history.py` | Archive, restore, fork and removal receipts |
+| `source_blobs` | — | `imports.py` | Compressed bytes per household and uncompressed digest |
+| `import_sources` | — | `imports.py` | Origin, method, media, capture date and blob reference |
+| `imports` | — | `imports.py` | Source, draft head, state and optional saved recipe |
+| `import_drafts` | — | `imports.py` | Immutable parented document and actor |
+| `import_runs` | — | `imports.py` | Versioned extraction evidence |
+| `import_operations` | — | `imports.py` | Capture and review receipts |
+| `import_stages` | `import_stages_due`, `import_stages_import` | `stage_schema.py` | Selection and notes attempts, lease and external_id |
+| `prompt_exchanges` | — | `prompt_exchange.py` | Actor, base, prompt digest, draft and applied revision |
+| `owned_jobs` | `owned_jobs_due`, `owned_jobs_owner` | `owned_jobs.py` | Owner attempts and provider acknowledgement |
+| `owned_job_grants` | — | `owned_jobs.py` | Continuation counts per household, owner and task |
+| `conversions` | — | `conversion.py` | Pinned engineering review and disposition |
+| `personal_display_preferences` | — | `measurements.py` | User's measurement display mode |
+| `household_measurement_settings` | — | `measurements.py` | Household estimate trust |
+| `measurement_evidence` | — | `measurement_evidence.py` | Immutable attributed measurement payload |
+| `measurement_preferences` | — | `measurement_evidence.py` | Household unit per food key, state and basis |
+| `recipe_view_preferences` | — | `view_schema.py` | Reader format and version per user |
+| `recipe_view_overrides` | — | `view_schema.py` | Format per user and recipe |
+| `food_categories` | `category_scope_name` | `catalog_schema.py` | Scoped normalized category |
+| `foods` | `food_scope_name_form` | `catalog_schema.py` | Scoped food, form, category and status |
+| `food_aliases` | `alias_scope_name` | `catalog_schema.py` | Scoped normalized alias → food |
+| `food_relations` | `relation_scope` | `catalog_schema.py` | Directed satisfaction or substitution with evidence |
+| `catalog_operations` | — | `catalog_schema.py` | Catalog receipts |
+| `stock_settings` | — | `stock_schema.py` | Tracking mode and version per scope and target |
+| `stock_balances` | — | `stock_schema.py` | Household food, unit, state and basis → versioned balance |
+| `stock_changes` | — | `stock_schema.py` | Ordered before/after ledger with reversal links |
+| `stock_operations` | — | `stock_schema.py` | Stock receipts |
+| `grocery_lists` | — | `grocery_schema.py` | Household list, recipe revision, plan version and decisions |
+| `purchase_defaults` | — | `grocery_schema.py` | Versioned package size by food and bucket |
+| `grocery_operations` | — | `grocery_schema.py` | Shopping and receipt replay, optional list link |
+| `cook_plans` | — | `cook_plan.py` | Personal recipe revision, version and working choices |
+| `cook_reviews` | — | `cook_records.py` | Actor's frozen plan and stock review |
+| `cook_records` | — | `cook_records.py` | Immutable result per review with revision and effects |
+| `learning_observation_order` | — | `learning_schema.py` | Observation sequence for replay |
+| `learning_invalidations` | — | `learning_schema.py` | Attributed supersession history |
+| `learning_state` | — | `learning_schema.py` | Active rule version and enabled flag |
+| `learning_rules` | — | `learning_schema.py` | Versioned rules per household, owner and capability |
+| `learning_runs` | — | `learning_schema.py` | Fingerprint and result of replay |
+| `learning_resets` | — | `learning_schema.py` | Subject cutoffs |
+| `learning_disabled` | — | `learning_schema.py` | Disabled sequence intervals |
+| `learning_overrides` | — | `learning_schema.py` | Explicit subject choices |
+| `learning_operations` | — | `learning_schema.py` | Learning receipts |
+
+Only five tables start populated. Database initialization leaves one `platform_version` row (17).
+[Catalog seed](../../backend/platform_app/catalog_seed.py) version `2026-12-1` owns the
+five categories, 20 foods, four aliases and five directed relations. Retain the exact
+IDs and normalized values from its four constants, all with null household.
+All other tables start empty. No registration or household defaults are seed data.
+
+Revision, import draft, measurement, stock and cook record immutability triggers follow their tables.
+Learning owns `order_learning_observation` on observations. F03 must compare the actual
+definitions and seeds before replacing startup. This inventory checks names and ownership,
+leaving column, trigger and constraint equivalence to F03.
+
+## Shipped contracts
+
+**Version boundaries.** Schema 17 identifies database compatibility only. F03 replaces
+the upgrade chain with one current definition and verifies the file structure too.
+Keep recipe `document.version` 1, observation envelope 1, backup manifest
+`schema_version` 1 and evaluation formats independent. A revision ID selects
+immutable content. Its number orders history. A mutable plan, preference or review
+version tests freshness (treat it as opaque). An owner input version orders work.
+An attempt identifies a try against that input. Neither is a database version.
+
+**Recipes and review.** [Document](../../backend/platform_app/recipes.py) belongs
+to a revision. Its groups, ingredient lines, choices, steps, actions and results
+have occurrence IDs. Action `step_id` resolves to the full prose. Prerequisites
+and input allocations stay in that graph. [E04A1](tickets/E04A1.md) adds
+`outputs[]` and `components[]` to the same JSON. A use has its own `id` and
+optional parent `action_id`. Its flat `recipe_id`, `revision_id`, `output_id`
+are all present or all absent (relink needed). Resolve output inside the reviewed
+child revision. Check the household and cycles. Preserve IDs on in-place relabel,
+assign fresh IDs on copy and require local relinking. Never join by label.
+An optional output `food_id` maps prepared stock. Missing yield stays unknown.
+
+[E03A1](tickets/E03A1.md) stores a household review, attributed to its actor.
+POST `/api/recipes/{id}/conversions` pins `base_revision`. PATCH
+`/api/conversions/{id}` checks draft `version` and keeps the edited `document`,
+marked `passages`, `provenance` and `warnings` separate from source. All writes
+carry `operation_id`. Only an explicit approve decision against a current base
+and valid complete graph can apply the edit and record `applied_revision`.
+Reject or cancel closes the review. A changed source leaves edits available.
+Keep the source prose and reviewed allocation evidence. Unknown time and yield
+stay warnings. A later generated proposal must be separate and may never overwrite
+corrections. Carrying corrections to a different base remains [E03A2](tickets/E03A2.md).
+
+**Reader and cook.** GET/PUT `/api/preferences/recipe-view` uses a private
+user default (`format`, initially traditional) and optional per-recipe
+`recipe_format` override, null to clear. Save with `operation_id`, reader
+`version` and `recipe_id` for an override. The version covers both. A temporary
+switch saves nothing. Neither format changes the recipe or another user's view.
+Keep measurement display mode separate.
+
+[Cook plans](../../backend/platform_app/cook_plan.py) pin actor and recipe
+choices, scale and checks to a revision. Preview is read-only. Save checks
+`revision_id` and `version`. P19 freezes that plan and selected choices in
+an actor's review. POST `/api/cooks` takes `operation_id`, `review_id`, optional
+edits and deduction flag. A unique review produces one record containing
+requested and actual amounts and linked stock changes. `retained` is text only.
+Keep this independent of future session progress and completion keys.
+
+**Jobs.** [Owned jobs](../../backend/platform_app/owned_jobs.py) keys one attempt
+by household, owner kind and ID, input version and digest, task and attempt.
+The job ID is generated separately. No generic owner foreign key or actor column
+exists. The owner must authorize the actor via its own record and verify the
+current version before publishing. An ID in payload text grants no access.
+P22A1a supplies transitions only. Import stages still use `external_id`.
+P22A1b owns dispatch, with registered owner handlers to follow.
+
+Same key and frozen text replay the row. Different bytes under that key or a
+second digest at the same owner version conflict. Commit the 120-second claim
+before I/O. An acknowledged `remote_id` resumes by poll. A lost acknowledgement
+stays uncertain pending explicit resolution. Never infer active time from waiting.
+Per owner and task, allow 100 submissions, three retries and 3600 measured active
+seconds initially. Grants extend calls and time, never retries. Resubmission
+costs a call, polling costs none. Check household, live claim, cancellation and
+owner version on return. Superseded work cannot publish.
+
+## Proposed relationships
+
+These are logical keys for the first producer to implement. F03 creates only the
+shipped inventory. No new DDL, provider, API or competing inventory belongs to F01.
+Every reference below stays within one authenticated household unless explicitly
+private to an actor. IDs in the examples are synthetic. Scope them even when two
+examples happen to use the same string.
+
+| First producer and feature | Key, scope and cardinality | Readers and constraints | Version and lifetime |
+| --- | --- | --- | --- |
+| [E04B](tickets/E04B.md) components | Actor's plan + parent use path → one reviewed child revision and output per use | E04C, E05B, E07A compare heads and show old and new yields. Confirm changed paths explicitly | Check plan version and heads on save. Drop provisional choices on discard. Saved links protect revisions until replaced or released |
+| E04B expansion | Within a resolved plan, one batch ID → one or more qualified use paths | E04C, E05B, E07A, E08A1b and E09B share only compatible revision, output and choices. Explicit separation stays separate | Stable on identical inputs. Recompute on review changes. Preview expires with inputs, copies live with the pin |
+| [E04C](tickets/E04C.md) prepared allocation | Actor preview + use path → zero or more compatible stock bucket shares plus buy and make amounts | E05B and shopping consume remaining availability. Allocate explicit then stable uses, expand only fresh remainder, fixed input once per batch | Snapshot balance versions. Discard preview without reserving stock. Freeze accepted shares on start |
+| [E05A](tickets/E05A.md) meals | Household meal ID → ordered dish IDs, each linked to one recipe and reviewed revision | E05B and E07A retain separate repeats, positive factors, inclusion and overrides. Protect linked recipes | Expected meal version. Unlink on replace or removal. One-off drafts stay local |
+| [E05B](tickets/E05B.md) resolution | Household working plan → one preview with many dish, batch and need shares | E07A validates one digest of resolved revisions, choices, scale, allocations and stock versions. Use a single remaining pool | Optional saved meal version. Refresh stale digest. Preview writes nothing and expires on change |
+| [E07A](tickets/E07A.md) cook sessions | Household session ID → one immutable snapshot, many scoped checks by dish, batch and occurrence | E08 and E09 read frozen instructions, graph, scale, choices, equipment, timing and references. Recheck digest and heads on start | Session version guards explicit updates. Active pins block purge. Abandon releases active work without stock changes. Preserve any recorded history |
+| [E08A1b](tickets/E08A1b.md) schedule | Household session + batch + action → dated active and passive intervals | Guidance and resumed devices read the pinned graph, preserve running deadlines and show uncertainty | Check session version on save. Replace unfinished schedule only. Remove with session |
+| [E09A](tickets/E09A.md) completion | Household session + completion ID → one receipt. Unique session + batch across actors → at most one recording | E09B, cook history and stock read effects and dish shares. Reuse P19 deduction logic, clamp at zero and skip unapproved estimates | Check replay before session version. Keep immutable results, stock change IDs and revision references after close |
+| [E09B](tickets/E09B.md) partial output | Recorded batch → one conserved split and zero or one approved retained credit in household stock | Remaining review, history and future stock checks skip recorded raw inputs. Fresh handoff creates no credit | Session and stock versions. Retain partial receipts and shares through final completion. Corrections preserve original ledger |
+| [P13A2a](tickets/P13A2a.md) catalog | Household + retired food → one active successor path, many sources may converge | Live consumers below. Reject loops, missing targets and foreign IDs. Test-only seeds until P13A2b | Per-edge version. Retain chain and original labels while referenced, including history |
+| [P13A2b](tickets/P13A2b.md) merge | Household merge ID → actor, decisions, prior bindings, transfers and redirect | P13 recovery and audit use original contributions. Recompute reviewed impact, keep incompatible buckets separate | Reject stale digest. Keep resulting versions and immutable evidence through reversal |
+| [P22A1b](tickets/P22A1b.md) dispatch | One registered handler per owner kind, many attempts per authorized owner | P22A2, P23A2 and E03A3 load, validate and apply through the owning feature. Synthetic registration only at first | Check input version and claim. Keep frozen attempts and grants. Invalidate pending publication before owner removal |
+| [P23A1](tickets/P23A1.md) evaluation | Household developer run ID → one registered manifest, many cases and exclusions | Comparison and later evaluation read hashes, versions, first outputs, timing and errors in isolation | Immutable run and manifest versions. Preserve inputs and results for replay. No household learning or silent replacement |
+
+### Conflicts, retention and recovery
+
+- For household routes require sign-in (401), hide foreign or absent records (404)
+  and reject malformed input (422). The fixture checks instead name the broken
+  reference locally. Recheck nested references. Reject incompatible, unlinked,
+  archived or unknown-yield paths for new expansion until reviewed. Do not infer
+  equivalence or invert one-way evidence.
+- For writes, check the actor's receipt before stale versions. Identical retries
+  return the saved result. Changed key payload, digest drift or stale version
+  returns 409 with edits available for review. A second key cannot reuse a recorded
+  batch. Commit stock, observations, history, session and receipt together or roll
+  back all of them. Only deliberate choices provide deliberate evidence. Provisional
+  allocation, redirects, suggestions and fixture replay never do.
+- [History dependencies](../../backend/platform_app/history.py) currently rechecks
+  the removal preview and confirmation in the purge transaction. Archive first.
+  Variants, retained parent links including historical revisions, plans, pending
+  cook reviews, cook records, grocery lists, open conversions and prompt exchanges
+  block removal. Closed conversions go with the recipe, as do view overrides.
+  Detach imports, preserve source bytes and suppress resurrection from receipts.
+  Keep original evidence readable until authorized removal releases its final
+  eligible reference. Extend both preview and commit checks for saved paths, meals,
+  active sessions and durable completion pins as each ships.
+- [Staged recovery](../../backend/platform_app/backup.py) must preserve households
+  and memberships, every ID and link above, revision JSON and edits, private settings,
+  source metadata and bytes, import attempts, owner jobs with budgets and remote
+  IDs, stock balances and history, receipts, observation order and learning state.
+  Include subsequent pins, deadlines, grants, redirects and frozen runs when present.
+  Validate compatibility, integrity, foreign keys, blob hashes and nested ownership
+  in staging. Reject a damaged candidate before publication, never overwrite a live
+  file and invalidate login sessions. Compare populated restart and restored copies.
+  See [F03](tickets/F03.md) for stronger structure checks and the development policy.
+
+### Which food ID to read
+
+[P13A1b](tickets/P13A1b.md) inventories both sides before enabling a merge.
+Include every decision and version in the digest. P13A2a resolves A → B → C on read.
+P13A2b alone publishes the merge.
+
+| Consumer | Live work | Retained evidence |
+| --- | --- | --- |
+| Catalog | Resolve aliases, category choices, relation endpoints and conversions. Review new self-links and ambiguous evidence | Original food labels, relationship decisions and measurement evidence |
+| Tracking and shopping | Resolve settings, package defaults, checks, compatible balances, open grocery bindings and purchases to C. Transfer compatible contributions once | Purchase receipts, stock changes and previous bucket identities |
+| Recipes and cooking | Resolve plan choices, prepared food links, lists, resumed deductions and approved partial credits to C | Revision text, original IDs, pinned instructions, recorded shares and earlier credits |
+| Learning | Rebuild rankings from attributed observations and review explicit overrides | Raw events, reset boundaries and historical choices. Missing alternatives prove no equivalence |
+
+## Reading the five examples
+
+Run `uv run pytest tests/test_platform_f01.py` from `backend/`. The fixtures are
+linked projections of one synthetic dinner. They omit unrelated request fields.
+They exercise existing validation, restart and offline replay without adding a
+runtime model. [F01-D1 and F01-D2](followups.md#decisions) record design defaults.
+
+**Notation.** Each file is an object with integer `schema_version` 1 for the
+example format (P09 manifest format for the evaluation). All listed fields are
+required in these examples unless marked optional. Scalar values are strings
+unless stated otherwise. IDs are opaque, arrays preserve order, versions and
+attempts are positive integers. All quantities use exact numeric strings unless
+a field explicitly specifies integer grams. Never coerce unknown to zero.
+
+### Expansion
+
+[batch.json](examples/batch.json) starts with a household and two saved documents.
+The child makes 400 g. The parent requests 120 g and 80 g. With no prepared
+allocation, (120 + 80) / 400 gives one half-batch. The 200 g proportional tomato
+line contributes 100 g once. The two use IDs keep the plate shares distinct.
+
+| Producer | Fields and meaning |
+| --- | --- |
+| P01 and E04A1 | Root `household_id` scopes the parent object. Child object repeats `household_id` for ownership verification. Each has recipe `id`, `revision_id` and `document` object with integer `version` and `title` |
+| P01 and E01 | Optional `ingredients` and `steps` arrays contain `id` and `text`. Optional `engineering.actions` array entries have `id`, `step_id`, `label` and optional `active_minutes`, `passive_minutes` (minutes). Absence means unknown |
+| E04A1 | Optional `outputs` and `components` arrays have `id` and `label`. Each output's optional `yield` object and each use have positive `amount` and `unit` (g here). Link IDs follow the shipped contract above |
+| E04B and E05B | `batches` array contains `batch_id`, ordered `use_ids` array scoped by this single parent, dimensionless fraction `scale` and one illustrated `input` object. Its `line_id` identifies the child occurrence, `food_id` a resolved plan choice, `amount` and `unit` the expanded need. An unresolved food needs review |
+
+### Cooking
+
+[session.json](examples/session.json) uses the same `household_id`. It shows
+three moments. At start the cook pins r1. Editing the head to r2 cannot replace
+“Stir until smooth.” Scheduling advances this example's session from version 1
+to 2 even though a firm finish remains unknown. The cook can finish manually.
+
+| Producer | Fields and meaning |
+| --- | --- |
+| E07A | `pin` object with `session_id`, initial `version`, `parent_revision_id`, child `recipe_id` and `revision_id`. Copy one `batch`, `step` and `action` object using the expansion shapes |
+| E08A1b | `schedule` object with `session_id`, expected `version`, `batch_id`, `action_id`, ISO 8601 `start_at` with offset and IANA `zone`. Minute fields `active_minutes` and `passive_minutes` are nullable. Null active time prevents a firm `finish_at` (nullable offset timestamp). Passive "0" is explicit |
+| E09A | `completion` object with `session_id`, expected `version`, retry key `completion_id`, `recorded_batch_ids` array and `effects` array. Each illustrated deduction records `batch_id`, canonical `food_id`, `unit`, `before`, `actual` and `after` (g). This combines the effect and its single balance change for readability |
+| E09B | One recorded batch here. `used_g`, `retained_g`, `discarded_g` are nonnegative integer grams summing to 200. All 200 g go directly to the plates. No retained credit or second deduction |
+
+### Redirects
+
+[redirects.json](examples/redirects.json) scopes all objects by `household_id`.
+P13A2a projects the catalog as a `foods` array of `id`, `label` and Boolean
+`active`. Each edge in `redirects` has food IDs `from` and `to` plus `version`.
+The historical projection `history` preserves the pre-merge `revision_id`,
+`food_id` and `label` from the original choice. A is still “Roma tomatoes”.
+The live session deduction follows A → B → C and moves C from 350 g to 250 g.
+
+### Restart
+
+[job.json](examples/job.json) separates a synthetic handler's `owner` object
+(`household_id`, `actor_id`, `id`, `version`) from P22A1a's `enqueue` arguments.
+The handler supplies `household_id`, `owner_kind`, `owner_id`, `task`, `attempt`,
+`input_version` matching the owner and `input_digest` (lowercase SHA-256 hex of
+the exact UTF-8 `frozen_input` string). That JSON text contains `actor_id`,
+`recipe_id`, `revision_id` and step `text`. Owner version 2 can still review r1.
+The queue supplies `remote_id` on acknowledgement only. It is absent before
+acknowledgement. The test supplies synthetic clock seconds and reopens the same
+file to verify polling, without a provider.
+
+### Offline evaluation
+
+[manifest.json](examples/manifest.json) uses P09's `dataset_version` and `cases`
+array. Each case has unique `id`, `source_family`, `split`, `review_level`,
+relative `input_path` and `input_sha256` (lowercase hex of file bytes).
+Both cases stay in one synthetic regression family. The fixture also freezes
+`baseline`, `baseline_version` and expected `exclusions` (array of case `id`,
+`split`, `reason`) for comparison with P09 replay. These extra fields describe
+the run, beyond the manifest loader's required keys. Neither input is verified
+source material. Replay verifies both hashes and excludes both before extraction,
+so there is no accuracy score. Treat a changed hash as a new dataset requiring
+review. Keep held-out families sealed. No observations, credentials or live
+household input enter the evaluator.

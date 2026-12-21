@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "household_id": "h1",
+  "pin": {
+    "session_id": "cook1", "version": 1,
+    "parent_revision_id": "d1", "recipe_id": "sauce", "revision_id": "r1",
+    "batch": {
+      "batch_id": "b1", "use_ids": ["left", "right"], "scale": "1/2",
+      "input": {"line_id": "tomatoes", "food_id": "A", "amount": "100", "unit": "g"}
+    },
+    "step": {"id": "stir", "text": "Stir until smooth."},
+    "action": {"id": "mix", "step_id": "stir", "label": "Stir", "passive_minutes": "0"}
+  },
+  "schedule": {
+    "session_id": "cook1", "version": 1, "batch_id": "b1", "action_id": "mix",
+    "start_at": "2026-12-20T18:00:00-05:00", "zone": "America/New_York",
+    "active_minutes": null, "passive_minutes": "0", "finish_at": null
+  },
+  "completion": {
+    "session_id": "cook1", "version": 2, "completion_id": "finish1",
+    "recorded_batch_ids": ["b1"], "used_g": 200, "retained_g": 0, "discarded_g": 0,
+    "effects": [
+      {"batch_id": "b1", "food_id": "C", "unit": "g", "before": "350", "actual": "100", "after": "250"}
+    ]
+  }
+}

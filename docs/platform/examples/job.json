@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "owner": {"id": "review1", "household_id": "h1", "actor_id": "u1", "version": 2},
+  "enqueue": {
+    "household_id": "h1", "owner_kind": "synthetic-owner", "owner_id": "review1",
+    "task": "draft.check", "attempt": 1, "input_version": 2,
+    "input_digest": "5478701209e9fdcdace05647a83f3d5c26eeaeb952233ef942eaa40102413250",
+    "frozen_input": "{\"actor_id\":\"u1\",\"recipe_id\":\"sauce\",\"revision_id\":\"r1\",\"text\":\"Stir until smooth.\"}"
+  },
+  "remote_id": "queue-42"
+}
