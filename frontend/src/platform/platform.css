@@ -280,12 +280,13 @@ strong[data-omitted="true"] {
   text-decoration: line-through;
 }
 
-@media (max-width: 30rem) {
-  .engineering-table .sticky-ingredients {
-    width: min(9rem, 45vw);
-    min-width: min(9rem, 45vw);
-    max-width: min(9rem, 45vw);
-  }
+/* Sticky column stays inside the scroll region; wrap words, never mid-word. */
+.engineering-table .sticky-ingredients {
+  width: min(12rem, 60vw);
+  min-width: min(12rem, 60vw);
+  max-width: min(12rem, 60vw);
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .vertical-stages .engineering-cell {
@@ -293,9 +294,9 @@ strong[data-omitted="true"] {
   max-width: none;
 }
 .layout-switch button[aria-pressed="true"] {
+  background: #285b9e;
+  color: #fff;
   font-weight: 700;
-  outline: 3px solid #285b9e;
-  outline-offset: 2px;
 }
 .layout-switch button[aria-expanded="false"] {
   font-weight: 700;
@@ -315,8 +316,8 @@ strong[data-omitted="true"] {
   text-decoration: underline;
 }
 button.reference-current {
-  outline: 3px solid #285b9e;
-  outline-offset: 2px;
+  background: #285b9e;
+  color: #fff;
   font-weight: 700;
   text-decoration: underline;
 }

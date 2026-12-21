@@ -374,7 +374,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
               aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1}) from ${action.label}`}
               onClick={() => traceFromAction(line.id!, true)}
             >
-              Trace {line.text}
+              Trace {line.text} · collapsed
             </button>
           </p>,
         ];

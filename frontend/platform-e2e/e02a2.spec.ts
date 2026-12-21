@@ -193,6 +193,7 @@ test.describe("phone", () => {
     await expect(page.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("heading", { name: /^Whisk sauce/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: /^Emulsify sauce/ })).toBeVisible();
+    await page.getByRole("region", { name: "Scrollable engineering table" }).evaluate((node) => node.scrollTo(0, node.scrollHeight));
     if (shots) await page.screenshot({ path: `${shots}/phone-collapsed.png`, fullPage: true });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -213,10 +214,15 @@ test.describe("phone", () => {
     await expect(page.getByRole("article", { name: "Emulsify sauce" })).toContainText("Pasta water from Boil spaghetti · 300 ml");
     await page.setViewportSize({ width: 1280, height: 900 });
     await expect(page.getByRole("table")).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/layout-auto-1280.png`, fullPage: true });
+    await page.getByRole("article", { name: "Emulsify sauce" }).scrollIntoViewIfNeeded();
+    if (shots) await page.screenshot({ path: `${shots}/layout-auto-768-emulsify.png`, fullPage: true });
     await page.getByRole("button", { name: "Vertical", exact: true }).tap();
     await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+    await page.getByRole("button", { name: "Table", exact: true }).tap();
+    await expect(page.getByRole("table")).toBeVisible();
     await page.getByRole("button", { name: "Auto", exact: true }).tap();
     await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/phone-auto.png`, fullPage: true });
@@ -228,6 +234,25 @@ test.describe("phone", () => {
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
     if (shots) await page.screenshot({ path: `${shots}/phone-table.png` });
+  });
+
+  test("tracing a hidden ingredient expands its group and keeps other collapses", async ({ page, request }) => {
+    const token = await signUp(page, `e02a2_hidden_${Date.now()}`);
+    await createCarbonara(request, token, "e02a2-hidden");
+    await openEngineering(page);
+    await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+    await page.getByRole("button", { name: "Sauce (2)" }).tap();
+    await expect(page.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
+    if (shots) await page.screenshot({ path: `${shots}/phone-hidden-before.png`, fullPage: true });
+    await page.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }).tap();
+    await expect(page.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByText(/Tracing 50 g parmesan/)).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/phone-hidden-after.png`, fullPage: true });
+    await page.getByRole("button", { name: "Topping (1)" }).tap();
+    await page.getByRole("button", { name: "Table", exact: true }).tap();
+    await expect(page.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Topping (1)" })).toHaveAttribute("aria-expanded", "false");
+    if (shots) await page.screenshot({ path: `${shots}/phone-collapsed-table.png`, fullPage: true });
   });
 
   test("quantity details keep the trace and the checked row", async ({ page, request }) => {

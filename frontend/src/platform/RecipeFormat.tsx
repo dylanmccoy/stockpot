@@ -505,9 +505,10 @@ export function RecipeFormat({
                     key={group.id}
                     type="button"
                     aria-expanded={!collapsed.has(group.id!)}
+                    aria-label={`${group.title} (${count})`}
                     onClick={() => toggleGroup(group.id!)}
                   >
-                    {group.title} ({count})
+                    {group.title} ({count}){collapsed.has(group.id!) ? " · collapsed" : ""}
                   </button>
                 );
               })}
