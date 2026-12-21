@@ -6,7 +6,8 @@ Run from ``backend/``. See docs/platform/testing.md "Check the roadmap and evide
     uv run python -m scripts.platform_tickets --update         # rewrite derived views
     uv run python -m scripts.platform_tickets --evidence F04   # one ticket's report
 
-It reads files only. PR state comes from an optional snapshot saved by a person:
+Only ``--update`` writes, and only the two derived views. No mode uses the network.
+PR state comes from an optional snapshot saved by a person:
 
     gh pr list --state all --limit 500 --json number,state,isDraft,mergeCommit
 """
@@ -48,20 +49,28 @@ class Status:
     sha: str | None
 
     def __str__(self) -> str:
+        if self.label not in STATUSES:
+            return self.label
         parts = [self.label, f"#{self.pr}" if self.pr else None, self.sha]
         return " · ".join(part for part in parts if part)
 
     @classmethod
     def read(cls, text: str) -> Status:
+        """Read `Merged · #1 · `sha`` or the older `Merged (PR #1, `sha`)`.
+
+        A status with any other wording keeps its full text, so it matches nothing.
+        """
         text = text.strip()
-        known = next((s for s in STATUSES if re.match(rf"{s}\b", text)), None)
+        first, *rest = re.split(r" · | (?=\(PR #)", text)
+        label = first.removesuffix(" within this backlog")
         pr = re.search(r"#(\d+)\b", text)
         sha = re.search(rf"`({SHA})`", text)
-        return cls(
-            known or re.split(r" · | \(", text)[0],
-            int(pr[1]) if pr else None,
-            sha[1] if sha else None,
+        plain_sha = any(
+            re.match(rf"(?:\(PR #\d+, )?`{SHA}`(?:\)|$| \()", part) for part in rest
         )
+        if label not in STATUSES or (sha and not plain_sha):
+            label = text
+        return cls(label, int(pr[1]) if pr else None, sha[1] if sha else None)
 
 
 @dataclass
@@ -83,17 +92,20 @@ class UnusableInput(Exception):
 
 
 def read_snapshot(path: Path) -> dict[int, PullRequest]:
+    prs = {}
     try:
-        return {
-            int(item["number"]): PullRequest(
-                {"OPEN": "OPEN", "CLOSED": "CLOSED", "MERGED": "MERGED"}[item["state"]],
-                bool(item["isDraft"]),
-                item["mergeCommit"]["oid"] if item["mergeCommit"] else None,
+        for item in json.loads(path.read_text(encoding="utf-8")):
+            sha = item["mergeCommit"]["oid"] if item["mergeCommit"] else None
+            if item["state"] not in ("OPEN", "CLOSED", "MERGED"):
+                raise ValueError(f"unknown state {item['state']}")
+            if sha is not None and not re.fullmatch(SHA, str(sha)):
+                raise ValueError(f"unreadable merge SHA {sha}")
+            prs[int(item["number"])] = PullRequest(
+                item["state"], bool(item["isDraft"]), sha
             )
-            for item in json.loads(path.read_text(encoding="utf-8"))
-        }
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise UnusableInput(f"Cannot read the PR snapshot {path}: {error!r}") from error
+    return prs
 
 
 @dataclass
@@ -172,10 +184,14 @@ class Roadmap:
                 continue
             match = ROW.match(line)
             if not match:
-                self.invalid.append(f"{ROADMAP}:{number} cannot be read as a ticket row: {line}")
+                self.invalid.append(
+                    f"{ROADMAP}:{number} cannot be read as a ticket row: {line}"
+                )
                 continue
             ticket, title, target, needs, status = match.groups()
-            listed_needs = [] if needs.strip() == "None" else [n.strip() for n in needs.split(",")]
+            listed_needs = (
+                [] if needs.strip() == "None" else [n.strip() for n in needs.split(",")]
+            )
             row = Row(ticket, title, target, listed_needs, Status.read(status))
             if ticket in self.rows:
                 self.invalid.append(f"{ticket} has two rows in {ROADMAP}")
@@ -189,7 +205,8 @@ class Roadmap:
         return [
             row
             for row in self.rows
-            if row != parent
+            if parent
+            and row != parent
             and row.startswith(parent)
             and (parent[-1].isalpha() or row[len(parent)].isalpha())
         ]
@@ -200,10 +217,14 @@ class Roadmap:
         for row in self.rows.values():
             stem = Path(row.target).stem
             if stem != row.id:
-                self.invalid.append(f"{row.id} links to a file with another name, {row.target}")
+                self.invalid.append(
+                    f"{row.id} links to a file with another name, {row.target}"
+                )
             file = self.files.get(row.id)
             if file and file.heading_id != row.id:
-                self.invalid.append(f"{row.id} opens a file with {file.heading_id} in its title")
+                self.invalid.append(
+                    f"{row.id} opens a file with {file.heading_id} in its title"
+                )
         for ticket in self.files:
             if ticket not in self.rows and not self.slices(ticket):
                 self.invalid.append(f"{ticket}.md has no roadmap row and no slice")
@@ -219,7 +240,9 @@ class Roadmap:
                         f"Name its slices, {names(self.slices(need))}"
                     )
                 else:
-                    self.invalid.append(f"{row.id} needs {need}, which has no roadmap row")
+                    self.invalid.append(
+                        f"{row.id} needs {need}, which has no roadmap row"
+                    )
             file = self.files.get(row.id)
             if file and set(file.needs) != set(row.needs):
                 self.invalid.append(
@@ -243,18 +266,30 @@ class Roadmap:
         reached = {ticket: reach(ticket) for ticket in self.rows}
         cycles: list[list[str]] = []
         for ticket in self.rows:
-            if ticket in reached[ticket] and not any(ticket in cycle for cycle in cycles):
-                cycles.append([t for t in self.rows if t in reached[ticket] and ticket in reached[t]])
+            if ticket in reached[ticket] and not any(
+                ticket in cycle for cycle in cycles
+            ):
+                cycles.append(
+                    [
+                        t
+                        for t in self.rows
+                        if t in reached[ticket] and ticket in reached[t]
+                    ]
+                )
         return cycles
 
     def _check_links(self) -> None:
         for path in sorted(self.folder.glob("*.md")):
-            text = re.sub(r"`[^`\n]*`", "", blank_fences(path.read_text(encoding="utf-8")))
+            text = re.sub(
+                r"`[^`\n]*`", "", blank_fences(path.read_text(encoding="utf-8"))
+            )
             for target in dict.fromkeys(re.findall(r"\]\(([^)\s]+)", text)):
                 if re.match(r"[a-z][a-z0-9+.-]*:|#", target, re.I):
                     continue
                 if not (path.parent / unquote(target.split("#")[0])).exists():
-                    self.invalid.append(f"{path.name} links to a missing file, {target}")
+                    self.invalid.append(
+                        f"{path.name} links to a missing file, {target}"
+                    )
 
     def _check_register(self) -> None:
         """Decision and gap IDs a ticket cites must have a row in the register."""
@@ -264,7 +299,9 @@ class Roadmap:
         for file in self.files.values():
             for entry in dict.fromkeys(re.findall(rf"\b{ID}-[DG]\d+\b", file.text)):
                 if entry not in entries:
-                    self.invalid.append(f"{file.name} cites {entry}, which is not in {REGISTER}")
+                    self.invalid.append(
+                        f"{file.name} cites {entry}, which is not in {REGISTER}"
+                    )
 
     def _check_statuses(self) -> None:
         """Compare each row with its header and PR. A disputed merge is not evidence."""
@@ -278,13 +315,21 @@ class Roadmap:
             pr = self.prs.get(status.pr) if status.pr else None
             if status.pr and not pr:
                 self.unverified.append(f"{row.id} #{status.pr}")
-            if pr and (pr.state == "MERGED") != (status.label == MERGED):
-                if pr.state == "MERGED" or status.label == MERGED:
-                    problems.append(f"{row.id} row says {status}. PR #{status.pr} is {pr}")
-            elif pr and pr.sha and status.sha and not same_sha(pr.sha, status.sha):
-                problems.append(f"{row.id} row says {status}. PR #{status.pr} is {pr}")
-            if status.label == MERGED and not status.sha and not (pr and pr.state == "MERGED"):
-                problems.append(f"{row.id} says Merged with no merge evidence. Add the merge SHA")
+            if pr:
+                merged, says_merged = pr.state == "MERGED", status.label == MERGED
+                other_sha = pr.sha and status.sha and not same_sha(pr.sha, status.sha)
+                if merged != says_merged or other_sha:
+                    problems.append(
+                        f"{row.id} row says {status}. PR #{status.pr} is {pr}"
+                    )
+            if (
+                status.label == MERGED
+                and not status.sha
+                and not (pr and pr.state == "MERGED")
+            ):
+                problems.append(
+                    f"{row.id} says Merged with no merge evidence. Add the merge SHA"
+                )
             if problems:
                 self.unproven.add(row.id)
                 self.invalid.extend(problems)
@@ -293,7 +338,11 @@ class Roadmap:
 
     def merged(self, ticket: str) -> bool:
         row = self.rows.get(ticket)
-        return row is not None and row.status.label == MERGED and ticket not in self.unproven
+        return (
+            row is not None
+            and row.status.label == MERGED
+            and ticket not in self.unproven
+        )
 
     def blockers(self, row: Row) -> list[str]:
         return [need for need in row.needs if not self.merged(need)]
@@ -367,9 +416,14 @@ class Views:
     def _summary(self, text: str) -> str:
         matches = list(SUMMARY.finditer(text))
         if len(matches) != 1:
-            raise ValueError(f"Found {len(matches)} “N of N tickets merged … ready.” summaries")
-        rows, [match] = self.roadmap.rows.values(), matches
-        by_status = {s: [row.id for row in rows if row.status.label == s] for s in STATUSES}
+            raise ValueError(
+                f"Found {len(matches)} “N of N tickets merged … ready.” summaries"
+            )
+        [match] = matches
+        rows = self.roadmap.rows.values()
+        by_status = {
+            s: [row.id for row in rows if row.status.label == s] for s in STATUSES
+        }
         active, planned = by_status[IN_PROGRESS], len(by_status[PLANNED])
         deferred = len(by_status[DEFERRED])
         counts = (
@@ -382,13 +436,15 @@ class Views:
         links = listed([f"[{ticket}]({ticket}.md)" for ticket in ready]) or "No ticket"
         available = f"**{links} {'are' if len(ready) > 1 else 'is'} ready.**"
         if match[1] != counts:
-            self.stale.append(f"{ROADMAP} counts are stale. Shows: {match[1]} Rows give: {counts}")
+            self.stale.append(
+                f"{ROADMAP} counts are stale. Shows: {match[1]} Rows give: {counts}"
+            )
         if match[2] != available:
             shown = names(re.findall(rf"\[({ID})\]", match[2]))
             self.stale.append(
                 f"{ROADMAP} ready list is stale. Shows: {shown}. Rows give: {names(ready)}"
             )
-        return f"{text[:match.start()]}{counts} {available}{text[match.end():]}"
+        return f"{text[: match.start()]}{counts} {available}{text[match.end() :]}"
 
     def _graph(self, text: str) -> str:
         matches = list(GRAPH_DATA.finditer(text))
@@ -396,6 +452,7 @@ class Views:
             raise ValueError(f"Found {len(matches)} “const tickets=” lines")
         [match] = matches
         entries: dict[str, dict] = {}
+        earlier = len(self.stale)
         for entry in json.loads(match[1]):
             if entry["id"] not in self.roadmap.rows or entry["id"] in entries:
                 self.stale.append(f"{GRAPH} is stale. {entry['id']} is extra")
@@ -405,9 +462,13 @@ class Views:
             if row.id not in entries:
                 self.stale.append(f"{GRAPH} is stale. {row.id} is missing")
             self._refresh(entries.setdefault(row.id, {}), row)
-        data = json.dumps(list(entries.values()), ensure_ascii=False, separators=(",", ":"))
+        if len(self.stale) == earlier:
+            return text
+        data = json.dumps(
+            list(entries.values()), ensure_ascii=False, separators=(",", ":")
+        )
         data = data.replace("</", "<\\/")  # A title cannot close the script element.
-        return f"{text[:match.start(1)]}{data}{text[match.end(1):]}"
+        return f"{text[: match.start(1)]}{data}{text[match.end(1) :]}"
 
     def _refresh(self, entry: dict, row: Row) -> None:
         """Change only the fields that differ, keeping key order and `note`."""
@@ -423,7 +484,9 @@ class Views:
         }
         for key, value in expected.items():
             shown = entry.get(key)
-            if shown == value or (isinstance(shown, list) and sorted(shown) == sorted(value)):
+            if shown == value or (
+                isinstance(shown, list) and sorted(shown) == sorted(value)
+            ):
                 continue  # Prerequisite order carries no meaning.
             if not added:
                 self.stale.append(
@@ -466,87 +529,163 @@ class Views:
             (GRAPH, r"(?<=<p>)\d+ tickets · [^<]*"),
         ):
             path = self.roadmap.folder / name
-            found += [f"{name} · {text}" for text in re.findall(pattern, path.read_text("utf-8"))]
+            found += [
+                f"{name} · {text}"
+                for text in re.findall(pattern, path.read_text("utf-8"))
+            ]
         return found
 
 
 # Ticket evidence
 
-PERSISTENCE = {"S18": "fresh creation", "S19": "populated restart", "S20": "staged restore"}
-PASSED, FAILED, PARTIAL, UNVERIFIED = "Passed with evidence", "Failed", "Partial", "Unverified"
+PERSISTENCE = {
+    "S18": "fresh creation",
+    "S19": "populated restart",
+    "S20": "staged restore",
+}
+PASSED, FAILED, PARTIAL, UNVERIFIED = (
+    "Passed with evidence",
+    "Failed",
+    "Partial",
+    "Unverified",
+)
 GROUPS = (PASSED, FAILED, PARTIAL, UNVERIFIED)
+UNCLEAR = "Unclear"
 
-BOX = re.compile(r"(\s*)- \[([ xX])\] (.*)")
-CRITERION = re.compile(rf"(?:\*\*)?({ID}-[AS]\d+)\b")
-ONE_ID = rf"(?:{ID}-)?[AS]\d+(?:\s*(?:–|-|to)\s*(?:{ID}-)?[AS]?\d+)?"
-ID_LIST = rf"{ONE_ID}(?:(?:,\s*(?:and\s+)?|\s+and\s+){ONE_ID})*"
-LED_BY_IDS = re.compile(rf"\s*- (?:\*\*)?({ID_LIST})(?:\*\*)?\s*[·—:]\s*(.+)")
-EVIDENCE = re.compile(r"\s*(?:- )?(?:\*\*)?(?:Evidence|Proof)(?:\*\*)?\s*[:·—]\s*(.*)")
-NOT_EVIDENCE = re.compile(
-    r"(?:(?:none|nothing|n/?a|tbd|todo)(?: yet| recorded)?\W*$|\W*$|(?:pending|planned|to do)\b)", re.I
+# A criterion ID after its ticket ID. The lookahead keeps `S18-S20` a range.
+PREFIX = rf"(?:(?![AS]\d)({ID})-)?"
+BULLET = r"(?:[-*+]|\d+[.)])"
+BOX = re.compile(rf"([\s>]*){BULLET}\s+\[([ xX])\]\s+(.*)")
+CRITERION = re.compile(rf"({ID}-[AS]\d+)\b")
+ONE_ID = rf"{PREFIX}([AS])(\d+)(?:\s*(?:–|-|to)\s*{PREFIX}[AS]?(\d+))?"
+UNGROUPED_ID = re.sub(r"(?<!\\)\((?!\?)", "(?:", ONE_ID)
+ID_LIST = rf"{UNGROUPED_ID}(?:(?:,\s*(?:and\s+)?|\s+and\s+){UNGROUPED_ID})*"
+LED_BY_IDS = re.compile(rf"\s*{BULLET} ({ID_LIST})\s*[·—:]\s*(.+)")
+EVIDENCE = re.compile(rf"[\s>]*(?:{BULLET} )?(?:Evidence|Proof)\s*[:·—]\s*(.*)")
+
+# How evidence states a result. Wording that states none, or might describe a
+# failure or gap, never counts as a pass. See `judge`.
+FAIL_WORD = (
+    r"fail\w*|errors?|errored|regress\w*|crash\w*|timed out|flaky|broke|hangs?|hung"
 )
-OUTCOME = re.compile(
-    r"(?:(?:re)?(?:try|run) )?(?:(pass)(?:ed|es)?|(fail)(?:ed|s|ure)?|(partial)(?:ly)?"
-    r"|(unverified|unrun|skipped|blocked|not (?:run|tested|verified|met|recorded)))\b", re.I
+GAP_WORD = (
+    r"partial\w*|partly|incomplete|unresolved|outstanding|missing|disabled|deferred|xfail\w*"
+    r"|awaiting|in progress|to (?:be|come|follow|write|add)|should|would|needs?"
+    r"|(?:is|was|still) blocked|unverified|unrun|untested|unmet|skip\w*|pending|planned|todo|tbd|yet"
+    r"|to do|wip|will|no evidence|(?:proof|test) plan|\w+n[’']t"
+    r"|(?:not|never|cannot be)(?: \w+)? (?:run|ran|tested|verified|met|recorded|pass\w*|done"
+    r"|checked|implemented|built|covered|confirmed|exercised)"
+    r"|not (?:run|tested|verified|met|recorded|pass\w*|done|checked|implemented|built|covered)"
 )
-# Past tense only, since “`test_x` fails after the first write” describes a passing test.
-LATER_OUTCOME = re.compile(
-    r"(?:^\s*|[·—→:,]\s*|\bthen\s+)(?!0 )(?:\d[\d,]* )?(?:(passed)|(failed)|(partially)|(not run))\b", re.I
+STATED = (
+    r"(?:(?P<passed>pass(?:ed|es|ing)?|succeeded|ok|green)"
+    r"|(?P<partial>partial(?:ly)?|incomplete)"
+    r"|(?P<unverified>unverified|unrun|untested|skipped|pending|planned|todo|tbd|none{unverified}"
+    r"|no evidence|not (?:yet )?(?:run|tested|verified|met|recorded|passed|passing|done|checked))"
+    r"|(?P<failed>{failed}))\b"
 )
+AUXILIARY = r"(?:(?:it|still|now|was|were|is|are|has|have|been|retry|rerun|run)\s+)*"
+COUNT = r"(?:\d[\d,]*\s+(?:(?:tests?|cases?|checks?)\s+)?)?"
+OUTCOMES = re.compile(
+    # At the start of a sentence, clause or table cell.
+    r"(?:^|[·—→:,;|(]|\b(?:then|but|and)\b)\s*"
+    + AUXILIARY
+    + COUNT
+    + STATED.format(
+        unverified="|blocked", failed=r"fail(?:ed|s|ing|ure|ures)?|errored|timed out"
+    )
+    # Straight after the test it names. A bare “fails” there may describe the test.
+    + "|§\\s+"
+    + AUXILIARY
+    + re.sub(r"\?P<(\w+)>", r"?P<\1_after>", STATED).format(
+        unverified="", failed=r"failed|failing|(?<=still )fails|errored|timed out"
+    ),
+    re.I,
+)
+NO_FAILURES = re.compile(
+    r"\b(?:0|no|zero|none|without(?: any)?) (?:tests? )?(?:fail\w*|errors?|skipped)",
+    re.I,
+)
+PROOF = re.compile(
+    r"`[^`]*(?:test|spec|uv |npm |npx |python |--)[^`]*`|\]\(|\binspect|\bscreenshot|\bcompar"
+    r"|\bmatch|\bcheck|\bsearch|\bsuite|\btests?\b|\bmeasured|\bverified",
+    re.I,
+)
+MARKS = (*((mark, "failed") for mark in "❌✗✘"), *((mark, "passed") for mark in "✅✓✔"))
+PLACEHOLDER = re.compile(r"(?:none|n/?a|tbd|todo|pending|unknown)\W*", re.I)
 RERUN = r"\bretr(?:y|ied)|\bre-?r[au]n"
 COMMAND = re.compile(
     r"`((?:[A-Z_]+=\S+ )*(?:uv|npm|npx|python3?|pytest|vite|playwright|uvicorn|node|gh|git) [^`]+)`"
 )
 RESULT = re.compile(
-    r"pass|fail|succe|error|exit|identical|expected|clean|match|no finding|\bok\b|\d+ of \d+", re.I
+    r"pass|fail|succe|error|exit|identical|expected|clean|match|no finding|\bok\b|\d+ of \d+",
+    re.I,
 )
 RETRY = re.compile(RERUN + r"|\bfail|\bfirst run|\bflak|timed out", re.I)
 
 
 @dataclass
 class Criterion:
-    """One acceptance box with every outcome recorded for it, in order."""
+    """One acceptance box with every result recorded for it, in order."""
 
     label: str
     ticked: bool
     evidence: list[tuple[str | None, str]] = field(default_factory=list)
+    labels: list[str] = field(default_factory=list)
 
     def add(self, text: str) -> None:
-        """Record evidence. A sentence led by an outcome word starts a new entry."""
-        text = text.strip()
-        if NOT_EVIDENCE.match(text):
-            return
-        for position, sentence in enumerate(re.split(r"(?<=[.;])\s+", text)):
-            if outcome := stated_outcome(sentence):
+        """Record evidence. A sentence that states an outcome starts a new entry."""
+        for sentence in re.split(r"(?<=[.;])\s+", text.strip()):
+            outcome = stated_outcome(sentence)
+            if not sentence:
+                continue
+            if outcome or not self.evidence:
                 self.evidence.append((outcome, sentence))
-            elif position == 0:
-                self.evidence.append((None, sentence))
             else:
-                outcome, earlier = self.evidence[-1]
-                self.evidence[-1] = (outcome, f"{earlier} {sentence}")
+                earlier_outcome, earlier = self.evidence[-1]
+                self.evidence[-1] = (earlier_outcome, f"{earlier} {sentence}")
 
     @property
-    def recorded(self) -> str | None:
-        """The last stated outcome. Evidence that states none is read as a pass."""
-        stated = [outcome for outcome, _ in self.evidence if outcome]
-        return stated[-1] if stated else PASSED if self.evidence else None
+    def result(self) -> str | None:
+        """The last stated outcome, UNCLEAR for doubtful wording or None for no proof."""
+        stated = [at for at, (outcome, _) in enumerate(self.evidence) if outcome]
+        latest = self.evidence[stated[-1] :] if stated else self.evidence
+        if stated and latest[0][0] != PASSED:
+            return latest[0][0]
+        text = " · ".join(text for _, text in latest)
+        doubtful = GAP_WORD if stated else f"{GAP_WORD}|{FAIL_WORD}"
+        wording = prose(text)
+        short_of_all = any(
+            int(a) < int(b) for a, b in re.findall(r"\b(\d+) of (\d+)\b", wording)
+        )
+        if (
+            short_of_all
+            or "?" in wording
+            or re.search(rf"\b(?:{doubtful})\b", wording, re.I)
+        ):
+            return UNCLEAR
+        named = PROOF.search(text) or set(self.labels) & set(
+            re.findall(r"\b[A-Z]{1,3}\b", text)
+        )
+        return PASSED if stated or named else None
 
     @property
     def group(self) -> str:
-        if self.recorded in (FAILED, PARTIAL):
-            return self.recorded
-        return PASSED if self.ticked and self.recorded == PASSED else UNVERIFIED
+        if self.result in (FAILED, PARTIAL):
+            return self.result
+        return PASSED if self.ticked and self.result == PASSED else UNVERIFIED
 
     @property
     def problem(self) -> str | None:
         """Why this box is not passed."""
         if self.group == PASSED:
             return None
-        if self.recorded is None:
-            return "ticked without evidence" if self.ticked else "no evidence yet"
-        if self.recorded == PASSED:
-            return "has evidence but is not ticked"
-        return f"{'ticked but ' if self.ticked else ''}recorded as {self.recorded.lower()}"
+        ticked = "ticked but " if self.ticked else ""
+        return {
+            None: "ticked without evidence" if self.ticked else "no evidence yet",
+            PASSED: "has evidence but is not ticked",
+            UNCLEAR: f"{ticked}its evidence leaves the outcome unclear",
+        }.get(self.result, f"{ticked}recorded as {str(self.result).lower()}")
 
 
 class Record:
@@ -555,7 +694,7 @@ class Record:
     def __init__(self, ticket: Ticket):
         self.id = ticket.id
         self.ready_check = re.search(r"^\*\*Ready check\*\* · (.+)$", ticket.text, re.M)
-        self._lines = blank_fences(ticket.text).split("\n")
+        self._lines = strip_emphasis(blank_fences(ticket.text)).expandtabs().split("\n")
         self._labels = re.findall(
             r"(?:\*\*|`)([A-Z]{1,3})(?:\*\*|`) (?:= )?`[^`]+\.(?:py|tsx?)`", ticket.text
         )
@@ -572,12 +711,15 @@ class Record:
             indent, mark, first = box.groups()
             body = []
             for below in self._lines[start + 1 :]:
-                if BOX.match(below) or (below.strip() and not below.startswith(f"{indent} ")):
+                if BOX.match(below) or (
+                    below.strip() and not below.startswith(f"{indent} ")
+                ):
                     break
                 body.append(below)
             text, *items = join_wrapped([first, *body])
             named = CRITERION.match(text)
-            criterion = Criterion(named[1] if named else f"line {start + 1}", mark != " ")
+            label = named[1] if named else f"line {start + 1}"
+            criterion = Criterion(label, mark != " ", labels=self._labels)
             criterion.add(self._proof_on_line(text))
             under = None
             for item in items:
@@ -586,7 +728,7 @@ class Record:
                     under = depth
                     criterion.add(match[1])
                 elif under is not None and depth > under:
-                    criterion.add(item.strip().removeprefix("- "))
+                    criterion.add(re.sub(rf"^\s*{BULLET} ", "", item))
                 else:
                     under = None
             criteria.append(criterion)
@@ -600,22 +742,31 @@ class Record:
         named = re.match(r"[A-Z]{1,3}\b", last)
         is_proof = (
             (named and named[0] in self._labels)
-            or OUTCOME.match(last)
-            or re.search(r"`[^`]*(?:test|spec)[^`]*`|\bscreenshot|\binspect", last, re.I)
+            or stated_outcome(last)
+            or re.search(
+                r"`[^`]*(?:test|spec)[^`]*`|\bscreenshot|\binspect", last, re.I
+            )
             or (len(before) > 1 and "](" in last)
         )
         return last if is_proof else ""
 
     def _read_verification(self) -> list[str]:
-        """Lines under a Verification or Evidence section, without any plan in it."""
-        kept, inside, plan = [], False, False
+        """Lines under a Verification or Evidence heading, without any plan below it.
+
+        Other names, such as “Verification steps”, hold work still to do.
+        """
+        kept, inside, plan_level = [], False, 0
         for line in self._lines:
             if heading := re.match(r"(#+) (.*)", line):
-                if len(heading[1]) <= 2:
-                    inside = bool(re.match(r"(?:Verification|Evidence)\b", heading[2]))
-                plan = "plan" in heading[2].lower()
+                level, title = len(heading[1]), heading[2].strip()
+                if level <= 2:
+                    inside = title in ("Verification", "Evidence")
+                if not plan_level or level <= plan_level:
+                    plan_level = (
+                        level if re.search(r"\bplan|\bsteps\b", title, re.I) else 0
+                    )
                 kept.append("")
-            elif inside and not plan:
+            elif inside and not plan_level:
                 kept.append(line)
         return [line for line in join_wrapped(kept) if line.strip()]
 
@@ -626,24 +777,26 @@ class Record:
         self.runs = []
         for line in self.verification:
             if cells := table_cells(line):
-                ids, text = cells[0].strip("* "), " · ".join(filter(None, cells[1:]))
+                ids, text = cells[0], " · ".join(filter(None, cells[1:]))
                 led = re.fullmatch(ID_LIST, ids)
             elif led := LED_BY_IDS.match(line):
                 ids, text = led.groups()
             if not led:
                 self.runs.append(line)
                 continue
-            for name in expand(ids):
-                for criterion in by_label.get(f"{self.id}-{name}", []):
+            for name in expand(ids, self.id):
+                for criterion in by_label.get(name, []):
                     criterion.add(text)
 
     def _read_exclusions(self) -> dict[str, str]:
-        """Shared criteria listed as not applicable, with the recorded reason."""
+        """This ticket's criteria listed as not applicable, with the recorded reason."""
         parts, listing = [], False
         for line in join_wrapped(self._lines):
             if line.startswith("#"):
                 listing = bool(re.match(r"#+ (?:Not applicable|Inapplicable)", line))
-            elif match := re.match(r"(?:\*\*)?(?:Not applicable|Inapplicable)[*\s]*[:·—]\s*(.+)", line):
+            elif match := re.match(
+                r"(?:Not applicable|Inapplicable)\s*[:·—]\s*(.+)", line
+            ):
                 parts.append(match[1])
             elif listing and line.strip():
                 parts.append(line.strip().removeprefix("- "))
@@ -655,8 +808,11 @@ class Record:
                 reason = reason.lstrip(" ,:—·-").rstrip(" ·.;")
                 if reason.startswith("(") and reason.endswith(")"):
                     reason = reason[1:-1]
-                for name in expand(group[1]):
-                    found[name] = reason if re.search(r"[^\W\d]{2}", reason) else ""
+                stated = re.search(r"[^\W\d]{2}", reason) and not PLACEHOLDER.fullmatch(
+                    reason
+                )
+                for name in expand(group[1], self.id):
+                    found[name] = reason if stated else ""
         return found
 
     def persistence_problems(self) -> list[str]:
@@ -666,41 +822,46 @@ class Record:
             label = f"{self.id}-{rule}"
             if label in boxes:
                 continue
-            if rule not in self.exclusions:
-                problems.append(f"{label} ({meaning}) has neither a box nor an exclusion")
-            elif not self.exclusions[rule]:
+            if label not in self.exclusions:
+                problems.append(
+                    f"{label} ({meaning}) has neither a box nor an exclusion"
+                )
+            elif not self.exclusions[label]:
                 problems.append(f"{label} ({meaning}) is excluded without a reason")
         return problems
 
     def reasoned_exclusions(self) -> list[str]:
         return [
-            f"{self.id}-{rule} ({meaning}) excluded · {self.exclusions[rule]}"
+            f"{self.id}-{rule} ({meaning}) excluded · {reason}"
             for rule, meaning in PERSISTENCE.items()
-            if self.exclusions.get(rule)
+            if (reason := self.exclusions.get(f"{self.id}-{rule}"))
         ]
 
     @property
     def tested(self) -> list[str]:
         """SHAs a “tested” line names, leaving out the base they were built on."""
-        return list(dict.fromkeys(
-            sha
-            for line in self.runs
-            if re.search(r"\btested\b", line, re.I)
-            for before, sha in re.findall(rf"(\S*)\s+`({SHA})`", line)
-            if before.strip("(`,.;").lower() not in ("base", "main", "origin/main", "since", "against")
-        ))
+        return list(
+            dict.fromkeys(
+                sha
+                for line in self.runs
+                if re.search(r"(?<!not )\btested\b", line, re.I)
+                for before, sha in re.findall(rf"(\S*)\s+`({SHA})`", line)
+                if before.strip("(`,.;").lower()
+                not in ("base", "main", "origin/main", "since", "against")
+            )
+        )
 
     @property
     def commands(self) -> list[str]:
         found, in_table = [], False
-        for line in self.runs:
+        for line, following in zip(self.runs, [*self.runs[1:], ""]):
             if cells := table_cells(line):
-                in_table = in_table or cells[0].lower().startswith("command")
-                if in_table and not cells[0].lower().startswith("command"):
+                if is_ruler(following):
+                    in_table = cells[0].lower().startswith("command")
+                elif in_table:
                     outcome = " · ".join(filter(None, cells[1:]))
                     found.append(f"{cells[0]} → {outcome or 'outcome not recorded'}")
                 continue
-            in_table = in_table and line.startswith("|")
             if command := COMMAND.search(line):
                 rest = line[command.end() :].lstrip(" ·—:,")
                 if not RESULT.search(re.sub(r"`[^`]*`", "", rest)):
@@ -720,52 +881,93 @@ class Record:
     @property
     def links(self) -> list[str]:
         texts = [text for criterion in self.criteria for _, text in criterion.evidence]
-        found = re.findall(r"\[([^\]]+)\]\(([^)\s]+)\)", "\n".join([*texts, *self.runs]))
+        found = re.findall(
+            r"\[([^\]]+)\]\(([^)\s]+)\)", "\n".join([*texts, *self.runs])
+        )
         return list(dict.fromkeys(f"{text} → {target}" for text, target in found))
+
+
+def prose(text: str) -> str:
+    """Evidence wording without code, quoted screen text or “0 failed”."""
+    text = re.sub(r"`[^`]*`", "§", re.sub(r"~~[^~]*~~|“[^”]*”", "", text))
+    for mark, word in MARKS:
+        text = text.replace(mark, f" · {word} ")
+    return NO_FAILURES.sub("", text)
 
 
 def stated_outcome(sentence: str) -> str | None:
     """The outcome a sentence states, or nothing when it only names the proof."""
-    if match := OUTCOME.match(sentence):
-        return GROUPS[match.lastindex - 1]
-    prose = re.sub(r"`[^`]*`", "", sentence)
-    stated = [GROUPS[match.lastindex - 1] for match in LATER_OUTCOME.finditer(prose)]
-    if FAILED in stated and not re.search(rf"\bthen\b|{RERUN}", prose, re.I):
-        return FAILED  # “1 failed, 12 passed” is one run.
-    return stated[-1] if stated else None
+    text = prose(sentence)
+    groups = {
+        "passed": PASSED,
+        "failed": FAILED,
+        "partial": PARTIAL,
+        "unverified": UNVERIFIED,
+    }
+    stated = [
+        groups[match.lastgroup.removesuffix("_after")]
+        for match in OUTCOMES.finditer(text)
+    ]
+    if re.search(rf"\bthen\b|{RERUN}", text, re.I):
+        return stated[-1] if stated else None
+    # “1 failed, 12 passed” is one run, so the worst result counts.
+    return next((o for o in (FAILED, PARTIAL, UNVERIFIED, PASSED) if o in stated), None)
+
+
+def strip_emphasis(text: str) -> str:
+    """Drop bold and italic marks outside code, so **Failed** reads as Failed."""
+    marks = r"`[^`\n]*`|(?<![\w*_])[*_]{1,3}(?=[^\s*_])|(?<=[^\s*_])[*_]{1,3}(?![\w*_])"
+    return re.sub(marks, lambda m: m[0] if m[0].startswith("`") else "", text)
 
 
 def blank_fences(text: str) -> str:
     """Empty fenced blocks, keeping line numbers."""
-    return re.sub(r"^```.*?^```", lambda m: "\n" * m[0].count("\n"), text, flags=re.M | re.S)
+    fence = r"^[ \t]*(```|~~~).*?^[ \t]*\1"
+    return re.sub(fence, lambda m: "\n" * m[0].count("\n"), text, flags=re.M | re.S)
 
 
 def join_wrapped(lines: list[str]) -> list[str]:
     """Join a wrapped line to the bullet or paragraph it continues."""
     joined: list[str] = []
     for line in lines:
-        starts = not line.strip() or re.match(r"\s*(?:[-*|#]|\d+\. )", line) or EVIDENCE.match(line)
-        if starts or not joined or not joined[-1].strip() or joined[-1].lstrip().startswith(("|", "#")):
+        starts = (
+            not line.strip()
+            or re.match(rf"[\s>]*(?:[|#]|{BULLET}\s)", line)
+            or EVIDENCE.match(line)
+        )
+        if (
+            starts
+            or not joined
+            or not joined[-1].strip()
+            or joined[-1].lstrip().startswith(("|", "#"))
+        ):
             joined.append(line)
         else:
             joined[-1] = f"{joined[-1].rstrip()} {line.strip()}"
     return joined
 
 
+def is_ruler(line: str) -> bool:
+    return line.startswith("|") and bool(re.fullmatch(r"[|\s:-]+", line))
+
+
 def table_cells(line: str) -> list[str]:
     """Cells of a table row, or nothing for other lines and rulers."""
-    if not line.startswith("|") or re.fullmatch(r"[|\s:-]+", line):
+    if not line.startswith("|") or is_ruler(line):
         return []
     return [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
 
 
-def expand(ids: str) -> list[str]:
-    """`A6, A14–A16` as A6, A14, A15 and A16."""
+def expand(ids: str, ticket: str) -> list[str]:
+    """`A6, A14–A16` as full IDs. An ID without a ticket belongs to the one before it."""
     found = []
-    for kind, first, last in re.findall(
-        rf"(?:{ID}-)?([AS])(\d+)(?:\s*(?:–|-|to)\s*(?:{ID}-)?[AS]?(\d+))?", ids
-    ):
-        found += [f"{kind}{n}" for n in range(int(first), int(last or first) + 1)]
+    for named, kind, first, end_named, last in re.findall(ONE_ID, ids):
+        ticket = named or ticket
+        if end_named and end_named != ticket:
+            last = ""
+        found += [
+            f"{ticket}-{kind}{n}" for n in range(int(first), int(last or first) + 1)
+        ]
     return found
 
 
@@ -805,11 +1007,18 @@ def check_evidence(roadmap: Roadmap) -> tuple[list[str], list[str]]:
             continue
         findings += record.persistence_problems()
         notes += record.reasoned_exclusions()
+        unclear = []
         for criterion in record.criteria:
+            name = criterion.label.replace("line ", f"{row.id} line ")
+            if criterion.ticked and criterion.result == UNCLEAR:
+                unclear.append(name)
+                continue
             stored = criterion.label.rpartition("-")[2] in PERSISTENCE
             if criterion.problem and (criterion.ticked or stored):
                 closed = criterion.ticked or row.status.label == MERGED
-                (findings if closed else notes).append(f"{criterion.label} {criterion.problem}")
+                (findings if closed else notes).append(f"{name} {criterion.problem}")
+        if unclear:
+            notes.append(f"{listed(unclear)} evidence leaves the outcome unclear")
     return findings, notes
 
 
@@ -822,7 +1031,9 @@ def report(roadmap: Roadmap, ticket: str) -> int:
     record = Record(roadmap.files[ticket])
     print(f"{ticket} — {roadmap.rows[ticket].title}")
     print(f"Status · {roadmap.describe(ticket)}")
-    print(f"Ready check · {record.ready_check[1] if record.ready_check else 'not recorded'}")
+    print(
+        f"Ready check · {record.ready_check[1] if record.ready_check else 'not recorded'}"
+    )
     print(f"Tested · {', '.join(record.tested) or 'not recorded'}")
     for title, lines in (
         ("Commands", record.commands),
@@ -832,10 +1043,15 @@ def report(roadmap: Roadmap, ticket: str) -> int:
         if not lines:
             print(f"\n{title} · not recorded")
     for title in GROUPS:
-        criteria = [criterion for criterion in record.criteria if criterion.group == title]
+        criteria = [
+            criterion for criterion in record.criteria if criterion.group == title
+        ]
         print(f"\n{title} ({len(criteria)})")
         for criterion in criteria:
-            print(f"  {criterion.label}" + (f" · {criterion.problem}" if criterion.problem else ""))
+            print(
+                f"  {criterion.label}"
+                + (f" · {criterion.problem}" if criterion.problem else "")
+            )
             for _, text in criterion.evidence:
                 print(f"      {text}")
     problems = record.persistence_problems() if record.ready_check else []
@@ -849,7 +1065,10 @@ def report(roadmap: Roadmap, ticket: str) -> int:
 
 def check(roadmap: Roadmap) -> int:
     counts = Counter(row.status.label for row in roadmap.rows.values())
-    print(f"{len(roadmap.rows)} tickets · " + " · ".join(f"{counts[s]} {s}" for s in STATUSES))
+    print(
+        f"{len(roadmap.rows)} tickets · "
+        + " · ".join(f"{counts[s]} {s}" for s in STATUSES)
+    )
     print(f"Ready · {', '.join(roadmap.ready) or 'none'}")
     waiting = []
     for row in roadmap.rows.values():
@@ -900,16 +1119,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Default. Reads only.")
-    mode.add_argument("--update", action="store_true", help="Rewrite the derived views.")
+    mode.add_argument(
+        "--update", action="store_true", help="Rewrite the derived views."
+    )
     mode.add_argument("--evidence", metavar="ID", help="Print one ticket's report.")
-    parser.add_argument("--pr-snapshot", type=Path, help="PR data saved from gh pr list.")
-    parser.add_argument("--root", type=Path, default=REPOSITORY, help="Repository copy to read.")
+    parser.add_argument(
+        "--pr-snapshot", type=Path, help="PR data saved from gh pr list."
+    )
+    parser.add_argument(
+        "--root", type=Path, default=REPOSITORY, help="Repository copy to read."
+    )
     args = parser.parse_args(argv)
     try:
         prs = read_snapshot(args.pr_snapshot) if args.pr_snapshot else None
         if args.update:
             return update(args.root, prs)
-        if args.evidence:
+        if args.evidence is not None:
             return report(Roadmap(args.root, prs), args.evidence)
         return check(Roadmap(args.root, prs))
     except UnusableInput as error:

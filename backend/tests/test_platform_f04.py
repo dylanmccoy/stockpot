@@ -6,7 +6,11 @@ changes the one record it is about. Expected values are written out by hand.
 
 import hashlib
 import json
+import os
+import re
 import shutil
+import socket
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -33,7 +37,9 @@ class Tracker:
 
     def digests(self):
         return {
-            str(path.relative_to(self.root)): hashlib.sha256(path.read_bytes()).hexdigest()
+            str(path.relative_to(self.root)): hashlib.sha256(
+                path.read_bytes()
+            ).hexdigest()
             for path in sorted(self.root.rglob("*"))
             if path.is_file()
         }
@@ -108,15 +114,21 @@ def test_cycle_names_its_tickets(tracker):
     code, output = tracker.run("--check")
     assert code == 1
     [line] = lines_with(output, "cycle")
-    assert [name for name in ("P01", "P21A", "F03", "F04", "F05", "E02A2", "R01D", "P27A", "P30")
-            if name in line] == ["F03", "F04", "F05"]
+    assert [
+        name
+        for name in ("P01", "P21A", "F03", "F04", "F05", "E02A2", "R01D", "P27A", "P30")
+        if name in line
+    ] == ["F03", "F04", "F05"]
 
 
 @pytest.mark.parametrize("place", ["name", "title"])
 def test_row_must_match_its_file(tracker, place):
     if place == "name":
-        tracker.replace(tracker.roadmap, "[F05 — Standardize writes](F05.md)",
-                        "[F05 — Standardize writes](F04.md)")
+        tracker.replace(
+            tracker.roadmap,
+            "[F05 — Standardize writes](F05.md)",
+            "[F05 — Standardize writes](F04.md)",
+        )
         other = "F04"
     else:
         tracker.replace(tracker.path("F05"), "# F05 —", "# F06 —")
@@ -137,8 +149,10 @@ def test_duplicate_row_is_reported(tracker):
 @pytest.mark.parametrize("source", ["roadmap", "ticket"])
 def test_missing_link_target_is_reported(tracker, source):
     path = tracker.roadmap if source == "roadmap" else tracker.path("F05")
-    path.write_text(path.read_text(encoding="utf-8") + "\n[Gone](../gone.md#part)\n",
-                    encoding="utf-8")
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n[Gone](../gone.md#part)\n",
+        encoding="utf-8",
+    )
     code, output = tracker.run("--check")
     assert code == 1
     assert lines_with(output, path.name, "../gone.md")
@@ -146,20 +160,29 @@ def test_missing_link_target_is_reported(tracker, source):
 
 def test_links_outside_the_check_are_ignored(tracker):
     path = tracker.path("F05")
-    path.write_text(path.read_text(encoding="utf-8") + """
+    path.write_text(
+        path.read_text(encoding="utf-8")
+        + """
 [Site](https://example.com/gone.md) [Here](#nowhere) [Heading](F04.md#nowhere)
 `[Example](gone.md)`
 
 ```md
 [Example](gone.md)
 ```
-""", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
     assert tracker.run("--check")[0] == 0
 
 
-@pytest.mark.parametrize("header", ["[P21A](P21A.md), [F04](F04.md)",
-                                    "[P21A](P21A.md), [F04](F04.md), [F05](F05.md), [P01](P01.md)"],
-                         ids=["missing", "extra"])
+@pytest.mark.parametrize(
+    "header",
+    [
+        "[P21A](P21A.md), [F04](F04.md)",
+        "[P21A](P21A.md), [F04](F04.md), [F05](F05.md), [P01](P01.md)",
+    ],
+    ids=["missing", "extra"],
+)
 def test_header_prerequisites_must_match_row(tracker, header):
     tracker.header("E02A2", needs=header)
     code, output = tracker.run("--check")
@@ -168,12 +191,32 @@ def test_header_prerequisites_must_match_row(tracker, header):
     assert lines_with(output, "E02A2", "P21A, F04, F05", listed)
 
 
-def test_unknown_status_blocks_dependents(tracker):
-    tracker.record("F03", "Done · #3 · `3333333`")
+@pytest.mark.parametrize(
+    "status",
+    [
+        "Done · #3 · `3333333`",
+        "Merged partially · #3 · `3333333`",
+        "Merged pending review · `3333333`",
+        "Merged · `3333333` reverted",
+        "Mergedish",
+    ],
+)
+def test_unknown_status_blocks_dependents(tracker, status):
+    tracker.record("F03", status)
+    before = tracker.digests()
     code, output = tracker.run("--check")
     assert code == 1
-    assert lines_with(output, "F03", "Done")
+    assert lines_with(output, "F03", "unknown status", status.split(" · ")[0])
     assert lines_with(output, "F05", "waits for", "F03")
+    assert tracker.run("--update")[0] == 1
+    assert tracker.digests() == before
+
+
+def test_reverted_header_conflicts_with_its_row(tracker):
+    tracker.header("F03", status="Merged · #3 · `3333333` reverted")
+    code, output = tracker.run("--check")
+    assert code == 1
+    assert lines_with(output, "F03", "status differs", "reverted")
 
 
 def test_split_parent_is_only_an_index(tracker):
@@ -193,7 +236,9 @@ def test_split_parent_cannot_be_a_prerequisite(tracker):
 
 
 def test_orphan_ticket_is_reported(tracker):
-    tracker.path("P40").write_text("# P40 — Forgotten\n\n**Status** · Planned\n", encoding="utf-8")
+    tracker.path("P40").write_text(
+        "# P40 — Forgotten\n\n**Status** · Planned\n", encoding="utf-8"
+    )
     code, output = tracker.run("--check")
     assert code == 1
     assert lines_with(output, "P40", "no roadmap row")
@@ -201,9 +246,11 @@ def test_orphan_ticket_is_reported(tracker):
 
 def test_cited_register_entry_must_exist(tracker):
     path = tracker.path("F05")
-    path.write_text(path.read_text(encoding="utf-8")
-                    + "\nSee [F04-D1](../followups.md) and [F05-G7](../followups.md).\n",
-                    encoding="utf-8")
+    path.write_text(
+        path.read_text(encoding="utf-8")
+        + "\nSee [F04-D1](../followups.md) and [F05-G7](../followups.md).\n",
+        encoding="utf-8",
+    )
     code, output = tracker.run("--check")
     assert code == 1
     assert lines_with(output, "F05.md", "F05-G7", "followups.md")
@@ -211,8 +258,11 @@ def test_cited_register_entry_must_exist(tracker):
 
 
 def test_unreadable_row_is_reported(tracker):
-    tracker.replace(tracker.roadmap, "| [F05 — Standardize writes](F05.md) | F03 |",
-                    "| F05 Standardize writes | F03 |")
+    tracker.replace(
+        tracker.roadmap,
+        "| [F05 — Standardize writes](F05.md) | F03 |",
+        "| F05 Standardize writes | F03 |",
+    )
     code, output = tracker.run("--check")
     assert code == 1
     assert lines_with(output, "README.md", "F05 Standardize writes")
@@ -230,14 +280,28 @@ def test_no_migration_or_pr_order_check(tracker):
 # Merge evidence
 
 MERGED_PRS = [
-    {"number": 1, "state": "MERGED", "isDraft": False, "mergeCommit": {"oid": "1" * 40}},
-    {"number": 3, "state": "MERGED", "isDraft": False, "mergeCommit": {"oid": "3" * 40}},
+    {
+        "number": 1,
+        "state": "MERGED",
+        "isDraft": False,
+        "mergeCommit": {"oid": "1" * 40},
+    },
+    {
+        "number": 3,
+        "state": "MERGED",
+        "isDraft": False,
+        "mergeCommit": {"oid": "3" * 40},
+    },
 ]
 
 
 def pr(number, state, *, draft=False, sha=None):
-    return {"number": number, "state": state, "isDraft": draft,
-            "mergeCommit": {"oid": sha} if sha else None}
+    return {
+        "number": number,
+        "state": state,
+        "isDraft": draft,
+        "mergeCommit": {"oid": sha} if sha else None,
+    }
 
 
 def snapshot(tracker, *prs):
@@ -257,8 +321,17 @@ def waits_for(output, ticket):
     return lines[0].split(" waits for ")[1] if lines else None
 
 
-@pytest.mark.parametrize("case", [
-    "header status", "header sha", "header pr", "snapshot state", "snapshot sha", "merged since"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "header status",
+        "header sha",
+        "header pr",
+        "snapshot state",
+        "snapshot sha",
+        "merged since",
+    ],
+)
 def test_conflicting_records_are_reported(tracker, case):
     args = ()
     if case == "header status":
@@ -292,8 +365,9 @@ def test_conflicting_records_are_reported(tracker, case):
 def test_unmerged_pr_blocks_dependents(tracker, state):
     tracker.record("F05", "Merged · #5 · `5555555`")
     current = pr(4, "OPEN", draft=True) if state == "draft" else pr(4, "CLOSED")
-    _, output = tracker.run("--check", *snapshot(
-        tracker, current, pr(5, "MERGED", sha="5" * 40)))
+    _, output = tracker.run(
+        "--check", *snapshot(tracker, current, pr(5, "MERGED", sha="5" * 40))
+    )
     assert "E02A2" not in ready(output)
     assert waits_for(output, "E02A2").startswith("F04 (In progress, #4 ")
     assert state in waits_for(output, "E02A2")
@@ -310,7 +384,9 @@ def test_foundation_gate_needs_both(tracker, merged):
         assert waits_for(output, "E02A2") is None
         return
     assert "E02A2" not in ready(output)
-    assert [t for t in ("P21A", "F04", "F05") if t in waits_for(output, "E02A2")] == missing
+    assert [
+        t for t in ("P21A", "F04", "F05") if t in waits_for(output, "E02A2")
+    ] == missing
 
 
 def test_deferred_waits_for_its_own_trigger(tracker):
@@ -346,9 +422,6 @@ def test_merged_label_alone_is_not_evidence(tracker):
 
 
 def test_runs_offline(tracker, monkeypatch):
-    import socket
-    import subprocess
-
     def refuse(*_args, **_kwargs):
         raise AssertionError("contacted something outside the tracker")
 
@@ -356,9 +429,9 @@ def test_runs_offline(tracker, monkeypatch):
     monkeypatch.setattr(socket, "socket", refuse)
     monkeypatch.setattr(subprocess, "Popen", refuse)
     monkeypatch.setattr("os.system", refuse)
-    for mode in (["--check"], ["--update"], ["--evidence", "F04"]):
-        tracker.run(*mode)
-        tracker.run(*mode, *args)
+    for mode, code in ((["--check"], 0), (["--update"], 0), (["--evidence", "F04"], 1)):
+        assert tracker.run(*mode)[0] == code
+        assert tracker.run(*mode, *args)[0] == code
 
 
 # Derived views
@@ -371,53 +444,114 @@ def advance_f04(tracker):
 
 
 def graph_tickets(tracker):
-    [line] = [line for line in tracker.graph.read_text(encoding="utf-8").split("\n")
-              if line.startswith("const tickets=")]
-    return {t["id"]: t for t in json.loads(line.removeprefix("const tickets=").removesuffix(";"))}
+    [line] = [
+        line
+        for line in tracker.graph.read_text(encoding="utf-8").split("\n")
+        if line.startswith("const tickets=")
+    ]
+    return {
+        t["id"]: t
+        for t in json.loads(line.removeprefix("const tickets=").removesuffix(";"))
+    }
 
 
-@pytest.mark.parametrize("statuses,text,expected", [
-    ({"F05": "In progress · #5"},
-     "**3 of 9 tickets merged**. F04 and F05 are in progress, two tickets are planned"
-     " and two are deferred. **No ticket is ready.**", []),
-    ({"F04": "Merged · #4 · `4444444`"},
-     "**4 of 9 tickets merged**. None is in progress, three tickets are planned"
-     " and two are deferred. **[F05](F05.md) is ready.**", ["F05"]),
-    ({"F04": "Merged · #4 · `4444444`", "F05": "Merged · #5 · `5555555`", "R01D": "Deferred",
-      "P27A": "Planned", "P30": "Merged · `6666666`"},
-     "**6 of 9 tickets merged**. None is in progress, two tickets are planned"
-     " and one is deferred. **[E02A2](E02A2.md) is ready.**", ["E02A2"]),
-    ({"F04": "Merged · #4 · `4444444`", "F05": "Planned", "E02A2": "Merged · `6666666`"},
-     "**5 of 9 tickets merged**. None is in progress, two tickets are planned"
-     " and two are deferred. **[F05](F05.md) and [R01D](R01D.md) are ready.**", ["F05", "R01D"]),
-], ids=["none", "one", "one after both", "several"])
+@pytest.mark.parametrize(
+    "statuses,text,expected",
+    [
+        (
+            {"F05": "In progress · #5"},
+            "**3 of 9 tickets merged**. F04 and F05 are in progress, two tickets are planned"
+            " and two are deferred. **No ticket is ready.**",
+            [],
+        ),
+        (
+            {"F04": "Merged · #4 · `4444444`"},
+            "**4 of 9 tickets merged**. None is in progress, three tickets are planned"
+            " and two are deferred. **[F05](F05.md) is ready.**",
+            ["F05"],
+        ),
+        (
+            {
+                "F04": "Merged · #4 · `4444444`",
+                "F05": "Merged · #5 · `5555555`",
+                "R01D": "Deferred",
+                "P27A": "Planned",
+                "P30": "Merged · `6666666`",
+            },
+            "**6 of 9 tickets merged**. None is in progress, two tickets are planned"
+            " and one is deferred. **[E02A2](E02A2.md) is ready.**",
+            ["E02A2"],
+        ),
+        (
+            {
+                "F04": "Merged · #4 · `4444444`",
+                "F05": "Planned",
+                "E02A2": "Merged · `6666666`",
+            },
+            "**5 of 9 tickets merged**. None is in progress, two tickets are planned"
+            " and two are deferred. **[F05](F05.md) and [R01D](R01D.md) are ready.**",
+            ["F05", "R01D"],
+        ),
+    ],
+    ids=["none", "one", "one after both", "several"],
+)
 def test_ready_list(tracker, statuses, text, expected):
     for ticket, status in statuses.items():
         tracker.record(ticket, status)
     tracker.run("--update")
     _, output = tracker.run("--check")
     assert ready(output) == (expected or ["none"])
-    assert f"At `origin/main` `3333333`, {text}\n" in tracker.roadmap.read_text(encoding="utf-8")
+    assert f"At `origin/main` `3333333`, {text}\n" in tracker.roadmap.read_text(
+        encoding="utf-8"
+    )
 
 
 STALE_VIEWS = {
     "count": ("roadmap", "**3 of 9", "**4 of 9", ("README.md", "4 of 9", "3 of 9")),
-    "ready": ("roadmap", "**[F05](F05.md) is ready.**", "**[E02A2](E02A2.md) is ready.**",
-              ("README.md", "ready", "E02A2", "F05")),
-    "title": ("graph", '"title":"Standardize writes"', '"title":"Old title"',
-              ("F05", "title", "Old title", "Standardize writes")),
-    "prerequisites": ("graph", '"deps":["P21A","F04","F05"]', '"deps":["P21A","F04"]',
-                      ("E02A2", "deps", "F05")),
-    "status": ("graph", '"status":"In progress"', '"status":"Planned"',
-               ("F04", "status", "Planned", "In progress")),
-    "sha": ("graph", '"sha":"2222222"', '"sha":"9999999"', ("P21A", "sha", "9999999", "2222222")),
+    "ready": (
+        "roadmap",
+        "**[F05](F05.md) is ready.**",
+        "**[E02A2](E02A2.md) is ready.**",
+        ("README.md", "ready", "E02A2", "F05"),
+    ),
+    "title": (
+        "graph",
+        '"title":"Standardize writes"',
+        '"title":"Old title"',
+        ("F05", "title", "Old title", "Standardize writes"),
+    ),
+    "prerequisites": (
+        "graph",
+        '"deps":["P21A","F04","F05"]',
+        '"deps":["P21A","F04"]',
+        ("E02A2", "deps", "F05"),
+    ),
+    "status": (
+        "graph",
+        '"status":"In progress"',
+        '"status":"Planned"',
+        ("F04", "status", "Planned", "In progress"),
+    ),
+    "sha": (
+        "graph",
+        '"sha":"2222222"',
+        '"sha":"9999999"',
+        ("P21A", "sha", "9999999", "2222222"),
+    ),
     "pr": ("graph", '"pr":"3"', '"pr":"8"', ("F03", "pr", "8", "3")),
     "missing entry": (
-        "graph", '{"id":"P30","title":"Invoke an approved CLI","deps":["R01D"],'
-        '"status":"Deferred within this backlog"}', '{"id":"P30","title":"Copy","deps":[]}',
-        ("P30",)),
-    "extra entry": ("graph", 'const tickets=[', 'const tickets=[{"id":"P99","title":"Gone",'
-                    '"deps":[],"status":"Planned"},', ("P99",)),
+        "graph",
+        '{"id":"P30","title":"Invoke an approved CLI","deps":["R01D"],'
+        '"status":"Deferred within this backlog"}',
+        '{"id":"P30","title":"Copy","deps":[]}',
+        ("P30",),
+    ),
+    "extra entry": (
+        "graph",
+        "const tickets=[",
+        'const tickets=[{"id":"P99","title":"Gone","deps":[],"status":"Planned"},',
+        ("P99",),
+    ),
 }
 
 
@@ -455,11 +589,23 @@ def test_update_of_current_views_writes_nothing(tracker):
     assert tracker.digests() == before
 
 
+def test_update_keeps_a_current_graph_as_formatted(tracker):
+    tracker.replace(tracker.graph, '"deps":["E02A2"]', '"deps": ["E02A2"]')
+    before = tracker.digests()
+    assert tracker.run("--update")[0] == 0
+    assert tracker.digests() == before
+
+
 def test_update_preserves_everything_else(tracker):
     advance_f04(tracker)
-    before = {path: path.read_text(encoding="utf-8").split("\n")
-              for path in tracker.root.rglob("*") if path.is_file()}
-    notes = {ticket: entry.get("note") for ticket, entry in graph_tickets(tracker).items()}
+    before = {
+        path: path.read_text(encoding="utf-8").split("\n")
+        for path in tracker.root.rglob("*")
+        if path.is_file()
+    }
+    notes = {
+        ticket: entry.get("note") for ticket, entry in graph_tickets(tracker).items()
+    }
     assert tracker.run("--update")[0] == 0
     changed = []
     for path, old in before.items():
@@ -478,27 +624,46 @@ def test_update_preserves_everything_else(tracker):
 
 def test_update_reaches_every_graph_field(tracker):
     advance_f04(tracker)
-    tracker.replace(tracker.roadmap, "E02A2 — Trace ingredients", "E02A2 — Trace </script> uses")
+    tracker.replace(
+        tracker.roadmap, "E02A2 — Trace ingredients", "E02A2 — Trace </script> uses"
+    )
     tracker.row("E02A2", needs="P21A, F05")
     tracker.header("E02A2", needs="[P21A](P21A.md), [F05](F05.md)")
     assert tracker.run("--update")[0] == 0
     entries = graph_tickets(tracker)
-    assert entries["F04"] == {"id": "F04", "title": "Automate checks", "deps": ["F03"],
-                              "status": "Merged", "pr": "4", "sha": "4444444"}
-    assert entries["E02A2"] == {"id": "E02A2", "title": "Trace </script> uses",
-                                "deps": ["P21A", "F05"], "status": "Planned"}
+    assert entries["F04"] == {
+        "id": "F04",
+        "title": "Automate checks",
+        "deps": ["F03"],
+        "status": "Merged",
+        "pr": "4",
+        "sha": "4444444",
+    }
+    assert entries["E02A2"] == {
+        "id": "E02A2",
+        "title": "Trace </script> uses",
+        "deps": ["P21A", "F05"],
+        "status": "Planned",
+    }
     assert tracker.graph.read_text(encoding="utf-8").count("</script>") == 1
 
 
 CONFLICTS = {
-    "missing prerequisite": lambda t: (t.row("E02A2", needs="P99"),
-                                       t.header("E02A2", needs="P99")),
-    "cycle": lambda t: (t.row("F03", needs="F05"), t.header("F03", needs="[F05](F05.md)")),
+    "missing prerequisite": lambda t: (
+        t.row("E02A2", needs="P99"),
+        t.header("E02A2", needs="P99"),
+    ),
+    "cycle": lambda t: (
+        t.row("F03", needs="F05"),
+        t.header("F03", needs="[F05](F05.md)"),
+    ),
     "header status": lambda t: t.header("F03", status="In progress · #3"),
     "duplicate row": lambda t: t.replace(
-        t.roadmap, "| [F05 — Standardize writes](F05.md) | F03 | Planned |",
+        t.roadmap,
+        "| [F05 — Standardize writes](F05.md) | F03 | Planned |",
         "| [F05 — Standardize writes](F05.md) | F03 | Planned |\n"
-        "| [F05 — Standardize writes](F05.md) | F03 | Planned |"),
+        "| [F05 — Standardize writes](F05.md) | F03 | Planned |",
+    ),
 }
 
 
@@ -525,9 +690,16 @@ def test_update_refuses_a_snapshot_conflict(tracker):
     assert tracker.digests() == before
 
 
-@pytest.mark.parametrize("case", ["roadmap text missing", "graph data missing",
-                                  "graph data unreadable", "graph entry without an ID",
-                                  "second write fails"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "roadmap text missing",
+        "graph data missing",
+        "graph data unreadable",
+        "graph entry without an ID",
+        "second write fails",
+    ],
+)
 def test_update_is_all_or_nothing(tracker, case, monkeypatch):
     advance_f04(tracker)
     if case == "roadmap text missing":
@@ -537,9 +709,10 @@ def test_update_is_all_or_nothing(tracker, case, monkeypatch):
     elif case == "graph data unreadable":
         tracker.replace(tracker.graph, "const tickets=[", "const tickets=[,")
     elif case == "graph entry without an ID":
-        tracker.replace(tracker.graph, "const tickets=[", 'const tickets=[{"title":"Lost"},')
+        tracker.replace(
+            tracker.graph, "const tickets=[", 'const tickets=[{"title":"Lost"},'
+        )
     else:
-        import os
         replace, calls = os.replace, []
 
         def fail_second(source, target):
@@ -562,8 +735,13 @@ def test_update_leaves_snapshot_labels(tracker):
     advance_f04(tracker)
     _, output = tracker.run("--update")
     assert lines_with(output, "README.md", "3333333")
-    assert lines_with(output, "dependency-graph.html", "merges at 3333333", "2026-12-21")
-    assert "merges at 3333333 · in progress as of 2026-12-21" in tracker.graph.read_text("utf-8")
+    assert lines_with(
+        output, "dependency-graph.html", "merges at 3333333", "2026-12-21"
+    )
+    assert (
+        "merges at 3333333 · in progress as of 2026-12-21"
+        in tracker.graph.read_text("utf-8")
+    )
 
 
 def test_note_on_merged_ticket_is_reported(tracker):
@@ -578,14 +756,18 @@ def test_note_on_merged_ticket_is_reported(tracker):
 # Persistence checks
 
 READY_CHECK = "\n**Ready check** · 2026-12-21 · against `3333333`\n"
-NO_STORAGE = "\nInapplicable · S1–S17 no route · S18–S20 stores nothing · S21–S34 no screen.\n"
+NO_STORAGE = (
+    "\nInapplicable · S1–S17 no route · S18–S20 stores nothing · S21–S34 no screen.\n"
+)
 
 
 def write_ticket(tracker, ticket, body, *, ready_check=True):
     """Give a ticket an acceptance section, keeping its generated header."""
     head = "\n".join(tracker.path(ticket).read_text(encoding="utf-8").split("\n")[:6])
     check = READY_CHECK if ready_check else ""
-    tracker.path(ticket).write_text(f"{head}{check}\n## Acceptance\n\n{body}\n", encoding="utf-8")
+    tracker.path(ticket).write_text(
+        f"{head}{check}\n## Acceptance\n\n{body}\n", encoding="utf-8"
+    )
 
 
 STORAGE_CHANGE = """\
@@ -603,7 +785,7 @@ def test_missing_restart_evidence_is_named(tracker):
     write_ticket(tracker, "F04", STORAGE_CHANGE)
     code, output = tracker.run("--check")
     assert code == 0, output
-    [line] = lines_with(output, "F04-S19", "no evidence")
+    assert len(lines_with(output, "F04-S19", "no evidence")) == 1
     assert not lines_with(output, "F04-S18") and not lines_with(output, "F04-S20")
     code, output = tracker.run("--evidence", "F04")
     assert code == 1
@@ -620,8 +802,12 @@ def test_missing_restart_evidence_is_named(tracker):
 @pytest.mark.parametrize("rule", ["S18", "S19", "S20"])
 def test_persistence_rule_must_be_accounted_for(tracker, rule):
     kept = [r for r in ("S18", "S19", "S20") if r != rule]
-    write_ticket(tracker, "F04", "- [ ] F04-A1 Saves a meal.\n\n"
-                 f"Inapplicable · {' · '.join(f'{r} stores nothing' for r in kept)}.\n")
+    write_ticket(
+        tracker,
+        "F04",
+        "- [ ] F04-A1 Saves a meal.\n\n"
+        f"Inapplicable · {' · '.join(f'{r} stores nothing' for r in kept)}.\n",
+    )
     code, output = tracker.run("--check")
     assert code == 1
     [line] = lines_with(output, "neither a box nor an exclusion")
@@ -630,32 +816,72 @@ def test_persistence_rule_must_be_accounted_for(tracker, rule):
     assert lines_with(output, f"F04-{rule}", "neither a box nor an exclusion")
 
 
-@pytest.mark.parametrize("line,named", [
-    ("Inapplicable · S1–S17 no route · S18–S20 · S21–S34 no screen.", ["S18", "S19", "S20"]),
-    ("Not applicable: S18 (no new record) · S19 · S20 (no new record).", ["S19"]),
-    ("Not applicable: S18, S19 (). S20, no new record.", ["S18", "S19"]),
-    ("### Not applicable\n\n- F04-S18 — No new record.\n- F04-S19 —\n- F04-S20 — No new record.",
-     ["S19"]),
-], ids=["range", "bracketed", "sentences", "bullets"])
+@pytest.mark.parametrize(
+    "line,named",
+    [
+        (
+            "Inapplicable · S1–S17 no route · S18–S20 · S21–S34 no screen.",
+            ["S18", "S19", "S20"],
+        ),
+        ("Not applicable: S18 (no new record) · S19 · S20 (no new record).", ["S19"]),
+        ("Not applicable: S18, S19 (). S20, no new record.", ["S18", "S19"]),
+        (
+            "### Not applicable\n\n- F04-S18 — No new record.\n- F04-S19 —\n- F04-S20 — No new record.",
+            ["S19"],
+        ),
+        ("Inapplicable · S18 none · S19 TBD · S20 no new record.", ["S18", "S19"]),
+    ],
+    ids=["range", "bracketed", "sentences", "bullets", "placeholders"],
+)
 def test_exclusion_needs_a_reason(tracker, line, named):
     write_ticket(tracker, "F04", f"- [ ] F04-A1 Saves a meal.\n\n{line}\n")
     code, output = tracker.run("--check")
     assert code == 1
     reported = lines_with(output, "excluded without a reason")
-    assert [r for r in ("S18", "S19", "S20") if any(f"F04-{r}" in x for x in reported)] == named
+    assert [
+        r for r in ("S18", "S19", "S20") if any(f"F04-{r}" in x for x in reported)
+    ] == named
 
 
-@pytest.mark.parametrize("line,reasons", [
-    ("Inapplicable · S1, S3–S10 no routes · S18–S20 no new persistence · S22–S30, S32 no UI.",
-     {"S18": "no new persistence", "S19": "no new persistence", "S20": "no new persistence"}),
-    ("Not applicable: S13 (no transfer; A2 forbids calls) · S18 (no table) · S19, S20 (no rows).",
-     {"S18": "no table", "S19": "no rows", "S20": "no rows"}),
-    ("### Not applicable\n\n- F04-S18 — Adds no table.\n- F04-S19 — Adds no row.\n"
-     "- F04-S20 — Adds no backup data (A50).",
-     {"S18": "Adds no table", "S19": "Adds no row", "S20": "Adds no backup data (A50)"}),
-    ("Not applicable: S16, no new AI capability. S18, no table. S19, S20, no\nrow in any table.",
-     {"S18": "no table", "S19": "no row in any table", "S20": "no row in any table"}),
-], ids=["one line", "bracketed", "bulleted", "sentences"])
+@pytest.mark.parametrize(
+    "line,reasons",
+    [
+        (
+            "Inapplicable · S1, S3–S10 no routes · S18–S20 no new persistence · S22–S30, S32 no UI.",
+            {
+                "S18": "no new persistence",
+                "S19": "no new persistence",
+                "S20": "no new persistence",
+            },
+        ),
+        (
+            "Inapplicable · S1-S17 no routes · S18-S20 no table · S21-S34 no screen.",
+            {"S18": "no table", "S19": "no table", "S20": "no table"},
+        ),
+        (
+            "Not applicable: S13 (no transfer; A2 forbids calls) · S18 (no table) · S19, S20 (no rows).",
+            {"S18": "no table", "S19": "no rows", "S20": "no rows"},
+        ),
+        (
+            "### Not applicable\n\n- F04-S18 — Adds no table.\n- F04-S19 — Adds no row.\n"
+            "- F04-S20 — Adds no backup data (A50).",
+            {
+                "S18": "Adds no table",
+                "S19": "Adds no row",
+                "S20": "Adds no backup data (A50)",
+            },
+        ),
+        (
+            "Not applicable: S16, no new AI capability. S18, no table. S19, S20, no\nrow in any table.",
+            {
+                "S18": "no table",
+                "S19": "no row in any table",
+                "S20": "no row in any table",
+            },
+        ),
+    ],
+    ids=["one line", "hyphens", "bracketed", "bulleted", "sentences"],
+)
 def test_reasoned_exclusion_is_left_to_the_reviewer(tracker, line, reasons):
     write_ticket(tracker, "F04", f"- [ ] F04-A1 Reads a meal.\n\n{line}\n")
     for mode in (["--check"], ["--evidence", "F04"]):
@@ -674,9 +900,15 @@ def test_in_progress_needs_a_ready_check(tracker):
 
 
 def test_tickets_before_the_rule_are_not_judged(tracker):
-    write_ticket(tracker, "F03", "- [x] C1 Saves a meal.\n- [ ] C42 Retries a stage.\n",
-                 ready_check=False)
-    write_ticket(tracker, "P01", "- [x] Save and reopen one revision.\n", ready_check=False)
+    write_ticket(
+        tracker,
+        "F03",
+        "- [x] C1 Saves a meal.\n- [ ] C42 Retries a stage.\n",
+        ready_check=False,
+    )
+    write_ticket(
+        tracker, "P01", "- [x] Save and reopen one revision.\n", ready_check=False
+    )
     code, output = tracker.run("--check")
     assert code == 0, output
     assert "S18" not in output.replace("F04-S18", "")
@@ -706,22 +938,32 @@ def evidence(tracker, body, *, exit_code=None):
 
 
 def grouped(output):
-    import re
-    return {title: re.findall(r"^  (F04-\w+|line \d+)", group(output, title), re.M)
-            for title in GROUPS}
+    return {
+        title: re.findall(r"^  (F04-\w+|line \d+)", group(output, title), re.M)
+        for title in GROUPS
+    }
 
 
 def test_ticked_box_without_evidence_is_not_passed(tracker):
-    output = evidence(tracker, "- [x] F04-A1 Saves a meal.\n- [x] F04-A2 Reads a meal.\n"
-                      "  - Evidence: none yet\n- [x] F04-A3 Lists meals.\n  - Evidence:\n",
-                      exit_code=1)
-    assert grouped(output) == {"Passed with evidence": [], "Failed": [], "Partial": [],
-                               "Unverified": ["F04-A1", "F04-A2", "F04-A3"]}
+    output = evidence(
+        tracker,
+        "- [x] F04-A1 Saves a meal.\n- [x] F04-A2 Reads a meal.\n"
+        "  - Evidence: none yet\n- [x] F04-A3 Lists meals.\n  - Evidence:\n",
+        exit_code=1,
+    )
+    assert grouped(output) == {
+        "Passed with evidence": [],
+        "Failed": [],
+        "Partial": [],
+        "Unverified": ["F04-A1", "F04-A2", "F04-A3"],
+    }
     assert lines_with(output, "F04-A1", "ticked without evidence")
 
 
 def test_retry_keeps_both_outcomes(tracker):
-    output = evidence(tracker, """\
+    output = evidence(
+        tracker,
+        """\
 - [x] F04-A1 Saves a meal.
   - Evidence: Failed · `test_meal_saves` at `aaaaaaa`, timed out.
   - Evidence: Passed · `test_meal_saves` at `bbbbbbb`.
@@ -730,33 +972,143 @@ def test_retry_keeps_both_outcomes(tracker):
 - [x] F04-A3 Lists meals.
   - Evidence: Passed · `test_list`.
   - Evidence: Failed · `test_list` on the merged tree.
-""", exit_code=1)
+""",
+        exit_code=1,
+    )
     assert grouped(output)["Passed with evidence"] == ["F04-A1", "F04-A2"]
     assert grouped(output)["Failed"] == ["F04-A3"]
     passed = group(output, "Passed with evidence")
-    assert passed.index("timed out") < passed.index("Passed · `test_meal_saves` at `bbbbbbb`")
+    assert passed.index("timed out") < passed.index(
+        "Passed · `test_meal_saves` at `bbbbbbb`"
+    )
     assert passed.index("Failed at `aaaaaaa`") < passed.index("Passed at `bbbbbbb`")
 
 
-@pytest.mark.parametrize("text,title", [
-    ("`uv run pytest tests/test_meals.py` — 1 failed.", "Failed"),
-    ("`test_meal_saves` failed at `aaaaaaa`.", "Failed"),
-    ("`uv run pytest` · 1 failed, 12 passed.", "Failed"),
-    ("`uv run pytest` · 1 failed, then 12 passed on retry.", "Passed with evidence"),
-    ("`uv run pytest` · 12 passed, 0 failed.", "Passed with evidence"),
-    ("Partially met · first page only.", "Partial"),
-    ("`e2e.spec` — not run, needs a phone.", "Unverified"),
-    ("`test_failed_saves` fails after the first write and leaves nothing.", "Passed with evidence"),
-    ("Foreign links fail the named checks.", "Passed with evidence"),
-])
-def test_stated_outcome_decides_the_group(tracker, text, title):
-    output = evidence(tracker, f"- [x] F04-A1 Saves a meal.\n  - Evidence: {text}\n")
+STATED_OUTCOMES = {
+    "Failed": [
+        "- Evidence: `uv run pytest tests/test_meals.py` — 1 failed.",
+        "- Evidence: `test_meal_saves` failed at `aaaaaaa`.",
+        "- Evidence: `uv run pytest` · 1 failed, 12 passed.",
+        "- Evidence: `uv run pytest` · 3 failures.",
+        "- Evidence: `test_x` still fails.",
+        "- Evidence: `test_x` ❌",
+        "- Evidence: **Failed** · `test_x`",
+        "- Evidence: _Failed_ · `test_x`",
+        "- **Evidence:** Failed · `test_x`",
+        "- Evidence: Failing · `test_x`",
+        "- Evidence: Passed · `test_x`. Still fails on a phone.",
+        "| A1 | `test_x` | FAIL |",
+        "| A1 | `test_x` | **Failed** |",
+        "| A1 | **Failed** | `test_x` |",
+    ],
+    "Partial": [
+        "- Evidence: Partially met · first page only.",
+        "- **Evidence:** Partial · `test_x`",
+        "| A1 | `test_x` | Partial |",
+    ],
+    "Unverified": [
+        "- Evidence: `e2e.spec` — not run, needs a phone.",
+        "- Evidence: not yet run",
+        "- Evidence: Not yet verified.",
+        "- Evidence: No evidence yet",
+        "- Evidence: Not passed",
+        "- Evidence: `test_x` was skipped",
+        "- Evidence: `test_x` (planned)",
+        "- Evidence: `test_x` pending",
+        "- Evidence: `test_x` wasn’t run",
+        "- **Evidence:** none yet",
+        "- Evidence: see later",
+        "- Evidence: `test_x` awaiting CI",
+        "- Evidence: `test_x` (to be written)",
+        "- Evidence: `test_x` should pass",
+        "- Evidence: `test_x` is still blocked",
+        "- Evidence: `test_x`, 3 of 4 cases pass",
+        "- Evidence: `test_x` hangs",
+        "- Evidence: `test_x`?",
+        "| A1 | `test_x` | Unverified |",
+        "| A1 | `test_x` | Skipped |",
+        "| A1 | `test_x` | Pending |",
+        "| A1 | `test_x` | Planned |",
+        "| A1 | `test_x` | Not verified |",
+        # The proof is named but the wording could describe a failure or a gap.
+        "- Evidence: `test_x` fails after the first write and leaves nothing.",
+        "- Evidence: `test_x`. Foreign links fail the named checks.",
+        "- Evidence: Passed · `test_x`, but the phone journey was not run.",
+    ],
+    "Passed with evidence": [
+        "- Evidence: `test_x`.",
+        "- Evidence: `test_failed_save_rolls_back` for an unsaved meal.",
+        "- Evidence: `uv run pytest` · 1 failed, then 12 passed on retry.",
+        "- Evidence: `uv run pytest` · 12 passed, 0 failed, none skipped.",
+        "- Evidence: Passed · `test_x` fails after the first write and leaves nothing.",
+        "- Evidence: `test_x` shows “Not yet verified” beside the meal.",
+        "- Evidence: `test_x` blocked purge names the parents, 4 of 4 cases.",
+        "- Evidence: Inspected the [meal guide](../followups.md).",
+        "| A1 | `test_x` | Pass |",
+        "| A1 | **12 passed** | `test_x` |",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "title,record",
+    [
+        (title, record)
+        for title, records in STATED_OUTCOMES.items()
+        for record in records
+    ],
+)
+def test_stated_outcome_decides_the_group(tracker, title, record):
+    box = "- [x] F04-A1 Saves a meal.\n"
+    body = (
+        f"{box}\n## Verification\n\n| IDs | Test | Result |\n| --- | --- | --- |\n{record}\n"
+        if record.startswith("|")
+        else f"{box}  {record}\n"
+    )
+    output = evidence(tracker, body, exit_code=0 if title.startswith("Passed") else 1)
     assert grouped(output)[title] == ["F04-A1"]
-    assert text in output
+
+
+def test_check_names_the_ticket_of_an_unnumbered_box(tracker):
+    write_ticket(
+        tracker,
+        "F04",
+        "- [x] Saves a meal.\n- [x] Reads a meal.\n"
+        "  - Evidence: `test_x` fails after a write.\n" + NO_STORAGE,
+    )
+    _, output = tracker.run("--check")
+    assert lines_with(output, "F04 line 11", "without evidence")
+    assert lines_with(output, "F04 line 12", "unclear")
+
+
+@pytest.mark.parametrize(
+    "record,code",
+    [
+        ("| A1 | `test_x` | Partial |", 1),
+        ("- A1 · see later", 1),
+        ("- A1 · `test_x` fails after the first write.", 0),
+    ],
+    ids=["partial column", "no proof", "unclear"],
+)
+def test_check_reports_evidence_that_is_not_a_pass(tracker, record, code):
+    """Wording that only might mean a failure is left to the reviewer, not failed."""
+    write_ticket(
+        tracker,
+        "F04",
+        "- [x] F04-A1 Saves a meal.\n"
+        + NO_STORAGE
+        + f"\n## Verification\n\n{record}\n",
+    )
+    result, output = tracker.run("--check")
+    assert result == code
+    [line] = lines_with(output, "F04-A1")
+    assert (output.index(line) > output.find("Findings (") > 0) == bool(code)
 
 
 def test_every_box_is_grouped_once(tracker):
-    output = evidence(tracker, """\
+    output = evidence(
+        tracker,
+        """\
 - [x] F04-A1 Saves a meal.
   - Evidence: `test_meal_saves`.
 - [ ] F04-A2 Reads a meal.
@@ -768,10 +1120,15 @@ def test_every_box_is_grouped_once(tracker):
   - Evidence: Passed · `test_copy`.
 - [x] F04-A6 Renames a meal.
   - Evidence: Not run, needs a phone.
-""", exit_code=1)
+""",
+        exit_code=1,
+    )
     assert grouped(output) == {
-        "Passed with evidence": ["F04-A1"], "Failed": ["F04-A2"], "Partial": ["F04-A3"],
-        "Unverified": ["F04-A4", "F04-A5", "F04-A6"]}
+        "Passed with evidence": ["F04-A1"],
+        "Failed": ["F04-A2"],
+        "Partial": ["F04-A3"],
+        "Unverified": ["F04-A4", "F04-A5", "F04-A6"],
+    }
     assert lines_with(output, "F04-A5", "not ticked")
 
 
@@ -821,13 +1178,29 @@ LIST = """\
 """
 
 
-@pytest.mark.parametrize("body,shown", [
-    (BOX_LINE, ["TB `shows one row`", "      J\n", "screenshots, inspected"]),
-    (LINES_BELOW, ["`test_restoring_is_refused`", "`test_false_evidence_stays_blocked`",
-                   "`test_refused[cancel]`"]),
-    (TABLE, ["Comparison above. `test_fresh_file`", "`test_every_entry_point`, 19 cases"]),
-    (LIST, ["matched 51 tables", "Inspected the producer map"]),
-], ids=["box line", "lines below", "table", "list"])
+@pytest.mark.parametrize(
+    "body,shown",
+    [
+        (BOX_LINE, ["TB `shows one row`", "      J\n", "screenshots, inspected"]),
+        (
+            LINES_BELOW,
+            [
+                "`test_restoring_is_refused`",
+                "`test_false_evidence_stays_blocked`",
+                "`test_refused[cancel]`",
+            ],
+        ),
+        (
+            TABLE,
+            [
+                "Comparison above. `test_fresh_file`",
+                "`test_every_entry_point`, 19 cases",
+            ],
+        ),
+        (LIST, ["matched 51 tables", "Inspected the producer map"]),
+    ],
+    ids=["box line", "lines below", "table", "list"],
+)
 def test_recorded_evidence_forms(tracker, body, shown):
     output = evidence(tracker, body, exit_code=0)
     assert grouped(output)["Passed with evidence"] == ["F04-A1", "F04-A2", "F04-A3"]
@@ -835,16 +1208,38 @@ def test_recorded_evidence_forms(tracker, body, shown):
         assert text in group(output, "Passed with evidence")
 
 
-def test_id_range_covers_each_criterion(tracker):
+@pytest.mark.parametrize(
+    "ids",
+    [
+        "A14–A17",
+        "A14-A17",
+        "A14 to A17",
+        "F04-A14–A17",
+        "F04-A14 to F04-A17",
+        "A14, A15 and A16–17",
+    ],
+)
+def test_id_range_covers_each_criterion(tracker, ids):
     boxes = "".join(f"- [x] F04-A{n} Rule {n}.\n" for n in range(13, 19))
-    output = evidence(tracker, boxes + "\n## Evidence\n\n| IDs | Evidence |\n| --- | --- |\n"
-                      "| A14–A17 | `test_rules` |\n", exit_code=1)
-    assert grouped(output)["Passed with evidence"] == ["F04-A14", "F04-A15", "F04-A16", "F04-A17"]
+    output = evidence(
+        tracker,
+        boxes + "\n## Evidence\n\n| IDs | Evidence |\n| --- | --- |\n"
+        f"| {ids} | `test_rules` |\n",
+        exit_code=1,
+    )
+    assert grouped(output)["Passed with evidence"] == [
+        "F04-A14",
+        "F04-A15",
+        "F04-A16",
+        "F04-A17",
+    ]
     assert grouped(output)["Unverified"] == ["F04-A13", "F04-A18"]
 
 
 def test_plan_is_not_evidence(tracker):
-    output = evidence(tracker, """\
+    output = evidence(
+        tracker,
+        """\
 - [x] F04-A1 Saves a meal.
   - Planned · `test_meal_saves`. Save, reopen → same ID.
 - [x] F04-A2 Reads a meal.
@@ -861,18 +1256,82 @@ def test_plan_is_not_evidence(tracker):
 ### Proof plan
 
 - A2 · `test_meal_reads`
-""", exit_code=1)
+
+#### Backend
+
+- A2 · `test_meal_reads`
+
+## Verification plan
+
+### Backend
+
+| A1 | `test_meal_saves` |
+
+## Verification steps
+
+- A1 · `test_meal_saves`
+""",
+        exit_code=1,
+    )
     assert grouped(output)["Unverified"] == ["F04-A1", "F04-A2", "F04-A3"]
 
 
+def test_section_after_a_plan_is_read_again(tracker):
+    output = evidence(
+        tracker,
+        "- [x] F04-A1 Saves a meal.\n\n## Verification\n\n### Proof plan\n\n"
+        "- A1 · `test_old`\n\n### Results\n\n- A1 · `test_saves`\n",
+        exit_code=0,
+    )
+    assert "`test_saves`" in output and "`test_old`" not in output
+
+
+def test_another_tickets_evidence_is_not_credited(tracker):
+    output = evidence(
+        tracker,
+        """\
+- [x] F04-A1 Saves a meal.
+- [x] F04-A2 Reads a meal.
+- [x] F04-A3 Lists meals.
+
+## Verification
+
+- F03-A1 · `test_other` covers creation.
+- E02A1-A1–A2 · `test_reader`
+- F03-A2, A3 · `test_other`
+- F04-A3 · `test_list`
+""",
+        exit_code=1,
+    )
+    assert grouped(output)["Passed with evidence"] == ["F04-A3"]
+    assert "test_other" not in group(output, "Passed with evidence")
+
+
+@pytest.mark.parametrize(
+    "box", ["* [ ] ", "+ [ ] ", "1. [ ] ", "2) [ ] ", "-  [ ] ", "> - [ ] "]
+)
+def test_every_checkbox_style_is_kept(tracker, box):
+    output = evidence(
+        tracker,
+        f"- [x] F04-A1 Saves a meal.\n  - Evidence: `test_x`.\n"
+        f"{box}F04-A2 Reads a meal.\n",
+        exit_code=1,
+    )
+    assert grouped(output)["Unverified"] == ["F04-A2"]
+
+
 def test_unnumbered_box_is_kept(tracker):
-    output = evidence(tracker, """\
+    output = evidence(
+        tracker,
+        """\
 - [x] Link lasagna to sauce twice.
   - Evidence: `test_nested_links`.
 - [ ] Save a 400 g sauce yield.
 - [x] F04-A3 Restoring returns 404.
   - Evidence: `test_restore`.
-""", exit_code=1)
+""",
+        exit_code=1,
+    )
     lines = tracker.path("F04").read_text(encoding="utf-8").split("\n")
     first = lines.index("- [x] Link lasagna to sauce twice.") + 1
     assert grouped(output)["Passed with evidence"] == [f"line {first}", "F04-A3"]
@@ -892,6 +1351,12 @@ Tested `852d859` on base `3333333` with synthetic fixtures.
 | `uv run pytest` | 2,040 passed |
 | `npm run lint` | |
 
+| Browser | Version |
+| --- | --- |
+| Chromium | 140 |
+
+Not tested at `7777777`.
+
 - `npm run build` · passed.
 - `uv run pytest tests/test_meals.py` — 1 failed, then 12 passed on retry.
 - `uv run python -m meals.replay`
@@ -901,11 +1366,14 @@ Tested `852d859` on base `3333333` with synthetic fixtures.
 def test_report_shows_recorded_run(tracker):
     output = evidence(tracker, RUN, exit_code=0)
     [tested] = lines_with(output, "Tested · ")
-    assert "852d859" in tested and "3333333" not in tested
+    assert "852d859" in tested and "3333333" not in tested and "7777777" not in tested
     runs = group(output, "Commands")
     assert lines_with(runs, "`uv run pytest`", "2,040 passed")
     assert lines_with(runs, "`npm run build`", "passed")
-    assert lines_with(group(output, "Failures and retries"), "1 failed, then 12 passed on retry")
+    assert "Chromium" not in runs
+    assert lines_with(
+        group(output, "Failures and retries"), "1 failed, then 12 passed on retry"
+    )
     assert "../followups.md#meals" in group(output, "Evidence links")
 
 
@@ -915,23 +1383,37 @@ def test_report_names_missing_run_details(tracker):
     assert lines_with(runs, "`npm run lint`", "outcome not recorded")
     assert lines_with(runs, "`uv run python -m meals.replay`", "outcome not recorded")
     unclear = evidence(tracker, RUN + "- `uvicorn meals:app` served a saved meal\n")
-    assert lines_with(unclear, "`uvicorn meals:app`", "not recorded in a known form",
-                      "served a saved meal")
-    output = evidence(tracker, "- [x] F04-A1 Saves a meal.\n  - Evidence: `test_meal`.\n\n"
-                      "## Focused checks\n\n- From `backend/` run `uv run pytest tests/x.py`.\n")
+    assert lines_with(
+        unclear,
+        "`uvicorn meals:app`",
+        "not recorded in a known form",
+        "served a saved meal",
+    )
+    output = evidence(
+        tracker,
+        "- [x] F04-A1 Saves a meal.\n  - Evidence: `test_meal`.\n\n"
+        "## Focused checks\n\n- From `backend/` run `uv run pytest tests/x.py`.\n",
+    )
     assert lines_with(output, "Tested · not recorded")
     assert lines_with(output, "Commands · not recorded")
 
 
-@pytest.mark.parametrize("second,code", [
-    ("- [x] F04-A2 Reads a meal.\n  - Evidence: `test_read`.\n", 0),
-    ("- [x] F04-A2 Reads a meal.\n  - Evidence: Failed · `test_read`.\n", 1),
-    ("- [ ] F04-A2 Reads a meal.\n  - Evidence: Partial · one of two pages.\n", 1),
-    ("- [ ] F04-A2 Reads a meal.\n", 1),
-], ids=["all passed", "one failed", "one partial", "one unverified"])
+@pytest.mark.parametrize(
+    "second,code",
+    [
+        ("- [x] F04-A2 Reads a meal.\n  - Evidence: `test_read`.\n", 0),
+        ("- [x] F04-A2 Reads a meal.\n  - Evidence: Failed · `test_read`.\n", 1),
+        ("- [ ] F04-A2 Reads a meal.\n  - Evidence: Partial · one of two pages.\n", 1),
+        ("- [ ] F04-A2 Reads a meal.\n", 1),
+    ],
+    ids=["all passed", "one failed", "one partial", "one unverified"],
+)
 def test_evidence_exit_code(tracker, second, code):
-    evidence(tracker, "- [x] F04-A1 Saves a meal.\n  - Evidence: `test_save`.\n" + second,
-             exit_code=code)
+    evidence(
+        tracker,
+        "- [x] F04-A1 Saves a meal.\n  - Evidence: `test_save`.\n" + second,
+        exit_code=code,
+    )
 
 
 def test_no_boxes_is_not_a_pass(tracker):
@@ -940,8 +1422,12 @@ def test_no_boxes_is_not_a_pass(tracker):
 
 @pytest.mark.parametrize("status", ["In progress · #4", "Merged · #4 · `4444444`"])
 def test_check_reports_ticked_box_without_evidence(tracker, status):
-    write_ticket(tracker, "F04", "- [x] F04-A1 Saves a meal.\n- [ ] F04-A2 Reads a meal.\n"
-                 "- [x] F04-A3 Lists meals.\n  - Evidence: Failed · `test_list`.\n" + NO_STORAGE)
+    write_ticket(
+        tracker,
+        "F04",
+        "- [x] F04-A1 Saves a meal.\n- [ ] F04-A2 Reads a meal.\n"
+        "- [x] F04-A3 Lists meals.\n  - Evidence: Failed · `test_list`.\n" + NO_STORAGE,
+    )
     tracker.replace(tracker.graph, ',"note":"PR #4 · branch f04"', "")
     tracker.record("F04", status)
     tracker.run("--update")
@@ -957,8 +1443,13 @@ def test_check_reports_ticked_box_without_evidence(tracker, status):
 
 
 def test_no_mode_makes_a_human_decision(tracker):
-    write_ticket(tracker, "F04", "- [ ] F04-A1 Saves a meal.\n  - Evidence: Passed · `test_save`.\n"
-                 + NO_STORAGE + "\n## Independent review\n\nNot reviewed yet.\n")
+    write_ticket(
+        tracker,
+        "F04",
+        "- [ ] F04-A1 Saves a meal.\n  - Evidence: Passed · `test_save`.\n"
+        + NO_STORAGE
+        + "\n## Independent review\n\nNot reviewed yet.\n",
+    )
     args = snapshot(tracker, pr(4, "MERGED", sha="4" * 40))
     before = tracker.digests()
     for mode in ([], ["--check"], ["--update"], ["--evidence", "F04"]):
@@ -975,17 +1466,30 @@ def test_default_is_check(tracker):
     assert tracker.run()[0] == 1
 
 
-@pytest.mark.parametrize("case", [
-    "unknown ticket", "split parent", "missing snapshot", "text snapshot", "wrong shape",
-    "no tracker", "damaged ticket"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "unknown ticket",
+        "empty ticket",
+        "split parent",
+        "missing snapshot",
+        "text snapshot",
+        "wrong shape",
+        "wrong SHA",
+        "no tracker",
+        "damaged ticket",
+    ],
+)
 def test_unusable_input_exits_two(tracker, case):
     path = tracker.root.parent / "prs.json"
     args, reason = {
         "unknown ticket": (["--evidence", "P99"], "P99"),
+        "empty ticket": (["--evidence", ""], "no roadmap row"),
         "split parent": (["--evidence", "P21"], "P21A"),
         "missing snapshot": (["--check", "--pr-snapshot", str(path)], "prs.json"),
         "text snapshot": (["--update", "--pr-snapshot", str(path)], "prs.json"),
         "wrong shape": (["--check", "--pr-snapshot", str(path)], "prs.json"),
+        "wrong SHA": (["--check", "--pr-snapshot", str(path)], "prs.json"),
         "no tracker": (["--check"], "README.md"),
         "damaged ticket": (["--check"], "F05.md"),
     }[case]
@@ -993,6 +1497,10 @@ def test_unusable_input_exits_two(tracker, case):
         path.write_text("not json", encoding="utf-8")
     elif case == "wrong shape":
         path.write_text('[{"number": 4}]', encoding="utf-8")
+    elif case == "wrong SHA":
+        path.write_text(
+            json.dumps([{**MERGED_PRS[0], "mergeCommit": {"oid": 5}}]), encoding="utf-8"
+        )
     elif case == "no tracker":
         tracker.roadmap.unlink()
     elif case == "damaged ticket":
@@ -1005,10 +1513,15 @@ def test_unusable_input_exits_two(tracker, case):
 
 
 def test_documented_result_forms_are_grouped(tracker):
-    guide = (Path(__file__).parents[2] / "docs/platform/testing.md").read_text(encoding="utf-8")
+    guide = (Path(__file__).parents[2] / "docs/platform/testing.md").read_text(
+        encoding="utf-8"
+    )
     example = guide.split("### Record a result")[1].split("```md\n")[1].split("```")[0]
     output = evidence(tracker, example.replace("E05A-", "F04-"), exit_code=1)
     assert grouped(output) == {
-        "Passed with evidence": ["F04-A1", "F04-A2"], "Failed": ["F04-A3"],
-        "Partial": ["F04-A4"], "Unverified": ["F04-A5"]}
+        "Passed with evidence": ["F04-A1", "F04-A2"],
+        "Failed": ["F04-A3"],
+        "Partial": ["F04-A4"],
+        "Unverified": ["F04-A5"],
+    }
     assert "two rows" in group(output, "Passed with evidence")

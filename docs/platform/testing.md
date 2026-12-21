@@ -151,7 +151,7 @@ uv run python -m scripts.platform_tickets --check --pr-snapshot /tmp/prs.json
 ### Record a result
 
 Put evidence under its box, or in a table or list led by criterion IDs under a `## Verification` or `## Evidence` heading.
-Lead with the outcome when it is not a plain pass. The last outcome decides the group.
+Name the proof alone, or lead with `Passed`, `Failed`, `Partial` or `Not run`. The last outcome decides the group.
 
 ```md
 - [x] E05A-A1 Saving a meal keeps its dishes.
@@ -167,7 +167,8 @@ Lead with the outcome when it is not a plain pass. The last outcome decides the 
   - Evidence: Not run · needs a device.
 ```
 
-- A `Planned` line or a proof plan is not evidence. A ticked box without evidence is unverified.
+- A `Planned` line, a proof plan or a “Verification steps” section is not evidence. A ticked box without evidence is unverified.
+- Wording that could describe a failure or a gap, such as “`test_x` fails after a write”, is listed as unclear and is not passed. Lead with `Passed` if it passed.
 - Record the run as ``Tested `5d6e7f8` ``, then each command with its result in a `Command`, `Result` table or a bullet. Keep the failed run beside its retry.
 - For S18–S20 add a box or an exclusion with a reason, such as `Inapplicable · S18–S20 no new persistence`.
 - The report shows what a ticket records. Reviewers judge whether it is true and whether an exclusion is right.
