@@ -104,7 +104,7 @@ test("shows every action with inputs, prior results and full instructions", () =
   for (const label of ["Crisp pancetta", "Boil spaghetti", "Toss spaghetti", "Whisk sauce", "Emulsify sauce", "Bake crisps"]) {
     expect(screen.getByRole("heading", { name: new RegExp("^" + label) })).toBeInTheDocument();
   }
-  expect(region).toHaveTextContent("80 g · 80 g egg yolks");
+  expect(region).toHaveTextContent("80 g egg yolks");
   expect(region).toHaveTextContent("Pasta water from Boil spaghetti · 150 ml");
   expect(region).toHaveTextContent("Sauce from Whisk sauce");
   expect(region).toHaveTextContent("Crisp the pancetta. Reserve the fat [B].");

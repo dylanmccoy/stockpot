@@ -316,7 +316,7 @@ export function RecipeFormat({
       prev.kind === "ingredient"
         ? `[data-ingredient-control="${CSS.escape(prev.id)}"]`
         : `[data-reference-use="${CSS.escape(`${prev.source}:${prev.id}:${prev.actionId}:${prev.position}`)}"]`;
-    (document.querySelector(selector) as HTMLElement | null)?.focus();
+    (document.querySelector(selector) as HTMLElement | null ?? document.querySelector('button[aria-label^="Trace "]') as HTMLElement | null)?.focus();
   };
   const traceStatus = (() => {
     if (!selection || !graph) return null;

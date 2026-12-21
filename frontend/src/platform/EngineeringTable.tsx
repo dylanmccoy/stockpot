@@ -271,11 +271,12 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     pendingFocus.current = referenceSelector(from === "source" ? "use" : "source", next);
   };
 
-  const traceFromAction = (ingredientId: string) => {
+  const traceFromAction = (ingredientId: string, vertical = false) => {
     const line = ingredients.find((l) => l.id === ingredientId);
     if (line?.group && collapsed?.has(line.group)) {
       onToggleGroup?.(line.group);
-      pendingFocus.current = ingredientSelector(ingredientId);
+      onSelect?.({ kind: "ingredient", id: ingredientId });
+      if (!vertical) pendingFocus.current = ingredientSelector(ingredientId);
       return;
     }
     selectIngredient(ingredientId);
@@ -363,16 +364,33 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       const link = linkForUse(action.id, position);
       if (!vertical && !hidden && !link) return [];
       const qty = amount(action, input, position);
+      if (vertical && hidden) {
+        return [
+          <p key={`in:${position}`} className="collapsed-input">
+            {link && referenceUseButton(link, { actionId: action.id, position }, "use")}
+            <button
+              type="button"
+              aria-pressed={selection?.kind === "ingredient" && selection.id === line.id}
+              aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1}) from ${action.label}`}
+              onClick={() => traceFromAction(line.id!, true)}
+            >
+              Trace {line.text}
+            </button>
+          </p>,
+        ];
+      }
+      const leading = /^(\d+\/\d+|\d+(?:\.\d+)?)\s+\S+/.exec(line.text);
+      const showQty = qty && (!leading || qty.split(" ")[0] !== leading[1]);
       return [
         <p key={`in:${position}`}>
-          {qty && <span>{qty} · </span>}
+          {showQty && <span>{qty} · </span>}
           {line.text}
           {link && referenceUseButton(link, { actionId: action.id, position }, "use")}
           <button
             type="button"
             aria-pressed={selection?.kind === "ingredient" && selection.id === line.id}
             aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})${vertical ? " from " + action.label : ""}`}
-            onClick={() => traceFromAction(line.id!)}
+            onClick={() => traceFromAction(line.id!, vertical)}
           >
             Trace
           </button>

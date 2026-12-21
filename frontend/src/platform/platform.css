@@ -288,6 +288,20 @@ strong[data-omitted="true"] {
   }
 }
 
+.vertical-stages .engineering-cell {
+  min-width: 0;
+  max-width: none;
+}
+.layout-switch button[aria-pressed="true"] {
+  font-weight: 700;
+  outline: 3px solid #285b9e;
+  outline-offset: 2px;
+}
+.layout-switch button[aria-expanded="false"] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 /* Trace emphasis is text and outline, never colour alone. */
 .engineering-cell.in-trace {
   outline: 3px solid #285b9e;

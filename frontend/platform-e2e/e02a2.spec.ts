@@ -168,12 +168,13 @@ test.describe("phone", () => {
     await expect(destination).toHaveAttribute("aria-current", "true");
     await expect(source).toHaveAttribute("aria-current", "true");
     await expect(page.getByRole("button", { name: "[B] to Toss spaghetti" })).not.toHaveAttribute("aria-current");
+    if (shots) await page.screenshot({ path: `${shots}/phone-vertical-trace.png`, fullPage: true });
     await destination.press("Enter");
     await expect(source).toBeFocused();
     expect(await inViewport(source, page)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(page.getByText(/Tracing/)).toHaveCount(0);
-    if (shots) await page.screenshot({ path: `${shots}/phone-vertical.png` });
+    if (shots) await page.screenshot({ path: `${shots}/phone-vertical.png`, fullPage: true });
   });
 
   test("reads by touch, clears, switches layout and collapses a group", async ({ page, request }) => {
@@ -192,6 +193,7 @@ test.describe("phone", () => {
     await expect(page.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("heading", { name: /^Whisk sauce/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: /^Emulsify sauce/ })).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/phone-collapsed.png`, fullPage: true });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
@@ -206,6 +208,7 @@ test.describe("phone", () => {
     await expect(page.getByText(/Tracing 50 g parmesan/)).toBeVisible();
     await page.setViewportSize({ width: 768, height: 900 });
     await expect(page.getByRole("table")).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/layout-auto-768.png`, fullPage: true });
     await expect(page.getByText(/Tracing 50 g parmesan/)).toBeVisible();
     await expect(page.getByRole("article", { name: "Emulsify sauce" })).toContainText("Pasta water from Boil spaghetti · 300 ml");
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -216,6 +219,7 @@ test.describe("phone", () => {
     await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
     await page.getByRole("button", { name: "Auto", exact: true }).tap();
     await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/phone-auto.png`, fullPage: true });
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     const region = page.getByRole("region", { name: "Scrollable engineering table" });
     await region.scrollIntoViewIfNeeded();
@@ -275,11 +279,13 @@ test.describe("phone", () => {
 
   test("large text keeps every row reachable without page overflow", async ({ page, request }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    await page.addStyleTag({ content: "html { font-size: 200%; }" });
     const token = await signUp(page, `e02a2_zoom_${Date.now()}`);
     await createCarbonara(request, token, "e02a2-zoom");
     await openEngineering(page);
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("32px");
     await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/zoom-vertical.png`, fullPage: true });
     for (const label of ["Crisp pancetta", "Boil spaghetti", "Toss spaghetti", "Whisk sauce", "Emulsify sauce", "Bake crisps"]) {
       await page.getByRole("heading", { name: new RegExp("^" + label) }).scrollIntoViewIfNeeded();
     }
@@ -291,7 +297,7 @@ test.describe("phone", () => {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
-    if (shots) await page.screenshot({ path: `${shots}/zoom-320.png` });
+    if (shots) await page.screenshot({ path: `${shots}/zoom-table.png`, fullPage: true });
   });
 });
 
@@ -310,5 +316,56 @@ test("desktop vertical override shows every action with inputs", async ({ page, 
   await expect(region).toContainText("Pasta water from Boil spaghetti");
   await expect(region).toContainText("Sauce from Whisk sauce");
   await expect(region).toContainText("Serve at once.");
-  if (shots) await page.screenshot({ path: `${shots}/desktop-vertical.png` });
+  if (shots) await page.screenshot({ path: `${shots}/desktop-vertical.png`, fullPage: true });
+});
+
+
+test("rest instructions and waiting survive layout switches", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const token = await signUp(page, `e02a2_rest_${Date.now()}`);
+  const act = (id: string, label: string, step_id: string, extra: object) => ({
+    id, step_id: "temp:" + step_id, label, prerequisites: [], inputs: [], outputs: [], ...extra,
+  });
+  const created = await request.post(apiUrl + "/api/recipes", {
+    headers: { Authorization: "Bearer " + token },
+    data: { operation_id: "e02a2-rest", document: {
+      title: "Pancakes",
+      ingredients: [
+        { id: "temp:milk", text: "200 ml milk" },
+        { id: "temp:flour", text: "125 g flour" },
+        { id: "temp:butter", text: "50 g butter" },
+      ],
+      steps: [
+        { id: "temp:s-whisk", text: "Whisk the milk." },
+        { id: "temp:s-sift", text: "Sift the flour." },
+        { id: "temp:s-combine", text: "Combine both." },
+        { id: "temp:s-rest", text: "Rest batter 5 minutes." },
+        { id: "temp:s-fry", text: "Fry in the pan." },
+      ],
+      engineering: {
+        complete: true,
+        totals: [
+          { ingredient_id: "temp:milk", quantity: "200", unit: "ml" },
+          { ingredient_id: "temp:flour", quantity: "125", unit: "g" },
+          { ingredient_id: "temp:butter", quantity: "50", unit: "g" },
+        ],
+        actions: [
+          act("whisk", "Whisk milk", "s-whisk", { inputs: [{ source: "ingredient", source_id: "temp:milk", remainder: true }], outputs: [{ id: "wet", label: "Wet" }] }),
+          act("sift", "Sift flour", "s-sift", { inputs: [{ source: "ingredient", source_id: "temp:flour", remainder: true }], outputs: [{ id: "dry", label: "Dry" }] }),
+          act("combine", "Combine", "s-combine", { inputs: [{ source: "output", source_id: "wet" }, { source: "output", source_id: "dry" }], outputs: [{ id: "batter", label: "Batter" }] }),
+          act("rest", "Rest batter", "s-rest", { passive_minutes: "5", inputs: [{ source: "output", source_id: "batter" }], outputs: [{ id: "rested", label: "Rested batter" }] }),
+          act("fry", "Fry", "s-fry", { inputs: [{ source: "output", source_id: "rested" }, { source: "ingredient", source_id: "temp:butter" }], outputs: [] }),
+        ],
+      },
+    } },
+  });
+  expect(created.status()).toBe(201);
+  await openEngineering(page, "Pancakes");
+  await expect(page.getByRole("region", { name: "Vertical stages" })).toContainText("Rest batter 5 minutes.");
+  if (shots) await page.screenshot({ path: `${shots}/phone-rest-vertical.png`, fullPage: true });
+  await page.getByRole("button", { name: "Table", exact: true }).press("Enter");
+  const table = page.getByRole("table");
+  await expect(table).toContainText("Rest batter 5 minutes.");
+  await expect(page.locator(".engineering-idle")).toHaveCount(3);
+  if (shots) await page.screenshot({ path: `${shots}/phone-rest-table.png`, fullPage: true });
 });
