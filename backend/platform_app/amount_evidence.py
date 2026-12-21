@@ -111,30 +111,42 @@ def _exact(text, match, unit_end):
     start = match.start("amount")
     return (not (BEFORE.search(text[:start]) or AFTER_AMOUNT.match(text, unit_end)
                  or AFTER_NAME.match(text, match.end()))
-            and _whole_sentence(text, start, match.start(), match.end()))
+            and _whole_sentence(text, start, match.start(), match.end())
+            and _plain_beside(text, match, unit_end))
 
 
-# Beside a marked amount: a hedge, or words that take only part of it.
+# Beside a marked amount: a hedge, an alternative or a part. The nearest words decide; the
+# reviewer who marked the passage answers for the rest of the sentence and step.
+_NOT_SHAPES = ("pour", "spoon", "drizzle", "sprinkle", "brush", "scatter", "grate", "ladle")
 HEDGED_BEFORE = re.compile(
-    r"(?:\b(?:under|above|below|beyond|almost|maybe|perhaps|some|maximum|minimum|max\.?|exceeding|scant|"
-    r"generous\w*|good|heap\w*|rounded|bare|barely|just|as much as|as little as)|\bapprox\.?|"
-    + "".join(rf"(?<!\b{verb} )" for verb in ("pour", "spoon", "drizzle", "sprinkle", "brush", "scatter", "grate", "ladle"))
+    r"(?:\b(?:under|above|below|beyond|almost|maybe|perhaps|some|any|all|part|most|much|than|to|about|around|near|"
+    r"close|past|only|just|say|not|no|nor|but|or|rather|quite|healthy|full|level|(?:maximum|minimum|max|min)\.?(?:\s+of)?|exceeding|"
+    r"scant|generous\w*|good|heap\w*|rounded|bare|barely|as much as|as little as|\w+ly)|\bapprox\.?|\b(?:a|an)\s+[a-z]+|"
+    + "".join(rf"(?<!\b{verb} )" for verb in _NOT_SHAPES)
     + r"\bover|\b(?:(?:some|little|bit|part|most|rest|remainder)\s+of|\d+/\d+(?:\s+of)?)"
     r"(?:\s+(?:the|your|this|that))?)\s*$", re.I)
-HEDGED_AFTER = re.compile(
-    r"\s*[,(]?\s*(?:or so|or more|or less|more or less|or thereabouts|give or take|approx\w*|maximum|minimum|"
-    r"less|minus|except|excluding|"
-    r"roughly(?=\s*(?:$|[).;])))\b", re.I)
+HEDGE = re.compile(
+    r"\b(?:or|nor|but|maybe|perhaps|possibly|probably|ideally|preferably|optional\w*|more|less|fewer|most|least|"
+    r"max\w*|min\w*|tops|approx\w*|roughly|about|around|nearly|almost|odd|ish|up to|if|unless|say|rather|instead|"
+    r"otherwise|alternatively|either|except\w*|excluding|minus|reserv\w*|sav\w*|keep\w* back|hold\w* back|not|push|"
+    r"quite|upwards?|though|although|however|depend\w*|whichever|whatever|ideal\w*|prefer\w*)\b|[~±]", re.I)
+CLAUSE = re.compile(r"[,;()/—–:]|\s-\s")
+STARTS_WITH_NUMBER = re.compile(rf"\s*{NUM}")
+SECOND_MEASURE_AFTER = re.compile(rf"\s*\(\s*(?:about\s+)?{NUM}\s*(?:{UNIT_WORDS})\b\.?\s*\)", re.I)
 
 
 def _plain_beside(text, match, unit_end):
     """Whether a marked amount is one plain number, whatever the rest of its sentence says."""
     start = match.start("amount")
-    # A range or an alternative after the name: "60 g butter to 80 g", "or up to 80 g".
-    ranged = rf"\s*[,;]?\s*{JOINER}\s*(?:(?:up to|even|maybe|perhaps|about|around|roughly|approximately)\s+)?{NUM}"
+    stop = SENTENCE_END.search(text, match.end())
+    tail = text[match.end():stop.start() if stop else len(text)]
+    tail = MEASURES.sub(" ", SECOND_MEASURE_AFTER.sub(" ", tail, count=1))
+    nearest = [clause for clause in CLAUSE.split(tail) if clause.strip()][:2]
+    # A range or an alternative right after the name: "60 g butter to 80 g", "or up to 80 g".
+    ranged = rf"\s*[,;(/]?\s*{JOINER}\s*(?:(?:up to|even|maybe|perhaps|about|around|roughly|approximately)\s+)?{NUM}"
     return not (BEFORE.search(text[:start]) or HEDGED_BEFORE.search(text[:start])
-                or AFTER_AMOUNT.match(text, unit_end) or HEDGED_AFTER.match(text, match.end())
-                or re.compile(ranged, re.I).match(text, match.end()))
+                or AFTER_AMOUNT.match(text, unit_end) or re.compile(ranged, re.I).match(text, match.end())
+                or any(HEDGE.search(clause) or STARTS_WITH_NUMBER.match(clause) for clause in nearest))
 
 
 def _digits(text):
@@ -276,8 +288,10 @@ def _marked(line, passage, identity, foods):
                     return []
     found = {}
     for food in foods[identity]:
-        for shape in _passage_shapes(food):
+        for number, shape in enumerate(_passage_shapes(food)):
             for match in named(shape):
+                if number and re.search(rf"{NUM}\s*(?:{UNIT_WORDS})?\b\.?\s*{SECOND_MEASURE}{DESCRIBED}$", text[:match.start()], re.I):
+                    continue  # the name already has its amount: "60 g butter, 80 g now"
                 unit_end = match.end("unit") if match["unit"] else match.end("amount")
                 if _plain_beside(text, match, unit_end):
                     found[match.start("amount")] = (match["amount"], match["unit"])

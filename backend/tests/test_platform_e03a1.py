@@ -1207,6 +1207,8 @@ def test_a_repeat_worded_loosely_is_not_read(client, step, amount):
     "Toss the hot pasta with 60 g butter and season to taste.",
     "Fry the fish in 60 g butter, turning once, until crisp.",
     "Melt 60 g butter. Fry the pancakes in batches.",
+    "Melt 60 g butter, add the flour and stir.", "Melt 60 g butter, season with salt and serve.",
+    "Melt the 60 g butter.", "Rub 60 g butter into 100 g flour.", "Cream 60 g butter and 100 g sugar.",
 ])
 def test_a_marked_amount_is_judged_beside_itself_only(client, step):
     """E03A1-A9 and D5: the reviewer answers for the rest of the sentence and step."""
@@ -1247,6 +1249,17 @@ def test_the_reviewer_answers_for_wording_around_a_marked_amount(client, step):
     ("Add a heaped 60 g butter.", "60 g butter"), ("Add 60 g butter, less 1 tbsp for greasing.", "60 g butter"),
     ("Add 60 g butter, or 80 g for a richer sauce.", "60 g butter"),
     ("Melt 1,060 g butter.", "060 g butter"), ("Melt 60,000 g butter.", "60"),
+    ("Add 60 g butter (or 80 g).", "60 g butter"), ("Add 60 g butter / 80 g.", "60 g butter"),
+    ("Add 60 g butter at most.", "60 g butter"), ("Add 60 g butter, max.", "60 g butter"),
+    ("Add 60 g butter, if not more.", "60 g butter"), ("Add 60 g butter, possibly 80 g.", "60 g butter"),
+    ("Add 60 g butter, at the very most.", "60 g butter"), ("Add 60 g butter, no more.", "60 g butter"),
+    ("Add 60 g butter, give or take a knob.", "60 g butter"), ("Add 60 g butter, if that.", "60 g butter"),
+    ("Add 60 g butter, tops.", "60 g butter"), ("Add 60 g butter, though 80 g also works.", "60 g butter"),
+    ("Add 60 g butter, ideally 80 g.", "60 g butter"), ("Add 60 g butter, keeping back 20 g.", "60 g butter"),
+    ("Add 60 g butter, but only half at first.", "60 g butter"), ("Add 60 g butter at a push.", "60 g butter"),
+    ("Add 60 g butter, not quite.", "60 g butter"), ("Add a max of 60 g butter.", "60 g butter"),
+    ("Add say 60 g butter.", "60 g butter"), ("Add close to 60 g butter.", "60 g butter"),
+    ("Add a healthy 60 g butter.", "60 g butter"), ("Add roughly 60 g butter.", "60 g butter"),
 ])
 def test_a_marked_amount_hedged_or_cut_short_stays_blocked(client, step, text):
     auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
@@ -1276,4 +1289,11 @@ def test_a_marked_amount_reads_past_a_second_measure_or_a_preparation(client, st
 def test_a_marked_amount_of_another_food_or_an_alternative_stays_blocked(client, step):
     auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
     saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
+    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
+
+
+def test_a_marked_amount_is_not_read_twice_from_one_name(client):
+    auth, recipe, conversion = split_one(client, "100 g butter", "Add 60 g butter, 80 g now.", "100", "g", "80")
+    saved = marked(client, auth, conversion, conversion["document"],
+                   [passage(conversion, "Add 60 g butter, 80 g now")]).json()
     assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
