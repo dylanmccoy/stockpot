@@ -37,7 +37,7 @@ The table applies only to the three existing PRs against version 14. Keep their 
 | Version | Ticket | State |
 | --- | --- | --- |
 | 15 | [P22A1a](P22A1a.md) | Transition only |
-| 16 | [E03A1](E03A1.md) | Transition only. Its branch still uses 15 |
+| 16 | [E03A1](E03A1.md) | Transition only |
 | 17 | [E02A1](E02A1.md) | Transition only. Its branch still uses 15 |
 
 After F03 each feature owns its part of the [current schema](../implementation.md#schema-changes). Recreate disposable fixtures on unused paths when definitions change. Test restart and staged restore on the same schema. Introduce versioned migrations when data must be retained across schema changes.

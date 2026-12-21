@@ -378,6 +378,27 @@ def test_auth_and_ownership(client):
     assert change(client, auth, conversion, butter_split(foreign)).status_code == 422
 
 
+def test_fresh_database_creates_schema_16_and_keeps_a_review_across_reopen(tmp_path):
+    """A new file starts at schema 16; an open review keeps its document, warnings and provenance."""
+    path = tmp_path / "fresh" / "platform.sqlite"
+    app = create_app(path, "fixture-code")
+    with TestClient(app) as client:
+        auth = register(client)
+        recipe = save(client, auth, butter_document())
+        opened = start(client, auth, recipe, butter_split(recipe)).json()
+    app.state.engine.dispose()
+    with sqlite3.connect(path) as raw:
+        assert raw.execute("SELECT version FROM platform_version").fetchone()[0] == 16
+        assert raw.execute("SELECT count(*) FROM conversions").fetchone()[0] == 1
+    app = create_app(path, "fixture-code")
+    with TestClient(app) as client:
+        token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
+        kept = client.get("/api/conversions/" + opened["id"], headers={"Authorization": "Bearer " + token}).json()
+        assert kept == opened
+        assert kept["document"] and "warnings" in kept and kept["provenance"]
+    app.state.engine.dispose()
+
+
 def test_upgrade_and_restore(tmp_path):
     """A populated schema 15 file gains reviews, which survive restart and staged restore."""
     path = tmp_path / "live" / "platform.sqlite"
