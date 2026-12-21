@@ -199,3 +199,38 @@ test("closing quantity details with Escape returns focus to the quantity control
   await waitFor(() => expect(control).toHaveFocus());
   expect(screen.queryByText("Milk · 250 ml")).toBeNull();
 });
+
+test("a second Escape after closing quantity details leaves it closed", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  vi.mocked(request).mockResolvedValue({ lines: { i: [{ id: "c", food: "Milk", text: "250 ml", units: ["ml"], estimated: false }] } });
+  const line = { id: "i", text: "1 cup milk", interpretation: { requirements: [{ optional: false, divided: false,
+    choices: [{ food: "Milk", amount: { kind: "measured" as const, value: "1", min: null, max: null, unit: "cup", approximate: false },
+      package: null, size: null, preparation: [], form_constraint: null, purpose: null, notes: null }] }], unresolved: [] } };
+  const user = userEvent.setup();
+  render(<QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} onUnauthorized={vi.fn()} />);
+  const control = screen.getByRole("button", { name: "Convert quantity for 1 cup milk (ingredient 1)" });
+  await user.click(control);
+  expect(await screen.findByText("Milk · 250 ml")).toBeVisible();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(control).toHaveFocus());
+  expect(screen.queryByText("Milk · 250 ml")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(control).toHaveFocus());
+  expect(screen.queryByText("Milk · 250 ml")).toBeNull();
+});
+
+test("a late conversion from a previous session does not update the current one", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  let resolveConversion!: (value: unknown) => void;
+  vi.mocked(request).mockImplementation(() => new Promise((resolve) => { resolveConversion = resolve; }));
+  const line = { id: "i", text: "1 cup milk", interpretation: { requirements: [{ optional: false, divided: false,
+    choices: [{ food: "Milk", amount: { kind: "measured" as const, value: "1", min: null, max: null, unit: "cup", approximate: false },
+      package: null, size: null, preparation: [], form_constraint: null, purpose: null, notes: null }] }], unresolved: [] } };
+  const user = userEvent.setup();
+  render(<QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} onUnauthorized={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Convert quantity for 1 cup milk (ingredient 1)" }));
+  sessionStorage.setItem("platform-token", "bob");
+  resolveConversion({ lines: { i: [{ id: "c", food: "Milk", text: "250 ml", units: ["ml"], estimated: false }] } });
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.queryByText("Milk · 250 ml")).toBeNull();
+});

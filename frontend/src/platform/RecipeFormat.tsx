@@ -165,6 +165,10 @@ export function RecipeFormat({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const narrow = useNarrowLayout();
+  useEffect(() => {
+    setSelection(null);
+    setCollapsed(new Set());
+  }, [recipe.revision_id]);
   const [savedPlan, setSavedPlan] = useState<CookPlanView | null>(null);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<PendingWrite | null>(null);
@@ -331,12 +335,14 @@ export function RecipeFormat({
     }
     const use = graph.actions.find((a) => a.id === selection.actionId);
     const input = use?.inputs[selection.position];
+    const declared = graph.actions.flatMap((a) => a.outputs).find((o) => o.id === selection.id)?.reference;
+    const reference = declared ?? input?.reference ?? use?.inputs.find((i) => i.source_id === selection.id)?.reference;
     const sourceLabel =
       selection.source === "output"
         ? (graph.actions.find((a) => a.outputs.some((o) => o.id === selection.id))?.label ??
             graph.actions.flatMap((a) => a.outputs).find((o) => o.id === selection.id)?.label ?? "output")
         : recipe.document.ingredients.find((l) => l.id === selection.id)?.text;
-    return { text: `Tracing [${input?.reference ?? use?.inputs.find((i) => i.source_id === selection.id)?.reference ?? "reference"}] · ${sourceLabel ?? "source"} to ${use?.label ?? "use"}` };
+    return { text: `Tracing [${reference ?? "reference"}] · ${sourceLabel ?? "source"} to ${use?.label ?? "use"}` };
   })();
 
   async function save(body: Record<string, unknown>, operation_id: string) {
@@ -482,8 +488,24 @@ export function RecipeFormat({
         </p>
       )}
       {stale}
-      {shown === "engineering" ? (
-        <>
+      {shown === "engineering" ? (() => {
+        const quantityControl = onRecipeRefresh
+          ? (line: Line, index: number) =>
+              !line.unresolved && !line.interpretation?.needs_review &&
+              (!line.interpretation?.source_text || line.interpretation.source_text === line.text) &&
+              !!line.interpretation?.requirements.length ? (
+                <QuickQuantity
+                  key={recipe.revision_id + ":" + line.id}
+                  line={line}
+                  index={index}
+                  recipe={recipe}
+                  onUnauthorized={onUnauthorized}
+                  onRefresh={onRecipeRefresh}
+                />
+              ) : null
+          : undefined;
+        return (<>
+
           <div role="group" aria-label="Layout" className="layout-switch">
             {(["auto", "table", "vertical"] as LayoutChoice[]).map((choice) => (
               <button
@@ -515,9 +537,10 @@ export function RecipeFormat({
             </div>
           )}
           {traceStatus && (
-            <p role="status" className="trace-status">
-              {traceStatus.text} <button type="button" onClick={clearTrace}>Clear trace</button>
-            </p>
+            <>
+              <p role="status" className="trace-status">{traceStatus.text}</p>
+              <button type="button" onClick={clearTrace}>Clear trace</button>
+            </>
           )}
           {effectiveLayout === "table" ? (
             <EngineeringTable
@@ -529,20 +552,7 @@ export function RecipeFormat({
               onSelect={setSelection}
               collapsed={collapsed}
               onToggleGroup={toggleGroup}
-              quantityControl={onRecipeRefresh ? (line: Line, index: number) =>
-                !line.unresolved && !line.interpretation?.needs_review &&
-                (!line.interpretation?.source_text || line.interpretation.source_text === line.text) &&
-                !!line.interpretation?.requirements.length ? (
-                  <QuickQuantity
-                    key={recipe.revision_id + ":" + line.id}
-                    line={line}
-                    index={index}
-                    recipe={recipe}
-                    onUnauthorized={onUnauthorized}
-                    onRefresh={onRecipeRefresh}
-                  />
-                ) : null
-              : undefined}
+              quantityControl={quantityControl}
             />
           ) : (
             <VerticalStages
@@ -554,10 +564,11 @@ export function RecipeFormat({
               onSelect={setSelection}
               collapsed={collapsed}
               onToggleGroup={toggleGroup}
+              quantityControl={quantityControl}
             />
           )}
-        </>
-      ) : (
+        </>);
+      })() : (
         children(planNote)
       )}
     </>

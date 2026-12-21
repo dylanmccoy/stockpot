@@ -170,6 +170,16 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
   const collapsedGroupOf = new Map<string, string>();
   for (const line of ingredients)
     if (line.group && collapsed?.has(line.group)) collapsedGroupOf.set(line.id!, line.group);
+  const layout = graph
+    ? layoutGraph(graph, ingredients.map((l) => l.id!), collapsedGroupOf)
+    : null;
+  const displayQty = (qty: string | null, text: string) => {
+    if (!qty) return null;
+    const leading = /^(\d+\/\d+|\d+(?:\.\d+)?)\s/.exec(text);
+    const isQuantity = /^\d+\/\d+|^\d+(?:\.\d+)?\s/.test(qty);
+    if (!isQuantity || (leading && qty.split(" ")[0] === leading[1])) return null;
+    return qty;
+  };
 
   function amount(
     action: EngineeringAction,
@@ -268,15 +278,19 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       position: use.position,
     };
     onSelect?.(next);
+    if (link.source === "ingredient") {
+      const line = ingredients.find((l) => l.id === link.sourceId);
+      if (line?.group && collapsed?.has(line.group)) onToggleGroup?.(line.group);
+    }
     pendingFocus.current = referenceSelector(from === "source" ? "use" : "source", next);
   };
 
-  const traceFromAction = (ingredientId: string, vertical = false) => {
+  const traceFromAction = (ingredientId: string) => {
     const line = ingredients.find((l) => l.id === ingredientId);
     if (line?.group && collapsed?.has(line.group)) {
       onToggleGroup?.(line.group);
       onSelect?.({ kind: "ingredient", id: ingredientId });
-      if (!vertical) pendingFocus.current = ingredientSelector(ingredientId);
+      pendingFocus.current = ingredientSelector(ingredientId);
       return;
     }
     selectIngredient(ingredientId);
@@ -309,11 +323,6 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     );
   };
 
-  function renderStepText(text: string): ReactNode {
-    // Amount-side controls are the focusable references; prose stays readable.
-    return text;
-  }
-
   const renderAction = (id: string, vertical = false) => {
     const action = actionById.get(id)!;
     const resting = rest(action);
@@ -342,7 +351,6 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           ? "Rest time as written"
           : "Rest time unknown",
       );
-    const layout = graph ? layoutGraph(graph, ingredients.map((l) => l.id!), collapsedGroupOf) : null;
     const parents = layout?.parents.get(id) ?? [];
 
     const inputLines = action.inputs.flatMap((input, position) => {
@@ -364,36 +372,39 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       const link = linkForUse(action.id, position);
       if (!vertical && !hidden && !link) return [];
       const qty = amount(action, input, position);
+      const shownQty = displayQty(qty, line.text);
+      const shownText = shownQty ? shownQty + " · " + line.text : line.text;
+      const planNote =
+        (line.interpretation?.requirements.length ?? 0) > 1
+          ? undefined
+          : notes?.get(line.id!)?.[0];
       if (vertical && hidden) {
-        const leading = /^(\d+\/\d+|\d+(?:\.\d+)?)\s+\S+/.exec(line.text);
-        const restText = leading ? line.text.slice(leading[0].length) : line.text;
-        const shown = qty && (!leading || qty.split(" ")[0] !== leading[1]) ? `${qty} · ${restText}` : line.text;
         return [
           <p key={`in:${position}`} className="collapsed-input">
             {link && referenceUseButton(link, { actionId: action.id, position }, "use")}
             <button
               type="button"
               aria-pressed={selection?.kind === "ingredient" && selection.id === line.id}
-              aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1}) from ${action.label}`}
-              onClick={() => traceFromAction(line.id!, true)}
+              aria-label={`Trace ${shownText} (ingredient ${lineIndex(line.id!) + 1}) from ${action.label}`}
+              onClick={() => traceFromAction(line.id!)}
             >
-              Trace {shown} · collapsed
+              Trace {shownText} · collapsed
             </button>
           </p>,
         ];
       }
-      const leading = /^(\d+\/\d+|\d+(?:\.\d+)?)\s+\S+/.exec(line.text);
-      const restText = leading ? line.text.slice(leading[0].length) : line.text;
-      const showQty = qty && (!leading || qty.split(" ")[0] !== leading[1]);
       return [
         <p key={`in:${position}`}>
-          {showQty ? <span>{qty} · {restText}</span> : line.text}
+          {shownText}
+          {planNote && (
+            <span className="plan-note">{"Plan: " + planNote.text}</span>
+          )}
           {link && referenceUseButton(link, { actionId: action.id, position }, "use")}
           <button
             type="button"
             aria-pressed={selection?.kind === "ingredient" && selection.id === line.id}
             aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})${vertical ? " from " + action.label : ""}`}
-            onClick={() => traceFromAction(line.id!, vertical)}
+            onClick={() => traceFromAction(line.id!)}
           >
             Trace
           </button>
@@ -459,7 +470,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         {outputLines}
         <details>
           <summary>Full step</summary>
-          <p>{renderStepText(stepText(action.step_id))}</p>
+          <p>{stepText(action.step_id)}</p>
         </details>
       </article>
     );
@@ -486,7 +497,31 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           <span className="collapsed-note">Collapsed · actions stay visible</span>
           <ul>
             {members.map((m) => (
-              <li key={m.id}>{m.text}</li>
+              <li key={m.id}>
+                {m.text}
+                {(notes?.get(m.id!) ?? []).map((change) => (
+                  <span key={change.text} className="plan-note">
+                    {"Plan: " + change.text}
+                  </span>
+                ))}
+                {graph!.actions.flatMap((action) =>
+                  action.inputs.flatMap((input, position) =>
+                    input.source === "ingredient" && input.source_id === m.id
+                      ? [
+                          <span key={action.id + ":" + position}>
+                            {amount(action, input, position)} · {action.label}
+                            {(() => {
+                              const link = linkForUse(action.id, position);
+                              return link
+                                ? referenceUseButton(link, { actionId: action.id, position }, "source")
+                                : null;
+                            })()}
+                          </span>,
+                        ]
+                      : [],
+                  ),
+                )}
+              </li>
             ))}
           </ul>
         </>
@@ -563,9 +598,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
 
   return {
     graph,
-    layout: graph
-      ? layoutGraph(graph, ingredients.map((l) => l.id!), collapsedGroupOf)
-      : null,
+    layout,
     ingredients,
     renderAction,
     renderIngredientHeader,
@@ -592,12 +625,27 @@ export function EngineeringTable(props: EngineeringReadingProps) {
       return span.row === row ? (
         <td key={column} rowSpan={span.span}>
           {span.actionIds.map((id) => r.renderAction(id))}
-          {span.also?.map((m) => (
-            <p key={m.actionId + m.row} className="engineering-also">
-              {r.lineText(layout.rows[m.row].ingredientId)} also into{" "}
-              {r.labelOf(m.actionId)}
-            </p>
-          ))}
+          {span.also?.map((m) => {
+            const row = layout.rows[m.row];
+            const feeding = graph.actions
+              .find((a) => a.id === m.actionId)
+              ?.inputs.find(
+                (i) =>
+                  i.source === "ingredient" &&
+                  (i.source_id === row.ingredientId ||
+                    (row.groupId &&
+                      props.document.ingredients.find((l) => l.id === i.source_id)?.group === row.groupId)),
+              );
+            return (
+              <p key={m.actionId + m.row} className="engineering-also">
+                {feeding
+                  ? (props.document.ingredients.find((l) => l.id === feeding.source_id)?.text ?? r.lineText(row.ingredientId))
+                  : r.lineText(row.ingredientId)}
+                {" also into "}
+                {r.labelOf(m.actionId)}
+              </p>
+            );
+          })}
         </td>
       ) : null;
     const at = (m: { row: number; column: number }) =>

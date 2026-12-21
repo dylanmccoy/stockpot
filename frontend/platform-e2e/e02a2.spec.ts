@@ -366,6 +366,9 @@ test("desktop vertical override shows every action with inputs", async ({ page, 
   await expect(region).toContainText("Pasta water from Boil spaghetti");
   await expect(region).toContainText("Sauce from Whisk sauce");
   await expect(region).toContainText("Serve at once.");
+  await region.getByRole("article", { name: "Crisp pancetta" }).getByText("Full step").click();
+  await expect(region.getByRole("article", { name: "Crisp pancetta" })).toContainText("Crisp the pancetta. Reserve the fat [B].");
+  if (shots) await page.screenshot({ path: `${shots}/desktop-vertical-fullstep.png` });
   if (shots) await page.screenshot({ path: `${shots}/desktop-vertical.png`, fullPage: true });
 });
 

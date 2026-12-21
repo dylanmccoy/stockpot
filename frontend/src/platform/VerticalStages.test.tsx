@@ -126,3 +126,26 @@ test("tracing from a collapsed group expands it", () => {
   screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }).click();
   expect(onToggleGroup).toHaveBeenCalledWith("sauce");
 });
+
+test("vertical stages show plan notes and a quantity control", () => {
+  render(
+    <VerticalStages
+      document={carbonara()}
+      notes={new Map([["yolks", [{ text: "160 g oat yolks (substitute)", factor: "1" }]]])}
+      quantityControl={(line) => <button type="button">Convert {line.text}</button>}
+    />,
+  );
+  expect(screen.getAllByText("Plan: 160 g oat yolks (substitute)")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Convert 80 g egg yolks" })).toBeInTheDocument();
+});
+
+test("tracing a hidden ingredient expands it and focuses the ingredient control", () => {
+  const onToggleGroup = vi.fn();
+  const { rerender } = render(
+    <VerticalStages document={carbonara()} collapsed={new Set(["sauce"])} onToggleGroup={onToggleGroup} />,
+  );
+  screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }).click();
+  expect(onToggleGroup).toHaveBeenCalledWith("sauce");
+  rerender(<VerticalStages document={carbonara()} collapsed={new Set()} onToggleGroup={onToggleGroup} />);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }));
+});

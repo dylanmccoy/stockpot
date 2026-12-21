@@ -581,3 +581,50 @@ test("rests and waits survive switching layouts", async () => {
   await user.click(screen.getByRole("button", { name: /^Table$/ }));
   expect(await screen.findByRole("table")).toHaveTextContent("Rest batter 5 minutes.");
 });
+
+test("format switch retains a collapsed group", async () => {
+  mockServer({ plan: carbonaraPlan() });
+  const user = userEvent.setup();
+  show({ recipe: carbonaraRecipe() });
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(screen.getByRole("button", { name: "Sauce (2)" }));
+  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
+  await user.click(screen.getByRole("button", { name: "Traditional" }));
+  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
+});
+
+test("remounting resets trace, layout and collapsed groups", async () => {
+  mockServer({ plan: carbonaraPlan() });
+  const user = userEvent.setup();
+  const first = show({ recipe: carbonaraRecipe() });
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
+  await user.click(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }));
+  await user.click(screen.getByRole("button", { name: "Sauce (2)" }));
+  expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
+  first.unmount();
+  show({ recipe: carbonaraRecipe() });
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  expect(screen.getByRole("table")).toBeInTheDocument();
+  expect(screen.queryByText(/Tracing/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "true");
+});
+
+test("opening a different recipe starts with no trace and every group expanded", async () => {
+  mockServer({ plan: carbonaraPlan() });
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <RecipeFormat recipe={carbonaraRecipe()} onUnauthorized={() => {}}>{prose}</RecipeFormat>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }));
+  await user.click(screen.getByRole("button", { name: "Sauce (2)" }));
+  expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
+  const other = carbonaraRecipe();
+  other.id = "r2";
+  rerender(<RecipeFormat recipe={other} onUnauthorized={() => {}}>{prose}</RecipeFormat>);
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  expect(screen.queryByText(/Tracing/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "true");
+});

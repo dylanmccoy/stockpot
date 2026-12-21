@@ -18,6 +18,12 @@ export function VerticalStages(props: EngineeringReadingProps) {
             .map((id) => r.renderAction(id, true))}
         </section>
       ))}
+      <section aria-label="Ingredients">
+        <h4>Ingredients</h4>
+        {r.ingredients.map((line) => (
+          <div key={line.id}>{r.renderIngredientHeader({ ingredientId: line.id! })}</div>
+        ))}
+      </section>
       {r.renderLoose()}
     </section>
   );

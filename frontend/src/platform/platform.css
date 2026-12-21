@@ -293,7 +293,9 @@ strong[data-omitted="true"] {
   min-width: 0;
   max-width: none;
 }
-button[aria-pressed="true"] {
+.layout-switch button[aria-pressed="true"],
+.engineering-cell button[aria-pressed="true"],
+.engineering-table .sticky-ingredients button[aria-pressed="true"] {
   background: #285b9e;
   color: #fff;
   font-weight: 700;

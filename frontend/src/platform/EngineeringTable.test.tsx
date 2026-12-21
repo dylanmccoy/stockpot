@@ -429,3 +429,39 @@ test("tracing from a collapsed group expands it and focuses the ingredient", () 
   rerender(<EngineeringTable document={d} collapsed={new Set()} onToggleGroup={onToggleGroup} />);
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }));
 });
+
+test("a collapsed group row names the member that actually feeds the action", () => {
+  const d = carbonara();
+  render(<EngineeringTable document={d} collapsed={new Set(["sauce"])} />);
+  const table = screen.getByRole("table");
+  // Whisk sauce uses yolks and parm1; Bake crisps uses parm2 (topping, expanded).
+  expect(table).toHaveTextContent("80 g egg yolks");
+  expect(table).toHaveTextContent("50 g parmesan");
+  expect(table).toHaveTextContent("80 g · Whisk sauce");
+  expect(table.querySelector(".engineering-also")).toBeNull();
+});
+
+test("an ingredient reference returns to its source and expands a collapsed group", async () => {
+  const d = carbonara();
+  const emulsify = d.engineering!.actions.find((a) => a.id === "emulsify")!;
+  emulsify.inputs.push({ source: "ingredient", source_id: "parm1", quantity: "20", reference: "C" });
+  const onSelect = vi.fn();
+  const onToggleGroup = vi.fn();
+  const { rerender } = render(
+    <EngineeringTable document={d} collapsed={new Set(["sauce"])} onSelect={onSelect} onToggleGroup={onToggleGroup} />,
+  );
+  screen.getByRole("button", { name: "[C] from 50 g parmesan" }).click();
+  expect(onToggleGroup).toHaveBeenCalledWith("sauce");
+  expect(onSelect).toHaveBeenCalledWith({ kind: "reference", source: "ingredient", id: "parm1", actionId: "emulsify", position: 3 });
+  rerender(
+    <EngineeringTable
+      document={d}
+      collapsed={new Set()}
+      selection={{ kind: "reference", source: "ingredient", id: "parm1", actionId: "emulsify", position: 3 }}
+      onSelect={onSelect}
+      onToggleGroup={onToggleGroup}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "[C] to Emulsify sauce" })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: "[C] from 50 g parmesan" })).toHaveAttribute("aria-current", "true");
+});
