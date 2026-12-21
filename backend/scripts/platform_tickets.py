@@ -574,7 +574,7 @@ EVIDENCE = re.compile(rf"[\s>]*(?:{BULLET} )?(?:Evidence|Proof)\s*[:·—]\s*(.*
 # Words that state a result other than a pass. Evidence passes only when a pass leads
 # it or it is nothing but named tests, and none of these words is in or around it.
 NOT_PASSED = re.compile(
-    r"(?<!\w)(?:(?P<failed>(?:still )?fail\w*|errored|timed out|[❌✗✘])"
+    r"(?<!\w)(?:(?P<failed>(?:still )?fail\w*|errored|[1-9][\d,]* errors?|timed out|[❌✗✘])"
     r"|(?P<partial>partial\w*|incomplete)"
     r"|(?P<unverified>(?:not|never|cannot|\w+n[’']t)(?: \w+){0,2}"
     r" (?:run|tested|verified|met|recorded|pass\w*|done|checked)"
@@ -593,7 +593,7 @@ SHORT_COUNT = re.compile(r"\b(\d+)(?: of |/)(\d+)\b")
 NAMES_FIRST = r"\s*(?:§[\s,]*(?:and\s+)?)*(?:(?:all|both|was|were)\s+)?"
 PASS_LEADS = re.compile(
     rf"(?:^|[·—→;|]|(?<=\.)\s){NAMES_FIRST}"
-    r"(?:(?:[1-9][\d,]*\s+(?:(?:tests?|cases?)\s+)?)?pass(?:ed|es)?\b|[✅✓✔])",
+    r"(?:(?:[1-9][\d,]*\s+(?:(?:tests?|cases?)\s+)?)?pass(?:ed)?\b|[✅✓✔])",
     re.I,
 )
 # A bare “fails” or “blocked” after a test may describe what it checks.
@@ -618,7 +618,7 @@ PLAN = re.compile(r"\b(?:plan|planned|steps)\b", re.I)
 PLAN_LABEL = re.compile(
     r"(?:(?:test|proof) )?(?:plan|planned|steps)\s*(?:[:·—]|$)", re.I
 )
-TEST = r"`[\w./:-]*(?:test_\w+|\.test|\.spec)(?:\.\w+)?(?:::\w+)*(?:\[[^`\]]*\])?`"
+TEST = r"`[\w./:-]*(?:test_\w+|\.test|\.spec)(?:\.(?:py|[jt]sx?))?(?:::\w+)*(?:\[[^`\]]*\])?`"
 PLACEHOLDER = re.compile(r"(?:none|no|n/?a|tbd|todo|pending|unknown|[—–-])\W*", re.I)
 RERUN = r"\bretr(?:y|ied)|\bre-?r[au]n"
 COMMAND = re.compile(
@@ -770,7 +770,9 @@ class Record:
                 planned = depth if PLAN_LABEL.match(said) else None
                 if under is not None and depth > under:
                     criterion.add(said, continues=True)
-                elif planned is None and NOT_PASSED_LEADS.match(without_names(said)):
+                    continue
+                under = None
+                if planned is None and NOT_PASSED_LEADS.match(without_names(said)):
                     criterion.add(said)
             criteria.append(criterion)
         return criteria

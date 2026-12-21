@@ -229,7 +229,7 @@ Put evidence under its box, or in a table or list led by criterion IDs under a `
 ```
 
 - A `Planned` line, a plan column, a proof plan or a “Verification steps” section is not evidence. A ticked box without evidence is unverified.
-- Other wording is unclear and is not passed. So is a pass beside a word such as `failed`, `blocked` or `not run`, even in code or quotes. Put a failure the test provokes in the criterion, not in its evidence.
+- Other wording is unclear and is not passed. A pass beside a word such as `failed`, `blocked` or `not run` does not count either, even in code or quotes. Put a failure the test provokes in the criterion, not in its evidence.
 - A result word in a heading, an introduction or a column title applies to the rows below it.
 - `--check` lists unclear evidence for the reviewer without failing. `--evidence` fails on it.
 - On the box line, end the criterion with a full stop before the evidence: ``- [x] E05A-A6 Two devices agree. — `test_devices` ``.
