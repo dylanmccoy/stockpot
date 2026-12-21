@@ -379,6 +379,42 @@ def test_retry_limit_refuses_fourth_retry(engine):
 
 # --- Migration and restore ---------------------------------------------------
 
+def test_populated_current_schema_restart_keeps_rows_and_jobs(tmp_path):
+    db_path = tmp_path / "live" / "platform.sqlite"
+    app = create_app(db_path, "fixture-code")
+    with TestClient(app) as client:
+        auth = register(client)
+        capture(client, auth, key="cap-1", body=PAGE)
+    app.state.engine.dispose()
+
+    engine = open_database(db_path)
+    with read_transaction(engine) as conn:
+        household = conn.execute(text("SELECT household_id FROM users")).scalar_one()
+        stages = [tuple(r) for r in conn.execute(text("SELECT id, state FROM import_stages ORDER BY id"))]
+        imports = conn.execute(text("SELECT count(*) FROM imports")).scalar_one()
+        users = conn.execute(text("SELECT count(*) FROM users")).scalar_one()
+    uncertain = run(engine, enqueue, household=household, owner="O1")["id"]
+    token = run(engine, jobs.claim, now=NOW)["claim_token"]
+    run(engine, jobs.uncertain, household_id=household, token=token, now=NOW)
+    acknowledged = run(engine, enqueue, household=household, owner="O2")["id"]
+    token = run(engine, jobs.claim, now=NOW + 1)["claim_token"]
+    run(engine, jobs.acknowledge, household_id=household, token=token, remote_id="remote-9", now=NOW + 1)
+    engine.dispose()
+
+    reopened = open_database(db_path)
+    try:
+        assert row(reopened, uncertain)["state"] == "uncertain"
+        assert row(reopened, acknowledged)["remote_id"] == "remote-9"
+        with read_transaction(reopened) as conn:
+            assert [tuple(r) for r in conn.execute(text(
+                "SELECT id, state FROM import_stages ORDER BY id"))] == stages
+            assert conn.execute(text("SELECT count(*) FROM imports")).scalar_one() == imports
+            assert conn.execute(text("SELECT count(*) FROM users")).scalar_one() == users
+            assert conn.execute(text("SELECT count(*) FROM owned_jobs")).scalar_one() == 2
+    finally:
+        reopened.dispose()
+
+
 def test_populated_v14_upgrade_preserves_rows(tmp_path):
     db_path = tmp_path / "live" / "platform.sqlite"
     app = create_app(db_path, "fixture-code")

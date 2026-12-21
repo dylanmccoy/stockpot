@@ -8,7 +8,7 @@ The previous 51 stories, presentation details and eight acceptance scenarios rem
 
 | Previous decision | Governing decision |
 | --- | --- |
-| Upgrade a populated pre-feature database and keep legacy callers | Start from a fresh baseline. Keep title-only and traditional authoring. Rehearse forward migrations from the new baseline only |
+| Upgrade a populated pre-feature database and keep legacy callers | Start from a fresh baseline. Keep title-only and traditional authoring. Verify a populated restart and a staged restore on the same schema under [F03-D1](followups.md#decisions) |
 | Website import waits for structured engineering drafts | P02–P04 save a readable core independently. Conversion is always a separate, explicit operation |
 | Flat lists discard group labels | Preserve independent groups and stable IDs. Approved engineering structure is optional on the same revision |
 | Normalize food names as the aggregation key | Match through food identities and compatible measurement evidence. Preserve uncertainty, opaque tokens and nonnegative stock rules |

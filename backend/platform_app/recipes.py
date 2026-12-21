@@ -16,6 +16,7 @@ from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.measurements import Convention
 from platform_app.engineering import Engineering, normalize_graph
+from platform_app import components as component_links
 
 
 class StrictModel(BaseModel):
@@ -45,6 +46,8 @@ class Document(StrictModel):
     instruction_groups: list[Group] = Field(default_factory=list, max_length=100)
     steps: list[Line] = Field(default_factory=list, max_length=500)
     engineering: Engineering | None = None
+    outputs: list[component_links.RecipeOutput] = Field(default_factory=list, max_length=50)
+    components: list[component_links.ComponentUse] = Field(default_factory=list, max_length=100)
 
 
 class Save(StrictModel):
@@ -61,6 +64,8 @@ def canonical_document(document):
         "title": document["title"],
         **({"engineering": document["engineering"]} if document.get("engineering") else {}),
         **({"convention": document["convention"]} if document.get("convention") else {}),
+        **({"outputs": document["outputs"]} if document.get("outputs") else {}),
+        **({"components": document["components"]} if document.get("components") else {}),
         "ingredient_groups": [
             {"id": g["id"], "title": g["title"]}
             for g in document.get("ingredient_groups", [])
@@ -208,6 +213,13 @@ def normalize(document, previous):
         result.pop("engineering", None)
     else:
         result["engineering"] = graph
+    for field in component_links.FIELDS:
+        entries = [entry.model_dump(exclude_none=True) for entry in getattr(document, field)]
+        component_links.identify(entries, (previous or {}).get(field, []))
+        if entries:
+            result[field] = entries
+        else:
+            result.pop(field, None)
     return result
 
 
@@ -232,12 +244,17 @@ def read_recipe(connection, actor, recipe_id):
 
 
 def persist_document(connection, actor, recipe_id, current, document, operation_id, fingerprint,
-                     action="recipe.saved", *, reason=None, force=False, record_operation=True):
-    """Write a normalized document as an immutable revision unless unchanged."""
+                     action="recipe.saved", *, reason=None, force=False, record_operation=True, copied=False,
+                     offered=()):
+    """Write a normalized document as an immutable revision unless unchanged.
+
+    A copied document, from a fork or a restore, carries food choices nobody made just now.
+    """
     if current and current.get("archived"):
         raise HTTPException(409, "Restore the archived recipe before editing")
     from platform_app.catalog import validate_choices
     validate_choices(connection, document, actor["household_id"])
+    component_links.validate_links(connection, actor, recipe_id, document)
     previous = current["document"] if current else None
     if previous is not None and canonical_document(previous) == canonical_document(document) and not force:
         result = current
@@ -264,7 +281,13 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
             time=datetime.fromisoformat(timestamp), action=action,
             source=recipe_id, revision=revision, result=outcome, choice="deliberate",
         ))
-        if action in ("recipe.saved", "recipe.interchange_saved"):
+        if action in ("recipe.saved", "recipe.interchange_saved") and not copied:
+            for output in component_links.chosen_foods(connection, recipe_id,
+                    (previous or {}).get("outputs", []), document.get("outputs", []), offered):
+                record(connection, operation_id, "output.food_selected:" + output["id"], Observation(
+                    actor_id=actor["id"], household_id=actor["household_id"],
+                    time=datetime.fromisoformat(timestamp), action="recipe.output_food_selected",
+                    source=recipe_id, revision=revision, result=output["food_id"], choice="deliberate"))
             old_choices = {ch["id"]: ch for line in (previous or {}).get("ingredients", [])
                 for req in (line.get("interpretation") or {}).get("requirements", [])
                 for ch in req["choices"] if ch.get("id")}
@@ -319,9 +342,12 @@ def lookup_operation(connection, actor, operation_id, fingerprint):
     return response
 
 
-def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, restore_revision=None, reason=None):
+def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, restore_revision=None, reason=None,
+                copied=False):
+    # Fields added after a key was first used must not change its fingerprint while empty.
+    unused = {name for name in ("engineering", *component_links.FIELDS) if not getattr(payload.document, name)}
     fingerprint = hashlib.sha256(encode({
-        "recipe_id": recipe_id, **payload.model_dump(exclude={"reason": True, **({"document": {"engineering"}} if payload.document.engineering is None else {})}),
+        "recipe_id": recipe_id, **payload.model_dump(exclude={"reason": True, **({"document": unused} if unused else {})}),
         **({"reason": payload.reason} if payload.reason is not None else {}),
         **({"restore_revision": restore_revision, "reason": reason} if restore_revision else {})
     }).encode()).hexdigest()
@@ -351,4 +377,6 @@ def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, rest
         else:
             document = normalize(payload.document, current["document"] if current else None)
         return persist_document(connection, actor, recipe_id, current, document, payload.operation_id,
-            fingerprint, reason=reason if restore_revision else payload.reason, force=bool(restore_revision))
+            fingerprint, reason=reason if restore_revision else payload.reason, force=bool(restore_revision),
+            copied=copied or bool(restore_revision),
+            offered=[output.id for output in payload.document.outputs])

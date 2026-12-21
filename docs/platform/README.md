@@ -8,7 +8,7 @@
 
 R01 verifies the integrated application including coordinated meals. It is a readiness checkpoint, not a deployment instruction. Four conditional follow-ups stay last in this same backlog. They can be exercised with representative fixtures before first use. Record any unmet trigger and rerun affected release checks before adoption.
 
-**Architecture decision** — Replace the intertwined recipe and inventory models on a fresh SQLite schema. Keep the useful Python and React infrastructure. The current development data has no migration requirement. No data reset is part of this plan.
+**Architecture decision** — Replace the intertwined recipe and inventory models on a fresh SQLite schema. Keep the useful Python and React infrastructure. [F03](tickets/F03.md) will create the current schema directly from feature definitions. Use a new path after a schema change, leaving old files untouched. Keep same-schema recovery and introduce migrations before changing a baseline with retained data.
 
 ## Reading order
 
@@ -22,7 +22,8 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | [Evaluation and improvement](evaluation.md) | Datasets, scoring, replay and reviewed Codex-assisted improvements |
 | [Engineering and meals](engineering.md) | Coordinated cooking, retained scenarios and mapping of all 38 earlier issues |
 | [Roadmap](tickets/README.md) | Direct prerequisites, release passes and four conditional follow-ups |
-| [Acceptance criteria](acceptance.md) | Approved behavior for every open ticket, by batch, plus shared criteria |
+| [Foundation](tickets/README.md#foundation) and [parallel plan](tickets/parallel-plan.md) | Five prerequisites, queue ownership and handoffs for remaining tickets |
+| [Acceptance criteria](acceptance.md) | Approved behavior for the original 16 batches and shared criteria for all tickets |
 | [Decisions and gaps](followups.md) | Choices made during implementation, plus known bugs and gaps with their owners |
 | [Separate local AI handoff](../local-ai-handoff.md) | Optional broker improvements owned by another project |
 
