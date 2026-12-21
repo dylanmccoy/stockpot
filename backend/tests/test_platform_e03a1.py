@@ -379,7 +379,7 @@ def test_auth_and_ownership(client):
 
 
 def test_upgrade_and_restore(tmp_path):
-    """A populated schema 14 file gains reviews, which survive restart and staged restore."""
+    """A populated schema 15 file gains reviews, which survive restart and staged restore."""
     path = tmp_path / "live" / "platform.sqlite"
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
@@ -388,7 +388,7 @@ def test_upgrade_and_restore(tmp_path):
     app.state.engine.dispose()
     with sqlite3.connect(path) as raw:
         raw.execute("DROP TABLE conversions")
-        raw.execute("UPDATE platform_version SET version = 14")
+        raw.execute("UPDATE platform_version SET version = 15")
     old = create_platform_backup(path, tmp_path / "old-archive")
 
     app = create_app(path, "fixture-code")
@@ -400,13 +400,13 @@ def test_upgrade_and_restore(tmp_path):
         opened = start(client, auth, recipe, butter_split(recipe)).json()
         conversion = marked(client, auth, opened, butter_split(recipe), [passage(opened, "Melt 60 g butter")]).json()
     app.state.engine.dispose()
-    assert old["manifest"]["platform_db_version"] == 14
-    assert stage_restore(old["manifest_path"], tmp_path / "old.sqlite")["platform_db_version"] == 14
+    assert old["manifest"]["platform_db_version"] == 15
+    assert stage_restore(old["manifest_path"], tmp_path / "old.sqlite")["platform_db_version"] == 15
 
     backup = create_platform_backup(path, tmp_path / "archive")
     assert backup["manifest"]["table_counts"]["conversions"] == 2
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 15
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 16
     app = create_app(restored, "fixture-code")
     with TestClient(app) as client:
         token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
