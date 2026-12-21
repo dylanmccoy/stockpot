@@ -164,6 +164,149 @@ label:has(input[type="checkbox"]), label:has(input[type="radio"]) {
   ul, ol { padding-inline-start: 1.5rem; }
 }
 
+.format-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+
+.format-switch button {
+  min-height: 2.75rem;
+}
+
+.format-switch button[aria-pressed="true"] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.engineering-table-scroll {
+  overflow: auto;
+  max-width: 100%;
+  max-height: 70vh;
+  border: 1px solid #8884;
+}
+
+.engineering-table-scroll:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.engineering-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+}
+
+.engineering-table th,
+.engineering-table td {
+  border: 1px solid #8884;
+  padding: 0.5rem;
+  vertical-align: top;
+  text-align: left;
+}
+
+.engineering-table .sticky-ingredients {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 12rem;
+  min-width: 12rem;
+  max-width: 12rem;
+  overflow-wrap: break-word;
+  background: Canvas;
+}
+
+.engineering-table tbody th ul {
+  margin: 0.25rem 0 0;
+  padding-inline-start: 1rem;
+  font-weight: 400;
+}
+
+.engineering-table thead th {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+}
+
+.engineering-table thead th.sticky-ingredients {
+  z-index: 2;
+}
+
+.engineering-cell {
+  min-width: 11rem;
+  max-width: 16rem;
+  overflow-wrap: anywhere;
+  border-left: 4px solid #8886;
+  padding-left: 0.5rem;
+}
+
+.engineering-cell h4 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.engineering-cell + .engineering-cell {
+  margin-top: 0.75rem;
+}
+
+/* Solid tints name the stage; only waiting is hatched. */
+.engineering-cell[data-kind="prep"] { border-left-color: #2b6cb0; background: #2b6cb014; }
+.engineering-cell[data-kind="combine"] { border-left-color: #6b46c1; background: #6b46c114; }
+.engineering-cell[data-kind="heat"] { border-left-color: #c05621; background: #c0562114; }
+.engineering-cell[data-kind="rest"] { border-left-color: #2f855a; background: #2f855a1f; }
+.engineering-cell[data-kind="finish"] { border-left-color: #b7791f; background: #b7791f14; }
+
+.engineering-cell[data-wait="true"],
+.engineering-table td.engineering-idle {
+  background: repeating-linear-gradient(45deg, #7774 0 4px, transparent 4px 10px);
+}
+
+.engineering-idle,
+.engineering-connector {
+  position: relative; /* keeps the hidden label inside the scroll region */
+  min-width: 6rem;
+  font-size: 0.85rem;
+}
+
+.plan-note {
+  display: block;
+  font-weight: 600;
+}
+
+strong[data-omitted="true"] {
+  text-decoration: line-through;
+}
+
+@media (max-width: 30rem) {
+  .engineering-table .sticky-ingredients {
+    width: 9rem;
+    min-width: 9rem;
+    max-width: 9rem;
+  }
+}
+
+.kind-tag {
+  margin-inline-start: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0 0.3rem;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 /* Reviewed and current linked revisions sit side by side, stacked on a phone. */
 .component-revisions {
   display: grid;

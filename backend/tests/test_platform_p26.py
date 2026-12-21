@@ -259,7 +259,7 @@ def test_trust_and_display_survive_backup(tmp_path):
     app.state.engine.dispose()
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 16
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 17
     with TestClient(create_app(restored, "fixture")) as client:
         login = client.post("/api/login", json={"username": "alice", "password": "password123"})
         auth = {"Authorization": "Bearer " + login.json()["token"]}

@@ -1,0 +1,417 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, test, vi } from "vitest";
+import { request, RequestError, type Recipe } from "./api";
+import type * as Api from "./api";
+import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
+
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  request: vi.fn(),
+}));
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+function recipe(complete = true): Recipe {
+  return {
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: {
+      version: 1,
+      title: "Pancakes",
+      ingredients: [{ id: "flour", text: "125 g flour" }],
+      steps: [{ id: "mix", text: "Mix flour." }],
+      engineering: complete
+        ? {
+            complete: true,
+            totals: [{ ingredient_id: "flour", quantity: "125", unit: "g" }],
+            actions: [
+              {
+                id: "a",
+                step_id: "mix",
+                label: "Mix",
+                prerequisites: [],
+                inputs: [
+                  {
+                    source: "ingredient",
+                    source_id: "flour",
+                    remainder: true,
+                  },
+                ],
+                outputs: [],
+              },
+            ],
+          }
+        : { complete: false, totals: [], actions: [] },
+    },
+  };
+}
+
+const plan = (revision_id = "rev1"): CookPlanView => ({
+  revision_id,
+  scale: "2",
+  engineering_inputs: [
+    {
+      action_id: "a",
+      source: "ingredient",
+      source_id: "flour",
+      resolved_quantity: "250",
+      remainder: true,
+    },
+  ],
+  requirements: [
+    {
+      line_id: "flour",
+      food: "flour",
+      display: "250 g",
+      included: true,
+      scale_factor: "2",
+      selection: { choice_id: "c", substitute: null, substitution_factor: "1" },
+      choices: [{ id: "c" }],
+    },
+  ],
+});
+
+type Options = {
+  view?: { version?: number; format?: string; recipe_override?: string | null };
+  plan?: CookPlanView;
+  putError?: unknown;
+};
+
+function mockServer(options: Options = {}) {
+  const view = {
+    version: 0,
+    format: "traditional",
+    recipe_override: null as string | null,
+    ...options.view,
+  };
+  vi.mocked(request).mockImplementation(async (path, method, body) => {
+    if (path.startsWith("/preferences/recipe-view") && method === "PUT") {
+      if (options.putError) throw options.putError;
+      const write = body as {
+        format?: string;
+        recipe_id?: string;
+        recipe_format?: string | null;
+      };
+      view.version += 1;
+      if (write.format) view.format = write.format;
+      if (write.recipe_id) view.recipe_override = write.recipe_format ?? null;
+    }
+    if (path.startsWith("/preferences/recipe-view"))
+      return {
+        ...view,
+        recipe_id: "r1",
+        effective: view.recipe_override ?? view.format,
+      };
+    if (path === "/recipes/r1/cook-plan") return options.plan ?? plan();
+    throw new Error("unexpected " + path);
+  });
+}
+
+const prose = (note: (lineId: string) => React.ReactNode) => (
+  <p>Prose {note("flour")}</p>
+);
+
+function show(props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) {
+  return render(
+    <RecipeFormat recipe={recipe()} onUnauthorized={() => {}} {...props}>
+      {prose}
+    </RecipeFormat>,
+  );
+}
+
+const puts = () => vi.mocked(request).mock.calls.filter((c) => c[1] === "PUT");
+const pressed = (name: string) =>
+  screen.getByRole("button", { name }).getAttribute("aria-pressed");
+
+test("a plain recipe renders its prose without a format switch", () => {
+  mockServer();
+  const plain = recipe(false);
+  plain.document.engineering = null;
+  show({ recipe: plain });
+  expect(screen.getByText(/Prose/)).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Recipe format" })).toBeNull();
+});
+
+test("a draft graph keeps prose and links to a repair", async () => {
+  mockServer();
+  const onRepair = vi.fn();
+  const user = userEvent.setup();
+  show({ recipe: recipe(false), onRepair });
+  await user.click(screen.getByRole("link", { name: /Repair the links/ }));
+  expect(onRepair).toHaveBeenCalled();
+  expect(screen.getByText(/Prose/)).toBeInTheDocument();
+});
+
+test("a temporary switch overrides the saved view without writing", async () => {
+  mockServer({ view: { recipe_override: "engineering" } });
+  const user = userEvent.setup();
+  show();
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Traditional" }));
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("this reading only");
+  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(screen.getByRole("table")).toBeInTheDocument();
+  expect(puts()).toHaveLength(0);
+});
+
+test("both formats show the plan's scaled amount", async () => {
+  mockServer();
+  const user = userEvent.setup();
+  show();
+  expect(await screen.findByText("Plan: 250 g flour")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(screen.getByRole("rowheader")).toHaveTextContent("250 g flour");
+});
+
+test("a plan for an earlier revision is not applied", async () => {
+  mockServer({ plan: plan("rev0") });
+  show();
+  expect(
+    await screen.findByText(/plan is for an earlier revision/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Plan: 250 g flour")).toBeNull();
+});
+
+test("the open cooking plan's choices show before they are saved", async () => {
+  mockServer();
+  const preview = plan();
+  preview.requirements![0] = {
+    ...preview.requirements![0],
+    included: false,
+  };
+  show({ plan: preview });
+  expect(await screen.findByText("Plan: Omitted")).toBeInTheDocument();
+});
+
+test("explicit saves write one override, default or clear", async () => {
+  mockServer();
+  const user = userEvent.setup();
+  show();
+  const engineering = await screen.findByRole("button", {
+    name: "Engineering",
+  });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  await user.click(
+    screen.getByRole("button", { name: "Save for this recipe" }),
+  );
+  expect(puts()[0][2]).toMatchObject({
+    version: 0,
+    recipe_id: "r1",
+    recipe_format: "engineering",
+  });
+  await user.click(
+    await screen.findByRole("button", { name: "Make this my default" }),
+  );
+  expect(puts()[1][2]).toMatchObject({ version: 1, format: "engineering" });
+  expect(puts()[1][2]).not.toHaveProperty("recipe_id");
+  await user.click(
+    screen.getByRole("button", { name: "Clear saved view for this recipe" }),
+  );
+  expect(puts()[2][2]).toMatchObject({ recipe_format: null });
+  expect(pressed("Engineering")).toBe("true");
+});
+
+test("a disabled save says why", async () => {
+  mockServer({ view: { recipe_override: "traditional" } });
+  show();
+  expect(
+    await screen.findByText(/Traditional is already saved for this recipe/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Traditional is already your default/),
+  ).toBeInTheDocument();
+});
+
+test("a stale save keeps the reader's current view and says so", async () => {
+  mockServer({
+    putError: new RequestError("View preferences changed.", 409),
+  });
+  const user = userEvent.setup();
+  show();
+  const engineering = await screen.findByRole("button", {
+    name: "Engineering",
+  });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  await user.click(
+    screen.getByRole("button", { name: "Save for this recipe" }),
+  );
+  expect(
+    await screen.findByText(/Preferences changed elsewhere/),
+  ).toBeInTheDocument();
+  expect(pressed("Engineering")).toBe("true");
+});
+
+test("a lost response keeps the operation key for an identical retry", async () => {
+  mockServer({ putError: new TypeError("network down") });
+  const user = userEvent.setup();
+  show();
+  const save = await screen.findByRole("button", {
+    name: "Make this my default",
+  });
+  const engineering = screen.getByRole("button", { name: "Engineering" });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  await user.click(save);
+  await user.click(await screen.findByRole("button", { name: "Retry save" }));
+  const keys = puts().map(
+    (c) => (c[2] as { operation_id: string }).operation_id,
+  );
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
+});
+
+test("a late response for a previous recipe is dropped", async () => {
+  let resolvePut!: (value: unknown) => void;
+  vi.mocked(request).mockImplementation(async (path, method) => {
+    if (path.startsWith("/preferences/recipe-view") && method === "PUT")
+      return new Promise((resolve) => {
+        resolvePut = resolve;
+      });
+    if (path.startsWith("/preferences/recipe-view"))
+      return {
+        version: 0,
+        format: "traditional",
+        recipe_override: null,
+        effective: "traditional",
+      };
+    if (path.endsWith("/cook-plan")) return plan();
+    throw new Error("unexpected " + path);
+  });
+  const user = userEvent.setup();
+  const { rerender } = show();
+  const engineering = await screen.findByRole("button", {
+    name: "Engineering",
+  });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  await user.click(
+    screen.getByRole("button", { name: "Save for this recipe" }),
+  );
+  rerender(
+    <RecipeFormat
+      recipe={{ ...recipe(), id: "r2", revision_id: "rev2" }}
+      onUnauthorized={() => {}}
+    >
+      {prose}
+    </RecipeFormat>,
+  );
+  await waitFor(() => expect(pressed("Traditional")).toBe("true"));
+  resolvePut({
+    version: 1,
+    format: "engineering",
+    recipe_override: "engineering",
+    effective: "engineering",
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(pressed("Traditional")).toBe("true");
+  expect(screen.queryByRole("table")).toBeNull();
+});
+
+test("a scaled total shows in prose when the line has no interpretation", async () => {
+  mockServer({ plan: { ...plan(), requirements: [] } });
+  show();
+  expect(await screen.findByText("Plan: 250 g")).toBeInTheDocument();
+});
+
+test("a late failure from a signed-out session is ignored", async () => {
+  sessionStorage.setItem("platform-token", "first");
+  let reject!: (error: unknown) => void;
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path.startsWith("/preferences/recipe-view"))
+      return new Promise((_, fail) => {
+        reject = fail;
+      });
+    return plan();
+  });
+  const onUnauthorized = vi.fn();
+  show({ onUnauthorized });
+  sessionStorage.setItem("platform-token", "second");
+  reject(new RequestError("Sign in required", 401));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(onUnauthorized).not.toHaveBeenCalled();
+  sessionStorage.clear();
+});
+
+test.each([
+  { scale: "2", quantity: "125", note: "125 g" },
+  { scale: "1", quantity: "375", note: "375 g" },
+])(
+  "uninterpreted lines display the resolved allocation at scale $scale",
+  async ({ scale, quantity, note }) => {
+    const resolved = plan();
+    resolved.requirements = [];
+    resolved.scale = scale;
+    resolved.engineering_inputs![0].resolved_quantity = quantity;
+    mockServer({ plan: resolved });
+    show();
+    expect(await screen.findByText("Plan: " + note)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Engineering" }));
+    expect(screen.getByRole("rowheader")).toHaveTextContent("Plan: " + note);
+  },
+);
+
+test("the reader's selection stays intact until a conflicting save has refreshed", async () => {
+  let rejectPut!: (error: unknown) => void;
+  let resolveRefresh!: (value: unknown) => void;
+  let reads = 0;
+  vi.mocked(request).mockImplementation(async (path, method) => {
+    if (path.startsWith("/preferences/recipe-view") && method === "PUT")
+      return new Promise((_, reject) => {
+        rejectPut = reject;
+      });
+    if (path.startsWith("/preferences/recipe-view"))
+      return ++reads === 1
+        ? {
+            version: 0,
+            format: "traditional",
+            recipe_override: null,
+            effective: "traditional",
+          }
+        : new Promise((resolve) => {
+            resolveRefresh = resolve;
+          });
+    return plan();
+  });
+  const user = userEvent.setup();
+  show();
+  const engineering = screen.getByRole("button", { name: "Engineering" });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  const save = screen.getByRole("button", { name: "Save for this recipe" });
+  await user.click(save);
+  expect(screen.getByRole("button", { name: "Traditional" })).toBeDisabled();
+  rejectPut(new RequestError("View preferences changed.", 409));
+  await screen.findByText(/Preferences changed elsewhere/);
+  expect(save).toBeDisabled();
+  resolveRefresh({
+    version: 1,
+    format: "traditional",
+    recipe_override: null,
+    effective: "traditional",
+  });
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(pressed("Engineering")).toBe("true");
+});
+
+test("both reader formats retain the plan's estimated amount cue", async () => {
+  const estimated = plan();
+  estimated.requirements![0] = {
+    ...estimated.requirements![0],
+    estimated: true,
+  };
+  mockServer({ plan: estimated });
+  show();
+  expect(
+    await screen.findByText("Plan: Approximately 250 g flour"),
+  ).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(screen.getByRole("rowheader")).toHaveTextContent(
+    "Plan: Approximately 250 g flour",
+  );
+});

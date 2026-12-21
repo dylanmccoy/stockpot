@@ -32,6 +32,7 @@ function mergeSelection(base: Selection, local: Selection, remote: Selection, re
 }
 
 type Requirement = {
+  scale_factor: string;
   id: string; line_id: string; original: string; food: string;
   choices: Array<{ id: string; food: string }>;
   optional: boolean; included: boolean; explicit: boolean; stock: string;
@@ -57,9 +58,12 @@ type Plan = {
   unresolved: Array<{ line_id: string; text: string; fragments?: string[] }>;
 };
 
-export function CookPlanPanel({ recipe, onUnauthorized, onPropose }: { recipe: Recipe; onUnauthorized: () => void; onPropose?: (document: Document, reason: string) => void }) {
+export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { recipe: Recipe; onUnauthorized: () => void; onPropose?: (document: Document, reason: string) => void; onPlan?: (plan: Plan | null) => void }) {
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
+  // The recipe view shows the same choices as this panel, previewed or saved.
+  useEffect(() => { if (plan) onPlan?.(plan); }, [plan]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onPlan?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [base, setBase] = useState<Plan | null>(null);
   const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
   const [scale, setScale] = useState("1");

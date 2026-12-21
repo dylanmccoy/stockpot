@@ -1,0 +1,250 @@
+import { describe, expect, test } from "vitest";
+import type { Engineering, EngineeringAction, EngineeringInput } from "./api";
+import { classify, layoutGraph, restInstruction } from "./diagram";
+
+const ing = (id: string): EngineeringInput => ({
+  source: "ingredient",
+  source_id: id,
+});
+const out = (id: string): EngineeringInput => ({
+  source: "output",
+  source_id: id,
+});
+function action(
+  id: string,
+  inputs: EngineeringInput[] = [],
+  extra: Partial<EngineeringAction> = {},
+): EngineeringAction {
+  return {
+    id,
+    step_id: "s-" + id,
+    label: id,
+    prerequisites: [],
+    inputs,
+    outputs: [{ id: id + "-out", label: id + " result" }],
+    ...extra,
+  };
+}
+const graph = (actions: EngineeringAction[]): Engineering => ({
+  complete: true,
+  totals: [],
+  actions,
+});
+
+describe("layoutGraph", () => {
+  const pancakes = graph([
+    action("wet", [ing("milk")]),
+    action("dry", [ing("flour")]),
+    action("mix", [out("wet-out"), out("dry-out")]),
+  ]);
+
+  test("gives each ingredient occurrence its own row in saved order", () => {
+    const rows = layoutGraph(pancakes, ["flour-a", "milk", "flour"]).rows;
+    expect(rows.map((r) => r.ingredientId)).toEqual([
+      "flour-a",
+      "milk",
+      "flour",
+    ]);
+  });
+
+  test("places consumers one stage after the latest producer", () => {
+    const layout = layoutGraph(pancakes, ["milk", "flour"]);
+    expect(layout.columns).toBe(2);
+    expect(layout.actions).toEqual([
+      { column: 0, row: 0, span: 1, actionIds: ["wet"] },
+      { column: 0, row: 1, span: 1, actionIds: ["dry"] },
+      { column: 1, row: 0, span: 2, actionIds: ["mix"] },
+    ]);
+  });
+
+  test("keeps an unrelated row outside the merge and connects the far input", () => {
+    const layout = layoutGraph(pancakes, ["milk", "sugar", "flour"]);
+    const mix = layout.actions.find((s) => s.actionIds.includes("mix"))!;
+    expect([mix.row, mix.span]).toEqual([0, 1]);
+    expect(layout.connectors).toEqual([{ row: 2, column: 1, actionId: "mix" }]);
+  });
+
+  test("marks a row idle while it waits for a later stage", () => {
+    const layout = layoutGraph(
+      graph([
+        action("a", [ing("milk")]),
+        action("b", [out("a-out")]),
+        action("c", [out("b-out"), ing("butter")]),
+      ]),
+      ["milk", "butter"],
+    );
+    expect(layout.idle).toEqual([
+      { row: 1, column: 0, actionId: "c" },
+      { row: 1, column: 1, actionId: "c" },
+    ]);
+  });
+
+  test("stacks equal-stage actions on one row in authored order", () => {
+    const layout = layoutGraph(
+      graph([
+        action("second", [ing("flour")]),
+        action("first", [ing("flour")]),
+      ]),
+      ["flour"],
+    );
+    expect(layout.actions).toEqual([
+      { column: 0, row: 0, span: 1, actionIds: ["second", "first"] },
+    ]);
+  });
+
+  test("waits for the latest of two prerequisites at different depths", () => {
+    const layout = layoutGraph(
+      graph([
+        action("a", [ing("milk")]),
+        action("b", [out("a-out")]),
+        action("c", [ing("flour")]),
+        action("d", [out("b-out"), out("c-out")]),
+      ]),
+      ["milk", "flour"],
+    );
+    expect(layout.actions.find((s) => s.actionIds[0] === "d")!.column).toBe(2);
+  });
+
+  test("orders timing-only prerequisites without merging their ingredients", () => {
+    const layout = layoutGraph(
+      graph([
+        action("chop", [ing("onion")]),
+        action("chill", [ing("cream")], { prerequisites: ["chop"] }),
+        action("boil", [ing("potatoes")], { prerequisites: ["chop", "chill"] }),
+        action("preheat", [], { prerequisites: ["chop"], outputs: [] }),
+      ]),
+      ["onion", "cream", "potatoes"],
+    );
+    expect(layout.parents.get("boil")).toEqual(["chop", "chill"]);
+    expect(layout.actions).toContainEqual({
+      column: 2,
+      row: 2,
+      span: 1,
+      actionIds: ["boil"],
+    });
+    expect(layout.actions).toContainEqual({
+      column: 1,
+      row: 1,
+      span: 1,
+      actionIds: ["chill"],
+    });
+    expect(layout.actions).toContainEqual({
+      column: 1,
+      row: 3,
+      span: 1,
+      actionIds: ["preheat"],
+    });
+    expect(layout.connectors).toEqual([]);
+  });
+
+  // Every action's cell may cover only rows it uses, and each used row shows it.
+  test.each([
+    { a: ["flour", "milk", "egg"], c: ["milk"] },
+    { a: ["milk"], c: ["milk", "egg"] },
+    { a: ["flour", "milk"], c: ["milk", "egg"], d: ["egg", "sugar"] },
+  ] as Array<Record<string, string[]>>)(
+    "neither invents nor hides a join when rows are shared: %o",
+    (uses) => {
+      const rows = ["flour", "milk", "egg", "sugar"];
+      const layout = layoutGraph(
+        graph(
+          Object.entries(uses).map(([id, ids]) => action(id, ids.map(ing))),
+        ),
+        rows,
+      );
+      for (const [id, ids] of Object.entries(uses)) {
+        const cell = layout.actions.filter((s) => s.actionIds.includes(id));
+        expect(cell).toHaveLength(1);
+        const { row, span } = cell[0];
+        const covered = rows.slice(row, row + span);
+        expect(covered.filter((r) => !ids.includes(r))).toEqual([]);
+        for (const name of ids) {
+          const at = rows.indexOf(name);
+          const shown =
+            covered.includes(name) ||
+            layout.connectors.some((m) => m.row === at && m.actionId === id) ||
+            layout.actions.some((s) =>
+              s.also?.some((m) => m.row === at && m.actionId === id),
+            );
+          expect([id, name, shown]).toEqual([id, name, true]);
+        }
+      }
+    },
+  );
+
+  test("puts standalone preheating in its own lane", () => {
+    const layout = layoutGraph(
+      graph([
+        action("preheat", [], { outputs: [] }),
+        action("mix", [ing("milk")]),
+      ]),
+      ["milk"],
+    );
+    expect(layout.rows.map((r) => r.ingredientId)).toEqual(["milk", null]);
+    expect(layout.actions).toContainEqual({
+      column: 0,
+      row: 1,
+      span: 1,
+      actionIds: ["preheat"],
+    });
+  });
+
+  test("an unlinked ingredient takes part in no action", () => {
+    const layout = layoutGraph(graph([action("wet", [ing("milk")])]), [
+      "milk",
+      "flour",
+    ]);
+    expect(layout.actions.every((s) => s.row === 0 && s.span === 1)).toBe(true);
+    expect(layout.connectors).toEqual([]);
+    expect(layout.idle).toEqual([]);
+  });
+});
+
+describe("rest instructions", () => {
+  test.each([
+    "Rest batter 5 minutes",
+    "Let the dough rest.",
+    "Cover and rest for 1 hour.",
+    "Leave to stand until cool.",
+    "Set the roast aside to rest.",
+  ])("treats %s as a rest", (text) => {
+    expect(restInstruction(text)).not.toBeNull();
+  });
+
+  test.each([
+    "Add the rest of the butter.",
+    "Add the rest.",
+    "Use the rest for topping.",
+    "Let the butter melt and add the rest of the sugar.",
+    "Stir in the remaining flour.",
+    "Set a stand mixer to medium.",
+    "Let the stand mixer run.",
+    "Rest assured it works.",
+  ])("treats %s as no rest", (text) => {
+    expect(restInstruction(text)).toBeNull();
+  });
+
+  test("returns the authored sentence", () => {
+    expect(restInstruction("Knead well. Let the dough rest. Shape.")).toBe(
+      "Let the dough rest.",
+    );
+  });
+});
+
+describe("classify", () => {
+  const kind = (
+    label: string,
+    extra: Partial<EngineeringAction> = {},
+    parents = 0,
+    rest = false,
+  ) => classify(action("x", [], { label, ...extra }), parents, rest);
+
+  test("labels only the stages the method identifies", () => {
+    expect(kind("Chop onion")).toBe("prep");
+    expect(kind("Add butter")).toBe("combine");
+    expect(kind("Cook", { temperature: "180 C" })).toBe("heat");
+    expect(kind("Dough", {}, 0, true)).toBe("rest");
+    expect(kind("Serve")).toBe("finish");
+    expect(kind("Dough")).toBeNull();
+  });
+});

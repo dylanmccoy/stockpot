@@ -224,7 +224,7 @@ export function EngineeringSummary({ document: doc }: { document: Document }) {
   const label = (source: string, id: string) => source === "ingredient"
     ? doc.ingredients.find(l => l.id === id)?.text ?? "Missing ingredient"
     : graph.actions.flatMap(a => a.outputs).find(o => o.id === id)?.label ?? "Missing result";
-  return <section aria-label="Engineering actions">
+  return <section aria-label="Engineering actions" id="engineering-actions">
     <h3>Engineering actions</h3>
     {!graph.complete && <p>Draft graph</p>}
     <ol>{graph.actions.map(a => <li key={a.id} id={"engineering-action-" + a.id}>

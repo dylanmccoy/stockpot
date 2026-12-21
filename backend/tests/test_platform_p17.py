@@ -232,6 +232,8 @@ def test_v9_migration_and_grocery_backup_restore(tmp_path):
             c.execute("DROP TABLE " + table)
         c.execute("DROP TABLE conversions")
         c.execute("DROP TABLE household_measurement_settings")
+        c.execute("DROP TABLE IF EXISTS recipe_view_overrides")
+        c.execute("DROP TABLE IF EXISTS recipe_view_preferences")
         c.execute("DROP TABLE owned_job_grants")
         c.execute("DROP TABLE owned_jobs")
         c.execute("UPDATE platform_version SET version=9")

@@ -38,7 +38,7 @@ The table applies only to the three existing PRs against version 14. Keep their 
 | --- | --- | --- |
 | 15 | [P22A1a](P22A1a.md) | Transition only |
 | 16 | [E03A1](E03A1.md) | Transition only |
-| 17 | [E02A1](E02A1.md) | Transition only. Its branch still uses 15 |
+| 17 | [E02A1](E02A1.md) | Transition only |
 
 After F03 each feature owns its part of the [current schema](../implementation.md#schema-changes). Recreate disposable fixtures on unused paths when definitions change. Test restart and staged restore on the same schema. Introduce versioned migrations when data must be retained across schema changes.
 
@@ -125,7 +125,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
 | [E01 — Author engineering actions and allocations](E01.md) | P15, P06 | Merged · #176 · `db51ef9` |
-| [E02A1 — Read a scaled engineering table](E02A1.md) | E01, P29 | In progress · #194 draft |
+| [E02A1 — Read a scaled engineering table](E02A1.md) | E01, P29 | In progress · #194 implementation and reviews complete |
 | [E02A2 — Trace ingredients and switch layouts](E02A2.md) | E02A1, F04, F05 | Planned |
 | [E02A3 — Use kitchen display controls](E02A3.md) | E02A2 | Planned |
 | [E02A4 — Print both recipe formats](E02A4.md) | E02A2 | Planned |

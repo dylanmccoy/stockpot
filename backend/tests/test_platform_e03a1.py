@@ -380,8 +380,8 @@ def test_auth_and_ownership(client):
     assert change(client, auth, conversion, butter_split(foreign)).status_code == 422
 
 
-def test_fresh_database_creates_schema_16_and_keeps_a_review_across_reopen(tmp_path):
-    """A new file starts at schema 16; an open review keeps its document, warnings and provenance."""
+def test_fresh_database_creates_schema_17_and_keeps_a_review_across_reopen(tmp_path):
+    """A new file starts at schema 17; an open review keeps its document, warnings and provenance."""
     path = tmp_path / "fresh" / "platform.sqlite"
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
@@ -390,7 +390,7 @@ def test_fresh_database_creates_schema_16_and_keeps_a_review_across_reopen(tmp_p
         opened = start(client, auth, recipe, butter_split(recipe)).json()
     app.state.engine.dispose()
     with sqlite3.connect(path) as raw:
-        assert raw.execute("SELECT version FROM platform_version").fetchone()[0] == 16
+        assert raw.execute("SELECT version FROM platform_version").fetchone()[0] == 17
         assert raw.execute("SELECT count(*) FROM conversions").fetchone()[0] == 1
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
@@ -411,7 +411,7 @@ def dump_tables(path, skip=()):
 
 
 def test_upgrade_from_15_keeps_every_existing_record(tmp_path):
-    """Schema 15 holds domain rows and P22A1a's jobs; upgrading to 16 changes none of them."""
+    """Schema 15 holds domain rows and P22A1a's jobs; upgrading to 17 changes none of them."""
     path = tmp_path / "live" / "platform.sqlite"
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
@@ -429,6 +429,8 @@ def test_upgrade_from_15_keeps_every_existing_record(tmp_path):
                          attempt=1, now=1_000_000.0)
     engine.dispose()
     with sqlite3.connect(path) as raw:
+        raw.execute("DROP TABLE recipe_view_overrides")
+        raw.execute("DROP TABLE recipe_view_preferences")
         raw.execute("DROP TABLE conversions")
         raw.execute("UPDATE platform_version SET version = 15")
     before = dump_tables(path)
@@ -438,8 +440,10 @@ def test_upgrade_from_15_keeps_every_existing_record(tmp_path):
     engine = open_database(path)
     engine.dispose()
     after = dump_tables(path)
+    assert after.pop("recipe_view_overrides") == []
+    assert after.pop("recipe_view_preferences") == []
     assert after.pop("conversions") == []
-    assert after.pop("platform_version") == [(16,)]
+    assert after.pop("platform_version") == [(17,)]
     assert before.pop("platform_version") == [(15,)]
     assert after == before
 
@@ -453,6 +457,8 @@ def test_upgrade_and_restore(tmp_path):
         recipe = save(client, auth, butter_document())
     app.state.engine.dispose()
     with sqlite3.connect(path) as raw:
+        raw.execute("DROP TABLE recipe_view_overrides")
+        raw.execute("DROP TABLE recipe_view_preferences")
         raw.execute("DROP TABLE conversions")
         raw.execute("UPDATE platform_version SET version = 15")
     old = create_platform_backup(path, tmp_path / "old-archive")
@@ -472,7 +478,7 @@ def test_upgrade_and_restore(tmp_path):
     backup = create_platform_backup(path, tmp_path / "archive")
     assert backup["manifest"]["table_counts"]["conversions"] == 2
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 16
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 17
     app = create_app(restored, "fixture-code")
     with TestClient(app) as client:
         token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
