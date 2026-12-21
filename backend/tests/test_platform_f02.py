@@ -111,6 +111,11 @@ def test_failed_save_rolls_back(platform):
 
 
 def test_populated_fixture_restart_and_restore(tmp_path):
+    def household_foods(instance):
+        with instance.app.state.engine.connect() as db:
+            return db.exec_driver_sql(
+                "SELECT * FROM foods WHERE household_id IS NOT NULL ORDER BY id").all()
+
     source, target = tmp_path / "source.sqlite", tmp_path / "restored.sqlite"
     with fixtures.installation(source) as original:
         alice = original.register()
@@ -118,6 +123,12 @@ def test_populated_fixture_restart_and_restore(tmp_path):
         food = fixtures.food(alice)
         evidence = fixtures.measurement(alice, food)
         change = fixtures.stock(alice)
+        foods = household_foods(original)
+        assert len(foods) == 1
+        food_url = "/api/catalog/foods/" + food["id"]
+        detail = alice.get(food_url).json()
+        assert {key: detail[key] for key in food} == food
+        history = alice.get("/api/stock/history/food:butter").json()
         counts = save_counts(original)
         headers = {"Authorization": alice.headers["Authorization"]}
 
@@ -127,18 +138,22 @@ def test_populated_fixture_restart_and_restore(tmp_path):
         for recipe in (child, parent):
             assert client.get("/api/recipes/" + recipe["id"]).json() == recipe
         assert client.get("/api/measurements/evidence").json() == [evidence]
-        assert client.get("/api/catalog/foods/" + food["id"]).status_code == 200
+        reopened = client.get(food_url)
+        assert reopened.status_code == 200
+        assert reopened.json() == detail
         item, = client.get("/api/stock").json()
         balance, = item["balances"]
         assert item["id"] == "food:butter"
         assert (balance["value"], balance["unit"], balance["version"]) == ("600", "g", change["version"])
-        entry, = client.get("/api/stock/history/food:butter").json()
+        assert client.get("/api/stock/history/food:butter").json() == history
+        entry, = history
         assert entry["id"] == change["id"]
 
     with fixtures.installation(source) as restarted:
         device = restarted.client()
         device.headers.update(headers)
         check_records(device)
+        assert household_foods(restarted) == foods
         assert save_counts(restarted) == counts
         before = source.read_bytes()
         manifest, result = fixtures.restore_backup(source, target)
@@ -147,6 +162,7 @@ def test_populated_fixture_restart_and_restore(tmp_path):
         with fixtures.installation(target) as recovered:
             assert recovered.client().get("/api/recipes", headers=headers).status_code == 401
             check_records(recovered.login())
+            assert household_foods(recovered) == foods
             assert save_counts(recovered) == counts
         assert source.read_bytes() == before
         check_records(device)
