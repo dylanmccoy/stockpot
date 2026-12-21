@@ -125,7 +125,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
 | [E01 — Author engineering actions and allocations](E01.md) | P15, P06 | Merged · #176 · `db51ef9` |
-| [E02A1 — Read a scaled engineering table](E02A1.md) | E01, P29 | In progress · #194 draft |
+| [E02A1 — Read a scaled engineering table](E02A1.md) | E01, P29 | In progress · #194 implementation and reviews complete |
 | [E02A2 — Trace ingredients and switch layouts](E02A2.md) | E02A1, F04, F05 | Planned |
 | [E02A3 — Use kitchen display controls](E02A3.md) | E02A2 | Planned |
 | [E02A4 — Print both recipe formats](E02A4.md) | E02A2 | Planned |
