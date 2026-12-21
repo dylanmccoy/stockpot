@@ -140,7 +140,7 @@ def test_v1_forward_migration_preserves_rows(tmp_path):
         c.execute("INSERT INTO households VALUES ('house')")
     engine = open_database(path)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 15
+        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 17
         assert c.execute(text("SELECT id FROM households")).scalar_one() == "house"
     engine.dispose()
 

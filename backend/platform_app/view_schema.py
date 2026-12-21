@@ -1,8 +1,8 @@
-"""Version 15 personal recipe view defaults and per-recipe overrides."""
+"""Version 17 personal recipe view defaults and per-recipe overrides."""
 
 VIEW_TABLES = frozenset({"recipe_view_preferences", "recipe_view_overrides"})
 
-MIGRATION_15 = (
+MIGRATION_17 = (
     """CREATE TABLE recipe_view_preferences (
         user_id TEXT PRIMARY KEY REFERENCES users(id),
         version INTEGER NOT NULL CHECK(version >= 1),
@@ -14,5 +14,5 @@ MIGRATION_15 = (
         format TEXT NOT NULL CHECK(format IN ('traditional','engineering')),
         PRIMARY KEY(user_id, recipe_id)
     )""",
-    "UPDATE platform_version SET version = 15",
+    "UPDATE platform_version SET version = 17",
 )

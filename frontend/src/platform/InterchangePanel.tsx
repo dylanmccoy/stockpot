@@ -15,6 +15,7 @@ type ImportSummary = {
   steps_count: number;
   unresolved_count: number;
   remapped_ids_count: number;
+  unlinked_components_count?: number;
 };
 
 type DiffCounts = { added: number; removed: number; kept: number };
@@ -27,6 +28,7 @@ type EditSummary = {
   instruction_groups: DiffCounts;
   steps: DiffCounts;
   unresolved_count: number;
+  unlinked_components_count?: number;
 };
 
 type PreviewResponse = {
@@ -36,6 +38,7 @@ type PreviewResponse = {
   summary?: ImportSummary | EditSummary;
   conflict?: boolean;
   current_revision?: string;
+  broken_links?: string[];
 };
 
 export type InterchangePanelProps<TRecipe> = {
@@ -332,9 +335,22 @@ export function InterchangePanel<TRecipe>({
         </div>
       )}
 
+      {!!preview?.broken_links?.length && (
+        <section aria-label="Links this edit breaks" className="interchange-conflict">
+          <strong>Links this edit breaks</strong>
+          <ul>
+            {preview.broken_links.map((link, index) => (
+              <li key={index}>{link}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {preview?.valid && preview.summary && (
         <div role="status" className="interchange-preview">
           <strong>Preview ready: {preview.summary.title}</strong>
+          {!!preview.summary.unlinked_components_count &&
+            <p>Linked recipes to relink after saving: {preview.summary.unlinked_components_count}</p>}
           {isEditSummary(preview.summary) ? (
             <ul>
               <li>

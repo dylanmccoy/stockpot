@@ -122,10 +122,52 @@ from platform_app.stock_schema import STOCK_TABLES, MIGRATION_9
 from platform_app.grocery_schema import GROCERY_TABLES, MIGRATION_10
 from platform_app.stage_schema import STAGE_TABLES, MIGRATION_12
 from platform_app.learning_schema import LEARNING_TABLES, MIGRATION_13
-from platform_app.view_schema import VIEW_TABLES, MIGRATION_15
+from platform_app.view_schema import VIEW_TABLES, MIGRATION_17
 
-CURRENT_SCHEMA_VERSION = 15
-SCHEMA_TABLES = VIEW_TABLES | LEARNING_TABLES | STAGE_TABLES | GROCERY_TABLES | STOCK_TABLES | CATALOG_TABLES | frozenset(
+# Owner-scoped durable jobs (P22A1a). The owner is synthetic: no foreign key to a domain table.
+OWNED_JOB_TABLES = frozenset({"owned_jobs", "owned_job_grants"})
+MIGRATION_15 = (
+    """CREATE TABLE owned_jobs (
+        id TEXT PRIMARY KEY NOT NULL,
+        household_id TEXT NOT NULL REFERENCES households(id),
+        owner_kind TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        input_version INTEGER NOT NULL CHECK (input_version >= 1),
+        input_digest TEXT NOT NULL,
+        task TEXT NOT NULL,
+        attempt INTEGER NOT NULL CHECK (attempt >= 1),
+        frozen_input TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('queued', 'sending', 'uncertain', 'submitted', 'complete',
+            'cancelled', 'failed', 'superseded', 'needs_attention')),
+        problem TEXT,
+        detail TEXT,
+        next_due REAL NOT NULL,
+        claim_token TEXT,
+        claim_expires REAL,
+        remote_id TEXT,
+        cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0, 1)),
+        calls INTEGER NOT NULL DEFAULT 0 CHECK (calls >= 0),
+        active_seconds REAL NOT NULL DEFAULT 0 CHECK (active_seconds >= 0),
+        result TEXT,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE(household_id, owner_kind, owner_id, input_version, input_digest, task, attempt)
+    )""",
+    "CREATE INDEX owned_jobs_due ON owned_jobs(state, next_due)",
+    "CREATE INDEX owned_jobs_owner ON owned_jobs(household_id, owner_kind, owner_id, task)",
+    """CREATE TABLE owned_job_grants (
+        household_id TEXT NOT NULL REFERENCES households(id),
+        owner_kind TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        task TEXT NOT NULL,
+        grants INTEGER NOT NULL CHECK (grants >= 0),
+        PRIMARY KEY(household_id, owner_kind, owner_id, task)
+    )""",
+    "UPDATE platform_version SET version = 15",
+)
+
+CURRENT_SCHEMA_VERSION = 17
+SCHEMA_TABLES = VIEW_TABLES | LEARNING_TABLES | STAGE_TABLES | GROCERY_TABLES | STOCK_TABLES | CATALOG_TABLES | OWNED_JOB_TABLES | frozenset(
     {
         "platform_version",
         "households",
@@ -151,6 +193,7 @@ SCHEMA_TABLES = VIEW_TABLES | LEARNING_TABLES | STAGE_TABLES | GROCERY_TABLES | 
         "cook_plans",
         "cook_reviews",
         "cook_records",
+        "conversions",
     }
 )
 
@@ -250,6 +293,27 @@ MIGRATION_14 = (
 )
 
 
+MIGRATION_16 = (
+    """CREATE TABLE conversions (
+        id TEXT PRIMARY KEY NOT NULL,
+        household_id TEXT NOT NULL REFERENCES households(id),
+        recipe_id TEXT NOT NULL REFERENCES recipes(id),
+        base_revision TEXT NOT NULL REFERENCES revisions(id),
+        actor_id TEXT NOT NULL REFERENCES users(id),
+        state TEXT NOT NULL CHECK (state IN ('review', 'approved', 'rejected', 'cancelled')),
+        version INTEGER NOT NULL,
+        provenance TEXT NOT NULL,
+        document TEXT NOT NULL,
+        passages TEXT NOT NULL,
+        warnings TEXT NOT NULL,
+        applied_revision TEXT REFERENCES revisions(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""",
+    "UPDATE platform_version SET version = 16",
+)
+
+
 def open_database(path: Path):
     """Initialize a new file or validate the platform version before opening it for writes."""
     path = path.resolve()
@@ -259,7 +323,7 @@ def open_database(path: Path):
                 versions = connection.execute("SELECT version FROM platform_version").fetchall()
         except sqlite3.Error as exc:
             raise RuntimeError("Refusing an unrecognized database; choose a new platform path") from exc
-        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)], [(8,)], [(9,)], [(10,)], [(11,)], [(12,)], [(13,)], [(14,)], [(15,)]):
+        if versions not in ([(1,)], [(2,)], [(3,)], [(4,)], [(5,)], [(6,)], [(7,)], [(8,)], [(9,)], [(10,)], [(11,)], [(12,)], [(13,)], [(14,)], [(15,)], [(16,)], [(17,)]):
             raise RuntimeError("Unsupported platform schema version")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -342,6 +406,14 @@ def open_database(path: Path):
             version = 14
         if version == 14:
             for statement in MIGRATION_15:
+                connection.exec_driver_sql(statement)
+            version = 15
+        if version == 15:
+            for statement in MIGRATION_16:
+                connection.exec_driver_sql(statement)
+            version = 16
+        if version == 16:
+            for statement in MIGRATION_17:
                 connection.exec_driver_sql(statement)
     return engine
 

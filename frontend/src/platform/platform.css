@@ -102,6 +102,16 @@ select {
   color: #4b5563;
 }
 
+.conversion-flag {
+  border-inline-start: 4px solid #8a5a00;
+  padding-inline-start: 0.5rem;
+  margin: 0.25rem 0;
+  font-size: 0.9rem;
+}
+.conversion-review input, .conversion-review select {
+  box-sizing: border-box;
+}
+
 /* Contextual controls remain usable with touch, keyboard and browser zoom. */
 main, section, article, fieldset, .quick-quantity {
   min-width: 0;
@@ -295,4 +305,11 @@ strong[data-omitted="true"] {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* Reviewed and current linked revisions sit side by side, stacked on a phone. */
+.component-revisions {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
 }

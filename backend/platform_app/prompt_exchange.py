@@ -15,6 +15,7 @@ from typing import Any, Callable, Literal
 from fastapi import HTTPException
 from pydantic import Field
 
+from platform_app import components
 from platform_app.database import one, write_transaction
 from platform_app.interchange import (
     InterchangeError,
@@ -365,13 +366,14 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
         try:
             doc = parse_interchange(payload.format, payload.response)
             normalized, summary = validate_for_edit(doc, current["document"])
-        except InterchangeError as exc:
+            components.validate_links(connection, actor, row["recipe_id"], normalized)
+        except (InterchangeError, HTTPException) as exc:
             updated = _read_exchange(connection, actor, exchange_id)
             return {
                 "valid": False,
                 "conflict": False,
                 "current_revision": current["revision_id"],
-                "errors": exc.errors,
+                "errors": exc.errors if isinstance(exc, InterchangeError) else [components.preview_error(exc)],
                 "exchange": _format_exchange(updated, current["revision_id"]),
             }
 

@@ -33,7 +33,9 @@ from platform_app.learning_schema import LEARNING_TABLES
 
 from platform_app.view_schema import VIEW_TABLES
 
-SCHEMA_V14_TABLES = SCHEMA_TABLES - VIEW_TABLES
+SCHEMA_V16_TABLES = SCHEMA_TABLES - VIEW_TABLES
+SCHEMA_V15_TABLES = SCHEMA_V16_TABLES - {"conversions"}
+SCHEMA_V14_TABLES = SCHEMA_V15_TABLES - {"owned_jobs", "owned_job_grants"}
 SCHEMA_V13_TABLES = SCHEMA_V14_TABLES - {"household_measurement_settings"}
 SCHEMA_V12_TABLES = SCHEMA_V13_TABLES - LEARNING_TABLES
 SCHEMA_V11_TABLES = SCHEMA_V12_TABLES - STAGE_TABLES
@@ -113,7 +115,7 @@ def _inspect_sqlite(
             4: SCHEMA_V4_TABLES, 5: SCHEMA_V5_TABLES, 6: SCHEMA_V6_TABLES,
             7: SCHEMA_V7_TABLES, 8: SCHEMA_V8_TABLES, 9: SCHEMA_V9_TABLES,
             10: SCHEMA_V10_TABLES, 11: SCHEMA_V11_TABLES, 12: SCHEMA_V12_TABLES,
-            13: SCHEMA_V13_TABLES, 14: SCHEMA_V14_TABLES, 15: SCHEMA_TABLES,
+            13: SCHEMA_V13_TABLES, 14: SCHEMA_V14_TABLES, 15: SCHEMA_V15_TABLES, 16: SCHEMA_V16_TABLES, 17: SCHEMA_TABLES,
         }.get(min(db_version, CURRENT_SCHEMA_VERSION))
         if required_tables is None:
             raise RestoreError(f"Unsupported platform schema version {db_version}")

@@ -15,6 +15,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Schema and staged restore](../../docs/platform/architecture.md#persistence-and-integrity) | [`database`](database.py), [`backup`](backup.py) | [P05](../tests/test_platform_p05.py), [P26](../tests/test_platform_p26.py) |
 | [Paste, URL and card review](../../docs/platform/import.md#from-noisy-html-to-a-draft) | [`capture`](capture.py), [`public_url`](public_url.py), [`cards`](cards.py), [`imports`](imports.py) | [P02](../tests/test_platform_p02.py), [P03](../tests/test_platform_p03.py), [P04](../tests/test_platform_p04.py) |
 | [Queued verification](../../docs/platform/import.md#inference-seam) | [`stages`](stages.py), [`stage_schema`](stage_schema.py), [`selection`](selection.py), [`worker`](worker.py), [`queue_client`](queue_client.py) | [P20](../tests/test_platform_p20.py), [P21A](../tests/test_platform_p21a.py), [P21B](../tests/test_platform_p21b.py) |
+| [Owner-scoped durable jobs](../../docs/platform/tickets/P22A1a.md) | [`owned_jobs`](owned_jobs.py) | [P22A1a](../tests/test_platform_p22a1a.py) |
 | [Offline scoring](../../docs/platform/evaluation.md#scorecard) | [`evaluation`](evaluation.py), [`selection_benchmark`](selection_benchmark.py), [`catalog_benchmark`](catalog_benchmark.py), [`ingredient_benchmark`](ingredient_benchmark.py) | [P09](../tests/test_platform_p09.py), [P10](../tests/test_platform_p10.py), [P12](../tests/test_platform_p12.py), [P20](../tests/test_platform_p20.py) |
 | [Interchange and manual prompts](../../docs/platform/measurements.md#interchange-v1) | [`interchange`](interchange.py), [`prompt_exchange`](prompt_exchange.py) | [P08](../tests/test_platform_p08.py), [P28](../tests/test_platform_p28.py) |
 | [Ingredient choices](../../docs/platform/measurements.md#required-examples) | [`ingredient_models`](ingredient_models.py), [`ingredient_parser`](ingredient_parser.py) | [P10](../tests/test_platform_p10.py) |
@@ -24,14 +25,16 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Plans and availability](../../.scratch/engineering-recipes-and-meals/spec.md#meal-composition-and-inventory) | [`cook_plan`](cook_plan.py), [`stock_check`](stock_check.py) | [P15](../tests/test_platform_p15.py), [P17](../tests/test_platform_p17.py) |
 | [Shopping and receipts](../../docs/platform/spec.md#tracking-and-purchases) | [`groceries`](groceries.py), [`grocery_schema`](grocery_schema.py) | [P17](../tests/test_platform_p17.py), [P18](../tests/test_platform_p18.py) |
 | [Actions and completion](../../docs/platform/engineering.md#active-behavior) | [`engineering`](engineering.py), [`cook_records`](cook_records.py) | [E01](../tests/test_platform_e01.py), [P19](../tests/test_platform_p19.py) |
-| [Recipe view format](../../docs/platform/tickets/E02A1.md#checklist) | [`view_preferences`](view_preferences.py), [`view_schema`](view_schema.py) | [E02A1](../tests/test_platform_e02a1.py) |
+| [Recipe view format](../../docs/platform/tickets/E02A1.md#acceptance) | [`view_preferences`](view_preferences.py), [`view_schema`](view_schema.py) | [E02A1](../tests/test_platform_e02a1.py) |
+| [Conversion reviews](../../docs/platform/engineering.md#active-behavior) | [`conversion`](conversion.py), [`amount_evidence`](amount_evidence.py), [`conversion_benchmark`](conversion_benchmark.py) | [E03A1](../tests/test_platform_e03a1.py) |
+| [Recipe outputs and links](../../docs/platform/tickets/E04A1.md) | [`components`](components.py), [`recipes`](recipes.py) | [E04A1](../tests/test_platform_e04a1.py), [shared rules](../tests/test_platform_e04a1_shared.py) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
 ## Boundaries
 
 - Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. In `write_transaction` check the operation receipt before stale versions, then write effects, observations and receipt on the same connection.
-- Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Update [database.py](database.py) and [backup.py](backup.py) together for forward migrations.
-- Keep HTTP and model work outside transactions. [Worker.tick](worker.py) handles import selection and notes. [P22A1](../../docs/platform/tickets/P22A1.md) owns the future extension. Use the [fake queue](../tests/fake_queue.py) for tests.
+- Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Follow the [schema policy](../../docs/platform/implementation.md#schema-changes). After F03, change feature-owned definitions and prove fresh creation, populated restart and same-schema restore.
+- Keep HTTP and model work outside transactions. [Worker.tick](worker.py) handles import selection and notes. [P22A1a](../../docs/platform/tickets/P22A1a.md) persists owner-scoped claims in [`owned_jobs`](owned_jobs.py) without a worker. [P22A1b](../../docs/platform/tickets/P22A1b.md) adds provider submission and polling. Use the [fake queue](../tests/fake_queue.py) for tests.
 - Use [platform_browser_server.py](../tests/platform_browser_server.py) for isolated signed-in browser tests. Keep v1 data untouched.
 
 ## Verify
