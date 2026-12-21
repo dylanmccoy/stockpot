@@ -361,3 +361,18 @@ button.reference-current {
   gap: 1rem;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
 }
+
+/* At extreme text sizes the rem breakpoint grows: drop stickiness and let
+   columns compress to the region width instead of leaving a stage sliver. */
+@media (max-width: 20rem) {
+  .engineering-table-scroll { max-height: none; }
+  .engineering-table { min-width: 0; }
+  .engineering-table .sticky-ingredients {
+    position: static;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+  .engineering-table thead th { position: static; }
+  .engineering-cell { min-width: 0; max-width: none; }
+}

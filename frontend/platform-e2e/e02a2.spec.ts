@@ -336,9 +336,8 @@ test.describe("phone", () => {
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     await expect(page.getByRole("table")).toBeVisible();
     const region = page.getByRole("region", { name: "Scrollable engineering table" });
-    await region.scrollIntoViewIfNeeded();
-    await region.evaluate((node) => node.scrollTo(0, node.scrollHeight));
     const lastRow = page.getByRole("rowheader", { name: /50 g parmesan/ }).last();
+    await lastRow.scrollIntoViewIfNeeded();
     await expect(lastRow).toBeVisible();
     const lastBox = await lastRow.boundingBox();
     expect(lastBox && lastBox.y < page.viewportSize()!.height && lastBox.y + lastBox.height > 0).toBe(true);
