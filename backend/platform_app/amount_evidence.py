@@ -116,19 +116,22 @@ def _exact(text, match, unit_end):
 
 # Beside a marked amount: a hedge, or words that take only part of it.
 HEDGED_BEFORE = re.compile(
-    r"(?:\b(?:under|above|below|beyond|almost|maybe|perhaps|some|maximum|minimum|max\.?|exceeding)|\bapprox\.?|"
+    r"(?:\b(?:under|above|below|beyond|almost|maybe|perhaps|some|maximum|minimum|max\.?|exceeding|scant|"
+    r"generous\w*|good|heap\w*|rounded|bare|barely|just|as much as|as little as)|\bapprox\.?|"
     + "".join(rf"(?<!\b{verb} )" for verb in ("pour", "spoon", "drizzle", "sprinkle", "brush", "scatter", "grate", "ladle"))
-    + r"\bover|\b(?:some|little|bit|part|most|rest|remainder|\d+/\d+)\s+of(?:\s+(?:the|your|this))?)\s*$", re.I)
+    + r"\bover|\b(?:(?:some|little|bit|part|most|rest|remainder)\s+of|\d+/\d+(?:\s+of)?)"
+    r"(?:\s+(?:the|your|this|that))?)\s*$", re.I)
 HEDGED_AFTER = re.compile(
     r"\s*[,(]?\s*(?:or so|or more|or less|more or less|or thereabouts|give or take|approx\w*|maximum|minimum|"
+    r"less|minus|except|excluding|"
     r"roughly(?=\s*(?:$|[).;])))\b", re.I)
 
 
-def _plain_beside(text, match, unit_end, name):
+def _plain_beside(text, match, unit_end):
     """Whether a marked amount is one plain number, whatever the rest of its sentence says."""
     start = match.start("amount")
-    # "60 g butter to 80 g" is a range; "60 g butter to 200 g flour" is not.
-    ranged = rf"\s*{JOINER}\s*{NUM}\s*{UNIT_TEXT}(?=\s*(?:$|[).,;!?])|(?:(?:of|the)\s+)*{name})"
+    # A range or an alternative after the name: "60 g butter to 80 g", "or up to 80 g".
+    ranged = rf"\s*[,;]?\s*{JOINER}\s*(?:(?:up to|even|maybe|perhaps|about|around|roughly|approximately)\s+)?{NUM}"
     return not (BEFORE.search(text[:start]) or HEDGED_BEFORE.search(text[:start])
                 or AFTER_AMOUNT.match(text, unit_end) or HEDGED_AFTER.match(text, match.end())
                 or re.compile(ranged, re.I).match(text, match.end()))
@@ -234,8 +237,13 @@ def _on_boundaries(line, start, end):
     def inside(left, right):
         return (left.isalnum() and right.isalnum()) or (left.isdigit() and right in "./") or (
             left in "./" and right.isdigit())
+
+    def grouped(before, after, digit_after):  # "1,060": a comma between two digits is part of the number
+        return before.isdigit() and digit_after.isdigit() and after == ","
     return not ((start and inside(line[start - 1], line[start]))
-                or (end < len(line) and inside(line[end - 1], line[end])))
+                or (end < len(line) and inside(line[end - 1], line[end]))
+                or (start >= 2 and grouped(line[start - 2], line[start - 1], line[start]))
+                or (end + 1 < len(line) and grouped(line[end - 1], line[end], line[end + 1])))
 
 
 def _marked(line, passage, identity, foods):
@@ -271,7 +279,7 @@ def _marked(line, passage, identity, foods):
         for shape in _passage_shapes(food):
             for match in named(shape):
                 unit_end = match.end("unit") if match["unit"] else match.end("amount")
-                if _plain_beside(text, match, unit_end, _name(food)):
+                if _plain_beside(text, match, unit_end):
                     found[match.start("amount")] = (match["amount"], match["unit"])
     return list(found.values())
 

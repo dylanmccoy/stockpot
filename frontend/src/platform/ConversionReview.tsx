@@ -43,7 +43,6 @@ export function dropUnlinkedReferences(document: Document, source: Document): Do
   }) };
 }
 
-/** A form, not a text selection, so it works by keyboard and by tapping. */
 /** The whole source line, with every marked passage highlighted where the checks read it. */
 function Highlighted({ text, passages }: { text: string; passages: string[] }) {
   const ranges = passages.map(passage => [text.indexOf(passage), passage.length] as const)
@@ -66,6 +65,7 @@ function Highlighted({ text, passages }: { text: string; passages: string[] }) {
   </>;
 }
 
+/** A form, not a text selection, so it works by keyboard and by tapping. */
 function PassageMarker({ source, onMark }: { source: Document; onMark: (passage: Passage) => void }) {
   const [ingredient, setIngredient] = useState("");
   const [line, setLine] = useState("");

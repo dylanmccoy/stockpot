@@ -1219,7 +1219,7 @@ def test_a_marked_amount_is_judged_beside_itself_only(client, step):
 
 @pytest.mark.parametrize("step", [
     "Put 60 g butter in each tin.", "Use 60 g butter a tin.", "Melt 60 g butter, plus extra for greasing.",
-    "Add 60 g butter to 200 g flour.", "Add 60 g butter each time.",
+    "Add 60 g butter each time.",
 ])
 def test_the_reviewer_answers_for_wording_around_a_marked_amount(client, step):
     auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
@@ -1238,6 +1238,15 @@ def test_the_reviewer_answers_for_wording_around_a_marked_amount(client, step):
     ("Add approx. 60 g butter.", "60 g butter"), ("Add some 60 g butter.", "60 g butter"),
     ("Add 60 g butter or so.", "60 g butter"), ("Add 60 g butter, more or less.", "60 g butter"),
     ("Add 60 g butter, give or take.", "60 g butter"),
+    ("Add half the 60 g butter.", "60 g butter"), ("Add half this 60 g butter.", "60 g butter"),
+    ("Use a third of that 60 g butter.", "60 g butter"), ("Add a scant 60 g butter.", "60 g butter"),
+    ("Add a generous 60 g butter.", "60 g butter"), ("Add a good 60 g butter.", "60 g butter"),
+    ("Add as much as 60 g butter.", "60 g butter"), ("Add 60 g butter to 80 g of it.", "60 g butter"),
+    ("Add 60 g butter to 80 g softened butter.", "60 g butter"), ("Add 60 g butter or up to 80 g.", "60 g butter"),
+    ("Add 60 g butter, or even 80 g.", "60 g butter"), ("Add 60 g butter to 80 g flour.", "60 g butter"),
+    ("Add a heaped 60 g butter.", "60 g butter"), ("Add 60 g butter, less 1 tbsp for greasing.", "60 g butter"),
+    ("Add 60 g butter, or 80 g for a richer sauce.", "60 g butter"),
+    ("Melt 1,060 g butter.", "060 g butter"), ("Melt 60,000 g butter.", "60"),
 ])
 def test_a_marked_amount_hedged_or_cut_short_stays_blocked(client, step, text):
     auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
