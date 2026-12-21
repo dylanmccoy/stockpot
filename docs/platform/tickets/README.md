@@ -2,25 +2,23 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `640456c`, **28 of 90 tickets merged**. Three PRs are in progress, 53 tickets are planned and six are deferred. **No new tickets are ready** until the current PRs land.
+At `origin/main` `9a28252`, **31 of 90 tickets merged**. F01 is in progress, 52 tickets are planned and six are deferred. **[F02](F02.md) is ready.**
 
-Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices `E02A1–E02A4` remain open. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row, the ready list and the [graph data](dependency-graph.html) together.
+Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row, the ready list and the [graph data](dependency-graph.html) together.
 
 During future implementation coordination, create one clickable nested Codex session per top-level ticket under the coordinating session. Fork when available, title it with ID and short name, link it and track status there. Keep review and follow-ups in that same session. These files define work only.
 
 ## Available at the merge snapshot
 
-Finish [P22A1a #195](https://github.com/dylanmccoy/stockpot/pull/195), [E03A1 #197](https://github.com/dylanmccoy/stockpot/pull/197) and [E02A1 #194](https://github.com/dylanmccoy/stockpot/pull/194) in [schema order](#schema-versions). A closed PR without a merge leaves its ticket outstanding.
-
-E02A1, E03A1 and P22A1a started before the criteria rule and may resume without a criteria commit. Merge `origin/main` into each branch first. Every item under **Acceptance** on `origin/main` applies, including those added from review of their PRs, as does every other gate. Their older `## Checklist` sections are supporting evidence only.
+[P22A1a #195](https://github.com/dylanmccoy/stockpot/pull/195), [E03A1 #197](https://github.com/dylanmccoy/stockpot/pull/197) and [E02A1 #194](https://github.com/dylanmccoy/stockpot/pull/194) merged in [schema order](#schema-versions). Those three tickets started before the criteria commit rule.
 
 ## Foundation
 
-After those three merges, run **F01 → F03 → F04** alongside **F02 → F05**. Each row starts with the [criteria and Ready check](../implementation.md#criteria-and-ready-check). These five new tickets have their own criteria outside the original 16 approved batches.
+Run **F01 → F03 → F04** alongside **F02 → F05**. Each row starts with the [criteria and Ready check](../implementation.md#criteria-and-ready-check). These five new tickets have their own criteria outside the original 16 approved batches.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
-| [F01 — Map the target schema and shared contracts](F01.md) | P22A1a, E03A1, E02A1 | Planned |
+| [F01 — Map the target schema and shared contracts](F01.md) | P22A1a, E03A1, E02A1 | In progress · [#199](https://github.com/dylanmccoy/stockpot/pull/199) |
 | [F02 — Share isolated platform test fixtures](F02.md) | P22A1a, E03A1, E02A1 | Planned |
 | [F03 — Create one fresh platform schema and validate restores](F03.md) | F01 | Planned |
 | [F04 — Automate roadmap and evidence checks](F04.md) | F03 | Planned |
@@ -32,7 +30,7 @@ Follow the [two parallel queues](parallel-plan.md) once the foundation is comple
 
 ## Schema versions
 
-The table applies only to the three existing PRs against version 14. Keep their initialization steps in the order shown until [F03](F03.md) replaces the chain. Test each on a fresh, isolated path. No new ticket reserves a number.
+The table records the three merged changes after version 14. Keep their initialization steps in the order shown until [F03](F03.md) replaces the chain. Test each on a fresh, isolated path. No new ticket reserves a number.
 
 | Version | Ticket | State |
 | --- | --- | --- |
@@ -99,7 +97,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P21A — Run bounded verification policies](P21A.md) | P20, P09 | Merged · #187 · `d66072c` |
 | [P21B — Expand context, retries and supplemental notes](P21B.md) | P21A | Merged · #189 · `7069545` |
 | [P07B — Regenerate one import stage](P07B.md) | P07A2, P21B, F04, F05 | Planned |
-| [P22A1a — Persist and claim owned jobs](P22A1a.md) | P21B | In progress · #195 |
+| [P22A1a — Persist and claim owned jobs](P22A1a.md) | P21B | Merged · #195 · `3bedcb0` |
 | [P22A1b — Run owned jobs alongside imports](P22A1b.md) | P22A1a, F04, F05 | Planned |
 | [P22A2 — Review ranked food candidates](P22A2.md) | P22A1b, P14 | Planned |
 | [P22B — Review measurement spans and unknowns](P22B.md) | P22A2, P16 | Planned |
@@ -125,13 +123,13 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
 | [E01 — Author engineering actions and allocations](E01.md) | P15, P06 | Merged · #176 · `db51ef9` |
-| [E02A1 — Read a scaled engineering table](E02A1.md) | E01, P29 | In progress · #194 implementation and reviews complete |
+| [E02A1 — Read a scaled engineering table](E02A1.md) | E01, P29 | Merged · #194 · `9a28252` |
 | [E02A2 — Trace ingredients and switch layouts](E02A2.md) | E02A1, F04, F05 | Planned |
 | [E02A3 — Use kitchen display controls](E02A3.md) | E02A2 | Planned |
 | [E02A4 — Print both recipe formats](E02A4.md) | E02A2 | Planned |
 | [E02B1 — Edit diagram connections](E02B1.md) | E02A2 | Planned |
 | [E02B2 — Save manual diagram layout](E02B2.md) | E02B1 | Planned |
-| [E03A1 — Review an engineering proposal](E03A1.md) | E01, P08 | In progress · #197 draft |
+| [E03A1 — Review an engineering proposal](E03A1.md) | E01, P08 | Merged · #197 · `a47bfdb` |
 | [E03A2 — Exchange engineering prompts manually](E03A2.md) | E03A1, P28, F04, F05 | Planned |
 | [E03A3 — Request a local graph conversion](E03A3.md) | E03A1, P22A1b | Planned |
 | [E03B1 — Review images with manual transcription](E03B1.md) | E03A1, P05, F04, F05 | Planned |

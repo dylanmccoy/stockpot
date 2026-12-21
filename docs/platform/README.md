@@ -15,6 +15,7 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | Document | Decision it owns |
 | --- | --- |
 | [Architecture assessment](architecture.md) | Evidence from the current code, alternatives, reuse, storage, transaction and rollout strategy |
+| [Platform data model](data-model.md) | Shipped storage, proposed relationships and executable examples |
 | [Product specification](spec.md) | Recipe lifecycle, stock, shopping, personalization and interaction rules |
 | [Domain glossary](../../CONTEXT.md) | Shared terms |
 | [Recipe document and measurements](measurements.md) | YAML/JSON shapes, relationships, scaling, conversions and test examples |

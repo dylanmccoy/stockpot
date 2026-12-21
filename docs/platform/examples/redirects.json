@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "household_id": "h1",
+  "foods": [
+    {"id": "A", "label": "Roma tomatoes", "active": false},
+    {"id": "B", "label": "Plum tomatoes", "active": false},
+    {"id": "C", "label": "Tomatoes", "active": true}
+  ],
+  "redirects": [
+    {"from": "A", "to": "B", "version": 1},
+    {"from": "B", "to": "C", "version": 1}
+  ],
+  "history": {"revision_id": "r1", "food_id": "A", "label": "Roma tomatoes"}
+}

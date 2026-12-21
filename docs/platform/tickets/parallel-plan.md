@@ -1,34 +1,28 @@
 # Two parallel implementation queues
 
-**Next up · [P22A1a #195](https://github.com/dylanmccoy/stockpot/pull/195).** Finish the three open PRs in order. Then start [F01](F01.md) and [F02](F02.md) together. All five [foundation tickets](README.md#foundation) must merge before feature work begins.
+**Foundation underway.** [F01](F01.md) is in progress. [F02](F02.md) can start alongside it. All five [foundation tickets](README.md#foundation) must merge before feature work begins.
 
 | Stage | Queue A | Queue B | Exit condition |
 | --- | --- | --- | --- |
-| 1 · Current PRs | #195 → #197 → #194 | Resolve draft conflicts against each preceding merge | Three tickets landed · 31 of 90 |
+| 1 · Merged PRs | #195 → #197 → #194 | Integrated through schema 17 | Three tickets landed · 31 of 90 |
 | 2 · Foundation | F01 → F03 → F04 | F02 → F05 | Both lines landed · 36 of 90 |
 | 3 · Features | E02A2 through P13B2 | P23A1 through P23B4 | All release prerequisites landed · 79 of 90 |
 | 4 · Release | R01B1 → R01B2 → R01C1 → R01C2 → R01D | One candidate, one report | Independent verdict · 84 of 90 if all pass |
 | 5 · Conditional | Rendering and retention | Subscription CLI and deterministic coverage | Evaluate six tickets against four triggers |
 
-**Workload across stages 2 and 3** · A has 26 tickets with 626 checks. B has 22 tickets with 631 checks. These are unchecked ticket criteria at the snapshot. They exclude later shared checks and give a rough indication of effort.
+**Workload across stages 2 and 3** · A has 26 tickets with 626 checks. B has 22 tickets with 631 checks. These are unchecked ticket criteria at the original planning snapshot. They exclude later shared checks and give a rough indication of effort.
 
 ## Check the starting point
 
-The 2026-12-20 snapshot at `640456c` includes 28 merged tickets, most recently [E04A1](E04A1.md) in [#196](https://github.com/dylanmccoy/stockpot/pull/196). Fetch the latest `origin/main` before creating each ticket worktree.
+The snapshot at `9a28252` includes 31 merged tickets. Fetch the latest `origin/main` before creating each ticket worktree.
 
-| Merge order | Ticket | PR at snapshot | [Transition only](README.md#schema-versions) |
+| Merge order | Ticket | Merged PR | [Transition only](README.md#schema-versions) |
 | --- | --- | --- | --- |
-| 1 | [P22A1a](P22A1a.md) | [#195](https://github.com/dylanmccoy/stockpot/pull/195) open | 15 |
-| 2 | [E03A1](E03A1.md) | [#197](https://github.com/dylanmccoy/stockpot/pull/197) draft, conflicts | 16 |
-| 3 | [E02A1](E02A1.md) | [#194](https://github.com/dylanmccoy/stockpot/pull/194) draft, conflicts | 17 |
+| 1 | [P22A1a](P22A1a.md) | [#195](https://github.com/dylanmccoy/stockpot/pull/195) · `3bedcb0` | 15 |
+| 2 | [E03A1](E03A1.md) | [#197](https://github.com/dylanmccoy/stockpot/pull/197) · `a47bfdb` | 16 |
+| 3 | [E02A1](E02A1.md) | [#194](https://github.com/dylanmccoy/stockpot/pull/194) · `9a28252` | 17 |
 
-All three branches currently declare schema 15. The [transition order](README.md#schema-versions) applies only to these PRs.
-
-1. Finish #195 at 15. Check failed and cancelled job states against P22A1a-A7 through A15 before merge.
-2. Integrate that merge into #197, resolve conflicts and move proposal storage to 16. Recheck E03A1-A3 through A13 for allocation evidence.
-3. Integrate both merges into #194, resolve conflicts and move reader settings to 17. Recheck scaled quantities and personal view settings.
-
-For each PR, confirm fresh creation, restart and staged restore with all preceding features present. Keep tests isolated per worktree. Fetch `origin/main` and verify actual merges. A closed, unmerged PR leaves its ticket outstanding.
+Keep the [transition order](README.md#schema-versions) until F03 consolidates the shipped schema.
 
 ## Foundation queues
 

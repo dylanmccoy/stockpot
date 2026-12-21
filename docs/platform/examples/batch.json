@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "household_id": "h1",
+  "parent": {
+    "id": "dinner", "revision_id": "d1",
+    "document": {
+      "version": 1, "title": "Two plates",
+      "components": [
+        {"id": "left", "label": "First plate", "recipe_id": "sauce", "revision_id": "r1", "output_id": "red", "amount": "120", "unit": "g"},
+        {"id": "right", "label": "Second plate", "recipe_id": "sauce", "revision_id": "r1", "output_id": "red", "amount": "80", "unit": "g"}
+      ]
+    }
+  },
+  "child": {
+    "household_id": "h1", "id": "sauce", "revision_id": "r1",
+    "document": {
+      "version": 1, "title": "Sauce",
+      "ingredients": [{"id": "tomatoes", "text": "200 g tomatoes"}],
+      "steps": [{"id": "stir", "text": "Stir until smooth."}],
+      "engineering": {
+        "actions": [{"id": "mix", "step_id": "stir", "label": "Stir", "passive_minutes": "0"}]
+      },
+      "outputs": [{"id": "red", "label": "Sauce", "yield": {"amount": "400", "unit": "g"}}]
+    }
+  },
+  "batches": [{
+    "batch_id": "b1", "use_ids": ["left", "right"], "scale": "1/2",
+    "input": {"line_id": "tomatoes", "food_id": "A", "amount": "100", "unit": "g"}
+  }]
+}
