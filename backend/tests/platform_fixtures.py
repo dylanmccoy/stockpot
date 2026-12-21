@@ -1,0 +1,169 @@
+"""Opt-in, synthetic platform installations. Import fixtures in the tests that need them."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Barrier, Event
+
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import event
+
+from platform_app.backup import create_platform_backup, stage_restore
+from platform_app.main import create_app
+from tests.fake_queue import FakeQueue
+
+
+class Platform:
+    def __init__(self, path, app, stack):
+        self.path = path
+        self.app = app
+        self._stack = stack
+
+    def client(self):
+        return self._stack.enter_context(TestClient(self.app))
+
+    def register(self, name="alice"):
+        client = self.client()
+        response = client.post("/api/register", headers={"X-Registration-Code": "fixture-code"},
+                               json={"username": name, "password": "password123"})
+        assert response.status_code == 201, response.text
+        client.headers["Authorization"] = "Bearer " + response.json()["token"]
+        return client
+
+    def login(self, name="alice"):
+        client = self.client()
+        response = client.post("/api/login", json={"username": name, "password": "password123"})
+        assert response.status_code == 200, response.text
+        client.headers["Authorization"] = "Bearer " + response.json()["token"]
+        return client
+
+
+@contextmanager
+def installation(path):
+    """Open a test file, including a populated restart. Close clients before the engine."""
+    with ExitStack() as stack:
+        app = create_app(path, "fixture-code")
+        stack.callback(app.state.engine.dispose)
+        yield Platform(path, app, stack)
+
+
+@pytest.fixture
+def platform(tmp_path):
+    with temporary_platform(tmp_path) as instance:
+        yield instance
+
+
+@contextmanager
+def temporary_platform(tmp_path):
+    with TemporaryDirectory(dir=tmp_path) as directory:
+        with installation(Path(directory) / "platform.sqlite") as instance:
+            yield instance
+
+
+def recipe(client, operation="create", document=None):
+    response = client.post("/api/recipes", json={
+        "operation_id": operation, "document": document if document is not None else {"title": "Soup"}})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def linked_recipes(client):
+    child = recipe(client, "sauce", {"title": "Sauce", "outputs": [
+        {"label": "Sauce", "yield": {"amount": "400", "unit": "g"}}]})
+    output = child["document"]["outputs"][0]
+    parent = recipe(client, "pasta", {"title": "Pasta", "components": [{
+        "label": output["label"], "recipe_id": child["id"], "revision_id": child["revision_id"],
+        "output_id": output["id"], "amount": "100", "unit": "g"}]})
+    return child, parent
+
+
+def food(client, name="Fixture flour", operation="food"):
+    response = client.post("/api/catalog/foods", json={"operation_id": operation, "name": name, "form": ""})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def measurement(client, food, operation="measure"):
+    response = client.post("/api/measurements/evidence", json={
+        "operation_id": operation, "food": food["name"], "food_id": food["id"],
+        "from_amount": {"value": "1", "unit": "cup"}, "to_amount": {"value": "120", "unit": "g"},
+        "convention": "metric", "context": "level", "source": "kitchen scale",
+        "certainty": "exact", "provenance": "measured"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def stock(client, food_id="food:butter", amount="600", unit="g", operation="initial"):
+    response = client.post("/api/stock/change", json={
+        "operation_id": operation, "food_id": food_id, "action": "recalibrate",
+        "expected_version": 0, "amount": amount, "unit": unit, "reason": "Physical kitchen record"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def discard_success(send):
+    """Require a successful write, but give the caller no response to build its retry from."""
+    with closing(send()) as response:
+        response.raise_for_status()
+
+
+def race_writes(engine, first, second):
+    """Hold both connections just before SQLite serializes their first write transactions."""
+    synchronized = Event()
+    ready = Barrier(2, action=synchronized.set, timeout=10)
+
+    def synchronize(connection, cursor, statement, parameters, context, executemany):
+        if statement == "BEGIN IMMEDIATE" and not synchronized.is_set():
+            ready.wait()
+
+    event.listen(engine, "before_cursor_execute", synchronize)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            left, right = pool.submit(first), pool.submit(second)
+            results = left.result(), right.result()
+            assert synchronized.is_set(), "Expected two concurrent write transactions"
+            return results
+    finally:
+        event.remove(engine, "before_cursor_execute", synchronize)
+
+
+@contextmanager
+def fail_after_write(engine):
+    """Fail a recipe save after its observation and receipt have both been inserted."""
+    with engine.begin() as db:
+        db.exec_driver_sql("""CREATE TRIGGER fixture_failure AFTER INSERT ON operations
+                             BEGIN SELECT RAISE(ABORT, 'fixture failure'); END""")
+    try:
+        yield
+    finally:
+        with engine.begin() as db:
+            db.exec_driver_sql("DROP TRIGGER fixture_failure")
+
+
+def restore_backup(source, target):
+    backup = create_platform_backup(source, source.parent / "backups")
+    return stage_restore(backup["manifest_path"], target)
+
+
+class Clock:
+    def __init__(self):
+        self.value = 1_000_000.0
+
+    def __call__(self):
+        return self.value
+
+    def advance(self, seconds):
+        self.value += seconds
+
+
+@pytest.fixture
+def queue():
+    with closing(FakeQueue()) as fake:
+        yield fake
+
+
+@pytest.fixture
+def clock():
+    return Clock()

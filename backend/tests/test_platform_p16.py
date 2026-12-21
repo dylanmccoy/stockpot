@@ -1,12 +1,13 @@
 """Stock tracking, ownership, concurrency and physical-count boundaries."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import sqlite3
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.main import create_app
+from tests.platform_fixtures import installation, restore_backup, stock
 
 
 def register(client, name):
@@ -32,11 +33,12 @@ def setting(client, auth, op, scope, target, mode):
 
 def test_count_reversal_privacy_and_backup(tmp_path):
     path = tmp_path / "stock.sqlite"
-    app = create_app(path, "fixture")
-    with TestClient(app) as client:
-        a, b = register(client, "alice"), register(client, "bob")
+    with installation(path) as instance:
+        client = instance.client()
+        alice, bob = instance.register("alice"), instance.register("bob")
+        a, b = alice.headers, bob.headers
         assert client.get("/api/stock").status_code == 401
-        first = change(client, a, "initial", "recalibrate", 0, amount="1", unit="kg").json()
+        first = stock(alice, amount="1", unit="kg")
         deduction = change(client, a, "deduct", "remove", 1, amount="300", unit="g").json()
         count = change(client, a, "count", "recalibrate", 2, amount="600", unit="g", estimated=True)
         assert count.status_code == 200
@@ -50,11 +52,9 @@ def test_count_reversal_privacy_and_backup(tmp_path):
         history = client.get("/api/stock/history/food:butter", headers=a).json()
         assert len(history) == 3 and history[0]["after_value"] == "600" and history[0]["estimated"]
         assert client.get("/api/stock", headers=b).json() == []
-    app.state.engine.dispose()
-    backup = create_platform_backup(path, tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 17
-    with sqlite3.connect(restored) as c:
+    assert restore_backup(path, restored)["platform_db_version"] == 17
+    with closing(sqlite3.connect(restored)) as c:
         assert c.execute("SELECT value FROM stock_balances").fetchone()[0] == "600"
         assert c.execute("SELECT COUNT(*) FROM stock_changes").fetchone()[0] == 3
 

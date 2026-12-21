@@ -15,6 +15,8 @@ export default defineConfig({
         process.env.PLATFORM_TEST_API_COMMAND ||
         "uv run python -m tests.platform_browser_server",
       cwd: "../backend",
+      // Let the API stop its worker and remove the disposable database on test failure too.
+      gracefulShutdown: { signal: "SIGINT", timeout: 20_000 },
       url: apiUrl + "/docs",
       reuseExistingServer: false,
     },
