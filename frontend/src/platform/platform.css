@@ -293,7 +293,7 @@ strong[data-omitted="true"] {
   min-width: 0;
   max-width: none;
 }
-.layout-switch button[aria-pressed="true"] {
+button[aria-pressed="true"] {
   background: #285b9e;
   color: #fff;
   font-weight: 700;

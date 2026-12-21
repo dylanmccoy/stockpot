@@ -380,11 +380,11 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         ];
       }
       const leading = /^(\d+\/\d+|\d+(?:\.\d+)?)\s+\S+/.exec(line.text);
+      const restText = leading ? line.text.slice(leading[0].length) : line.text;
       const showQty = qty && (!leading || qty.split(" ")[0] !== leading[1]);
       return [
         <p key={`in:${position}`}>
-          {showQty && <span>{qty} · </span>}
-          {line.text}
+          {showQty ? <span>{qty} · {restText}</span> : line.text}
           {link && referenceUseButton(link, { actionId: action.id, position }, "use")}
           <button
             type="button"

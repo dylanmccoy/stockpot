@@ -141,6 +141,16 @@ async function saveScale2(page: Page) {
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
 }
 
+async function tabTo(page: Page, ariaLabel: string, backwards = false) {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  for (let i = 0; i < 60; i++) {
+    const current = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+    if (current === ariaLabel) return;
+    await page.keyboard.press(backwards ? "Shift+Tab" : "Tab");
+  }
+  throw new Error("Tab never reached " + ariaLabel);
+}
+
 const inViewport = async (locator: Locator, page: Page) => {
   const box = await locator.boundingBox();
   if (!box) return false;
@@ -172,6 +182,11 @@ test.describe("phone", () => {
     await destination.press("Enter");
     await expect(source).toBeFocused();
     expect(await inViewport(source, page)).toBe(true);
+    // Keyboard-only focus: Tab to a Trace button, then a group button.
+    await tabTo(page, "Trace 50 g parmesan (ingredient 4) from Whisk sauce");
+    if (shots) await page.screenshot({ path: `${shots}/phone-focus-trace.png` });
+    await tabTo(page, "Sauce (2)", true);
+    if (shots) await page.screenshot({ path: `${shots}/phone-focus-group.png` });
     await page.keyboard.press("Escape");
     await expect(page.getByText(/Tracing/)).toHaveCount(0);
     if (shots) await page.screenshot({ path: `${shots}/phone-vertical.png`, fullPage: true });
@@ -217,7 +232,7 @@ test.describe("phone", () => {
     await expect(page.getByRole("table")).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/layout-auto-1280.png`, fullPage: true });
     await page.getByRole("article", { name: "Emulsify sauce" }).scrollIntoViewIfNeeded();
-    if (shots) await page.screenshot({ path: `${shots}/layout-auto-768-emulsify.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/layout-1280-emulsify.png`, fullPage: true });
     await page.getByRole("button", { name: "Vertical", exact: true }).tap();
     await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -320,10 +335,18 @@ test.describe("phone", () => {
     ).toBe(true);
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     await expect(page.getByRole("table")).toBeVisible();
+    const region = page.getByRole("region", { name: "Scrollable engineering table" });
+    await region.scrollIntoViewIfNeeded();
+    await region.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+    const lastRow = page.getByRole("rowheader", { name: /50 g parmesan/ }).last();
+    await expect(lastRow).toBeVisible();
+    const lastBox = await lastRow.boundingBox();
+    expect(lastBox && lastBox.y < page.viewportSize()!.height && lastBox.y + lastBox.height > 0).toBe(true);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
     if (shots) await page.screenshot({ path: `${shots}/zoom-table.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/zoom-table-bottom.png` });
   });
 });
 
