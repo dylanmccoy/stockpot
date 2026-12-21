@@ -564,7 +564,7 @@ LED_BY_IDS = re.compile(rf"\s*{BULLET} ({ID_LIST})\s*[·—:]\s*(.+)")
 EVIDENCE = re.compile(rf"[\s>]*(?:{BULLET} )?(?:Evidence|Proof)\s*[:·—]\s*(.*)")
 
 # How evidence states a result. Wording that states none, or might describe a
-# failure or gap, never counts as a pass. See `judge`.
+# failure or gap, never counts as a pass. See `Criterion.result`.
 FAIL_WORD = (
     r"fail\w*|errors?|errored|regress\w*|crash\w*|timed out|flaky|broke|hangs?|hung"
 )
@@ -635,11 +635,10 @@ class Criterion:
 
     def add(self, text: str) -> None:
         """Record evidence. A sentence that states an outcome starts a new entry."""
-        for sentence in re.split(r"(?<=[.;])\s+", text.strip()):
+        sentences = re.split(r"(?<=[.;])\s+", text.strip())
+        for position, sentence in enumerate(filter(None, sentences)):
             outcome = stated_outcome(sentence)
-            if not sentence:
-                continue
-            if outcome or not self.evidence:
+            if outcome or position == 0:
                 self.evidence.append((outcome, sentence))
             else:
                 earlier_outcome, earlier = self.evidence[-1]
@@ -652,21 +651,11 @@ class Criterion:
         latest = self.evidence[stated[-1] :] if stated else self.evidence
         if stated and latest[0][0] != PASSED:
             return latest[0][0]
-        text = " · ".join(text for _, text in latest)
-        doubtful = GAP_WORD if stated else f"{GAP_WORD}|{FAIL_WORD}"
-        wording = prose(text)
-        short_of_all = any(
-            int(a) < int(b) for a, b in re.findall(r"\b(\d+) of (\d+)\b", wording)
-        )
-        if (
-            short_of_all
-            or "?" in wording
-            or re.search(rf"\b(?:{doubtful})\b", wording, re.I)
-        ):
+        if any(is_doubtful(text, passed=bool(outcome)) for outcome, text in latest):
             return UNCLEAR
-        named = PROOF.search(text) or set(self.labels) & set(
-            re.findall(r"\b[A-Z]{1,3}\b", text)
-        )
+        texts = " · ".join(text for _, text in latest)
+        initials = set(re.findall(r"\b[A-Z]{1,3}\b", texts))
+        named = PROOF.search(texts) or initials & set(self.labels)
         return PASSED if stated or named else None
 
     @property
@@ -912,6 +901,21 @@ def stated_outcome(sentence: str) -> str | None:
         return stated[-1] if stated else None
     # “1 failed, 12 passed” is one run, so the worst result counts.
     return next((o for o in (FAILED, PARTIAL, UNVERIFIED, PASSED) if o in stated), None)
+
+
+def is_doubtful(text: str, *, passed: bool) -> bool:
+    """Whether wording might describe a failure or a gap.
+
+    A stated pass explains words such as “fails after a write”, but not a gap.
+    """
+    wording = prose(text)
+    doubtful = GAP_WORD if passed else f"{GAP_WORD}|{FAIL_WORD}"
+    ratios = re.findall(r"\b(\d+) of (\d+)\b", wording)
+    return (
+        "?" in wording
+        or any(int(done) < int(total) for done, total in ratios)
+        or bool(re.search(rf"\b(?:{doubtful})\b", wording, re.I))
+    )
 
 
 def strip_emphasis(text: str) -> str:

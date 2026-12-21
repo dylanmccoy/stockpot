@@ -1069,6 +1069,16 @@ def test_stated_outcome_decides_the_group(tracker, title, record):
     assert grouped(output)[title] == ["F04-A1"]
 
 
+def test_a_pass_does_not_cover_a_later_doubtful_line(tracker):
+    output = evidence(
+        tracker,
+        "- [x] F04-A1 Saves a meal.\n  - Evidence: Passed · `test_x`.\n"
+        "  - Evidence: `test_y` fails on a phone.\n",
+        exit_code=1,
+    )
+    assert grouped(output)["Unverified"] == ["F04-A1"]
+
+
 def test_check_names_the_ticket_of_an_unnumbered_box(tracker):
     write_ticket(
         tracker,
