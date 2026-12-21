@@ -55,7 +55,7 @@ export function restInstruction(text: string): string | null {
 /** Name a stage only where the method identifies it. Text always accompanies the tint. */
 export function classify(
   action: EngineeringAction,
-  parentCount: number,
+  outputCount: number,
   rest: boolean,
 ): Kind | null {
   if (rest) return "rest";
@@ -74,7 +74,7 @@ export function classify(
   )
     return "finish";
   if (
-    parentCount > 1 ||
+    outputCount > 1 ||
     /\b(mix|combine|whisk|stir|fold|beat|add|emulsify|knead|toss)\w*/i.test(
       words,
     )
@@ -133,8 +133,11 @@ export function layoutGraph(
     for (const input of actions[index.get(id)!].inputs) {
       const row = rowIndex.get(input.source_id);
       if (input.source === "ingredient" && row !== undefined) rows.add(row);
+      if (input.source === "output") {
+        const source = producer.get(input.source_id);
+        if (source) used.get(source)?.forEach((r) => rows.add(r));
+      }
     }
-    for (const p of ps) used.get(p)?.forEach((row) => rows.add(row));
     used.set(id, rows);
     visiting.delete(id);
   };

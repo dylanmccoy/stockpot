@@ -61,11 +61,11 @@ def save_view(engine, actor, payload: RecipeViewWrite):
             raise HTTPException(409, "View preferences changed. Reload before saving.")
         previous = row["format"] if row else "traditional"
 
-        def observe(source, revision, suggestion, result):
+        def observe(source, revision, suggestion, result, alternatives):
             record(connection, payload.operation_id, "display.recipe_view:" + source, Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
                 action="display.recipe_view", source=source, revision=revision, suggestion=suggestion,
-                alternatives=["traditional", "engineering"], result=result, choice="deliberate"))
+                alternatives=alternatives, result=result, choice="deliberate"))
 
         if recipe is not None and overriding:
             prior_row = one(connection, """SELECT format FROM recipe_view_overrides
@@ -80,10 +80,13 @@ def save_view(engine, actor, payload: RecipeViewWrite):
                     ON CONFLICT(user_id, recipe_id) DO UPDATE SET format = excluded.format""",
                     actor=actor["id"], recipe=payload.recipe_id, format=payload.recipe_format)
             if payload.recipe_format != prior_override:
+                alternatives = ["traditional", "engineering"]
+                if prior_override is not None:
+                    alternatives.append("default")
                 observe(payload.recipe_id, recipe["revision_id"], prior_override or previous,
-                        payload.recipe_format or "default")
+                        payload.recipe_format or "default", alternatives)
         if payload.format is not None and payload.format != previous:
-            observe("recipe.view.default", None, previous, payload.format)
+            observe("recipe.view.default", None, previous, payload.format, ["traditional", "engineering"])
         default = payload.format or previous
         execute(connection, """INSERT INTO recipe_view_preferences (user_id, version, format)
             VALUES (:actor, :version, :format)

@@ -105,6 +105,38 @@ describe("layoutGraph", () => {
     expect(layout.actions.find((s) => s.actionIds[0] === "d")!.column).toBe(2);
   });
 
+  test("orders timing-only prerequisites without merging their ingredients", () => {
+    const layout = layoutGraph(
+      graph([
+        action("chop", [ing("onion")]),
+        action("chill", [ing("cream")], { prerequisites: ["chop"] }),
+        action("boil", [ing("potatoes")], { prerequisites: ["chop", "chill"] }),
+        action("preheat", [], { prerequisites: ["chop"], outputs: [] }),
+      ]),
+      ["onion", "cream", "potatoes"],
+    );
+    expect(layout.parents.get("boil")).toEqual(["chop", "chill"]);
+    expect(layout.actions).toContainEqual({
+      column: 2,
+      row: 2,
+      span: 1,
+      actionIds: ["boil"],
+    });
+    expect(layout.actions).toContainEqual({
+      column: 1,
+      row: 1,
+      span: 1,
+      actionIds: ["chill"],
+    });
+    expect(layout.actions).toContainEqual({
+      column: 1,
+      row: 3,
+      span: 1,
+      actionIds: ["preheat"],
+    });
+    expect(layout.connectors).toEqual([]);
+  });
+
   // Every action's cell may cover only rows it uses, and each used row shows it.
   test.each([
     { a: ["flour", "milk", "egg"], c: ["milk"] },

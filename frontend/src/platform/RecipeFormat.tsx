@@ -3,6 +3,7 @@ import { request, RequestError, type Recipe } from "./api";
 import {
   EngineeringTable,
   formatAmount,
+  sumAmounts,
   toNumber,
   type PlanNote,
   type ScaledInput,
@@ -24,6 +25,7 @@ export type CookPlanView = {
     line_id: string;
     food: string;
     display: string;
+    estimated?: boolean;
     included: boolean;
     scale_factor: string;
     selection: {
@@ -59,7 +61,7 @@ function planNotes(recipe: Recipe, plan: CookPlanView) {
       add(req.line_id, {
         text: count(req.line_id) > 1 ? "Omitted " + req.food : "Omitted",
         omitted: true,
-        factor: 1,
+        factor: "1",
       });
     else if (
       substitute ||
@@ -69,22 +71,44 @@ function planNotes(recipe: Recipe, plan: CookPlanView) {
     )
       add(req.line_id, {
         text:
-          req.display + " " + req.food + (substitute ? " (substitute)" : ""),
-        factor: substitute ? toNumber(substitution_factor) : 1,
+          (req.estimated ? "Approximately " : "") +
+          req.display +
+          " " +
+          req.food +
+          (substitute ? " (substitute)" : ""),
+        factor: substitute ? substitution_factor : "1",
       });
   }
-  const scale = toNumber(plan.scale ?? "1");
-  if (scale !== 1) {
-    const totals = recipe.document.engineering?.totals ?? [];
-    for (const line of recipe.document.ingredients) {
-      if (!line.id || count(line.id)) continue;
-      // The table scales a declared total even without an interpretation.
-      const total = totals.find((t) => t.ingredient_id === line.id);
+  const scale = plan.scale ?? "1";
+  const totals = recipe.document.engineering?.totals ?? [];
+  for (const line of recipe.document.ingredients) {
+    if (!line.id || count(line.id)) continue;
+    const total = totals.find((t) => t.ingredient_id === line.id);
+    const parts = (plan.engineering_inputs ?? []).filter(
+      (i) => i.source === "ingredient" && i.source_id === line.id,
+    );
+    if (
+      total &&
+      parts.length &&
+      parts.every((i) => i.resolved_quantity !== null)
+    ) {
+      const amount = formatAmount(
+        sumAmounts(parts.map((i) => i.resolved_quantity!)),
+        total.unit,
+      );
+      if (
+        toNumber(scale) !== 1 ||
+        amount !== formatAmount(total.quantity, total.unit)
+      ) {
+        add(line.id, { text: amount, factor: "1" });
+      }
+    } else if (toNumber(scale) !== 1) {
       add(line.id, {
-        text: total
-          ? formatAmount(total.quantity, total.unit, scale)
-          : "Not scaled, amount not recognised",
-        factor: 1,
+        text:
+          total && !parts.length
+            ? formatAmount(total.quantity, total.unit, scale)
+            : "Not scaled, amount not recognised",
+        factor: "1",
       });
     }
   }
@@ -140,7 +164,7 @@ export function RecipeFormat({
   function loadView() {
     const live = guard();
     setLoadFailed(false);
-    request<ViewPreference>(viewPath(recipe.id)).then(
+    return request<ViewPreference>(viewPath(recipe.id)).then(
       (v) => {
         if (live()) setView(v);
       },
@@ -271,7 +295,8 @@ export function RecipeFormat({
         setMessage(
           "Preferences changed elsewhere. Your current view is kept; save again to apply it.",
         );
-        loadView();
+        setView(null);
+        await loadView();
       } else {
         setPending({ operation_id, body });
         setMessage("Save failed. Retry sends the same change.");
@@ -295,7 +320,7 @@ export function RecipeFormat({
             key={format}
             type="button"
             aria-pressed={shown === format}
-            disabled={!view && !loadFailed}
+            disabled={busy || (!view && !loadFailed)}
             onClick={() => {
               setTemporary(format);
               setMessage("");
@@ -343,22 +368,26 @@ export function RecipeFormat({
         )}
       </div>
       <p className="format-hint">
-        {!view
-          ? loadFailed
-            ? "Your saved view could not load, so saving is unavailable."
-            : "Loading your saved view…"
-          : [
-              view.recipe_override
-                ? "Saved for this recipe: " + LABEL[view.recipe_override] + "."
-                : "No view saved for this recipe.",
-              "Your default: " + LABEL[view.format] + ".",
-              view.recipe_override === shown &&
-                LABEL[shown] + " is already saved for this recipe.",
-              view.format === shown &&
-                LABEL[shown] + " is already your default.",
-            ]
-              .filter(Boolean)
-              .join(" ")}
+        {busy
+          ? "Saving or refreshing your preference…"
+          : !view
+            ? loadFailed
+              ? "Your saved view could not load, so saving is unavailable."
+              : "Loading your saved view…"
+            : [
+                view.recipe_override
+                  ? "Saved for this recipe: " +
+                    LABEL[view.recipe_override] +
+                    "."
+                  : "No view saved for this recipe.",
+                "Your default: " + LABEL[view.format] + ".",
+                view.recipe_override === shown &&
+                  LABEL[shown] + " is already saved for this recipe.",
+                view.format === shown &&
+                  LABEL[shown] + " is already your default.",
+              ]
+                .filter(Boolean)
+                .join(" ")}
       </p>
       {(message || temporaryOnly) && (
         <p role="status">

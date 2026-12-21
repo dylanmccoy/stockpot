@@ -15,7 +15,7 @@ export type PlanNote = {
   text: string;
   omitted?: boolean;
   /** Substitute quantity multiplier, applied to this line's allocations. */
-  factor: number;
+  factor: string;
 };
 
 const KIND_TEXT: Record<Kind, string> = {
@@ -34,11 +34,56 @@ export function toNumber(raw: string): number {
   return d ? Number(n) / Number(d) : Number(n);
 }
 
-export function formatAmount(raw: string, unit?: string, factor = 1): string {
-  const value = toNumber(raw) * factor;
-  const text = Number.isInteger(value)
-    ? String(value)
-    : value.toFixed(2).replace(/\.?0+$/, "");
+// Platform quantities are exact, nonnegative decimals or fractions.
+function quantityParts(raw: string): [bigint, bigint] {
+  const [value, denominator] = raw.split("/");
+  const [whole, decimal = ""] = value.split(".");
+  return [
+    BigInt(whole + decimal),
+    denominator ? BigInt(denominator) : 10n ** BigInt(decimal.length),
+  ];
+}
+
+function reduceQuantity(
+  numerator: bigint,
+  denominator: bigint,
+): [bigint, bigint] {
+  let a = numerator,
+    b = denominator;
+  while (b) {
+    [a, b] = [b, a % b];
+  }
+  return [numerator / a, denominator / a];
+}
+
+export function sumAmounts(amounts: string[]): string {
+  let numerator = 0n,
+    denominator = 1n;
+  for (const amount of amounts) {
+    const [n, d] = quantityParts(amount);
+    [numerator, denominator] = reduceQuantity(
+      numerator * d + n * denominator,
+      denominator * d,
+    );
+  }
+  return numerator + "/" + denominator;
+}
+
+export function formatAmount(raw: string, unit?: string, factor = "1"): string {
+  const [a, b] = quantityParts(raw);
+  const [c, d] = quantityParts(factor);
+  const [n, den] = reduceQuantity(a * c, b * d);
+  let text = n + "/" + den;
+  if (den === 1n) text = String(n);
+  else if ((n * 100n) % den === 0n) {
+    const cents = (n * 100n) / den;
+    text =
+      String(cents / 100n) +
+      "." +
+      String(cents % 100n)
+        .padStart(2, "0")
+        .replace(/0$/, "");
+  }
   return unit ? text + " " + unit : text;
 }
 
@@ -133,7 +178,11 @@ export function EngineeringTable({
     const resting = rest(action);
     const kind = classify(
       action,
-      layout.parents.get(id)!.length,
+      new Set(
+        action.inputs
+          .filter((input) => input.source === "output")
+          .map((input) => input.source_id),
+      ).size,
       !!resting?.isRest,
     );
     const waits = kind !== "rest" && Number(action.passive_minutes ?? 0) > 0;
@@ -259,9 +308,7 @@ export function EngineeringTable({
     );
     return (
       <>
-        <strong data-omitted={wholeLine || undefined}>
-          {line.text}
-        </strong>
+        <strong data-omitted={wholeLine || undefined}>{line.text}</strong>
         {changes.map((change) => (
           <span key={change.text} className="plan-note">
             {"Plan: " + change.text}

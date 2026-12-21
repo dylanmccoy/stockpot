@@ -337,3 +337,81 @@ test("a late failure from a signed-out session is ignored", async () => {
   expect(onUnauthorized).not.toHaveBeenCalled();
   sessionStorage.clear();
 });
+
+test.each([
+  { scale: "2", quantity: "125", note: "125 g" },
+  { scale: "1", quantity: "375", note: "375 g" },
+])(
+  "uninterpreted lines display the resolved allocation at scale $scale",
+  async ({ scale, quantity, note }) => {
+    const resolved = plan();
+    resolved.requirements = [];
+    resolved.scale = scale;
+    resolved.engineering_inputs![0].resolved_quantity = quantity;
+    mockServer({ plan: resolved });
+    show();
+    expect(await screen.findByText("Plan: " + note)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Engineering" }));
+    expect(screen.getByRole("rowheader")).toHaveTextContent("Plan: " + note);
+  },
+);
+
+test("the reader's selection stays intact until a conflicting save has refreshed", async () => {
+  let rejectPut!: (error: unknown) => void;
+  let resolveRefresh!: (value: unknown) => void;
+  let reads = 0;
+  vi.mocked(request).mockImplementation(async (path, method) => {
+    if (path.startsWith("/preferences/recipe-view") && method === "PUT")
+      return new Promise((_, reject) => {
+        rejectPut = reject;
+      });
+    if (path.startsWith("/preferences/recipe-view"))
+      return ++reads === 1
+        ? {
+            version: 0,
+            format: "traditional",
+            recipe_override: null,
+            effective: "traditional",
+          }
+        : new Promise((resolve) => {
+            resolveRefresh = resolve;
+          });
+    return plan();
+  });
+  const user = userEvent.setup();
+  show();
+  const engineering = screen.getByRole("button", { name: "Engineering" });
+  await waitFor(() => expect(engineering).toBeEnabled());
+  await user.click(engineering);
+  const save = screen.getByRole("button", { name: "Save for this recipe" });
+  await user.click(save);
+  expect(screen.getByRole("button", { name: "Traditional" })).toBeDisabled();
+  rejectPut(new RequestError("View preferences changed.", 409));
+  await screen.findByText(/Preferences changed elsewhere/);
+  expect(save).toBeDisabled();
+  resolveRefresh({
+    version: 1,
+    format: "traditional",
+    recipe_override: null,
+    effective: "traditional",
+  });
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(pressed("Engineering")).toBe("true");
+});
+
+test("both reader formats retain the plan's estimated amount cue", async () => {
+  const estimated = plan();
+  estimated.requirements![0] = {
+    ...estimated.requirements![0],
+    estimated: true,
+  };
+  mockServer({ plan: estimated });
+  show();
+  expect(
+    await screen.findByText("Plan: Approximately 250 g flour"),
+  ).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(screen.getByRole("rowheader")).toHaveTextContent(
+    "Plan: Approximately 250 g flour",
+  );
+});

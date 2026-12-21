@@ -125,8 +125,8 @@ test("shows the plan's scale, substitution and omission on its rows", () => {
       ]}
       notes={
         new Map([
-          ["milk", [{ text: "400 ml oat milk (substitute)", factor: 1 }]],
-          ["salt", [{ text: "Omitted", omitted: true, factor: 1 }]],
+          ["milk", [{ text: "400 ml oat milk (substitute)", factor: "1" }]],
+          ["salt", [{ text: "Omitted", omitted: true, factor: "1" }]],
         ])
       }
     />,
@@ -189,11 +189,62 @@ test("a line is struck through only when all of it is omitted", () => {
   d.ingredients[2].interpretation = {
     requirements: [{ choices: [] }, { choices: [] }],
   } as never;
-  const omitted = { text: "Omitted flour", omitted: true, factor: 1 };
+  const omitted = { text: "Omitted flour", omitted: true, factor: "1" };
   render(
     <EngineeringTable document={d} notes={new Map([["flour2", [omitted]]])} />,
   );
   const row = screen.getAllByRole("rowheader")[2];
   expect(row).toHaveTextContent("Omitted flour");
   expect(row.querySelector("strong")).not.toHaveAttribute("data-omitted");
+});
+
+test("tiny and recurring allocations stay exact instead of rounding to zero", () => {
+  const recipe = doc();
+  const input = recipe.engineering!.actions[0].inputs[0];
+  input.quantity = "1/1000";
+  render(
+    <EngineeringTable
+      document={recipe}
+      scaled={[
+        {
+          action_id: "mix",
+          source: "ingredient",
+          source_id: "flour1",
+          resolved_quantity: "1/1000",
+        },
+        {
+          action_id: "mix",
+          source: "ingredient",
+          source_id: "flour1",
+          resolved_quantity: "1/3",
+          remainder: true,
+        },
+      ]}
+    />,
+  );
+  const row = screen.getByRole("rowheader", { name: /100 g flour/ });
+  expect(row).toHaveTextContent("1/1000 g");
+  expect(row).toHaveTextContent("1/3 g");
+});
+
+test("timing prerequisites alone do not label an action as combining", () => {
+  const recipe = doc();
+  recipe.engineering!.actions = [
+    action("first", {
+      inputs: [{ source: "ingredient", source_id: "flour1" }],
+    }),
+    action("second", { inputs: [{ source: "ingredient", source_id: "milk" }] }),
+    action("Dough", {
+      prerequisites: ["first", "second"],
+      step_id: "s-dough-neutral",
+      inputs: [{ source: "ingredient", source_id: "flour2" }],
+    }),
+  ];
+  recipe.steps.push({ id: "s-dough-neutral", text: "Dough." });
+  render(<EngineeringTable document={recipe} />);
+  const cell = screen
+    .getByText("Dough", { selector: "h4 span" })
+    .closest("article");
+  expect(cell).not.toHaveAttribute("data-kind", "combine");
+  expect(cell).toHaveTextContent("After first and second");
 });

@@ -210,6 +210,8 @@ def test_override_save_and_clear_record_events_without_a_revision(tmp_path):
                 assert client.put(url, headers=headers, json=body).status_code == 200
         assert [(e["source"], e["result"]) for e in view_events(path)] == [
             (recipe["id"], "engineering"), (recipe["id"], "default")]
+        assert view_events(path)[0]["alternatives"] == ["traditional", "engineering"]
+        assert view_events(path)[1]["alternatives"] == ["traditional", "engineering", "default"]
         assert effects(path)["revisions"] == revisions
 
 
@@ -237,10 +239,15 @@ def test_two_devices_with_one_operation_commit_one_effect(tmp_path):
     path = tmp_path / "platform.sqlite"
     with TestClient(create_app(path, "fixture")) as client:
         headers = register(client, "alice")
+        login = client.post("/api/login", json={"username": "alice", "password": "password123"})
+        assert login.status_code == 200
+        second_device = {"Authorization": "Bearer " + login.json()["token"]}
+        assert second_device != headers
         body = {"operation_id": "same", "version": 0, "format": "engineering"}
         with ThreadPoolExecutor(2) as pool:
             replies = list(pool.map(
-                lambda _: client.put("/api/preferences/recipe-view", headers=headers, json=body), range(2)))
+                lambda device: client.put("/api/preferences/recipe-view", headers=device, json=body),
+                (headers, second_device)))
         assert [r.status_code for r in replies] == [200, 200]
         assert replies[0].json() == replies[1].json()
         assert len(view_events(path)) == 1
@@ -369,3 +376,35 @@ def test_a_default_change_that_names_a_recipe_keeps_its_override(tmp_path):
         assert saved.json()["recipe_override"] == "traditional"
         assert client.put(url, headers=headers, json={
             "operation_id": "bare", "version": 2, "recipe_id": recipe["id"]}).status_code == 422
+
+
+def test_archiving_preserves_view_and_purge_removes_only_its_override(tmp_path):
+    path = tmp_path / "platform.sqlite"
+    with TestClient(create_app(path, "fixture")) as client:
+        headers = register(client, "alice")
+        recipe = create_recipe(client, headers)
+        other = create_recipe(client, headers, operation="other")
+        url = "/api/preferences/recipe-view"
+        default = {"operation_id": "default", "version": 0, "format": "engineering"}
+        override = {"operation_id": "override", "version": 1, "recipe_id": recipe["id"],
+                    "recipe_format": "traditional"}
+        other_override = {"operation_id": "other-override", "version": 2, "recipe_id": other["id"],
+                          "recipe_format": "traditional"}
+        for write in (default, override, other_override):
+            assert client.put(url, headers=headers, json=write).status_code == 200
+        recipe_url = "/api/recipes/" + recipe["id"]
+        archived = client.post(recipe_url + "/archive", headers=headers, json={
+            "operation_id": "archive", "base_revision": recipe["revision_id"]})
+        assert archived.status_code == 200, archived.text
+        assert client.get(url, headers=headers, params={"recipe_id": recipe["id"]}).json()["recipe_override"] == "traditional"
+        preview = client.get(recipe_url + "/dependencies", headers=headers).json()
+        purged = client.post(recipe_url + "/purge", headers=headers, json={
+            "operation_id": "purge", "base_revision": archived.json()["revision_id"],
+            "confirmation": preview["confirmation"]})
+        assert purged.status_code == 200, purged.text
+        assert client.get(url, headers=headers, params={"recipe_id": recipe["id"]}).status_code == 404
+        assert client.put(url, headers=headers, json=override).status_code == 410
+        assert client.get(url, headers=headers).json() == {"version": 3, "format": "engineering"}
+        assert client.get(url, headers=headers, params={"recipe_id": other["id"]}).json()["recipe_override"] == "traditional"
+        with sqlite3.connect(path) as conn:
+            assert conn.execute("SELECT recipe_id FROM recipe_view_overrides").fetchall() == [(other["id"],)]
