@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -62,6 +63,9 @@ def main():
         try:
             uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PLATFORM_TEST_API_PORT", "8019")))
         finally:
+            # Playwright signals the process group and uv can forward the same interrupt.
+            # Once Uvicorn has stopped, let the worker, queue and engine finish cleanup.
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
             stop.set()
             worker.join(15)
             queue.close()

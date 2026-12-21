@@ -1,11 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { register, test } from "./fixtures";
 
-test("history, independent variants and reversible archive", async ({ page }) => {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p06_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
+test("history, independent variants and reversible archive", async ({ signedInPage: page }) => {
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("History soup");
   await page.getByLabel("Ingredient 1").count(); // Add a line before editing it.
@@ -47,11 +43,7 @@ test("history, independent variants and reversible archive", async ({ page }) =>
 
 test("phone keyboard archive preview and confirmed removal", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p06phone_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
+  await register(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Temporary soup");
   await page.getByRole("button", { name: "Save recipe" }).click();

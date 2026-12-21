@@ -1,14 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { apiUrl } from "./api-url";
+import { test } from "./fixtures";
 
 test("signed-in recipe survives reload and preserves duplicate line identities", async ({
-  page,
+  signedInPage: page,
 }) => {
-  const username = "p01_" + Date.now();
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Soup");
   await page.getByRole("button", { name: "Paste ingredients" }).click();
@@ -38,10 +34,10 @@ test("signed-in recipe survives reload and preserves duplicate line identities",
   );
   const headers = { Authorization: "Bearer " + token };
   const recipes = await (
-    await page.request.get("/api/recipes", { headers })
+    await page.request.get(apiUrl + "/api/recipes", { headers })
   ).json();
   const recipe = recipes[0];
-  const update = await page.request.put("/api/recipes/" + recipe.id, {
+  const update = await page.request.put(apiUrl + "/api/recipes/" + recipe.id, {
     headers,
     data: {
       operation_id: "other-editor",

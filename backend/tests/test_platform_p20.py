@@ -20,7 +20,7 @@ from platform_app.main import create_app
 from platform_app.queue_client import Provider
 from platform_app.selection_benchmark import replay
 from platform_app.worker import ALREADY_RUNNING, Worker, claim_single_instance, run, supervise
-from tests.fake_queue import FakeQueue
+from tests.platform_fixtures import Clock, clock, queue  # Re-export for P21A and P21B.
 from tests.test_platform_p01 import register
 from tests.test_platform_p03 import page
 from tests.test_platform_p17 import quantity
@@ -28,29 +28,6 @@ from tests.test_platform_p17 import quantity
 PAGE = b"<h1>Soup</h1><h2>Ingredients</h2><ul><li>1 cup water</li><li>Salt</li></ul><h2>Steps</h2><ol><li>Simmer</li></ol>"
 # Block locators of PAGE: 0 Soup, 1 Ingredients, 2 water, 3 Salt, 4 Steps, 5 Simmer
 ANSWER = {"recipes": [{"title": 0, "ingredients": [2, 3], "steps": [5]}]}
-
-
-class Clock:
-    def __init__(self):
-        self.value = 1_000_000.0
-
-    def __call__(self):
-        return self.value
-
-    def advance(self, seconds):
-        self.value += seconds
-
-
-@pytest.fixture
-def queue():
-    fake = FakeQueue()
-    yield fake
-    fake.close()
-
-
-@pytest.fixture
-def clock():
-    return Clock()
 
 
 @pytest.fixture
