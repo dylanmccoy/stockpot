@@ -131,7 +131,9 @@ HEDGE = re.compile(
     r"otherwise|alternatively|either|except\w*|excluding|minus|reserv\w*|sav\w*|keep\w* back|hold\w* back|not|push|"
     r"quite|upwards?|though|although|however|depend\w*|whichever|whatever|ideal\w*|prefer\w*|scant|generous\w*|"
     r"heap\w*|at (?:a|1) (?:pinch|stretch|squeeze)|bar\s+(?:a|an|the)|(?:touch|tad|smidge|little|bit)\s+(?:over|under|more|less)|"
-    r"keep\w*\s+(?:(?:a|an|some|the)\s+\w+\s+)?back)\b|[~±]", re.I)
+    r"(?:set\w*|leav\w*|hold\w*|keep\w*)\s+(?:\w+\s+){0,2}(?:aside|back|behind))\b|[~±]", re.I)
+# A clause that ends on "under", "over", "shy of": "a fraction under". "over low heat" does not end there.
+ENDS_SHORT_OR_OVER = re.compile(r"\b(?:under|over|shy|short)(?:\s+of\b.*)?\s*$", re.I)
 # More of the same food, in the nearest clauses: "and another 20 g", "and 20 g extra".
 MORE_OF_IT = re.compile(
     rf"\b(?:another|further|additional|plus)\s+(?:a\s+)?(?:about\s+)?{NUM}|"
@@ -139,7 +141,9 @@ MORE_OF_IT = re.compile(
 CLAUSE = re.compile(r"[,;()/—–:]|\s-\s")
 STARTS_WITH_NUMBER = re.compile(rf"\s*{NUM}")
 # Right after the amount only: "60 g butter, to taste". Later, "season to taste" is about something else.
-LEAVES_IT_OPEN = re.compile(r"\s*[,(]?\s*(?:to|as|according to)\s+(?:taste|needed?|required?|necessary|desired|preference)\b", re.I)
+LEAVES_IT_OPEN = re.compile(
+    r"\s*[,(]?\s*(?:to|as|according to)\s+(?:(?:your|you|per|much as)\s+)*"
+    r"(?:taste|liking|like|wish\w*|needed?|required?|necessary|desired|preference)\b", re.I)
 SECOND_MEASURE_AFTER = re.compile(rf"\s*\(\s*(?:about\s+)?{NUM}\s*(?:{UNIT_WORDS})\b\.?\s*\)", re.I)
 
 
@@ -156,7 +160,8 @@ def _plain_beside(text, match, unit_end):
                 or AFTER_AMOUNT.match(text, unit_end) or re.compile(ranged, re.I).match(text, match.end())
                 or LEAVES_IT_OPEN.match(tail)
                 or MORE_OF_IT.search(" ".join(nearest))
-                or any(HEDGE.search(clause) or STARTS_WITH_NUMBER.match(clause) for clause in nearest))
+                or any(HEDGE.search(clause) or STARTS_WITH_NUMBER.match(clause) or ENDS_SHORT_OR_OVER.search(clause)
+                       for clause in nearest))
 
 
 def _digits(text):

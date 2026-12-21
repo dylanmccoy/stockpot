@@ -1268,6 +1268,12 @@ def test_the_reviewer_answers_for_wording_around_a_marked_amount(client, step):
     ("Add 60 g butter, generous.", "60 g butter"), ("Add 60 g butter, heaped.", "60 g butter"),
     ("Add 60 g butter at a stretch.", "60 g butter"), ("Add 60 g butter, bar a knob.", "60 g butter"),
     ("Add 60 g butter, keeping a knob back.", "60 g butter"),
+    ("Add 60 g butter, a fraction under.", "60 g butter"), ("Add 60 g butter, a hair over.", "60 g butter"),
+    ("Add 60 g butter, well under.", "60 g butter"), ("Add 60 g butter, a little shy.", "60 g butter"),
+    ("Add 60 g butter, short of a knob.", "60 g butter"), ("Add 60 g butter, setting aside a knob.", "60 g butter"),
+    ("Add 60 g butter, leaving a knob behind.", "60 g butter"), ("Add 60 g butter, holding a knob back.", "60 g butter"),
+    ("Add 60 g butter, as you like.", "60 g butter"), ("Add 60 g butter, as much as needed.", "60 g butter"),
+    ("Add 60 g butter, to your liking.", "60 g butter"), ("Add 60 g butter, as per taste.", "60 g butter"),
     ("Add 60 g butter (as needed).", "60 g butter"), ("Add 60 g butter, as desired.", "60 g butter"), ("Add close to 60 g butter.", "60 g butter"),
     ("Add a healthy 60 g butter.", "60 g butter"), ("Add roughly 60 g butter.", "60 g butter"),
 ])
