@@ -12,8 +12,8 @@ export async function register(page: Page) {
 
 // Playwright owns the page and its fresh context, including teardown on failure.
 export const test = base.extend<{ signedInPage: Page }>({
-  signedInPage: async ({ page }, use) => {
+  signedInPage: async ({ page }, runTest) => {
     await register(page);
-    await use(page);
+    await runTest(page);
   },
 });
