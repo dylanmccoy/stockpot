@@ -48,7 +48,7 @@ SECOND_MEASURE = (rf"(?:\(\s*(?:about\s+)?(?:\d+\s+)?[\d./¼½¾⅓⅔⅛⅜⅝�
 END = (r"(?=\s*$|\s*[^\w\s]|\s+(?:and|or|plus|then|in|into|to|with|for|over|on|onto|at|from|until|under|"
        r"before|after|as|so|while|through|by|the|a|an|is|are|aside|together|gently|slowly|gradually|evenly|"
        r"briefly|lightly|completely|each|along|of|off|up|down|out|back|goes|go|gets|will|should|must|can|"
-       r"first|now|later|next|only|too|also|per|if|when|once|without|around|between|inside)\b)")
+       r"first|now|later|next|only|too|also|per|if|when|once|without|around|between|inside|all)\b)")
 # What may not surround an amount: the rest of a range, a hedge, a multiplier, a per-each
 # count, or a number word left over from a compound this module did not read.
 UNIT_TEXT = rf"(?:(?:{UNIT_WORDS})\b\.?\s*)?"
@@ -131,9 +131,11 @@ HEDGE = re.compile(
     r"otherwise|alternatively|either|except\w*|excluding|minus|reserv\w*|sav\w*|keep\w* back|hold\w* back|not|push|"
     r"quite|upwards?|though|although|however|depend\w*|whichever|whatever|ideal\w*|prefer\w*|scant|generous\w*|"
     r"heap\w*|at (?:a|1) (?:pinch|stretch|squeeze)|bar\s+(?:a|an|the)|(?:touch|tad|smidge|little|bit)\s+(?:over|under|more|less)|"
-    r"(?:set\w*|leav\w*|hold\w*|keep\w*)\s+(?:\w+\s+){0,2}(?:aside|back|behind))\b|[~±]", re.I)
+    r"adjust\w*|(?:set\w*|leav\w*|hold\w*|keep\w*)\s+aside\s+(?:a|an|some|\d)|"
+    r"(?:set\w*|leav\w*|hold\w*|keep\w*)\s+(?:a|an|some|\d+)\s+(?:\w+\s+){0,2}(?:aside|back|behind))\b|[~±]", re.I)
 # A clause that ends on "under", "over", "shy of": "a fraction under". "over low heat" does not end there.
-ENDS_SHORT_OR_OVER = re.compile(r"\b(?:under|over|shy|short)(?:\s+of\b.*)?\s*$", re.I)
+ENDS_SHORT_OR_OVER = re.compile(
+    r"\b(?:(?:a\s+\w+|well|just|slightly|\d+\s+\w+)\s+(?:under|over)|(?:shy|short)(?:\s+of\b.*)?)\s*$", re.I)
 # More of the same food, in the nearest clauses: "and another 20 g", "and 20 g extra".
 MORE_OF_IT = re.compile(
     rf"\b(?:another|further|additional|plus)\s+(?:a\s+)?(?:about\s+)?{NUM}|"

@@ -1209,6 +1209,8 @@ def test_a_repeat_worded_loosely_is_not_read(client, step, amount):
     "Melt 60 g butter. Fry the pancakes in batches.",
     "Melt 60 g butter, add the flour and stir.", "Melt 60 g butter, season with salt and serve.",
     "Melt the 60 g butter.", "Rub 60 g butter into 100 g flour.", "Cream 60 g butter and 100 g sugar.",
+    "Melt 60 g butter and set aside.", "Melt 60 g butter and set aside to cool.", "Melt 60 g butter, then set it aside.",
+    "Brush 60 g butter all over.", "Melt 60 g butter and pour it over.", "Melt 60 g butter, turning it over.",
 ])
 def test_a_marked_amount_is_judged_beside_itself_only(client, step):
     """E03A1-A9 and D5: the reviewer answers for the rest of the sentence and step."""
@@ -1274,6 +1276,7 @@ def test_the_reviewer_answers_for_wording_around_a_marked_amount(client, step):
     ("Add 60 g butter, leaving a knob behind.", "60 g butter"), ("Add 60 g butter, holding a knob back.", "60 g butter"),
     ("Add 60 g butter, as you like.", "60 g butter"), ("Add 60 g butter, as much as needed.", "60 g butter"),
     ("Add 60 g butter, to your liking.", "60 g butter"), ("Add 60 g butter, as per taste.", "60 g butter"),
+    ("Add 60 g butter (adjust to taste).", "60 g butter"), ("Add 60 g butter, adjusting as needed.", "60 g butter"),
     ("Add 60 g butter (as needed).", "60 g butter"), ("Add 60 g butter, as desired.", "60 g butter"), ("Add close to 60 g butter.", "60 g butter"),
     ("Add a healthy 60 g butter.", "60 g butter"), ("Add roughly 60 g butter.", "60 g butter"),
 ])
