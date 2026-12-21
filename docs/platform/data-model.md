@@ -3,7 +3,7 @@
 [Plan](README.md) · [F01](tickets/F01.md) · [Executable examples](../../backend/tests/test_platform_f01.py)
 
 A component use identifies one request. A batch identifies the work shared by those requests.
-Follow [two uses](examples/batch.json) into [one cook](examples/session.json) and [one stock movement](examples/redirects.json).
+Follow [two uses](examples/batch.json) into [one cook](examples/session.json) and [the surviving food](examples/redirects.json).
 The [job](examples/job.json) and [evaluation](examples/manifest.json) reuse synthetic inputs only.
 Everything after the shipped contracts is a design for later tickets.
 
@@ -73,8 +73,10 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 
 Only five tables start populated. Database initialization leaves one `platform_version` row (17).
 [Catalog seed](../../backend/platform_app/catalog_seed.py) version `2026-12-1` owns the
-five categories, 20 foods, four aliases and five directed relations. Retain the exact
-IDs and normalized values from its four constants, all with null household.
+five categories, 19 foods, four aliases and five directed relations. The twentieth
+food is `food:tap-water`, added separately by [stock_schema.py](../../backend/platform_app/stock_schema.py)
+as curated Tap water with no category. Retain both seed sources, their exact IDs
+and normalized values, all with null household.
 All other tables start empty. No registration or household defaults are seed data.
 
 Revision, import draft, measurement, stock and cook record immutability triggers follow their tables.
