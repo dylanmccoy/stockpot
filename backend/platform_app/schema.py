@@ -100,9 +100,11 @@ def _connect(path, mode):
 
 
 def _is_write_ahead(path):
-    """Ask SQLite without locks or shared memory, which only a write-ahead file cannot do without.
+    """Tell whether a file uses write-ahead logging, without creating anything beside it.
 
-    Reading the header directly would drop this process's other locks on the file.
+    A write-ahead file needs shared memory, so a read-only open without locks fails with
+    SQLITE_CANTOPEN. Other files open. Reading the header directly would drop this process's
+    other locks on the file.
     """
     with closing(_connect(path, "mode=ro&nolock=1")) as connection:
         try:
