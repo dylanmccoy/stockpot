@@ -365,6 +365,9 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       if (!vertical && !hidden && !link) return [];
       const qty = amount(action, input, position);
       if (vertical && hidden) {
+        const leading = /^(\d+\/\d+|\d+(?:\.\d+)?)\s+\S+/.exec(line.text);
+        const restText = leading ? line.text.slice(leading[0].length) : line.text;
+        const shown = qty && (!leading || qty.split(" ")[0] !== leading[1]) ? `${qty} · ${restText}` : line.text;
         return [
           <p key={`in:${position}`} className="collapsed-input">
             {link && referenceUseButton(link, { actionId: action.id, position }, "use")}
@@ -374,7 +377,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
               aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1}) from ${action.label}`}
               onClick={() => traceFromAction(line.id!, true)}
             >
-              Trace {line.text} · collapsed
+              Trace {shown} · collapsed
             </button>
           </p>,
         ];

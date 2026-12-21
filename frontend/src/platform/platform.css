@@ -374,5 +374,4 @@ button.reference-current {
     max-width: none;
   }
   .engineering-table thead th { position: static; }
-  .engineering-cell { min-width: 0; max-width: none; }
 }
