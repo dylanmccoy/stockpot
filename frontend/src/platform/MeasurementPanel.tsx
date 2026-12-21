@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import { request, RequestError, type Recipe } from "./api";
+import { useMeasurementSession } from "./measurementApi";
 import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
 
 type Mode = "original" | "metric" | "us" | "weight_first" | "personal";
@@ -42,20 +43,20 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
   const [temperature, setTemperature] = useState("350");
   const [from, setFrom] = useState<"F" | "C">("F");
   const [tempResult, setTempResult] = useState("");
-  const token = sessionStorage.getItem("platform-token");
+  const alive = useMeasurementSession();
   useEffect(() => {
     let active = true;
     void request<{ mode: Personal; scoped?: boolean }>("/preferences/display").then(saved => {
-      if (active && !touched.current && token === sessionStorage.getItem("platform-token") &&
+      if (active && !touched.current && alive() &&
           saved.mode && (saved.mode !== "original" || saved.scoped)) {
         setPersonal(saved.mode); setPersonalLoaded(true); setMode("personal");
       }
     }).catch(() => { /* Loading personal units remains available from the selector. */ });
     return () => { active = false; };
-  }, [token]);
+  }, [alive]);
   async function loadPersonal() {
     const saved = await request<{ mode: Personal }>("/preferences/display");
-    if (token === sessionStorage.getItem("platform-token")) {
+    if (alive()) {
       setPersonal(saved.mode);
       setPersonalLoaded(true);
     }
@@ -70,7 +71,7 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
     try { await action(); }
     catch (e) {
       if (e instanceof RequestError && e.status === 409) { setStale(true); setResult(null); }
-      if (e instanceof RequestError && e.status === 401 && token === sessionStorage.getItem("platform-token")) onUnauthorized();
+      if (e instanceof RequestError && e.status === 401 && alive()) onUnauthorized();
       setError(e instanceof Error ? e.message : "Conversion failed");
     } finally { running.current = false; setBusy(false); }
   }
@@ -79,7 +80,7 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
     const response = await request<Presentation>(`/recipes/${recipe.id}/measurements`, "POST", {
       mode, personal, activity, fallback, override: override || null, scale, units: nextUnits, basis, context, accounting, revision_id: recipe.revision_id,
     });
-    if (token !== sessionStorage.getItem("platform-token")) return;
+    if (!alive()) return;
     setResult(response);
     setUnits(nextUnits);
   }
@@ -124,7 +125,7 @@ export function MeasurementPanel({ recipe, onUnauthorized, onRefresh, panelRef }
           operation_id: pendingPreference.current.id, mode: personal,
         });
         pendingPreference.current = null;
-        if (token === sessionStorage.getItem("platform-token")) setRemembered(true);
+        if (alive()) setRemembered(true);
       })}>Remember personal units</button>}
       {mode === "personal" && remembered && <span role="status">Personal units saved.</span>}
       <label>Fallback convention<select value={fallback} onChange={e => setFallback(e.target.value as Convention)}>

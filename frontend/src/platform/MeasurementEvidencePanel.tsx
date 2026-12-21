@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { request, RequestError } from "./api";
 import { AmountFields, type Amount } from "./IngredientReview";
 import { FoodPicker } from "./Catalog";
 import {
-  listCandidates, listEvidence, useSaveAccounting, useSaveEvidence, useSavePolicy,
+  listCandidates, listEvidence, useMeasurementSession, useSaveAccounting, useSaveEvidence, useSavePolicy,
   type Basis, type Candidate, type Convention, type Evidence, type Provenance,
 } from "./measurementApi";
 
@@ -34,13 +34,7 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
   const saveEvidence = useSaveEvidence();
   const saveAccounting = useSaveAccounting();
   const savePolicy = useSavePolicy();
-  const token = sessionStorage.getItem("platform-token");
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  const alive = () => mounted.current && token === sessionStorage.getItem("platform-token");
+  const alive = useMeasurementSession();
   async function perform(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setMessage("");

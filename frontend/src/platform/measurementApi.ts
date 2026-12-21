@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { request } from "./api";
 import type { Amount } from "./IngredientReview";
 
@@ -19,6 +19,17 @@ type EvidenceInput = Omit<Evidence, "id" | "version">;
 
 export const listEvidence = () => request<Evidence[]>("/measurements/evidence");
 export const listCandidates = () => request<Candidate[]>("/measurements/candidates");
+
+// Retire the old revision during commit, before a late 401 can sign out its replacement.
+export function useMeasurementSession() {
+  const token = sessionStorage.getItem("platform-token");
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  return useCallback(() => mounted.current && token === sessionStorage.getItem("platform-token"), [token]);
+}
 
 // Each form owns its pending submission. Only an acknowledged save consumes its key.
 function useWrite<Input, Result>(path: string) {

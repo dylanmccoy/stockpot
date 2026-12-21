@@ -78,3 +78,19 @@ test("saves weight-first as a personal display preference", async () => {
   expect(request).toHaveBeenLastCalledWith("/preferences/display", "POST",
     expect.objectContaining({ mode: "weight_first" }));
 });
+
+test("a late display 401 cannot sign out the replacement revision", async () => {
+  const user = userEvent.setup();
+  const unauthorized = vi.fn();
+  let reject!: (error: Error) => void;
+  vi.mocked(request).mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }))
+    .mockResolvedValueOnce({ mode: "original" });
+  const panel = (revision: string) => <MeasurementPanel key={revision}
+    recipe={{ ...recipe, revision_id: revision }} onUnauthorized={unauthorized} onRefresh={vi.fn()} />;
+  const view = render(panel("first"));
+  await user.click(screen.getByRole("button", { name: "Update measurements" }));
+  view.rerender(panel("second"));
+  await act(async () => reject(new RequestError("Sign in required", 401)));
+  expect(unauthorized).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
