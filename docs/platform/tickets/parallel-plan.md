@@ -1,6 +1,6 @@
 # Two parallel implementation queues
 
-**Foundation underway.** [F01](F01.md), [F02](F02.md), [F03](F03.md) and [F04](F04.md) are merged. [F05](F05.md) is in progress. All five [foundation tickets](README.md#foundation) must merge before feature work begins.
+**Foundation complete.** All five [foundation tickets](README.md#foundation) merged through [F05](F05.md). Check [implementation guidance by ticket](../implementation-audit.md) when assigning work.
 
 | Stage | Queue A | Queue B | Exit condition |
 | --- | --- | --- | --- |
