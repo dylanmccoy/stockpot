@@ -118,23 +118,102 @@ def test_feature_definition_joins_creation_and_backup(tmp_path, monkeypatch):
         database.open_database(plain)
 
 
-def test_interrupted_write_recovers_on_the_next_start(tmp_path):
-    path = fresh(tmp_path / "platform.sqlite")
+CRASH = """if True:
+    import os, signal, sqlite3, sys
+    c = sqlite3.connect(sys.argv[1], isolation_level=None)
+    c.execute("PRAGMA cache_size=5")
+    c.execute("BEGIN IMMEDIATE")
+    c.execute(sys.argv[2])
+    os.kill(os.getpid(), signal.SIGKILL)"""
+REWRITE = "UPDATE households SET id = 'x' || id"
+GROW = "INSERT INTO households SELECT 'x' || id FROM households"
+
+
+def fill(path):
     with closing(sqlite3.connect(path)) as connection:
         connection.executemany("INSERT INTO households VALUES (?)", [(f"{n:0500}",) for n in range(4000)])
         connection.commit()
-    crash = """if True:
-        import os, signal, sqlite3, sys
+
+
+def crash(path, statement):
+    """Kill a writer after SQLite has already changed the file, which leaves a journal to roll back."""
+    subprocess.run([sys.executable, "-c", CRASH, str(path), statement])
+    assert path.with_name(path.name + "-journal").stat().st_size
+
+
+def half_commit(path):
+    """The first page of a growing commit reaches the file before its last pages do."""
+    with path.open("r+b") as file:
+        file.seek(28)
+        file.write((10 ** 6).to_bytes(4, "big"))
+
+
+def start_together(path, count=4):
+    code = "import sys, time; from pathlib import Path; from platform_app.database import open_database; " \
+           "time.sleep(max(0, float(sys.argv[2]) - time.time())); open_database(Path(sys.argv[1])).dispose()"
+    start = str(time.time() + 2)
+    processes = [subprocess.Popen([sys.executable, "-c", code, str(path), start], cwd=Path(__file__).parents[1])
+                 for _ in range(count)]
+    assert [process.wait(timeout=60) for process in processes] == [0] * count
+
+
+@pytest.mark.parametrize("state", ["rewrite", "growth", "half commit"])
+def test_interrupted_write_recovers_on_the_next_start(tmp_path, state):
+    path = fresh(tmp_path / "platform.sqlite")
+    fill(path)
+    before = dump(path)
+    crash(path, REWRITE if state == "rewrite" else GROW)
+    if state == "half commit":
+        half_commit(path)
+    database.open_database(path).dispose()
+    assert dump(path) == before
+    assert list(listing(tmp_path)) == ["platform.sqlite"]
+
+
+def test_simultaneous_starts_recover_an_interrupted_write(tmp_path):
+    path = fresh(tmp_path / "platform.sqlite")
+    fill(path)
+    before = dump(path)
+    crash(path, REWRITE)
+    start_together(path)
+    assert dump(path) == before
+
+
+@pytest.mark.parametrize("case", ["identity different", "seed missing", "missing index"])
+def test_interrupted_write_in_an_incompatible_file_is_left_alone(tmp_path, case):
+    path = tmp_path / "platform.sqlite"
+    problem = incompatible(case, path)
+    fill(path)
+    crash(path, REWRITE)
+    before = listing(tmp_path)
+    assert set(before) == {"platform.sqlite", "platform.sqlite-journal"}
+    with pytest.raises(RuntimeError, match=problem):
+        database.open_database(path)
+    with pytest.raises(BackupError):
+        create_platform_backup(path, tmp_path / "archive")
+    assert listing(tmp_path) == before
+
+
+def test_backup_waits_for_a_commit_in_progress(tmp_path):
+    path = fresh(tmp_path / "platform.sqlite")
+    fill(path)
+    writer = subprocess.Popen([sys.executable, "-c", """if True:
+        import sqlite3, sys, time
         c = sqlite3.connect(sys.argv[1], isolation_level=None)
         c.execute("PRAGMA cache_size=5")
         c.execute("BEGIN IMMEDIATE")
-        c.execute("UPDATE households SET id = 'x' || id")
-        os.kill(os.getpid(), signal.SIGKILL)"""
-    subprocess.run([sys.executable, "-c", crash, str(path)])
-    assert path.with_name("platform.sqlite-journal").stat().st_size
-    database.open_database(path).dispose()
-    assert rows(path, "SELECT count(*) FROM households WHERE id LIKE 'x%'") == [(0,)]
-    assert rows(path, "SELECT count(*) FROM households") == [(4000,)]
+        c.execute(sys.argv[2])
+        print("holding", flush=True)
+        sys.stdin.readline()
+        time.sleep(1)
+        c.execute("ROLLBACK")""", str(path), GROW], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    assert writer.stdout.readline() == "holding\n"
+    half_commit(path)
+    writer.stdin.write("\n")
+    writer.stdin.flush()
+    created = create_platform_backup(path, tmp_path / "archive")
+    writer.communicate(timeout=30)
+    assert created["manifest"]["table_counts"]["households"] == 4000
 
 
 def digest(path):
@@ -274,14 +353,13 @@ def numbered(path, version, *statements):
 
 
 def write_ahead(path):
-    v1_household(path)
     with closing(sqlite3.connect(path)) as connection:
         assert connection.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
 
 
 FOREIGN = {
     "v1": v1_household,
-    "v1 in WAL mode": write_ahead,
+    "v1 in WAL mode": lambda path: (v1_household(path), write_ahead(path)),
     "version 17": lambda path: numbered(path, 17),
     "version 14": lambda path: numbered(path, 14, "DROP TABLE conversions", "DROP TABLE owned_jobs"),
     "zero bytes": lambda path: path.touch(),
@@ -302,6 +380,32 @@ def test_startup_rejects_foreign_files_untouched(tmp_path, kind):
     assert listing(tmp_path) == before
 
 
+@pytest.mark.parametrize("case", ["identity different", "seed missing", "missing index"])
+def test_incompatible_write_ahead_file_gains_no_side_files(tmp_path, case):
+    path = tmp_path / "platform.sqlite"
+    problem = incompatible(case, path)
+    write_ahead(path)
+    before = listing(tmp_path)
+    assert list(before) == ["platform.sqlite"]
+    with pytest.raises(RuntimeError, match=problem):
+        database.open_database(path)
+    with pytest.raises(BackupError, match=problem):
+        create_platform_backup(path, tmp_path / "archive")
+    assert listing(tmp_path) == before
+
+
+def test_current_write_ahead_file_backs_up_to_plain_files(tmp_path):
+    path = fresh(tmp_path / "platform.sqlite")
+    write_ahead(path)
+    database.open_database(path).dispose()
+    created = create_platform_backup(path, tmp_path / "archive")
+    stage_restore(created["manifest_path"], tmp_path / "restored" / "platform.sqlite")
+    assert set(listing(tmp_path / "archive")) == {
+        Path(created["snapshot_path"]).name, Path(created["manifest_path"]).name}
+    assert list(listing(tmp_path / "restored")) == ["platform.sqlite"]
+    assert dump(tmp_path / "restored" / "platform.sqlite") == dump(path)
+
+
 @pytest.mark.parametrize("broken", [
     Feature(ddl=("CREATE TABLE unfinished (id TEXT",)),
     Feature(ddl=(), seeds=(("INSERT INTO foods(id) VALUES (?)", ("food:garlic",)),)),
@@ -319,12 +423,7 @@ def test_failed_initialization_leaves_no_file(tmp_path, monkeypatch, broken):
 
 def test_simultaneous_first_start_seeds_once(tmp_path):
     path = tmp_path / "platform.sqlite"
-    code = "import sys, time; from pathlib import Path; from platform_app.database import open_database; " \
-           "time.sleep(max(0, float(sys.argv[2]) - time.time())); open_database(Path(sys.argv[1])).dispose()"
-    start = str(time.time() + 2)
-    processes = [subprocess.Popen([sys.executable, "-c", code, str(path), start], cwd=Path(__file__).parents[1])
-                 for _ in range(4)]
-    assert [process.wait(timeout=60) for process in processes] == [0] * 4
+    start_together(path)
     assert list(listing(tmp_path)) == ["platform.sqlite"]
     assert dump(path) == dump(fresh(tmp_path / "alone.sqlite"))
 
@@ -460,6 +559,21 @@ def test_failed_staged_restore_leaves_nothing(tmp_path, monkeypatch):
 
     monkeypatch.setattr(backup, "_publish_no_replace", fail)
     with pytest.raises(RestoreError, match="disk full"):
+        stage_restore(created["manifest_path"], tmp_path / "restored.sqlite")
+    assert listing(tmp_path) == before
+
+
+def test_staged_copy_is_checked_again_before_publishing(tmp_path, monkeypatch):
+    created = create_platform_backup(fresh(tmp_path / "platform.sqlite"), tmp_path / "archive")
+    before = listing(tmp_path)
+    copy = backup._online_copy
+
+    def damaged(source, staged):
+        copy(source, staged)
+        alter(staged, "DROP INDEX owned_jobs_due")
+
+    monkeypatch.setattr(backup, "_online_copy", damaged)
+    with pytest.raises(RestoreError, match="missing index owned_jobs_due"):
         stage_restore(created["manifest_path"], tmp_path / "restored.sqlite")
     assert listing(tmp_path) == before
 

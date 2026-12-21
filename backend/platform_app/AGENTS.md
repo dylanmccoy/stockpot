@@ -48,7 +48,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 ## Boundaries
 
 - Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. In `write_transaction` check the operation receipt before stale versions, then write effects, observations and receipt on the same connection.
-- Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Follow the [schema policy](../../docs/platform/implementation.md#schema-changes). Edit the feature's `*_schema` module, register a new one once in `database.FEATURES` and prove fresh creation, populated restart and same-schema restore.
+- Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Follow the [schema policy](../../docs/platform/implementation.md#schema-changes). Edit the feature's `*_schema` module, import a new one in `database.py`, register it once in `FEATURES` and prove fresh creation, populated restart and same-schema restore.
 - Keep HTTP and model work outside transactions. [Worker.tick](worker.py) handles import selection and notes. [P22A1a](../../docs/platform/tickets/P22A1a.md) persists owner-scoped claims in [`owned_jobs`](owned_jobs.py) without a worker. [P22A1b](../../docs/platform/tickets/P22A1b.md) adds provider submission and polling. Use the [fake queue](../tests/fake_queue.py) for tests.
 - Use [platform_browser_server.py](../tests/platform_browser_server.py) for isolated signed-in browser tests. Keep v1 data untouched.
 

@@ -51,10 +51,21 @@ def _check_file(path):
     except sqlite3.OperationalError as exc:
         if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_READONLY_ROLLBACK:
             raise
-        # A crash interrupted a write. The structure already matched, so let SQLite return to the last commit.
-        with closing(sqlite3.connect(path)) as connection:
-            connection.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+        _finish_interrupted_write(path)
         open_read_only(path).close()
+
+
+def _finish_interrupted_write(path):
+    """Let SQLite return to the last commit after a crash, but only in a file this build may change."""
+    journal = path.with_name(path.name + "-journal")
+    try:
+        schema.check_copy(path, FEATURES)
+    except (schema.SchemaError, sqlite3.Error, FileNotFoundError):
+        if journal.exists():
+            raise
+        return  # Another process recovered the file during the copy. The caller checks the result.
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("SELECT count(*) FROM sqlite_schema").fetchone()
 
 
 def open_database(path: Path):

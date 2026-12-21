@@ -185,8 +185,8 @@ share one check against the registered definitions.
    ))
    ```
 
-3. For a new module, add it once to `FEATURES`. Place it after any table its
-   triggers or seeds need. An existing module is already registered.
+3. For a new module, import it in `database.py` and add it once to `FEATURES`.
+   Place it after any table its triggers or seeds need. An existing module is already registered.
 4. Put rows that every installation needs in `seeds`, as `(insert SQL, values)`.
    A seeded table needs an `id` column.
 

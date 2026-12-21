@@ -73,7 +73,7 @@ def _inspect_sqlite(db_path: Path) -> dict[str, Any]:
         if integrity != [("ok",)]:
             raise RestoreError(f"SQLite integrity check failed: {integrity!r}")
 
-        (schema_identity,), = conn.execute("SELECT version FROM platform_version")
+        schema_identity = conn.execute("SELECT version FROM platform_version").fetchone()[0]
 
         fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
         if fk_errors:
@@ -148,6 +148,8 @@ def _online_copy(source: Path, dest: Path) -> None:
         dst_conn = sqlite3.connect(dest, timeout=30)
         try:
             src_conn.backup(dst_conn)
+            # The copy inherits write-ahead mode, which would leave side files beside the archive.
+            dst_conn.execute("PRAGMA journal_mode=DELETE").fetchone()
         finally:
             dst_conn.close()
     finally:

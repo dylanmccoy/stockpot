@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
 from pathlib import Path
+import shutil
 import sqlite3
+from tempfile import TemporaryDirectory
 
 MARKER = "CREATE TABLE platform_version (version TEXT NOT NULL)"
 
@@ -50,9 +52,9 @@ def create(connection, features):
 def open_read_only(path: Path, features):
     """Open a file that matches the definitions, or raise SchemaError and change nothing."""
     try:
-        # A normal read-only open leaves -wal and -shm files beside a foreign WAL database.
-        with closing(_connect(path, "mode=ro&immutable=1")) as connection:
-            _check_objects(connection, features)
+        # Even a read-only open leaves -wal and -shm files beside a write-ahead file.
+        if _is_write_ahead(path):
+            check_copy(path, features)
         connection = _connect(path, "mode=ro")
         try:
             check(connection, features)
@@ -64,6 +66,20 @@ def open_read_only(path: Path, features):
         if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_NOTADB:
             raise SchemaError("it is not a SQLite database") from exc
         raise
+
+
+def check_copy(path, features):
+    """Check what a file holds after SQLite recovery, without letting recovery touch the file."""
+    path = path.resolve()
+    with TemporaryDirectory() as folder:
+        copy = Path(folder) / path.name
+        # The side file goes first. Replaying it also repairs pages that change while the main file is copied.
+        for suffix in ("-journal", "-wal", ""):
+            source = path.with_name(path.name + suffix)
+            if not suffix or source.exists():
+                shutil.copyfile(source, copy.with_name(source.name))
+        with closing(_connect(copy, "mode=rw")) as connection:
+            check(connection, features)
 
 
 def check(connection, features):
@@ -81,6 +97,19 @@ def check(connection, features):
 
 def _connect(path, mode):
     return sqlite3.connect(f"{path.resolve().as_uri()}?{mode}", uri=True, timeout=30)
+
+
+def _is_write_ahead(path):
+    """Ask SQLite without locks or shared memory, which only a write-ahead file cannot do without.
+
+    Reading the header directly would drop this process's other locks on the file.
+    """
+    with closing(_connect(path, "mode=ro&nolock=1")) as connection:
+        try:
+            connection.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+        except sqlite3.DatabaseError as exc:
+            return getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_CANTOPEN
+    return False
 
 
 def _build(connection, features):
