@@ -12,9 +12,11 @@ from sqlalchemy.exc import IntegrityError
 
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.conversion_benchmark import replay
-from platform_app.database import write_transaction
+from platform_app import owned_jobs as jobs
+from platform_app.database import open_database, read_transaction, write_transaction
 from platform_app.main import create_app
 from tests.test_platform_p01 import register
+from tests.test_platform_p20 import PAGE, capture
 
 
 @pytest.fixture
@@ -397,6 +399,49 @@ def test_fresh_database_creates_schema_16_and_keeps_a_review_across_reopen(tmp_p
         assert kept == opened
         assert kept["document"] and "warnings" in kept and kept["provenance"]
     app.state.engine.dispose()
+
+
+def dump_tables(path, skip=()):
+    """Every row of every table, as sorted tuples, keyed by table name."""
+    with sqlite3.connect(path) as raw:
+        names = [name for (name,) in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        return {name: sorted(raw.execute(f'SELECT * FROM "{name}"').fetchall(), key=repr)
+                for name in names if name not in skip}
+
+
+def test_upgrade_from_15_keeps_every_existing_record(tmp_path):
+    """Schema 15 holds domain rows and P22A1a's jobs; upgrading to 16 changes none of them."""
+    path = tmp_path / "live" / "platform.sqlite"
+    app = create_app(path, "fixture-code")
+    with TestClient(app) as client:
+        auth = register(client)
+        recipe = save(client, auth, butter_document())
+        capture(client, auth, key="cap-1", body=PAGE)
+    app.state.engine.dispose()
+    engine = open_database(path)
+    with read_transaction(engine) as conn:
+        household = conn.execute(text("SELECT household_id FROM users")).scalar_one()
+    with write_transaction(engine) as conn:
+        for owner in ("O1", "O2"):
+            jobs.enqueue(conn, household_id=household, owner_kind="synthetic-owner", owner_id=owner,
+                         input_version=1, input_digest="d", task="draft.check", frozen_input="{}",
+                         attempt=1, now=1_000_000.0)
+    engine.dispose()
+    with sqlite3.connect(path) as raw:
+        raw.execute("DROP TABLE conversions")
+        raw.execute("UPDATE platform_version SET version = 15")
+    before = dump_tables(path)
+    assert before["owned_jobs"] and before["recipes"] and before["revisions"] and "owned_job_grants" in before
+    assert before["imports"] and before["users"] and "conversions" not in before
+
+    engine = open_database(path)
+    engine.dispose()
+    after = dump_tables(path)
+    assert after.pop("conversions") == []
+    assert after.pop("platform_version") == [(16,)]
+    assert before.pop("platform_version") == [(15,)]
+    assert after == before
 
 
 def test_upgrade_and_restore(tmp_path):
