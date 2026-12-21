@@ -184,7 +184,7 @@ export function RecipeFormat({
     setMessage("");
     setPending(null);
     setBusy(false);
-    loadView();
+    void loadView();
     // loadView reads only the recipe id.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe.id]);
