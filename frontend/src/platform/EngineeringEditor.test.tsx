@@ -72,3 +72,28 @@ test.each([
   for (const part of named) expect(confirm.mock.calls[0][0]).toContain(part);
   expect(onChange).not.toHaveBeenCalled();
 });
+
+test("removing an action that uses a linked recipe keeps the link for repair", async () => {
+  const link = { id: "u", label: "Sauce", amount: "100", unit: "g", action_id: "layer" };
+  const doc: Document = { version: 1, title: "Lasagna", ingredients: [], steps: [{ id: "s", text: "Layer." }],
+    components: [link], engineering: { complete: true, totals: [], actions: [
+      { id: "layer", step_id: "s", label: "Layer sheets", prerequisites: [], inputs: [], outputs: [] }] } };
+  let latest = doc;
+  function Editor() {
+    const [value, setValue] = useState(doc);
+    latest = value;
+    return <EngineeringEditor document={value} onChange={setValue} />;
+  }
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const user = userEvent.setup();
+  const view = render(<Editor />);
+  await user.click(screen.getByRole("button", { name: "Remove action" }));
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Sauce"));
+  expect(latest.engineering!.complete).toBe(false);
+  expect(latest.components).toEqual([link]);
+  view.unmount();
+  render(<Editor />);
+  await user.click(screen.getByRole("button", { name: "Remove engineering graph" }));
+  expect(latest.components).toEqual([{ id: "u", label: "Sauce", amount: "100", unit: "g" }]);
+  confirm.mockRestore();
+});

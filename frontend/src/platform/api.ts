@@ -29,8 +29,21 @@ export type Engineering = {
   totals: Array<{ ingredient_id: string; quantity: string; unit: string }>;
   actions: EngineeringAction[];
 };
+export type Measure = { amount: string; unit: string };
+export type RecipeOutput = { id: string; label: string; food_id?: string; yield?: Measure };
+/** A use without `recipe_id` came from an import and needs relinking. */
+export type ComponentUse = Measure & {
+  id: string;
+  label: string;
+  recipe_id?: string;
+  revision_id?: string;
+  output_id?: string;
+  action_id?: string;
+};
 export type Document = {
   engineering?: Engineering | null;
+  outputs?: RecipeOutput[];
+  components?: ComponentUse[];
   version: 1;
   title: string;
   convention?: "us_customary" | "metric" | "uk" | null;
@@ -121,6 +134,7 @@ export function canonicalizeDraftGroups(doc: Document): Document {
 export function reconcileDraftWithLatest(
   draft: Document,
   latest: Document,
+  base?: Document,
 ): Document {
   const preserve = (
     field: "ingredients" | "steps",
@@ -169,8 +183,21 @@ export function reconcileDraftWithLatest(
     before.forEach((line, i) => { if (line.id && after[i].id) remap.set(line.id, after[i].id!); });
   }
   const graph = draft.engineering;
+  // A food the draft never changed follows the latest revision, so saving chooses nothing.
+  const outputs = draft.outputs?.map(output => {
+    const before = base?.outputs?.find(o => o.id === output.id);
+    const now = latest.outputs?.find(o => o.id === output.id);
+    if (!before || !now || output.food_id !== before.food_id) return output;
+    const { food_id: _stale, ...rest } = output;
+    return now.food_id ? { ...rest, food_id: now.food_id } : rest;
+  });
+  // An identity the latest revision does not hold must be offered as a new one.
+  const identities = <T extends { id: string }>(entries: T[], saved: T[] | undefined) => entries.map(entry =>
+    entry.id.startsWith("temp:") || saved?.some(s => s.id === entry.id) ? entry : { ...entry, id: "temp:" + entry.id });
   return canonicalizeDraftGroups({
     ...draft,
+    ...(outputs ? { outputs: identities(outputs, latest.outputs) } : {}),
+    ...(draft.components ? { components: identities(draft.components, latest.components) } : {}),
     ...(graph ? { engineering: { ...graph,
       totals: graph.totals.map(t => ({ ...t, ingredient_id: remap.get(t.ingredient_id) ?? t.ingredient_id })),
       actions: graph.actions.map(a => ({ ...a, step_id: remap.get(a.step_id) ?? a.step_id,
@@ -182,6 +209,19 @@ export function reconcileDraftWithLatest(
     steps: steps.lines,
   });
 }
+/** Gives a draft's new outputs and uses the identities an earlier send of it was saved under. */
+export function adoptIdentities(draft: Document, sent: Document, saved: Document): Document {
+  const adopt = <T extends { id: string }>(entries: T[], asked: T[] = [], stored: T[] = []) => {
+    const names = new Map(asked.map((entry, i) => [entry.id, stored[i]?.id]));
+    return entries.map(entry => ({ ...entry, id: names.get(entry.id) ?? entry.id }));
+  };
+  return {
+    ...draft,
+    ...(draft.outputs ? { outputs: adopt(draft.outputs, sent.outputs, saved.outputs) } : {}),
+    ...(draft.components ? { components: adopt(draft.components, sent.components, saved.components) } : {}),
+  };
+}
+
 export type Recipe = {
   id: string;
   revision_id: string;

@@ -31,12 +31,13 @@ export function EngineeringEditor({ document: doc, onChange, flags = [] }: {
     ? doc.ingredients.find(l => l.id === id)?.text ?? "missing ingredient"
     : graph.actions.flatMap(a => a.outputs).find(o => o.id === id)?.label ?? "missing result";
   /** Returns false when the cook backs out of an edit that would break links. */
-  function confirmBreaking(actions: EngineeringAction[], allocations: Array<[EngineeringAction, EngineeringInput]>, outputs: string[]) {
+  function confirmBreaking(actions: EngineeringAction[], allocations: Array<[EngineeringAction, EngineeringInput]>, outputs: string[], links: string[] = []) {
     const parts = [
       actions.length && "actions: " + actions.map(a => a.label).join(", "),
       allocations.length && "allocations: " + allocations.map(([a, i]) =>
         a.label + " · " + sourceLabel(i.source, i.source_id) + (i.remainder ? " (remainder)" : i.fraction ? " (" + i.fraction + " of total)" : "")).join(", "),
       outputs.length && "outputs: " + outputs.join(", "),
+      links.length && "linked recipes: " + links.join(", "),
     ].filter(Boolean);
     return !parts.length || window.confirm("Affected " + parts.join("; ") + ". Keep as draft for repair?");
   }
@@ -200,8 +201,9 @@ export function EngineeringEditor({ document: doc, onChange, flags = [] }: {
         const broken = usesOutput(a.outputs.map(o => o.id), a.id);
         const affected = graph.actions.filter(v => v.id !== a.id &&
           (v.prerequisites.includes(a.id) || broken.some(([user]) => user === v)));
-        if (!confirmBreaking(affected, broken, a.outputs.filter(o => broken.some(([, i]) => i.source_id === o.id)).map(o => o.label))) return;
-        update({ ...graph, complete: affected.length ? false : graph.complete, actions: graph.actions.filter(v => v.id !== a.id) });
+        const linked = (doc.components ?? []).filter(u => u.action_id === a.id).map(u => u.label);
+        if (!confirmBreaking(affected, broken, a.outputs.filter(o => broken.some(([, i]) => i.source_id === o.id)).map(o => o.label), linked)) return;
+        update({ ...graph, complete: affected.length || linked.length ? false : graph.complete, actions: graph.actions.filter(v => v.id !== a.id) });
       }}>Remove action</button>
     </fieldset>)}
     <button type="button" disabled={!doc.steps.length || doc.steps.some(l => !l.id)} onClick={() => update({ ...graph,
@@ -210,7 +212,8 @@ export function EngineeringEditor({ document: doc, onChange, flags = [] }: {
     })}>Add action</button>
     <button type="button" onClick={() => {
       if (!confirmBreaking(graph.actions, [], graph.actions.flatMap(a => a.outputs.map(o => o.label)))) return;
-      onChange({ ...doc, engineering: null });
+      onChange({ ...doc, engineering: null,
+        ...(doc.components ? { components: doc.components.map(({ action_id: _, ...use }) => use) } : {}) });
     }}>Remove engineering graph</button>
   </fieldset>;
 }

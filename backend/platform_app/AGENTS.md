@@ -25,12 +25,13 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Shopping and receipts](../../docs/platform/spec.md#tracking-and-purchases) | [`groceries`](groceries.py), [`grocery_schema`](grocery_schema.py) | [P17](../tests/test_platform_p17.py), [P18](../tests/test_platform_p18.py) |
 | [Actions and completion](../../docs/platform/engineering.md#active-behavior) | [`engineering`](engineering.py), [`cook_records`](cook_records.py) | [E01](../tests/test_platform_e01.py), [P19](../tests/test_platform_p19.py) |
 | [Conversion reviews](../../docs/platform/engineering.md#active-behavior) | [`conversion`](conversion.py), [`amount_evidence`](amount_evidence.py), [`conversion_benchmark`](conversion_benchmark.py) | [E03A1](../tests/test_platform_e03a1.py) |
+| [Recipe outputs and links](../../docs/platform/tickets/E04A1.md) | [`components`](components.py), [`recipes`](recipes.py) | [E04A1](../tests/test_platform_e04a1.py), [shared rules](../tests/test_platform_e04a1_shared.py) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
 ## Boundaries
 
 - Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. In `write_transaction` check the operation receipt before stale versions, then write effects, observations and receipt on the same connection.
-- Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Update [database.py](database.py) and [backup.py](backup.py) together for forward migrations.
+- Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Follow the [schema policy](../../docs/platform/implementation.md#schema-changes). After F03, change feature-owned definitions and prove fresh creation, populated restart and same-schema restore.
 - Keep HTTP and model work outside transactions. [Worker.tick](worker.py) handles import selection and notes. [P22A1](../../docs/platform/tickets/P22A1.md) owns the future extension. Use the [fake queue](../tests/fake_queue.py) for tests.
 - Use [platform_browser_server.py](../tests/platform_browser_server.py) for isolated signed-in browser tests. Keep v1 data untouched.
 

@@ -66,8 +66,9 @@ header point you at the exact sections.
   session lifetime — handlers commit nothing themselves. Tests wire the app
   via `create_app(test_settings, test_engine)`, the only test-database seam
   (real HTTP through `TestClient`, no dependency overrides). V1 creates
-  missing tables at startup. For platform work, use a separate development
-  database and versioned migrations. Never delete a database on model edits.
+  missing tables at startup. Use a separate platform development database.
+  Follow the [fresh schema policy](docs/platform/implementation.md#schema-changes)
+  while fixtures are disposable. Never delete a database on model edits.
 - **Frontend** (`frontend/src/`) — Vite + React 18 + TS strict, `react-router-dom`
   v6, TanStack Query for all server state, CSS Modules + a token layer, MSW for
   tests. Built mock-first against MSW, wired to real endpoints as each backend

@@ -15,6 +15,7 @@ type ImportSummary = {
   steps_count: number;
   unresolved_count: number;
   remapped_ids_count: number;
+  unlinked_components_count?: number;
 };
 
 type DiffCounts = { added: number; removed: number; kept: number };
@@ -27,6 +28,7 @@ type EditSummary = {
   instruction_groups: DiffCounts;
   steps: DiffCounts;
   unresolved_count: number;
+  unlinked_components_count?: number;
 };
 
 type PreviewResponse = {
@@ -347,6 +349,8 @@ export function InterchangePanel<TRecipe>({
       {preview?.valid && preview.summary && (
         <div role="status" className="interchange-preview">
           <strong>Preview ready: {preview.summary.title}</strong>
+          {!!preview.summary.unlinked_components_count &&
+            <p>Linked recipes to relink after saving: {preview.summary.unlinked_components_count}</p>}
           {isEditSummary(preview.summary) ? (
             <ul>
               <li>

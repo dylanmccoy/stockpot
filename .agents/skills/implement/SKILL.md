@@ -58,7 +58,7 @@ the ticket as **not finished** with the exact blocker.
    docs/platform/implementation.md. Have a fresh agent on the Spec reviewer's
    model write or check them, never the implementer. Commit the result alone
    as the **criteria commit**. Push it and open a draft PR before any code, so
-   parallel tickets can see its schema reservation. Continue without approval.
+   parallel tickets can see which schema modules it touches. Continue without approval.
    The roadmap lists tickets that started before this rule.
 
 ## Plan and implement

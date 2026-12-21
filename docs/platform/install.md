@@ -2,10 +2,11 @@
 
 The platform uses its own application factory and database. The existing Stockpot
 service and database are unchanged. Set an absolute path to a **new** file.
-Startup rejects an existing database without the platform version marker.
-Back up a platform database before applying future forward migrations. The
-baseline is in `backend/platform_app/database.py`. Future versions must add
-transactional migrations and reject unsupported versions.
+Use a separate file per worktree. For a changed development schema, select
+another unused path and recreate synthetic fixtures. Leave existing files
+untouched. After [F03](tickets/F03.md), startup and restore accept only the
+current schema. Keep a compatible build with any backup you intend to reopen.
+Before retaining real data, follow the [schema policy](implementation.md#schema-changes).
 
 From `backend`, set `STOCKPOT_PLATFORM_DB` to the new file and
 `STOCKPOT_PLATFORM_REGISTRATION_CODE` to a private code to enable registration.
@@ -24,9 +25,7 @@ private API port. For a production build use
 to serve that build at the API root. This is an isolated development installation.
 Never point it at the household database or expose it publicly.
 
-P01 covers title-only and ordered manual entry, revision tokens, stable line
-identities and saved-action observations. Import, history browsing, backup and
-other capabilities remain unavailable until their assigned tickets.
+Use the [roadmap](tickets/README.md) to check feature availability and the [release rehearsal](tickets/R01B1.md) for startup and recovery checks.
 
 ## Local AI checks (optional)
 
