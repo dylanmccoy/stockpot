@@ -342,6 +342,24 @@ def lookup_operation(connection, actor, operation_id, fingerprint):
     return response
 
 
+def run_operation(engine, actor, operation_id, action, data, mutate):
+    """Replay an actor's receipt or commit mutate(connection) and its receipt together.
+
+    For operations fingerprinted by action and validated fields (without operation_id).
+    The feature owns mutable checks, effects and observations on the supplied connection.
+    """
+    fingerprint = hashlib.sha256(encode({"action": action, **data}).encode()).hexdigest()
+    with write_transaction(engine) as connection:
+        prior = lookup_operation(connection, actor, operation_id, fingerprint)
+        if prior is not None:
+            return prior
+        result = mutate(connection)
+        execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
+            VALUES (:actor, :op, :hash, :response)""", actor=actor["id"], op=operation_id,
+            hash=fingerprint, response=encode(result))
+        return result
+
+
 def save_recipe(engine, actor, payload, recipe_id=None, *, connection=None, restore_revision=None, reason=None,
                 copied=False):
     # Fields added after a key was first used must not change its fingerprint while empty.

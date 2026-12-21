@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from platform_app.ingredient_models import Amount
 from platform_app.catalog_values import key
-from platform_app.database import one, write_transaction
 from platform_app.persistence import encode, execute, uid
 from platform_app.observations import Observation, record
 
@@ -130,14 +129,11 @@ def recipe_candidates(connection, actor):
 
 
 def save_evidence(engine, actor, payload):
-    import hashlib
-    from platform_app.recipes import lookup_operation
+    from platform_app.recipes import run_operation
+
     data = payload.model_dump(exclude={"operation_id"})
-    fingerprint = hashlib.sha256(encode({"action": "measurement.evidence", **data}).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if prior is not None:
-            return prior
+
+    def mutate(connection):
         if payload.food_id:
             from platform_app.catalog import visible
             food = visible(connection, "foods", payload.food_id, actor["household_id"])
@@ -157,10 +153,9 @@ def save_evidence(engine, actor, payload):
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action="measurement.evidence", source=payload.supersedes, revision=None,
             result=identity, choice="deliberate"))
-        execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :op, :hash, :response)""", actor=actor["id"], op=payload.operation_id,
-            hash=fingerprint, response=encode(result))
         return result
+
+    return run_operation(engine, actor, payload.operation_id, "measurement.evidence", data, mutate)
 
 
 def multiply(amount, factor, estimated=False):
@@ -463,16 +458,13 @@ def read_accounting(connection, actor):
 
 
 def save_accounting(engine, actor, payload):
-    import hashlib
-    from platform_app.recipes import lookup_operation
+    from platform_app.recipes import run_operation
+
     data = payload.model_dump(exclude={"operation_id"})
     if not key(payload.food) or not payload.unit.strip():
         raise HTTPException(422, "Food and unit cannot be blank")
-    fingerprint = hashlib.sha256(encode({"action": "measurement.accounting", **data}).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if prior is not None:
-            return prior
+
+    def mutate(connection):
         if payload.food_id:
             from platform_app.catalog import visible
             food = visible(connection, "foods", payload.food_id, actor["household_id"])
@@ -487,8 +479,6 @@ def save_accounting(engine, actor, payload):
             action="measurement.accounting", source=payload.food, revision=None,
             result=payload.unit, choice="deliberate", context={"food_key": food_scope(data),
                 "state": payload.state, "basis": payload.basis}))
-        execute(connection, """INSERT INTO operations (actor_id,operation_id,payload_hash,response)
-            VALUES (:actor,:op,:hash,:response)""", actor=actor["id"], op=payload.operation_id,
-            hash=fingerprint, response=encode(data)
-        )
         return data
+
+    return run_operation(engine, actor, payload.operation_id, "measurement.accounting", data, mutate)

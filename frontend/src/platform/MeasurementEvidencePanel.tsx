@@ -1,19 +1,12 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { request, RequestError } from "./api";
 import { AmountFields, type Amount } from "./IngredientReview";
 import { FoodPicker } from "./Catalog";
+import {
+  listCandidates, listEvidence, useMeasurementSession, useSaveAccounting, useSaveEvidence, useSavePolicy,
+  type Basis, type Candidate, type Convention, type Evidence, type Provenance,
+} from "./measurementApi";
 
-type Convention = "us_customary" | "metric" | "uk";
-type Basis = "purchase" | "consumption" | "usable";
-type Provenance = "measured" | "reviewed_reference" | "derived" | "accepted_estimate";
-type Candidate = { id: string; food: string; state: string; form: string; convention: Convention | null;
-  from_amount: Amount; to_amount: Amount; context: string; evidence_state: string;
-  sources: Array<{ recipe_id: string; revision_id: string; source: string; title: string }> };
-type Evidence = {
-  id: string; food: string; food_id?: string | null; state: string; form: string; convention: Convention; context: string;
-  source: string; unit_kind?: "item" | "package" | null; from_amount: Amount; to_amount: Amount;
-  certainty: "exact" | "estimated"; provenance: Provenance; basis: Basis; package_size?: Amount | null; supersedes?: string | null;
-};
 const measured = (value: string | null, unit: string | null): Amount => ({
   kind: "measured", value, unit, min: null, max: null, approximate: false,
 });
@@ -38,9 +31,10 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
   const [unit, setUnit] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const pending = useRef<{ signature: string; id: string } | null>(null);
-  const token = sessionStorage.getItem("platform-token");
-  const alive = () => token === sessionStorage.getItem("platform-token");
+  const saveEvidence = useSaveEvidence();
+  const saveAccounting = useSaveAccounting();
+  const savePolicy = useSavePolicy();
+  const alive = useMeasurementSession();
   async function perform(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setMessage("");
@@ -50,15 +44,8 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
       if (alive()) setMessage(e instanceof Error ? e.message : "Request failed");
     } finally { setBusy(false); }
   }
-  function operation(data: unknown) {
-    const signature = JSON.stringify(data);
-    if (pending.current?.signature !== signature) pending.current = { signature, id: crypto.randomUUID() };
-    return pending.current.id;
-  }
   async function reload() {
-    const [rows, candidates] = await Promise.all([
-      request<Evidence[]>("/measurements/evidence"), request<Candidate[]>("/measurements/candidates"),
-    ]);
+    const [rows, candidates] = await Promise.all([listEvidence(), listCandidates()]);
     if (alive()) { setEntries(rows); setCandidates(candidates ?? []); }
   }
   return <section aria-label="Food measurement evidence">
@@ -73,8 +60,7 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
       <label><input type="checkbox" checked={trusted} onChange={e => setTrusted(e.target.checked)} /> Trust estimated deductions</label>
       <p>Trusted estimates may be deducted without individual confirmation. Recorded amounts remain estimated.</p>
       <button type="button" onClick={() => void perform(async () => {
-        await request("/preferences/trusted-estimates", "POST", { operation_id: operation(["trust", trusted]), enabled: trusted });
-        pending.current = null;
+        await savePolicy({ enabled: trusted });
         if (alive()) setMessage("Estimate policy saved.");
       })}>Save estimate policy</button>
     </fieldset>}
@@ -85,10 +71,16 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
     {open && <>
       <p>Record a measurement or reviewed reference for this household. Confirming an estimate creates no new physical measurement.</p>
       <form onSubmit={e => { e.preventDefault(); void perform(async () => {
-        await request("/measurements/evidence", "POST", { ...form, operation_id: operation(["evidence", form]) });
-        pending.current = null;
-        if (alive()) { setForm(initial()); setMessage("Evidence saved."); }
-        await reload();
+        await saveEvidence(form);
+        if (!alive()) return;
+        setForm(initial());
+        setMessage("Evidence saved.");
+        try {
+          await reload();
+        } catch (error) {
+          if (error instanceof RequestError && error.status === 401) throw error;
+          if (alive()) setMessage("Evidence saved. Could not refresh the list. Reopen it to try again.");
+        }
       }); }}>
         <fieldset disabled={busy}><legend>{form.supersedes ? "Correct evidence" : "New evidence"}</legend>
           <label>Food<input required value={form.food} onChange={e => setForm({ ...form, food: e.target.value, food_id: null })} /></label>
@@ -143,8 +135,7 @@ export function MeasurementEvidencePanel({ onUnauthorized }: { onUnauthorized: (
       </li>)}</ul>
       <form onSubmit={e => { e.preventDefault(); void perform(async () => {
         const data = { food, food_id: foodId, state, basis, unit };
-        await request("/measurements/accounting", "POST", { ...data, operation_id: operation(["accounting", data]) });
-        pending.current = null;
+        await saveAccounting(data);
         if (alive()) setMessage("Accounting unit saved.");
       }); }}>
         <fieldset disabled={busy}><legend>Food accounting preference</legend>

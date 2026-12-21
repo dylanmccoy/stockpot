@@ -154,6 +154,38 @@ Apply only the sections below that the change touches.
   extend [history.dependencies](../../backend/platform_app/history.py)
   and recheck [permanent removal](spec.md#archive-and-restore) on commit.
 
+### Add a retryable measurement action
+
+The evidence and accounting forms share one registration point on each side.
+To add another action in the same feature, keep both entry points unchanged.
+
+1. **Server** · [create_app](../../backend/platform_app/main.py) calls
+   [measurement_routes.install](../../backend/platform_app/measurement_routes.py)
+   once with the app, authenticator and engine. Add the sibling route there.
+   Use `Depends(authenticate)` and pass the actor and engine to the feature.
+2. **Write** · Follow [save_evidence](../../backend/platform_app/measurement_evidence.py).
+   Validate the request and pass its fields without `operation_id` to
+   [recipes.run_operation](../../backend/platform_app/recipes.py). Give the
+   action a stable name. The helper hashes the encoded action and validated
+   fields, checks the actor's key (including lifecycle collisions) and returns
+   the saved response on replay. Only a new operation runs `mutate(connection)`.
+   Check ownership and mutable state there, write the change, record the
+   deliberate observation and return the result. The helper stores that
+   result on the same connection. Only `write_transaction` commits.
+3. **Browser** · [main.tsx](../../frontend/src/platform/main.tsx) mounts
+   [MeasurementPanel](../../frontend/src/platform/MeasurementPanel.tsx) once
+   per recipe and revision. Add a sibling form in
+   [MeasurementEvidencePanel](../../frontend/src/platform/MeasurementEvidencePanel.tsx)
+   and its typed request in [measurementApi.ts](../../frontend/src/platform/measurementApi.ts).
+   Use one `useWrite` call per form. It sends the session through
+   [request](../../frontend/src/platform/api.ts) and keeps the key until
+   acknowledgment or a changed submission. Report a subsequent refresh
+   failure separately from the save.
+
+Use this helper only for the actor-scoped `operations` format keyed by action
+and validated fields. Preserve existing fingerprints, other receipt stores
+and meal completion keys. See the [retry and rollback tests](../../backend/tests/test_platform_f05.py).
+
 ### Schema changes
 
 [F03-D1](followups.md#decisions) applies while platform data is disposable.

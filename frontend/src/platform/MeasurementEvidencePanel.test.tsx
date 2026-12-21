@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import { request } from "./api";
+import { request, RequestError } from "./api";
 import type * as Api from "./api";
 import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
 
@@ -54,4 +54,117 @@ test("changes the household estimate policy only on explicit save", async () => 
   expect(await screen.findByText("Estimate policy saved.")).toBeInTheDocument();
   expect(request).toHaveBeenLastCalledWith("/preferences/trusted-estimates", "POST",
     expect.objectContaining({ enabled: true }));
+});
+
+async function openForms() {
+  const user = userEvent.setup();
+  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+  const unauthorized = vi.fn();
+  const view = render(<MeasurementEvidencePanel onUnauthorized={unauthorized} />);
+  await user.click(screen.getByRole("button", { name: "Food measurement evidence" }));
+  const form = within(screen.getByRole("group", { name: "New evidence" }));
+  await user.type(form.getByLabelText("Food"), "Flour");
+  await user.type(form.getByLabelText("Context"), "level");
+  await user.type(form.getByLabelText("Source"), "scale");
+  for (const [name, value, unit] of [["From amount", "1", "cup"], ["To amount", "120", "g"]]) {
+    const group = within(form.getByRole("group", { name }));
+    await user.type(group.getByLabelText("value"), value);
+    await user.type(group.getByLabelText("Unit"), unit);
+  }
+  await user.type(screen.getByLabelText("Accounting food"), "Flour");
+  await user.type(screen.getByLabelText("Accounting unit"), "g");
+  expect(vi.mocked(request).mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
+  return { user, view, unauthorized, evidence: form.getByRole("button", { name: "Save evidence" }),
+    accounting: screen.getByRole("button", { name: "Save accounting unit" }) };
+}
+
+function submissions(action: string) {
+  return vi.mocked(request).mock.calls
+    .filter(([path, method]) => path === "/measurements/" + action && method === "POST")
+    .map(([, , data]) => data as { operation_id: string });
+}
+
+test("measurement saves reuse their own operation ID after a lost response", async () => {
+  const { user, evidence, accounting } = await openForms();
+  vi.mocked(request).mockRejectedValueOnce(new Error("Evidence reply lost"))
+    .mockRejectedValueOnce(new Error("Accounting reply lost")).mockResolvedValueOnce({})
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce({});
+  await user.click(evidence);
+  expect(await screen.findByText("Evidence reply lost")).toBeVisible();
+  await user.click(accounting);
+  expect(await screen.findByText("Accounting reply lost")).toBeVisible();
+  await user.click(evidence);
+  expect(await screen.findByText("Evidence saved.")).toBeVisible();
+  await user.click(accounting);
+  expect(await screen.findByText("Accounting unit saved.")).toBeVisible();
+  for (const action of ["evidence", "accounting"]) {
+    const [original, retry] = submissions(action);
+    expect(original.operation_id).toBeTruthy();
+    expect(retry).toEqual(original);
+  }
+  expect(submissions("evidence")[0].operation_id).not.toBe(submissions("accounting")[0].operation_id);
+});
+
+test("editing a failed submission uses a new operation ID and preserves fields on conflict", async () => {
+  const { user, evidence, accounting } = await openForms();
+  for (const [action, button, input, value] of [
+    ["evidence", evidence, screen.getByLabelText("Source"), "new scale"],
+    ["accounting", accounting, screen.getByLabelText("Accounting unit"), "oz"],
+  ] as const) {
+    vi.mocked(request).mockRejectedValueOnce(new Error("Offline"))
+      .mockRejectedValueOnce(new RequestError("Operation key was used for different input", 409));
+    await user.click(button);
+    expect(await screen.findByText("Offline")).toBeVisible();
+    await user.clear(input);
+    await user.type(input, value);
+    await user.click(button);
+    expect(await screen.findByRole("status")).toHaveTextContent("Operation key was used for different input");
+    expect(input).toHaveValue(value);
+    expect(screen.getByLabelText("Food")).toHaveValue("Flour");
+    expect(screen.getByLabelText("Accounting food")).toHaveValue("Flour");
+    const [first, edited] = submissions(action);
+    expect(edited.operation_id).not.toBe(first.operation_id);
+  }
+});
+
+test("a successful evidence save survives failed refresh", async () => {
+  const { user, evidence } = await openForms();
+  vi.mocked(request).mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce([]);
+  await user.click(evidence);
+  expect(await screen.findByRole("status")).toHaveTextContent("Evidence saved. Could not refresh");
+  expect(screen.getByLabelText("Food")).toHaveValue("");
+  expect(submissions("evidence")).toHaveLength(1);
+});
+
+test.each(["session", "revision"])("ignores a late 401 after a %s change", async change => {
+  const { user, view, accounting, unauthorized } = await openForms();
+  let reject!: (error: Error) => void;
+  vi.mocked(request).mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+  await user.click(accounting);
+  if (change === "session") sessionStorage.setItem("platform-token", "another user");
+  else view.rerender(<MeasurementEvidencePanel key="new revision" onUnauthorized={unauthorized} />);
+  await act(async () => reject(new RequestError("Sign in required", 401)));
+  expect(unauthorized).not.toHaveBeenCalled();
+  expect(screen.queryByText("Sign in required")).not.toBeInTheDocument();
+});
+
+test("measurement forms clear drafts and pending keys on sign-out", async () => {
+  const { user, view, accounting, unauthorized } = await openForms();
+  vi.mocked(request).mockRejectedValueOnce(new RequestError("Sign in required", 401));
+  await user.click(accounting);
+  expect(unauthorized).toHaveBeenCalledOnce();
+  view.unmount();
+  sessionStorage.setItem("platform-token", "new session");
+  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValue({});
+  render(<MeasurementEvidencePanel onUnauthorized={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Food measurement evidence" }));
+  expect(screen.getByLabelText("Food")).toHaveValue("");
+  expect(screen.getByLabelText("Accounting food")).toHaveValue("");
+  await user.type(screen.getByLabelText("Accounting food"), "Flour");
+  await user.type(screen.getByLabelText("Accounting unit"), "g");
+  const save = screen.getByRole("button", { name: "Save accounting unit" });
+  await user.click(save);
+  await user.click(save);
+  const keys = submissions("accounting").map(body => body.operation_id);
+  expect(new Set(keys).size).toBe(3);
 });

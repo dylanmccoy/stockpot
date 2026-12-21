@@ -46,8 +46,7 @@ from platform_app.prompt_exchange import (
     validate_exchange,
 )
 from platform_app.ingredient_parser import interpret
-from platform_app.measurement_evidence import (ObservationInput, AccountingPreference, list_evidence, recipe_candidates,
-    save_evidence, read_accounting, save_accounting)
+from platform_app.measurement_evidence import list_evidence, read_accounting, recipe_candidates
 from platform_app.measurements import (Presentation, Temperature, SumRequest, PersonalUnits, present, present_temperature, sum_amounts, read_personal_units, remember_personal_units, TrustedEstimates, trusted_estimates, save_trusted_estimates, scoped_display_preferences)
 from platform_app.recipes import Save, StrictModel, encode, execute, lookup_operation, persist_document, read_recipe, save_recipe, uid
 
@@ -220,28 +219,13 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def set_trusted_estimates(payload: TrustedEstimates, actor=Depends(authenticate)):
         return save_trusted_estimates(engine, actor, payload)
 
-    @app.get("/api/measurements/accounting")
-    def accounting_preferences(actor=Depends(authenticate)):
-        with read_transaction(engine) as connection:
-            return read_accounting(connection, actor)
-
-    @app.post("/api/measurements/accounting")
-    def remember_accounting(payload: AccountingPreference, actor=Depends(authenticate)):
-        return save_accounting(engine, actor, payload)
-
-    @app.get("/api/measurements/evidence")
-    def measurement_evidence(food: str | None = Query(default=None, max_length=300), actor=Depends(authenticate)):
-        with read_transaction(engine) as connection:
-            return list_evidence(connection, actor, food)
+    from platform_app.measurement_routes import install as install_measurements
+    install_measurements(app, authenticate, engine)
 
     @app.get("/api/measurements/candidates")
     def measurement_candidates(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return recipe_candidates(connection, actor)
-
-    @app.post("/api/measurements/evidence")
-    def record_measurement_evidence(payload: ObservationInput, actor=Depends(authenticate)):
-        return save_evidence(engine, actor, payload)
 
     @app.post("/api/measurements/temperature")
     def convert_temperature(payload: Temperature, actor=Depends(authenticate)):
