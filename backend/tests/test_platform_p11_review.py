@@ -1,13 +1,10 @@
 from fractions import Fraction
-import json
 import sqlite3
 
 from fastapi.testclient import TestClient
 import pytest
 
 from platform_app.backup import create_platform_backup, stage_restore
-from platform_app.database import BASELINE, MIGRATION_2, MIGRATION_3, MIGRATION_4, open_database
-from platform_app.catalog_schema import MIGRATION_5
 from platform_app.ingredient_models import Amount
 from platform_app.ingredient_parser import interpret
 from platform_app.main import create_app
@@ -79,26 +76,22 @@ def test_sum_roundtrip_and_stale_revision(tmp_path):
     app.state.engine.dispose()
 
 
-def test_v5_preference_migration_and_backup(tmp_path):
-    db = tmp_path / "v5.sqlite"
-    with sqlite3.connect(db) as c:
-        for sql in (*BASELINE, *MIGRATION_2, *MIGRATION_3, *MIGRATION_4, *MIGRATION_5):
-            c.execute(sql)
-        c.execute("INSERT INTO households VALUES ('h')")
-        c.execute("INSERT INTO users VALUES ('u','h','alice','hash')")
-        for i, mode in enumerate(("metric", "us")):
-            envelope = json.dumps({"action": "display.personal_units", "result": mode})
-            c.execute("INSERT INTO observations VALUES (?,?,?,?,?,?)", (str(i), "h", "u", str(i), "display", envelope))
-    engine = open_database(db)
-    with engine.connect() as c:
-        assert c.exec_driver_sql("SELECT mode FROM personal_display_preferences WHERE user_id='u'").scalar_one() == "us"
-        assert c.exec_driver_sql("SELECT version FROM platform_version").scalar_one() == 17
-    engine.dispose()
+def test_last_display_mode_survives_restore(tmp_path):
+    db = tmp_path / "platform.sqlite"
+    app = create_app(db, "fixture")
+    with TestClient(app) as client:
+        response = client.post("/api/register", headers={"X-Registration-Code": "fixture"},
+                               json={"username": "alice", "password": "password123"})
+        auth = {"Authorization": "Bearer " + response.json()["token"]}
+        for mode in ("metric", "us"):
+            saved = client.post("/api/preferences/display", headers=auth, json={"operation_id": mode, "mode": mode})
+            assert saved.status_code == 200, saved.text
+    app.state.engine.dispose()
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 17
+    stage_restore(backup["manifest_path"], restored)
     with sqlite3.connect(restored) as c:
-        assert c.execute("SELECT mode FROM personal_display_preferences").fetchone()[0] == "us"
+        assert c.execute("SELECT mode FROM personal_display_preferences").fetchall() == [("us",)]
 
 
 @pytest.mark.parametrize("wording", ["1 cup plus 2 tbsp milk", "1 cup+2 tbsp milk"])

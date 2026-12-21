@@ -214,34 +214,11 @@ def test_recipe_packages_and_remembered_size_and_draft_dependencies(tmp_path):
         assert delete.status_code == 200
         assert client.post(url + "/groceries", headers=auth, json={"operation_id": "draft", "version": saved["version"]}).status_code == 410
         assert "dependent_grocery_drafts" not in client.get("/api/recipes/" + r["id"] + "/dependencies", headers=auth).json()
-def test_v9_migration_and_grocery_backup_restore(tmp_path):
-    import sqlite3
+def test_grocery_draft_survives_backup_and_restore(tmp_path):
     from platform_app.backup import create_platform_backup, stage_restore
-    from platform_app.database import open_database
 
     db = tmp_path / "platform.sqlite"
-    engine = open_database(db)
-    engine.dispose()
-    # Recreate the preceding schema without modifying any household installation.
-    with sqlite3.connect(db) as c:
-        from platform_app.learning_schema import LEARNING_TABLES
-        c.execute("DROP TRIGGER order_learning_observation")
-        for table in LEARNING_TABLES:
-            c.execute("DROP TABLE " + table)
-        for table in ("import_stages", "cook_records", "cook_reviews", "grocery_operations", "grocery_lists", "purchase_defaults"):
-            c.execute("DROP TABLE " + table)
-        c.execute("DROP TABLE conversions")
-        c.execute("DROP TABLE household_measurement_settings")
-        c.execute("DROP TABLE IF EXISTS recipe_view_overrides")
-        c.execute("DROP TABLE IF EXISTS recipe_view_preferences")
-        c.execute("DROP TABLE owned_job_grants")
-        c.execute("DROP TABLE owned_jobs")
-        c.execute("UPDATE platform_version SET version=9")
-    old_backup = create_platform_backup(db, tmp_path / "old-backups")
-    assert old_backup["manifest"]["platform_db_version"] == 9
-    staged = tmp_path / "staged.sqlite"
-    stage_restore(old_backup["manifest_path"], staged)
-    with TestClient(create_app(staged, "fixture")) as client:
+    with TestClient(create_app(db, "fixture")) as client:
         auth = register(client, "alice")
         r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
         url = "/api/recipes/" + r["id"] + "/cook-plan"
@@ -250,7 +227,7 @@ def test_v9_migration_and_grocery_backup_restore(tmp_path):
             "version": 0, "scale": "1", "selections": plan["selections"]}).json()
         draft = client.post(url + "/groceries", headers=auth,
             json={"operation_id": "draft", "version": saved["version"]}).json()
-        backup = create_platform_backup(staged, tmp_path / "new-backups")
+        backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
     stage_restore(backup["manifest_path"], restored)
     with TestClient(create_app(restored, "fixture")) as client:

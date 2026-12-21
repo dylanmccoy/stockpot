@@ -123,7 +123,7 @@ tests in [the test map](testing.md#choose-the-test).
 | [Stock and shopping](spec.md#tracking-and-purchases) | `stock_routes`, `stock`, `stock_check`, `groceries` | `StockPanel`, `GroceryDraftPanel` | P16–P18 |
 | [Actions, plans and cooks](engineering.md#active-behavior) | `engineering`, `cook_plan`, `cook_records` | `EngineeringEditor`, `CookPlanPanel`, `CookReviewPanel` | E01, P15, P19 |
 | [Learning and preferences](spec.md#learning-without-maintenance) | `observations`, `learning`, `learning_scoring` | `PreferencesPanel`, `QuickQuantity` | P25, P26, P29 |
-| [Persistence and recovery](architecture.md#persistence-and-integrity) | `database`, `persistence`, `backup` | Check the restored journey in its panel | P05, P26 |
+| [Persistence and recovery](architecture.md#persistence-and-integrity) | `database`, `schema`, `*_schema`, `persistence`, `backup` | Check the restored journey in its panel | F03, P05, P26 |
 
 ## Implement one behavior at a time
 
@@ -157,25 +157,62 @@ Apply only the sections below that the change touches.
 ### Schema changes
 
 [F03-D1](followups.md#decisions) applies while platform data is disposable.
-Only the [three existing PRs](tickets/README.md#schema-versions) use the
-transition sequence. [F03](tickets/F03.md) replaces it with direct creation.
+There is one current schema and no upgrade path. Startup, backup and restore
+share one check against the registered definitions.
 
-1. Check [F01](tickets/F01.md) for ownership and shared IDs. After F03, edit
-   the feature's definitions for tables, keys, indexes, constraints and seeds.
-   Register them once for fresh creation and compatibility checks. Leave
-   unrelated modules alone. No new migration number or historical backup map
-   is required. Preserve document, event and concurrency versions.
-2. Use an unused platform path per worktree when the schema changes. Rebuild
-   synthetic records through the current public operations. Never delete,
-   silently repair, overwrite or convert an existing database. Reject
-   incompatible files before writes. Keep household and v1 paths separate.
-3. Run [S18–S20](acceptance.md#shared-criteria) on the combined definitions.
-   Prove creation, populated restart and staged restore to a different path.
-   Compare actual records and references. Check incompatible and damaged
-   input leaves source and destination untouched.
-4. Before retaining real data, freeze the adopted schema. For subsequent
-   incompatible changes require versioned forward migrations, populated
-   upgrade tests and recovery with the matching build and backup.
+| Piece | Where |
+| --- | --- |
+| Definitions | `SCHEMA = Feature(ddl=…, seeds=…)` in the feature's `*_schema.py` |
+| Registration | One entry in `FEATURES` in [database.py](../../backend/platform_app/database.py) |
+| Creation and check | [schema.py](../../backend/platform_app/schema.py). Features never edit it |
+
+**Add a table**
+
+1. Check [the data model](data-model.md) for the owner and shared IDs.
+2. Add the `CREATE` statements to the owner's schema module. Copy a small one such as
+   [view_schema.py](../../backend/platform_app/view_schema.py) for a new feature.
+
+   ```python
+   from platform_app.schema import Feature
+
+   SCHEMA = Feature(ddl=(
+       """CREATE TABLE meals (
+           id TEXT PRIMARY KEY NOT NULL,
+           household_id TEXT NOT NULL REFERENCES households(id),
+           name TEXT NOT NULL
+       )""",
+       "CREATE INDEX meals_household ON meals(household_id)",
+   ))
+   ```
+
+3. For a new module, import it in `database.py` and add it once to `FEATURES`.
+   Place it after any table its triggers or seeds need. An existing module is already registered.
+4. Put rows that every installation needs in `seeds`, as `(insert SQL, values)`.
+   A seeded table needs an `id` column.
+
+**Change a column** · Edit its `CREATE TABLE` in place. Never write `ALTER TABLE`.
+
+**What follows from either edit**
+
+- The schema identity changes by itself. No number, table list or backup map to update.
+- Older files and backups are rejected unchanged. This includes formatting-only
+  SQL edits. Use an unused path per worktree and rebuild records through the
+  current public operations.
+- Never delete, repair, overwrite or convert an existing database. Keep
+  household and v1 paths separate.
+- Document, event, job and manifest versions stay as they are.
+
+**Prove it** · Run [S18–S20](acceptance.md#shared-criteria) on the combined definitions.
+Create, restart populated and restore to a different path. Compare actual records
+and references. [test_platform_f03.py](../../backend/tests/test_platform_f03.py)
+already checks the mechanism for every registered feature.
+
+**Before retaining real data** · All three are required.
+
+1. Freeze the adopted schema and its identity as the baseline.
+2. For each later incompatible change, write a versioned forward migration and
+   test it on a populated copy.
+3. Write and rehearse a recovery plan that pairs each backup with the build that made it.
 
 ### Browser changes
 

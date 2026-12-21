@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `9a28252`, **31 of 90 tickets merged**. F01 is in progress, 52 tickets are planned and six are deferred. **[F02](F02.md) is ready.**
+At `origin/main` `0981eea`, **32 of 90 tickets merged**. F03 is in progress, 51 tickets are planned and six are deferred. **[F02](F02.md) is ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row, the ready list and the [graph data](dependency-graph.html) together.
 
@@ -18,9 +18,9 @@ Run **F01 → F03 → F04** alongside **F02 → F05**. Each row starts with the 
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
-| [F01 — Map the target schema and shared contracts](F01.md) | P22A1a, E03A1, E02A1 | In progress · [#199](https://github.com/dylanmccoy/stockpot/pull/199) |
+| [F01 — Map the target schema and shared contracts](F01.md) | P22A1a, E03A1, E02A1 | Merged · #199 · `0981eea` |
 | [F02 — Share isolated platform test fixtures](F02.md) | P22A1a, E03A1, E02A1 | Planned |
-| [F03 — Create one fresh platform schema and validate restores](F03.md) | F01 | Planned |
+| [F03 — Create one fresh platform schema and validate restores](F03.md) | F01 | In progress · [#201](https://github.com/dylanmccoy/stockpot/pull/201) |
 | [F04 — Automate roadmap and evidence checks](F04.md) | F03 | Planned |
 | [F05 — Standardize retryable measurement writes and registration](F05.md) | F02 | Planned |
 
@@ -30,15 +30,15 @@ Follow the [two parallel queues](parallel-plan.md) once the foundation is comple
 
 ## Schema versions
 
-The table records the three merged changes after version 14. Keep their initialization steps in the order shown until [F03](F03.md) replaces the chain. Test each on a fresh, isolated path. No new ticket reserves a number.
+[F03](F03.md) replaced the numbered chain with direct creation. The table records the last three numbers for history. No ticket reserves a number.
 
 | Version | Ticket | State |
 | --- | --- | --- |
-| 15 | [P22A1a](P22A1a.md) | Transition only |
-| 16 | [E03A1](E03A1.md) | Transition only |
-| 17 | [E02A1](E02A1.md) | Transition only |
+| 15 | [P22A1a](P22A1a.md) | Consolidated by F03 |
+| 16 | [E03A1](E03A1.md) | Consolidated by F03 |
+| 17 | [E02A1](E02A1.md) | Consolidated by F03 |
 
-After F03 each feature owns its part of the [current schema](../implementation.md#schema-changes). Recreate disposable fixtures on unused paths when definitions change. Test restart and staged restore on the same schema. Introduce versioned migrations when data must be retained across schema changes.
+Each feature owns its part of the [current schema](../implementation.md#schema-changes). Recreate disposable fixtures on unused paths when definitions change. Test restart and staged restore on the same schema. Introduce versioned migrations when data must be retained across schema changes.
 
 ## Reading the splits
 

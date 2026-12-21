@@ -1,12 +1,11 @@
 """Catalog identity, privacy, direction and transaction boundaries."""
 import json
-import sqlite3
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from platform_app.backup import create_platform_backup, stage_restore
-from platform_app.database import BASELINE, MIGRATION_2, MIGRATION_3, MIGRATION_4, open_database
+from platform_app.database import open_database
 from platform_app.main import create_app
 
 
@@ -117,7 +116,7 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
     app.state.engine.dispose()
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restore.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 17
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == backup["manifest"]["platform_db_version"]
     restored_app = create_app(restored, "fixture")
     with TestClient(restored_app) as client:
         assert client.get("/api/catalog/foods/" + food["id"], headers=a).status_code == 401
@@ -136,16 +135,9 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
     restored_app.state.engine.dispose()
 
 
-def test_v4_migration_preserves_existing_data(tmp_path):
-    db = tmp_path / "old.sqlite"
-    with sqlite3.connect(db) as c:
-        for sql in (*BASELINE, *MIGRATION_2, *MIGRATION_3, *MIGRATION_4):
-            c.execute(sql)
-        c.execute("INSERT INTO households VALUES ('old')")
-    engine = open_database(db)
+def test_fresh_file_has_curated_foods(tmp_path):
+    engine = open_database(tmp_path / "fresh.sqlite")
     with engine.connect() as c:
-        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 17
-        assert c.execute(text("SELECT id FROM households")).scalar_one() == "old"
         assert c.execute(text("SELECT count(*) FROM foods WHERE status='curated'")).scalar_one() >= 10
     engine.dispose()
 

@@ -4,10 +4,10 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
+import pytest
 
 from platform_app import view_preferences
 
-from platform_app.database import open_database
 from platform_app.main import create_app
 
 
@@ -129,7 +129,6 @@ def test_a_fresh_install_reopens_saved_view_records(tmp_path):
         before = saved.json()
     def view_records():
         with sqlite3.connect(path) as conn:
-            assert conn.execute("SELECT version FROM platform_version").fetchall() == [(17,)]
             return (
                 conn.execute("SELECT user_id, version, format FROM recipe_view_preferences").fetchall(),
                 conn.execute("SELECT user_id, recipe_id, format FROM recipe_view_overrides").fetchall(),
@@ -271,21 +270,11 @@ def test_failure_after_the_first_write_rolls_back_every_effect(tmp_path, monkeyp
         assert effects(path) == before
 
 
-def test_migration_17_preserves_rows_and_creates_view_tables(tmp_path):
+def test_view_tables_start_empty(tmp_path):
     path = tmp_path / "platform.sqlite"
     with TestClient(create_app(path, "fixture")) as client:
-        headers = register(client, "alice")
-        recipe = create_recipe(client, headers)
+        create_recipe(client, register(client, "alice"))
     with sqlite3.connect(path) as conn:
-        conn.execute("DROP TABLE recipe_view_overrides")
-        conn.execute("DROP TABLE recipe_view_preferences")
-        conn.execute("UPDATE platform_version SET version = 16")
-    engine = open_database(path)
-    engine.dispose()
-    with sqlite3.connect(path) as conn:
-        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 17
-        assert conn.execute("SELECT count(*) FROM users").fetchone()[0] == 1
-        assert conn.execute("SELECT id FROM recipes").fetchall() == [(recipe["id"],)]
         assert conn.execute("SELECT count(*) FROM recipe_view_preferences").fetchone()[0] == 0
         assert conn.execute("SELECT count(*) FROM recipe_view_overrides").fetchone()[0] == 0
 
@@ -310,8 +299,8 @@ def test_reading_views_creates_no_effects(tmp_path):
         assert snapshot() == before
 
 
-def test_backup_inspection_requires_view_tables_only_from_version_17(tmp_path):
-    from platform_app.backup import RestoreError, _inspect_sqlite
+def test_backup_requires_the_view_tables(tmp_path):
+    from platform_app.backup import BackupError, create_platform_backup
 
     path = tmp_path / "platform.sqlite"
     with TestClient(create_app(path, "fixture")) as client:
@@ -319,16 +308,8 @@ def test_backup_inspection_requires_view_tables_only_from_version_17(tmp_path):
     with sqlite3.connect(path) as conn:
         conn.execute("DROP TABLE recipe_view_overrides")
         conn.execute("DROP TABLE recipe_view_preferences")
-        conn.execute("UPDATE platform_version SET version = 16")
-    assert _inspect_sqlite(path)["platform_db_version"] == 16
-    with sqlite3.connect(path) as conn:
-        conn.execute("UPDATE platform_version SET version = 17")
-    try:
-        _inspect_sqlite(path)
-    except RestoreError as exc:
-        assert "recipe_view" in str(exc)
-    else:
-        raise AssertionError("a version 17 backup without view tables must be rejected")
+    with pytest.raises(BackupError, match="recipe_view"):
+        create_platform_backup(path, tmp_path / "backups")
 
 
 def test_view_preferences_survive_backup_and_staged_restore(tmp_path):
@@ -346,7 +327,7 @@ def test_view_preferences_survive_backup_and_staged_restore(tmp_path):
     app.state.engine.dispose()
     backup = create_platform_backup(db, tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 17
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == backup["manifest"]["platform_db_version"]
     with sqlite3.connect(restored) as conn:
         assert conn.execute("SELECT version, format FROM recipe_view_preferences").fetchall() == [(2, "engineering")]
         assert conn.execute("SELECT recipe_id, format FROM recipe_view_overrides").fetchall() == [(recipe["id"], "traditional")]

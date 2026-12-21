@@ -1,6 +1,5 @@
-"""Immutable seed data for migration 5."""
+"""Curated foods that every installation starts with."""
 from platform_app.catalog_values import key
-from platform_app.persistence import execute
 
 # Stable identifiers are independent of household data and display labels.
 SEED_VERSION = "2026-12-1"
@@ -28,20 +27,15 @@ RELATIONS = (("yellow-onion", "onion"), ("red-onion", "onion"),
              ("unsalted-butter", "butter"), ("all-purpose-flour", "flour"),
              ("heavy-cream", "cream"))
 
-
-def seed(connection):
-    for slug, name in CATEGORIES:
-        execute(connection, "INSERT INTO food_categories(id, household_id, name, normalized) VALUES (:id,NULL,:name,:key)",
-                id="category:" + slug, name=name, key=key(name))
-    for slug, name, form, category in FOODS:
-        execute(connection, """INSERT INTO foods(id, household_id, name, normalized, form, category_id, status)
-            VALUES (:id,NULL,:name,:key,:form,:category,'curated')""", id="food:" + slug,
-            name=name, key=key(name), form=form, category="category:" + category)
-    for alias, target in ALIASES:
-        execute(connection, "INSERT INTO food_aliases VALUES (:id,NULL,:food,:name,:key)",
-                id="alias:" + key(alias), food="food:" + target, name=alias, key=key(alias))
-    for specific, generic in RELATIONS:
-        execute(connection, """INSERT INTO food_relations(id, household_id, source_id, target_id, kind, note)
-            VALUES (:id,NULL,:source,:target,'satisfies','Curated specific-to-generic relationship')""",
-            id="relation:" + specific, source="food:" + specific, target="food:" + generic)
-
+SEEDS = (
+    *(("INSERT INTO food_categories(id, household_id, name, normalized) VALUES (?,NULL,?,?)",
+       ("category:" + slug, name, key(name))) for slug, name in CATEGORIES),
+    *(("""INSERT INTO foods(id, household_id, name, normalized, form, category_id, status)
+        VALUES (?,NULL,?,?,?,?,'curated')""",
+       ("food:" + slug, name, key(name), form, "category:" + category)) for slug, name, form, category in FOODS),
+    *(("INSERT INTO food_aliases(id, household_id, food_id, name, normalized) VALUES (?,NULL,?,?,?)",
+       ("alias:" + key(alias), "food:" + target, alias, key(alias))) for alias, target in ALIASES),
+    *(("""INSERT INTO food_relations(id, household_id, source_id, target_id, kind, note)
+        VALUES (?,NULL,?,?,'satisfies','Curated specific-to-generic relationship')""",
+       ("relation:" + specific, "food:" + specific, "food:" + generic)) for specific, generic in RELATIONS),
+)

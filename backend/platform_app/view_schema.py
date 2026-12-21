@@ -1,8 +1,7 @@
-"""Version 17 personal recipe view defaults and per-recipe overrides."""
+"""Personal recipe view defaults and per-recipe overrides."""
+from platform_app.schema import Feature
 
-VIEW_TABLES = frozenset({"recipe_view_preferences", "recipe_view_overrides"})
-
-MIGRATION_17 = (
+SCHEMA = Feature(ddl=(
     """CREATE TABLE recipe_view_preferences (
         user_id TEXT PRIMARY KEY REFERENCES users(id),
         version INTEGER NOT NULL CHECK(version >= 1),
@@ -14,5 +13,4 @@ MIGRATION_17 = (
         format TEXT NOT NULL CHECK(format IN ('traditional','engineering')),
         PRIMARY KEY(user_id, recipe_id)
     )""",
-    "UPDATE platform_version SET version = 17",
-)
+))

@@ -1,6 +1,7 @@
-"""Forward-only stock migration."""
-STOCK_TABLES = frozenset({"stock_settings", "stock_balances", "stock_changes", "stock_operations"})
-MIGRATION_9 = (
+"""Stock balances, their ledger and tap water."""
+from platform_app.schema import Feature
+
+SCHEMA = Feature(ddl=(
     """CREATE TABLE stock_settings (
         household_id TEXT NOT NULL REFERENCES households(id), scope TEXT NOT NULL CHECK(scope IN ('food','category')),
         target TEXT NOT NULL, mode TEXT CHECK(mode IN ('quantity','presence','always','untracked')),
@@ -25,7 +26,7 @@ MIGRATION_9 = (
     """CREATE TABLE stock_operations (actor_id TEXT NOT NULL REFERENCES users(id),
         operation_id TEXT NOT NULL, payload_hash TEXT NOT NULL, response TEXT NOT NULL,
         PRIMARY KEY(actor_id,operation_id))""",
-    """INSERT INTO foods(id,household_id,name,normalized,form,category_id,status)
-       VALUES ('food:tap-water',NULL,'Tap water','tap water','',NULL,'curated')""",
-    "UPDATE platform_version SET version=9",
-)
+), seeds=(
+    ("""INSERT INTO foods(id,household_id,name,normalized,form,category_id,status)
+        VALUES (?,NULL,?,?,'',NULL,'curated')""", ("food:tap-water", "Tap water", "tap water")),
+))

@@ -3,10 +3,9 @@
 `import_id` has no foreign key: a queued job must still be cancellable after its
 import is deleted.
 """
+from platform_app.schema import Feature
 
-STAGE_TABLES = frozenset({"import_stages"})
-
-MIGRATION_12 = (
+SCHEMA = Feature(ddl=(
     """CREATE TABLE import_stages (
         id TEXT PRIMARY KEY NOT NULL,
         household_id TEXT NOT NULL REFERENCES households(id),
@@ -42,5 +41,4 @@ MIGRATION_12 = (
     )""",
     "CREATE INDEX import_stages_due ON import_stages(next_at)",
     "CREATE INDEX import_stages_import ON import_stages(import_id, task)",
-    "UPDATE platform_version SET version = 12",
-)
+))

@@ -1,6 +1,7 @@
-"""Grocery drafts and purchase defaults. Forward-only migration 10."""
-GROCERY_TABLES = frozenset({"grocery_lists", "purchase_defaults", "grocery_operations"})
-MIGRATION_10 = (
+"""Grocery drafts, purchase defaults and their receipts."""
+from platform_app.schema import Feature
+
+SCHEMA = Feature(ddl=(
     """CREATE TABLE grocery_lists (
         id TEXT PRIMARY KEY, household_id TEXT NOT NULL REFERENCES households(id),
         actor_id TEXT NOT NULL REFERENCES users(id), recipe_id TEXT NOT NULL REFERENCES recipes(id),
@@ -15,5 +16,4 @@ MIGRATION_10 = (
         actor_id TEXT NOT NULL REFERENCES users(id), operation_id TEXT NOT NULL,
         payload_hash TEXT NOT NULL, response TEXT NOT NULL, list_id TEXT,
         PRIMARY KEY(actor_id,operation_id))""",
-    "UPDATE platform_version SET version=10",
-)
+))
