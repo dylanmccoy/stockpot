@@ -1,0 +1,14 @@
+Role: **criteria reviewer**, before any code exists.
+
+Follow "Criteria and Ready check" in docs/platform/implementation.md. Return the
+exact Markdown to apply to the ticket: criteria, applicable shared criteria,
+exclusions with reasons, and Ready check details. Keep every requirement already
+in the ticket.
+
+A smaller model implements this ticket. If the audit row says **Guided**, add an
+implementation plan that settles the difficult decisions for it:
+
+- the tricky contract, with exact fields and ownership
+- one failure fixture with exact expected results
+- acceptance groups in the order to build them, with the first failing test and
+  existing code to copy for each
