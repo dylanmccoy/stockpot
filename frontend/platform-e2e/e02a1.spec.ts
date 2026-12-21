@@ -185,6 +185,7 @@ for (const screen of [
         "true",
       );
       await press(button("Engineering"));
+      if (screen.touch) await press(button("Table"));
       await expect(region).toBeVisible();
       await expect(page.getByRole("status")).toContainText("this reading only");
       expect(await rowNames(table)).toEqual([
@@ -228,6 +229,7 @@ for (const screen of [
       ])
         await expect(page.getByText(note)).toBeVisible();
       await press(button("Engineering"));
+      if (screen.touch) await press(button("Table"));
       await expect(table).toContainText("Plan: 250 g flour");
       await expect(table).toContainText("Plan: 400 ml oat milk (substitute)");
       await expect(table).toContainText("Plan: Omitted");
@@ -272,6 +274,7 @@ for (const screen of [
         "true",
       );
       await press(button("Engineering"));
+      if (screen.touch) await press(button("Table"));
       await press(button("Save for this recipe"));
       await expect(
         page.getByText("Saved for this recipe: Engineering."),
@@ -288,9 +291,11 @@ for (const screen of [
         "true",
       );
       await press(button("Engineering"));
+      if (screen.touch) await press(button("Table"));
       await press(button("Make this my default"));
       await expect(page.getByText("Your default: Engineering.")).toBeVisible();
       await open(page, "Pancakes");
+      if (screen.touch) await press(button("Table"));
       await expect(table).toBeVisible();
 
       const unchanged = await request.get(
@@ -306,12 +311,14 @@ for (const screen of [
       await expect(table).toContainText("Plan: 375 g flour");
       await press(button("History and lifecycle"));
       await press(button("Close history"));
+      if (screen.touch) await press(button("Table"));
       await expect(table).toContainText("Plan: 250 g flour");
 
       // Reordering in the editor moves the rows; actions keep their ingredient.
       await press(page.getByRole("button", { name: /Edit recipe/ }));
       await page.getByRole("button", { name: "Move up" }).nth(1).press("Enter");
       await page.getByRole("button", { name: "Save recipe" }).press("Enter");
+      if (screen.touch) await press(button("Table"));
       await expect(table).toBeVisible();
       expect((await rowNames(table)).slice(0, 2)).toEqual([
         "125 g flour",

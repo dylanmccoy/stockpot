@@ -245,6 +245,16 @@ export function RecipeFormat({
     };
   }, [recipe.id, recipe.revision_id, !!graph]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const shown = temporary ?? (view?.effective ?? "traditional");
+  useEffect(() => {
+    if (shown !== "engineering") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setSelection(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [shown]);
+
   if (!graph) return <>{children(() => null)}</>;
 
   const current = plan ?? savedPlan;
@@ -289,8 +299,6 @@ export function RecipeFormat({
     );
   }
 
-  const saved: Format = view?.effective ?? "traditional";
-  const shown = temporary ?? saved;
   const effectiveLayout: "table" | "vertical" =
     layoutChoice === "auto" ? (narrow ? "vertical" : "table") : layoutChoice;
   const toggleGroup = (groupId: string) =>
@@ -310,14 +318,6 @@ export function RecipeFormat({
         : `[data-reference-use="${CSS.escape(`${prev.source}:${prev.id}:${prev.actionId}:${prev.position}`)}"]`;
     (document.querySelector(selector) as HTMLElement | null)?.focus();
   };
-  useEffect(() => {
-    if (shown !== "engineering") return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) setSelection(null);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [shown]);
   const traceStatus = (() => {
     if (!selection || !graph) return null;
     if (selection.kind === "ingredient") {
@@ -389,7 +389,7 @@ export function RecipeFormat({
     if (view)
       void save({ version: view.version, ...body }, crypto.randomUUID());
   };
-  const temporaryOnly = !!view && shown !== saved;
+  const temporaryOnly = !!view && shown !== (view?.effective ?? "traditional");
 
   return (
     <>

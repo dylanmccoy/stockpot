@@ -485,12 +485,12 @@ test("layout switch shows vertical stages and retains the trace", async () => {
   expect(await screen.findByRole("table")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }));
   expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Vertical", exact: true }));
+  await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.getByRole("region", { name: "Vertical stages" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article")).toHaveTextContent("In trace");
-  expect(screen.getByRole("button", { name: "Vertical", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await user.click(screen.getByRole("button", { name: "Table", exact: true }));
+  expect(screen.getByRole("button", { name: /^Vertical$/ })).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: /^Table$/ }));
   expect(screen.getByRole("table")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article")).toHaveTextContent("In trace");
 });
@@ -527,7 +527,7 @@ test("switching formats retains the trace and layout", async () => {
   const user = userEvent.setup();
   show({ recipe: carbonaraRecipe() });
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
-  await user.click(screen.getByRole("button", { name: "Vertical", exact: true }));
+  await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   await user.click(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }));
   await user.click(screen.getByRole("button", { name: "Traditional" }));
   await user.click(screen.getByRole("button", { name: "Engineering" }));
@@ -576,8 +576,8 @@ test("rests and waits survive switching layouts", async () => {
   const table = await screen.findByRole("table");
   expect(table).toHaveTextContent("Rest batter 5 minutes.");
   expect(table.querySelectorAll(".engineering-idle")).toHaveLength(3);
-  await user.click(screen.getByRole("button", { name: "Vertical", exact: true }));
+  await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(screen.getByRole("region", { name: "Vertical stages" })).toHaveTextContent("Rest batter 5 minutes.");
-  await user.click(screen.getByRole("button", { name: "Table", exact: true }));
+  await user.click(screen.getByRole("button", { name: /^Table$/ }));
   expect(await screen.findByRole("table")).toHaveTextContent("Rest batter 5 minutes.");
 });

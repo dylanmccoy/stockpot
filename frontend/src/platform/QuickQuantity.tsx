@@ -65,14 +65,13 @@ export function QuickQuantity({ line, index, recipe, onRefresh, onUnauthorized }
       setError(e instanceof Error ? e.message : "Conversion failed");
     } finally { if (id === sequence.current) setBusy(false); }
   }
-  return <div className="quick-quantity">
+  return <div className="quick-quantity" onKeyDown={e => { if (open && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); requestAnimationFrame(() => controlButton.current?.focus()); } }}>
     <button ref={controlButton} type="button" className="quantity-control" aria-expanded={open}
       aria-label={"Convert quantity for " + line.text + " (ingredient " + (index + 1) + ")"}
       onClick={() => { focusOnOpen.current = !open; setOpen(!open); if (!open && !values.length && !busy) void convert(mode, units); if (open) requestAnimationFrame(() => controlButton.current?.focus()); }}>
       {amount ? amountLabel(amount) : "Quantity"} · Convert
     </button>
-    {open && <section ref={controls} aria-label={"Quick conversion for ingredient " + (index + 1)} aria-busy={busy}
-      onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); requestAnimationFrame(() => controlButton.current?.focus()); } }}>
+    {open && <section ref={controls} aria-label={"Quick conversion for ingredient " + (index + 1)} aria-busy={busy}>
       <p>Original · {line.text}</p>
       <label>Quick display units<select value={mode} onChange={e => void convert(e.target.value as UnitMode, {})}>
         <option value="original">Original</option><option value="metric">Metric</option><option value="us">US</option>

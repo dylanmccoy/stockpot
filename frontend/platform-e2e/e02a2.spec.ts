@@ -1,0 +1,314 @@
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { apiUrl } from "./api-url";
+
+const shots = process.env.E02A2_SHOTS;
+
+function line(id: string, text: string, food: string, value: string, unit: string, group: string) {
+  return {
+    id: "temp:" + id,
+    text,
+    group: "temp:" + group,
+    interpretation: {
+      requirements: [
+        { choices: [{ food, amount: { value, unit } }] },
+      ],
+    },
+  };
+}
+
+function carbonara() {
+  const act = (id: string, label: string, step_id: string, extra: object) => ({
+    id,
+    step_id: "temp:" + step_id,
+    label,
+    prerequisites: [],
+    inputs: [],
+    outputs: [],
+    ...extra,
+  });
+  return {
+    title: "Carbonara",
+    ingredient_groups: [
+      { id: "temp:pasta", title: "Pasta" },
+      { id: "temp:sauce", title: "Sauce" },
+      { id: "temp:topping", title: "Topping" },
+    ],
+    ingredients: [
+      line("pancetta", "100 g pancetta", "pancetta", "100", "g", "pasta"),
+      line("spaghetti", "200 g spaghetti", "spaghetti", "200", "g", "pasta"),
+      line("yolks", "80 g egg yolks", "egg yolks", "80", "g", "sauce"),
+      line("parm1", "50 g parmesan", "parmesan", "50", "g", "sauce"),
+      line("parm2", "50 g parmesan", "parmesan", "50", "g", "topping"),
+    ],
+    steps: [
+      { id: "temp:s-crisp", text: "Crisp the pancetta. Reserve the fat [B]." },
+      { id: "temp:s-boil", text: "Boil the spaghetti. Reserve pasta water [A]." },
+      { id: "temp:s-toss", text: "Toss the spaghetti with the pancetta and [B]." },
+      { id: "temp:s-whisk", text: "Whisk the yolks and parmesan." },
+      { id: "temp:s-emulsify", text: "Emulsify with [A]." },
+      { id: "temp:s-bake", text: "Bake the remaining parmesan." },
+      { id: "temp:s-serve", text: "Serve at once." },
+    ],
+    engineering: {
+      complete: true,
+      totals: [
+        { ingredient_id: "temp:pancetta", quantity: "100", unit: "g" },
+        { ingredient_id: "temp:spaghetti", quantity: "200", unit: "g" },
+        { ingredient_id: "temp:yolks", quantity: "80", unit: "g" },
+        { ingredient_id: "temp:parm1", quantity: "50", unit: "g" },
+        { ingredient_id: "temp:parm2", quantity: "50", unit: "g" },
+      ],
+      actions: [
+        act("crisp", "Crisp pancetta", "s-crisp", {
+          inputs: [{ source: "ingredient", source_id: "temp:pancetta", quantity: "100" }],
+          outputs: [
+            { id: "bits", label: "Crisped pancetta" },
+            { id: "fat", label: "Pancetta fat", quantity: "30", unit: "g", reference: "B" },
+          ],
+        }),
+        act("boil", "Boil spaghetti", "s-boil", {
+          inputs: [{ source: "ingredient", source_id: "temp:spaghetti", quantity: "200" }],
+          outputs: [
+            { id: "drained", label: "Drained spaghetti" },
+            { id: "water", label: "Pasta water", quantity: "150", unit: "ml", reference: "A" },
+          ],
+        }),
+        act("toss", "Toss spaghetti", "s-toss", {
+          inputs: [
+            { source: "output", source_id: "drained" },
+            { source: "output", source_id: "bits" },
+            { source: "output", source_id: "fat", quantity: "30", reference: "B" },
+          ],
+          outputs: [{ id: "toss-out", label: "Tossed spaghetti" }],
+        }),
+        act("whisk", "Whisk sauce", "s-whisk", {
+          inputs: [
+            { source: "ingredient", source_id: "temp:yolks", quantity: "80" },
+            { source: "ingredient", source_id: "temp:parm1", quantity: "50" },
+          ],
+          outputs: [{ id: "sauce", label: "Sauce" }],
+        }),
+        act("emulsify", "Emulsify sauce", "s-emulsify", {
+          inputs: [
+            { source: "output", source_id: "toss-out" },
+            { source: "output", source_id: "sauce" },
+            { source: "output", source_id: "water", quantity: "150", reference: "A" },
+          ],
+        }),
+        act("bake", "Bake crisps", "s-bake", {
+          prerequisites: ["whisk"],
+          inputs: [{ source: "ingredient", source_id: "temp:parm2", quantity: "50" }],
+        }),
+      ],
+    },
+  };
+}
+
+async function signUp(page: Page, name: string) {
+  await page.goto("/platform.html");
+  await page.getByLabel("Username").fill(name);
+  await page.getByLabel("Password").fill("password123");
+  await page.getByLabel("Registration code").fill("p01-fixture");
+  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
+  return page.evaluate(() => sessionStorage.getItem("platform-token"));
+}
+
+async function openEngineering(page: Page, title = "Carbonara") {
+  await page.reload();
+  await page.getByRole("button", { name: "Load library" }).press("Enter");
+  await page.getByRole("button", { name: title }).press("Enter");
+  await expect(page.getByRole("button", { name: "Save for this recipe" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Engineering", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Engineering", exact: true }).press("Enter");
+  await expect(page.getByRole("group", { name: "Layout" })).toBeVisible();
+}
+
+async function createCarbonara(request: APIRequestContext, token: string, operation: string) {
+  const created = await request.post(apiUrl + "/api/recipes", {
+    headers: { Authorization: "Bearer " + token },
+    data: { operation_id: operation, document: carbonara() },
+  });
+  expect(created.status()).toBe(201);
+  return created.json();
+}
+
+async function saveScale2(page: Page) {
+  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
+  const panel = page.getByRole("region", { name: "Cooking plan" });
+  await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
+  await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
+  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+}
+
+const inViewport = async (locator: Locator, page: Page) => {
+  const box = await locator.boundingBox();
+  if (!box) return false;
+  const viewport = page.viewportSize()!;
+  return box.y >= 0 && box.y + box.height <= viewport.height;
+};
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("follows a reserve and returns by keyboard", async ({ page, request }) => {
+    const token = await signUp(page, `e02a2_kb_${Date.now()}`);
+    await createCarbonara(request, token, "e02a2-kb");
+    await openEngineering(page);
+    await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+    await saveScale2(page);
+    await expect(page.getByRole("article", { name: "Boil spaghetti" })).toContainText("Pasta water · 300 ml");
+    await expect(page.getByRole("article", { name: "Emulsify sauce" })).toContainText("Pasta water from Boil spaghetti · 300 ml");
+    const source = page.getByRole("button", { name: "[A] to Emulsify sauce" });
+    const destination = page.getByRole("button", { name: "[A] from Boil spaghetti" });
+    expect(await inViewport(destination, page)).toBe(false);
+    await source.press("Enter");
+    await expect(destination).toBeFocused();
+    expect(await inViewport(destination, page)).toBe(true);
+    await expect(destination).toHaveAttribute("aria-current", "true");
+    await expect(source).toHaveAttribute("aria-current", "true");
+    await expect(page.getByRole("button", { name: "[B] to Toss spaghetti" })).not.toHaveAttribute("aria-current");
+    await destination.press("Enter");
+    await expect(source).toBeFocused();
+    expect(await inViewport(source, page)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(page.getByText(/Tracing/)).toHaveCount(0);
+    if (shots) await page.screenshot({ path: `${shots}/phone-vertical.png` });
+  });
+
+  test("reads by touch, clears, switches layout and collapses a group", async ({ page, request }) => {
+    const token = await signUp(page, `e02a2_touch_${Date.now()}`);
+    await createCarbonara(request, token, "e02a2-touch");
+    await openEngineering(page);
+    await page.getByRole("button", { name: "[A] to Emulsify sauce" }).tap();
+    await expect(page.getByRole("button", { name: "[A] from Boil spaghetti" })).toBeFocused();
+    await page.getByRole("button", { name: "[A] from Boil spaghetti" }).tap();
+    await expect(page.getByRole("button", { name: "[A] to Emulsify sauce" })).toBeFocused();
+    await page.getByRole("button", { name: "Clear trace" }).tap();
+    await expect(page.getByText(/Tracing/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Table", exact: true }).tap();
+    await expect(page.getByRole("table")).toBeVisible();
+    await page.getByRole("button", { name: "Sauce (2)" }).tap();
+    await expect(page.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("heading", { name: /^Whisk sauce/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Emulsify sauce/ })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
+
+  test("layout follows width and keeps trace and scale", async ({ page, request }) => {
+    const token = await signUp(page, `e02a2_layout_${Date.now()}`);
+    await createCarbonara(request, token, "e02a2-layout");
+    await openEngineering(page);
+    await saveScale2(page);
+    await page.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }).tap();
+    await expect(page.getByText(/Tracing 50 g parmesan/)).toBeVisible();
+    await page.setViewportSize({ width: 768, height: 900 });
+    await expect(page.getByRole("table")).toBeVisible();
+    await expect(page.getByText(/Tracing 50 g parmesan/)).toBeVisible();
+    await expect(page.getByRole("article", { name: "Emulsify sauce" })).toContainText("Pasta water from Boil spaghetti · 300 ml");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(page.getByRole("table")).toBeVisible();
+    await page.getByRole("button", { name: "Vertical", exact: true }).tap();
+    await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+    await page.getByRole("button", { name: "Auto", exact: true }).tap();
+    await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+    await page.getByRole("button", { name: "Table", exact: true }).tap();
+    const region = page.getByRole("region", { name: "Scrollable engineering table" });
+    await region.scrollIntoViewIfNeeded();
+    expect(await region.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    if (shots) await page.screenshot({ path: `${shots}/phone-table.png` });
+  });
+
+  test("quantity details keep the trace and the checked row", async ({ page, request }) => {
+    const token = await signUp(page, `e02a2_qq_${Date.now()}`);
+    await createCarbonara(request, token, "e02a2-qq");
+    await openEngineering(page);
+    await saveScale2(page);
+    const panel = page.getByRole("region", { name: "Cooking plan" });
+    await panel.getByLabel("Boil the spaghetti. Reserve pasta water [A].").check();
+    await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
+    await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+    await page.getByRole("button", { name: "Table", exact: true }).tap();
+    await page.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }).tap();
+    await expect(page.getByText(/Tracing 50 g parmesan/)).toBeVisible();
+    const quantity = page.getByRole("button", { name: "Convert quantity for 200 g spaghetti (ingredient 2)" });
+    await quantity.tap();
+    await expect(page.getByText("Original · 200 g spaghetti")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(quantity).toBeFocused();
+    await expect(page.getByRole("article", { name: "Whisk sauce" })).toContainText("In trace");
+    await expect(panel.getByLabel("Boil the spaghetti. Reserve pasta water [A].")).toBeChecked();
+  });
+
+  test("reading writes nothing and adds no shopping demand", async ({ page, request }) => {
+    const token = await signUp(page, `e02a2_read_${Date.now()}`);
+    const recipe = await createCarbonara(request, token, "e02a2-read");
+    await openEngineering(page);
+    await saveScale2(page);
+    const writes: string[] = [];
+    page.on("request", (req) => {
+      if (!["GET", "HEAD"].includes(req.method())) writes.push(req.method() + " " + req.url());
+    });
+    await page.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }).tap();
+    await page.getByRole("button", { name: "[A] to Emulsify sauce" }).tap();
+    await page.getByRole("button", { name: "Vertical", exact: true }).tap();
+    await page.getByRole("button", { name: "Table", exact: true }).tap();
+    await page.getByRole("button", { name: "Sauce (2)" }).tap();
+    await expect(page.getByText(/Tracing/)).toBeVisible();
+    expect(writes).toEqual([]);
+    const after = await request.get(apiUrl + "/api/recipes/" + recipe.id, { headers: { Authorization: "Bearer " + token } });
+    expect((await after.json()).revision_id).toBe(recipe.revision_id);
+    await page.getByRole("button", { name: "Create or open grocery draft" }).press("Enter");
+    const draft = page.getByLabel("Grocery draft");
+    await expect(draft).toBeVisible();
+    await expect(draft).not.toContainText("Pasta water");
+    await expect(draft).not.toContainText("Pancetta fat");
+    await expect(draft).toContainText("pancetta");
+  });
+
+  test("large text keeps every row reachable without page overflow", async ({ page, request }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    const token = await signUp(page, `e02a2_zoom_${Date.now()}`);
+    await createCarbonara(request, token, "e02a2-zoom");
+    await openEngineering(page);
+    await expect(page.getByRole("region", { name: "Vertical stages" })).toBeVisible();
+    for (const label of ["Crisp pancetta", "Boil spaghetti", "Toss spaghetti", "Whisk sauce", "Emulsify sauce", "Bake crisps"]) {
+      await page.getByRole("heading", { name: new RegExp("^" + label) }).scrollIntoViewIfNeeded();
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await page.getByRole("button", { name: "Table", exact: true }).tap();
+    await expect(page.getByRole("table")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    if (shots) await page.screenshot({ path: `${shots}/zoom-320.png` });
+  });
+});
+
+test("desktop vertical override shows every action with inputs", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const token = await signUp(page, `e02a2_desktop_${Date.now()}`);
+  await createCarbonara(request, token, "e02a2-desktop");
+  await openEngineering(page);
+  await expect(page.getByRole("table")).toBeVisible();
+  await page.getByRole("button", { name: "Vertical", exact: true }).press("Enter");
+  const region = page.getByRole("region", { name: "Vertical stages" });
+  await expect(region).toBeVisible();
+  for (const label of ["Crisp pancetta", "Boil spaghetti", "Toss spaghetti", "Whisk sauce", "Emulsify sauce", "Bake crisps"]) {
+    await expect(region.getByRole("heading", { name: new RegExp("^" + label) })).toBeVisible();
+  }
+  await expect(region).toContainText("Pasta water from Boil spaghetti");
+  await expect(region).toContainText("Sauce from Whisk sauce");
+  await expect(region).toContainText("Serve at once.");
+  if (shots) await page.screenshot({ path: `${shots}/desktop-vertical.png` });
+});
