@@ -37,6 +37,17 @@ STATUSES = (PLANNED, IN_PROGRESS, MERGED, DEFERRED)
 ID = r"[A-Z]\d{2}(?:[A-Z](?:\d+[a-z]?)?)?"
 SHA = r"[0-9a-f]{7,40}"
 ROW_HEADING = "| Ticket | Direct prerequisites | Status |"
+PR = r"\[?#(?P<pr>\d+)(?:\]\([^)\s]+\))?"
+STATUS = re.compile(
+    rf"(?P<label>{'|'.join(STATUSES)})(?:(?<=Deferred) within this backlog)?"
+    rf"(?: · {PR})?(?: · `(?P<sha>{SHA})`)?"
+)
+OLD_STATUS = re.compile(rf"(?P<label>Merged) \(PR #(?P<pr>\d+), `(?P<sha>{SHA})`\)")
+# A header may then say where its evidence is and which ticket or section it belongs to.
+HEADER_TAIL = re.compile(
+    r"(?: \((?:see|combined) (?:[^()]|\([^()]*\))*\))?"
+    r"(?: · (?:Part of )?\[[^#\]]+\]\([^)\s]+\))*$"
+)
 ROW = re.compile(rf"\| \[({ID}) — (.+?)\]\(([^)]+)\) \| ([^|]+) \| ([^|]+) \|\s*$")
 
 
@@ -61,16 +72,12 @@ class Status:
         A status with any other wording keeps its full text, so it matches nothing.
         """
         text = text.strip()
-        first, *rest = re.split(r" · | (?=\(PR #)", text)
-        label = first.removesuffix(" within this backlog")
-        pr = re.search(r"#(\d+)\b", text)
-        sha = re.search(rf"`({SHA})`", text)
-        plain_sha = any(
-            re.match(rf"(?:\(PR #\d+, )?`{SHA}`(?:\)|$| \()", part) for part in rest
-        )
-        if label not in STATUSES or (sha and not plain_sha):
-            label = text
-        return cls(label, int(pr[1]) if pr else None, sha[1] if sha else None)
+        match = STATUS.fullmatch(text) or OLD_STATUS.fullmatch(text)
+        if match:
+            label, pr, sha = match["label"], match["pr"], match["sha"]
+            if label == MERGED or not sha and (label == IN_PROGRESS or not pr):
+                return cls(label, int(pr) if pr else None, sha)
+        return cls(text, None, None)
 
 
 @dataclass
@@ -138,7 +145,7 @@ class Ticket:
         if heading := re.search(rf"^# ({ID})\b", text, re.M):
             ticket.heading_id = heading[1]
         if status := re.search(r"^\*\*Status\*\* · (.+)$", text, re.M):
-            ticket.status = Status.read(status[1])
+            ticket.status = Status.read(HEADER_TAIL.sub("", status[1].strip()))
         if needs := re.search(r"^\*\*Depends on\*\* · (.+)$", text, re.M):
             ticket.needs = list(dict.fromkeys(re.findall(rf"\b{ID}\b", needs[1])))
         return ticket
@@ -558,61 +565,61 @@ BULLET = r"(?:[-*+]|\d+[.)])"
 BOX = re.compile(rf"([\s>]*){BULLET}\s+\[([ xX])\]\s+(.*)")
 CRITERION = re.compile(rf"({ID}-[AS]\d+)\b")
 ONE_ID = rf"{PREFIX}([AS])(\d+)(?:\s*(?:–|-|to)\s*{PREFIX}[AS]?(\d+))?"
+# The same pattern without capture groups, so it can repeat inside another one.
 UNGROUPED_ID = re.sub(r"(?<!\\)\((?!\?)", "(?:", ONE_ID)
 ID_LIST = rf"{UNGROUPED_ID}(?:(?:,\s*(?:and\s+)?|\s+and\s+){UNGROUPED_ID})*"
-LED_BY_IDS = re.compile(rf"\s*{BULLET} ({ID_LIST})\s*[·—:]\s*(.+)")
+LED_BY_IDS = re.compile(rf"\s*{BULLET} ({ID_LIST})\s*(?:[·—:]\s*(.*)|$)")
 EVIDENCE = re.compile(rf"[\s>]*(?:{BULLET} )?(?:Evidence|Proof)\s*[:·—]\s*(.*)")
 
-# How evidence states a result. Wording that states none, or might describe a
-# failure or gap, never counts as a pass. See `Criterion.result`.
-FAIL_WORD = (
-    r"fail\w*|errors?|errored|regress\w*|crash\w*|timed out|flaky|broke|hangs?|hung"
-)
-GAP_WORD = (
-    r"partial\w*|partly|incomplete|unresolved|outstanding|missing|disabled|deferred|xfail\w*"
-    r"|awaiting|in progress|to (?:be|come|follow|write|add)|should|would|needs?"
-    r"|(?:is|was|still) blocked|unverified|unrun|untested|unmet|skip\w*|pending|planned|todo|tbd|yet"
-    r"|to do|wip|will|no evidence|(?:proof|test) plan|\w+n[’']t"
-    r"|(?:not|never|cannot be)(?: \w+)? (?:run|ran|tested|verified|met|recorded|pass\w*|done"
-    r"|checked|implemented|built|covered|confirmed|exercised)"
-    r"|not (?:run|tested|verified|met|recorded|pass\w*|done|checked|implemented|built|covered)"
-)
-STATED = (
-    r"(?:(?P<passed>pass(?:ed|es|ing)?|succeeded|ok|green)"
-    r"|(?P<partial>partial(?:ly)?|incomplete)"
-    r"|(?P<unverified>unverified|unrun|untested|skipped|pending|planned|todo|tbd|none{unverified}"
-    r"|no evidence|not (?:yet )?(?:run|tested|verified|met|recorded|passed|passing|done|checked))"
-    r"|(?P<failed>{failed}))\b"
-)
-AUXILIARY = r"(?:(?:it|still|now|was|were|is|are|has|have|been|retry|rerun|run)\s+)*"
-COUNT = r"(?:\d[\d,]*\s+(?:(?:tests?|cases?|checks?)\s+)?)?"
-OUTCOMES = re.compile(
-    # At the start of a sentence, clause or table cell.
-    r"(?:^|[·—→:,;|(]|\b(?:then|but|and)\b)\s*"
-    + AUXILIARY
-    + COUNT
-    + STATED.format(
-        unverified="|blocked", failed=r"fail(?:ed|s|ing|ure|ures)?|errored|timed out"
-    )
-    # Straight after the test it names. A bare “fails” there may describe the test.
-    + "|§\\s+"
-    + AUXILIARY
-    + re.sub(r"\?P<(\w+)>", r"?P<\1_after>", STATED).format(
-        unverified="", failed=r"failed|failing|(?<=still )fails|errored|timed out"
-    ),
+# Words that state a result other than a pass. Evidence passes only when a pass leads
+# it or it is nothing but named tests, and none of these words is in or around it.
+NOT_PASSED = re.compile(
+    r"(?<!\w)(?:(?P<failed>(?:still )?fail\w*|errored|timed out|[❌✗✘])"
+    r"|(?P<partial>partial\w*|incomplete)"
+    r"|(?P<unverified>(?:not|never|cannot|\w+n[’']t)(?: \w+){0,2}"
+    r" (?:run|tested|verified|met|recorded|pass\w*|done|checked)"
+    r"|un(?:verified|run|tested|met)|no evidence|none yet|skipped|block(?:ed|ing)|pending"
+    r"|planned|todo|tbd|awaiting))(?!\w)",
     re.I,
 )
+STATED = {"failed": FAILED, "partial": PARTIAL, "unverified": UNVERIFIED}
 NO_FAILURES = re.compile(
-    r"\b(?:0|no|zero|none|without(?: any)?) (?:tests? )?(?:fail\w*|errors?|skipped)",
+    r"(?<!\bnot )(?<!\bor )\b(?:0|no|none|without) (?:tests? )?(?:fail\w*|skipped)",
     re.I,
 )
-PROOF = re.compile(
-    r"`[^`]*(?:test|spec|uv |npm |npx |python |--)[^`]*`|\]\(|\binspect|\bscreenshot|\bcompar"
-    r"|\bmatch|\bcheck|\bsearch|\bsuite|\btests?\b|\bmeasured|\bverified",
+SHORT_COUNT = re.compile(r"\b(\d+)(?: of |/)(\d+)\b")
+# A result leads its part: a sentence, a cell or text after a separator. It may follow
+# the tests it names, which `without_names` turns into §.
+NAMES_FIRST = r"\s*(?:§[\s,]*(?:and\s+)?)*(?:(?:all|both|was|were)\s+)?"
+PASS_LEADS = re.compile(
+    rf"(?:^|[·—→;|]|(?<=\.)\s){NAMES_FIRST}"
+    r"(?:(?:[1-9][\d,]*\s+(?:(?:tests?|cases?)\s+)?)?pass(?:ed|es)?\b|[✅✓✔])",
     re.I,
 )
-MARKS = (*((mark, "failed") for mark in "❌✗✘"), *((mark, "passed") for mark in "✅✓✔"))
-PLACEHOLDER = re.compile(r"(?:none|n/?a|tbd|todo|pending|unknown)\W*", re.I)
+# A bare “fails” or “blocked” after a test may describe what it checks.
+NOT_PASSED_LEADS = re.compile(
+    rf"(?:^|[·—→;|:,(“]|(?<=\.)\s){NAMES_FIRST}(?:[1-9][\d,]*\s+)?"
+    rf"(?!fails\b|(?<=§ )blocked\b){NOT_PASSED.pattern}",
+    re.I,
+)
+# A later run replaces an earlier result only where it states its own pass.
+RETRY_PASSED = re.compile(
+    r"(?<=\.)\s+(?=Passed\b)|,?\s+then\s+(?=(?:[1-9][\d,]*\s+)?passed\b)"
+)
+# Any other line that ties such a word to criteria, as `Blocking — A3` or `A3 failed`.
+# The word appears twice in the pattern, which named groups do not allow.
+UNNAMED = re.sub(r"\?P<\w+>", "?:", NOT_PASSED.pattern)
+NOT_PASSED_IDS = re.compile(
+    rf"(?P<first>{ID_LIST})\b(?=[^·—:]*?{UNNAMED})"
+    rf"|.*?{UNNAMED}[^·—:]*?(?:[·—:]|(?<=[❌✗✘]))\s*(?P<last>{ID_LIST})\b",
+    re.I,
+)
+PLAN = re.compile(r"\b(?:plan|planned|steps)\b", re.I)
+PLAN_LABEL = re.compile(
+    r"(?:(?:test|proof) )?(?:plan|planned|steps)\s*(?:[:·—]|$)", re.I
+)
+TEST = r"`[\w./:-]*(?:test_\w+|\.test|\.spec)(?:\.\w+)?(?:::\w+)*(?:\[[^`\]]*\])?`"
+PLACEHOLDER = re.compile(r"(?:none|no|n/?a|tbd|todo|pending|unknown|[—–-])\W*", re.I)
 RERUN = r"\bretr(?:y|ied)|\bre-?r[au]n"
 COMMAND = re.compile(
     r"`((?:[A-Z_]+=\S+ )*(?:uv|npm|npx|python3?|pytest|vite|playwright|uvicorn|node|gh|git) [^`]+)`"
@@ -633,30 +640,49 @@ class Criterion:
     evidence: list[tuple[str | None, str]] = field(default_factory=list)
     labels: list[str] = field(default_factory=list)
 
-    def add(self, text: str) -> None:
-        """Record evidence. A sentence that states an outcome starts a new entry."""
-        sentences = re.split(r"(?<=[.;])\s+", text.strip())
-        for position, sentence in enumerate(filter(None, sentences)):
-            outcome = stated_outcome(sentence)
-            if outcome or position == 0:
-                self.evidence.append((outcome, sentence))
-            else:
-                earlier_outcome, earlier = self.evidence[-1]
-                self.evidence[-1] = (earlier_outcome, f"{earlier} {sentence}")
+    def add(self, text: str, *, continues: bool = False) -> None:
+        """Record evidence. Text that continues a line counts as part of it."""
+        for run in filter(None, RETRY_PASSED.split(text.strip())):
+            outcome = self._outcome(run)
+            if continues and self.evidence and outcome in (None, UNCLEAR):
+                run = f"{self.evidence.pop()[1]} · {run}"
+                outcome = self._outcome(run)
+            self.evidence.append((outcome, run))
+
+    def _outcome(self, text: str) -> str | None:
+        """What one run of evidence states, or None when it only names tests."""
+        wording = without_names(text)
+        if PLACEHOLDER.fullmatch(text) or PLAN_LABEL.match(text):
+            return UNVERIFIED
+        stated = {match.lastgroup for match in NOT_PASSED_LEADS.finditer(wording)}
+        for name, outcome in STATED.items():
+            if name in stated:
+                return outcome
+        short = any(int(a) < int(b) for a, b in SHORT_COUNT.findall(wording))
+        if short or "?" in wording or NOT_PASSED.search(wording):
+            return UNCLEAR
+        if PASS_LEADS.search(wording):
+            return PASSED
+        names = rf"{TEST}|{self.label_names}(?: `[^`]*`)?"
+        rest = re.sub(rf"{names}|\band\b|[\s.,;·()]", "", text)
+        return None if re.search(names, text) and not rest else UNCLEAR
+
+    @property
+    def label_names(self) -> str:
+        """Matches a test file label the ticket defines, such as **TB**."""
+        return rf"`?\b(?:{'|'.join(self.labels) or '(?!)'})\b`?"
 
     @property
     def result(self) -> str | None:
-        """The last stated outcome, UNCLEAR for doubtful wording or None for no proof."""
-        stated = [at for at, (outcome, _) in enumerate(self.evidence) if outcome]
-        latest = self.evidence[stated[-1] :] if stated else self.evidence
-        if stated and latest[0][0] != PASSED:
-            return latest[0][0]
-        if any(is_doubtful(text, passed=bool(outcome)) for outcome, text in latest):
-            return UNCLEAR
-        texts = " · ".join(text for _, text in latest)
-        initials = set(re.findall(r"\b[A-Z]{1,3}\b", texts))
-        named = PROOF.search(texts) or initials & set(self.labels)
-        return PASSED if stated or named else None
+        """The last stated outcome, unless something recorded with it is unclear."""
+        outcomes = [outcome for outcome, _ in self.evidence]
+        if not outcomes:
+            return None
+        stated = [i for i, o in enumerate(outcomes) if o not in (None, UNCLEAR)]
+        latest = outcomes[stated[-1] :] if stated else outcomes
+        if latest[0] in (FAILED, PARTIAL, UNVERIFIED):
+            return latest[0]
+        return UNCLEAR if UNCLEAR in latest else PASSED
 
     @property
     def group(self) -> str:
@@ -677,13 +703,33 @@ class Criterion:
         }.get(self.result, f"{ticked}recorded as {str(self.result).lower()}")
 
 
+@dataclass
+class Line:
+    """One Verification line with the headings, introduction and titles over it."""
+
+    text: str
+    above: list[str]
+    titles: list[str]
+
+    def titled_cells(self, cells: list[str]) -> tuple[str, list[str]]:
+        """The row's evidence without planned cells, and the title over its IDs."""
+        titles = [*self.titles, *[""] * len(cells)]
+        said = [
+            f"{title}: {cell}" if NOT_PASSED.search(without_names(title)) else cell
+            for title, cell in zip(titles[1:], cells[1:])
+            if cell and not PLAN.search(title)
+        ]
+        return " · ".join(said), titles[:1]
+
+
 class Record:
     """What one ticket file records about its criteria and test runs."""
 
     def __init__(self, ticket: Ticket):
         self.id = ticket.id
         self.ready_check = re.search(r"^\*\*Ready check\*\* · (.+)$", ticket.text, re.M)
-        self._lines = strip_emphasis(blank_fences(ticket.text)).expandtabs().split("\n")
+        text = strip_emphasis(blank_fences(ticket.text)).expandtabs()
+        self._lines = re.sub(rf"`({ID_LIST})`", r"\1", text).split("\n")
         self._labels = re.findall(
             r"(?:\*\*|`)([A-Z]{1,3})(?:\*\*|`) (?:= )?`[^`]+\.(?:py|tsx?)`", ticket.text
         )
@@ -709,73 +755,127 @@ class Record:
             named = CRITERION.match(text)
             label = named[1] if named else f"line {start + 1}"
             criterion = Criterion(label, mark != " ", labels=self._labels)
-            criterion.add(self._proof_on_line(text))
-            under = None
+            criterion.add(self._proof_on_line(text, criterion))
+            under = planned = None
             for item in items:
                 depth = len(item) - len(item.lstrip())
+                said = re.sub(rf"^[\s>]*(?:{BULLET} )?", "", item)
+                said = re.sub(r"^(?:Result|Status|Outcome)\s*[:·—]\s*", "", said)
                 if match := EVIDENCE.match(item):
                     under = depth
                     criterion.add(match[1])
-                elif under is not None and depth > under:
-                    criterion.add(re.sub(rf"^\s*{BULLET} ", "", item))
-                else:
-                    under = None
+                    continue
+                if planned is not None and depth > planned:
+                    continue
+                planned = depth if PLAN_LABEL.match(said) else None
+                if under is not None and depth > under:
+                    criterion.add(said, continues=True)
+                elif planned is None and NOT_PASSED_LEADS.match(without_names(said)):
+                    criterion.add(said)
             criteria.append(criterion)
         return criteria
 
-    def _proof_on_line(self, text: str) -> str:
-        """The last part of `criterion — fixture → result — proof`, if it is a proof."""
-        *before, last = text.split(" — ")
-        if not before or re.fullmatch(r"`[^`:]+\.(?:py|tsx?)`\.?", last.strip()):
-            return ""
-        named = re.match(r"[A-Z]{1,3}\b", last)
-        is_proof = (
-            (named and named[0] in self._labels)
-            or stated_outcome(last)
-            or re.search(
-                r"`[^`]*(?:test|spec)[^`]*`|\bscreenshot|\binspect", last, re.I
-            )
-            or (len(before) > 1 and "](" in last)
-        )
-        return last if is_proof else ""
+    def _proof_on_line(self, text: str, criterion: Criterion) -> str:
+        """The proof ending `criterion. — fixture → result — proof`, or a result.
 
-    def _read_verification(self) -> list[str]:
-        """Lines under a Verification or Evidence heading, without any plan below it.
+        Without a full stop or a second dash, a proof could be the criterion's own text.
+        """
+        *before, last = text.split(" — ")
+        wording = without_names(last)
+        ended = any(part.rstrip().endswith((".", "?", "!")) for part in before)
+        path_only = re.fullmatch(r"`[^`:]+\.(?:py|tsx?)`\.?", last.strip())
+        named = re.search(rf"{TEST}|{criterion.label_names}", last) and not path_only
+        if before and (
+            PASS_LEADS.match(wording)
+            or NOT_PASSED_LEADS.match(wording)
+            or (named and (ended or len(before) > 1))
+            or (ended and "](" in last)
+        ):
+            results = [
+                part
+                for part in before[1:]
+                if NOT_PASSED_LEADS.match(without_names(part)) and "→" not in part
+            ]
+            return " · ".join([*results, last])
+        return ""
+
+    def _read_verification(self) -> list[Line]:
+        """Lines under a Verification or Evidence heading, without any plan.
 
         Other names, such as “Verification steps”, hold work still to do.
         """
-        kept, inside, plan_level = [], False, 0
-        for line in self._lines:
-            if heading := re.match(r"(#+) (.*)", line):
-                level, title = len(heading[1]), heading[2].strip()
-                if level <= 2:
-                    inside = title in ("Verification", "Evidence")
-                if not plan_level or level <= plan_level:
-                    plan_level = (
-                        level if re.search(r"\bplan|\bsteps\b", title, re.I) else 0
-                    )
-                kept.append("")
-            elif inside and not plan_level:
-                kept.append(line)
-        return [line for line in join_wrapped(kept) if line.strip()]
+        kept: list[Line] = []
+        headings: dict[int, str] = {}
+        parents: dict[int, str] = {}
+        intro, titles = "", []
+        lines = join_wrapped(self._lines)
+        for text, following in zip(lines, [*lines[1:], ""]):
+            if heading := re.match(r"(#+) (.*)", text):
+                level = len(heading[1])
+                headings = {n: title for n, title in headings.items() if n < level}
+                headings[level] = heading[2].strip()
+                parents, intro = {}, ""
+                continue
+            inside = headings.get(2) in ("Verification", "Evidence")
+            if not inside or not text.strip():
+                continue
+            depth, said = len(text) - len(text.lstrip()), text.strip()
+            parents = {n: parent for n, parent in parents.items() if n < depth}
+            cells = table_cells(text)
+            if is_ruler(following):
+                titles = cells
+            elif not cells and not is_ruler(text):
+                titles = []
+            topics = [title for level, title in headings.items() if level > 2]
+            leads = [intro, *parents.values()]
+            planned = any(PLAN.search(title) for title in topics) or any(
+                PLAN_LABEL.match(lead) or (lead.endswith(":") and PLAN.search(lead))
+                for lead in leads
+            )
+            if not planned:
+                kept.append(Line(text, [*topics, *leads], titles))
+            bullet = re.match(rf"{BULLET} ", said)
+            if bullet and not said.endswith(":"):
+                if not LED_BY_IDS.match(text):
+                    parents[depth] = said[bullet.end() :]
+            elif not depth and not said.startswith("|"):
+                intro = said[bullet.end() :] if bullet else said
+        return kept
 
     def _match_verification(self) -> None:
-        by_label = {}
+        by_label: dict[str, list[Criterion]] = {}
         for criterion in self.criteria:
             by_label.setdefault(criterion.label, []).append(criterion)
         self.runs = []
+        row: tuple[int, str] | None = None
         for line in self.verification:
-            if cells := table_cells(line):
-                ids, text = cells[0], " · ".join(filter(None, cells[1:]))
-                led = re.fullmatch(ID_LIST, ids)
-            elif led := LED_BY_IDS.match(line):
-                ids, text = led.groups()
-            if not led:
-                self.runs.append(line)
+            text, above = line.text, line.above
+            cells, led = table_cells(text), LED_BY_IDS.match(text)
+            depth, said = len(text) - len(text.lstrip()), text.strip()
+            said = re.sub(rf"^{BULLET} ", "", " · ".join(cells) or said)
+            continues = bool(row and depth > row[0] and not cells and not led)
+            if led:
+                ids, said = led[1], led[2] or ""
+                row = (depth, ids)
+            elif cells and re.fullmatch(ID_LIST, cells[0]):
+                ids, (said, titles) = cells[0], line.titled_cells(cells)
+                above, row = [*above, *titles], None
+                if any(PLAN.search(title) for title in titles) or not said:
+                    continue
+            elif continues:
+                ids, above = row[1], []
+            elif named := NOT_PASSED_IDS.match(said):
+                ids, above, row = named["first"] or named["last"], [], None
+                said = said[named.end("first") :] if named["first"] else said
+            else:
+                self.runs.append(text)
+                row = None
                 continue
+            doubts = [t for t in above if NOT_PASSED.search(without_names(t))]
             for name in expand(ids, self.id):
                 for criterion in by_label.get(name, []):
-                    criterion.add(text)
+                    evidence = " · ".join(filter(None, [*doubts, said.strip()]))
+                    criterion.add(evidence, continues=continues)
 
     def _read_exclusions(self) -> dict[str, str]:
         """This ticket's criteria listed as not applicable, with the recorded reason."""
@@ -876,46 +976,13 @@ class Record:
         return list(dict.fromkeys(f"{text} → {target}" for text, target in found))
 
 
-def prose(text: str) -> str:
-    """Evidence wording without code, quoted screen text or “0 failed”."""
-    text = re.sub(r"`[^`]*`", "§", re.sub(r"~~[^~]*~~|“[^”]*”", "", text))
-    for mark, word in MARKS:
-        text = text.replace(mark, f" · {word} ")
-    return NO_FAILURES.sub("", text)
+def without_names(text: str) -> str:
+    """Evidence with § for each named test, and no link target or “0 failed”.
 
-
-def stated_outcome(sentence: str) -> str | None:
-    """The outcome a sentence states, or nothing when it only names the proof."""
-    text = prose(sentence)
-    groups = {
-        "passed": PASSED,
-        "failed": FAILED,
-        "partial": PARTIAL,
-        "unverified": UNVERIFIED,
-    }
-    stated = [
-        groups[match.lastgroup.removesuffix("_after")]
-        for match in OUTCOMES.finditer(text)
-    ]
-    if re.search(rf"\bthen\b|{RERUN}", text, re.I):
-        return stated[-1] if stated else None
-    # “1 failed, 12 passed” is one run, so the worst result counts.
-    return next((o for o in (FAILED, PARTIAL, UNVERIFIED, PASSED) if o in stated), None)
-
-
-def is_doubtful(text: str, *, passed: bool) -> bool:
-    """Whether wording might describe a failure or a gap.
-
-    A stated pass explains words such as “fails after a write”, but not a gap.
+    Every other word stays, in code and quotes too, so no result goes unread.
     """
-    wording = prose(text)
-    doubtful = GAP_WORD if passed else f"{GAP_WORD}|{FAIL_WORD}"
-    ratios = re.findall(r"\b(\d+) of (\d+)\b", wording)
-    return (
-        "?" in wording
-        or any(int(done) < int(total) for done, total in ratios)
-        or bool(re.search(rf"\b(?:{doubtful})\b", wording, re.I))
-    )
+    text = re.sub(r"(\[[^\]]+\])\([^)\s]+\)", r"\1", re.sub(TEST, "§", text))
+    return NO_FAILURES.sub("", text).replace("`", "")
 
 
 def strip_emphasis(text: str) -> str:

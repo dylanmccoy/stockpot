@@ -209,7 +209,10 @@ uv run python -m scripts.platform_tickets --check --pr-snapshot /tmp/prs.json
 ### Record a result
 
 Put evidence under its box, or in a table or list led by criterion IDs under a `## Verification` or `## Evidence` heading.
-Name the proof alone, or lead with `Passed`, `Failed`, `Partial` or `Not run`. The last outcome decides the group.
+
+- Name the tests and nothing else, such as `` `test_meal_saves` ``, or lead with `Passed`, `Failed`, `Partial` or `Not run`.
+- Lead with `Passed` when the proof is a command, a link, an inspection or a test with a comment.
+- The last stated result decides the group. Naming a test does not clear an earlier failure. Record `Passed` for the retry.
 
 ```md
 - [x] E05A-A1 Saving a meal keeps its dishes.
@@ -225,8 +228,11 @@ Name the proof alone, or lead with `Passed`, `Failed`, `Partial` or `Not run`. T
   - Evidence: Not run · needs a device.
 ```
 
-- A `Planned` line, a proof plan or a “Verification steps” section is not evidence. A ticked box without evidence is unverified.
-- Wording that could describe a failure or a gap, such as “`test_x` fails after a write”, is listed as unclear and is not passed. Lead with `Passed` if it passed.
+- A `Planned` line, a plan column, a proof plan or a “Verification steps” section is not evidence. A ticked box without evidence is unverified.
+- Other wording is unclear and is not passed. So is a pass beside a word such as `failed`, `blocked` or `not run`, even in code or quotes. Put a failure the test provokes in the criterion, not in its evidence.
+- A result word in a heading, an introduction or a column title applies to the rows below it.
+- `--check` lists unclear evidence for the reviewer without failing. `--evidence` fails on it.
+- On the box line, end the criterion with a full stop before the evidence: ``- [x] E05A-A6 Two devices agree. — `test_devices` ``.
 - Record the run as ``Tested `5d6e7f8` ``, then each command with its result in a `Command`, `Result` table or a bullet. Keep the failed run beside its retry.
 - For S18–S20 add a box or an exclusion with a reason, such as `Inapplicable · S18–S20 no new persistence`.
 - The report shows what a ticket records. Reviewers judge whether it is true and whether an exclusion is right.

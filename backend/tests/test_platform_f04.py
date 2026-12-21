@@ -198,6 +198,16 @@ def test_header_prerequisites_must_match_row(tracker, header):
         "Merged partially · #3 · `3333333`",
         "Merged pending review · `3333333`",
         "Merged · `3333333` reverted",
+        "Merged · `3333333` (reverted)",
+        "Merged · #3 reverted · `3333333`",
+        "Merged · #3 · `3333333` · reverted in #9",
+        "Merged · not to main · `3333333`",
+        "Merged · `3333333` · `4444444`",
+        "Merged · #3 · 3333333",
+        "Merged? · #3 · `3333333`",
+        "Merged (PR #3, `3333333`) reverted",
+        "Planned · blocked",
+        "Planned · `3333333`",
         "Mergedish",
     ],
 )
@@ -212,8 +222,43 @@ def test_unknown_status_blocks_dependents(tracker, status):
     assert tracker.digests() == before
 
 
-def test_reverted_header_conflicts_with_its_row(tracker):
-    tracker.header("F03", status="Merged · #3 · `3333333` reverted")
+@pytest.mark.parametrize(
+    "status",
+    [
+        "Merged · `3333333`",
+        "Merged · #3",
+        "Merged · #3 · `3333333`",
+        "Merged · [#3](https://example.test/pull/3) · `3333333`",
+        "Merged (PR #3, `3333333`)",
+    ],
+)
+def test_each_merged_form_unlocks_dependents(tracker, status):
+    tracker.record("F03", status)
+    code, output = tracker.run("--update", *snapshot(tracker, *MERGED_PRS))
+    assert code == 0, output
+    assert "F05" in ready(output)
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        " · [Foundation](README.md#foundation)",
+        " · Part of [P21](P21.md)",
+        " (see [P21](P21.md)) · Part of [P21](P21.md)",
+        " (combined with [P21A](P21A.md))",
+    ],
+)
+def test_header_may_say_where_it_belongs(tracker, tail):
+    tracker.header("F03", status=f"Merged · #3 · `3333333`{tail}")
+    code, output = tracker.run("--check")
+    assert code == 0, output
+
+
+@pytest.mark.parametrize(
+    "tail", [" reverted", " · reverted in #9", " (see [P21](P21.md)) (reverted)"]
+)
+def test_reverted_header_conflicts_with_its_row(tracker, tail):
+    tracker.header("F03", status=f"Merged · #3 · `3333333`{tail}")
     code, output = tracker.run("--check")
     assert code == 1
     assert lines_with(output, "F03", "status differs", "reverted")
@@ -1000,11 +1045,29 @@ STATED_OUTCOMES = {
         "| A1 | `test_x` | FAIL |",
         "| A1 | `test_x` | **Failed** |",
         "| A1 | **Failed** | `test_x` |",
+        # Written as code.
+        "- Evidence: `npm run test:run` → `466 passed, 1 timed out`",
+        "- Evidence: `uv run pytest` → `3 failed`",
+        "- Evidence: `FAILED tests/test_x.py::test_x`",
+        "- Evidence: Passed · `test_x` → `1 failed`",
+        "| A1 | `test_x` | `FAILED` |",
+        # Beside a pass.
+        "- Evidence: 3 failed; 12 passed",
+        "- Evidence: `test_x` failed. `test_y` passed.",
+        "- Evidence: Failed · `test_x`, then desktop passed.",
+        "- Evidence: Failed · `test_x`\n  - Evidence: `test_x`",
+        "- Evidence: Failed · `test_x`\n  - Evidence: Compared the pages.",
+        "- Evidence: Passed · `test_x`. Failed on a phone.",
+        "- Evidence: `test_x`\n    - Failed on a phone.",
+        "- Evidence: `test_x`\n  - Failed on a phone.",
+        "- Evidence: `test_x`\n  - Planned · `test_y`\n    - Evidence: Failed · `test_y`",
+        "- Failed\n    - Evidence: `test_x`",
     ],
     "Partial": [
         "- Evidence: Partially met · first page only.",
         "- **Evidence:** Partial · `test_x`",
         "| A1 | `test_x` | Partial |",
+        "- Evidence: `test_x` · `Partial`",
     ],
     "Unverified": [
         "- Evidence: `e2e.spec` — not run, needs a phone.",
@@ -1030,6 +1093,47 @@ STATED_OUTCOMES = {
         "| A1 | `test_x` | Pending |",
         "| A1 | `test_x` | Planned |",
         "| A1 | `test_x` | Not verified |",
+        "- Evidence: `test_x` · `Not run`",
+        "- Evidence: “Not run” · `test_x`",
+        "- Evidence: ~~`test_x`~~ not run",
+        "- Evidence: `test_x`\n  - Result: Not run",
+        "- Evidence: `test_x`\n  - Evidence: TBD",
+        "- Evidence: Plan: `test_x`",
+        "- Evidence: Passed · `test_x`; `test_y` was skipped",
+        "- Evidence: Passed · `test_x`, but `test_y` could not be run",
+        # A pass is stated beside a failure or a gap.
+        "- Evidence: Passed · `test_x`, but the phone journey failed.",
+        "- Evidence: Passed · `test_x`. The phone journey failed.",
+        "- Evidence: `test_x` passed; phone failed",
+        "- Evidence: The phone journey failed. `test_x` passed.",
+        "- Evidence: Phone failed, then desktop passed.",
+        "- Evidence: Passed · `test_x`, 11/12",
+        "- Evidence: Passed? · `test_x`",
+        "- Evidence: Passed · [not run](../followups.md)",
+        "- Evidence: Passed · `test_x` fails after the first write and leaves nothing.",
+        "| A1 | Passed | phone journey failed |",
+        # Nothing states a pass, and more than named tests is recorded.
+        "- Evidence: `test_failed_save_rolls_back` for an unsaved meal.",
+        "- Evidence: `test_x` shows “Not yet verified” beside the meal.",
+        "- Evidence: `test_x` blocked purge names the parents, 4 of 4 cases.",
+        "- Evidence: `test_x` returns 500",
+        "- Evidence: Not started · `test_x`",
+        "- Evidence: ⚠️ `test_x`",
+        "- Evidence: 0 passed · `test_x`",
+        "- Evidence: Passed · not without failures",
+        "- Evidence: Passed · one or none failed",
+        "- Evidence: and",
+        "- Evidence: `test_x`, no tests ran",
+        "- Evidence: Expected: passed · `test_x`",
+        "- Evidence: `test_x` should have passed",
+        "- Evidence: Nothing passed · `test_x`",
+        "- Evidence: Inspected the [meal guide](../followups.md).",
+        "- Evidence: [saving test](../followups.md)",
+        "- Evidence: `uv run pytest`",
+        "- Evidence: `tests/test_x.py -k failed`",
+        "- Evidence: `test_x` `[FAILED]`",
+        "| A1 | `test_x` | — |",
+        "| A1 | `test_x` | No |",
         # The proof is named but the wording could describe a failure or a gap.
         "- Evidence: `test_x` fails after the first write and leaves nothing.",
         "- Evidence: `test_x`. Foreign links fail the named checks.",
@@ -1037,14 +1141,23 @@ STATED_OUTCOMES = {
     ],
     "Passed with evidence": [
         "- Evidence: `test_x`.",
-        "- Evidence: `test_failed_save_rolls_back` for an unsaved meal.",
+        "- Evidence: `test_failed_save_rolls_back`",
+        "- Evidence: `test_not_run_is_partial` and `test_y[a, b]`, `test_z`",
+        "- Evidence: `TestMeals::test_x`",
+        "- Evidence: `tests/test_x.py::test_x`; `Panel.test.tsx` · `e02a1.spec.ts`",
+        "- Evidence: Passed · `test_failed_save_rolls_back` for an unsaved meal.",
+        "- Evidence: `test_x` passed",
+        "- Evidence: `test_x`, `test_y` passed",
+        "- Evidence: ✅ `test_x`",
+        "- Evidence: `uv run pytest` → `12 passed`",
         "- Evidence: `uv run pytest` · 1 failed, then 12 passed on retry.",
         "- Evidence: `uv run pytest` · 12 passed, 0 failed, none skipped.",
-        "- Evidence: Passed · `test_x` fails after the first write and leaves nothing.",
-        "- Evidence: `test_x` shows “Not yet verified” beside the meal.",
-        "- Evidence: `test_x` blocked purge names the parents, 4 of 4 cases.",
-        "- Evidence: Inspected the [meal guide](../followups.md).",
+        "- Evidence: Passed · Inspected the [meal guide](../followups.md).",
+        "- Evidence: Passed · `test_x`\n    - Covers both pages.",
+        "- Evidence: Failed · `test_x`\n    - Passed · `test_x` on retry.",
+        "- Evidence: `test_x`\n  - Planned · `test_y` on a phone.",
         "| A1 | `test_x` | Pass |",
+        "| A1 | `test_x` | `PASSED` |",
         "| A1 | **12 passed** | `test_x` |",
     ],
 }
@@ -1067,6 +1180,112 @@ def test_stated_outcome_decides_the_group(tracker, title, record):
     )
     output = evidence(tracker, body, exit_code=0 if title.startswith("Passed") else 1)
     assert grouped(output)[title] == ["F04-A1"]
+
+
+RESULTS_AROUND_A_ROW = {
+    "Failed": [
+        "### Failed\n\n- A1 · `test_x`",
+        "### `Failed`\n\n- A1 · `test_x`",
+        "### Still failing\n\n- A1 · Passed · `test_x`",
+        "### Failed\n\n#### Backend\n\n- A1 · `test_x`",
+        "### Failed\n\n- A1 · `test_x`\n\n### Passed\n\n- A1 · `test_x`",
+        "Failed:\n\n- A1 · `test_x`",
+        "- Failed\n  - A1 · `test_x`",
+        "- A1 · `test_x`\n  - Failed on a phone.",
+        "- A1 · `test_x`\n\n  Failed on a phone.",
+        "- A1 · `test_x`\n- Failed: A1 on a phone",
+        "- A1 · `test_x`\n- `Failed` · A1",
+        "- A1 · `test_x`\n- A1 ❌",
+        "- A1 · `test_x`\n- A1\n  - Failed on a phone.",
+        "- A1 · `test_x`\n- `A1` · Failed",
+        "- Failed:\n- A1 · `test_x`",
+        "| IDs | Failed |\n| --- | --- |\n| A1 | `test_x` |",
+        "| Failed | Test |\n| --- | --- |\n| A1 | `test_x` |",
+    ],
+    "Partial": ["### Partial\n\n- A1 · `test_x`"],
+    "Unverified": [
+        "### Not run\n\n- A1 · `test_x`",
+        "### Unverified\n\n- A1 · `test_x`",
+        "### Planned checks\n\n- A1 · `test_x`",
+        "**Not run**\n\n- A1 · `test_x`",
+        "These did not pass.\n\n| A1 | `test_x` |",
+        "Test plan:\n\n- A1 · `test_x`",
+        "- Test plan\n  - A1 · `test_x`",
+        "- A1 · Plan · `test_x`",
+        "- A1 · Planned: `test_x`",
+        "- A1 · `test_x`\n- Blocking — A1 needs a phone",
+        "- A1 · `test_x`\n- Not run · F04-A1 on a phone",
+        "- A1 · `test_x`\n- A phone run failed · A1",
+        "- A1 · `test_x`\n- A1 was not run on a phone",
+        "| IDs | Planned test |\n| --- | --- |\n| A1 | `test_x` |",
+        "| IDs | Plan |\n| --- | --- |\n| A1 | `test_x` |",
+        "| IDs | Not run |\n| --- | --- |\n| A1 | `test_x` |",
+        "| IDs | Test |\n| --- | --- |\n| A1 | `test_x` |\n\n"
+        "| Result | IDs |\n| --- | --- |\n| Not run | A1 |",
+    ],
+    "Passed with evidence": [
+        "### Results\n\n- A1 · `test_x`",
+        "### Failed\n\n- A1 · `test_x`\n\n### Retry\n\n- A1 · Passed · `test_x`",
+        "| IDs | Planned test | Result |\n| --- | --- | --- |\n| A1 | `test_x` | Passed |",
+        "- `uv run pytest` · 1 failed, then 12 passed\n- A1 · `test_x`",
+        "- A1 · `test_x`\n- Blocking — none",
+        "- A1 · `test_x`\n- Failed: A2 on a phone",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "title,record",
+    [
+        (title, record)
+        for title, records in RESULTS_AROUND_A_ROW.items()
+        for record in records
+    ],
+)
+def test_wording_around_a_row_counts(tracker, title, record):
+    output = evidence(
+        tracker,
+        f"- [x] F04-A1 Saves a meal.\n{NO_STORAGE}\n## Verification\n\n{record}\n",
+        exit_code=0 if title.startswith("Passed") else 1,
+    )
+    assert grouped(output)[title] == ["F04-A1"]
+
+
+@pytest.mark.parametrize(
+    "text,problem",
+    [
+        ("matches the saved recipe — see `spec.md#cards`", "without evidence"),
+        ("matches the saved recipe — from `latest.json`", "without evidence"),
+        ("matches the saved recipe — and inspect it", "without evidence"),
+        ("matches the saved recipe — uses `test_x`", "without evidence"),
+        ("Meals — shown — see `spec.md#cards`", "without evidence"),
+        ("Meals — shown — see [spec](../followups.md)", "without evidence"),
+        ("Matches the recipe. — see `spec.md#cards`", "without evidence"),
+        ("Matches the recipe. — one line → one row", "without evidence"),
+        ("Matches the recipe. — [spec](../followups.md)", "unclear"),
+        ("Meals — shown — `test_x` · not run", "recorded as unverified"),
+        ("Matches the recipe. — not run", "recorded as unverified"),
+        ("Matches the recipe. — Failed — `test_x`", "recorded as failed"),
+        ("Matches the recipe. — Failed (phone) — `test_x`", "recorded as failed"),
+    ],
+)
+def test_criterion_wording_is_not_its_evidence(tracker, text, problem):
+    output = evidence(tracker, f"- [x] F04-A1 {text}\n", exit_code=1)
+    assert lines_with(output, "F04-A1", problem)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Matches the recipe. — `test_x`.",
+        "Matches the recipe. — `test_x` and `test_y`.",
+        "Matches the recipe. — Passed · [spec](../followups.md)",
+        "Meals — one line → one row — `test_x`",
+        "Meals — Passed · looked at the page",
+    ],
+)
+def test_evidence_may_end_the_box_line(tracker, text):
+    evidence(tracker, f"- [x] F04-A1 {text}\n", exit_code=0)
 
 
 def test_a_pass_does_not_cover_a_later_doubtful_line(tracker):
@@ -1095,10 +1314,11 @@ def test_check_names_the_ticket_of_an_unnumbered_box(tracker):
     "record,code",
     [
         ("| A1 | `test_x` | Partial |", 1),
-        ("- A1 · see later", 1),
+        ("- A1 · none", 1),
+        ("- A1 · see later", 0),
         ("- A1 · `test_x` fails after the first write.", 0),
     ],
-    ids=["partial column", "no proof", "unclear"],
+    ids=["partial column", "nothing recorded", "unlisted wording", "unclear"],
 )
 def test_check_reports_evidence_that_is_not_a_pass(tracker, record, code):
     """Wording that only might mean a failure is left to the reviewer, not failed."""
@@ -1145,11 +1365,16 @@ def test_every_box_is_grouped_once(tracker):
 BOX_LINE = """\
 - [x] F04-A1 See one row per occurrence. — two lines → two rows — TB `shows one row`; DG `keeps order`
 - [x] F04-A2 The table follows the saved order. — J: Move up, save → rows swap — J
-- [x] F04-A3 Tints stay distinguishable. — solid tints — desktop and phone screenshots, inspected
+- [x] F04-A3 Tints stay distinguishable. — solid tints — Passed · desktop and phone screenshots, inspected
 
 ## Evidence
 
 Test files: **J** `e02a1.spec.ts` · **TB** `EngineeringTable.test.tsx` · **DG** `diagram.test.ts`.
+"""
+STOP_THEN_DASH = """\
+- [x] F04-A1 Two devices use separate sessions. — `test_devices`.
+- [x] F04-A2 Fixtures close. — `test_cleanup` and `test_queue`.
+- [x] F04-A3 The guide covers cleanup. — Passed · [fixture guide](../followups.md).
 """
 LINES_BELOW = """\
 - [x] F04-A1 Restoring returns 404.
@@ -1159,6 +1384,8 @@ LINES_BELOW = """\
   - Rule: [F04-D1](../followups.md#decisions).
 - [x] F04-A3 A retry is refused.  
   Evidence: `test_refused[cancel]`
+
+Evidence uses **H** `backend/tests/test_history.py`.
 """
 TABLE = """\
 - [x] F04-A1 Creates every table.
@@ -1173,8 +1400,8 @@ Tested `852d859` on WSL.
 
 | IDs | Evidence |
 | --- | --- |
-| A1 | Comparison above. `test_fresh_file` |
-| A2–A3, S8 | `test_every_entry_point`, 19 cases |
+| A1 | Passed · Comparison above. `test_fresh_file` |
+| A2–A3, S8 | Passed · `test_every_entry_point`, 19 cases |
 """
 LIST = """\
 - [x] F04-A1 The inventory accounts for every table.
@@ -1183,8 +1410,8 @@ LIST = """\
 
 ## Verification
 
-- A1, A3 · [Inventory](../followups.md#shipped) matched 51 tables.
-- F04-A2 — Inspected the producer map.
+- A1, A3 · Passed · [Inventory](../followups.md#shipped) matched 51 tables.
+- F04-A2 — Passed · Inspected the producer map.
 """
 
 
@@ -1192,6 +1419,7 @@ LIST = """\
     "body,shown",
     [
         (BOX_LINE, ["TB `shows one row`", "      J\n", "screenshots, inspected"]),
+        (STOP_THEN_DASH, ["`test_devices`", "`test_queue`", "fixture guide"]),
         (
             LINES_BELOW,
             [
@@ -1209,7 +1437,7 @@ LIST = """\
         ),
         (LIST, ["matched 51 tables", "Inspected the producer map"]),
     ],
-    ids=["box line", "lines below", "table", "list"],
+    ids=["box line", "stop then dash", "lines below", "table", "list"],
 )
 def test_recorded_evidence_forms(tracker, body, shown):
     output = evidence(tracker, body, exit_code=0)
@@ -1296,6 +1524,19 @@ def test_section_after_a_plan_is_read_again(tracker):
     assert "`test_saves`" in output and "`test_old`" not in output
 
 
+def test_a_ticket_about_plans_keeps_its_evidence(tracker):
+    write_ticket(
+        tracker,
+        "F04",
+        "- [x] F04-A1 Saves a meal.\n"
+        + NO_STORAGE
+        + "\n## Verification\n\n- A1 · `test_x`\n",
+    )
+    tracker.replace(tracker.path("F04"), "Automate checks", "Save a weekly plan")
+    _, output = tracker.run("--evidence", "F04")
+    assert grouped(output)["Passed with evidence"] == ["F04-A1"]
+
+
 def test_another_tickets_evidence_is_not_credited(tracker):
     output = evidence(
         tracker,
@@ -1350,7 +1591,7 @@ def test_unnumbered_box_is_kept(tracker):
 
 RUN = """\
 - [x] F04-A1 Saves a meal.
-  - Evidence: [saving test](../followups.md#meals).
+  - Evidence: Passed · [saving test](../followups.md#meals).
 
 ## Verification
 
