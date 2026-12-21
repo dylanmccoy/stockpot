@@ -193,6 +193,7 @@ test.describe("phone", () => {
     await expect(page.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("heading", { name: /^Whisk sauce/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: /^Emulsify sauce/ })).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/phone-collapsed-top.png`, fullPage: true });
     await page.getByRole("region", { name: "Scrollable engineering table" }).evaluate((node) => node.scrollTo(0, node.scrollHeight));
     if (shots) await page.screenshot({ path: `${shots}/phone-collapsed.png`, fullPage: true });
     expect(
