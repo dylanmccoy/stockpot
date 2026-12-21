@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `0981eea`, **32 of 90 tickets merged**. F03 is in progress, 51 tickets are planned and six are deferred. **[F02](F02.md) is ready.**
+At `origin/main` `b05e044`, **33 of 90 tickets merged**. F02 and F04 are in progress, 49 tickets are planned and six are deferred. **No planned ticket is ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row, the ready list and the [graph data](dependency-graph.html) together.
 
@@ -19,9 +19,9 @@ Run **F01 → F03 → F04** alongside **F02 → F05**. Each row starts with the 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
 | [F01 — Map the target schema and shared contracts](F01.md) | P22A1a, E03A1, E02A1 | Merged · #199 · `0981eea` |
-| [F02 — Share isolated platform test fixtures](F02.md) | P22A1a, E03A1, E02A1 | Planned |
-| [F03 — Create one fresh platform schema and validate restores](F03.md) | F01 | In progress · [#201](https://github.com/dylanmccoy/stockpot/pull/201) |
-| [F04 — Automate roadmap and evidence checks](F04.md) | F03 | Planned |
+| [F02 — Share isolated platform test fixtures](F02.md) | P22A1a, E03A1, E02A1 | In progress · [#200](https://github.com/dylanmccoy/stockpot/pull/200) |
+| [F03 — Create one fresh platform schema and validate restores](F03.md) | F01 | Merged · #201 · `b05e044` |
+| [F04 — Automate roadmap and evidence checks](F04.md) | F03 | In progress · [#202](https://github.com/dylanmccoy/stockpot/pull/202) |
 | [F05 — Standardize retryable measurement writes and registration](F05.md) | F02 | Planned |
 
 **Both F04 and F05 must merge before any other ticket starts or resumes.** The ten entry tickets below depend on both. All other feature, release and deferred tickets inherit that requirement. Apply it to new backlog entries too. Deferred triggers still apply.

@@ -49,6 +49,49 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
   context per account and [apiUrl](../../frontend/platform-e2e/api-url.ts)
   for direct API calls. The database lives for the server run across tests.
 
+### Shared platform fixtures
+
+Import only the fixtures you use from [platform_fixtures](../../backend/tests/platform_fixtures.py).
+The platform setup is local to each test module. Leave the v1 conftest and sealed
+evaluation data out of it.
+
+```python
+from tests import platform_fixtures as fixtures
+from tests.platform_fixtures import platform
+
+def test_reopen_link(platform):
+    alice = platform.register("alice")
+    second = platform.login("alice")
+    bob = platform.register("bob")
+    child, parent = fixtures.linked_recipes(alice)
+    url = "/api/recipes/" + parent["id"]
+    assert second.get(url).json() == parent
+    assert bob.get(url).status_code == 404
+```
+
+- `platform.client()` is signed out. The fixture closes all clients, disposes the
+  engine and removes the temporary directory even on failure. For restart, use
+  `with fixtures.installation(tmp_path / "platform.sqlite") as instance:` twice.
+  The caller owns that file. `restore_backup(source, unused_target)` returns the
+  manifest and staged result. Sign in again after recovery.
+- `recipe(alice)`, `food(alice)`, `measurement(alice, food)` and `stock(alice)`
+  return public responses. Pass a new `operation` for new writes. Stock starts
+  from version 0 on a quantity-tracked food, defaulting to 600 g of butter.
+- Use `discard_success(send)` before repeating an identical request.
+  `race_writes(engine, first, second)` takes two callables using separate clients
+  and waits up to ten seconds for both write transactions. The context manager
+  `fail_after_write(engine)` aborts an operation receipt insert and drops its
+  trigger on exit. Keep assertions about effects in the [test](../../backend/tests/test_platform_f02.py).
+- Import `queue` and `clock` for worker tests. Use `Provider(queue.url)` and
+  `clock.advance(seconds)` as in [P20](../../backend/tests/test_platform_p20.py).
+  The loopback queue closes at teardown.
+
+In browser tests import `test` from [./fixtures](../../frontend/platform-e2e/fixtures.ts)
+and request `{ signedInPage: page }`. To set a phone viewport before registration,
+request `{ page }` and call `await register(page)` after resizing. Playwright
+closes the context even on failure. On Linux and WSL it sends SIGINT so the API
+can stop the worker, close the queue and engine, and remove the temporary database.
+
 ### Worked check for a lost response
 
 In P01, save a recipe at revision A. Submit an edit with key K and
@@ -87,6 +130,21 @@ Use API/web 8019/5179 in A and 8029/5189 in B. For B or if occupied, set
 `PLATFORM_TEST_API_PORT` and `PLATFORM_TEST_WEB_PORT` to two free ports
 in the Playwright environment. Leave `PLATFORM_TEST_API_COMMAND` unset for
 the default fixture. The harness refuses to reuse a running server.
+
+For the concurrent check run one command per worktree from `frontend/`.
+If either port is busy, replace **both** values for that run. Use distinct pairs.
+
+```sh
+# A
+PLATFORM_TEST_API_PORT=8019 PLATFORM_TEST_WEB_PORT=5179 npx playwright test --config playwright.platform.config.ts platform-e2e/p01.spec.ts platform-e2e/p06.spec.ts --workers=1
+# B
+PLATFORM_TEST_API_PORT=8029 PLATFORM_TEST_WEB_PORT=5189 npx playwright test --config playwright.platform.config.ts platform-e2e/p01.spec.ts platform-e2e/p06.spec.ts --workers=1
+```
+
+While both APIs are live, register a unique synthetic account on each. Verify
+`POST /api/login` with its credentials and `GET /api/recipes` with its bearer
+token both return 200 on its own API and 401 on the other. P01 registers via
+the web proxy and edits through `apiUrl`, checking that both reach the same API.
 
 ## Finish the ticket
 
