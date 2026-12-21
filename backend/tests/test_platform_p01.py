@@ -1,6 +1,5 @@
 """P01 boundary tests use isolated file-backed installations."""
 
-from concurrent.futures import ThreadPoolExecutor
 import json
 import sqlite3
 
@@ -11,13 +10,13 @@ from sqlalchemy.exc import IntegrityError
 
 from platform_app.database import open_database, write_transaction
 from platform_app.main import create_app
+from tests.platform_fixtures import installation, race_writes
 
 
 @pytest.fixture
 def app(tmp_path):
-    application = create_app(tmp_path / "platform.sqlite", "fixture-code")
-    yield application
-    application.state.engine.dispose()
+    with installation(tmp_path / "platform.sqlite") as instance:
+        yield instance.app
 
 
 @pytest.fixture
@@ -109,8 +108,8 @@ def test_two_connections_race(client, app):
         with TestClient(app, raise_server_exceptions=False) as another:
             return save(another, auth, f"edit-{index}", {"title": f"Soup {index}"},
                         first["id"], first["revision_id"]).status_code
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        assert sorted(executor.map(update, range(2))) == [200, 409]
+    results = race_writes(app.state.engine, lambda: update(0), lambda: update(1))
+    assert sorted(results) == [200, 409]
     with app.state.engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM revisions")).scalar_one() == 2
 
