@@ -336,7 +336,6 @@ test.describe("phone", () => {
     ).toBe(true);
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     await expect(page.getByRole("table")).toBeVisible();
-    const region = page.getByRole("region", { name: "Scrollable engineering table" });
     const lastRow = page.getByRole("rowheader", { name: /50 g parmesan/ }).last();
     await lastRow.scrollIntoViewIfNeeded();
     await expect(lastRow).toBeVisible();
