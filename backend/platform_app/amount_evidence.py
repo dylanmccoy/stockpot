@@ -124,12 +124,18 @@ HEDGED_BEFORE = re.compile(
     r"scant|generous\w*|good|heap\w*|rounded|bare|barely|as much as|as little as|\w+ly)|\bapprox\.?|\b(?:a|an)\s+[a-z]+|"
     + "".join(rf"(?<!\b{verb} )" for verb in _NOT_SHAPES)
     + r"\bover|\b(?:(?:some|little|bit|part|most|rest|remainder)\s+of|\d+/\d+(?:\s+of)?)"
-    r"(?:\s+(?:the|your|this|that))?)\s*$", re.I)
+    r"(?:\s+(?:the|your|this|that))?|\bof\s+(?:the|your|this|that))\s*$", re.I)
 HEDGE = re.compile(
     r"\b(?:or|nor|but|maybe|perhaps|possibly|probably|ideally|preferably|optional\w*|more|less|fewer|most|least|"
     r"max\w*|min\w*|tops|approx\w*|roughly|about|around|nearly|almost|odd|ish|up to|if|unless|say|rather|instead|"
     r"otherwise|alternatively|either|except\w*|excluding|minus|reserv\w*|sav\w*|keep\w* back|hold\w* back|not|push|"
-    r"quite|upwards?|though|although|however|depend\w*|whichever|whatever|ideal\w*|prefer\w*)\b|[~±]", re.I)
+    r"quite|upwards?|though|although|however|depend\w*|whichever|whatever|ideal\w*|prefer\w*|scant|generous\w*|"
+    r"heap\w*|at (?:a|1) (?:pinch|stretch|squeeze)|bar\s+(?:a|an|the)|(?:touch|tad|smidge|little|bit)\s+(?:over|under|more|less)|"
+    r"keep\w*\s+(?:(?:a|an|some|the)\s+\w+\s+)?back)\b|[~±]", re.I)
+# More of the same food, in the nearest clauses: "and another 20 g", "and 20 g extra".
+MORE_OF_IT = re.compile(
+    rf"\b(?:another|further|additional|plus)\s+(?:a\s+)?(?:about\s+)?{NUM}|"
+    rf"{NUM}\s*(?:{UNIT_WORDS})?\b\.?\s*(?:extra|more|additional|further|besides|too|again|later|once|now)\b", re.I)
 CLAUSE = re.compile(r"[,;()/—–:]|\s-\s")
 STARTS_WITH_NUMBER = re.compile(rf"\s*{NUM}")
 # Right after the amount only: "60 g butter, to taste". Later, "season to taste" is about something else.
@@ -149,6 +155,7 @@ def _plain_beside(text, match, unit_end):
     return not (BEFORE.search(text[:start]) or HEDGED_BEFORE.search(text[:start])
                 or AFTER_AMOUNT.match(text, unit_end) or re.compile(ranged, re.I).match(text, match.end())
                 or LEAVES_IT_OPEN.match(tail)
+                or MORE_OF_IT.search(" ".join(nearest))
                 or any(HEDGE.search(clause) or STARTS_WITH_NUMBER.match(clause) for clause in nearest))
 
 
