@@ -1,0 +1,128 @@
+import { render, screen } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import type { Document, EngineeringAction } from "./api";
+import { VerticalStages } from "./VerticalStages";
+
+function action(id: string, extra: Partial<EngineeringAction>): EngineeringAction {
+  return { id, step_id: "s-" + id, label: id, prerequisites: [], inputs: [], outputs: [], ...extra };
+}
+
+function carbonara(): Document {
+  return {
+    version: 1,
+    title: "Carbonara",
+    ingredient_groups: [
+      { id: "pasta", title: "Pasta" },
+      { id: "sauce", title: "Sauce" },
+      { id: "topping", title: "Topping" },
+    ],
+    ingredients: [
+      { id: "pancetta", text: "100 g pancetta", group: "pasta" },
+      { id: "spaghetti", text: "200 g spaghetti", group: "pasta" },
+      { id: "yolks", text: "80 g egg yolks", group: "sauce" },
+      { id: "parm1", text: "50 g parmesan", group: "sauce" },
+      { id: "parm2", text: "50 g parmesan", group: "topping" },
+    ],
+    steps: [
+      { id: "s-crisp", text: "Crisp the pancetta. Reserve the fat [B]." },
+      { id: "s-boil", text: "Boil the spaghetti. Reserve pasta water [A]." },
+      { id: "s-toss", text: "Toss the spaghetti with the pancetta and [B]." },
+      { id: "s-whisk", text: "Whisk the yolks and parmesan." },
+      { id: "s-emulsify", text: "Emulsify with [A]." },
+      { id: "s-bake", text: "Bake the remaining parmesan." },
+      { id: "s-serve", text: "Serve at once." },
+    ],
+    engineering: {
+      complete: true,
+      totals: [
+        { ingredient_id: "pancetta", quantity: "100", unit: "g" },
+        { ingredient_id: "spaghetti", quantity: "200", unit: "g" },
+        { ingredient_id: "yolks", quantity: "80", unit: "g" },
+        { ingredient_id: "parm1", quantity: "50", unit: "g" },
+        { ingredient_id: "parm2", quantity: "50", unit: "g" },
+      ],
+      actions: [
+        action("crisp", {
+          label: "Crisp pancetta",
+          inputs: [{ source: "ingredient", source_id: "pancetta", quantity: "100" }],
+          outputs: [
+            { id: "bits", label: "Crisped pancetta" },
+            { id: "fat", label: "Pancetta fat", quantity: "30", unit: "g", reference: "B" },
+          ],
+        }),
+        action("boil", {
+          label: "Boil spaghetti",
+          inputs: [{ source: "ingredient", source_id: "spaghetti", quantity: "200" }],
+          outputs: [
+            { id: "drained", label: "Drained spaghetti" },
+            { id: "water", label: "Pasta water", quantity: "150", unit: "ml", reference: "A" },
+          ],
+        }),
+        action("toss", {
+          label: "Toss spaghetti",
+          outputs: [{ id: "toss-out", label: "Tossed spaghetti" }],
+          inputs: [
+            { source: "output", source_id: "drained" },
+            { source: "output", source_id: "bits" },
+            { source: "output", source_id: "fat", quantity: "30", reference: "B" },
+          ],
+        }),
+        action("whisk", {
+          label: "Whisk sauce",
+          inputs: [
+            { source: "ingredient", source_id: "yolks", quantity: "80" },
+            { source: "ingredient", source_id: "parm1", quantity: "50" },
+          ],
+          outputs: [{ id: "sauce", label: "Sauce" }],
+        }),
+        action("emulsify", {
+          label: "Emulsify sauce",
+          inputs: [
+            { source: "output", source_id: "toss-out" },
+            { source: "output", source_id: "sauce" },
+            { source: "output", source_id: "water", quantity: "150", reference: "A" },
+          ],
+        }),
+        action("bake", {
+          label: "Bake crisps",
+          prerequisites: ["whisk"],
+          inputs: [{ source: "ingredient", source_id: "parm2", quantity: "50" }],
+        }),
+      ],
+    },
+  };
+}
+
+const scaled2 = [
+  { action_id: "boil", source: "ingredient", source_id: "spaghetti", resolved_quantity: "400" },
+  { action_id: "emulsify", source: "output", source_id: "water", resolved_quantity: "300" },
+];
+
+test("shows every action with inputs, prior results and full instructions", () => {
+  render(<VerticalStages document={carbonara()} />);
+  const region = screen.getByRole("region", { name: "Vertical stages" });
+  for (const label of ["Crisp pancetta", "Boil spaghetti", "Toss spaghetti", "Whisk sauce", "Emulsify sauce", "Bake crisps"]) {
+    expect(screen.getByRole("heading", { name: new RegExp("^" + label) })).toBeInTheDocument();
+  }
+  expect(region).toHaveTextContent("80 g · 80 g egg yolks");
+  expect(region).toHaveTextContent("Pasta water from Boil spaghetti · 150 ml");
+  expect(region).toHaveTextContent("Sauce from Whisk sauce");
+  expect(region).toHaveTextContent("Crisp the pancetta. Reserve the fat [B].");
+  expect(screen.getByRole("region", { name: "Steps without actions" })).toHaveTextContent("Serve at once.");
+  expect(screen.queryByRole("table")).toBeNull();
+});
+
+test("shows a scaled reserve at both ends in vertical stages", () => {
+  render(<VerticalStages document={carbonara()} scaled={scaled2} scale="2" />);
+  const boil = screen.getByRole("heading", { name: /^Boil spaghetti/ }).closest("article")!;
+  const emulsify = screen.getByRole("heading", { name: /^Emulsify sauce/ }).closest("article")!;
+  expect(boil).toHaveTextContent("Pasta water · 300 ml");
+  expect(emulsify).toHaveTextContent("Pasta water from Boil spaghetti · 300 ml");
+});
+
+test("tracing from a collapsed group expands it", () => {
+  const onToggleGroup = vi.fn();
+  render(<VerticalStages document={carbonara()} collapsed={new Set(["sauce"])} onToggleGroup={onToggleGroup} />);
+  screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }).click();
+  expect(onToggleGroup).toHaveBeenCalledWith("sauce");
+});

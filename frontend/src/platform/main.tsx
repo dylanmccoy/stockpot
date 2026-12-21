@@ -644,7 +644,7 @@ export function App() {
             <article>
               <h2>{current.document.title}</h2>
               <p>Revision {current.number}</p>
-              <RecipeFormat recipe={current} onUnauthorized={clearSession}
+              <RecipeFormat recipe={current} onUnauthorized={clearSession} onRecipeRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })}
                 plan={livePlan?.key === current.id + ":" + current.revision_id ? livePlan.plan : null}
                 onRepair={current.archived ? undefined : () => openEditor(current)}>
               {planNote => <>

@@ -35,6 +35,7 @@ export function QuickQuantity({ line, index, recipe, onRefresh, onUnauthorized }
   const [stale, setStale] = useState(false);
   const sequence = useRef(0);
   const controls = useRef<HTMLElement>(null);
+  const controlButton = useRef<HTMLButtonElement>(null);
   const focusOnOpen = useRef(false);
   useEffect(() => () => { sequence.current++; }, []);
   useEffect(() => {
@@ -65,12 +66,13 @@ export function QuickQuantity({ line, index, recipe, onRefresh, onUnauthorized }
     } finally { if (id === sequence.current) setBusy(false); }
   }
   return <div className="quick-quantity">
-    <button type="button" className="quantity-control" aria-expanded={open}
+    <button ref={controlButton} type="button" className="quantity-control" aria-expanded={open}
       aria-label={"Convert quantity for " + line.text + " (ingredient " + (index + 1) + ")"}
-      onClick={() => { focusOnOpen.current = !open; setOpen(!open); if (!open && !values.length && !busy) void convert(mode, units); }}>
+      onClick={() => { focusOnOpen.current = !open; setOpen(!open); if (!open && !values.length && !busy) void convert(mode, units); if (open) requestAnimationFrame(() => controlButton.current?.focus()); }}>
       {amount ? amountLabel(amount) : "Quantity"} · Convert
     </button>
-    {open && <section ref={controls} aria-label={"Quick conversion for ingredient " + (index + 1)} aria-busy={busy}>
+    {open && <section ref={controls} aria-label={"Quick conversion for ingredient " + (index + 1)} aria-busy={busy}
+      onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); requestAnimationFrame(() => controlButton.current?.focus()); } }}>
       <p>Original · {line.text}</p>
       <label>Quick display units<select value={mode} onChange={e => void convert(e.target.value as UnitMode, {})}>
         <option value="original">Original</option><option value="metric">Metric</option><option value="us">US</option>

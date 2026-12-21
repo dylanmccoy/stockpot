@@ -282,10 +282,43 @@ strong[data-omitted="true"] {
 
 @media (max-width: 30rem) {
   .engineering-table .sticky-ingredients {
-    width: 9rem;
-    min-width: 9rem;
-    max-width: 9rem;
+    width: min(9rem, 45vw);
+    min-width: min(9rem, 45vw);
+    max-width: min(9rem, 45vw);
   }
+}
+
+/* Trace emphasis is text and outline, never colour alone. */
+.engineering-cell.in-trace {
+  outline: 3px solid #285b9e;
+  outline-offset: 2px;
+  font-weight: 600;
+}
+.in-trace-tag {
+  margin-inline-start: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-decoration: underline;
+}
+button.reference-current {
+  outline: 3px solid #285b9e;
+  outline-offset: 2px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.layout-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.5rem 0;
+}
+.vertical-stages .vertical-stage {
+  margin: 1rem 0;
+  max-width: 46rem;
+}
+.collapsed-note {
+  display: block;
+  font-size: 0.85rem;
 }
 
 .kind-tag {
