@@ -12,9 +12,9 @@ Everything after the shipped contracts is a design for later tickets.
 Fresh temporary SQLite file at `9a282523b0b26383af14a8d1bfabc07bd66cfa02` (main).
 51 application tables and eight explicit indexes. SQLite owns internal tables and
 generates the other indexes from primary and unique keys. They follow the table owner.
-Each row names its [platform](../../backend/platform_app) module for [F03](tickets/F03.md).
-Names ending in `_schema` already define their SQL. All other DDL is still in
-[database.py](../../backend/platform_app/database.py), including jobs (15) and conversions (16).
+Each row names its [platform](../../backend/platform_app) module.
+[F03](tickets/F03.md) moved each owner's SQL into that feature's `*_schema` module.
+See the [owner map](../../backend/platform_app/AGENTS.md#schema-owners).
 Every receipt stores an actor, operation ID, payload hash and original response.
 
 | Table | Named indexes | Feature owner | Persisted meaning |
@@ -71,7 +71,7 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `learning_overrides` | — | `learning_schema.py` | Explicit subject choices |
 | `learning_operations` | — | `learning_schema.py` | Learning receipts |
 
-Only five tables start populated. Database initialization leaves one `platform_version` row (17).
+Only five tables start populated. Initialization leaves one `platform_version` row, now the schema identity (17 at that baseline).
 [Catalog seed](../../backend/platform_app/catalog_seed.py) version `2026-12-1` owns the
 five categories, 19 foods, four aliases and five directed relations. The twentieth
 food is `food:tap-water`, added separately by [stock_schema.py](../../backend/platform_app/stock_schema.py)
@@ -80,17 +80,17 @@ and normalized values, all with null household.
 All other tables start empty. No registration or household defaults are seed data.
 
 Revision, import draft, measurement, stock and cook record immutability triggers follow their tables.
-Learning owns `order_learning_observation` on observations. F03 must compare the actual
-definitions and seeds before replacing startup. This inventory checks names and ownership,
-leaving column, trigger and constraint equivalence to F03. F03 takes over
-`test_inventory_matches_fresh_database` at consolidation. Compare this dated
-baseline during the transition, then check fresh creation against the current
-feature definitions. Later tickets need no edits to this historical table list.
+Learning owns `order_learning_observation` on observations. [F03](tickets/F03.md#verification)
+compared every column, constraint, trigger and seed with this baseline.
+[`test_fresh_file_matches_registered_definitions`](../../backend/tests/test_platform_f03.py)
+now checks fresh creation against the current feature definitions.
+Later tickets need no edits to this historical table list.
 
 ## Shipped contracts
 
-**Version boundaries.** Schema 17 identifies database compatibility only. F03 replaces
-the upgrade chain with one current definition and verifies the file structure too.
+**Version boundaries.** The schema identity marks database compatibility only. It is
+derived from the current definitions and seeds, stored in `platform_version` and compared
+together with the file's actual structure.
 Keep recipe `document.version` 1, observation envelope 1, backup manifest
 `schema_version` 1 and evaluation formats independent. A revision ID selects
 immutable content. Its number orders history. A mutable plan, preference or review

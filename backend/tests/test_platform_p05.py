@@ -1,4 +1,4 @@
-"""P05 backup, status, reference-aware deletion, interrupted capture, staged restore, and migration rehearsal."""
+"""P05 backup, status, reference-aware deletion, interrupted capture and staged restore."""
 
 import hashlib
 import json
@@ -16,7 +16,6 @@ from platform_app.backup import (
     RestoreError,
     backup_status,
     create_platform_backup,
-    rehearse_migration,
     stage_restore,
     validate_backup_archive,
 )
@@ -227,7 +226,6 @@ def test_backup_status_staged_restore_and_never_overwrites_live(tmp_path):
     manifest = created["manifest"]
     assert manifest["retention_policy"] == "indefinite"
     assert manifest["automated_expiry"] is False
-    assert manifest["platform_db_version"] == 17
     assert manifest["categories"] == {"recipe-source": 3}  # imp2, pending, lone
     assert manifest["pending_imports_count"] == 2  # pending + lone are both in 'review' state
     assert manifest["approved_imports_count"] == 1  # imp2 (imp1 was deleted)
@@ -348,7 +346,7 @@ def test_corrupt_digest_version_and_interrupted_backup_rejected(tmp_path, monkey
         stage_restore(blob_manifest, target)
     assert not target.exists()
 
-    # Unsupported future platform schema version (99) rejected
+    # An unknown schema identity (99) is rejected as incompatible
     ver_dir = tmp_path / "bad_ver"
     ver_dir.mkdir()
     ver_snap = ver_dir / snapshot_path.name
@@ -362,9 +360,9 @@ def test_corrupt_digest_version_and_interrupted_backup_rejected(tmp_path, monkey
     ver_data["byte_size"] = ver_snap.stat().st_size
     ver_manifest = ver_dir / manifest_path.name
     ver_manifest.write_text(json.dumps(ver_data), encoding="utf-8")
-    with pytest.raises(RestoreError, match="Unsupported platform schema version"):
+    with pytest.raises(RestoreError, match="Incompatible platform schema"):
         validate_backup_archive(ver_manifest)
-    with pytest.raises(RestoreError, match="Unsupported platform schema version"):
+    with pytest.raises(RestoreError, match="Incompatible platform schema"):
         stage_restore(ver_manifest, target)
     assert not target.exists()
 
@@ -404,41 +402,3 @@ def test_corrupt_digest_version_and_interrupted_backup_rejected(tmp_path, monkey
     trav_manifest.write_text(json.dumps(trav_data), encoding="utf-8")
     with pytest.raises(RestoreError, match="escapes"):
         validate_backup_archive(trav_manifest)
-
-
-def test_migration_rehearsal_succeeds_and_rolls_back_on_error(tmp_path):
-    state = _seed_populated_installation(tmp_path)
-    backup_dir = tmp_path / "backups"
-    created = create_platform_backup(state["db_path"], backup_dir)
-
-    # Successful rehearsal: version 17 -> 18 preserving all rows and blobs
-    ok_target = tmp_path / "rehearse_ok" / "platform.sqlite"
-    rehearsed = rehearse_migration(
-        created["manifest_path"],
-        ok_target,
-        [
-            "CREATE TABLE retention_notes (id TEXT PRIMARY KEY NOT NULL, note TEXT NOT NULL)",
-            "UPDATE platform_version SET version = 18",
-        ],
-        target_version=18,
-    )
-    assert rehearsed["from_version"] == 17
-    assert rehearsed["to_version"] == 18
-    with sqlite3.connect(ok_target) as conn:
-        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 18
-        assert conn.execute("SELECT count(*) FROM recipes").fetchone()[0] == 2
-
-    # Failing migration rolls back atomically leaving staged DB at version 17
-    fail_target = tmp_path / "rehearse_fail" / "platform.sqlite"
-    with pytest.raises(RestoreError, match="rolled back"):
-        rehearse_migration(
-            created["manifest_path"],
-            fail_target,
-            [
-                "UPDATE platform_version SET version = 18",
-                "INVALID SQL STATEMENT",
-            ],
-            target_version=18,
-        )
-    with sqlite3.connect(fail_target) as conn:
-        assert conn.execute("SELECT version FROM platform_version").fetchone()[0] == 17

@@ -3,12 +3,11 @@ from fractions import Fraction
 from hashlib import sha256
 import json
 from pathlib import Path
-import re
 
 import pytest
 
 from platform_app import evaluation, owned_jobs
-from platform_app.database import open_database, read_transaction, write_transaction
+from platform_app.database import open_database, write_transaction
 from platform_app.recipes import Document
 
 PLATFORM = Path(__file__).resolve().parents[2] / "docs" / "platform"
@@ -17,35 +16,6 @@ EXAMPLES = PLATFORM / "examples"
 
 def example(name):
     return json.loads((EXAMPLES / f"{name}.json").read_text(encoding="utf-8"))
-
-
-def test_inventory_matches_fresh_database(tmp_path):
-    model = (PLATFORM / "data-model.md").read_text(encoding="utf-8")
-    inventory = model.split("## Shipped inventory")[1].split("\n## ")[0]
-    documented = {}
-    for row in inventory.splitlines():
-        if row.startswith("| `"):
-            _, table, indexes, owner, purpose, _ = row.split("|")
-            assert owner.strip() and purpose.strip()
-            name = table.strip(" `")
-            assert name not in documented
-            documented[name] = set(re.findall(r"`(\w+)`", indexes))
-
-    engine = open_database(tmp_path / "fresh.sqlite")
-    try:
-        with read_transaction(engine) as conn:
-            rows = conn.exec_driver_sql(
-                "SELECT type, name, tbl_name FROM sqlite_schema "
-                "WHERE type IN ('table','index') AND name NOT GLOB 'sqlite_*'"
-            ).all()
-            tables = {name: set() for kind, name, _ in rows if kind == "table"}
-            for kind, name, table in rows:
-                if kind == "index":
-                    tables[table].add(name)
-            assert documented == tables
-            assert conn.exec_driver_sql("SELECT count(*) FROM households").scalar_one() == 0
-    finally:
-        engine.dispose()
 
 
 def linked_uses(batch):

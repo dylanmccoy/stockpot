@@ -1,18 +1,11 @@
-"""Version 13 learning storage and stable observation ordering."""
+"""Learning storage and stable observation ordering."""
+from platform_app.schema import Feature
 
-LEARNING_TABLES = frozenset({
-    "learning_observation_order", "learning_rules", "learning_operations",
-    "learning_state", "learning_runs", "learning_resets", "learning_disabled", "learning_overrides",
-    "learning_invalidations",
-})
-
-MIGRATION_13 = (
+SCHEMA = Feature(ddl=(
     """CREATE TABLE learning_observation_order (
         sequence INTEGER PRIMARY KEY AUTOINCREMENT,
         observation_id TEXT NOT NULL UNIQUE REFERENCES observations(id) ON DELETE CASCADE
     )""",
-    """INSERT INTO learning_observation_order(observation_id)
-        SELECT id FROM observations ORDER BY rowid""",
     """CREATE TRIGGER order_learning_observation AFTER INSERT ON observations BEGIN
         INSERT INTO learning_observation_order(observation_id) VALUES (NEW.id); END""",
     """CREATE TABLE learning_rules (
@@ -53,5 +46,4 @@ MIGRATION_13 = (
         capability TEXT NOT NULL, subject TEXT NOT NULL, value TEXT NOT NULL,
         PRIMARY KEY(household_id,owner_id,capability,subject)
     )""",
-    "UPDATE platform_version SET version = 13",
-)
+))

@@ -53,7 +53,8 @@ def test_count_reversal_privacy_and_backup(tmp_path):
         assert len(history) == 3 and history[0]["after_value"] == "600" and history[0]["estimated"]
         assert client.get("/api/stock", headers=b).json() == []
     restored = tmp_path / "restored.sqlite"
-    assert restore_backup(path, restored)["platform_db_version"] == 17
+    manifest, result = restore_backup(path, restored)
+    assert result["platform_db_version"] == manifest["platform_db_version"]
     with closing(sqlite3.connect(restored)) as c:
         assert c.execute("SELECT value FROM stock_balances").fetchone()[0] == "600"
         assert c.execute("SELECT COUNT(*) FROM stock_changes").fetchone()[0] == 3

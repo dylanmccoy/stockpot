@@ -141,7 +141,8 @@ def test_populated_fixture_restart_and_restore(tmp_path):
         check_records(device)
         assert save_counts(restarted) == counts
         before = source.read_bytes()
-        result = fixtures.restore_backup(source, target)
+        manifest, result = fixtures.restore_backup(source, target)
+        assert result["platform_db_version"] == manifest["platform_db_version"]
         assert result["cleared_sessions"] == 1
         with fixtures.installation(target) as recovered:
             assert recovered.client().get("/api/recipes", headers=headers).status_code == 401

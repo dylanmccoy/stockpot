@@ -144,7 +144,7 @@ def fail_after_write(engine):
 
 def restore_backup(source, target):
     backup = create_platform_backup(source, source.parent / "backups")
-    return stage_restore(backup["manifest_path"], target)
+    return backup["manifest"], stage_restore(backup["manifest_path"], target)
 
 
 class Clock:

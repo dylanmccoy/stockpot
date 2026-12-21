@@ -8,7 +8,7 @@
 
 R01 verifies the integrated application including coordinated meals. It is a readiness checkpoint, not a deployment instruction. Four conditional follow-ups stay last in this same backlog. They can be exercised with representative fixtures before first use. Record any unmet trigger and rerun affected release checks before adoption.
 
-**Architecture decision** — Replace the intertwined recipe and inventory models on a fresh SQLite schema. Keep the useful Python and React infrastructure. [F03](tickets/F03.md) will create the current schema directly from feature definitions. Use a new path after a schema change, leaving old files untouched. Keep same-schema recovery and introduce migrations before changing a baseline with retained data.
+**Architecture decision** — Replace the intertwined recipe and inventory models on a fresh SQLite schema. Keep the useful Python and React infrastructure. [F03](tickets/F03.md) creates the current schema directly from feature definitions. Use a new path after a schema change, leaving old files untouched. Keep same-schema recovery and introduce migrations before changing a baseline with retained data.
 
 ## Reading order
 

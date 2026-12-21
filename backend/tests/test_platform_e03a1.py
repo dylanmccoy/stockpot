@@ -380,8 +380,8 @@ def test_auth_and_ownership(client):
     assert change(client, auth, conversion, butter_split(foreign)).status_code == 422
 
 
-def test_fresh_database_creates_schema_17_and_keeps_a_review_across_reopen(tmp_path):
-    """A new file starts at schema 17; an open review keeps its document, warnings and provenance."""
+def test_an_open_review_reopens_unchanged_on_a_fresh_database(tmp_path):
+    """An open review keeps its document, warnings and provenance."""
     path = tmp_path / "fresh" / "platform.sqlite"
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
@@ -390,7 +390,6 @@ def test_fresh_database_creates_schema_17_and_keeps_a_review_across_reopen(tmp_p
         opened = start(client, auth, recipe, butter_split(recipe)).json()
     app.state.engine.dispose()
     with sqlite3.connect(path) as raw:
-        assert raw.execute("SELECT version FROM platform_version").fetchone()[0] == 17
         assert raw.execute("SELECT count(*) FROM conversions").fetchone()[0] == 1
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
@@ -410,8 +409,8 @@ def dump_tables(path, skip=()):
                 for name in names if name not in skip}
 
 
-def test_upgrade_from_15_keeps_every_existing_record(tmp_path):
-    """Schema 15 holds domain rows and P22A1a's jobs; upgrading to 17 changes none of them."""
+def test_restart_keeps_every_existing_record(tmp_path):
+    """Reopening a file with domain rows and P22A1a's jobs changes none of them."""
     path = tmp_path / "live" / "platform.sqlite"
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
@@ -428,41 +427,23 @@ def test_upgrade_from_15_keeps_every_existing_record(tmp_path):
                          input_version=1, input_digest="d", task="draft.check", frozen_input="{}",
                          attempt=1, now=1_000_000.0)
     engine.dispose()
-    with sqlite3.connect(path) as raw:
-        raw.execute("DROP TABLE recipe_view_overrides")
-        raw.execute("DROP TABLE recipe_view_preferences")
-        raw.execute("DROP TABLE conversions")
-        raw.execute("UPDATE platform_version SET version = 15")
     before = dump_tables(path)
     assert before["owned_jobs"] and before["recipes"] and before["revisions"] and "owned_job_grants" in before
-    assert before["imports"] and before["users"] and "conversions" not in before
+    assert before["imports"] and before["users"] and len(before["owned_jobs"]) == 2
 
     engine = open_database(path)
     engine.dispose()
-    after = dump_tables(path)
-    assert after.pop("recipe_view_overrides") == []
-    assert after.pop("recipe_view_preferences") == []
-    assert after.pop("conversions") == []
-    assert after.pop("platform_version") == [(17,)]
-    assert before.pop("platform_version") == [(15,)]
-    assert after == before
+    assert dump_tables(path) == before
 
 
-def test_upgrade_and_restore(tmp_path):
-    """A populated schema 15 file gains reviews, which survive restart and staged restore."""
+def test_reviews_survive_restart_and_restore(tmp_path):
+    """One closed and one open review survive restart and staged restore."""
     path = tmp_path / "live" / "platform.sqlite"
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
         auth = register(client)
         recipe = save(client, auth, butter_document())
     app.state.engine.dispose()
-    with sqlite3.connect(path) as raw:
-        raw.execute("DROP TABLE recipe_view_overrides")
-        raw.execute("DROP TABLE recipe_view_preferences")
-        raw.execute("DROP TABLE conversions")
-        raw.execute("UPDATE platform_version SET version = 15")
-    old = create_platform_backup(path, tmp_path / "old-archive")
-
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
         assert recipe_now(client, auth, recipe) == recipe
@@ -472,13 +453,10 @@ def test_upgrade_and_restore(tmp_path):
         opened = start(client, auth, recipe, butter_split(recipe)).json()
         conversion = marked(client, auth, opened, butter_split(recipe), [passage(opened, "Melt 60 g butter")]).json()
     app.state.engine.dispose()
-    assert old["manifest"]["platform_db_version"] == 15
-    assert stage_restore(old["manifest_path"], tmp_path / "old.sqlite")["platform_db_version"] == 15
-
     backup = create_platform_backup(path, tmp_path / "archive")
     assert backup["manifest"]["table_counts"]["conversions"] == 2
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 17
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == backup["manifest"]["platform_db_version"]
     app = create_app(restored, "fixture-code")
     with TestClient(app) as client:
         token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
