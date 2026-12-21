@@ -230,6 +230,7 @@ def test_v9_migration_and_grocery_backup_restore(tmp_path):
             c.execute("DROP TABLE " + table)
         for table in ("import_stages", "cook_records", "cook_reviews", "grocery_operations", "grocery_lists", "purchase_defaults"):
             c.execute("DROP TABLE " + table)
+        c.execute("DROP TABLE conversions")
         c.execute("DROP TABLE household_measurement_settings")
         c.execute("DROP TABLE owned_job_grants")
         c.execute("DROP TABLE owned_jobs")

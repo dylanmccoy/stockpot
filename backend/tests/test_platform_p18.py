@@ -613,7 +613,7 @@ def test_received_draft_survives_staged_restore(tmp_path):
     restored = tmp_path / "restored.sqlite"
     stage_restore(backup["manifest_path"], restored)
     with sqlite3.connect(restored) as c:
-        assert c.execute("SELECT version FROM platform_version").fetchone()[0] == 15
+        assert c.execute("SELECT version FROM platform_version").fetchone()[0] == 16
     with TestClient(create_app(restored, "fixture")) as client:
         auth = {"Authorization": "Bearer " + client.post("/api/login", json={
             "username": "alice", "password": "password123"}).json()["token"]}

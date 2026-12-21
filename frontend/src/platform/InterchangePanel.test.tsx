@@ -326,6 +326,21 @@ test("edit mode guards missing recipe identity before issuing PUT", async () => 
   expect(requestFn).toHaveBeenCalledTimes(1);
 });
 
+test("edit preview names the actions and allocations an edit would disconnect", async () => {
+  const requestFn = vi.fn().mockResolvedValueOnce({
+    valid: false,
+    mode: "edit",
+    errors: [{ path: "engineering", message: "Unknown input source", hint: "Repair the links." }],
+    broken_links: ["Melt loses its allocation of 100 g butter"],
+  });
+  const user = userEvent.setup();
+  render(<InterchangePanel mode="edit" initialFormat="yaml" initialContent="version: 1" recipeId="r"
+    baseRevision="v" requestFn={requestFn} onSaved={vi.fn()} onCancel={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  expect(await screen.findByRole("region", { name: "Links this edit breaks" }))
+    .toHaveTextContent("Melt loses its allocation of 100 g butter");
+});
+
 test("an import preview counts linked recipes that need relinking", async () => {
   const requestFn = vi.fn().mockResolvedValueOnce({
     valid: true,

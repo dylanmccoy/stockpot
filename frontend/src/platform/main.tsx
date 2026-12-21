@@ -26,6 +26,7 @@ import { QuickQuantity } from "./QuickQuantity";
 import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { CookPlanPanel } from "./CookPlanPanel";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
+import { ConversionReview } from "./ConversionReview";
 import { ComponentLinks, ComponentSummary } from "./ComponentLinks";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
@@ -78,6 +79,7 @@ export function App() {
     return () => { window.removeEventListener("online", online); window.removeEventListener("offline", offline); };
   }, []);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [converting, setConverting] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [stockOpen, setStockOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
@@ -112,6 +114,7 @@ export function App() {
   function clearDraft() {
     setCacheRevision(null);
     setHistoryOpen(false);
+    setConverting(false);
     setCatalogOpen(false);
     setPreferencesOpen(false);
     setSaveReason("");
@@ -483,7 +486,11 @@ export function App() {
                           const graph = document.engineering;
                           const affected = graph?.actions.filter(a => field === "steps" ? a.step_id === removed
                             : a.inputs.some(i => i.source === "ingredient" && i.source_id === removed)) ?? [];
-                          if (affected.length && !window.confirm("Affected actions: " + affected.map(a => a.label).join(", ") + ". Keep as draft for repair?")) return;
+                          const allocations = affected.flatMap(a => a.inputs
+                            .filter(i => i.source === "ingredient" && (field === "steps" || i.source_id === removed))
+                            .map(i => a.label + " · " + (document.ingredients.find(l => l.id === i.source_id)?.text ?? "missing ingredient")));
+                          if (affected.length && !window.confirm("Affected actions: " + affected.map(a => a.label).join(", ")
+                            + (allocations.length ? "; allocations: " + allocations.join(", ") : "") + ". Keep as draft for repair?")) return;
                           setDocument({
                             ...document,
                             ...(graph && affected.length ? { engineering: { ...graph, complete: false } } : {}),
@@ -614,6 +621,13 @@ export function App() {
                 Cancel
               </button>
             </form>
+          ) : current && converting ? (
+            <ConversionReview key={current.id} recipe={current} onUnauthorized={clearSession}
+              onClose={() => void run(async () => {
+                setCurrent(await request<Recipe>("/recipes/" + current.id));
+                setConverting(false);
+              })}
+              onApproved={saved => { setCurrent(saved); setConverting(false); void run(list); }} />
           ) : current && historyOpen ? (
             <HistoryPanel key={current.id + current.revision_id + String(current.archived)} recipe={current}
               onChange={r => { setCurrent(r); setHistoryOpen(false); void run(list); }}
@@ -742,6 +756,7 @@ export function App() {
                   View import evidence
                 </button>
               )}
+              <button disabled={!!current.archived} onClick={() => setConverting(true)}>Convert to engineering</button>
               <button onClick={() => setHistoryOpen(true)}>History and lifecycle</button>
               <button
                 disabled={!!current.archived}

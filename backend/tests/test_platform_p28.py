@@ -434,7 +434,7 @@ def test_stale_cancelled_and_rollback_never_mutate_recipe(client, app):
     backup_dir = app.state.engine.url.database
     db_file = __import__("pathlib").Path(backup_dir)
     bk = create_platform_backup(db_file, db_file.parent / "bk")
-    assert bk["manifest"]["platform_db_version"] == 15
+    assert bk["manifest"]["platform_db_version"] == 16
     staged = db_file.parent / "staged_p28.sqlite"
     stage_restore(bk["manifest_path"], staged)
     with sqlite3.connect(staged) as conn:

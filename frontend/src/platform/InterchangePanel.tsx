@@ -38,6 +38,7 @@ type PreviewResponse = {
   summary?: ImportSummary | EditSummary;
   conflict?: boolean;
   current_revision?: string;
+  broken_links?: string[];
 };
 
 export type InterchangePanelProps<TRecipe> = {
@@ -332,6 +333,17 @@ export function InterchangePanel<TRecipe>({
             ))}
           </ul>
         </div>
+      )}
+
+      {!!preview?.broken_links?.length && (
+        <section aria-label="Links this edit breaks" className="interchange-conflict">
+          <strong>Links this edit breaks</strong>
+          <ul>
+            {preview.broken_links.map((link, index) => (
+              <li key={index}>{link}</li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {preview?.valid && preview.summary && (

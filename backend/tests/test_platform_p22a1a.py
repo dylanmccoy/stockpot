@@ -80,7 +80,7 @@ def exhaust(engine, owner, task="draft.check"):
 
 def test_fresh_install_and_upgrade_reach_v15(engine):
     with read_transaction(engine) as conn:
-        assert conn.execute(text("SELECT version FROM platform_version")).scalar_one() == 15
+        assert conn.execute(text("SELECT version FROM platform_version")).scalar_one() == 16
         names = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'"))}
     assert {"owned_jobs", "owned_job_grants"} <= names
 
@@ -427,6 +427,7 @@ def test_populated_v14_upgrade_preserves_rows(tmp_path):
         before = raw.execute("SELECT id, state FROM import_stages ORDER BY id").fetchall()
         imports = raw.execute("SELECT count(*) FROM imports").fetchone()[0]
         users = raw.execute("SELECT count(*) FROM users").fetchone()[0]
+        raw.execute("DROP TABLE conversions")
         raw.execute("DROP TABLE owned_job_grants")
         raw.execute("DROP TABLE owned_jobs")
         raw.execute("UPDATE platform_version SET version = 14")
@@ -435,7 +436,7 @@ def test_populated_v14_upgrade_preserves_rows(tmp_path):
     engine = open_database(db_path)
     try:
         with read_transaction(engine) as conn:
-            assert conn.execute(text("SELECT version FROM platform_version")).scalar_one() == 15
+            assert conn.execute(text("SELECT version FROM platform_version")).scalar_one() == 16
             assert conn.execute(text("SELECT count(*) FROM owned_jobs")).scalar_one() == 0
             assert [tuple(r) for r in conn.execute(text(
                 "SELECT id, state FROM import_stages ORDER BY id"))] == before
@@ -720,6 +721,7 @@ def test_v14_backup_restores_and_upgrades_to_v15(tmp_path):
         conn.execute(text("INSERT INTO households (id) VALUES ('h1')"))
     engine.dispose()
     with sqlite3.connect(path) as raw:
+        raw.execute("DROP TABLE conversions")
         raw.execute("DROP TABLE owned_job_grants")
         raw.execute("DROP TABLE owned_jobs")
         raw.execute("UPDATE platform_version SET version = 14")
@@ -729,7 +731,7 @@ def test_v14_backup_restores_and_upgrades_to_v15(tmp_path):
     restored = open_database(Path(staged["target_path"]))
     try:
         with read_transaction(restored) as conn:
-            assert conn.execute(text("SELECT version FROM platform_version")).scalar_one() == 15
+            assert conn.execute(text("SELECT version FROM platform_version")).scalar_one() == 16
             assert conn.execute(text("SELECT count(*) FROM owned_jobs")).scalar_one() == 0
             assert conn.execute(text("SELECT count(*) FROM households")).scalar_one() == 1
     finally:

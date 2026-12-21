@@ -53,7 +53,7 @@ def test_count_reversal_privacy_and_backup(tmp_path):
     app.state.engine.dispose()
     backup = create_platform_backup(path, tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
-    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 15
+    assert stage_restore(backup["manifest_path"], restored)["platform_db_version"] == 16
     with sqlite3.connect(restored) as c:
         assert c.execute("SELECT value FROM stock_balances").fetchone()[0] == "600"
         assert c.execute("SELECT COUNT(*) FROM stock_changes").fetchone()[0] == 3
