@@ -1,6 +1,6 @@
 # Two parallel implementation queues
 
-**Foundation underway.** [F01](F01.md) is in progress. [F02](F02.md) can start alongside it. All five [foundation tickets](README.md#foundation) must merge before feature work begins.
+**Foundation underway.** [F01](F01.md) is merged. [F03](F03.md) is in progress. [F02](F02.md) can start alongside it. All five [foundation tickets](README.md#foundation) must merge before feature work begins.
 
 | Stage | Queue A | Queue B | Exit condition |
 | --- | --- | --- | --- |
@@ -16,13 +16,13 @@
 
 The snapshot at `9a28252` includes 31 merged tickets. Fetch the latest `origin/main` before creating each ticket worktree.
 
-| Merge order | Ticket | Merged PR | [Transition only](README.md#schema-versions) |
+| Merge order | Ticket | Merged PR | [Former number](README.md#schema-versions) |
 | --- | --- | --- | --- |
 | 1 | [P22A1a](P22A1a.md) | [#195](https://github.com/dylanmccoy/stockpot/pull/195) · `3bedcb0` | 15 |
 | 2 | [E03A1](E03A1.md) | [#197](https://github.com/dylanmccoy/stockpot/pull/197) · `a47bfdb` | 16 |
 | 3 | [E02A1](E02A1.md) | [#194](https://github.com/dylanmccoy/stockpot/pull/194) · `9a28252` | 17 |
 
-Keep the [transition order](README.md#schema-versions) until F03 consolidates the shipped schema.
+[F03](F03.md) consolidates these numbers into one [current schema](../implementation.md#schema-changes).
 
 ## Foundation queues
 

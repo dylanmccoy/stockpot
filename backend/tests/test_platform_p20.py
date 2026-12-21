@@ -717,28 +717,14 @@ def test_request_is_idempotent_and_checks_what_was_seen(client, auth, queue, clo
     assert ask(client, auth, draft, second["id"], "internal:x").status_code == 422
 
 
-def test_migrates_v11_database(tmp_path, queue):
-    path = tmp_path / "old.sqlite"
+def test_draft_without_a_provider_gets_no_stage_after_restart_or_restore(tmp_path, queue):
+    path = tmp_path / "platform.sqlite"
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
         auth = register(client)
         draft = capture(client, auth)
-    from platform_app.learning_schema import LEARNING_TABLES
-    with write_transaction(app.state.engine) as connection:
-        connection.execute(text("DROP TRIGGER order_learning_observation"))
-        for table in LEARNING_TABLES:
-            connection.exec_driver_sql("DROP TABLE " + table)
-        connection.execute(text("DROP TABLE import_stages"))
-        connection.exec_driver_sql("DROP TABLE conversions")
-        connection.exec_driver_sql("DROP TABLE household_measurement_settings")
-        connection.execute(text("DROP TABLE IF EXISTS recipe_view_overrides"))
-        connection.execute(text("DROP TABLE IF EXISTS recipe_view_preferences"))
-        connection.exec_driver_sql("DROP TABLE owned_job_grants")
-        connection.exec_driver_sql("DROP TABLE owned_jobs")
-        connection.execute(text("UPDATE platform_version SET version = 11"))
     app.state.engine.dispose()
-    backup = create_platform_backup(path, tmp_path / "old-backups")
-    assert backup["manifest"]["platform_db_version"] == 11
+    backup = create_platform_backup(path, tmp_path / "backups")
     stage_restore(backup["manifest_path"], tmp_path / "staged.sqlite")
     for database in (path, tmp_path / "staged.sqlite"):
         app = create_app(database, "fixture-code", inference=Provider(queue.url))
@@ -877,41 +863,25 @@ def test_cancel_of_a_finished_job_is_confirmed(client, auth, queue, clock, worke
     assert stage_of(client, auth, draft)["remote_cancel"] == "confirmed"
 
 
-def test_v12_backup_migrates_learning_without_losing_submitted_stage(tmp_path, app, client, auth, queue, clock, worker):
-    from platform_app.learning_schema import LEARNING_TABLES
-
+def test_submitted_stage_survives_restore_and_completes(tmp_path, app, client, auth, queue, clock, worker):
     draft = capture(client, auth)
     drain(worker, clock)
     submitted = stage_of(client, auth, draft)
     assert submitted["state"] == "submitted"
-    with write_transaction(app.state.engine) as connection:
-        connection.exec_driver_sql("DROP TRIGGER order_learning_observation")
-        for table in LEARNING_TABLES:
-            connection.exec_driver_sql("DROP TABLE " + table)
-        connection.exec_driver_sql("DROP TABLE conversions")
-        connection.exec_driver_sql("DROP TABLE household_measurement_settings")
-        connection.exec_driver_sql("DROP TABLE IF EXISTS recipe_view_overrides")
-        connection.exec_driver_sql("DROP TABLE IF EXISTS recipe_view_preferences")
-        connection.exec_driver_sql("DROP TABLE owned_job_grants")
-        connection.exec_driver_sql("DROP TABLE owned_jobs")
-        connection.exec_driver_sql("UPDATE platform_version SET version = 12")
     app.state.engine.dispose()
 
-    backup = create_platform_backup(tmp_path / "platform.sqlite", tmp_path / "old-backups")
-    assert backup["manifest"]["platform_db_version"] == 12
+    backup = create_platform_backup(tmp_path / "platform.sqlite", tmp_path / "backups")
     restored = tmp_path / "restored.sqlite"
     stage_restore(backup["manifest_path"], restored)
-    upgraded = create_app(restored, "fixture-code", inference=Provider(queue.url))
+    reopened = create_app(restored, "fixture-code", inference=Provider(queue.url))
     try:
-        with TestClient(upgraded) as restored_client:
+        with TestClient(reopened) as restored_client:
             login = restored_client.post("/api/login", json={"username": "alice", "password": "password123"})
             assert login.status_code == 200
             restored_auth = {"Authorization": "Bearer " + login.json()["token"]}
             assert stage_of(restored_client, restored_auth, draft) == submitted
-            with upgraded.state.engine.connect() as connection:
-                assert connection.exec_driver_sql("SELECT version FROM platform_version").scalar_one() == 17
             queue.complete(ANSWER)
-            drain(Worker(upgraded.state.engine, Provider(queue.url), clock=clock), clock)
+            drain(Worker(reopened.state.engine, Provider(queue.url), clock=clock), clock)
             assert stage_of(restored_client, restored_auth, draft)["state"] == "complete"
     finally:
-        upgraded.state.engine.dispose()
+        reopened.state.engine.dispose()

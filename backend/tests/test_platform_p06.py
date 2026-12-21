@@ -1,14 +1,13 @@
 """P06 revision lifecycle, isolation and transactional removal."""
 
 from concurrent.futures import ThreadPoolExecutor
-import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from platform_app.database import BASELINE, MIGRATION_2, open_database, write_transaction
+from platform_app.database import write_transaction
 from tests.test_platform_p01 import app, client, register, save
 
 
@@ -101,18 +100,6 @@ def test_purge_rollback_and_concurrent_stale_head(client, app):
     with app.state.engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM purge_authorizations")).scalar_one() == 0
 
-
-def test_v2_migration(tmp_path):
-    path = tmp_path / "v2.sqlite"
-    with sqlite3.connect(path) as c:
-        for statement in (*BASELINE, *MIGRATION_2):
-            c.execute(statement)
-        c.execute("INSERT INTO households VALUES ('existing')")
-    engine = open_database(path)
-    with engine.connect() as c:
-        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 17
-        assert c.execute(text("SELECT id FROM households")).scalar_one() == "existing"
-    engine.dispose()
 
 def test_purge_preserves_source_and_prevents_retry_resurrection(client, app):
     from tests.test_platform_p02 import capture, decision
@@ -264,7 +251,7 @@ def test_backup_restores_archived_family(tmp_path):
     app.state.engine.dispose()
     backup = create_platform_backup(tmp_path / "original.sqlite", tmp_path / "backups")
     restored = stage_restore(backup["manifest_path"], tmp_path / "restored.sqlite")
-    assert restored["platform_db_version"] == 17
+    assert restored["platform_db_version"] == backup["manifest"]["platform_db_version"]
     copy = create_app(tmp_path / "restored.sqlite")
     with TestClient(copy) as client:
         assert client.get("/api/recipes", headers=auth).status_code == 401
@@ -310,29 +297,26 @@ def test_prompt_exchange_dependencies_and_archived_edit_guard(client):
         json={"operation_id": "internal:reserved"}).status_code == 422
 
 
-def test_v3_backup_and_migration_preserve_prompt_exchanges(tmp_path):
+def test_backup_preserves_an_exported_prompt_exchange(tmp_path):
     from platform_app.backup import create_platform_backup, stage_restore
-    from platform_app.database import MIGRATION_3
-    path = tmp_path / "v3.sqlite"
-    with sqlite3.connect(path) as c:
-        for statement in (*BASELINE, *MIGRATION_2, *MIGRATION_3):
-            c.execute(statement)
-        c.execute("INSERT INTO households VALUES ('house')")
-        c.execute("INSERT INTO users VALUES ('user', 'house', 'alice', 'hash')")
-        c.execute("INSERT INTO recipes (id, household_id) VALUES ('recipe', 'house')")
-        c.execute("INSERT INTO revisions VALUES ('rev', 'recipe', 1, NULL, 'user', 'now', '{}')")
-        c.execute("UPDATE recipes SET head_id = 'rev' WHERE id = 'recipe'")
-        c.execute("""INSERT INTO prompt_exchanges
-            (id, household_id, recipe_id, base_revision, actor_id, state, prompt_version,
-             prompt_sha256, redaction_count, created_at, updated_at)
-            VALUES ('exchange', 'house', 'recipe', 'rev', 'user', 'exported', 'v1', 'digest', 0, 'now', 'now')""")
-    backup = create_platform_backup(path, tmp_path / "backups")
-    assert backup["manifest"]["platform_db_version"] == 3
-    restored = tmp_path / "restored.sqlite"
-    stage_restore(backup["manifest_path"], restored)
-    engine = open_database(restored)
-    with engine.connect() as c:
-        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 17
-        assert c.execute(text("SELECT base_revision FROM prompt_exchanges WHERE id = 'exchange'")).scalar_one() == "rev"
-        assert c.execute(text("SELECT archived FROM recipes WHERE id = 'recipe'")).scalar_one() == 0
-    engine.dispose()
+    from platform_app.main import create_app
+    app = create_app(tmp_path / "original.sqlite", "fixture-code")
+    with TestClient(app) as client:
+        auth = register(client)
+        recipe = save(client, auth).json()
+        exchange = client.post("/api/recipes/" + recipe["id"] + "/prompt-exchanges", headers=auth,
+                               json={"operation_id": "export"}).json()
+        exchange = client.get("/api/prompt-exchanges/" + exchange["id"], headers=auth).json()
+        assert (exchange["state"], exchange["base_revision"]) == ("exported", recipe["revision_id"])
+    app.state.engine.dispose()
+    backup = create_platform_backup(tmp_path / "original.sqlite", tmp_path / "backups")
+    stage_restore(backup["manifest_path"], tmp_path / "restored.sqlite")
+    copy = create_app(tmp_path / "restored.sqlite")
+    with TestClient(copy) as client:
+        token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
+        auth = {"Authorization": "Bearer " + token}
+        assert client.get("/api/prompt-exchanges/" + exchange["id"], headers=auth).json() == exchange
+        assert [r["id"] for r in client.get("/api/recipes", headers=auth).json()] == [recipe["id"]]  # not archived
+    copy.state.engine.dispose()
+
+

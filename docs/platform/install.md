@@ -4,8 +4,13 @@ The platform uses its own application factory and database. The existing Stockpo
 service and database are unchanged. Set an absolute path to a **new** file.
 Use a separate file per worktree. For a changed development schema, select
 another unused path and recreate synthetic fixtures. Leave existing files
-untouched. After [F03](tickets/F03.md), startup and restore accept only the
-current schema. Keep a compatible build with any backup you intend to reopen.
+untouched. Startup creates the complete schema on an unused path and otherwise
+accepts only a file with exactly the current schema. It refuses any other file
+without changing it and names the path. Then choose another path, or open that
+file with the build that created it.
+If the first start fails, the path stays unused, so start again.
+Backup and restore are Python functions in [backup.py](../../backend/platform_app/backup.py)
+and apply the same check. Keep the matching build with any backup you intend to reopen.
 Before retaining real data, follow the [schema policy](implementation.md#schema-changes).
 
 From `backend`, set `STOCKPOT_PLATFORM_DB` to the new file and

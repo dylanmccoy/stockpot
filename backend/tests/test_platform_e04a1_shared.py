@@ -1,11 +1,9 @@
 """E04A1 ownership on restore and the shared acceptance rules, through the real app."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from copy import deepcopy
 import json
 from pathlib import Path
-import sqlite3
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -355,31 +353,29 @@ def test_interchange_edit_refusals_match_the_save(client, app):
     assert stored(app) == before
 
 
-def test_a_populated_copy_from_before_links_existed_is_left_as_it_was(tmp_path):
-    """The fixture was written through the HTTP API of commit 7e205fc, before outputs and components."""
-    database = tmp_path / "prior.sqlite"
-    with closing(sqlite3.connect(database)) as connection:
-        connection.executescript((Path(__file__).parent / "fixtures/platform_before_e04a1.sql").read_text())
+def test_documents_saved_without_links_reopen_as_they_were(client, app):
+    """Saving and reopening adds no `outputs` or `components` key to a document that never had one."""
+    auth = register(client)
+    pancakes = create(client, auth, "pancakes", {"title": "Pancakes", "steps": [{"text": "Fry."}]})
+    edit(client, auth, pancakes, "thinner", {**pancakes["document"], "title": "Pancakes, thinner"})
+    create(client, auth, "toast", {"title": "Toast"})
 
     def revisions():
-        with closing(sqlite3.connect(database)) as connection:
-            return connection.execute("SELECT id, document FROM revisions ORDER BY rowid").fetchall()
+        with app.state.engine.connect() as connection:
+            return connection.execute(text("SELECT id, document FROM revisions ORDER BY rowid")).fetchall()
 
     before = revisions()
-    assert len(before) == 3
-    upgraded = create_app(database, "fixture-code")
-    with TestClient(upgraded) as client:
-        login = client.post("/api/login", json={"username": "legacy-test", "password": "correct horse battery"})
-        assert login.status_code == 200, login.text
-        auth = {"Authorization": "Bearer " + login.json()["token"]}
-        recipes = [client.get(url(summary), headers=auth).json()
-                   for summary in client.get("/api/recipes", headers=auth).json()]
-        assert sorted(r["document"]["title"] for r in recipes) == ["Legacy pancakes, thinner", "Legacy toast"]
+    assert len(before) == 3 and not any({"outputs", "components"} & set(json.loads(row.document)) for row in before)
+    reopened = create_app(Path(app.state.engine.url.database), "fixture-code")
+    with TestClient(reopened) as other:
+        recipes = [other.get(url(summary), headers=auth).json()
+                   for summary in other.get("/api/recipes", headers=auth).json()]
+        assert sorted(r["document"]["title"] for r in recipes) == ["Pancakes, thinner", "Toast"]
         for number, recipe in enumerate(recipes):
             assert not {"outputs", "components"} & set(recipe["document"])
-            unchanged = edit(client, auth, recipe, f"noop-{number}", recipe["document"])
+            unchanged = edit(other, auth, recipe, f"noop-{number}", recipe["document"])
             assert unchanged.json()["revision_id"] == recipe["revision_id"], unchanged.text
-    upgraded.state.engine.dispose()
+    reopened.state.engine.dispose()
     assert revisions() == before
 
 

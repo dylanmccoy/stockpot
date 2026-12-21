@@ -1,14 +1,13 @@
 """P02 uses only disposable file-backed installations and synthetic source bytes."""
 
 from concurrent.futures import ThreadPoolExecutor
-import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from platform_app.database import BASELINE, open_database, write_transaction
+from platform_app.database import write_transaction
 from platform_app.main import create_app
 from tests.test_platform_p01 import register
 
@@ -130,19 +129,6 @@ def test_approval_rollback_and_concurrent_requests(client, app):
         ids = list(pool.map(approve, range(2)))
     assert ids[0] == ids[1]
     assert len(client.get("/api/recipes", headers=auth).json()) == 1
-
-
-def test_v1_forward_migration_preserves_rows(tmp_path):
-    path = tmp_path / "v1.sqlite"
-    with sqlite3.connect(path) as c:
-        for statement in BASELINE:
-            c.execute(statement)
-        c.execute("INSERT INTO households VALUES ('house')")
-    engine = open_database(path)
-    with engine.connect() as c:
-        assert c.execute(text("SELECT version FROM platform_version")).scalar_one() == 17
-        assert c.execute(text("SELECT id FROM households")).scalar_one() == "house"
-    engine.dispose()
 
 
 def test_credentials_and_invalid_upload_never_persist(client, app):

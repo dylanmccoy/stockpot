@@ -426,15 +426,16 @@ def test_stale_cancelled_and_rollback_never_mutate_recipe(client, app):
         )
     assert client.get(f"/api/recipes/{recipe['id']}", headers=alice).json()["revision_id"] == updated["revision_id"]
     assert client.get(f"/api/prompt-exchanges/{ex_rb['id']}", headers=alice).json()["state"] == "validated"
+    with write_transaction(app.state.engine) as conn:
+        conn.exec_driver_sql("DROP TRIGGER fail_ex_obs")
 
-    # Backup + staged restore preserves prompt_exchanges rows (v3 schema)
+    # Backup + staged restore preserves prompt_exchanges rows
     from platform_app.backup import create_platform_backup, stage_restore
     import sqlite3
 
     backup_dir = app.state.engine.url.database
     db_file = __import__("pathlib").Path(backup_dir)
     bk = create_platform_backup(db_file, db_file.parent / "bk")
-    assert bk["manifest"]["platform_db_version"] == 17
     staged = db_file.parent / "staged_p28.sqlite"
     stage_restore(bk["manifest_path"], staged)
     with sqlite3.connect(staged) as conn:

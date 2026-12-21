@@ -1,5 +1,8 @@
-"""Forward-only catalog migration."""
-MIGRATION_5 = (
+"""Food catalog tables and curated foods."""
+from platform_app.catalog_seed import SEEDS
+from platform_app.schema import Feature
+
+SCHEMA = Feature(ddl=(
     """CREATE TABLE food_categories (
         id TEXT PRIMARY KEY, household_id TEXT REFERENCES households(id),
         name TEXT NOT NULL, normalized TEXT NOT NULL
@@ -28,6 +31,4 @@ MIGRATION_5 = (
         actor_id TEXT NOT NULL REFERENCES users(id), operation_id TEXT NOT NULL,
         payload_hash TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(actor_id,operation_id)
     )""",
-    "UPDATE platform_version SET version = 5",
-)
-CATALOG_TABLES = frozenset({"food_categories", "foods", "food_aliases", "food_relations", "catalog_operations"})
+), seeds=SEEDS)

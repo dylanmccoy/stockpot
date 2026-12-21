@@ -1,7 +1,7 @@
-"""Platform SQLite backup, status, validation, staged restore, and migration rehearsal.
+"""Platform SQLite backup, status, validation and staged restore.
 
-Uses SQLite's online backup API via hidden temp files, verifies integrity, foreign keys,
-schema version, and every compressed source_blobs SHA-256 digest before publishing or
+Uses SQLite's online backup API via hidden temp files, verifies the same schema definitions
+as startup, integrity, foreign keys and every compressed source_blobs SHA-256 digest before publishing or
 staging a restore. Never restores over an existing/live database path.
 Automated retention expiry is intentionally deferred to P31 (policy is indefinite).
 """
@@ -14,42 +14,15 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-from typing import Any, Sequence
+from typing import Any
 import zlib
 
 from platform_app.capture import MAX_BYTES
-from platform_app.database import CURRENT_SCHEMA_VERSION, SCHEMA_TABLES
+from platform_app.database import open_read_only
+from platform_app.schema import SchemaError
 
-SCHEMA_V2_VERSION = 2
-SCHEMA_CURRENT_VERSION = CURRENT_SCHEMA_VERSION
 MANIFEST_SCHEMA_VERSION = 1
 RETENTION_POLICY = "indefinite"
-from platform_app.catalog_schema import CATALOG_TABLES
-from platform_app.stock_schema import STOCK_TABLES
-from platform_app.grocery_schema import GROCERY_TABLES
-from platform_app.stage_schema import STAGE_TABLES
-
-from platform_app.learning_schema import LEARNING_TABLES
-
-from platform_app.view_schema import VIEW_TABLES
-
-SCHEMA_V16_TABLES = SCHEMA_TABLES - VIEW_TABLES
-SCHEMA_V15_TABLES = SCHEMA_V16_TABLES - {"conversions"}
-SCHEMA_V14_TABLES = SCHEMA_V15_TABLES - {"owned_jobs", "owned_job_grants"}
-SCHEMA_V13_TABLES = SCHEMA_V14_TABLES - {"household_measurement_settings"}
-SCHEMA_V12_TABLES = SCHEMA_V13_TABLES - LEARNING_TABLES
-SCHEMA_V11_TABLES = SCHEMA_V12_TABLES - STAGE_TABLES
-SCHEMA_V10_TABLES = SCHEMA_V11_TABLES - {"cook_reviews", "cook_records"}
-SCHEMA_V9_TABLES = SCHEMA_V10_TABLES - GROCERY_TABLES
-SCHEMA_V8_TABLES = SCHEMA_V9_TABLES - STOCK_TABLES
-SCHEMA_V7_TABLES = SCHEMA_V8_TABLES - {"cook_plans"}
-SCHEMA_V6_TABLES = SCHEMA_V7_TABLES - {"measurement_evidence", "measurement_preferences"}
-SCHEMA_V5_TABLES = SCHEMA_V6_TABLES - {"personal_display_preferences"}
-SCHEMA_V4_TABLES = SCHEMA_V5_TABLES - CATALOG_TABLES
-SCHEMA_V3_TABLES = SCHEMA_V4_TABLES - {"purge_authorizations", "lifecycle_operations"}
-SCHEMA_V2_TABLES = SCHEMA_V3_TABLES - {"prompt_exchanges"}
-SCHEMA_V1_TABLES = SCHEMA_V2_TABLES - {"source_blobs", "import_sources", "imports",
-    "import_drafts", "import_runs", "import_operations"}
 
 
 class BackupError(Exception):
@@ -57,7 +30,7 @@ class BackupError(Exception):
 
 
 class RestoreError(Exception):
-    """A validation, staged restore, or migration rehearsal failed; target was not modified."""
+    """A validation or staged restore failed; target was not modified."""
 
 
 def _sha256_file(path: Path) -> tuple[str, int]:
@@ -80,48 +53,27 @@ def _safe_snapshot_path(manifest_dir: Path, filename: str) -> Path:
     return target
 
 
-def _inspect_sqlite(
-    db_path: Path,
-    *,
-    max_supported_version: int = SCHEMA_CURRENT_VERSION,
-) -> dict[str, Any]:
-    """Validate integrity, schema version, foreign keys, and every source blob digest read-only."""
+def _open_compatible(db_path: Path) -> sqlite3.Connection:
+    """Open a current platform file read-only, naming the file and next step when it is incompatible."""
     try:
-        conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+        return open_read_only(db_path)
+    except SchemaError as exc:
+        raise RestoreError(
+            f"Incompatible platform schema in {db_path.name}: {exc}. Use the build that created it."
+        ) from exc
     except sqlite3.Error as exc:
         raise RestoreError(f"Cannot open SQLite snapshot {db_path.name}: {exc}") from exc
+
+
+def _inspect_sqlite(db_path: Path) -> dict[str, Any]:
+    """Validate the schema, integrity, foreign keys, and every source blob digest read-only."""
+    conn = _open_compatible(db_path)
     try:
         integrity = conn.execute("PRAGMA integrity_check").fetchall()
         if integrity != [("ok",)]:
             raise RestoreError(f"SQLite integrity check failed: {integrity!r}")
 
-        tables = {
-            row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-            ).fetchall()
-        }
-        versions = conn.execute("SELECT version FROM platform_version").fetchall()
-        if len(versions) != 1 or type(versions[0][0]) is not int:
-            raise RestoreError(f"Invalid platform_version rows: {versions!r}")
-        db_version = versions[0][0]
-        if db_version < 1 or db_version > max_supported_version:
-            raise RestoreError(
-                f"Unsupported platform schema version {db_version} (max supported: {max_supported_version})"
-            )
-
-        required_tables = {
-            1: SCHEMA_V1_TABLES, 2: SCHEMA_V2_TABLES, 3: SCHEMA_V3_TABLES,
-            4: SCHEMA_V4_TABLES, 5: SCHEMA_V5_TABLES, 6: SCHEMA_V6_TABLES,
-            7: SCHEMA_V7_TABLES, 8: SCHEMA_V8_TABLES, 9: SCHEMA_V9_TABLES,
-            10: SCHEMA_V10_TABLES, 11: SCHEMA_V11_TABLES, 12: SCHEMA_V12_TABLES,
-            13: SCHEMA_V13_TABLES, 14: SCHEMA_V14_TABLES, 15: SCHEMA_V15_TABLES, 16: SCHEMA_V16_TABLES, 17: SCHEMA_TABLES,
-        }.get(min(db_version, CURRENT_SCHEMA_VERSION))
-        if required_tables is None:
-            raise RestoreError(f"Unsupported platform schema version {db_version}")
-        missing = sorted(required_tables - tables)
-        if missing:
-            raise RestoreError(f"Missing required platform tables: {missing}")
+        (schema_identity,), = conn.execute("SELECT version FROM platform_version")
 
         fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
         if fk_errors:
@@ -131,7 +83,6 @@ def _inspect_sqlite(
         artifact_digests: list[str] = []
         for household_id, digest, compressed, byte_size in conn.execute(
             "SELECT household_id, digest, compressed, byte_size FROM source_blobs ORDER BY household_id, digest"
-            if db_version >= 2 else "SELECT NULL, NULL, NULL, NULL WHERE 0"
         ):
             if not isinstance(compressed, (bytes, memoryview)):
                 raise RestoreError(f"Invalid non-bytes blob payload for digest {digest!r}")
@@ -154,30 +105,32 @@ def _inspect_sqlite(
 
         table_counts = {
             table: conn.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
-            for table in sorted(required_tables)
+            for (table,) in conn.execute(
+                "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name"
+            ).fetchall()
         }
         categories = {
             category: count
             for category, count in conn.execute(
                 "SELECT category, count(*) FROM import_sources GROUP BY category ORDER BY category"
             ).fetchall()
-        } if db_version >= 2 else {}
+        }
         pending_imports = conn.execute(
             "SELECT count(*) FROM imports WHERE state = 'review'"
-        ).fetchone()[0] if db_version >= 2 else 0
+        ).fetchone()[0]
         approved_imports = conn.execute(
             "SELECT count(*) FROM imports WHERE state = 'approved'"
-        ).fetchone()[0] if db_version >= 2 else 0
+        ).fetchone()[0]
         rejected_imports = conn.execute(
             "SELECT count(*) FROM imports WHERE state = 'rejected'"
-        ).fetchone()[0] if db_version >= 2 else 0
+        ).fetchone()[0]
     except sqlite3.Error as exc:
         raise RestoreError(f"SQLite validation failed for {db_path.name}: {exc}") from exc
     finally:
         conn.close()
 
     return {
-        "platform_db_version": db_version,
+        "platform_db_version": schema_identity,
         "table_counts": table_counts,
         "categories": categories,
         "artifact_digests": artifact_digests,
@@ -190,7 +143,7 @@ def _inspect_sqlite(
 
 
 def _online_copy(source: Path, dest: Path) -> None:
-    src_conn = sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+    src_conn = _open_compatible(source)
     try:
         dst_conn = sqlite3.connect(dest, timeout=30)
         try:
@@ -279,12 +232,8 @@ def create_platform_backup(
     }
 
 
-def validate_backup_archive(
-    manifest_path: Path | str,
-    *,
-    max_supported_version: int = SCHEMA_CURRENT_VERSION,
-) -> dict[str, Any]:
-    """Validate a backup manifest, snapshot checksum/size, integrity, version, and blob digests."""
+def validate_backup_archive(manifest_path: Path | str) -> dict[str, Any]:
+    """Validate a backup manifest, snapshot checksum/size, schema, integrity, and blob digests."""
     manifest_path = Path(manifest_path)
     if not manifest_path.is_file():
         raise RestoreError(f"Backup manifest not found: {manifest_path}")
@@ -304,7 +253,7 @@ def validate_backup_archive(
             f"Snapshot digest/size mismatch for {snapshot_path.name}"
         )
 
-    metadata = _inspect_sqlite(snapshot_path, max_supported_version=max_supported_version)
+    metadata = _inspect_sqlite(snapshot_path)
     for key in (
         "platform_db_version",
         "table_counts",
@@ -383,12 +332,7 @@ def backup_status(dest_dir: Path | str) -> dict[str, Any]:
     }
 
 
-def stage_restore(
-    manifest_path: Path | str,
-    target_path: Path | str,
-    *,
-    max_supported_version: int = SCHEMA_CURRENT_VERSION,
-) -> dict[str, Any]:
+def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[str, Any]:
     """Validate and restore a backup into a NEW staged path (never over an existing/live DB).
 
     Clears all `sessions` rows in the staged copy so captured or revoked tokens cannot replay.
@@ -399,10 +343,7 @@ def stage_restore(
             f"Refusing to restore over existing path {target_path}; choose a new staged path."
         )
 
-    validated = validate_backup_archive(
-        manifest_path,
-        max_supported_version=max_supported_version,
-    )
+    validated = validate_backup_archive(manifest_path)
     snapshot_path: Path = validated["snapshot_path"]
     try:
         target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -422,7 +363,7 @@ def stage_restore(
             conn.commit()
         finally:
             conn.close()
-        _inspect_sqlite(tmp_path, max_supported_version=max_supported_version)
+        _inspect_sqlite(tmp_path)
         _publish_no_replace(tmp_path, target_path)
     except (OSError, sqlite3.Error, RestoreError) as exc:
         tmp_path.unlink(missing_ok=True)
@@ -435,54 +376,4 @@ def stage_restore(
         "table_counts": validated["metadata"]["table_counts"],
         "categories": validated["metadata"]["categories"],
         "unique_artifact_count": validated["metadata"]["unique_artifact_count"],
-    }
-
-
-def rehearse_migration(
-    manifest_path: Path | str,
-    target_path: Path | str,
-    migration_sql: Sequence[str],
-    *,
-    target_version: int,
-) -> dict[str, Any]:
-    """Restore a backup into a disposable path and rehearse a forward migration atomically."""
-    if not migration_sql:
-        raise RestoreError("migration_sql must contain at least one statement.")
-    staged = stage_restore(manifest_path, target_path)
-    db_path = Path(staged["target_path"])
-    conn = sqlite3.connect(db_path, timeout=30)
-    try:
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            for statement in migration_sql:
-                conn.execute(statement)
-            versions = conn.execute("SELECT version FROM platform_version").fetchall()
-            if versions != [(target_version,)]:
-                raise RestoreError(
-                    f"Migration did not set platform_version to {target_version}: got {versions!r}"
-                )
-            integrity = conn.execute("PRAGMA integrity_check").fetchall()
-            if integrity != [("ok",)]:
-                raise RestoreError(f"Post-migration integrity check failed: {integrity!r}")
-            fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
-            if fk_errors:
-                raise RestoreError(f"Post-migration foreign key check failed: {fk_errors[:5]!r}")
-            conn.commit()
-        except BaseException as exc:
-            conn.rollback()
-            if not isinstance(exc, Exception):
-                raise
-            if isinstance(exc, RestoreError):
-                raise
-            raise RestoreError(f"Migration rehearsal rolled back: {exc}") from exc
-    finally:
-        conn.close()
-
-    metadata = _inspect_sqlite(db_path, max_supported_version=target_version)
-    return {
-        "target_path": str(db_path),
-        "from_version": staged["platform_db_version"],
-        "to_version": metadata["platform_db_version"],
-        "table_counts": metadata["table_counts"],
     }
