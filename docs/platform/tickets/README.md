@@ -2,9 +2,9 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `b05e044`, **33 of 90 tickets merged**. F02 and F04 are in progress, 49 tickets are planned and six are deferred. **No planned ticket is ready.**
+At `origin/main` `1a3623c`, **34 of 90 tickets merged**. F04 is in progress, 49 tickets are planned and six are deferred. **[F05](F05.md) is ready.**
 
-Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row, the ready list and the [graph data](dependency-graph.html) together.
+Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row and the snapshot SHA above. Then run the [roadmap update](../testing.md#check-the-roadmap-and-evidence). It rewrites the counts, the ready list and the [graph data](dependency-graph.html).
 
 During future implementation coordination, create one clickable nested Codex session per top-level ticket under the coordinating session. Fork when available, title it with ID and short name, link it and track status there. Keep review and follow-ups in that same session. These files define work only.
 
@@ -19,7 +19,7 @@ Run **F01 → F03 → F04** alongside **F02 → F05**. Each row starts with the 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
 | [F01 — Map the target schema and shared contracts](F01.md) | P22A1a, E03A1, E02A1 | Merged · #199 · `0981eea` |
-| [F02 — Share isolated platform test fixtures](F02.md) | P22A1a, E03A1, E02A1 | In progress · [#200](https://github.com/dylanmccoy/stockpot/pull/200) |
+| [F02 — Share isolated platform test fixtures](F02.md) | P22A1a, E03A1, E02A1 | Merged · #200 · `1a3623c` |
 | [F03 — Create one fresh platform schema and validate restores](F03.md) | F01 | Merged · #201 · `b05e044` |
 | [F04 — Automate roadmap and evidence checks](F04.md) | F03 | In progress · [#202](https://github.com/dylanmccoy/stockpot/pull/202) |
 | [F05 — Standardize retryable measurement writes and registration](F05.md) | F02 | Planned |

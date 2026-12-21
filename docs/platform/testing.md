@@ -159,7 +159,7 @@ The default Vite build and `npm run test:e2e` target v1. The platform
 build produces `dist-platform/platform.html`. Platform Playwright exercises
 the development server. A successful browser run alone cannot verify the build.
 
-After [F04](tickets/F04.md) lands, include its roadmap and evidence checks.
+Include the [roadmap and evidence checks](#check-the-roadmap-and-evidence).
 In the assigned ticket, record the tested commit and link each acceptance
 criterion to its test or inspection evidence. Include changed contracts,
 fixture versions, commands and outcomes. Separate passed, failed and unrun
@@ -178,3 +178,61 @@ pre-existing bugs or gaps in the [register](followups.md), never unmet criteria.
 - Blocking — <unmet criterion ID and reason, or none>
 - Follow-ups — <register IDs, or none>
 ```
+
+## Check the roadmap and evidence
+
+Run from `backend/`. The tool reads the [roadmap rows](tickets/README.md) and ticket files. It never contacts GitHub.
+
+| Command | Use |
+| --- | --- |
+| `uv run python -m scripts.platform_tickets` | Before review. Same as `--check`. Changes nothing |
+| `uv run python -m scripts.platform_tickets --update` | After a row changes. Rewrites the roadmap counts, ready list and graph data |
+| `uv run python -m scripts.platform_tickets --evidence F04` | Before review. Prints one ticket's report to attach |
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | No finding. With `--evidence`, every criterion passed with evidence |
+| 1 | Findings, a refused update, or a criterion that is not passed |
+| 2 | Unusable arguments or input |
+
+**Pull request state** · Without a snapshot, PRs are listed as unverified. Save one outside the repository, then add `--pr-snapshot` to any command.
+
+```sh
+gh pr list --state all --limit 500 --json number,state,isDraft,mergeCommit > /tmp/prs.json
+uv run python -m scripts.platform_tickets --check --pr-snapshot /tmp/prs.json
+```
+
+**Conflicts** · Correct the row, header or PR record by hand. `--update` writes nothing until they agree. It leaves the snapshot SHA, dates and graph notes to you and lists the labels to check.
+
+**Another copy** · Add `--root <folder>` to try an update on a copy of the repository first.
+
+### Record a result
+
+Put evidence under its box, or in a table or list led by criterion IDs under a `## Verification` or `## Evidence` heading.
+
+- Name the tests and nothing else, such as `` `test_meal_saves` ``, or lead with `Passed`, `Failed`, `Partial` or `Not run`.
+- Lead with `Passed` when the proof is a command, a link, an inspection or a test with a comment.
+- The last stated result decides the group. Naming a test does not clear an earlier failure. Record `Passed` for the retry.
+
+```md
+- [x] E05A-A1 Saving a meal keeps its dishes.
+  - Evidence: `test_meal_keeps_dishes`.
+- [x] E05A-A2 A retry saves once.
+  - Evidence: Failed · `test_retry_saves_once` at `1a2b3c4`, two rows.
+  - Evidence: Passed · `test_retry_saves_once` at `5d6e7f8`.
+- [ ] E05A-A3 A stale save returns 409.
+  - Evidence: Failed · `test_stale_save` returns 200.
+- [ ] E05A-A4 The list shows every meal.
+  - Evidence: Partial · first page only.
+- [ ] E05A-A5 A phone user can save by touch.
+  - Evidence: Not run · needs a device.
+```
+
+- A `Planned` line, a plan column, a proof plan or a “Verification steps” section is not evidence. A ticked box without evidence is unverified.
+- Other wording is unclear and is not passed. A pass beside a word such as `failed`, `blocked` or `not run` does not count either, even in code or quotes. Put a failure the test provokes in the criterion, not in its evidence.
+- A result word in a heading, an introduction or a column title applies to the rows below it.
+- `--check` lists unclear evidence for the reviewer without failing. `--evidence` fails on it.
+- On the box line, end the criterion with a full stop before the evidence: ``- [x] E05A-A6 Two devices agree. — `test_devices` ``.
+- Record the run as ``Tested `5d6e7f8` ``, then each command with its result in a `Command`, `Result` table or a bullet. Keep the failed run beside its retry.
+- For S18–S20 add a box or an exclusion with a reason, such as `Inapplicable · S18–S20 no new persistence`.
+- The report shows what a ticket records. Reviewers judge whether it is true and whether an exclusion is right.
