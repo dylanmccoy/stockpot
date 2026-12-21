@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
+import { test } from "./fixtures";
 import { apiUrl } from "./api-url";
 
 test("scoped evidence, package conversion and usable yield survive reload", async ({ page, request }) => {
@@ -79,4 +80,90 @@ test("edit an equivalent, save and reopen the converted amount", async ({ page, 
   await page.getByRole("button", { name: "Update measurements" }).press("Enter");
   await page.getByLabel(/Unit for Flour/).selectOption("g");
   await expect(page.getByText("240 g", { exact: true })).toBeVisible();
+});
+
+test.describe("household measurements", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  for (const input of ["keyboard", "touch"]) {
+    test(`both measurement saves survive reload by ${input}`, async ({ signedInPage: page, request }) => {
+      const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
+      const headers = { Authorization: "Bearer " + token };
+      const get = async (path: string) => {
+        const response = await request.get(apiUrl + "/api" + path, { headers });
+        expect(response.status()).toBe(200);
+        return response.json();
+      };
+      const created = await request.post(apiUrl + "/api/recipes", { headers, data: {
+        operation_id: "create", document: { title: "Sifted flour", convention: "metric", ingredients: [{
+          text: "1 cup sifted flour", interpretation: { requirements: [{ choices: [
+            { food: "Flour", state: "sifted", amount: { value: "1", unit: "cup" } },
+          ] }] },
+        }] },
+      } });
+      expect(created.status()).toBe(201);
+      const recipe = await created.json();
+      const stock = await request.post(apiUrl + "/api/stock/change", { headers, data: {
+        operation_id: "stock", food_id: "food:butter", action: "recalibrate",
+        expected_version: 0, amount: "600", unit: "g", reason: "Fixture",
+      } });
+      expect(stock.status()).toBe(200);
+      const balances = await get("/stock");
+      const history = await get("/stock/history/food:butter");
+      const activate = async (control: Locator) => {
+        if (input === "touch") await control.tap();
+        else await control.press("Enter");
+      };
+      const open = async () => {
+        await page.reload();
+        for (const name of ["Load library", "Sifted flour", "Food measurement evidence"]) {
+          await activate(page.getByRole("button", { name, exact: true }));
+        }
+      };
+      const save = async (last: Locator, name: string) => {
+        const button = page.getByRole("button", { name });
+        if (input === "keyboard") {
+          await last.press("Tab");
+          await expect(button).toBeFocused();
+          await expect(button).toHaveCSS("outline-style", "solid");
+        }
+        await activate(button);
+      };
+      await open();
+      const form = page.getByRole("group", { name: "New evidence" });
+      await form.getByLabel("Food", { exact: true }).fill("Flour");
+      await form.getByLabel("State", { exact: true }).fill("sifted");
+      await form.getByLabel("Convention").selectOption("metric");
+      await form.getByLabel("Context", { exact: true }).fill("level");
+      await form.getByLabel("Source", { exact: true }).fill("kitchen scale");
+      for (const [name, number, unit] of [["From amount", "1", "cup"], ["To amount", "120", "g"]]) {
+        const group = form.getByRole("group", { name });
+        await group.getByLabel("value", { exact: true }).fill(number);
+        await group.getByLabel("Unit", { exact: true }).fill(unit);
+      }
+      await save(form.getByLabel("Certainty"), "Save evidence");
+      await expect(page.getByText("Evidence saved.")).toBeVisible();
+      await page.getByLabel("Accounting food", { exact: true }).fill("Flour");
+      await page.getByLabel("Accounting state").fill("sifted");
+      const unit = page.getByLabel("Accounting unit", { exact: true });
+      await unit.fill("g");
+      await save(unit, "Save accounting unit");
+      await expect(page.getByText("Accounting unit saved.")).toBeVisible();
+
+      await open();
+      await expect(page.getByText(/1 cup = 120 g.*kitchen scale/)).toBeVisible();
+      await page.getByLabel("Evidence context").fill("level");
+      const accounting = page.getByLabel("Use food accounting units");
+      if (input === "touch") await accounting.tap();
+      else await accounting.press("Space");
+      await activate(page.getByRole("button", { name: "Update measurements" }));
+      await expect(page.getByText("120 g", { exact: true })).toBeVisible();
+      expect(await get("/measurements/accounting")).toEqual([
+        { food_key: "name:flour", state: "sifted", basis: "consumption", unit: "g" },
+      ]);
+      expect(await get("/recipes/" + recipe.id)).toEqual(recipe);
+      expect(await get("/stock")).toEqual(balances);
+      expect(await get("/stock/history/food:butter")).toEqual(history);
+    });
+  }
 });
