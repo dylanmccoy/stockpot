@@ -1258,7 +1258,9 @@ def test_the_reviewer_answers_for_wording_around_a_marked_amount(client, step):
     ("Add 60 g butter, ideally 80 g.", "60 g butter"), ("Add 60 g butter, keeping back 20 g.", "60 g butter"),
     ("Add 60 g butter, but only half at first.", "60 g butter"), ("Add 60 g butter at a push.", "60 g butter"),
     ("Add 60 g butter, not quite.", "60 g butter"), ("Add a max of 60 g butter.", "60 g butter"),
-    ("Add say 60 g butter.", "60 g butter"), ("Add close to 60 g butter.", "60 g butter"),
+    ("Add say 60 g butter.", "60 g butter"),
+    ("Add 60 g butter, to taste.", "60 g butter"), ("Add 60 g butter to taste.", "60 g butter"),
+    ("Add 60 g butter (as needed).", "60 g butter"), ("Add 60 g butter, as desired.", "60 g butter"), ("Add close to 60 g butter.", "60 g butter"),
     ("Add a healthy 60 g butter.", "60 g butter"), ("Add roughly 60 g butter.", "60 g butter"),
 ])
 def test_a_marked_amount_hedged_or_cut_short_stays_blocked(client, step, text):

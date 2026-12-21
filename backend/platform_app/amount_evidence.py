@@ -132,6 +132,8 @@ HEDGE = re.compile(
     r"quite|upwards?|though|although|however|depend\w*|whichever|whatever|ideal\w*|prefer\w*)\b|[~±]", re.I)
 CLAUSE = re.compile(r"[,;()/—–:]|\s-\s")
 STARTS_WITH_NUMBER = re.compile(rf"\s*{NUM}")
+# Right after the amount only: "60 g butter, to taste". Later, "season to taste" is about something else.
+LEAVES_IT_OPEN = re.compile(r"\s*[,(]?\s*(?:to|as|according to)\s+(?:taste|needed?|required?|necessary|desired|preference)\b", re.I)
 SECOND_MEASURE_AFTER = re.compile(rf"\s*\(\s*(?:about\s+)?{NUM}\s*(?:{UNIT_WORDS})\b\.?\s*\)", re.I)
 
 
@@ -146,6 +148,7 @@ def _plain_beside(text, match, unit_end):
     ranged = rf"\s*[,;(/]?\s*{JOINER}\s*(?:(?:up to|even|maybe|perhaps|about|around|roughly|approximately)\s+)?{NUM}"
     return not (BEFORE.search(text[:start]) or HEDGED_BEFORE.search(text[:start])
                 or AFTER_AMOUNT.match(text, unit_end) or re.compile(ranged, re.I).match(text, match.end())
+                or LEAVES_IT_OPEN.match(tail)
                 or any(HEDGE.search(clause) or STARTS_WITH_NUMBER.match(clause) for clause in nearest))
 
 
