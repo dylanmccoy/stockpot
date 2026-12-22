@@ -131,6 +131,18 @@ held, the exchange takes no further validation or decision of its own, and
 is repaired or discarded. A transfer creates a new review against the latest
 revision and leaves the earlier one unchanged.
 
+[E03A3](tickets/E03A3.md) adds `conversions.generated`, the last applied local
+answer as `{graph, job_id, attempt, input_version, source_digest, versions,
+requested}`. It is the base of the next merge, not the draft. The request is an
+`owned_jobs` row with owner `conversion`, the review ID, task `graph-conversion`
+and the review `version` as `input_version`. POST
+`/api/conversions/{id}/generate`, `/generate/cancel` and `/availability` drive
+it. A review view adds `generation` and, outside the stored receipt, `local`.
+An answer applies only while the review, its version, its source and the recipe
+head are unchanged. A disagreement is a conflict whose ID starts `generated:`.
+It is not transferred to a later revision. Permanent removal forgets the
+wording the jobs carry.
+
 **Images.** [E03B1](tickets/E03B1.md) adds two tables in
 [image_source_schema.py](../../backend/platform_app/image_source_schema.py).
 `image_sources` holds one upload: digest, size, origin, attribution, capture time,

@@ -4,6 +4,7 @@ import { ConversionTransfer } from "./ConversionTransfer";
 import { actionText, amountText, type Share } from "./conversionText";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { EngineeringEditor, EngineeringSummary, type FieldWarning } from "./EngineeringEditor";
+import { LocalConversionPanel, type Applied, type Generation, type LocalQueue } from "./LocalConversionPanel";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
 import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
 import "./ConversionReview.css";
@@ -44,7 +45,13 @@ export type Conversion = {
   blockers: string[];
   allocations: Array<{ action_id: string; source: string; source_id: string; remainder: boolean; quantity: string | null }>;
   applied_revision: string | null;
+  generation?: Generation | null;
+  generated?: Applied | null;
+  local?: LocalQueue;
 };
+
+/** Marks a disagreement between the reviewer's draft and a local answer. */
+const GENERATED = /^generated:/;
 
 const MARKER = /\s*\[([A-Za-z0-9_-]{1,12})\]/g;
 
@@ -160,6 +167,7 @@ function savable(graph: NonNullable<Document["engineering"]>, source: Document) 
  * a use without the cook seeing it.
  */
 export function putBack(conflict: Conflict, document: Document, passages: Passage[], source: Document) {
+  const key = conflict.id.replace(GENERATED, "");
   const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
   if (conflict.kind === "passage") {
     const passage = conflict.previous as Passage;
@@ -173,7 +181,7 @@ export function putBack(conflict: Conflict, document: Document, passages: Passag
     savable(next, source) ? { document: { ...document, engineering: next }, passages } : null;
   if (conflict.kind === "action") {
     const previous = conflict.previous as EngineeringAction | null;
-    const id = conflict.id.slice("action:".length);
+    const id = key.slice("action:".length);
     const others = graph.actions.filter(action => action.id !== id);
     if (!previous) return restored({ ...graph, actions: others });
     const known = new Set(source.ingredients.map(line => line.id));
@@ -183,7 +191,7 @@ export function putBack(conflict: Conflict, document: Document, passages: Passag
     return restored({ ...graph,
       actions: at < 0 ? [...others, previous] : graph.actions.map(item => item.id === id ? previous : item) });
   }
-  const ingredient = conflict.id.slice("allocation:".length);
+  const ingredient = key.slice("allocation:".length);
   const { total, shares } = conflict.previous as Allocation;
   if (!source.ingredients.some(line => line.id === ingredient)) return null;
   const uses = (input: EngineeringInput) => input.source === "ingredient" && input.source_id === ingredient;
@@ -213,6 +221,17 @@ function conflictText(conflict: Conflict, source: Document, document: Document) 
   }
   if (conflict.kind === "allocation") {
     const { total, shares } = conflict.previous as Allocation;
+    const amounts = (held: Allocation["total"], uses: Share[]) => [held && `Total ${held.quantity} ${held.unit}`,
+      ...uses.map(share => share.label + " " + amountText(share))].filter(Boolean).join(", ") || "no amounts";
+    if (GENERATED.test(conflict.id)) {
+      const id = conflict.id.replace(GENERATED, "").slice("allocation:".length);
+      const graph = document.engineering;
+      return { previous: amounts(total, shares), current: amounts(
+        graph?.totals.find(item => item.ingredient_id === id) ?? null,
+        (graph?.actions ?? []).flatMap(action => action.inputs
+          .filter(input => input.source === "ingredient" && input.source_id === id)
+          .map(input => ({ ...input, action_id: action.id, label: action.label } as Share)))) };
+    }
     return {
       previous: [total && `Total ${total.quantity} ${total.unit}`,
         ...shares.map(share => share.label + " " + amountText(share))].filter(Boolean).join(", "),
@@ -286,6 +305,21 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     setComparing(false);
     if (next) setReviews(items => items.some(item => item.id === next.id)
       ? items.map(item => item.id === next.id ? next : item) : [next, ...items]);
+  }
+
+  /** A newer copy of the open review. Unsaved edits are never replaced without a choice. */
+  function receive(next: Conversion) {
+    if (next.id !== review?.id || next.version < review.version) return;
+    const reported = { generation: next.generation, local: next.local, stale: next.stale,
+      current_revision: next.current_revision, state: next.state };
+    if (next.version === review.version) { setReview({ ...review, ...reported }); return; }
+    if (dirty || elsewhere) {
+      setReview({ ...review, generation: next.generation, local: next.local });
+      setElsewhere(next);
+      return;
+    }
+    open(next);
+    if (next.generation?.outcome === "applied") setStatus("The local answer updated this draft.");
   }
 
   useEffect(() => {
@@ -368,6 +402,8 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     + (item.provenance.exchange_id ? " · from a pasted response" : "")
     + (item.origin_conversion_id ? ` · carried from revision ${originOf(item)?.provenance.revision_number ?? "?"}` : "");
   const conflicts = review?.conflicts ?? [];
+  const generatedElsewhere = !!elsewhere?.generated
+    && elsewhere.generated.input_version === review?.version;
   const whyNotApproved = !review ? "" : elsewhere ? "Choose which saved draft to keep first."
     : review.stale ? "The recipe changed after this draft was pinned."
       : dirty ? "Save the draft first." : review.blockers.length ? "Fix what is listed before approval." : "";
@@ -396,7 +432,8 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     </>}
     {review && source && document && <fieldset disabled={busy} className="session">
       {elsewhere && <div role="group" aria-label="Draft changed elsewhere">
-        <p>This draft was saved elsewhere. Your edits are still here.</p>
+        <p>{generatedElsewhere ? "The local answer updated the saved draft." : "This draft was saved elsewhere."} Your
+          edits are still here.</p>
         <button type="button" onClick={() => { setReview(elsewhere); setElsewhere(null); setError(""); }}>Keep my edits</button>
         <button type="button" onClick={() => {
           removePrivateDraft("conversion:" + elsewhere.id, "draft");
@@ -425,6 +462,19 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
       {comparing && <ConversionTransfer key={review.id} review={review} onUnauthorized={onUnauthorized}
         onCancel={() => setComparing(false)}
         onTransferred={next => { open(next); setError(""); setStatus("Opened a new draft on the latest revision. The earlier review is unchanged."); }} />}
+      <LocalConversionPanel key={"local:" + review.id} review={review} dirty={dirty} choosing={!!elsewhere}
+        onUnauthorized={onUnauthorized}
+        onPolled={next => { if (!running.current) receive(next); }}
+        onRequest={() => void run(async () => {
+          const next = await write<Conversion>("/conversions/" + review.id + "/generate", "POST",
+            { version: review.version });
+          if (next) receive(next);
+        })}
+        onCancel={jobId => void run(async () => {
+          const next = await write<Conversion>("/conversions/" + review.id + "/generate/cancel", "POST",
+            { job_id: jobId });
+          if (next) receive(next);
+        })} />
       <section aria-label="Source">
         <h3>Source · revision {review.provenance.revision_number}</h3>
         {review.provenance.import_method && <p>Imported by {review.provenance.import_method}
@@ -454,12 +504,22 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
           const repaired = putBack(conflict, document, passages, source);
           const resolution = resolutions[conflict.id] ?? conflict.resolution;
           const settle = (value: "repaired" | "discarded") => setResolutions({ ...resolutions, [conflict.id]: value });
+          const generated = GENERATED.test(conflict.id);
           return <li key={conflict.id}>
             <p><strong>{resolution ? "Resolved" : "Conflict"} · {conflict.label}</strong>: {conflict.reason}</p>
-            <p>Your correction: {words.previous}</p>
-            <p>Latest version: {words.current}</p>
+            <p>{generated ? "Your version: " + words.current : "Your correction: " + words.previous}</p>
+            <p>{generated ? "Generated version: " + words.previous : "Latest version: " + words.current}</p>
             {resolution && <p>Marked {resolution}.</p>}
-            {!closed && <>
+            {!closed && generated && <>
+              <button type="button" aria-label={"Keep mine for " + conflict.label}
+                onClick={() => settle("discarded")}>Keep mine</button>
+              <button type="button" disabled={!repaired} aria-label={"Use generated for " + conflict.label}
+                onClick={() => { setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired"); }}>
+                Use generated</button>
+              {!repaired && <p>The generated value cannot be put into this draft as it stands. Keep yours, or change
+                the draft by hand first.</p>}
+            </>}
+            {!closed && !generated && <>
               <button type="button" disabled={!repaired} aria-label={"Put back " + conflict.label}
                 onClick={() => { setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired"); }}>Put it back</button>
               <button type="button" aria-label={"Mark repaired " + conflict.label} onClick={() => settle("repaired")}>Mark repaired</button>

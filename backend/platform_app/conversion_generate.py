@@ -375,7 +375,6 @@ def regenerate(source, draft, previous, answer):
     `previous` is the graph of the last applied answer, or None. The draft is the winning side of the
     transfer merge, so a correction survives. A disagreement's `previous` is the generated value.
     """
-    steps = {line["id"]: line["text"] for line in source.get("steps", [])}
     held = (draft.get("engineering") or {"actions": []})["actions"]
     generated = {action["id"] for action in (previous or {"actions": []})["actions"]}
     # A step where someone else's action stands takes no new one, which would use the ingredient twice.
@@ -390,8 +389,9 @@ def regenerate(source, draft, previous, answer):
     _keep_order(document, held)
     for item in conflicts:
         item["reason"] = REASONS.get(item["reason"], item["reason"])
-    conflicts += [_flag(action, "This step already has your own action, so the new one was not added.",
-                        steps.get(action["step_id"])) for action in withheld]
+    conflicts += [_flag(action, "This step already has your own action, so the new one was not added.", ", ".join(
+        f"“{own['label']}”" for own in held if own["step_id"] == action["step_id"] and own["id"] not in generated))
+        for action in withheld]
     return document, [{**item, "id": "generated:" + item["id"]} for item in conflicts]
 
 
