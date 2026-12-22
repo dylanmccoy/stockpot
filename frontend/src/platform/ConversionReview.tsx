@@ -576,6 +576,12 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
           const resolution = resolutions[conflict.id] ?? conflict.resolution;
           const settle = (value: "repaired" | "discarded") => setResolutions({ ...resolutions, [conflict.id]: value });
           const generated = GENERATED.test(conflict.id);
+          // Each choice holds what stood just before it, so choices that share a value come back newest first.
+          const later = taken[conflict.id] && conflicts.find(other =>
+            other.id === Object.keys(taken)[Object.keys(taken).indexOf(conflict.id) + 1]);
+          const whyNotMine = later ? "Press “Keep mine” for " + later.label + " first, since it was chosen later."
+            : resolution === "repaired" && !taken[conflict.id]
+              ? "The generated value is saved. Change the draft by hand to take it out." : "";
           return <li key={conflict.id}>
             <p><strong>{resolution ? "Resolved" : "Conflict"} · {conflict.label}</strong>: {conflict.reason}</p>
             <p>{generated ? "Your version: " + words.current : "Your correction: " + words.previous}</p>
@@ -583,8 +589,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
               : (conflict.beside ? "Also generated: " : "Generated version: ") + words.previous}</p>
             {resolution && <p>Marked {resolution}.</p>}
             {!closed && generated && <>
-              {/* Once the generated value is saved, only an edit by hand can take it out. */}
-              <button type="button" disabled={resolution === "repaired" && !taken[conflict.id]}
+              <button type="button" disabled={!!whyNotMine}
                 aria-label={"Keep mine for " + conflict.label}
                 onClick={() => {
                   const held = taken[conflict.id];
@@ -601,6 +606,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
                   setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired");
                 }}>
                 {conflict.beside ? "Add as well" : "Use generated"}</button>
+              {whyNotMine && <p>{whyNotMine}</p>}
               {!repaired && <p>The generated value cannot be put into this draft as it stands. Keep yours, or change
                 the draft by hand first.</p>}
             </>}

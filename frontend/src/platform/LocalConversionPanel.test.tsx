@@ -349,10 +349,36 @@ test("keeping mine after trying generated amounts gives the draft's amounts back
   expect((calls("PATCH")[0][2] as { document: Document }).document.engineering).toEqual(graph);
 });
 
+test("choices about the same amount are undone newest first, giving the draft back", async () => {
+  const mine = { ...melt, inputs: [{ source: "ingredient", source_id: "butter", quantity: "70" }] } as EngineeringAction;
+  const graph = { complete: false, totals: [{ ingredient_id: "butter", quantity: "110", unit: "g" }], actions: [mine] };
+  const total = { ingredient_id: "butter", quantity: "120", unit: "g" };
+  const view: Conversion = { ...applied, document: { ...saved, engineering: graph }, conflicts: [
+    { id: "generated:action:a#1111aaaa", kind: "action", label: "Melt", resolution: null, current: mine,
+      reason: "You changed this and the new answer differs.", previous: melt },
+    { id: "generated:allocation:butter#2222bbbb", kind: "allocation", label: "100 g butter", resolution: null,
+      reason: "You changed this and the new answer differs.", current: "100 g butter",
+      previous: { total, shares: [{ action_id: "a", label: "Melt", quantity: "50" }] } }] };
+  serve({ ...opening(view), "PATCH /conversions/c": () => ({ ...view, version: 3 }) });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Use generated for Melt" }));
+  await user.click(screen.getByRole("button", { name: "Use generated for 100 g butter" }));
+  expect(screen.getByRole("button", { name: "Keep mine for Melt" })).toBeDisabled();
+  expect(screen.getByRole("region", { name: "Conflicts" }))
+    .toHaveTextContent("Press “Keep mine” for 100 g butter first");
+  await user.click(screen.getByRole("button", { name: "Keep mine for 100 g butter" }));
+  await user.click(screen.getByRole("button", { name: "Keep mine for Melt" }));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
+  expect((calls("PATCH")[0][2] as { document: Document }).document.engineering).toEqual(graph);
+});
+
 test("a saved generated value is not called discarded", async () => {
   serve(opening({ ...conflicted, conflicts: [{ ...conflicted.conflicts![0], resolution: "repaired" }] }));
   show();
   expect(await screen.findByRole("button", { name: "Keep mine for Melt slowly" })).toBeDisabled();
+  expect(screen.getByRole("region", { name: "Conflicts" })).toHaveTextContent("The generated value is saved.");
 });
 
 test.each([true, false])("saving my own draft over an answer says the answer was set aside: %s", async generated => {
