@@ -154,6 +154,23 @@ test("batches and plans that cannot expand say why", async () => {
   expect(screen.getByText("Not expanded · A use in this batch cannot be converted to the yield unit.")).toBeInTheDocument();
 });
 
+test.each([
+  ["scale_limit", "This needs more than 1000 batches."],
+  ["scale_conflict", "The recipe's fixed amounts exceed this batch size."],
+])("a use in a %s batch says that reason, not that another use is blocked", async (problem, reason) => {
+  await open({ ...linked, batches: [{ ...batch, problem, inputs: [] }] });
+  expect(screen.getAllByText("Not expanded · " + reason).length).toBeGreaterThan(1);
+  expect(screen.queryByText("Not expanded · Another use in its batch is blocked.")).toBeNull();
+});
+
+test("a separate-batch choice stays ticked when its preview fails", async () => {
+  const user = await open(linked);
+  vi.mocked(request).mockRejectedValueOnce(new RequestError("Server is busy", 500, null));
+  await user.click(screen.getByLabelText("Make a separate batch for Sauce"));
+  await screen.findByRole("alert");
+  expect(screen.getByLabelText("Make a separate batch for Sauce")).toBeChecked();
+});
+
 test("a plan over the path limit shows a notice and saves without replacing the choices", async () => {
   const user = await open({ ...linked, uses: [], batches: [], expansion: { complete: false, problem: "too_many_paths" } });
   expect(screen.getByText("This plan links too many paths to expand, so no linked batches are shown.")).toBeInTheDocument();

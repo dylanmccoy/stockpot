@@ -4,6 +4,7 @@ from copy import deepcopy
 from fractions import Fraction
 import hashlib
 import json
+import tracemalloc
 
 import pytest
 
@@ -257,15 +258,17 @@ def test_separate_batches_each_need_a_leaf(platform):
         tuple(sorted([left, filling])): ("400", "g", "1", {"tomatoes": "200", "bay leaf": "1"})}
 
 
-@pytest.mark.parametrize("leaf, chosen, shared, apart", [
-    ({"scale_mode": "fixed", "quantity": "1"}, False, "1", ("1", "1")),
-    ({"scale_mode": "fixed"}, False, "1", ("1", "1")),
-    (None, True, "1", ("1", "1")),
-    (None, False, "1/2", ("3/10", "1/5")),
+@pytest.mark.parametrize("leaf, complete, chosen, shared, apart", [
+    ({"scale_mode": "fixed", "quantity": "1"}, True, False, "1", ("1", "1")),
+    ({"scale_mode": "fixed"}, True, False, "1", ("1", "1")),
+    ({"scale_mode": "fixed", "quantity": "1"}, False, False, "1", ("1", "1")),
+    (None, True, True, "1", ("1", "1")),
+    (None, True, False, "1/2", ("3/10", "1/5")),
 ])
-def test_fixed_leaf_counts_once_per_batch(platform, leaf, chosen, shared, apart):
+def test_fixed_leaf_counts_once_per_batch(platform, leaf, complete, chosen, shared, apart):
     client = platform.register()
     document = sauce(leaf)
+    document["engineering"]["complete"] = complete
     if leaf is None:
         del document["engineering"]
     red = recipe(client, "sauce", document)
@@ -300,23 +303,42 @@ def test_a_fixed_choice_on_one_path_splits_the_batch(platform):
                                   (filling,): ("80", "g", "1/5", {"tomatoes": "40", "bay leaf": "1/5"})}
 
 
-def test_custom_scale_waits_for_review(platform):
+@pytest.mark.parametrize("quantity, complete", [("1", True), (None, True), ("1", False), (None, False)])
+def test_custom_scale_waits_for_review(platform, quantity, complete):
     client = platform.register()
-    red, tart, meal = dinner(client, custom_sauce()["engineering"]["actions"][0]["inputs"][1])
+    document = sauce({"scale_mode": "custom", "custom_factor": "3", **({"quantity": quantity} if quantity else {})})
+    document["engineering"]["complete"] = complete
+    red = recipe(client, "sauce", document)
+    tart = pie(client, red)
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(red, "120", identity="temp:left"), use(tart, "1", "unit", identity="temp:pie")]})
     left, _, filling = paths(meal, tart)
 
     waiting = view(client, meal)
     leaf = next(i for b in waiting["batches"] for i in b["inputs"] if i["food"] == "bay leaf")
     assert leaf["pending"] == "custom_scale" and leaf["amount"] is None and leaf["display"] is None
-    assert leaf["proposed"]["amount"]["value"] == "3" and leaf["set_by_recipe"]
+    # Only a complete graph sets the line. A draft proposes the factor and leaves it editable.
+    assert leaf["proposed"]["amount"]["value"] == "3" and leaf["set_by_recipe"] == complete
     assert waiting["expansion"] == {"complete": False, "problem": None}
 
-    reviewed = [choice(p, red, selections=scaled(red, "1 bay leaf", "normal")) for p in (left, filling)]
-    plan = saved(client, meal, 0, reviewed)
+    # The panel confirms the selection it was shown.
+    selection = {leaf["requirement_id"]: leaf["selection"]}
+    plan = saved(client, meal, 0, [choice(p, red, selections=selection) for p in (left, filling)])
     together = tuple(sorted([left, filling]))
     assert batches(plan, red)[together][3] == {"tomatoes": "100", "bay leaf": "3"}
     assert plan["expansion"]["complete"]
     assert batches(view(client, meal), red)[together][3]["bay leaf"] == "3"
+
+
+def test_naming_a_custom_line_keeps_the_factor_of_a_complete_graph(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client, {"scale_mode": "custom", "custom_factor": "3"})
+    left, _, filling = paths(meal, tart)
+
+    plan = preview(client, meal, component_choices=[
+        choice(p, red, selections=scaled(red, "1 bay leaf", "normal")) for p in (left, filling)])
+
+    assert batches(plan, red)[tuple(sorted([left, filling]))][3]["bay leaf"] == "3"
 
 
 def two_pies(client):
@@ -906,6 +928,28 @@ def test_a_plan_over_the_limit_opens_without_batches(platform, shape):
     assert plan["expansion"] == {"complete": False, "problem": "too_many_paths"}
     assert plan["uses"] == [] and plan["batches"] == []
     assert saved(client, meal, 0, [])["expansion"]["problem"] == "too_many_paths"
+
+
+def test_a_chain_at_the_depth_limit_expands_cheaply(platform):
+    client = platform.register()
+    child = recipe(client, "level-0", {"title": "Level", "outputs": [
+        {"label": "Level", "yield": {"amount": "1", "unit": "unit"}}]})
+    for level in range(1, 20):
+        child = recipe(client, f"level-{level}", {"title": "Level", "outputs": [
+            {"label": "Level", "yield": {"amount": "1", "unit": "unit"}}],
+            "components": [use(child, "1", "unit")]})
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(child, "1", "unit")]})
+
+    tracemalloc.start()
+    try:
+        plan = view(client, meal)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert plan["expansion"] == {"complete": True, "problem": None} and len(plan["batches"]) == 20
+    # Grouping keys that carried their children's text doubled at every level.
+    assert peak < 4_000_000, peak
 
 
 def test_a_recipe_without_links_has_an_empty_expansion(platform):

@@ -142,6 +142,10 @@ export function PlanBatches({
   const chosen = (path: string[]) =>
     choices.find((c) => key(c.path) === key(path));
 
+  /** The unsaved choice wins over the last preview. */
+  const isSeparate = (use: PlanUse) =>
+    chosen(use.path)?.separate ?? use.separate;
+
   /** Every choice, with the one for this path started from `pin` and changed. */
   function changed(
     list: ComponentChoice[],
@@ -171,7 +175,7 @@ export function PlanBatches({
     const kept = choices.filter((c) => !within(c.path, use.path));
     onPreview(
       changed(kept, { ...pin(use), revision_id: revision }, () => ({
-        separate: use.separate,
+        separate: isSeparate(use),
         measurement_context: chosen(use.path)?.measurement_context ?? "",
       })),
     );
@@ -226,7 +230,12 @@ export function PlanBatches({
                 <p key={flag}>Not expanded · {FLAGS[flag] ?? flag}</p>
               ))}
               {batch?.problem && !use.flags.length && (
-                <p>Not expanded · Another use in its batch is blocked.</p>
+                <p>
+                  Not expanded ·{" "}
+                  {batch.problem === "incompatible"
+                    ? "Another use in its batch is blocked."
+                    : PROBLEMS[batch.problem]}
+                </p>
               )}
               {changedHead && use.reviewed && use.current ? (
                 <dl className="component-revisions">
@@ -281,7 +290,7 @@ export function PlanBatches({
                   <label>
                     <input
                       type="checkbox"
-                      checked={use.separate}
+                      checked={isSeparate(use)}
                       onChange={(e) =>
                         onPreview(
                           changed(choices, pin(use), () => ({

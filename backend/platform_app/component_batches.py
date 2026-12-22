@@ -132,19 +132,39 @@ def _fixed_without_amount(inputs):
         and not item.get("remainder") for item in inputs)
 
 
+def _held(inputs):
+    """The scaling every graph input of a line shares, as selection fields. Empty when they differ."""
+    modes = {(item.get("scale_mode"), item.get("custom_factor") if item.get("scale_mode") == "custom" else None)
+             for item in inputs}
+    mode, value = modes.pop() if len(modes) == 1 else (None, None)
+    if mode == "fixed":
+        return {"scale_mode": "fixed"}
+    return {"scale_mode": "custom", "custom_factor": value} if mode == "custom" else {}
+
+
+def _digest(value):
+    return hashlib.sha256(encode(value).encode()).hexdigest()
+
+
 def _selections(document, chosen):
     """The selections to plan a batch with, the custom lines still awaiting review and a grouping key."""
     from platform_app.cook_plan import Selection, factor, requirements
     inputs = _recipe_inputs(document)
+    complete = bool((document.get("engineering") or {}).get("complete"))
     planned, pending, key = dict(chosen), set(), []
     for line, requirement in requirements(document):
         identity, used = requirement["id"], inputs.get(line["id"], [])
+        held = _held(used)
         if identity in chosen:
             selection = Selection.model_validate(chosen[identity])
+            # Confirming a line never replaces the factor a complete graph gives it.
+            if complete and held.get("scale_mode") == "custom":
+                selection = selection.model_copy(update=held)
+                planned[identity] = selection.model_dump()
         else:
             selection = Selection(choice_id=requirement["choices"][0]["id"])
-            if _fixed_without_amount(used):
-                selection.scale_mode = "fixed"
+            if held:
+                selection = selection.model_copy(update=held)
                 planned[identity] = selection.model_dump()
             if any(item.get("scale_mode") == "custom" for item in used):
                 pending.add(identity)
@@ -175,14 +195,15 @@ def _walk(household, ancestors, document, prefix, choices, found):
             _inspect(household, use, document, ancestors)
         separate = bool(choice.get("separate"))
         if use.blocked:
-            use.key = encode([path[-1], child, use.revision_id, use.output_id, separate])
+            use.key = _digest([path[-1], child, use.revision_id, use.output_id, separate])
             continue
         use.children = _walk(household, [*ancestors, child], use.document, path, choices, found)
         use.selections, use.pending, selected = _selections(use.document, choice.get("selections") or {})
         use.height = 1 + max((below.height for below in use.children), default=0)
-        use.key = encode([child, use.revision_id, use.output_id, selected,
-                          sorted([below.path[-1], bool(below.choice.get("separate")), below.key]
-                                 for below in use.children)])
+        # Each child key is a digest, so the text does not double at every level.
+        use.key = _digest([child, use.revision_id, use.output_id, selected,
+                           sorted([below.path[-1], bool(below.choice.get("separate")), below.key]
+                                  for below in use.children)])
     return uses
 
 
@@ -222,8 +243,7 @@ def _batch(recipe_id, members):
     """One batch of one child, for every live use that shares it, in the recipe's own order."""
     from platform_app.cook_plan import resolve_plan
     first = members[0]
-    batch_id = hashlib.sha256(encode(
-        ["batch-1", recipe_id, first.key, sorted(list(use.path) for use in members)]).encode()).hexdigest()
+    batch_id = _digest(["batch-1", recipe_id, first.key, sorted(list(use.path) for use in members)])
     measure = first.output["yield"]
     amount = Fraction(measure["amount"])
     for use in members:
