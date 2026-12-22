@@ -6,6 +6,7 @@ import {
 } from "./draftStorage";
 import { RegenerateStage } from "./RegenerateStage";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
+import { usePoll } from "./usePoll";
 import "./LocalCheckPanel.css";
 
 type Span = { locator: number; text: string };
@@ -67,7 +68,6 @@ type Extension = {
 
 const ACTIVE = ["pending", "running", "waiting", "submitted"];
 const RETRYABLE = ["failed", "cancelled", "needs_attention"];
-const POLL_MS = 3000;
 const LABELS: Record<Task, string> = {
   "source-selection": "core check",
   "supplemental-notes": "notes",
@@ -248,34 +248,22 @@ export function LocalCheckPanel({
 
   useEffect(() => setError(""), [setError, version]);
 
-  useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = async () => {
-      let again = true;
-      try {
-        const value = await read<Check>(path);
-        if (!active || !value) return;
-        setCheck(value);
-        setLoadError("");
-        again = [value.stage, value.notes].some(
-          (stage) =>
-            !!stage &&
-            (ACTIVE.includes(stage.state) ||
-              stage.remote_cancel === "requested"),
-        );
-      } catch (e) {
-        if (!active) return;
-        setLoadError(errorText(e));
-      }
-      if (again) timer = setTimeout(load, POLL_MS);
-    };
-    void load();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [path, version, read, tick]);
+  // Each action asks again at once, since its reply may have been lost.
+  usePoll({
+    watch: version + tick,
+    now: true,
+    ask: () => read<Check>(path),
+    show: (value) => {
+      setCheck(value);
+      setLoadError("");
+      return [value.stage, value.notes].some(
+        (stage) =>
+          !!stage &&
+          (ACTIVE.includes(stage.state) || stage.remote_cancel === "requested"),
+      );
+    },
+    fail: (e) => setLoadError(errorText(e)),
+  });
 
   /** True when the server settled it, so the request needs no repeat. */
   async function act(url: string, body: object) {

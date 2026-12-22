@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { FoodPicker } from "./Catalog";
 import type { Line, Recipe } from "./api";
 import type { Interpretation } from "./IngredientReview";
 import { refusedDetail, usePanelRequest } from "./usePanelRequest";
+import { usePoll } from "./usePoll";
 import "./FoodResolutionPanel.css";
 
 type Position = { requirement: number; choice: number };
@@ -70,7 +71,6 @@ const DISCLOSURE =
 const samePosition = (a: Position, b: Position) =>
   a.requirement === b.requirement && a.choice === b.choice;
 const LIVE = ["queued", "sending", "submitted"];
-const POLL_MS = 3000;
 const MATCH_GROUPS = [
   ["exact", "Same food", "The same food"],
   [
@@ -341,26 +341,11 @@ export function FoodResolutionPanel({
 
   const live = open && !!view && LIVE.includes(view.ranking.state);
   const viewId = view?.id;
-  useEffect(() => {
-    if (!live || !viewId) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const next = await read<FoodProposal>("/food-proposals/" + viewId);
-        if (!active || !next) return;
-        setView(next.state === "open" ? next : null);
-      } catch {
-        // The last state stays on screen until the server answers again.
-      }
-      if (active) timer = setTimeout(poll, POLL_MS);
-    };
-    timer = setTimeout(poll, POLL_MS);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [live, read, viewId]);
+  usePoll({
+    watch: live && viewId ? viewId : null,
+    ask: () => read<FoodProposal>("/food-proposals/" + viewId),
+    show: (next) => setView(next.state === "open" ? next : null),
+  });
 
   const ranked =
     view?.ranking.result?.decision === "ranked"

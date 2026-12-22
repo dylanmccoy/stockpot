@@ -211,11 +211,10 @@ To add another action in the same feature, keep both entry points unchanged.
    [MeasurementPanel](../../frontend/src/platform/MeasurementPanel.tsx) once
    per recipe and revision. Add a sibling form in
    [MeasurementEvidencePanel](../../frontend/src/platform/MeasurementEvidencePanel.tsx)
-   and its typed request in [measurementApi.ts](../../frontend/src/platform/measurementApi.ts).
-   Use one `useWrite` call per form. It sends the session through
-   [request](../../frontend/src/platform/api.ts) and keeps the key until
-   acknowledgment or a changed submission. Report a subsequent refresh
-   failure separately from the save.
+   and its request type in [measurementApi.ts](../../frontend/src/platform/measurementApi.ts).
+   Send it with `write` from [usePanelRequest](../../frontend/src/platform/usePanelRequest.ts).
+   It adds the key and keeps it until the server accepts or refuses the save.
+   Report a subsequent refresh failure separately from the save.
 
 Use this helper only for the actor-scoped `operations` format keyed by action
 and validated fields. Preserve existing fingerprints, other receipt stores

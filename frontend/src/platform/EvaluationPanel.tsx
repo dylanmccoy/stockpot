@@ -18,6 +18,7 @@ import {
   type WorkflowChoice,
 } from "./QueuedRun";
 import { errorText, usePanelRequest } from "./usePanelRequest";
+import { usePoll } from "./usePoll";
 
 type State = "pending" | "running" | "complete" | "failed" | "cancelled";
 type Summary = {
@@ -113,7 +114,6 @@ const stateWords: Record<State, string> = {
   failed: "Failed",
   cancelled: "Cancelled",
 };
-const POLL_MS = 3000;
 
 const workflowName = (id: string) => workflowNames[id] ?? id;
 
@@ -478,36 +478,22 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
 
   // Poll while the opened run can still change. A newer open or comparison wins.
   const live = run !== null && moving(run);
-  const liveId = live ? run.run_id : null;
-  const liveState = run?.state;
-  useEffect(() => {
-    if (!liveId) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
+  usePoll({
+    watch: live ? run.run_id + ":" + run.state : null,
+    ask: async () => {
       const last = requested.current;
       const ticket = latest.current;
       // An open still loading has its own reply, so only a settled screen polls.
-      if (last && last === shown.current) {
-        try {
-          const next = await read<Run>(runPath(last.runId, last.compareTo));
-          if (active && next && ticket === latest.current) {
-            setRun(next);
-            // The list has the worker's state, and shows the run's state too.
-            void load();
-          }
-        } catch {
-          // The last state stays on screen until the server answers.
-        }
-      }
-      if (active) timer = setTimeout(poll, POLL_MS);
-    };
-    timer = setTimeout(poll, POLL_MS);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [liveId, liveState, load, read]);
+      if (!last || last !== shown.current) return null;
+      const next = await read<Run>(runPath(last.runId, last.compareTo));
+      return ticket === latest.current ? next : null;
+    },
+    show: (next) => {
+      setRun(next);
+      // The list has the worker's state, and shows the run's state too.
+      void load();
+    },
+  });
 
   /** Starts a run and opens it. The run stays listed if its reply was lost. */
   const begin = (

@@ -93,9 +93,9 @@ Two files still call `request`:
 
 ## Polling
 
-A separate function beside the hook, added last.
+[`usePoll`](../../frontend/src/platform/usePoll.ts), a separate function beside the hook, added last.
 
-- It never overlaps itself.
+- It never overlaps itself. Each wait starts after the reply.
 - It stops on unmount, 401 or 404.
 - It keeps trying after a lost connection or a 5xx.
 

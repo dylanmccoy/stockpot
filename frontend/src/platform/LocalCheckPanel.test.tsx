@@ -142,6 +142,13 @@ test("says when the worker is not running and recovers from a failed load", asyn
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test.each([401, 404])("stops checking after a %i", async (status) => {
+  vi.useFakeTimers();
+  const { calls } = panel(refuse(status, "Not found"));
+  await act(() => vi.advanceTimersByTimeAsync(30000));
+  expect(calls).toHaveLength(1);
+});
+
 test("a rejected import offers no new check", async () => {
   panel(view(null), {}, "rejected");
   expect(await screen.findByRole("region")).toBeVisible();
