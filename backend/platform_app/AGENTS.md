@@ -53,6 +53,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`measurements`](measurements.py), [`measurement_evidence`](measurement_evidence.py) | [`measurements_schema`](measurements_schema.py), [`measurement_evidence_schema`](measurement_evidence_schema.py) |
 | [`catalog`](catalog.py), [`stock`](stock.py), [`groceries`](groceries.py) | [`catalog_schema`](catalog_schema.py) with [`catalog_seed`](catalog_seed.py), [`stock_schema`](stock_schema.py), [`grocery_schema`](grocery_schema.py) |
 | [`cook_plan`](cook_plan.py), [`cook_records`](cook_records.py) | [`cook_plan_schema`](cook_plan_schema.py), [`cook_records_schema`](cook_records_schema.py) |
+| [`meals`](meals.py) | [`meals_schema`](meals_schema.py) |
 | [`food_resolution`](food_resolution.py) | [`food_resolution_schema`](food_resolution_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
 | [`evaluation_runs`](evaluation_runs.py) | [`evaluation_runs_schema`](evaluation_runs_schema.py) |

@@ -52,6 +52,11 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> { //
   const existing = meals.find(m => path === "/meals/" + m.id);
   if (method === "GET") return { ...existing, ...reviewed(existing!.multiplier, existing!.dishes) };
   const { operation_id, version, ...plan } = body;
+  // The server stores every field of a choice, whichever the client sent.
+  plan.dishes = plan.dishes.map((d: MealDish) => ({ ...d, selections: Object.fromEntries(
+    Object.entries(d.selections).map(([id, chosen]) => [id, { included: true, inclusion_explicit: false,
+      explicit: false, stock_food_id: null, substitute: null, substitution_factor: "1", scale_mode: "normal",
+      custom_factor: "1", measurement_context: "", ...chosen }])) }));
   let result = receipts[operation_id];
   if (!result) {
     if (existing && existing.version !== version)
@@ -377,4 +382,84 @@ test("a save that lands after leaving does not stay marked unsaved", async () =>
   mount();
   await new Promise(r => setTimeout(r, 100));
   expect(screen.queryByText(/Not saved to the household/)).toBeNull();
+});
+
+test("a newly made choice does not turn a lost save into a conflict", async () => {
+  const first = await openDinner();
+  await first.user.selectOptions(screen.getByLabelText("Choice for 30 g butter or oil in dish 3: Sauce"), "butter");
+  loseReply = true;
+  await first.user.click(screen.getByRole("button", { name: "Save meal" }));
+  await screen.findByText("Failed to fetch");
+  first.unmount();
+  await openDinner();
+  expect(screen.queryByText(/saved elsewhere/)).toBeNull();
+});
+
+test("a recovered save leaves no older draft to come back", async () => {
+  const first = await openDinner();
+  await first.user.click(screen.getByRole("button", { name: "Move up dish 2: Mash" }));
+  loseReply = true;
+  await first.user.click(screen.getByRole("button", { name: "Save meal" }));
+  await screen.findByText("Failed to fetch");
+  first.unmount();
+  const second = await openDinner();
+  await second.user.type(screen.getByLabelText("Meal name"), " two");
+  await second.user.click(screen.getByRole("button", { name: "Save meal" }));
+  await screen.findByText("Meal saved.");
+  second.unmount();
+  const third = mount();
+  await third.user.click(await screen.findByRole("button", { name: /Steak dinner two/ }));
+  expect(await screen.findByLabelText("Meal name")).toHaveValue("Steak dinner two");
+  expect(screen.queryByText(/saved elsewhere/)).toBeNull();
+});
+
+/** Holds the reply to the first create until released, then lets it succeed or be refused. */
+function holdCreate(refuse = false) {
+  let release = () => {};
+  let held = false;
+  vi.mocked(request).mockImplementation((async (path: string, method?: string, body?: unknown) => {
+    if (held || path !== "/meals" || method !== "POST") return fake(path, method, body);
+    held = true;
+    const result = refuse ? null : await fake(path, method, body);
+    await new Promise<void>(done => { release = done; });
+    if (!result) throw new RequestError("Include at least one dish", 422);
+    return result;
+  }) as typeof request);
+  return () => act(async () => { release(); await new Promise(done => setTimeout(done, 20)); });
+}
+
+test.each([false, true])("a late reply leaves newer edits made after leaving (refused: %s)", async refuse => {
+  const first = mount();
+  await first.user.click(await screen.findByRole("button", { name: "New meal" }));
+  await first.user.type(screen.getByLabelText("Meal name"), "First");
+  await first.user.selectOptions(await screen.findByLabelText("Add a dish"), "steak");
+  const release = holdCreate(refuse);
+  await first.user.click(screen.getByRole("button", { name: "Save meal" }));
+  first.unmount();
+  const second = mount();
+  await second.user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
+  await release();
+  second.unmount();
+  mount();
+  await screen.findByText("One-off meal");
+  expect(titles()).toEqual(["Steak", "Mash"]);
+});
+
+test("a late reply leaves a different new meal alone", async () => {
+  const first = mount();
+  await first.user.click(await screen.findByRole("button", { name: "New meal" }));
+  await first.user.type(screen.getByLabelText("Meal name"), "First");
+  await first.user.selectOptions(await screen.findByLabelText("Add a dish"), "steak");
+  const release = holdCreate();
+  await first.user.click(screen.getByRole("button", { name: "Save meal" }));
+  first.unmount();
+  const second = mount();
+  await second.user.click(await screen.findByRole("button", { name: "Discard changes" }));
+  await second.user.click(screen.getByRole("button", { name: "New meal" }));
+  await second.user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
+  await release();
+  second.unmount();
+  mount();
+  await screen.findByText("One-off meal");
+  expect(titles()).toEqual(["Mash"]);
 });

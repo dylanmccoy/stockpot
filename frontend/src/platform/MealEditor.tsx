@@ -16,7 +16,13 @@ type Change = { kind: string; field?: string; before?: unknown; after?: unknown 
 
 const blank = (): Working => ({ id: null, version: 0, name: "", multiplier: "1", dishes: [] });
 const scopeOf = (id: string | null) => "meal:" + (id ?? "new");
-const samePlan = (a: MealPlan, b: MealPlan) => JSON.stringify(planOf(a)) === JSON.stringify(planOf(b));
+/** The server stores every field of a choice, in its own order, so fill both sides before comparing. */
+const unchosen = { included: true, inclusion_explicit: false, explicit: false, stock_food_id: null, substitute: null,
+  substitution_factor: "1", scale_mode: "normal", custom_factor: "1", measurement_context: "" };
+const comparable = (plan: MealPlan) => JSON.stringify({ ...planOf(plan), dishes: planOf(plan).dishes.map(dish => ({
+  ...dish, selections: Object.keys(dish.selections).sort()
+    .map(id => [id, { ...unchosen, ...dish.selections[id] }]) })) });
+const samePlan = (a: MealPlan, b: MealPlan) => comparable(a) === comparable(b);
 /** Whether `stored` is what the unacknowledged replacement `sent` would have written. */
 function wrote(sent: Pending, stored: StoredMeal) {
   if (sent.method !== "PUT" || stored.version !== sent.body.version! + 1) return false;
@@ -133,8 +139,10 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     if (!kept) return show({ draft: meal, saved: meal, pending: null });
     const lost = kept.value.pending;
     // Our own save, whose reply never arrived. Later edits stay on top of it.
-    if (lost && wrote(lost, stored))
+    if (lost && wrote(lost, stored)) {
+      removePrivateDraft(scopeOf(id), kept.revision);
       return show({ draft: adopt(kept.value.draft, lost, meal), saved: meal, pending: null });
+    }
     // A draft of an older version stays as it is until the user chooses.
     show(kept.value, kept.revision === String(stored.version) ? null : stored);
   }
@@ -199,19 +207,31 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     if (current()) { setReviewRound(n => n + 1); await load(); }
   }
 
+  /**
+   * Updates the draft this tab holds after `sending` is answered. This screen may have closed
+   * and another taken over, so anything it did not send stays as it is.
+   */
+  function settle(sending: Pending, working: Working, drop: boolean) {
+    const scope = scopeOf(working.id), version = String(working.version);
+    const held = readPrivateDraft<Stored>(scope, version, token);
+    if (held?.revision !== version || held.value.pending?.body.operation_id !== sending.body.operation_id) return;
+    if (!drop) writePrivateDraft<Stored>(scope, version, token, { ...held.value, pending: null });
+    // Later edits stay, with the request, so the next save replays it and then sends them.
+    else if (samePlan(held.value.draft, working)) removePrivateDraft(scope, version);
+  }
+
   /** `keep` leaves the draft in the tab, for edits this request did not carry. */
   async function send(sending: Pending, working: Working, keep = false) {
-    const store = (next: Pending | null) => writePrivateDraft<Stored>(scopeOf(working.id), String(working.version),
-      token, { draft: working, saved, pending: next });
     pending.current = sending;
-    store(sending);
+    writePrivateDraft<Stored>(scopeOf(working.id), String(working.version), token,
+      { draft: working, saved, pending: sending });
     let result: SavedMeal;
     try {
       result = await request<SavedMeal>(sending.path, sending.method, sending.body);
     } catch (e) {
       if (e instanceof RequestError && e.status >= 400 && e.status < 500) {
         pending.current = null;
-        store(null);
+        settle(sending, working, false);
         const moved = (e.detail as { version?: number } | undefined)?.version;
         if (e.status === 409 && moved && working.id) {
           const latest = await request<StoredMeal>("/meals/" + working.id);
@@ -221,9 +241,7 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
       throw e;
     }
     pending.current = null;
-    // Stored even if this screen has closed. Sign-out has already cleared it.
-    if (keep) store(null);
-    else forget(working);
+    settle(sending, working, !keep);
     return current() ? result : null;
   }
 
@@ -263,12 +281,14 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
   async function finish(result: SavedMeal) {
     show({ draft: result, saved: result, pending: null });
     setMessage("Meal saved.");
-    await load();
+    await load().catch(e => fail(e, () => setError("The meal was saved, but the list could not reload.")));
   }
 
   function keepDraft() {
     if (!draft || !conflict) return;
     forget(draft);
+    // The request that met the conflict was refused. A recovered one is out of date too.
+    pending.current = null;
     const held = new Set(conflict.dishes.map(d => d.id));
     setDraft({ ...draft, version: conflict.version,
       dishes: draft.dishes.map(d => held.has(d.id) || d.id.startsWith("temp:") ? d : { ...d, id: newDishId() }) });
