@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
+import { pressEnter } from "./keyboard";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
 
@@ -16,7 +17,7 @@ async function register(page: Page) {
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   return username;
 }
@@ -25,7 +26,7 @@ async function signIn(page: Page, username: string) {
   await page.goto("/platform.html");
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Sign in" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
 }
 
@@ -44,8 +45,8 @@ const seed = (page: Page, title: string) => api<Recipe>(page, "/recipes", "POST"
 
 async function openRecipe(page: Page, title: string) {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: title }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: title }));
 }
 
 /** What a well-behaved outside tool returns: the exported recipe with a 60 g and remainder split. */
@@ -212,7 +213,7 @@ test("two devices share the saved response and keep unsaved corrections", async 
   const context = await browser.newContext();
   const other = await context.newPage();
   await signIn(other, username);
-  await other.getByRole("button", { name: "Shared butter" }).press("Enter");
+  await pressEnter(other.getByRole("button", { name: "Shared butter" }));
   await other.getByRole("button", { name: "Convert to engineering" }).click();
   await expect(other.getByLabel("Pasted response")).toHaveValue(/"engineering"/);
   await other.getByRole("button", { name: "Open review" }).click();
