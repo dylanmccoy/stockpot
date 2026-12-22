@@ -146,7 +146,7 @@ test("a child that moved again keeps the approvals and preview stays available",
   await waitFor(() => expect(lastBody().component_choices).toEqual(approved.component_choices));
 });
 
-test("blocked batches and unexpandable plans say why", async () => {
+test("batches and plans that cannot expand say why", async () => {
   await open({ ...linked, uses: [linkedUse(["left"], { flags: ["incompatible"], demand: null, demand_unit: null }),
     linkedUse(["pie", "filling"])], batches: [{ ...batch, problem: "incompatible", total: null, scale: null, inputs: [] }] });
   expect(screen.getByText("Not expanded · Unit does not match the yield")).toBeInTheDocument();
