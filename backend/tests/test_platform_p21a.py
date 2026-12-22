@@ -262,7 +262,7 @@ def test_one_request_batches_every_span(app, client, auth, queue, clock, worker)
 
 def test_unreachable_queue_never_falls_back(client, auth, queue, clock, app):
     draft = capture(client, auth)
-    unreachable = Worker(app.state.engine, Provider("http://127.0.0.1:9", verification="always"), clock=clock)
+    unreachable = Worker(app.state.engine, Provider("http://127.0.0.1:9", verification="always", timeout=0.2), clock=clock)
     drain(unreachable, clock)
     stage = stage_of(client, auth, draft)
     assert (stage["state"], stage["problem"]) == ("waiting", "queue_unreachable")

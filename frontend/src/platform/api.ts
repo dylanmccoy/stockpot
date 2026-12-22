@@ -226,6 +226,7 @@ export type Recipe = {
   id: string;
   revision_id: string;
   source_import_id?: string;
+  source_image_id?: string;
   archived?: boolean;
   source_revision_id?: string;
   family_id?: string;
@@ -259,6 +260,7 @@ export class SessionChangedError extends Error {
 export async function sessionFetch(
   path: string,
   init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {},
+  read = (response: Response) => response.json(),
 ) {
   const token = sessionStorage.getItem("platform-token");
   const requireSameSession = () => {
@@ -269,7 +271,7 @@ export async function sessionFetch(
       ...init,
       headers: { ...init.headers, ...(token ? { Authorization: "Bearer " + token } : {}) },
     });
-    const data = await response.json();
+    const data = await read(response);
     requireSameSession();
     return { response, data };
   } catch (e) {
@@ -292,14 +294,25 @@ export async function request<T>(
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok)
-    throw new RequestError(
-      typeof data.detail === "string" ? data.detail :
-        data.detail?.message === "Recipe changed"
-          ? "This recipe changed. Your edits are preserved. Reopen the latest version to continue."
-          : typeof data.detail?.message === "string" ? data.detail.message : "Request failed",
-      response.status,
-      data.detail,
-    );
+  if (!response.ok) throw refusal(response, data);
   return data as T;
+}
+
+/** A stored image. `<img src>` cannot send the session token. */
+export async function requestImage(path: string): Promise<Blob> {
+  const { response, data } = await sessionFetch(path, {}, response => response.ok ? response.blob() : response.json());
+  if (!response.ok) throw refusal(response, data);
+  return data as Blob;
+}
+
+export function refusal(response: Response, data: { detail?: unknown }) {
+  const detail = data.detail as string | { message?: unknown } | undefined;
+  const message = typeof detail === "string" ? detail : detail?.message;
+  return new RequestError(
+    message === "Recipe changed"
+      ? "This recipe changed. Your edits are preserved. Reopen the latest version to continue."
+      : typeof message === "string" ? message : "Request failed",
+    response.status,
+    detail,
+  );
 }

@@ -93,7 +93,10 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("Sea salt")).toBeVisible();
 
-  await page.getByRole("button", { name: "Check source" }).press("Enter");
+  // The saved text shows before the form is enabled again, and a key press does not wait for that.
+  const check = page.getByRole("button", { name: "Check source" });
+  await expect(check).toBeEnabled();
+  await check.press("Enter");
   const review = page.getByRole("form", { name: "Source changes" });
   await expect(review).toContainText("Kosher salt");
   const apply = review.getByRole("button", { name: "Apply selected changes" });

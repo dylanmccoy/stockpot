@@ -20,6 +20,7 @@ import {
   type Line,
 } from "./api";
 import { ImportWorkspace } from "./ImportWorkspace";
+import { ImageOrigin, ImageReview } from "./ImageReview";
 import { HistoryPanel } from "./HistoryPanel";
 import { RefreshPanel } from "./RefreshPanel";
 import { MeasurementPanel } from "./MeasurementPanel";
@@ -116,6 +117,8 @@ export function App() {
   const draftBase = useRef<Document | undefined>(undefined);
   const [importing, setImporting] = useState(false);
   const [importId, setImportId] = useState<string | null>(null);
+  // An image source to open, or null for the list.
+  const [images, setImages] = useState<{ id: string | null } | null>(null);
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [lines, setLines] = useState("");
   const [interchange, setInterchange] = useState<InterchangeView | null>(null);
@@ -130,6 +133,7 @@ export function App() {
     setDocument(null);
     setImporting(false);
     setImportId(null);
+    setImages(null);
     setLatest(null);
     setPaste(null);
     setLines("");
@@ -440,6 +444,19 @@ export function App() {
                 setImportId(null);
                 void run(list);
               }}
+            />
+          ) : images ? (
+            <ImageReview
+              key={images.id ?? "all"}
+              initialId={images.id}
+              onUnauthorized={clearSession}
+              onClose={() => { setImages(null); void run(list); }}
+              onManual={() => openEditor(null)}
+              onRecipe={(id, convert) => void run(async () => {
+                setCurrent(await request<Recipe>("/recipes/" + id));
+                setImages(null);
+                setConverting(convert);
+              })}
             />
           ) : interchange ? (
             <InterchangePanel<Recipe>
@@ -822,6 +839,13 @@ export function App() {
                   View import evidence
                 </button>
               )}
+              {current.source_image_id && <ImageOrigin key={current.source_image_id} id={current.source_image_id}
+                onUnauthorized={clearSession} onOpen={() => {
+                  const id = current.source_image_id ?? null;
+                  clearDraft();
+                  setCurrent(null);
+                  setImages({ id });
+                }} />}
               <button disabled={!!current.archived} onClick={() => setConverting(true)}>Convert to engineering</button>
               <button onClick={() => setHistoryOpen(true)}>History and lifecycle</button>
               <button
@@ -924,6 +948,7 @@ export function App() {
               >
                 Import recipe
               </button>
+              <button type="button" onClick={() => { clearDraft(); setImages({ id: null }); }}>Recipe from an image</button>
               <details className="secondary-actions"><summary>⋯ Advanced import</summary>
               <button onClick={() => {
                 clearDraft();

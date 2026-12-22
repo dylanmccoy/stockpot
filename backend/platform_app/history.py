@@ -182,6 +182,8 @@ def dependencies(connection, actor, recipe_id):
         id=recipe_id, household=actor["household_id"]).scalars().all()
     imports = execute(connection, """SELECT id FROM imports WHERE recipe_id = :id
         AND household_id = :household ORDER BY id""", id=recipe_id, household=actor["household_id"]).scalars().all()
+    images = execute(connection, """SELECT id FROM image_sources WHERE recipe_id = :id
+        AND household_id = :household ORDER BY id""", id=recipe_id, household=actor["household_id"]).scalars().all()
     exchanges = [dict(row) for row in execute(connection, """SELECT id, state FROM prompt_exchanges
         WHERE recipe_id = :id AND household_id = :household ORDER BY id""",
         id=recipe_id, household=actor["household_id"]).mappings()]
@@ -200,6 +202,7 @@ def dependencies(connection, actor, recipe_id):
             **({"dependent_cook_plans": plans} if plans else {}), **({"dependent_cooks": cooks} if cooks else {}),
             **({"dependent_cook_reviews": reviews} if reviews else {}),
             **({"dependent_grocery_drafts": drafts} if drafts else {}),
+            **({"preserved_images": images} if images else {}),
             "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
     data["confirmation"] = hashlib.sha256(encode(data).encode()).hexdigest()
     return data
@@ -270,6 +273,8 @@ def operation(engine, actor, recipe_id, action, payload):
             execute(connection, "INSERT INTO purge_authorizations VALUES (:id)", id=recipe_id)
             execute(connection, "UPDATE recipes SET head_id = NULL WHERE id = :id", id=recipe_id)
             execute(connection, "UPDATE imports SET recipe_id = NULL WHERE recipe_id = :id", id=recipe_id)
+            execute(connection, "UPDATE image_sources SET recipe_id = NULL, approved_revision = NULL WHERE recipe_id = :id",
+                    id=recipe_id)
             execute(connection, """UPDATE operations SET response = :removed
                 WHERE json_extract(response, '$.id') = :id""", id=recipe_id, removed=encode({"_removed": True}))
             execute(connection, """UPDATE lifecycle_operations SET response = :removed

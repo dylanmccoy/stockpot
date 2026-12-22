@@ -121,6 +121,21 @@ Keep the source prose and reviewed allocation evidence. Unknown time and yield
 stay warnings. A later generated proposal must be separate and may never overwrite
 corrections. Carrying corrections to a different base remains [E03A2](tickets/E03A2.md).
 
+**Images.** [E03B1](tickets/E03B1.md) adds two tables in
+[image_source_schema.py](../../backend/platform_app/image_source_schema.py).
+`image_sources` holds one upload: digest, size, origin, attribution, capture time,
+state and pin. `image_transcripts` holds its one text and `version`. The sanitized
+bytes stay in `source_blobs`, shared per household and digest by images and imports.
+[Release](../../backend/platform_app/imports.py) counts both reference tables and
+deletes bytes with the last reference. Identical uploads never share a transcript.
+PATCH and approve check the transcript `version`. Approval saves one recipe and
+pins `recipe_id`, `approved_revision`, `approved_version` and `reading_rules` in
+that transaction, then freezes the text. Purge clears the recipe and revision
+links and keeps the image. Recipe reads carry `source_image_id`. Conversion
+`provenance` copies the pin and image facts, never the live transcript.
+[E03B2](tickets/E03B2.md) binds to `transcript_id`, `version` and `digest` and
+writes text only through the same PATCH.
+
 **Reader and cook.** GET/PUT `/api/preferences/recipe-view` uses a private
 user default (`format`, initially traditional at `version` 0). For a recipe,
 GET returns nullable `recipe_override` and the resulting `effective` format.

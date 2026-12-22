@@ -64,6 +64,19 @@ it("explains an open conversion review and blocks permanent removal", async () =
   expect(screen.getByRole("button", { name: "Remove permanently" })).toBeDisabled();
 });
 
+it("says that a source image is kept", async () => {
+  vi.mocked(request).mockImplementation((async (path: string) => {
+    if (path.endsWith("/history")) return history;
+    if (path.endsWith("/dependencies")) return { variants: [], preserved_imports: [], preserved_images: ["i"],
+      dependent_prompt_exchanges: [], confirmation: "c" };
+    throw new Error("Unexpected request");
+  }) as typeof request);
+  render(<HistoryPanel recipe={{ ...recipe, archived: true }} onChange={vi.fn()} onRemoved={vi.fn()}
+    onOpen={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Preview permanent removal" }));
+  await screen.findByText("Its source image and transcription stay until you remove them.");
+});
+
 it("names the recipes that link this one and blocks permanent removal", async () => {
   vi.mocked(request).mockImplementation((async (path: string) => {
     if (path.endsWith("/history")) return history;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { RequestError, SessionChangedError, request, sessionFetch } from "./api";
+import { RequestError, SessionChangedError, request, requestImage, sessionFetch } from "./api";
 
 let answer: (value: unknown) => void;
 let refuse: (reason: unknown) => void;
@@ -66,4 +66,19 @@ test("only the current token is sent, beside the caller's headers", async () => 
   answer(reply(200, {}));
   await guest;
   expect(fetch).toHaveBeenLastCalledWith("/api/login", { method: "POST", headers: {} });
+});
+
+test("an image keeps the same session guard and reports refusals as text", async () => {
+  const image = new Blob(["pixels"]);
+  const loaded = requestImage("/image-sources/a/image");
+  answer({ ok: true, status: 200, blob: async () => image });
+  await expect(loaded).resolves.toBe(image);
+
+  const missing = requestImage("/image-sources/a/image");
+  answer(reply(404, { detail: "Image source not found" }));
+  await expect(missing).rejects.toMatchObject({ status: 404, message: "Image source not found" });
+
+  const late = expect(requestImage("/image-sources/a/image")).rejects.toBeInstanceOf(SessionChangedError);
+  answer({ ok: true, status: 200, blob: async () => { sessionStorage.setItem("platform-token", "bob"); return image; } });
+  await late;
 });
