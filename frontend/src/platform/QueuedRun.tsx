@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePanelRequest } from "./usePanelRequest";
 import "./QueuedRun.css";
 
 export type Reason = { code: string; message: string };
@@ -302,7 +303,50 @@ export function LiveRunForm({
   );
 }
 
+/** The two answers to one uncertain request. `onResolve` sends the chosen one. */
+function ResolveAttempt({
+  runId,
+  attention,
+  busy,
+  onResolve,
+}: {
+  runId: string;
+  attention: NonNullable<Queued["attention"]>;
+  busy: boolean;
+  onResolve: (send: () => Promise<unknown>) => void;
+}) {
+  const { write } = usePanelRequest();
+  const resolve = (action: "resubmit" | "fail") =>
+    onResolve(() =>
+      write(`/evaluation-runs/${encodeURIComponent(runId)}/resolve`, "POST", {
+        attempt_id: attention.attempt_id,
+        action,
+      }),
+    );
+  return (
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        aria-label={`Send again for ${attention.case_id}, pass ${attention.repetition}`}
+        onClick={() => resolve("resubmit")}
+      >
+        Send again
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        aria-label={`Mark as failed for ${attention.case_id}, pass ${attention.repetition}`}
+        onClick={() => resolve("fail")}
+      >
+        Mark as failed
+      </button>
+    </>
+  );
+}
+
 export function QueuedRunDetails({
+  runId,
   name,
   state,
   queued,
@@ -311,13 +355,14 @@ export function QueuedRunDetails({
   onCancel,
   onResolve,
 }: {
+  runId: string;
   name: string;
   state: string;
   queued: Queued;
   workerAlive: boolean;
   busy: boolean;
   onCancel: () => void;
-  onResolve: (attemptId: string, action: "resubmit" | "fail") => void;
+  onResolve: (send: () => Promise<unknown>) => void;
 }) {
   const { progress, attention, measurements, identity } = queued;
   const open = state === "pending" || state === "running";
@@ -335,22 +380,19 @@ export function QueuedRunDetails({
             {attention.case_id}, pass {attention.repetition}:{" "}
             {attention.message}
           </p>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={`Send again for ${attention.case_id}, pass ${attention.repetition}`}
-            onClick={() => onResolve(attention.attempt_id, "resubmit")}
-          >
-            Send again
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={`Mark as failed for ${attention.case_id}, pass ${attention.repetition}`}
-            onClick={() => onResolve(attention.attempt_id, "fail")}
-          >
-            Mark as failed
-          </button>
+          {/* Each submission of an attempt adds a call, and starts a new decision with new keys. */}
+          <ResolveAttempt
+            key={
+              attention.attempt_id +
+              ":" +
+              queued.attempts.find((item) => item.id === attention.attempt_id)
+                ?.job?.calls
+            }
+            runId={runId}
+            attention={attention}
+            busy={busy}
+            onResolve={onResolve}
+          />
         </div>
       )}
       {open && (

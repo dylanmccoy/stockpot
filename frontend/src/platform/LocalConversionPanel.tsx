@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Document } from "./api";
 import type { Conversion } from "./ConversionReview";
-import { useGuardedRequest } from "./useGuardedRequest";
+import { usePanelRequest } from "./usePanelRequest";
 import "./LocalConversionPanel.css";
 
 /** The review's latest request to the local queue, as the server reports it. */
@@ -144,7 +144,6 @@ export function LocalConversionPanel({
   onRequest,
   onCancel,
   onPolled,
-  onUnauthorized,
 }: {
   review: Conversion;
   /** The screen holds edits the server does not. */
@@ -154,17 +153,12 @@ export function LocalConversionPanel({
   onRequest: () => void;
   onCancel: (jobId: string) => void;
   onPolled: (next: Conversion) => void;
-  onUnauthorized: () => void;
 }) {
   const [availability, setAvailability] = useState<Availability | null>(null);
-  const [testing, setTesting] = useState(false);
-  const [error, setError] = useState("");
-  const { send } = useGuardedRequest(onUnauthorized);
+  const { read, run, busy: testing, error } = usePanelRequest();
   const polling = useRef(false);
   const receive = useRef(onPolled);
   receive.current = onPolled;
-  const read = useRef(send);
-  read.current = send;
   const { local, generation, generated } = review;
   const open = review.state === "review";
   const live = !!generation && LIVE.includes(generation.state);
@@ -175,9 +169,7 @@ export function LocalConversionPanel({
       if (polling.current) return;
       polling.current = true;
       try {
-        const next = await read.current<Conversion>(
-          "/conversions/" + review.id,
-        );
+        const next = await read<Conversion>("/conversions/" + review.id);
         if (next) receive.current(next);
       } catch {
         // The next poll tries again, and the saved state is unchanged meanwhile.
@@ -186,26 +178,18 @@ export function LocalConversionPanel({
       }
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [live, review.id]);
+  }, [live, read, review.id]);
 
-  async function test() {
-    setTesting(true);
-    setError("");
-    setAvailability(null);
-    try {
+  const test = () =>
+    run(async () => {
+      setAvailability(null);
       setAvailability(
-        await send<Availability>(
+        await read<Availability>(
           "/conversions/" + review.id + "/availability",
-          "POST",
           {},
         ),
       );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
-    } finally {
-      setTesting(false);
-    }
-  }
+    });
 
   if (!local) return null;
   const why = choosing

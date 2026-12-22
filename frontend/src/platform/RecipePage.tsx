@@ -147,7 +147,6 @@ export function RecipePage({
                       line={l}
                       hideActions={kitchen}
                       onChange={onChange}
-                      onUnauthorized={onUnauthorized}
                       onEdit={() =>
                         onEdit({
                           focus: recipe.document.ingredients.findIndex(
@@ -171,7 +170,6 @@ export function RecipePage({
                       line={l}
                       hideActions={kitchen}
                       onChange={onChange}
-                      onUnauthorized={onUnauthorized}
                       onEdit={() =>
                         onEdit({
                           focus: recipe.document.ingredients.findIndex(
@@ -287,7 +285,6 @@ export function RecipePage({
           <ImageOrigin
             key={recipe.source_image_id}
             id={recipe.source_image_id}
-            onUnauthorized={onUnauthorized}
             onOpen={() => onImage(recipe.source_image_id ?? null)}
           />
         )}

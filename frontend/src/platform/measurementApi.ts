@@ -50,7 +50,7 @@ type Accounting = {
   basis: Basis;
   unit: string;
 };
-type EvidenceInput = Omit<Evidence, "id" | "version">;
+export type EvidenceInput = Omit<Evidence, "id" | "version">;
 
 export const listEvidence = () => request<Evidence[]>("/measurements/evidence");
 export const listCandidates = () =>

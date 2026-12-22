@@ -1,14 +1,10 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { FoodResolutionPanel, type FoodProposal } from "./FoodResolutionPanel";
-import type * as api from "./api";
-import { RequestError, request, type Line, type Recipe } from "./api";
-
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof api>()),
-  request: vi.fn(),
-}));
+import { type Line, type Recipe } from "./api";
+import * as fake from "./fakeServer";
+import { lost, refuse, renderPanel, type Call } from "./fakeServer";
 
 const line: Line = { id: "onion", text: "1 onion" };
 const recipe: Recipe = {
@@ -99,20 +95,13 @@ function proposal(
   };
 }
 
+let served: Call[][] = [];
 function serve(handlers: Record<string, (body?: unknown) => unknown>) {
-  vi.mocked(request).mockImplementation((async (
-    path: string,
-    method = "GET",
-    body?: unknown,
-  ) => {
-    const handler = handlers[method + " " + path];
-    if (!handler) throw new Error("Unexpected request " + method + " " + path);
-    return handler(body);
-  }) as typeof request);
+  served.push(fake.serve(handlers));
 }
 const calls = (method: string) =>
-  vi.mocked(request).mock.calls.filter((c) => (c[1] ?? "GET") === method);
-const posted = () => calls("POST").map((c) => c[0]);
+  served.flat().filter((call) => call.method === method);
+const posted = () => calls("POST").map((c) => c.path);
 const openChoice = (
   name = "onion",
   ranking_blocked: string | null = null,
@@ -130,13 +119,12 @@ const CREATE = "POST /recipes/r/food-proposals";
 const APPROVE = "POST /food-proposals/p/approve";
 
 function show(props: Partial<Parameters<typeof FoodResolutionPanel>[0]> = {}) {
-  return render(
+  return renderPanel(
     <FoodResolutionPanel
       recipe={recipe}
       line={line}
       onChange={vi.fn()}
       onEdit={vi.fn()}
-      onUnauthorized={vi.fn()}
       {...props}
     />,
   );
@@ -157,16 +145,14 @@ async function open(
 }
 
 beforeEach(() => {
-  vi.mocked(request).mockReset();
-  sessionStorage.setItem("platform-token", "alice");
+  served = [];
 });
-afterEach(() => sessionStorage.clear());
 
 test("opening asks for nothing", async () => {
   serve({ [LIST]: listed() });
   const user = userEvent.setup();
   show();
-  expect(vi.mocked(request)).not.toHaveBeenCalled();
+  expect(served.flat()).toEqual([]);
   await user.click(
     screen.getByRole("button", { name: "Find a food for 1 onion" }),
   );
@@ -464,7 +450,7 @@ test("a source conflict needs review", async () => {
   );
   await user.click(screen.getByRole("button", { name: "Approve Onion" }));
   await screen.findByText("Food saved.");
-  expect(calls("POST")[0][2]).toMatchObject({
+  expect(calls("POST")[0].body).toMatchObject({
     food_id: "food:onion",
     reviewed_conflict: true,
     base_revision: "v",
@@ -578,22 +564,22 @@ test("choosing by hand sends no ranking", async () => {
     "/food-proposals/p/approve",
   ]);
   // The open choice is always named: the server may count others the list leaves out.
-  expect(calls("POST")[0][2]).toMatchObject({
+  expect(calls("POST")[0].body).toMatchObject({
     rank: false,
     revision_id: "v",
     occurrence_id: "onion",
     choice: { requirement: 0, choice: 0 },
   });
-  expect(calls("POST")[1][2]).toMatchObject({ food_id: "food:red-onion" });
+  expect(calls("POST")[1].body).toMatchObject({ food_id: "food:red-onion" });
 });
 
 test("a conflict keeps the selection", async () => {
   const keys: string[] = [];
-  let failure: Error = new TypeError("offline");
+  let failure = lost as () => unknown;
   const { user } = await open(proposal(), {
     [APPROVE]: (body) => {
       keys.push((body as { operation_id: string }).operation_id);
-      throw failure;
+      return failure();
     },
     "GET /catalog/search?q=onion": () => [],
   });
@@ -609,10 +595,8 @@ test("a conflict keeps the selection", async () => {
   await user.click(approve);
   await user.click(approve);
   expect(keys[1]).toBe(keys[0]);
-  failure = new RequestError(
-    "Onion is a different food from the one this line names.",
-    409,
-  );
+  failure = () =>
+    refuse(409, "Onion is a different food from the one this line names.");
   await user.click(approve);
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "a different food",
@@ -674,7 +658,7 @@ test("asks which food of a line, and compares that one", async () => {
   await user.click(
     screen.getByRole("button", { name: "Compare without AI: 1 onion" }),
   );
-  expect(calls("POST")[0][2]).toMatchObject({
+  expect(calls("POST")[0].body).toMatchObject({
     choice: { requirement: 0, choice: 1 },
   });
 });
@@ -745,7 +729,7 @@ test("a replaced recipe or revision drops the late response", async () => {
   answer(proposal({ state: "approved" }));
   await Promise.resolve();
   expect(onChange).not.toHaveBeenCalled();
-  expect(calls("GET").map((c) => c[0])).not.toContain("/recipes/r");
+  expect(calls("GET").map((c) => c.path)).not.toContain("/recipes/r");
 });
 
 test("late responses are dropped", async () => {
@@ -768,7 +752,7 @@ test("late responses are dropped", async () => {
   view.unmount();
   expect(onChange).not.toHaveBeenCalled();
   expect(within(document.body).queryByRole("alert")).not.toBeInTheDocument();
-  expect(calls("GET").map((c) => c[0])).not.toContain("/recipes/r");
+  expect(calls("GET").map((c) => c.path)).not.toContain("/recipes/r");
 });
 
 test.each([
@@ -821,7 +805,7 @@ test("a refused first approval keeps the typed search and its results", async ()
     ],
     [CREATE]: () => proposal(),
     [APPROVE]: () => {
-      throw new RequestError("Green onion is a different food.", 422);
+      return refuse(422, "Green onion is a different food.");
     },
   });
   const user = userEvent.setup();
@@ -861,7 +845,8 @@ test("a recipe saved elsewhere keeps the selection through polling", async () =>
     "GET /catalog/search?q=onion": () => [],
     [APPROVE]: () => {
       current = { ...live, stale: true };
-      throw new RequestError("This recipe changed.", 409, {
+      return refuse(409, {
+        message: "This recipe changed.",
         current_revision: "w",
       });
     },
@@ -894,7 +879,8 @@ test("a recipe saved elsewhere keeps the selection through polling", async () =>
 test("a failed reload after a refusal does not claim a save", async () => {
   const { user } = await open(proposal(), {
     [APPROVE]: () => {
-      throw new RequestError("This recipe changed.", 409, {
+      return refuse(409, {
+        message: "This recipe changed.",
         current_revision: "w",
       });
     },
@@ -920,7 +906,8 @@ test("a failed reload after a refusal does not claim a save", async () => {
 test("a comparison cancelled elsewhere gives way to a new one", async () => {
   const { user } = await open(proposal(), {
     [APPROVE]: () => {
-      throw new RequestError("This comparison is already cancelled.", 409, {
+      return refuse(409, {
+        message: "This comparison is already cancelled.",
         state: "cancelled",
         applied_revision: null,
       });
@@ -1030,7 +1017,8 @@ test("kitchen view hides the choice but keeps the chosen food", () => {
 test("a comparison closed elsewhere offers the latest recipe", async () => {
   const { user } = await open(proposal(), {
     [APPROVE]: () => {
-      throw new RequestError("This comparison is already approved.", 409, {
+      return refuse(409, {
+        message: "This comparison is already approved.",
         applied_revision: "w",
       });
     },

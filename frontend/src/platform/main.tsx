@@ -487,10 +487,7 @@ export function App() {
               <button onClick={() => void run(list)}>Load library</button>
             )}
             {screen.at === "evaluations" ? (
-              <EvaluationPanel
-                onClose={() => leave("evaluations")}
-                onUnauthorized={clearSession}
-              />
+              <EvaluationPanel onClose={() => leave("evaluations")} />
             ) : screen.at === "preferences" ? (
               <PreferencesPanel
                 onClose={() => leave("preferences")}
@@ -530,7 +527,6 @@ export function App() {
               <ImageReview
                 key={screen.id ?? "all"}
                 initialId={screen.id}
-                onUnauthorized={clearSession}
                 onClose={() => {
                   leave("images");
                   void run(list);
@@ -596,7 +592,6 @@ export function App() {
               <ConversionReview
                 key={current.id}
                 recipe={current}
-                onUnauthorized={clearSession}
                 onClose={() =>
                   void run(async () => {
                     setCurrent(await request<Recipe>("/recipes/" + current.id));

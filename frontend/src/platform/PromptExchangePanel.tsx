@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import { type Recipe } from "./api";
 import type { Conversion } from "./ConversionReview";
 import {
@@ -6,7 +6,7 @@ import {
   removePrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
-import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
+import { errorText, refusedDetail, usePanelRequest } from "./usePanelRequest";
 import "./PromptExchangePanel.css";
 
 /** The server's own size limit reports no path, so a larger paste is refused here. */
@@ -88,13 +88,18 @@ export function RelinkWarnings({
 export function PromptExchangePanel({
   recipe,
   onOpened,
-  onUnauthorized,
 }: {
   recipe: Recipe;
   onOpened: (review: Conversion) => void;
-  onUnauthorized: () => void;
 }) {
-  const { send, write, mounted } = useGuardedRequest(onUnauthorized);
+  const {
+    read,
+    write,
+    run: runOnce,
+    busy,
+    error,
+    setError,
+  } = usePanelRequest();
   const token = sessionStorage.getItem("platform-token");
   const scope = "exchange:" + recipe.id;
   const cached = <T,>(name: string) => {
@@ -105,7 +110,7 @@ export function PromptExchangePanel({
     () => cached<string>("instructions") ?? "",
   );
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [read, setRead] = useState(false);
+  const [readThrough, setReadThrough] = useState(false);
   const [released, setReleased] = useState<string | null>(null);
   const [manualCopy, setManualCopy] = useState(false);
   const [exchange, setExchange] = useState<Exchange | null>(null);
@@ -117,33 +122,25 @@ export function PromptExchangePanel({
       },
   );
   const [checked, setChecked] = useState<Checked | null>(null);
-  const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  const running = useRef(false);
 
-  async function run(action: () => Promise<void>) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setStatus("");
-    try {
-      await action();
-    } catch (e) {
-      if (!mounted.current) return;
-      setError(e instanceof Error ? e.message : "Request failed");
-      // The recipe moved on: reload so the exchange is shown as stale with its response kept.
-      if (refusedDetail(e)?.current_revision)
-        await load().catch(() => undefined);
-    } finally {
-      running.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
+  const run = (action: () => Promise<void>) =>
+    runOnce(async () => {
+      setStatus("");
+      try {
+        await action();
+      } catch (e) {
+        // The recipe moved on: reload so the exchange is shown as stale with its response kept.
+        if (refusedDetail(e)?.current_revision) {
+          setError(errorText(e));
+          await load().catch(() => undefined);
+        }
+        throw e;
+      }
+    });
 
   async function load() {
-    const items = await send<Exchange[]>(
+    const items = await read<Exchange[]>(
       `/recipes/${recipe.id}/prompt-exchanges`,
     );
     if (!items) return;
@@ -181,16 +178,15 @@ export function PromptExchangePanel({
 
   function forgetPreview() {
     setPreview(null);
-    setRead(false);
+    setReadThrough(false);
     setReleased(null);
     setManualCopy(false);
   }
 
   async function show() {
     forgetPreview();
-    const next = await send<Preview>(
+    const next = await read<Preview>(
       `/recipes/${recipe.id}/prompt-exchanges/preview`,
-      "POST",
       { purpose: "engineering", instructions },
     );
     if (next) setPreview(next);
@@ -252,11 +248,10 @@ export function PromptExchangePanel({
     if (file.size > MAX_BYTES)
       return setError("That file is larger than 256,000 bytes.");
     const text = await file.text();
-    if (mounted.current)
-      setResponse({
-        text,
-        format: /\.json$/i.test(file.name) ? "json" : "yaml",
-      });
+    setResponse({
+      text,
+      format: /\.json$/i.test(file.name) ? "json" : "yaml",
+    });
     setChecked(null);
   }
 
@@ -267,10 +262,12 @@ export function PromptExchangePanel({
       );
       return;
     }
-    const result = await send<Checked>(
+    // This route takes no key. Checking the same answer twice saves the same result.
+    const result = await write<Checked>(
       `/prompt-exchanges/${exchange!.id}/validate`,
       "POST",
       {
+        operation_id: undefined,
         format: response.format,
         response: response.text,
         prompt_sha256: exchange!.prompt_sha256,
@@ -371,14 +368,14 @@ export function PromptExchangePanel({
                 <label>
                   <input
                     type="checkbox"
-                    checked={read}
-                    onChange={(e) => setRead(e.target.checked)}
+                    checked={readThrough}
+                    onChange={(e) => setReadThrough(e.target.checked)}
                   />
                   I read the free text and it holds nothing private
                 </label>
                 <button
                   type="button"
-                  disabled={!read}
+                  disabled={!readThrough}
                   onClick={() => void run(release)}
                 >
                   Export prompt
@@ -386,7 +383,7 @@ export function PromptExchangePanel({
                 <button type="button" onClick={forgetPreview}>
                   Cancel export
                 </button>
-                {!read && (
+                {!readThrough && (
                   <p>
                     Copy and download become available after you confirm and
                     export.

@@ -1,7 +1,6 @@
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -15,6 +14,7 @@ import {
   type Transcript,
 } from "./ImageReview";
 import { clearPrivateDrafts, writePrivateDraft } from "./draftStorage";
+import { renderPanel } from "./fakeServer";
 
 type Call = {
   method: string;
@@ -93,13 +93,12 @@ const props = () => ({
   onClose: vi.fn(),
   onManual: vi.fn(),
   onRecipe: vi.fn(),
-  onUnauthorized: vi.fn(),
 });
 function show(initialId: string | null = "s") {
   const given = props();
   return {
     ...given,
-    ...render(<ImageReview initialId={initialId} {...given} />),
+    ...renderPanel(<ImageReview initialId={initialId} {...given} />),
   };
 }
 const box = () => screen.findByLabelText("Transcription");
@@ -623,7 +622,7 @@ test("late responses are dropped", async () => {
         }),
     });
     const user = userEvent.setup();
-    const { unmount, onUnauthorized } = show();
+    const { unmount, signOut } = show();
     if (act_) {
       if (act_ === "Save text") await user.type(await box(), "!");
       else await box();
@@ -636,7 +635,7 @@ test("late responses are dropped", async () => {
     await act(async () =>
       answer({ status: 401, body: { detail: "Sign in required" } }),
     );
-    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/^Text saved|^Approved/)).toBeNull();
     if (!act_) expect(screen.queryByRole("img")).toBeNull();
@@ -681,7 +680,9 @@ test("a late image never appears under another source", async () => {
     "GET /image-sources/b/image": () => ({ body: new Blob(["b"]) }),
   });
   const given = props();
-  const { rerender } = render(<ImageReview key="s" initialId="s" {...given} />);
+  const { rerender } = renderPanel(
+    <ImageReview key="s" initialId="s" {...given} />,
+  );
   await waitFor(() => expect(calls).toHaveLength(3));
   rerender(<ImageReview key="b" initialId="b" {...given} />);
   expect(await box()).toHaveValue("Second");
@@ -712,8 +713,27 @@ test("a file read that ends after the review closed shows nothing", async () => 
 
 test("a recipe names its attribution and opens its image", async () => {
   const onOpen = vi.fn();
-  render(<ImageOrigin id="s" onOpen={onOpen} onUnauthorized={vi.fn()} />);
+  renderPanel(<ImageOrigin id="s" onOpen={onOpen} />);
   expect(await screen.findByText("Attribution · Nan’s card")).toBeVisible();
   await userEvent.click(button("View source image"));
   expect(onOpen).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ["GET /image-sources", null],
+  ["GET /image-sources/s/image", "s"],
+  ["POST /image-sources", "upload"],
+])("an ended session signs out on %s", async (route, how) => {
+  serve({
+    [route]: () => ({ status: 401, body: { detail: "Sign in required" } }),
+  });
+  const { signOut } = show(how === "s" ? "s" : null);
+  if (how === "upload") {
+    const user = userEvent.setup();
+    await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+    await user.click(
+      await screen.findByRole("button", { name: "Upload image" }),
+    );
+  }
+  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
 });

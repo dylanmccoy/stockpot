@@ -1,26 +1,16 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ConversionReview, type Conversion } from "./ConversionReview";
-import type * as api from "./api";
-import {
-  RequestError,
-  request,
-  type Document,
-  type EngineeringAction,
-  type Recipe,
-} from "./api";
+import { type Document, type EngineeringAction, type Recipe } from "./api";
+import * as fake from "./fakeServer";
+import { refuse, renderPanel, type Call } from "./fakeServer";
 import { clearPrivateDrafts } from "./draftStorage";
 import {
   statusText,
   type Generation,
   type LocalQueue,
 } from "./LocalConversionPanel";
-
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof api>()),
-  request: vi.fn(),
-}));
 
 const saved: Document = {
   version: 1,
@@ -123,31 +113,20 @@ const applied: Conversion = {
   },
 };
 
+let served: Call[][] = [];
 function serve(handlers: Record<string, (body?: unknown) => unknown>) {
-  const all: typeof handlers = {
-    "GET /recipes/r/prompt-exchanges": () => [],
-    ...handlers,
-  };
-  vi.mocked(request).mockImplementation((async (
-    path: string,
-    method = "GET",
-    body?: unknown,
-  ) => {
-    const handler = all[method + " " + path];
-    if (!handler) throw new Error("Unexpected request " + method + " " + path);
-    return handler(body);
-  }) as typeof request);
+  served.push(
+    fake.serve({
+      "GET /recipes/r/prompt-exchanges": () => [],
+      ...handlers,
+    }),
+  );
 }
 const calls = (method: string) =>
-  vi.mocked(request).mock.calls.filter((c) => (c[1] ?? "GET") === method);
+  served.flat().filter((call) => call.method === method);
 const show = () =>
-  render(
-    <ConversionReview
-      recipe={recipe}
-      onClose={vi.fn()}
-      onApproved={vi.fn()}
-      onUnauthorized={vi.fn()}
-    />,
+  renderPanel(
+    <ConversionReview recipe={recipe} onClose={vi.fn()} onApproved={vi.fn()} />,
   );
 const opening = (view: Conversion) => ({
   "GET /recipes/r/conversions": () => [view],
@@ -162,12 +141,10 @@ const fakeClock = () => {
 };
 
 beforeEach(() => {
-  vi.mocked(request).mockReset();
-  sessionStorage.setItem("platform-token", "alice");
+  served = [];
 });
 afterEach(() => {
   vi.useRealTimers();
-  sessionStorage.clear();
 });
 
 test("opening tests nothing", async () => {
@@ -249,7 +226,7 @@ test("a request shows its progress in the review and applies the answer to a cle
   await panel();
   await user.click(ask());
   expect(await screen.findByText("Queued to send.")).toBeInTheDocument();
-  expect(calls("POST")[0][2]).toMatchObject({
+  expect(calls("POST")[0].body).toMatchObject({
     version: 1,
     operation_id: expect.any(String),
   });
@@ -304,7 +281,7 @@ test("a retry after a lost response keeps its key", async () => {
   await user.click(ask());
   await screen.findByText("Queued to send.");
   const [first, second] = calls("POST");
-  expect(second[2]).toEqual(first[2]);
+  expect(second.body).toEqual(first.body);
 });
 
 test("cancelling names the running request", async () => {
@@ -330,7 +307,7 @@ test("cancelling names the running request", async () => {
       "Cancelling. Nothing from this request will be used.",
     ),
   ).toBeInTheDocument();
-  expect(calls("POST")[0][2]).toMatchObject({ job_id: "j" });
+  expect(calls("POST")[0].body).toMatchObject({ job_id: "j" });
   expect(
     screen.queryByRole("button", { name: "Cancel the local request" }),
   ).not.toBeInTheDocument();
@@ -574,22 +551,14 @@ test("an expired session during a poll signs out", async () => {
     ...conversion,
     generation: generation({ state: "submitted" }),
   };
-  const signOut = vi.fn();
   serve({
     ...opening(running),
     "GET /conversions/c": () => {
-      throw new RequestError("no", 401, null);
+      return refuse(401, "no");
     },
   });
   fakeClock();
-  render(
-    <ConversionReview
-      recipe={recipe}
-      onClose={vi.fn()}
-      onApproved={vi.fn()}
-      onUnauthorized={signOut}
-    />,
-  );
+  const { signOut } = show();
   await panel();
   await poll();
   await waitFor(() => expect(signOut).toHaveBeenCalled());
@@ -643,7 +612,7 @@ test.each([
   await user.click(within(conflicts).getByRole("button", { name: button }));
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await screen.findByText("Draft saved.");
-  const sent = calls("PATCH")[0][2] as {
+  const sent = calls("PATCH")[0].body as {
     document: Document;
     resolutions: unknown;
   };
@@ -754,7 +723,7 @@ test("keeping mine after trying generated amounts gives the draft's amounts back
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
   expect(
-    (calls("PATCH")[0][2] as { document: Document }).document.engineering,
+    (calls("PATCH")[0].body as { document: Document }).document.engineering,
   ).toEqual(graph);
 });
 
@@ -821,7 +790,7 @@ test("choices about the same amount are undone newest first, giving the draft ba
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
   expect(
-    (calls("PATCH")[0][2] as { document: Document }).document.engineering,
+    (calls("PATCH")[0].body as { document: Document }).document.engineering,
   ).toEqual(graph);
 });
 
@@ -870,7 +839,10 @@ test.each([true, false])(
     );
     await user.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
-    expect(calls("PATCH")[0][2]).toMatchObject({ version: 2, drafted_from: 1 });
+    expect(calls("PATCH")[0].body).toMatchObject({
+      version: 2,
+      drafted_from: 1,
+    });
   },
 );
 
@@ -880,15 +852,15 @@ test("keeping my edits twice still names the version they started from", async (
     generation: generation({ state: "submitted" }),
   };
   let server: Conversion = applied;
-  let refuse = true;
+  let behind = true;
   serve({
     ...opening(running),
     "GET /conversions/c": () => server,
     "PATCH /conversions/c": () => {
-      if (!refuse) return { ...server, version: 4 };
-      refuse = false;
+      if (!behind) return { ...server, version: 4 };
+      behind = false;
       server = { ...applied, version: 3 };
-      throw new RequestError("This draft changed elsewhere.", 409, {
+      return refuse(409, {
         message: "This draft changed elsewhere.",
         version: 3,
       });
@@ -907,7 +879,7 @@ test("keeping my edits twice still names the version they started from", async (
   );
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(calls("PATCH")).toHaveLength(2));
-  expect(calls("PATCH")[1][2]).toMatchObject({ version: 3, drafted_from: 1 });
+  expect(calls("PATCH")[1].body).toMatchObject({ version: 3, drafted_from: 1 });
 });
 
 test("a reload after keeping my edits still names the version they started from", async () => {
@@ -933,7 +905,7 @@ test("a reload after keeping my edits still names the version they started from"
   show();
   await user.click(await screen.findByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
-  expect(calls("PATCH")[0][2]).toMatchObject({ version: 2, drafted_from: 1 });
+  expect(calls("PATCH")[0].body).toMatchObject({ version: 2, drafted_from: 1 });
 });
 
 test("unsaved edits stay when a save finds the review closed on another device", async () => {
@@ -945,7 +917,7 @@ test("unsaved edits stay when a save finds the review closed on another device",
       state: "rejected",
     }),
     "PATCH /conversions/c": () => {
-      throw new RequestError("This draft changed elsewhere.", 409, {
+      return refuse(409, {
         message: "This draft changed elsewhere.",
         version: 2,
       });
@@ -1069,7 +1041,7 @@ test("a request another tab already sent is shown with its cancel button", async
     ...opening(conversion),
     "GET /conversions/c": () => running,
     "POST /conversions/c/generate": () => {
-      throw new RequestError("A request is already running.", 409, {
+      return refuse(409, {
         message: "A request is already running.",
       });
     },

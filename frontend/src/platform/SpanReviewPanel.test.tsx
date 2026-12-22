@@ -1,14 +1,10 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { SpanReviewPanel, type SpanReview, type Term } from "./SpanReviewPanel";
-import type * as api from "./api";
-import { RequestError, request, type Line, type Recipe } from "./api";
-
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof api>()),
-  request: vi.fn(),
-}));
+import { type Line, type Recipe } from "./api";
+import * as fake from "./fakeServer";
+import { refuse, renderPanel, type Call } from "./fakeServer";
 
 const LEMON = "🍋 2 cups flour, sifted twice";
 const line: Line = { id: "flour", text: LEMON };
@@ -86,22 +82,15 @@ function review(
   };
 }
 
+let served: Call[][] = [];
 function serve(handlers: Record<string, (body?: unknown) => unknown>) {
-  vi.mocked(request).mockImplementation((async (
-    path: string,
-    method = "GET",
-    body?: unknown,
-  ) => {
-    const handler = handlers[method + " " + path];
-    if (!handler) throw new Error("Unexpected request " + method + " " + path);
-    return handler(body);
-  }) as typeof request);
+  served.push(fake.serve(handlers));
 }
 const posted = () =>
-  vi
-    .mocked(request)
-    .mock.calls.filter((c) => c[1] === "POST")
-    .map((c) => [c[0], c[2]] as const);
+  served
+    .flat()
+    .filter((call) => call.method === "POST")
+    .map((call) => [call.path, call.body] as const);
 const LIST =
   "GET /recipes/r/food-proposals?task=measurement-spans&occurrence_id=flour";
 const APPROVE = "POST /food-proposals/p/approve-terms";
@@ -110,13 +99,12 @@ const listed =
   () => ({ proposals, line: { blocked, problem: null } });
 
 function show(props: Partial<Parameters<typeof SpanReviewPanel>[0]> = {}) {
-  return render(
+  return renderPanel(
     <SpanReviewPanel
       recipe={recipe}
       line={line}
       onChange={vi.fn()}
       onEdit={vi.fn()}
-      onUnauthorized={vi.fn()}
       {...props}
     />,
   );
@@ -151,10 +139,8 @@ const tick = async (
 const APPROVE_BUTTON = "Approve selected parts of " + LEMON;
 
 beforeEach(() => {
-  vi.mocked(request).mockReset();
-  sessionStorage.setItem("platform-token", "alice");
+  served = [];
 });
-afterEach(() => sessionStorage.clear());
 
 test("says what is sent first", async () => {
   await open(null);
@@ -258,7 +244,7 @@ test("a refusal keeps the selection", async () => {
   ] as const) {
     const { user, view } = await open(review(), {
       [APPROVE]: () => {
-        throw new RequestError(detail, status, detail);
+        return refuse(status, detail);
       },
     });
     await tick(user, "Amount “2”", "Food “flour”");
@@ -554,7 +540,7 @@ test("a review closed somewhere else keeps the ticked parts", async () => {
         state: "approved",
         applied_revision: "w",
       };
-      throw new RequestError(detail.message, 409, detail);
+      return refuse(409, detail);
     },
   });
   await tick(user, "Amount “2”", "Food “flour”");
