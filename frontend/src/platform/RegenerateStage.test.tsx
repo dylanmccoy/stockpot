@@ -109,13 +109,11 @@ test("says what is sent and confirms with what was previewed", async () => {
 
 test("a blocked reason disables the action and stands beside it", async () => {
   stage(
-    vi
-      .fn()
-      .mockResolvedValue(
-        preview({
-          blocked_reason: "A newer source was applied to this recipe.",
-        }),
-      ),
+    vi.fn().mockResolvedValue(
+      preview({
+        blocked_reason: "A newer source was applied to this recipe.",
+      }),
+    ),
   );
   await open("extraction");
   expect(
@@ -155,4 +153,16 @@ test("late replies are dropped", async () => {
   sessionStorage.setItem("platform-token", "bob");
   await act(async () => reply(preview()));
   expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("states, reasons and names are text", async () => {
+  stage(
+    vi.fn().mockResolvedValue(preview({ blocked_reason: "Restore it first." })),
+    "supplemental-notes",
+  );
+  await open("notes");
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Regenerate notes", "Cancel notes regeneration"]);
+  expect(screen.getByRole("status")).toHaveTextContent("Restore it first.");
 });

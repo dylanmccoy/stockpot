@@ -221,6 +221,8 @@ export function LocalCheckPanel({
 }) {
   const stored = `check-extension:${importId}`;
   const [check, setCheck] = useState<Check | null>(null);
+  const [loadError, setLoadError] = useState("");
+  // Kept apart from load errors, so the poll that follows a lost reply does not hide it.
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
@@ -240,6 +242,7 @@ export function LocalCheckPanel({
   useEffect(() => {
     generation.current += 1;
     setBusy(false);
+    setError("");
     return () => {
       generation.current += 1;
     };
@@ -254,7 +257,7 @@ export function LocalCheckPanel({
         const value = await requestFn<Check>(path);
         if (!active) return;
         setCheck(value);
-        setError("");
+        setLoadError("");
         again = [value.stage, value.notes].some(
           (stage) =>
             !!stage &&
@@ -263,7 +266,9 @@ export function LocalCheckPanel({
         );
       } catch (e) {
         if (!active) return;
-        setError(e instanceof Error ? e.message : "Could not load the check");
+        setLoadError(
+          e instanceof Error ? e.message : "Could not load the check",
+        );
       }
       if (again) timer = setTimeout(load, POLL_MS);
     };
@@ -422,6 +427,7 @@ export function LocalCheckPanel({
   return (
     <section className="local-check" aria-label="Local AI check">
       <h3>Local AI check</h3>
+      {loadError && <p role="alert">{loadError}</p>}
       {error && <p role="alert">{error}</p>}
       {check && !check.configured && (
         <p>

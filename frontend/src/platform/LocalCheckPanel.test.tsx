@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { clearPrivateDrafts } from "./draftStorage";
@@ -261,6 +261,9 @@ test("a lost extension reply repeats the same request after a reload", async () 
     );
   const shown = panel(first);
   await sendExtension();
+  // The poll that follows does not hide what happened.
+  await waitFor(() => expect(first.mock.calls.length).toBeGreaterThan(2));
+  expect(screen.getByRole("alert")).toHaveTextContent("offline");
   const sent = first.mock.calls.find((call) => call[1] === "POST")![2];
   expect(sent).toMatchObject({
     after: "s1",
@@ -417,4 +420,46 @@ test("notes stay apart from steps", async () => {
   });
   expect(notes).toHaveTextContent("Keeps two days.");
   expect(notes).toHaveTextContent("not part of the recipe steps");
+});
+
+test("states, reasons and names are text", async () => {
+  panel(
+    vi.fn().mockResolvedValue(
+      view(
+        {
+          state: "complete",
+          stale: true,
+          input_changed: true,
+          decisions: {
+            title: { state: "selected" },
+            ingredients: { state: "unknown" },
+            steps: { state: "invalid" },
+          },
+          result: { abstained: false, recipes: [] },
+        },
+        {
+          guards: guards({
+            calls: { used: 100, limit: 100 },
+            exhausted: ["calls"],
+          }),
+        },
+      ),
+    ),
+  );
+  expect(
+    await screen.findByText(
+      "Decisions: title found · ingredients unknown · steps invalid",
+    ),
+  ).toBeVisible();
+  expect(screen.getByText(/earlier version/)).toBeVisible();
+  expect(screen.getByText(/inputs of this check changed/)).toBeVisible();
+  expect(screen.getByText(/Core check limits/)).toHaveTextContent(
+    "calls 100 of 100",
+  );
+  expect(screen.getByText(/requests already queued stay/)).toBeVisible();
+  for (const name of [
+    "Extend core check calls",
+    "Preview source selection regeneration",
+  ])
+    expect(screen.getByRole("button", { name })).toBeEnabled();
 });

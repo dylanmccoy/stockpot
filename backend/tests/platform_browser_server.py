@@ -9,7 +9,7 @@ from threading import Event, Thread
 
 import uvicorn
 
-from platform_app import import_routes
+from platform_app import import_routes, imports
 from platform_app.main import create_app
 from platform_app.public_url import FetchError
 from platform_app.queue_client import Provider
@@ -39,40 +39,87 @@ def fixture_fetch(url):
     raise FetchError("The page is blocked. Paste it instead.")
 
 
-def complete(queue, job, content):
-    queue.complete(content, number=list(queue.jobs).index(job["id"]))
+def complete(queue, job, content, **extra):
+    queue.complete(content, number=list(queue.jobs).index(job["id"]), **extra)
+
+
+def newer_extractor():
+    """The second extraction of a page reads its "20 g sugar" as "30 g sugar", as a later code version might."""
+    current, seen = imports.extract_cards, set()
+
+    def extract(raw, media_type, origin=None):
+        document, evidence = current(raw, media_type, origin)
+        if raw in seen:
+            for candidate in evidence["candidates"]:
+                for line in candidate["document"]["ingredients"]:
+                    if line["text"] == "20 g sugar":
+                        line["text"], line["interpretation"] = "30 g sugar", None
+        seen.add(raw)
+        return document, evidence
+
+    return extract
+
+
+slowed = set()
 
 
 def answer(queue, job):
-    """Answer by task. A source or ingredient line saying HOLD stays queued."""
+    """Answer by task. A source or ingredient line saying HOLD stays queued.
+
+    The first answer for a source with a line saying SLOW uses an hour of active time. A line saying DIFFER is followed by an
+    answer that leaves out the last ingredient, so it conflicts with extraction.
+    """
     if job["body"]["task"] == "food-rank":
         question = json.loads(job["body"]["payload"]["messages"][1]["content"])
         if "HOLD" not in question["line"]:
             ranked = [food["id"] for food in reversed(question["candidates"])]
             complete(queue, job, {"decision": "ranked", "food_ids": ranked})
         return
-    # Import selection takes the lines between the fixture headings.
-    spans = json.loads(job["body"]["payload"]["messages"][1]["content"])
+    system, user = (message["content"] for message in job["body"]["payload"]["messages"])
+    spans = json.loads(user)
     text = [span["text"] for span in spans]
-    if any("HOLD" in line for line in text) or "Ingredients" not in text or "Steps" not in text:
+    if any("HOLD" in line for line in text):
+        return
+    seconds = 1
+    if any("SLOW" in line for line in text) and user not in slowed:
+        slowed.add(user)
+        seconds = 3600
+    extra = {"attempt_history": [{"id": 1, "attempt_number": 1, "started_at": 0, "ended_at": seconds}]}
+    if job["body"]["task"] == "supplemental-notes":
+        notes = [span["id"] for span in spans if "keeps" in span["text"]]
+        complete(queue, job, {"notes": notes}, **extra)
+        return
+    # Import selection takes the lines between the fixture headings.
+    if "Ingredients" not in text or "Steps" not in text:
         return
     start, middle = text.index("Ingredients"), text.index("Steps")
-    complete(queue, job, {"recipes": [{"title": 0, "ingredients": list(range(start + 1, middle)),
-                                       "steps": list(range(middle + 1, len(text)))}]})
+    end = next((i for i in range(middle + 1, len(text)) if text[i] == "Notes"), len(text))
+    values = {"title": 0, "ingredients": [spans[i]["id"] for i in range(start + 1, middle)],
+              "steps": [spans[i]["id"] for i in range(middle + 1, end)]}
+    values["title"] = spans[0]["id"]
+    if any("DIFFER" in line for line in text):
+        values["ingredients"] = values["ingredients"][:-1]
+    # A retry or a wider pass may ask for some fields only.
+    asked = [name for name in values if f'"{name}":' in system] or list(values)
+    complete(queue, job, {"recipes": [{name: values[name] for name in asked}]}, **extra)
 
 
 def main():
     import_routes.fetch_public = fixture_fetch
+    imports.extract_cards = newer_extractor()
     with TemporaryDirectory(prefix="stockpot-platform-browser-") as directory:
         database = Path(directory).resolve() / "platform.sqlite"
         queue, stop = FakeQueue(), Event()
         queue.on_submit = lambda job: answer(queue, job)
         # PLATFORM_TEST_PROVIDER=off serves the app as a household with no provider or worker has it.
-        provider = None if os.environ.get("PLATFORM_TEST_PROVIDER") == "off" else Provider(queue.url)
+        # PLATFORM_TEST_VERIFICATION sets the household's verification policy: always, uncertain or disabled.
+        verification = os.environ.get("PLATFORM_TEST_VERIFICATION", "always")
+        provider = None if os.environ.get("PLATFORM_TEST_PROVIDER") == "off" else Provider(
+            queue.url, verification=verification)
         app = create_app(database, "p01-fixture", inference=provider)
         worker = None
         if provider:
-            worker = Thread(target=run, args=(Worker(app.state.engine, Provider(queue.url)), database, stop, 0.2))
+            worker = Thread(target=run, args=(Worker(app.state.engine, provider), database, stop, 0.2))
             worker.start()
         try:
             uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PLATFORM_TEST_API_PORT", "8019")))

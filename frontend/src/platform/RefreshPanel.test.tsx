@@ -245,3 +245,43 @@ it("a conflict keeps the field choices", async () => {
     screen.getAllByText("A newer source was applied to this recipe.").length,
   ).toBeGreaterThan(0);
 });
+
+it("a removed source disables regeneration with its reason", async () => {
+  vi.mocked(request)
+    .mockResolvedValueOnce({ proposal: null } as never)
+    .mockRejectedValueOnce(new RequestError("Import not found", 404));
+  render(
+    <RefreshPanel
+      recipe={{ ...recipe, source_import_id: "s" }}
+      onChange={vi.fn()}
+    />,
+  );
+  const name = "Preview extraction regeneration";
+  fireEvent.click(await screen.findByRole("button", { name }));
+  await screen.findByText("The saved source was removed.");
+  expect(screen.getByRole("button", { name })).toBeDisabled();
+});
+
+it("states, reasons and names are text", async () => {
+  vi.mocked(request).mockResolvedValueOnce({
+    proposal: null,
+    regenerated: {
+      ...regenerated,
+      blocked_reason: "The recipe is archived. Restore it first.",
+    },
+  } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  expect(
+    await screen.findByRole("button", { name: "Apply regenerated fields" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByText("The recipe is archived. Restore it first."),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Source and household both changed. Choose one."),
+  ).toBeVisible();
+  for (const choice of ["Use regenerated", "Keep household"])
+    expect(
+      screen.getByRole("radio", { name: `${choice} Ingredients` }),
+    ).toBeInTheDocument();
+});
