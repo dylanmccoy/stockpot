@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 const CORE_YAML = `version: 1
 title: Herb omelet fixture
@@ -126,8 +127,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
   // Keyboard & mobile viewport check
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByText("⋯ More recipe actions").click();
-  await page.getByRole("button", { name: "Edit YAML / JSON" }).focus();
-  await page.keyboard.press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Edit YAML / JSON" }));
   await expect(page.getByLabel("Recipe YAML document")).toBeVisible();
   const box = await page.getByLabel("Recipe YAML document").boundingBox();
   expect(box && box.width <= 390).toBeTruthy();

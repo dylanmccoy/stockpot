@@ -1,6 +1,7 @@
 import { expect, type Locator } from "@playwright/test";
 import { test } from "./fixtures";
 import { apiUrl } from "./api-url";
+import { pressEnter } from "./keyboard";
 
 test("scoped evidence, package conversion and usable yield survive reload", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -8,7 +9,7 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   await page.getByLabel("Username").fill("p14_" + Date.now());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
   const headers = { Authorization: "Bearer " + token };
@@ -22,12 +23,12 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   } });
   expect(created.status()).toBe(201);
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Drained chickpeas" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Drained chickpeas" }));
   await page.getByLabel("Measurement basis").selectOption("usable");
-  await page.getByRole("button", { name: "Update measurements" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Update measurements" }));
   await expect(page.getByText("240 g", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Food measurement evidence" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Food measurement evidence" }));
   const form = page.getByRole("group", { name: "New evidence" });
   await form.getByLabel("Food", { exact: true }).fill("Flour");
   await form.getByLabel("State", { exact: true }).fill("sifted");
@@ -37,12 +38,12 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   await form.getByRole("group", { name: "From amount" }).getByLabel("Unit", { exact: true }).fill("cup");
   await form.getByRole("group", { name: "To amount" }).getByLabel("value", { exact: true }).fill("120");
   await form.getByRole("group", { name: "To amount" }).getByLabel("Unit", { exact: true }).fill("g");
-  await form.getByRole("button", { name: "Save evidence" }).press("Enter");
+  await pressEnter(form.getByRole("button", { name: "Save evidence" }));
   await expect(page.getByText("Evidence saved.")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Drained chickpeas" }).press("Enter");
-  await page.getByRole("button", { name: "Food measurement evidence" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Drained chickpeas" }));
+  await pressEnter(page.getByRole("button", { name: "Food measurement evidence" }));
   await expect(page.getByRole("button", { name: "Correct evidence" })).toBeVisible();
 });
 
@@ -52,7 +53,7 @@ test("edit an equivalent, save and reopen the converted amount", async ({ page, 
   await page.getByLabel("Username").fill("p14edit_" + Date.now());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
   const created = await request.post(apiUrl + "/api/recipes", {
@@ -63,21 +64,21 @@ test("edit an equivalent, save and reopen the converted amount", async ({ page, 
   });
   expect(created.status()).toBe(201);
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Flour test" }).press("Enter");
-  await page.getByRole("button", { name: "Edit recipe" }).press("Enter");
-  await page.getByRole("button", { name: "Review interpretation" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Flour test" }));
+  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await pressEnter(page.getByRole("button", { name: "Review interpretation" }));
   await page.getByRole("group", { name: "Amount", exact: true }).getByLabel("value", { exact: true }).fill("2");
   await expect(page.getByText(/Food or amount changed/)).toBeVisible();
-  await page.getByRole("button", { name: "Add equivalent" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Add equivalent" }));
   await page.getByRole("group", { name: "Equivalent 1" }).getByLabel("value", { exact: true }).fill("240");
-  await page.getByRole("button", { name: "Apply interpretation" }).press("Enter");
-  await page.getByRole("button", { name: "Save recipe" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Apply interpretation" }));
+  await pressEnter(page.getByRole("button", { name: "Save recipe" }));
   await expect(page.getByText("Revision 2")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Flour test" }).press("Enter");
-  await page.getByRole("button", { name: "Update measurements" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Flour test" }));
+  await pressEnter(page.getByRole("button", { name: "Update measurements" }));
   await page.getByLabel(/Unit for Flour/).selectOption("g");
   await expect(page.getByText("240 g", { exact: true })).toBeVisible();
 });
@@ -112,7 +113,7 @@ test.describe("household measurements", () => {
       const history = await get("/stock/history/food:butter");
       const activate = async (control: Locator) => {
         if (input === "touch") await control.tap();
-        else await control.press("Enter");
+        else await pressEnter(control);
       };
       const open = async () => {
         await page.reload();

@@ -86,6 +86,10 @@ def test_reopen_link(platform):
   `clock.advance(seconds)` as in [P20](../../backend/tests/test_platform_p20.py).
   The loopback queue closes at teardown.
 
+In browser tests press Enter with `pressEnter(control)` from
+[./keyboard](../../frontend/platform-e2e/keyboard.ts), never `control.press("Enter")`.
+A key press does not wait for a disabled button, so it is lost and the test fails later.
+
 In browser tests import `test` from [./fixtures](../../frontend/platform-e2e/fixtures.ts)
 and request `{ signedInPage: page }`. To set a phone viewport before registration,
 request `{ page }` and call `await register(page)` after resizing. Playwright
