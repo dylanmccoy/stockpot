@@ -9,7 +9,7 @@ One register for choices that may change later and for problems outside the tick
 - Give every entry an owning ticket or a revisit trigger.
 - Never log an unmet acceptance criterion here. It [blocks its own PR](testing.md#finish-the-ticket).
 - A row never blocks a PR by itself. If an open PR must fix a gap, add a criterion to its ticket and link that from the row.
-- Add entries in the PR that finds them. Keep both sides when parallel branches conflict.
+- Add entries in the PR that finds them. Git keeps both sides when parallel branches add rows. If both edit one row, the roadmap check reports the repeated ID. Combine the copies.
 - Keep closed rows. Set a gap's status to the fixing PR. Point a replaced decision to its successor.
 
 ## Decisions
