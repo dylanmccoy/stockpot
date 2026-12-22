@@ -288,7 +288,14 @@ export function RefreshPanel({
       );
       onChange(result.recipe);
     } catch (e) {
-      pending.current = null;
+      // Only a final answer ends this merge. Otherwise it may be saved, and a retry must replay it.
+      if (
+        e instanceof RequestError &&
+        e.status >= 400 &&
+        e.status < 500 &&
+        ![401, 408, 429].includes(e.status)
+      )
+        pending.current = null;
       setError(e instanceof Error ? e.message : "Request failed");
       if (e instanceof RequestError && e.status === 409)
         load()

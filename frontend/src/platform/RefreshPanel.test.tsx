@@ -157,6 +157,56 @@ it("recovers from a 409 by reloading the latest proposal", async () => {
   expect(request).toHaveBeenLastCalledWith("/recipes/r/refresh");
 });
 
+const mergeKeys = () =>
+  vi
+    .mocked(request)
+    .mock.calls.filter(([path]) => path === "/imports/p/merge")
+    .map(([, , body]) => (body as { operation_id: string }).operation_id);
+
+it.each([
+  ["a lost reply", new TypeError("Failed to fetch")],
+  ["a server fault", new RequestError("Request failed", 503)],
+])("finishes a merge on retry after %s", async (_, failure) => {
+  const onChange = vi.fn();
+  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
+  render(<RefreshPanel recipe={recipe} onChange={onChange} />);
+  fireEvent.click((await screen.findAllByLabelText("Use source"))[0]);
+  const apply = screen.getByRole("button", { name: "Apply selected changes" });
+
+  // The merge was saved, so only the same key can replay its answer.
+  vi.mocked(request).mockRejectedValueOnce(failure);
+  fireEvent.click(apply);
+  await screen.findByRole("alert");
+  vi.mocked(request).mockResolvedValueOnce({
+    outcome: "merged",
+    recipe: { ...recipe, revision_id: "v2" },
+  } as never);
+  fireEvent.click(apply);
+
+  await waitFor(() =>
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ revision_id: "v2" }),
+    ),
+  );
+  const keys = mergeKeys();
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+});
+
+it("starts a new merge after a refusal", async () => {
+  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  fireEvent.click((await screen.findAllByLabelText("Use source"))[0]);
+  const apply = screen.getByRole("button", { name: "Apply selected changes" });
+  vi.mocked(request).mockRejectedValue(new RequestError("Refused", 422));
+  fireEvent.click(apply);
+  await screen.findByRole("alert");
+  fireEvent.click(apply);
+  await waitFor(() => expect(mergeKeys()).toHaveLength(2));
+  const [first, second] = mergeKeys();
+  expect(second).not.toBe(first);
+});
+
 it("keeps competing choices exclusive and enables apply once resolved", async () => {
   vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
   render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
