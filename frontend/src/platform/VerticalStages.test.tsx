@@ -3,8 +3,19 @@ import { expect, test, vi } from "vitest";
 import type { Document, EngineeringAction } from "./api";
 import { VerticalStages } from "./VerticalStages";
 
-function action(id: string, extra: Partial<EngineeringAction>): EngineeringAction {
-  return { id, step_id: "s-" + id, label: id, prerequisites: [], inputs: [], outputs: [], ...extra };
+function action(
+  id: string,
+  extra: Partial<EngineeringAction>,
+): EngineeringAction {
+  return {
+    id,
+    step_id: "s-" + id,
+    label: id,
+    prerequisites: [],
+    inputs: [],
+    outputs: [],
+    ...extra,
+  };
 }
 
 function carbonara(): Document {
@@ -44,18 +55,34 @@ function carbonara(): Document {
       actions: [
         action("crisp", {
           label: "Crisp pancetta",
-          inputs: [{ source: "ingredient", source_id: "pancetta", quantity: "100" }],
+          inputs: [
+            { source: "ingredient", source_id: "pancetta", quantity: "100" },
+          ],
           outputs: [
             { id: "bits", label: "Crisped pancetta" },
-            { id: "fat", label: "Pancetta fat", quantity: "30", unit: "g", reference: "B" },
+            {
+              id: "fat",
+              label: "Pancetta fat",
+              quantity: "30",
+              unit: "g",
+              reference: "B",
+            },
           ],
         }),
         action("boil", {
           label: "Boil spaghetti",
-          inputs: [{ source: "ingredient", source_id: "spaghetti", quantity: "200" }],
+          inputs: [
+            { source: "ingredient", source_id: "spaghetti", quantity: "200" },
+          ],
           outputs: [
             { id: "drained", label: "Drained spaghetti" },
-            { id: "water", label: "Pasta water", quantity: "150", unit: "ml", reference: "A" },
+            {
+              id: "water",
+              label: "Pasta water",
+              quantity: "150",
+              unit: "ml",
+              reference: "A",
+            },
           ],
         }),
         action("toss", {
@@ -64,7 +91,12 @@ function carbonara(): Document {
           inputs: [
             { source: "output", source_id: "drained" },
             { source: "output", source_id: "bits" },
-            { source: "output", source_id: "fat", quantity: "30", reference: "B" },
+            {
+              source: "output",
+              source_id: "fat",
+              quantity: "30",
+              reference: "B",
+            },
           ],
         }),
         action("whisk", {
@@ -80,13 +112,20 @@ function carbonara(): Document {
           inputs: [
             { source: "output", source_id: "toss-out" },
             { source: "output", source_id: "sauce" },
-            { source: "output", source_id: "water", quantity: "150", reference: "A" },
+            {
+              source: "output",
+              source_id: "water",
+              quantity: "150",
+              reference: "A",
+            },
           ],
         }),
         action("bake", {
           label: "Bake crisps",
           prerequisites: ["whisk"],
-          inputs: [{ source: "ingredient", source_id: "parm2", quantity: "50" }],
+          inputs: [
+            { source: "ingredient", source_id: "parm2", quantity: "50" },
+          ],
         }),
       ],
     },
@@ -94,36 +133,73 @@ function carbonara(): Document {
 }
 
 const scaled2 = [
-  { action_id: "boil", source: "ingredient", source_id: "spaghetti", resolved_quantity: "400" },
-  { action_id: "emulsify", source: "output", source_id: "water", resolved_quantity: "300" },
+  {
+    action_id: "boil",
+    source: "ingredient",
+    source_id: "spaghetti",
+    resolved_quantity: "400",
+  },
+  {
+    action_id: "emulsify",
+    source: "output",
+    source_id: "water",
+    resolved_quantity: "300",
+  },
 ];
 
 test("shows every action with inputs, prior results and full instructions", () => {
   render(<VerticalStages document={carbonara()} />);
   const region = screen.getByRole("region", { name: "Vertical stages" });
-  for (const label of ["Crisp pancetta", "Boil spaghetti", "Toss spaghetti", "Whisk sauce", "Emulsify sauce", "Bake crisps"]) {
-    expect(screen.getByRole("heading", { name: new RegExp("^" + label) })).toBeInTheDocument();
+  for (const label of [
+    "Crisp pancetta",
+    "Boil spaghetti",
+    "Toss spaghetti",
+    "Whisk sauce",
+    "Emulsify sauce",
+    "Bake crisps",
+  ]) {
+    expect(
+      screen.getByRole("heading", { name: new RegExp("^" + label) }),
+    ).toBeInTheDocument();
   }
   expect(region).toHaveTextContent("80 g egg yolks");
   expect(region).toHaveTextContent("Pasta water from Boil spaghetti · 150 ml");
   expect(region).toHaveTextContent("Sauce from Whisk sauce");
   expect(region).toHaveTextContent("Crisp the pancetta. Reserve the fat [B].");
-  expect(screen.getByRole("region", { name: "Steps without actions" })).toHaveTextContent("Serve at once.");
+  expect(
+    screen.getByRole("region", { name: "Steps without actions" }),
+  ).toHaveTextContent("Serve at once.");
   expect(screen.queryByRole("table")).toBeNull();
 });
 
 test("shows a scaled reserve at both ends in vertical stages", () => {
   render(<VerticalStages document={carbonara()} scaled={scaled2} scale="2" />);
-  const boil = screen.getByRole("heading", { name: /^Boil spaghetti/ }).closest("article")!;
-  const emulsify = screen.getByRole("heading", { name: /^Emulsify sauce/ }).closest("article")!;
+  const boil = screen
+    .getByRole("heading", { name: /^Boil spaghetti/ })
+    .closest("article")!;
+  const emulsify = screen
+    .getByRole("heading", { name: /^Emulsify sauce/ })
+    .closest("article")!;
   expect(boil).toHaveTextContent("Pasta water · 300 ml");
-  expect(emulsify).toHaveTextContent("Pasta water from Boil spaghetti · 300 ml");
+  expect(emulsify).toHaveTextContent(
+    "Pasta water from Boil spaghetti · 300 ml",
+  );
 });
 
 test("tracing from a collapsed group expands it", () => {
   const onToggleGroup = vi.fn();
-  render(<VerticalStages document={carbonara()} collapsed={new Set(["sauce"])} onToggleGroup={onToggleGroup} />);
-  screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }).click();
+  render(
+    <VerticalStages
+      document={carbonara()}
+      collapsed={new Set(["sauce"])}
+      onToggleGroup={onToggleGroup}
+    />,
+  );
+  screen
+    .getByRole("button", {
+      name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce",
+    })
+    .click();
   expect(onToggleGroup).toHaveBeenCalledWith("sauce");
 });
 
@@ -131,23 +207,49 @@ test("vertical stages show plan notes and a quantity control", () => {
   render(
     <VerticalStages
       document={carbonara()}
-      notes={new Map([["yolks", [{ text: "160 g oat yolks (substitute)", factor: "1" }]]])}
-      quantityControl={(line) => <button type="button">Convert {line.text}</button>}
+      notes={
+        new Map([
+          ["yolks", [{ text: "160 g oat yolks (substitute)", factor: "1" }]],
+        ])
+      }
+      quantityControl={(line) => (
+        <button type="button">Convert {line.text}</button>
+      )}
     />,
   );
-  expect(screen.getAllByText("Plan: 160 g oat yolks (substitute)")).toHaveLength(2);
-  expect(screen.getByRole("button", { name: "Convert 80 g egg yolks" })).toBeInTheDocument();
+  expect(
+    screen.getAllByText("Plan: 160 g oat yolks (substitute)"),
+  ).toHaveLength(2);
+  expect(
+    screen.getByRole("button", { name: "Convert 80 g egg yolks" }),
+  ).toBeInTheDocument();
 });
 
 test("tracing a hidden ingredient expands it and focuses the ingredient control", () => {
   const onToggleGroup = vi.fn();
   const { rerender } = render(
-    <VerticalStages document={carbonara()} collapsed={new Set(["sauce"])} onToggleGroup={onToggleGroup} />,
+    <VerticalStages
+      document={carbonara()}
+      collapsed={new Set(["sauce"])}
+      onToggleGroup={onToggleGroup}
+    />,
   );
-  screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }).click();
+  screen
+    .getByRole("button", {
+      name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce",
+    })
+    .click();
   expect(onToggleGroup).toHaveBeenCalledWith("sauce");
-  rerender(<VerticalStages document={carbonara()} collapsed={new Set()} onToggleGroup={onToggleGroup} />);
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }));
+  rerender(
+    <VerticalStages
+      document={carbonara()}
+      collapsed={new Set()}
+      onToggleGroup={onToggleGroup}
+    />,
+  );
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }),
+  );
 });
 
 test("cards show split allocations, remainders and omissions", () => {
@@ -170,14 +272,20 @@ test("cards show split allocations, remainders and omissions", () => {
         }),
         action("dust", {
           label: "Dust",
-          inputs: [{ source: "ingredient", source_id: "flour", remainder: true }],
+          inputs: [
+            { source: "ingredient", source_id: "flour", remainder: true },
+          ],
         }),
       ],
     },
   };
   render(<VerticalStages document={d} />);
-  expect(screen.getByRole("article", { name: "Mix" })).toHaveTextContent("1 cup · 1 1/2 cups flour");
-  expect(screen.getByRole("article", { name: "Dust" })).toHaveTextContent("remainder · 1 1/2 cups flour");
+  expect(screen.getByRole("article", { name: "Mix" })).toHaveTextContent(
+    "1 cup · 1 1/2 cups flour",
+  );
+  expect(screen.getByRole("article", { name: "Dust" })).toHaveTextContent(
+    "remainder · 1 1/2 cups flour",
+  );
 });
 
 test("collapsed vertical cards show plan notes for hidden members", () => {
@@ -185,10 +293,12 @@ test("collapsed vertical cards show plan notes for hidden members", () => {
     <VerticalStages
       document={carbonara()}
       collapsed={new Set(["sauce"])}
-      notes={new Map([
-        ["yolks", [{ text: "160 g oat yolks (substitute)", factor: "1" }]],
-        ["parm1", [{ text: "Omitted parmesan", omitted: true, factor: "1" }]],
-      ])}
+      notes={
+        new Map([
+          ["yolks", [{ text: "160 g oat yolks (substitute)", factor: "1" }]],
+          ["parm1", [{ text: "Omitted parmesan", omitted: true, factor: "1" }]],
+        ])
+      }
     />,
   );
   const whisk = screen.getByRole("article", { name: "Whisk sauce" });
@@ -201,15 +311,29 @@ test("the Ingredients section respects collapsed groups", () => {
     <VerticalStages
       document={carbonara()}
       collapsed={new Set(["sauce"])}
-      quantityControl={(line) => <button type="button">Convert {line.text}</button>}
+      quantityControl={(line) => (
+        <button type="button">Convert {line.text}</button>
+      )}
     />,
   );
   const ingredients = screen.getByRole("region", { name: "Ingredients" });
   expect(ingredients).toHaveTextContent("Sauce (2 ingredients)");
-  expect(within(ingredients).getAllByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" })).toHaveLength(1);
-  expect(within(ingredients).getAllByRole("button", { name: "Trace 80 g egg yolks (ingredient 3)" })).toHaveLength(1);
-  expect(screen.queryByRole("button", { name: "Convert 80 g egg yolks" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Convert 100 g pancetta" })).toBeInTheDocument();
+  expect(
+    within(ingredients).getAllByRole("button", {
+      name: "Trace 50 g parmesan (ingredient 4)",
+    }),
+  ).toHaveLength(1);
+  expect(
+    within(ingredients).getAllByRole("button", {
+      name: "Trace 80 g egg yolks (ingredient 3)",
+    }),
+  ).toHaveLength(1);
+  expect(
+    screen.queryByRole("button", { name: "Convert 80 g egg yolks" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Convert 100 g pancetta" }),
+  ).toBeInTheDocument();
 });
 
 test("a scaled split whose allocation equals the authored amount still shows it", () => {
@@ -227,11 +351,15 @@ test("a scaled split whose allocation equals the authored amount still shows it"
       actions: [
         action("first", {
           label: "First half",
-          inputs: [{ source: "ingredient", source_id: "flour", quantity: "50" }],
+          inputs: [
+            { source: "ingredient", source_id: "flour", quantity: "50" },
+          ],
         }),
         action("second", {
           label: "Second half",
-          inputs: [{ source: "ingredient", source_id: "flour", quantity: "50" }],
+          inputs: [
+            { source: "ingredient", source_id: "flour", quantity: "50" },
+          ],
         }),
       ],
     },
@@ -241,12 +369,28 @@ test("a scaled split whose allocation equals the authored amount still shows it"
       document={d}
       scale="2"
       scaled={[
-        { action_id: "first", source: "ingredient", source_id: "flour", resolved_quantity: "100" },
-        { action_id: "second", source: "ingredient", source_id: "flour", resolved_quantity: "100" },
+        {
+          action_id: "first",
+          source: "ingredient",
+          source_id: "flour",
+          resolved_quantity: "100",
+        },
+        {
+          action_id: "second",
+          source: "ingredient",
+          source_id: "flour",
+          resolved_quantity: "100",
+        },
       ]}
-      notes={new Map([["flour", [{ text: "200 g flour (scaled)", factor: "1" }]]])}
+      notes={
+        new Map([["flour", [{ text: "200 g flour (scaled)", factor: "1" }]]])
+      }
     />,
   );
-  expect(screen.getByRole("article", { name: "First half" })).toHaveTextContent("100 g · 100 g flour");
-  expect(screen.getByRole("article", { name: "Second half" })).toHaveTextContent("100 g · 100 g flour");
+  expect(screen.getByRole("article", { name: "First half" })).toHaveTextContent(
+    "100 g · 100 g flour",
+  );
+  expect(
+    screen.getByRole("article", { name: "Second half" }),
+  ).toHaveTextContent("100 g · 100 g flour");
 });

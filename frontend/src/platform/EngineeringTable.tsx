@@ -1,5 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import type { Document, Engineering, EngineeringAction, EngineeringInput, Line } from "./api";
+import type {
+  Document,
+  Engineering,
+  EngineeringAction,
+  EngineeringInput,
+  Line,
+} from "./api";
 import {
   classify,
   feedingIngredients,
@@ -121,7 +127,17 @@ const referenceSelector = (
   )}"]`;
 
 export function useEngineeringRenderer(props: EngineeringReadingProps) {
-  const { document: doc, scaled, scale, notes, selection, onSelect, collapsed, onToggleGroup, quantityControl } = props;
+  const {
+    document: doc,
+    scaled,
+    scale,
+    notes,
+    selection,
+    onSelect,
+    collapsed,
+    onToggleGroup,
+    quantityControl,
+  } = props;
   const graph: Engineering | undefined = doc.engineering ?? undefined;
   const pendingFocus = useRef<string | null>(null);
 
@@ -149,10 +165,13 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     for (const o of a.outputs) producerOf.set(o.id, a.id);
   const stepText = (id: string) =>
     doc.steps.find((s) => s.id === id)?.text ?? "Missing step";
-  const lineIndex = (id: string) => doc.ingredients.findIndex((l) => l.id === id);
+  const lineIndex = (id: string) =>
+    doc.ingredients.findIndex((l) => l.id === id);
   const links = graph ? referenceLinks(graph) : [];
   const linkForUse = (actionId: string, position: number) =>
-    links.find((l) => l.uses.some((u) => u.actionId === actionId && u.position === position));
+    links.find((l) =>
+      l.uses.some((u) => u.actionId === actionId && u.position === position),
+    );
   const linkForOutput = (outputId: string) =>
     links.find((l) => l.source === "output" && l.sourceId === outputId);
   const traced = new Set(
@@ -161,7 +180,10 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       : [],
   );
   const isTraced = (actionId: string) => traced.has(actionId);
-  const referenceSelected = (link: ReferenceLink, use: { actionId: string; position: number }) =>
+  const referenceSelected = (
+    link: ReferenceLink,
+    use: { actionId: string; position: number },
+  ) =>
     selection?.kind === "reference" &&
     selection.source === link.source &&
     selection.id === link.sourceId &&
@@ -170,18 +192,38 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
   const scaleFactor = scaled ? (scale ?? "1") : "1";
   const collapsedGroupOf = new Map<string, string>();
   for (const line of ingredients)
-    if (line.group && collapsed?.has(line.group)) collapsedGroupOf.set(line.id!, line.group);
+    if (line.group && collapsed?.has(line.group))
+      collapsedGroupOf.set(line.id!, line.group);
   const layout = graph
-    ? layoutGraph(graph, ingredients.map((l) => l.id!), collapsedGroupOf)
+    ? layoutGraph(
+        graph,
+        ingredients.map((l) => l.id!),
+        collapsedGroupOf,
+      )
     : null;
   // Show the allocation unless it is exactly the line's whole leading amount
   // and no plan note changes the line's total. Labels such as "remainder"
   // and "omitted" are always shown.
-  const displayQty = (qty: string | null, text: string, hasPlanNote = false) => {
+  const displayQty = (
+    qty: string | null,
+    text: string,
+    hasPlanNote = false,
+  ) => {
     if (!qty || hasPlanNote) return qty;
-    const leading = /^(\d+\/\d+(?:\s+\d+\/\d+)?|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s+(\S+)/.exec(text);
-    const allocation = /^(\d+\/\d+(?:\s+\d+\/\d+)?|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s+(\S+)/.exec(qty);
-    if (leading && allocation && allocation[1] === leading[1] && allocation[2] === leading[2])
+    const leading =
+      /^(\d+\/\d+(?:\s+\d+\/\d+)?|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s+(\S+)/.exec(
+        text,
+      );
+    const allocation =
+      /^(\d+\/\d+(?:\s+\d+\/\d+)?|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s+(\S+)/.exec(
+        qty,
+      );
+    if (
+      leading &&
+      allocation &&
+      allocation[1] === leading[1] &&
+      allocation[2] === leading[2]
+    )
       return null;
     return qty;
   };
@@ -237,7 +279,8 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       input.source === "ingredient"
         ? graph!.totals.find((t) => t.ingredient_id === input.source_id)?.unit
         : outputs.get(input.source_id)?.unit;
-    if (input.quantity !== undefined) return formatAmount(input.quantity, unit, scaleFactor);
+    if (input.quantity !== undefined)
+      return formatAmount(input.quantity, unit, scaleFactor);
     const output = outputs.get(input.source_id);
     return output?.quantity !== undefined
       ? formatAmount(output.quantity, output.unit, scaleFactor)
@@ -266,7 +309,8 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
   }
 
   const selectIngredient = (id: string) => {
-    if (selection?.kind === "ingredient" && selection.id === id) onSelect?.(null);
+    if (selection?.kind === "ingredient" && selection.id === id)
+      onSelect?.(null);
     else onSelect?.({ kind: "ingredient", id });
   };
 
@@ -285,9 +329,13 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     onSelect?.(next);
     if (link.source === "ingredient") {
       const line = ingredients.find((l) => l.id === link.sourceId);
-      if (line?.group && collapsed?.has(line.group)) onToggleGroup?.(line.group);
+      if (line?.group && collapsed?.has(line.group))
+        onToggleGroup?.(line.group);
     }
-    pendingFocus.current = referenceSelector(from === "source" ? "use" : "source", next);
+    pendingFocus.current = referenceSelector(
+      from === "source" ? "use" : "source",
+      next,
+    );
   };
 
   const traceFromAction = (ingredientId: string) => {
@@ -311,14 +359,18 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         ? labelOf(use.actionId)
         : link.sourceActionId
           ? labelOf(link.sourceActionId)
-          : ingredients.find((l) => l.id === link.sourceId)?.text ?? "ingredient";
+          : (ingredients.find((l) => l.id === link.sourceId)?.text ??
+            "ingredient");
     const current = referenceSelected(link, use);
     return (
       <button
         key={`${from}:${link.reference}:${use.actionId}:${use.position}`}
         type="button"
         className={current ? "reference-current" : undefined}
-        {...{ ["data-reference-" + from]: `${link.source}:${link.sourceId}:${use.actionId}:${use.position}` }}
+        {...{
+          ["data-reference-" + from]:
+            `${link.source}:${link.sourceId}:${use.actionId}:${use.position}`,
+        }}
         aria-current={current || undefined}
         aria-label={`[${link.reference}] ${from === "source" ? "to" : "from"} ${other}`}
         onClick={() => activateReference(link, use, from)}
@@ -365,9 +417,16 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         const link = linkForUse(action.id, position);
         return [
           <p key={`use:${position}`}>
-            {(output?.label ?? "Result") + " from " + labelOf(producerOf.get(input.source_id) ?? "")}
+            {(output?.label ?? "Result") +
+              " from " +
+              labelOf(producerOf.get(input.source_id) ?? "")}
             {qty ? " · " + qty : ""}
-            {link && referenceUseButton(link, { actionId: action.id, position }, "use")}
+            {link &&
+              referenceUseButton(
+                link,
+                { actionId: action.id, position },
+                "use",
+              )}
           </p>,
         ];
       }
@@ -390,10 +449,17 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
             {planNote && (
               <span className="plan-note">{"Plan: " + planNote.text}</span>
             )}
-            {link && referenceUseButton(link, { actionId: action.id, position }, "use")}
+            {link &&
+              referenceUseButton(
+                link,
+                { actionId: action.id, position },
+                "use",
+              )}
             <button
               type="button"
-              aria-pressed={selection?.kind === "ingredient" && selection.id === line.id}
+              aria-pressed={
+                selection?.kind === "ingredient" && selection.id === line.id
+              }
               aria-label={`Trace ${shownText} (ingredient ${lineIndex(line.id!) + 1}) from ${action.label}`}
               onClick={() => traceFromAction(line.id!)}
             >
@@ -408,10 +474,13 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           {planNote && (
             <span className="plan-note">{"Plan: " + planNote.text}</span>
           )}
-          {link && referenceUseButton(link, { actionId: action.id, position }, "use")}
+          {link &&
+            referenceUseButton(link, { actionId: action.id, position }, "use")}
           <button
             type="button"
-            aria-pressed={selection?.kind === "ingredient" && selection.id === line.id}
+            aria-pressed={
+              selection?.kind === "ingredient" && selection.id === line.id
+            }
             aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})${vertical ? " from " + action.label : ""}`}
             onClick={() => traceFromAction(line.id!)}
           >
@@ -456,7 +525,8 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           if (selection.kind === "ingredient" && isTraced(id)) return;
           if (
             selection.kind === "reference" &&
-            (selection.actionId === id || action.outputs.some((o) => o.id === selection.id))
+            (selection.actionId === id ||
+              action.outputs.some((o) => o.id === selection.id))
           )
             return;
           onSelect?.(null);
@@ -503,7 +573,9 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           <strong>
             {title} ({members.length} ingredients)
           </strong>
-          <span className="collapsed-note">Collapsed · actions stay visible</span>
+          <span className="collapsed-note">
+            Collapsed · actions stay visible
+          </span>
           <ul className="collapsed-group">
             {members.map((m) => (
               <li key={m.id}>
@@ -517,7 +589,9 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
                   <button
                     type="button"
                     data-ingredient-control={m.id}
-                    aria-pressed={selection?.kind === "ingredient" && selection.id === m.id}
+                    aria-pressed={
+                      selection?.kind === "ingredient" && selection.id === m.id
+                    }
                     aria-label={`Trace ${m.text} (ingredient ${lineIndex(m.id!) + 1})`}
                     onClick={() => traceFromAction(m.id!)}
                   >
@@ -534,7 +608,11 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
                               {(() => {
                                 const link = linkForUse(action.id, position);
                                 return link
-                                  ? referenceUseButton(link, { actionId: action.id, position }, "source")
+                                  ? referenceUseButton(
+                                      link,
+                                      { actionId: action.id, position },
+                                      "source",
+                                    )
                                   : null;
                               })()}
                             </li>,
@@ -569,7 +647,11 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
                 {(() => {
                   const link = linkForUse(action.id, position);
                   return link
-                    ? referenceUseButton(link, { actionId: action.id, position }, "source")
+                    ? referenceUseButton(
+                        link,
+                        { actionId: action.id, position },
+                        "source",
+                      )
                     : null;
                 })()}
               </li>,
@@ -651,9 +733,13 @@ export function EngineeringTable(props: EngineeringReadingProps) {
           {span.also?.map((m) => {
             const row = layout.rows[m.row];
             const members = row.groupId
-              ? props.document.ingredients.filter((l) => l.group === row.groupId)
+              ? props.document.ingredients.filter(
+                  (l) => l.group === row.groupId,
+                )
               : row.ingredientId
-                ? props.document.ingredients.filter((l) => l.id === row.ingredientId)
+                ? props.document.ingredients.filter(
+                    (l) => l.id === row.ingredientId,
+                  )
                 : [];
             const feeding = feedingIngredients(
               graph,
@@ -661,7 +747,11 @@ export function EngineeringTable(props: EngineeringReadingProps) {
               members.map((l) => l.id!),
             );
             const names = feeding.length
-              ? feeding.map((id) => props.document.ingredients.find((l) => l.id === id)?.text ?? r.lineText(id))
+              ? feeding.map(
+                  (id) =>
+                    props.document.ingredients.find((l) => l.id === id)?.text ??
+                    r.lineText(id),
+                )
               : [r.lineText(row.ingredientId)];
             return (
               <p key={m.actionId + m.row} className="engineering-also">
@@ -688,7 +778,10 @@ export function EngineeringTable(props: EngineeringReadingProps) {
       return (
         <td key={column} className="engineering-idle">
           Waiting
-          <span className="visually-hidden"> for {r.labelOf(idle.actionId)}</span>
+          <span className="visually-hidden">
+            {" "}
+            for {r.labelOf(idle.actionId)}
+          </span>
           <span aria-hidden="true"> →</span>
         </td>
       );

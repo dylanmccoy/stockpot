@@ -53,14 +53,22 @@ export function traceIngredient(
     }
   };
   for (const a of graph.actions)
-    if (a.inputs.some((i) => i.source === "ingredient" && i.source_id === ingredientId))
+    if (
+      a.inputs.some(
+        (i) => i.source === "ingredient" && i.source_id === ingredientId,
+      )
+    )
       visit(a.id);
   while (queue.length) {
     const id = queue.shift()!;
     const action = graph.actions.find((a) => a.id === id)!;
     for (const output of action.outputs) {
       for (const next of graph.actions)
-        if (next.inputs.some((i) => i.source === "output" && i.source_id === output.id))
+        if (
+          next.inputs.some(
+            (i) => i.source === "output" && i.source_id === output.id,
+          )
+        )
           visit(next.id);
     }
   }
@@ -74,7 +82,8 @@ export function feedingIngredients(
   ingredientIds: string[],
 ): string[] {
   const producer = new Map<string, string>();
-  for (const a of graph.actions) for (const o of a.outputs) producer.set(o.id, a.id);
+  for (const a of graph.actions)
+    for (const o of a.outputs) producer.set(o.id, a.id);
   const feeds = (id: string, target: string, seen: Set<string>): boolean => {
     if (seen.has(id)) return false;
     seen.add(id);
@@ -91,13 +100,17 @@ export function feedingIngredients(
 
 /** Pair each referenced source with the uses that carry its reference. */
 export function referenceLinks(graph: Engineering): ReferenceLink[] {
-  const outputs = new Map<string, { output: EngineeringAction["outputs"][number]; actionId: string }>();
+  const outputs = new Map<
+    string,
+    { output: EngineeringAction["outputs"][number]; actionId: string }
+  >();
   for (const a of graph.actions)
     for (const o of a.outputs) outputs.set(o.id, { output: o, actionId: a.id });
   const byKey = new Map<string, ReferenceLink>();
   for (const action of graph.actions) {
     action.inputs.forEach((input, position) => {
-      const found = input.source === "output" ? outputs.get(input.source_id) : undefined;
+      const found =
+        input.source === "output" ? outputs.get(input.source_id) : undefined;
       const reference = found?.output.reference ?? input.reference;
       if (!reference) return;
       // An output's reference covers every use; an ingredient's covers only marked ones.
@@ -105,16 +118,18 @@ export function referenceLinks(graph: Engineering): ReferenceLink[] {
         found?.output.reference && input.source === "output"
           ? "output:" + input.source_id
           : input.source + ":" + input.source_id + ":" + reference;
-      const link =
-        byKey.get(key) ??
-        {
-          reference,
-          source: input.source,
-          sourceId: input.source_id,
-          sourceActionId: found?.actionId ?? null,
-          uses: [] as ReferenceUse[],
-        };
-      if (!link.uses.some((u) => u.actionId === action.id && u.position === position))
+      const link = byKey.get(key) ?? {
+        reference,
+        source: input.source,
+        sourceId: input.source_id,
+        sourceActionId: found?.actionId ?? null,
+        uses: [] as ReferenceUse[],
+      };
+      if (
+        !link.uses.some(
+          (u) => u.actionId === action.id && u.position === position,
+        )
+      )
         link.uses.push({ actionId: action.id, position });
       byKey.set(key, link);
     });
@@ -129,7 +144,11 @@ export type Layout = {
    * and for actions whose shared rows are all taken. A collapsed group shares
    * one row, at its first member's position, carrying `groupId`.
    */
-  rows: Array<{ ingredientId: string | null; shared?: boolean; groupId?: string }>; 
+  rows: Array<{
+    ingredientId: string | null;
+    shared?: boolean;
+    groupId?: string;
+  }>;
   actions: Span[];
   /** Participating rows that are not adjacent to their action's cell. */
   connectors: Mark[];
@@ -240,7 +259,10 @@ export function layoutGraph(
         rowIndex.set(id, rows.length);
         rows.push({ ingredientId: id, groupId });
       } else {
-        rowIndex.set(id, rows.findIndex((r) => r.groupId === groupId));
+        rowIndex.set(
+          id,
+          rows.findIndex((r) => r.groupId === groupId),
+        );
       }
     } else {
       rowIndex.set(id, rows.length);

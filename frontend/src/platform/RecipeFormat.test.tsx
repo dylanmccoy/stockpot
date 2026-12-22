@@ -455,12 +455,99 @@ function carbonaraRecipe(): Recipe {
           { ingredient_id: "parm2", quantity: "50", unit: "g" },
         ],
         actions: [
-          { id: "crisp", step_id: "s-crisp", label: "Crisp pancetta", prerequisites: [], inputs: [{ source: "ingredient", source_id: "pancetta", quantity: "100" }], outputs: [{ id: "bits", label: "Crisped pancetta" }, { id: "fat", label: "Pancetta fat", quantity: "30", unit: "g", reference: "B" }] },
-          { id: "boil", step_id: "s-boil", label: "Boil spaghetti", prerequisites: [], inputs: [{ source: "ingredient", source_id: "spaghetti", quantity: "200" }], outputs: [{ id: "drained", label: "Drained spaghetti" }, { id: "water", label: "Pasta water", quantity: "150", unit: "ml", reference: "A" }] },
-          { id: "toss", step_id: "s-toss", label: "Toss spaghetti", prerequisites: [], inputs: [{ source: "output", source_id: "drained" }, { source: "output", source_id: "bits" }, { source: "output", source_id: "fat", quantity: "30", reference: "B" }], outputs: [{ id: "toss-out", label: "Tossed spaghetti" }] },
-          { id: "whisk", step_id: "s-whisk", label: "Whisk sauce", prerequisites: [], inputs: [{ source: "ingredient", source_id: "yolks", quantity: "80" }, { source: "ingredient", source_id: "parm1", quantity: "50" }], outputs: [{ id: "sauce", label: "Sauce" }] },
-          { id: "emulsify", step_id: "s-emulsify", label: "Emulsify sauce", prerequisites: [], inputs: [{ source: "output", source_id: "toss-out" }, { source: "output", source_id: "sauce" }, { source: "output", source_id: "water", quantity: "150", reference: "A" }], outputs: [] },
-          { id: "bake", step_id: "s-bake", label: "Bake crisps", prerequisites: ["whisk"], inputs: [{ source: "ingredient", source_id: "parm2", quantity: "50" }], outputs: [] },
+          {
+            id: "crisp",
+            step_id: "s-crisp",
+            label: "Crisp pancetta",
+            prerequisites: [],
+            inputs: [
+              { source: "ingredient", source_id: "pancetta", quantity: "100" },
+            ],
+            outputs: [
+              { id: "bits", label: "Crisped pancetta" },
+              {
+                id: "fat",
+                label: "Pancetta fat",
+                quantity: "30",
+                unit: "g",
+                reference: "B",
+              },
+            ],
+          },
+          {
+            id: "boil",
+            step_id: "s-boil",
+            label: "Boil spaghetti",
+            prerequisites: [],
+            inputs: [
+              { source: "ingredient", source_id: "spaghetti", quantity: "200" },
+            ],
+            outputs: [
+              { id: "drained", label: "Drained spaghetti" },
+              {
+                id: "water",
+                label: "Pasta water",
+                quantity: "150",
+                unit: "ml",
+                reference: "A",
+              },
+            ],
+          },
+          {
+            id: "toss",
+            step_id: "s-toss",
+            label: "Toss spaghetti",
+            prerequisites: [],
+            inputs: [
+              { source: "output", source_id: "drained" },
+              { source: "output", source_id: "bits" },
+              {
+                source: "output",
+                source_id: "fat",
+                quantity: "30",
+                reference: "B",
+              },
+            ],
+            outputs: [{ id: "toss-out", label: "Tossed spaghetti" }],
+          },
+          {
+            id: "whisk",
+            step_id: "s-whisk",
+            label: "Whisk sauce",
+            prerequisites: [],
+            inputs: [
+              { source: "ingredient", source_id: "yolks", quantity: "80" },
+              { source: "ingredient", source_id: "parm1", quantity: "50" },
+            ],
+            outputs: [{ id: "sauce", label: "Sauce" }],
+          },
+          {
+            id: "emulsify",
+            step_id: "s-emulsify",
+            label: "Emulsify sauce",
+            prerequisites: [],
+            inputs: [
+              { source: "output", source_id: "toss-out" },
+              { source: "output", source_id: "sauce" },
+              {
+                source: "output",
+                source_id: "water",
+                quantity: "150",
+                reference: "A",
+              },
+            ],
+            outputs: [],
+          },
+          {
+            id: "bake",
+            step_id: "s-bake",
+            label: "Bake crisps",
+            prerequisites: ["whisk"],
+            inputs: [
+              { source: "ingredient", source_id: "parm2", quantity: "50" },
+            ],
+            outputs: [],
+          },
         ],
       },
     },
@@ -471,8 +558,18 @@ const carbonaraPlan = (revision_id = "rev1"): CookPlanView => ({
   revision_id,
   scale: "2",
   engineering_inputs: [
-    { action_id: "boil", source: "ingredient", source_id: "spaghetti", resolved_quantity: "400" },
-    { action_id: "emulsify", source: "output", source_id: "water", resolved_quantity: "300" },
+    {
+      action_id: "boil",
+      source: "ingredient",
+      source_id: "spaghetti",
+      resolved_quantity: "400",
+    },
+    {
+      action_id: "emulsify",
+      source: "output",
+      source_id: "water",
+      resolved_quantity: "300",
+    },
   ],
   requirements: [],
 });
@@ -483,16 +580,27 @@ test("layout switch shows vertical stages and retains the trace", async () => {
   show({ recipe: carbonaraRecipe() });
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   expect(await screen.findByRole("table")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }));
+  await user.click(
+    screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }),
+  );
   expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(screen.queryByRole("table")).toBeNull();
-  expect(screen.getByRole("region", { name: "Vertical stages" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article")).toHaveTextContent("In trace");
-  expect(screen.getByRole("button", { name: /^Vertical$/ })).toHaveAttribute("aria-pressed", "true");
+  expect(
+    screen.getByRole("region", { name: "Vertical stages" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article"),
+  ).toHaveTextContent("In trace");
+  expect(screen.getByRole("button", { name: /^Vertical$/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await user.click(screen.getByRole("button", { name: /^Table$/ }));
   expect(screen.getByRole("table")).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article")).toHaveTextContent("In trace");
+  expect(
+    screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article"),
+  ).toHaveTextContent("In trace");
 });
 
 test("collapsing a group keeps every action visible and Escape clears the trace", async () => {
@@ -500,15 +608,29 @@ test("collapsing a group keeps every action visible and Escape clears the trace"
   const user = userEvent.setup();
   show({ recipe: carbonaraRecipe() });
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
-  await user.click(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }));
+  await user.click(
+    screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }),
+  );
   expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByText(/Tracing 50 g parmesan/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Sauce (2)" }));
-  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   expect(screen.getAllByRole("rowheader")).toHaveLength(4);
-  for (const label of ["Crisp pancetta", "Boil spaghetti", "Toss spaghetti", "Whisk sauce", "Emulsify sauce", "Bake crisps"]) {
-    expect(screen.getByRole("heading", { name: new RegExp("^" + label) })).toBeInTheDocument();
+  for (const label of [
+    "Crisp pancetta",
+    "Boil spaghetti",
+    "Toss spaghetti",
+    "Whisk sauce",
+    "Emulsify sauce",
+    "Bake crisps",
+  ]) {
+    expect(
+      screen.getByRole("heading", { name: new RegExp("^" + label) }),
+    ).toBeInTheDocument();
   }
 });
 
@@ -517,9 +639,15 @@ test("a stale plan leaves the reserve as written at both ends", async () => {
   const user = userEvent.setup();
   show({ recipe: carbonaraRecipe() });
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
-  expect(await screen.findByText(/plan is for an earlier revision/)).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: /^Boil spaghetti/ }).closest("article")).toHaveTextContent("Pasta water · 150 ml");
-  expect(screen.getByRole("heading", { name: /^Emulsify sauce/ }).closest("article")).toHaveTextContent("Pasta water from Boil spaghetti · 150 ml");
+  expect(
+    await screen.findByText(/plan is for an earlier revision/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: /^Boil spaghetti/ }).closest("article"),
+  ).toHaveTextContent("Pasta water · 150 ml");
+  expect(
+    screen.getByRole("heading", { name: /^Emulsify sauce/ }).closest("article"),
+  ).toHaveTextContent("Pasta water from Boil spaghetti · 150 ml");
 });
 
 test("switching formats retains the trace and layout", async () => {
@@ -528,18 +656,29 @@ test("switching formats retains the trace and layout", async () => {
   show({ recipe: carbonaraRecipe() });
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
-  await user.click(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }));
+  await user.click(
+    screen.getByRole("button", {
+      name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce",
+    }),
+  );
   await user.click(screen.getByRole("button", { name: "Traditional" }));
   await user.click(screen.getByRole("button", { name: "Engineering" }));
-  expect(screen.getByRole("region", { name: "Vertical stages" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article")).toHaveTextContent("In trace");
+  expect(
+    screen.getByRole("region", { name: "Vertical stages" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article"),
+  ).toHaveTextContent("In trace");
 });
 
 test("rests and waits survive switching layouts", async () => {
   const restRecipe: Recipe = {
-    id: "r1", revision_id: "rev1", number: 1,
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
     document: {
-      version: 1, title: "Pancakes",
+      version: 1,
+      title: "Pancakes",
       ingredients: [
         { id: "milk", text: "200 ml milk" },
         { id: "flour", text: "125 g flour" },
@@ -560,16 +699,69 @@ test("rests and waits survive switching layouts", async () => {
           { ingredient_id: "butter", quantity: "50", unit: "g" },
         ],
         actions: [
-          { id: "whisk", step_id: "s-whisk", label: "Whisk milk", prerequisites: [], inputs: [{ source: "ingredient", source_id: "milk", remainder: true }], outputs: [{ id: "wet", label: "Wet" }] },
-          { id: "sift", step_id: "s-sift", label: "Sift flour", prerequisites: [], inputs: [{ source: "ingredient", source_id: "flour", remainder: true }], outputs: [{ id: "dry", label: "Dry" }] },
-          { id: "combine", step_id: "s-combine", label: "Combine", prerequisites: [], inputs: [{ source: "output", source_id: "wet" }, { source: "output", source_id: "dry" }], outputs: [{ id: "batter", label: "Batter" }] },
-          { id: "rest", step_id: "s-rest", label: "Rest batter", prerequisites: [], passive_minutes: "5", inputs: [{ source: "output", source_id: "batter" }], outputs: [{ id: "rested", label: "Rested batter" }] },
-          { id: "fry", step_id: "s-fry", label: "Fry", prerequisites: [], inputs: [{ source: "output", source_id: "rested" }, { source: "ingredient", source_id: "butter" }], outputs: [] },
+          {
+            id: "whisk",
+            step_id: "s-whisk",
+            label: "Whisk milk",
+            prerequisites: [],
+            inputs: [
+              { source: "ingredient", source_id: "milk", remainder: true },
+            ],
+            outputs: [{ id: "wet", label: "Wet" }],
+          },
+          {
+            id: "sift",
+            step_id: "s-sift",
+            label: "Sift flour",
+            prerequisites: [],
+            inputs: [
+              { source: "ingredient", source_id: "flour", remainder: true },
+            ],
+            outputs: [{ id: "dry", label: "Dry" }],
+          },
+          {
+            id: "combine",
+            step_id: "s-combine",
+            label: "Combine",
+            prerequisites: [],
+            inputs: [
+              { source: "output", source_id: "wet" },
+              { source: "output", source_id: "dry" },
+            ],
+            outputs: [{ id: "batter", label: "Batter" }],
+          },
+          {
+            id: "rest",
+            step_id: "s-rest",
+            label: "Rest batter",
+            prerequisites: [],
+            passive_minutes: "5",
+            inputs: [{ source: "output", source_id: "batter" }],
+            outputs: [{ id: "rested", label: "Rested batter" }],
+          },
+          {
+            id: "fry",
+            step_id: "s-fry",
+            label: "Fry",
+            prerequisites: [],
+            inputs: [
+              { source: "output", source_id: "rested" },
+              { source: "ingredient", source_id: "butter" },
+            ],
+            outputs: [],
+          },
         ],
       },
     },
   };
-  mockServer({ plan: { revision_id: "rev1", scale: "1", engineering_inputs: [], requirements: [] } });
+  mockServer({
+    plan: {
+      revision_id: "rev1",
+      scale: "1",
+      engineering_inputs: [],
+      requirements: [],
+    },
+  });
   const user = userEvent.setup();
   show({ recipe: restRecipe });
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
@@ -577,9 +769,13 @@ test("rests and waits survive switching layouts", async () => {
   expect(table).toHaveTextContent("Rest batter 5 minutes.");
   expect(table.querySelectorAll(".engineering-idle")).toHaveLength(3);
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
-  expect(screen.getByRole("region", { name: "Vertical stages" })).toHaveTextContent("Rest batter 5 minutes.");
+  expect(
+    screen.getByRole("region", { name: "Vertical stages" }),
+  ).toHaveTextContent("Rest batter 5 minutes.");
   await user.click(screen.getByRole("button", { name: /^Table$/ }));
-  expect(await screen.findByRole("table")).toHaveTextContent("Rest batter 5 minutes.");
+  expect(await screen.findByRole("table")).toHaveTextContent(
+    "Rest batter 5 minutes.",
+  );
 });
 
 test("format switch retains a collapsed group", async () => {
@@ -588,10 +784,16 @@ test("format switch retains a collapsed group", async () => {
   show({ recipe: carbonaraRecipe() });
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   await user.click(screen.getByRole("button", { name: "Sauce (2)" }));
-  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   await user.click(screen.getByRole("button", { name: "Traditional" }));
   await user.click(screen.getByRole("button", { name: "Engineering" }));
-  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
 });
 
 test("remounting resets trace, layout and collapsed groups", async () => {
@@ -600,7 +802,11 @@ test("remounting resets trace, layout and collapsed groups", async () => {
   const first = show({ recipe: carbonaraRecipe() });
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
-  await user.click(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce" }));
+  await user.click(
+    screen.getByRole("button", {
+      name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce",
+    }),
+  );
   await user.click(screen.getByRole("button", { name: "Sauce (2)" }));
   expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
   first.unmount();
@@ -608,25 +814,39 @@ test("remounting resets trace, layout and collapsed groups", async () => {
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   expect(screen.getByRole("table")).toBeInTheDocument();
   expect(screen.queryByText(/Tracing/)).toBeNull();
-  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 });
 
 test("opening a different recipe starts with no trace and every group expanded", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
   const { rerender } = render(
-    <RecipeFormat recipe={carbonaraRecipe()} onUnauthorized={() => {}}>{prose}</RecipeFormat>,
+    <RecipeFormat recipe={carbonaraRecipe()} onUnauthorized={() => {}}>
+      {prose}
+    </RecipeFormat>,
   );
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
-  await user.click(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }));
+  await user.click(
+    screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }),
+  );
   await user.click(screen.getByRole("button", { name: "Sauce (2)" }));
   expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
   const other = carbonaraRecipe();
   other.id = "r2";
-  rerender(<RecipeFormat recipe={other} onUnauthorized={() => {}}>{prose}</RecipeFormat>);
+  rerender(
+    <RecipeFormat recipe={other} onUnauthorized={() => {}}>
+      {prose}
+    </RecipeFormat>,
+  );
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   expect(screen.queryByText(/Tracing/)).toBeNull();
-  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 });
 
 function convertibleRecipe(revision_id = "rev1"): Recipe {
@@ -636,14 +856,33 @@ function convertibleRecipe(revision_id = "rev1"): Recipe {
     id: "flour",
     text: "125 g flour",
     interpretation: {
-      requirements: [{
-        id: "req1", optional: false, divided: false,
-        choices: [{
-          id: "c", food: "Flour",
-          amount: { kind: "measured", value: "125", min: null, max: null, unit: "g", approximate: false },
-          package: null, size: null, preparation: [], form_constraint: null, purpose: null, notes: null,
-        }],
-      }],
+      requirements: [
+        {
+          id: "req1",
+          optional: false,
+          divided: false,
+          choices: [
+            {
+              id: "c",
+              food: "Flour",
+              amount: {
+                kind: "measured",
+                value: "125",
+                min: null,
+                max: null,
+                unit: "g",
+                approximate: false,
+              },
+              package: null,
+              size: null,
+              preparation: [],
+              form_constraint: null,
+              purpose: null,
+              notes: null,
+            },
+          ],
+        },
+      ],
       unresolved: [],
     },
   };
@@ -651,8 +890,20 @@ function convertibleRecipe(revision_id = "rev1"): Recipe {
 }
 
 const measurementResult = {
-  convention: "metric", basis: "consumption",
-  lines: { flour: [{ id: "c", food: "Flour", text: "125 g", units: ["g"], estimated: false, requirement_id: "req1" }] },
+  convention: "metric",
+  basis: "consumption",
+  lines: {
+    flour: [
+      {
+        id: "c",
+        food: "Flour",
+        text: "125 g",
+        units: ["g"],
+        estimated: false,
+        requirement_id: "req1",
+      },
+    ],
+  },
 };
 
 function mockWithMeasurements() {
@@ -670,16 +921,22 @@ test("a second Escape after closing quantity details clears the trace", async ()
   const user = userEvent.setup();
   show({ recipe: convertibleRecipe(), onRecipeRefresh: vi.fn() });
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
-  await user.click(screen.getByRole("button", { name: "Trace 125 g flour (ingredient 1)" }));
+  await user.click(
+    screen.getByRole("button", { name: "Trace 125 g flour (ingredient 1)" }),
+  );
   expect(screen.getByText(/Tracing 125 g flour/)).toBeInTheDocument();
-  const convert = screen.getByRole("button", { name: "Convert quantity for 125 g flour (ingredient 1)" });
+  const convert = screen.getByRole("button", {
+    name: "Convert quantity for 125 g flour (ingredient 1)",
+  });
   await user.click(convert);
   expect(await screen.findByText("Flour · 125 g")).toBeVisible();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(convert).toHaveFocus());
   expect(screen.getByText(/Tracing 125 g flour/)).toBeInTheDocument();
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByText(/Tracing 125 g flour/)).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryByText(/Tracing 125 g flour/)).toBeNull(),
+  );
 });
 
 test("a late conversion from a previous revision does not appear in the new one", async () => {
@@ -689,17 +946,35 @@ test("a late conversion from a previous revision does not appear in the new one"
   const base = vi.mocked(request).getMockImplementation()!;
   vi.mocked(request).mockImplementation(async (path, method, body) => {
     if (path === "/recipes/r1/measurements")
-      return new Promise((resolve) => { resolveConversion = resolve; });
+      return new Promise((resolve) => {
+        resolveConversion = resolve;
+      });
     return base(path, method, body);
   });
   const user = userEvent.setup();
   const { rerender } = render(
-    <RecipeFormat recipe={convertibleRecipe("rev1")} onUnauthorized={() => {}} onRecipeRefresh={vi.fn()}>{prose}</RecipeFormat>,
+    <RecipeFormat
+      recipe={convertibleRecipe("rev1")}
+      onUnauthorized={() => {}}
+      onRecipeRefresh={vi.fn()}
+    >
+      {prose}
+    </RecipeFormat>,
   );
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
-  await user.click(screen.getByRole("button", { name: "Convert quantity for 125 g flour (ingredient 1)" }));
+  await user.click(
+    screen.getByRole("button", {
+      name: "Convert quantity for 125 g flour (ingredient 1)",
+    }),
+  );
   rerender(
-    <RecipeFormat recipe={convertibleRecipe("rev2")} onUnauthorized={() => {}} onRecipeRefresh={vi.fn()}>{prose}</RecipeFormat>,
+    <RecipeFormat
+      recipe={convertibleRecipe("rev2")}
+      onUnauthorized={() => {}}
+      onRecipeRefresh={vi.fn()}
+    >
+      {prose}
+    </RecipeFormat>,
   );
   resolveConversion(measurementResult);
   await new Promise((r) => setTimeout(r, 0));
@@ -710,15 +985,26 @@ test("opening a different recipe returns layout to Auto", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
   const { rerender } = render(
-    <RecipeFormat recipe={carbonaraRecipe()} onUnauthorized={() => {}}>{prose}</RecipeFormat>,
+    <RecipeFormat recipe={carbonaraRecipe()} onUnauthorized={() => {}}>
+      {prose}
+    </RecipeFormat>,
   );
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
-  expect(screen.getByRole("region", { name: "Vertical stages" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: "Vertical stages" }),
+  ).toBeInTheDocument();
   const other = carbonaraRecipe();
   other.id = "r2";
-  rerender(<RecipeFormat recipe={other} onUnauthorized={() => {}}>{prose}</RecipeFormat>);
+  rerender(
+    <RecipeFormat recipe={other} onUnauthorized={() => {}}>
+      {prose}
+    </RecipeFormat>,
+  );
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
-  expect(screen.getByRole("button", { name: /^Auto$/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /^Auto$/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   expect(screen.getByRole("table")).toBeInTheDocument();
 });
