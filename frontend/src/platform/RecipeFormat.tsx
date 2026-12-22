@@ -169,9 +169,6 @@ export function RecipeFormat({
     setSelection(null);
     setCollapsed(new Set());
   }, [recipe.revision_id]);
-  useEffect(() => {
-    setLayoutChoice("auto");
-  }, [recipe.id]);
   const [savedPlan, setSavedPlan] = useState<CookPlanView | null>(null);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<PendingWrite | null>(null);

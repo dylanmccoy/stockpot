@@ -211,3 +211,42 @@ test("the Ingredients section respects collapsed groups", () => {
   expect(screen.queryByRole("button", { name: "Convert 80 g egg yolks" })).toBeNull();
   expect(screen.getByRole("button", { name: "Convert 100 g pancetta" })).toBeInTheDocument();
 });
+
+test("a scaled split whose allocation equals the authored amount still shows it", () => {
+  const d: Document = {
+    version: 1,
+    title: "Bread",
+    ingredients: [{ id: "flour", text: "100 g flour" }],
+    steps: [
+      { id: "s-first", text: "Mix the first half." },
+      { id: "s-second", text: "Mix the second half." },
+    ],
+    engineering: {
+      complete: true,
+      totals: [{ ingredient_id: "flour", quantity: "100", unit: "g" }],
+      actions: [
+        action("first", {
+          label: "First half",
+          inputs: [{ source: "ingredient", source_id: "flour", quantity: "50" }],
+        }),
+        action("second", {
+          label: "Second half",
+          inputs: [{ source: "ingredient", source_id: "flour", quantity: "50" }],
+        }),
+      ],
+    },
+  };
+  render(
+    <VerticalStages
+      document={d}
+      scale="2"
+      scaled={[
+        { action_id: "first", source: "ingredient", source_id: "flour", resolved_quantity: "100" },
+        { action_id: "second", source: "ingredient", source_id: "flour", resolved_quantity: "100" },
+      ]}
+      notes={new Map([["flour", [{ text: "200 g flour (scaled)", factor: "1" }]]])}
+    />,
+  );
+  expect(screen.getByRole("article", { name: "First half" })).toHaveTextContent("100 g · 100 g flour");
+  expect(screen.getByRole("article", { name: "Second half" })).toHaveTextContent("100 g · 100 g flour");
+});

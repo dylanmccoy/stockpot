@@ -174,10 +174,11 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
   const layout = graph
     ? layoutGraph(graph, ingredients.map((l) => l.id!), collapsedGroupOf)
     : null;
-  // Show the allocation unless it is exactly the line's whole leading amount.
-  // Labels such as "remainder" and "omitted" are always shown.
-  const displayQty = (qty: string | null, text: string) => {
-    if (!qty) return null;
+  // Show the allocation unless it is exactly the line's whole leading amount
+  // and no plan note changes the line's total. Labels such as "remainder"
+  // and "omitted" are always shown.
+  const displayQty = (qty: string | null, text: string, hasPlanNote = false) => {
+    if (!qty || hasPlanNote) return qty;
     const leading = /^(\d+\/\d+(?:\s+\d+\/\d+)?|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s+(\S+)/.exec(text);
     const allocation = /^(\d+\/\d+(?:\s+\d+\/\d+)?|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s+(\S+)/.exec(qty);
     if (leading && allocation && allocation[1] === leading[1] && allocation[2] === leading[2])
@@ -376,12 +377,12 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       const link = linkForUse(action.id, position);
       if (!vertical && !hidden && !link) return [];
       const qty = amount(action, input, position);
-      const shownQty = displayQty(qty, line.text);
-      const shownText = shownQty ? shownQty + " · " + line.text : line.text;
       const planNote =
         (line.interpretation?.requirements.length ?? 0) > 1
           ? undefined
           : notes?.get(line.id!)?.[0];
+      const shownQty = displayQty(qty, line.text, !!planNote);
+      const shownText = shownQty ? shownQty + " · " + line.text : line.text;
       if (vertical && hidden) {
         return [
           <p key={`in:${position}`} className="collapsed-input">
