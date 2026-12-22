@@ -536,7 +536,7 @@ test("reopening before the settings arrive loads them once", async () => {
     (() =>
       new Promise((resolve) => {
         replies.push(() => resolve({ ...DEFAULTS }));
-      })) as typeof request,
+      })) as unknown as typeof request,
   );
   const user = userEvent.setup();
   render(<Harness />);
