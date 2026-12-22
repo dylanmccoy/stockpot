@@ -206,6 +206,17 @@ test("a changed sauce is approved, saved and reopened by keyboard, and archiving
   );
   await expect(shared(page)).toContainText("200 g · Scale 1 of a 200 g batch");
   await expect(shared(page)).toContainText("200 g tomatoes");
+  const separate = links.getByLabel("Make a separate batch for Sauce", {
+    exact: true,
+  });
+  await tabTo(page, separate);
+  await page.keyboard.press("Space");
+  await expect(
+    page.getByRole("group", { name: "Sauce batch for Pie › Sauce" }),
+  ).toContainText("80 g");
+  await tabTo(page, separate);
+  await page.keyboard.press("Space");
+  await expect(shared(page)).toContainText("200 g tomatoes");
   await press(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
 

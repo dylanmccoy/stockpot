@@ -219,11 +219,11 @@ def _flatten(uses):
 
 
 def _batch(recipe_id, members):
-    """One batch of one child, for every live use that shares it."""
+    """One batch of one child, for every live use that shares it, in the recipe's own order."""
     from platform_app.cook_plan import resolve_plan
     first = members[0]
     batch_id = hashlib.sha256(encode(
-        ["batch-1", recipe_id, first.key, [list(use.path) for use in members]]).encode()).hexdigest()
+        ["batch-1", recipe_id, first.key, sorted(list(use.path) for use in members)]).encode()).hexdigest()
     measure = first.output["yield"]
     amount = Fraction(measure["amount"])
     for use in members:
@@ -309,8 +309,8 @@ def expand(connection, actor, recipe_id, document, scale, choices):
         use.share = Fraction(scale)
     batches = []
     # A parent is always taller than what it links, so its batches settle first.
-    for group in sorted(groups.values(), key=lambda g: (-g[0].height, g[0].path)):
-        members = sorted((use for use in group if use.share is not None), key=lambda use: use.path)
+    for group in sorted(groups.values(), key=lambda g: -g[0].height):
+        members = [use for use in group if use.share is not None]
         if members:
             batches.append(_batch(recipe_id, members))
     order = {use.path: index for index, use in enumerate(everything)}

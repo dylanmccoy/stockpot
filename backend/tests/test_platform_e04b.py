@@ -116,7 +116,9 @@ def test_nested_and_direct_uses_share_one_batch(platform):
     assert batch["revision_id"] == red["revision_id"]
     assert batch["output_id"] == red["document"]["outputs"][0]["id"]
     assert batch["yield"] == {"amount": "400", "unit": "g"} and batch["problem"] is None
-    assert sorted(batch["use_ids"]) == sorted([left[-1], filling[-1]])
+    # Listed as the recipe lists them, whatever their IDs sort like.
+    assert batch["paths"] == [list(left), list(filling)]
+    assert batch["use_ids"] == [left[-1], filling[-1]]
     # The prepared sauce is a handoff. It never appears as something to get.
     everything = [item["food"] for entry in plan["batches"] for item in entry["inputs"]]
     assert sorted(everything) == ["bay leaf", "flour", "tomatoes"]

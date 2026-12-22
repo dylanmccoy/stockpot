@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { CookPlanPanel } from "./CookPlanPanel";
@@ -170,4 +170,25 @@ test("a private draft keeps component choices until sign-out clears it", async (
   await waitFor(() => expect(sessionStorage.getItem(drafts()[0])).toContain('"measurement_context":"warm"'));
   clearPrivateDrafts();
   expect(drafts()).toEqual([]);
+});
+
+test.each(["account", "revision"])("a late preview cannot update a different %s", async change => {
+  const user = userEvent.setup();
+  const onPlan = vi.fn();
+  let answer: (value: unknown) => void = () => {};
+  vi.mocked(request).mockResolvedValueOnce(linked)
+    .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  const panel = (shown: Recipe) => <CookPlanPanel key={shown.revision_id} recipe={shown} onUnauthorized={vi.fn()} onPlan={onPlan} />;
+  const view = render(panel(recipe));
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  await screen.findByRole("region", { name: "Linked recipes" });
+  await user.click(screen.getByRole("button", { name: "Preview plan" }));
+
+  if (change === "account") sessionStorage.setItem("platform-token", "other");
+  else view.rerender(panel({ ...recipe, revision_id: "next" }));
+  onPlan.mockClear();
+  await act(async () => answer({ ...linked, scale: "7" }));
+
+  expect(onPlan).not.toHaveBeenCalledWith(expect.objectContaining({ scale: "7" }));
+  expect(screen.queryByDisplayValue("7")).toBeNull();
 });
