@@ -28,6 +28,7 @@ VERSIONS = {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator"
 ELIGIBLE = ("exact", "satisfies", "similar")
 ANSWER_LIMIT = 100
 LIST_LIMIT = 50
+FORM_LIMIT = 80  # `Choice.form_constraint`
 
 UNREADABLE = "Review this ingredient’s wording first."
 NO_CANDIDATES = "No catalog food matches this wording."
@@ -180,15 +181,29 @@ def _shortlist(connection, household, wanted, required_form):
 
 # --- What is compared --------------------------------------------------------
 
-def _target(line, position):
-    """The line's reading and the choice to compare, or why there is none."""
+def _choices(line):
+    """The line's reading, whether approval must save it, and its choices by position."""
     saved = line.get("interpretation")
     reading = saved or interpret(line["text"]).model_dump()
     requirements = reading.get("requirements") or []
     if not requirements or reading.get("needs_review") or reading.get("source_text") not in (None, line["text"]):
         raise HTTPException(422, UNREADABLE)
-    choices = {(r, c): choice for r, requirement in enumerate(requirements)
-               for c, choice in enumerate(requirement["choices"])}
+    return reading, saved is None, {(r, c): choice for r, requirement in enumerate(requirements)
+                                    for c, choice in enumerate(requirement["choices"])}
+
+
+def _decided(choice):
+    """Why this choice cannot be compared, or None while it is still open."""
+    if choice.get("food_id"):
+        return HTTPException(409, "This choice already has a food.")
+    if choice.get("substitution") or choice.get("satisfaction"):
+        return HTTPException(422, UNREADABLE)
+    return None
+
+
+def _target(line, position):
+    """The line's reading and the choice to compare, or why there is none."""
+    reading, saves_reading, choices = _choices(line)
     if position is None:
         open_choices = [at for at, choice in choices.items() if not choice.get("food_id")]
         if len(open_choices) > 1:
@@ -199,12 +214,10 @@ def _target(line, position):
         at = (position.requirement, position.choice)
         if at not in choices:
             raise HTTPException(422, "That choice is not part of this ingredient")
-    choice = choices[at]
-    if choice.get("food_id"):
-        raise HTTPException(409, "This choice already has a food.")
-    if choice.get("substitution") or choice.get("satisfaction"):
-        raise HTTPException(422, UNREADABLE)
-    return reading, saved is None, at
+    refusal = _decided(choices[at])
+    if refusal:
+        raise refusal
+    return reading, saves_reading, at
 
 
 def _conflict(connection, household, recipe_id, wording):
@@ -284,7 +297,7 @@ def _ranking(connection, row, frozen, provider, open_at_head):
             "result": json.loads(job["result"]) if job["result"] else None}
 
 
-def _view(connection, actor, row, provider):
+def _view(connection, actor, row, provider, foods=None):
     recipe = read_recipe(connection, actor, row["recipe_id"])
     frozen = json.loads(row["frozen"])
     stale = recipe["revision_id"] != row["revision_id"]
@@ -295,7 +308,7 @@ def _view(connection, actor, row, provider):
             "state": row["state"], "current_revision": recipe["revision_id"], "stale": stale,
             "input_digest": row["digest"], "versions": frozen["versions"],
             "frozen": {name: frozen[name] for name in SHOWN},
-            "unavailable": Foods(connection, actor["household_id"]).unavailable(frozen),
+            "unavailable": (foods or Foods(connection, actor["household_id"])).unavailable(frozen),
             "ranking": _ranking(connection, row, frozen, provider, open_at_head),
             "decision": json.loads(row["decision"]) if row["decision"] else None,
             "applied_revision": row["applied_revision"]}
@@ -306,13 +319,36 @@ def read(engine, actor, proposal_id, provider):
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
 
-def listing(engine, actor, recipe_id, provider):
+def _line(recipe, occurrence_id):
+    line = next((x for x in recipe["document"]["ingredients"] if x["id"] == occurrence_id), None)
+    if not line:
+        raise HTTPException(404, "That ingredient is not part of this recipe")
+    return line
+
+
+def _open_choices(connection, household, line, provider):
+    """What a comparison of this line could be about, and why each could not be ranked."""
+    try:
+        _, _, choices = _choices(line)
+    except HTTPException as unreadable:
+        return {"choices": [], "problem": unreadable.detail}
+    return {"problem": None, "choices": [
+        {"requirement": r, "choice": c, "food": choice["food"], "ranking_blocked": _no_ranking(
+            provider, _shortlist(connection, household, choice["food"], choice.get("form_constraint")))}
+        for (r, c), choice in choices.items() if not _decided(choice)]}
+
+
+def listing(engine, actor, recipe_id, provider, occurrence_id=None):
+    """The recipe's comparisons, newest first, and what one of its lines could compare."""
     with read_transaction(engine) as connection:
-        read_recipe(connection, actor, recipe_id)
+        recipe = read_recipe(connection, actor, recipe_id)
+        line = None if occurrence_id is None else _open_choices(
+            connection, actor["household_id"], _line(recipe, occurrence_id), provider)
+        foods = Foods(connection, actor["household_id"])
         rows = execute(connection, """SELECT * FROM food_proposals WHERE recipe_id = :id AND household_id = :household
             ORDER BY rowid DESC LIMIT :limit""", id=recipe_id, household=actor["household_id"],
             limit=LIST_LIMIT).mappings().all()
-        return [_view(connection, actor, row, provider) for row in rows]
+        return {"proposals": [_view(connection, actor, row, provider, foods) for row in rows], "line": line}
 
 
 # --- Writes ------------------------------------------------------------------
@@ -378,9 +414,7 @@ def create(engine, actor, recipe_id, payload, provider):
                    id=payload.revision_id, recipe=recipe_id):
                 raise _changed(recipe)
             raise HTTPException(404, "Revision not found")
-        line = next((x for x in recipe["document"]["ingredients"] if x["id"] == payload.occurrence_id), None)
-        if not line:
-            raise HTTPException(404, "That ingredient is not part of this recipe")
+        line = _line(recipe, payload.occurrence_id)
         reading, saves_reading, (requirement, position) = _target(line, payload.choice)
 
         previous = one(connection, """SELECT * FROM food_proposals WHERE recipe_id = :recipe
@@ -452,7 +486,8 @@ def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
     choice = line["interpretation"]["requirements"][row["requirement"]]["choices"][row["choice"]]
     food = foods.foods[food_id]
     choice["food_id"] = food_id
-    if not choice.get("form_constraint") and food["form"]:
+    # A catalog form may be longer than a line can hold. The food ID still carries it.
+    if not choice.get("form_constraint") and food["form"] and len(food["form"]) <= FORM_LIMIT:
         choice["form_constraint"] = food["form"]
     if kind != "exact":
         choice["food"] = food["name"]
@@ -615,8 +650,9 @@ def install(app, authenticate, engine, provider, worker_status):
         return live(create(engine, actor, recipe_id, payload, provider))
 
     @app.get("/api/recipes/{recipe_id}/food-proposals")
-    def list_food_proposals(recipe_id: str, actor=Depends(authenticate)):
-        return [live(view) for view in listing(engine, actor, recipe_id, provider)]
+    def list_food_proposals(recipe_id: str, occurrence_id: str | None = None, actor=Depends(authenticate)):
+        listed = listing(engine, actor, recipe_id, provider, occurrence_id)
+        return {**listed, "proposals": [live(view) for view in listed["proposals"]]}
 
     @app.get("/api/food-proposals/{proposal_id}")
     def read_food_proposal(proposal_id: str, actor=Depends(authenticate)):

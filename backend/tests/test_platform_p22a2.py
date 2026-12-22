@@ -302,8 +302,39 @@ def test_one_open_proposal(bench):
     second = bench.post(saved)
     assert second.status_code == 201, second.text
     assert bench.view(first)["state"] == "superseded" and bench.job(first) == ("cancelled", None)
-    assert [view["id"] for view in bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals").json()] == [
-        second.json()["id"], first["id"]]
+    listed = bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals").json()
+    assert [view["id"] for view in listed["proposals"]] == [second.json()["id"], first["id"]] and listed["line"] is None
+
+
+def readiness(bench, recipe, client=None):
+    url = f"/api/recipes/{recipe['id']}/food-proposals?occurrence_id={recipe['document']['ingredients'][0]['id']}"
+    response = (client or bench.alice).get(url)
+    assert response.status_code == 200, response.text
+    return response.json()["line"]
+
+
+def test_opening_a_line_says_what_can_be_compared(bench):
+    def choice(position, food, blocked=None):
+        return {"requirement": 0, "choice": position, "food": food, "ranking_blocked": blocked}
+
+    assert readiness(bench, bench.recipe()) == {"choices": [choice(0, "onion")], "problem": None}
+    assert readiness(bench, bench.recipe(LINES["alt"]))["choices"] == [choice(0, "onion"), choice(1, "shallots")]
+    assert readiness(bench, bench.recipe(LINES["dragon"]))["choices"] == [
+        choice(0, "dragon fruit", "No catalog food matches this wording.")]
+    assert readiness(bench, bench.recipe(LINES["unread"])) == {
+        "choices": [], "problem": "Review this ingredient’s wording first."}
+    recipe = bench.recipe()
+    assert bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals?occurrence_id=missing").status_code == 404
+    assert bench.count("food_proposals") == 0 and bench.count("owned_jobs") == 0
+
+
+@pytest.mark.parametrize("verification,reason", [
+    (None, "Local AI is not configured"), ("disabled", "Local AI checks are disabled")])
+def test_opening_a_line_without_a_provider_says_why(tmp_path, queue, clock, verification, reason):
+    provider = Provider(queue.url, verification=verification) if verification else None
+    with fixtures.installation(tmp_path / "platform.sqlite", inference=provider) as platform:
+        bench = Bench(platform, queue, clock)
+        assert [choice["ranking_blocked"] for choice in readiness(bench, bench.recipe())["choices"]] == [reason]
 
 
 # --- Ranking -----------------------------------------------------------------
@@ -644,6 +675,23 @@ def test_writes_replay_after_the_recipe_moved_on(bench):
     assert bench.count("food_proposals") == 1 and bench.count("owned_jobs") == 1
 
 
+def test_reused_cancel_key_conflicts(bench):
+    _, first = bench.propose(rank=False)
+    _, other = bench.propose(rank=False)
+    body = {"operation_id": "cancel"}
+    assert bench.alice.post(f"/api/food-proposals/{first['id']}/cancel", json=body).status_code == 200
+    assert bench.alice.post(f"/api/food-proposals/{other['id']}/cancel", json=body).status_code == 409
+    assert bench.view(other)["state"] == "open"
+
+
+def test_approval_leaves_out_a_form_too_long_for_a_line(bench):
+    food = bench.food("Dragon fruit", "very " * 17 + "ripe")
+    recipe, view = bench.propose(LINES["dragon"], rank=False)
+    response = bench.approve(view, food)
+    assert response.status_code == 200, response.text
+    choice = choice_of(bench.line(recipe))
+    assert choice["food_id"] == food and choice.get("form_constraint") is None
+
 def test_closed_proposals_refuse(bench):
     _, view = bench.propose(rank=False)
     assert bench.cancel(view).json()["state"] == "cancelled"
@@ -788,6 +836,14 @@ def test_candidate_disappears(bench):
     assert bench.count("revisions") == 1
     assert bench.approve(view, ONION).status_code == 200
     assert mine not in choice_of(bench.line({"id": view["recipe_id"]}))["selection_evidence"]["alternatives"]
+
+    late = bench.food("Cocktail onion", "fresh")
+    bench.relate(late, ONION)
+    _, view = bench.propose()
+    assert bench.ranked(view, late)["unavailable"] == {}
+    bench.remove_food(late)
+    response = bench.approve(view, late)
+    assert response.status_code == 409 and response.json()["detail"] == "This food is no longer available."
 
 
 # --- Races -------------------------------------------------------------------

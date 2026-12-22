@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FoodResolutionPanel, type FoodProposal } from "./FoodResolutionPanel";
@@ -41,7 +41,11 @@ function serve(handlers: Record<string, (body?: unknown) => unknown>) {
 }
 const calls = (method: string) => vi.mocked(request).mock.calls.filter(c => (c[1] ?? "GET") === method);
 const posted = () => calls("POST").map(c => c[0]);
-const LIST = "GET /recipes/r/food-proposals";
+const openChoice = (name = "onion", ranking_blocked: string | null = null, choice = 0) =>
+  ({ requirement: 0, choice, food: name, ranking_blocked });
+const listed = (proposals: FoodProposal[] = [], choices = [openChoice()], problem: string | null = null) =>
+  () => ({ proposals, line: { choices, problem } });
+const LIST = "GET /recipes/r/food-proposals?occurrence_id=onion";
 const CREATE = "POST /recipes/r/food-proposals";
 const APPROVE = "POST /food-proposals/p/approve";
 
@@ -51,7 +55,7 @@ function show(props: Partial<Parameters<typeof FoodResolutionPanel>[0]> = {}) {
 }
 
 async function open(value: FoodProposal, extra: Record<string, (body?: unknown) => unknown> = {}) {
-  serve({ [LIST]: () => [value], ...extra });
+  serve({ [LIST]: listed([value]), ...extra });
   const user = userEvent.setup();
   const view = show();
   await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
@@ -63,14 +67,16 @@ beforeEach(() => { vi.mocked(request).mockReset(); sessionStorage.setItem("platf
 afterEach(() => sessionStorage.clear());
 
 test("opening asks for nothing", async () => {
-  serve({ [LIST]: () => [] });
+  serve({ [LIST]: listed() });
   const user = userEvent.setup();
   show();
   expect(vi.mocked(request)).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
   await screen.findByRole("button", { name: "Rank with local AI: 1 onion" });
   expect(screen.getByRole("button", { name: "Compare without AI: 1 onion" })).toBeEnabled();
-  expect(screen.getByText(/Ranking sends this line, its alternatives and the candidate names/)).toBeInTheDocument();
+  const disclosure = screen.getByText(/Ranking sends this line, its alternatives and the candidate names/);
+  const rank = screen.getByRole("button", { name: "Rank with local AI: 1 onion" });
+  expect(disclosure.compareDocumentPosition(rank) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Find a food for 1 onion", expanded: true }));
   expect(calls("POST")).toHaveLength(0);
 });
@@ -79,10 +85,10 @@ test("groups the comparison", async () => {
   const base = proposal({}, { state: "complete", attempt: 1, can_rank: false,
     result: { decision: "ranked", food_ids: ["food:yellow-onion", "food:onion"] } });
   const onEdit = vi.fn();
-  serve({ [LIST]: () => [{ ...base, frozen: { ...base.frozen,
+  serve({ [LIST]: listed([{ ...base, frozen: { ...base.frozen,
     alternatives: [{ food: "shallots", food_id: null }],
     substitutes: [{ food_id: "food:powder", name: "Onion powder", form: "dried", quantity_factor: "1/8",
-      requested_unit: "onion", substitute_unit: "tsp" }] } }] });
+      requested_unit: "onion", substitute_unit: "tsp" }] } }]) });
   const user = userEvent.setup();
   show({ onEdit });
   await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
@@ -181,8 +187,8 @@ test("a source conflict needs review", async () => {
 
 test("choosing by hand sends no ranking", async () => {
   const onChange = vi.fn();
-  serve({ [LIST]: () => [],
-    "GET /catalog/search?q=1%20onion": () => [{ id: "food:red-onion", name: "Red onion", form: "fresh", status: "curated" }],
+  serve({ [LIST]: listed(),
+    "GET /catalog/search?q=onion": () => [{ id: "food:red-onion", name: "Red onion", form: "fresh", status: "curated" }],
     [CREATE]: () => proposal(), [APPROVE]: () => proposal({ state: "approved" }),
     "GET /recipes/r": () => ({ ...recipe, revision_id: "w" }) });
   const user = userEvent.setup();
@@ -225,7 +231,8 @@ test("asks which food of a line, and compares that one", async () => {
     form_constraint: null, purpose: null, notes: null });
   const both: Line = { ...line, interpretation: { unresolved: [], requirements: [
     { optional: false, divided: false, choices: [choice("onion"), choice("shallots")] }] } };
-  serve({ [LIST]: () => [], [CREATE]: () => proposal({ choice: { requirement: 0, choice: 1 } }) });
+  serve({ [LIST]: listed([], [openChoice("onion"), openChoice("shallots", null, 1)]),
+    [CREATE]: () => proposal({ choice: { requirement: 0, choice: 1 } }) });
   const user = userEvent.setup();
   show({ line: both });
   await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
@@ -245,7 +252,7 @@ test("shows the chosen food and offers nothing more for it", () => {
 
 test("a replaced recipe or revision drops the late response", async () => {
   let answer: (value: unknown) => void = () => {};
-  serve({ [LIST]: () => [proposal()], [APPROVE]: () => new Promise(resolve => { answer = resolve; }) });
+  serve({ [LIST]: listed([proposal()]), [APPROVE]: () => new Promise(resolve => { answer = resolve; }) });
   const user = userEvent.setup();
   const onChange = vi.fn();
   const view = show({ onChange });
@@ -274,4 +281,113 @@ test("late responses are dropped", async () => {
   expect(onChange).not.toHaveBeenCalled();
   expect(within(document.body).queryByRole("alert")).not.toBeInTheDocument();
   expect(calls("GET").map(c => c[0])).not.toContain("/recipes/r");
+});
+
+test.each(["Local AI is not configured", "No catalog food matches this wording."])(
+  "before comparing, %s disables ranking beside its reason", async reason => {
+    serve({ [LIST]: listed([], [openChoice("onion", reason)]) });
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rank with local AI: 1 onion" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Compare without AI: 1 onion" })).toBeEnabled();
+  });
+
+test("a line that cannot be read says so on opening", async () => {
+  serve({ [LIST]: listed([], [], "Review this ingredient’s wording first.") });
+  const user = userEvent.setup();
+  show();
+  await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
+  expect(await screen.findByText("Review this ingredient’s wording first.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Compare without AI/ })).not.toBeInTheDocument();
+});
+
+test("a refused first approval keeps the typed search and its results", async () => {
+  serve({ [LIST]: listed(),
+    "GET /catalog/search?q=green": () => [{ id: "food:green-onion", name: "Green onion", form: "fresh", status: "curated" }],
+    [CREATE]: () => proposal(),
+    [APPROVE]: () => { throw new RequestError("Green onion is a different food.", 422); } });
+  const user = userEvent.setup();
+  show();
+  await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
+  const search = await screen.findByRole("textbox", { name: "Search foods for 1 onion" });
+  await user.clear(search);
+  await user.type(search, "green");
+  await user.click(screen.getByRole("button", { name: "Find foods for 1 onion" }));
+  await user.click(await screen.findByRole("button", { name: "Select Green onion fresh" }));
+  await user.click(screen.getByRole("button", { name: "Approve Green onion" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("a different food");
+  expect(screen.getByRole("textbox", { name: "Search foods for 1 onion" })).toHaveValue("green");
+  expect(screen.getByRole("button", { name: "Select Green onion fresh" })).toBeInTheDocument();
+});
+
+test("a recipe saved elsewhere keeps the selection through polling", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const live = proposal({}, { state: "submitted", attempt: 1 });
+  let current = live;
+  const { user } = await open(live, {
+    "GET /food-proposals/p": () => current,
+    "GET /catalog/search?q=onion": () => [],
+    [APPROVE]: () => {
+      current = { ...live, stale: true };
+      throw new RequestError("This recipe changed.", 409, { current_revision: "w" });
+    } });
+  await user.click(screen.getByRole("button", { name: "Find foods for 1 onion" }));
+  await user.click(screen.getByRole("button", { name: "Choose Yellow onion (fresh) for 1 onion" }));
+  await user.click(screen.getByRole("button", { name: "Approve Yellow onion" }));
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  expect(screen.getByRole("group", { name: "Confirm the food for 1 onion" })).toHaveTextContent("Yellow onion");
+  expect(screen.getByText(/No match/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Approve Yellow onion" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Load the latest recipe for 1 onion" })).toBeEnabled();
+  vi.useRealTimers();
+});
+
+test("a failed reload after a refusal does not claim a save", async () => {
+  const { user } = await open(proposal(), {
+    [APPROVE]: () => { throw new RequestError("This recipe changed.", 409, { current_revision: "w" }); },
+    "GET /recipes/r": () => { throw new TypeError("offline"); } });
+  await user.click(screen.getByRole("button", { name: "Choose Onion (fresh) for 1 onion" }));
+  await user.click(screen.getByRole("button", { name: "Approve Onion" }));
+  await user.click(await screen.findByRole("button", { name: "Load the latest recipe for 1 onion" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the latest recipe.");
+  expect(screen.queryByText(/was saved/)).not.toBeInTheDocument();
+});
+
+test("a comparison closed elsewhere offers the latest recipe", async () => {
+  const { user } = await open(proposal(), { [APPROVE]: () => {
+    throw new RequestError("This comparison is already approved.", 409, { applied_revision: "w" });
+  } });
+  await user.click(screen.getByRole("button", { name: "Choose Onion (fresh) for 1 onion" }));
+  await user.click(screen.getByRole("button", { name: "Approve Onion" }));
+  expect(await screen.findByRole("button", { name: "Load the latest recipe for 1 onion" })).toBeEnabled();
+});
+
+test("the food of a line cannot change while a comparison is on its way", async () => {
+  let answer: (value: unknown) => void = () => {};
+  serve({ [LIST]: listed([], [openChoice("onion"), openChoice("shallots", null, 1)]),
+    [CREATE]: () => new Promise(resolve => { answer = resolve; }) });
+  const user = userEvent.setup();
+  show();
+  await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
+  await user.click(await screen.findByRole("button", { name: "Compare without AI: 1 onion" }));
+  expect(screen.getByRole("combobox", { name: "Which food in 1 onion?" })).toBeDisabled();
+  await act(async () => answer(proposal()));
+  expect(screen.getByRole("combobox", { name: "Which food in 1 onion?" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Choose Onion (fresh) for 1 onion" }));
+  expect(screen.getByRole("group", { name: "Confirm the food for 1 onion: onion" })).toBeInTheDocument();
+});
+
+test("reopening a line with two foods shows which one is compared", async () => {
+  const other = proposal({ choice: { requirement: 0, choice: 1 } });
+  serve({ [LIST]: listed([other], [openChoice("onion"), openChoice("shallots", null, 1)]) });
+  const user = userEvent.setup();
+  show();
+  await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
+  await screen.findByRole("button", { name: "Keep unresolved: 1 onion" });
+  expect(screen.getByRole("combobox", { name: "Which food in 1 onion?" })).toHaveDisplayValue("shallots");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Which food in 1 onion?" }), "onion");
+  expect(await screen.findByRole("button", { name: "Compare without AI: 1 onion" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Keep unresolved: 1 onion" })).not.toBeInTheDocument();
 });

@@ -4,7 +4,9 @@ import { request, RequestError, type Line, type Recipe } from "./api";
 import type { Interpretation } from "./IngredientReview";
 
 type Position = { requirement: number; choice: number };
-type OpenChoice = Position & { food: string };
+type OpenChoice = Position & { food: string; ranking_blocked: string | null };
+/** What the server says a comparison of this line could be about. */
+type LineChoices = { choices: OpenChoice[]; problem: string | null };
 type Candidate = { food_id: string; name: string; form: string; match: "exact" | "satisfies" | "similar" };
 export type FoodProposal = {
   id: string;
@@ -38,6 +40,9 @@ export type FoodProposal = {
 };
 type Selected = { food_id: string; name: string; form: string; how: string };
 
+const DISCLOSURE = "Ranking sends this line, its alternatives and the candidate names to the local AI queue on this "
+  + "computer, which may keep them.";
+const samePosition = (a: Position, b: Position) => a.requirement === b.requirement && a.choice === b.choice;
 const LIVE = ["queued", "sending", "submitted"];
 const POLL_MS = 3000;
 const MATCH_GROUPS = [
@@ -109,18 +114,19 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
   const chosen = choices.filter((choice) => choice.food_id && choice.selection_evidence);
   const unfilled = choices.filter((choice) => !choice.food_id);
   const [open, setOpen] = useState(false);
-  const [asked, setAsked] = useState<OpenChoice[]>(
-    unfilled.length > 1 ? unfilled.map(({ requirement, choice, food }) => ({ requirement, choice, food })) : []);
+  const [compared, setCompared] = useState<LineChoices | null>(null);
   const [position, setPosition] = useState(0);
   const [view, setView] = useState<FoodProposal | null>(null);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(0);
   const [saved, setSaved] = useState(false);
   const [moved, setMoved] = useState(false);
   const mounted = useRef(true);
   const keys = useRef(new Map<string, string>());
+  const busy = pending > 0;
+  const asked = compared?.choices ?? [];
   const target = asked[position];
   const base = "/recipes/" + recipe.id + "/food-proposals";
 
@@ -158,39 +164,44 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
     }
   }
 
+  const message = (e: unknown) => e instanceof Error ? e.message : "Request failed";
+
+  /** Controls stay disabled while anything is in flight, so an answer cannot land on another choice. */
   async function run(action: () => Promise<void>) {
-    setBusy(true);
+    setPending((count) => count + 1);
     setError("");
     try {
       await action();
     } catch (e) {
       if (!mounted.current) return;
       const detail = e instanceof RequestError
-        ? e.detail as { open_choices?: OpenChoice[]; proposal_id?: string; current_revision?: string } : undefined;
-      if (detail?.current_revision) setMoved(true);
-      if (detail?.open_choices) {
-        setAsked(detail.open_choices);
-        setPosition(0);
+        ? e.detail as { proposal_id?: string; current_revision?: string; applied_revision?: string | null } : undefined;
+      if (detail?.current_revision || detail?.applied_revision) setMoved(true);
+      try {
+        if (detail?.proposal_id) {
+          const existing = await send<FoodProposal>("/food-proposals/" + detail.proposal_id);
+          if (existing) setView(existing);
+        } else setError(message(e));
+      } catch (failed) {
+        if (mounted.current) setError(message(failed));
       }
-      if (detail?.proposal_id) {
-        const existing = await send<FoodProposal>("/food-proposals/" + detail.proposal_id);
-        if (existing) setView(existing);
-        return;
-      }
-      setError(e instanceof Error ? e.message : "Request failed");
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setPending((count) => count - 1);
     }
   }
 
-  const matches = (proposal: FoodProposal, at = target) => proposal.state === "open"
-    && proposal.occurrence_id === line.id
-    && (!at || (proposal.choice.requirement === at.requirement && proposal.choice.choice === at.choice));
-
-  async function load(at = target) {
-    const found = await send<FoodProposal[]>(base);
+  /** Reads the line's open choices and their comparisons. Without `at`, shows the newest one. */
+  async function load(at?: Position) {
+    const found = await send<{ proposals: FoodProposal[]; line: LineChoices }>(
+      base + "?occurrence_id=" + encodeURIComponent(line.id!));
     if (!found) return;
-    setView(found.find((proposal) => matches(proposal, at)) ?? null);
+    const proposals = found.proposals.filter((p) => p.state === "open" && p.occurrence_id === line.id);
+    const choices = found.line.choices;
+    const wantedChoice = at ?? proposals.find((p) => choices.some((c) => samePosition(c, p.choice)))?.choice;
+    const index = Math.max(0, wantedChoice ? choices.findIndex((c) => samePosition(c, wantedChoice)) : 0);
+    setCompared(found.line);
+    setPosition(index);
+    setView(choices[index] ? proposals.find((p) => samePosition(p.choice, choices[index])) ?? null : null);
   }
 
   function toggle() {
@@ -201,7 +212,7 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
   const create = (rank: boolean) => write<FoodProposal>(base, {
     revision_id: recipe.revision_id,
     occurrence_id: line.id,
-    choice: target ? { requirement: target.requirement, choice: target.choice } : null,
+    choice: asked.length > 1 ? { requirement: target.requirement, choice: target.choice } : null,
     rank,
   });
 
@@ -210,6 +221,7 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
     if (next) {
       setView(next);
       setSelected(null);
+      setReviewed(false);
     }
   });
 
@@ -241,15 +253,17 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
     setSaved(true);
     setView(null);
     setSelected(null);
-    await reload();
+    await reload(true);
   });
 
-  async function reload() {
+  async function reload(afterSave: boolean) {
     try {
       const latest = await send<Recipe>("/recipes/" + recipe.id);
       if (latest) onChange(latest);
     } catch {
-      if (mounted.current) setError("The food was saved, but this page could not reload the recipe.");
+      if (mounted.current) setError(afterSave
+        ? "The food was saved, but this page could not reload the recipe."
+        : "Could not load the latest recipe.");
     }
   }
 
@@ -279,8 +293,12 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
   }, [live, viewId]);
 
   const ranked = view?.ranking.result?.decision === "ranked" ? view.ranking.result.food_ids : [];
-  const stale = !!view && (view.stale || view.revision_id !== recipe.revision_id);
-  const wanted = view?.frozen.wanted ?? target?.food ?? unfilled[0]?.food ?? line.text;
+  // `outdated`: this page is newer than the comparison. `behind`: the recipe was saved somewhere else.
+  const outdated = !!view && view.revision_id !== recipe.revision_id;
+  const behind = !!view && view.stale && !outdated;
+  const stale = outdated || behind;
+  const wanted = view?.frozen.wanted ?? target?.food ?? line.text;
+  const blocked = target?.ranking_blocked ?? null;
   const foodName = (identity: string) =>
     view?.frozen.candidates.find((food) => food.food_id === identity)?.name ?? identity;
   const offer = (food: { food_id: string; name: string; form: string }, how: string) => (
@@ -301,17 +319,20 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
         <section aria-label={"Food for " + line.text}>
           {error && <p role="alert">{error}</p>}
           {saved && <p role="status">Food saved.</p>}
-          {((saved && error) || moved) &&
+          {behind && <p role="status">The recipe was saved somewhere else. Load it before choosing a food.</p>}
+          {((saved && error) || moved || behind) &&
             <button type="button" aria-label={"Load the latest recipe for " + line.text}
-              onClick={() => void run(reload)}>Load the latest recipe</button>}
-          {!saved && <>
+              onClick={() => void run(() => reload(saved))}>Load the latest recipe</button>}
+          {compared?.problem && <p role="status">{compared.problem}</p>}
+          {!saved && compared && !compared.problem && <>
             {asked.length > 1 && (
               <label>Which food in {line.text}?
-                <select value={position} onChange={(e) => {
+                <select value={position} disabled={busy} onChange={(e) => {
                   const next = Number(e.target.value);
                   setPosition(next);
                   setView(null);
                   setSelected(null);
+                  setReviewed(false);
                   void run(() => load(asked[next]));
                 }}>
                   {asked.map((choice, index) =>
@@ -319,14 +340,14 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
                 </select>
               </label>
             )}
-            {(!view || stale) && <>
-              {stale && <p role="status">The recipe changed since this comparison. Compare again to choose a food.</p>}
+            {(!view || outdated) && <>
+              {outdated && <p role="status">The recipe changed since this comparison. Compare again to choose a food.</p>}
+              <p>{DISCLOSURE}</p>
               <button type="button" disabled={busy} aria-label={"Compare without AI: " + line.text}
                 onClick={() => void compare(false)}>Compare without AI</button>
-              <button type="button" disabled={busy} aria-label={"Rank with local AI: " + line.text}
+              <button type="button" disabled={busy || !!blocked} aria-label={"Rank with local AI: " + line.text}
                 onClick={() => void compare(true)}>Rank with local AI</button>
-              <p>Ranking sends this line, its alternatives and the candidate names to the local AI queue on this
-                computer, which may keep them.</p>
+              {blocked && <p>{blocked}</p>}
             </>}
             {view && <>
               {view.frozen.conflict && <fieldset>
@@ -346,14 +367,12 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
                 </li>)}</ol>
               </>}
               {!stale && view.ranking.state !== "complete" && !LIVE.includes(view.ranking.state) && <>
+                {!view.ranking.attempt && view.ranking.can_rank && <p>{DISCLOSURE}</p>}
                 <button type="button" disabled={busy || !view.ranking.can_rank}
                   aria-label={(view.ranking.attempt ? "Retry ranking: " : "Rank with local AI: ") + line.text}
                   onClick={() => void act("rank", { after_attempt: view.ranking.attempt })}>
                   {view.ranking.attempt ? "Retry ranking" : "Rank with local AI"}
                 </button>
-                {!view.ranking.attempt && view.ranking.can_rank &&
-                  <p>Ranking sends this line, its alternatives and the candidate names to the local AI queue on this
-                    computer, which may keep them.</p>}
               </>}
               {MATCH_GROUPS.map(([match, heading, how]) => {
                 const foods = view.frozen.candidates.filter((food) => food.match === match);
@@ -389,17 +408,17 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
               {view.frozen.saves_reading &&
                 <p>Approving also saves this reading of the line: {readingText(view.frozen.reading)}</p>}
             </>}
-            {!stale && <>
-              <h4>Choose by hand</h4>
-              <FoodPicker key={wanted} initial={wanted} subject={line.text} onSelect={(food) => {
-                if (food.relationship?.kind === "substitute") onEdit();
-                else setSelected({ food_id: food.id, name: food.name, form: food.form, how: "Chosen by hand" });
-              }} />
-            </>}
-            {selected && !stale && <fieldset>
-              <legend>Confirm the food for {line.text}</legend>
+            <h4>Choose by hand</h4>
+            {/* Keyed by the choice, so a new comparison keeps what was typed and found. */}
+            <FoodPicker key={position} initial={wanted} subject={line.text} onSelect={(food) => {
+              if (food.relationship?.kind === "substitute") onEdit();
+              else setSelected({ food_id: food.id, name: food.name, form: food.form, how: "Chosen by hand" });
+            }} />
+            {selected && <fieldset>
+              <legend>Confirm the food for {line.text}{asked.length > 1 && ": " + target.food}</legend>
               <p>{label(selected)} · {selected.how}. The wording of the line stays as it is.</p>
-              <button type="button" disabled={busy} onClick={() => void approve()}>Approve {selected.name}</button>
+              <button type="button" disabled={busy || behind}
+                onClick={() => void approve()}>Approve {selected.name}</button>
               <button type="button" disabled={busy} aria-label={"Cancel selection of " + selected.name}
                 onClick={() => setSelected(null)}>Cancel selection</button>
             </fieldset>}

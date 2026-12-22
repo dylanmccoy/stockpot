@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 /** A signed-in cook with one saved recipe open, holding the given ingredient line. */
 async function openRecipe(page: Page, request: APIRequestContext, line: string) {
@@ -74,7 +75,7 @@ test("late ranking", async ({ page, request }) => {
   await reopen(page);
   await expect(page.getByText("Food: Red onion")).toBeVisible();
   const list = await request.get(`/api/recipes/${recipe.id}/food-proposals`, { headers });
-  const [proposal] = await list.json();
+  const [proposal] = (await list.json()).proposals;
   expect(proposal).toMatchObject({ state: "approved", decision: { food_id: "food:red-onion", origin: "manual" } });
   expect(proposal.ranking.result).toBeNull();
 });
@@ -110,7 +111,7 @@ test("by keyboard", async ({ page, request }) => {
     expect(outline).not.toBe("none");
   };
   const find = page.getByRole("button", { name: "Find a food for 1 onion" });
-  await find.press("Enter");
+  await pressEnter(find);
   const panel = page.getByRole("region", { name: "Food for 1 onion" });
   const rank = panel.getByRole("button", { name: "Rank with local AI: 1 onion" });
   await expect(rank).toBeEnabled();
@@ -125,13 +126,15 @@ test("by keyboard", async ({ page, request }) => {
     await focusVisibly();
   };
   await tabTo(rank);
-  await page.keyboard.press("Enter");
+  await pressEnter(rank);
   await expect(panel.getByText("Ranking complete.")).toBeVisible({ timeout: 15_000 });
   await find.focus();
-  await tabTo(panel.getByRole("button", { name: "Choose Red onion (fresh) for 1 onion" }));
-  await page.keyboard.press("Enter");
-  await tabTo(panel.getByRole("button", { name: "Approve Red onion" }));
-  await page.keyboard.press("Enter");
+  const choose = panel.getByRole("button", { name: "Choose Red onion (fresh) for 1 onion" });
+  await tabTo(choose);
+  await pressEnter(choose);
+  const approve = panel.getByRole("button", { name: "Approve Red onion" });
+  await tabTo(approve);
+  await pressEnter(approve);
   await expect(page.getByText("Food: Red onion")).toBeVisible();
 });
 
