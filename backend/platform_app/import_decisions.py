@@ -244,6 +244,8 @@ def retry_scope(evidence, task, scope, *, decisions, raw_output):
         kept = {f: s["locators"] for f, s in states.items() if s["state"] == "selected"}
         fields = [field for field in FIELDS if field not in kept]
     else:
-        kept = {f: s["locators"] for f, s in (decisions or {}).items() if s["state"] == "selected"}
+        # An answer with no readable text has no decisions, and the fields kept before it still hold.
+        kept = {**scope["kept"], **{f: s["locators"] for f, s in (decisions or {}).items()
+                                    if s["state"] == "selected"}}
         fields = [f for f, s in (decisions or {}).items() if s["state"] == "invalid"] or scope["fields"]
     return card_scope(evidence, task, level=scope["level"], fields=fields, kept=kept)

@@ -125,6 +125,9 @@ def plan(connection, actor, import_id, task, previous, *, regenerate=False):
             decisions=json.loads(open_["decisions"]) if open_["decisions"] else None)
     elif open_:
         scope = json.loads(open_["scope"])
+    elif same and json.loads(same["scope"])["card"] is not None:
+        # More work after a finished card check asks about that card again, never the whole page.
+        scope = import_decisions.card_scope(evidence, task)
     return {
         "attempt": attempt, "input_revision": revision, "lineage_id": lineage,
         "client_key": client_key or f"{import_id}:{revision}:{task}:{attempt}",

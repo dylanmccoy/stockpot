@@ -1081,3 +1081,115 @@ def test_selection_replay_covers_single_decision():
     assert first == second
     assert (first["as_expected"], first["total"]) == (4, 4)
     assert [case["outcome"] for case in first["cases"]] == ["selected", "rejected", "abstained", "rejected"]
+
+
+# --- Found by the attack review -----------------------------------------------
+
+TWO_SAUCES = (
+    b"<h2>Sauce</h2><h3>Ingredients</h3><ul><li>2 tomatoes</li><li>1 onion</li><li>salt</li></ul>"
+    b"<h3>Steps</h3><ol><li>Simmer</li></ol>"
+    b"<h2>Sauce</h2><h3>Ingredients</h3><ul><li>100 g chocolate</li><li>cream</li></ul>"
+    b"<h3>Steps</h3><ol><li>Melt</li></ol>")
+BAD_STEPS = {"recipes": [{"title": 5, "ingredients": [8, 9], "steps": [99]}]}
+
+
+def test_card_match_follows_wording_before_title(monkeypatch, client, auth, queue):
+    saved = approve(client, auth, card(client, auth, 0, body=TWO_SAUCES))
+    current = imports.extract_cards
+
+    def newer(raw, media_type, origin=None):
+        document, evidence = current(raw, media_type, origin)
+        first = evidence["candidates"][0]
+        first["title"] = first["document"]["title"] = "Tomato sauce"
+        return document, evidence
+
+    monkeypatch.setattr(imports, "extract_cards", newer)
+
+    result = regenerate(client, auth, saved)
+
+    proposal = client.get(f"/api/imports/{result['proposal_import_id']}", headers=auth).json()
+    assert lines(proposal["document"]) == ["2 tomatoes", "1 onion", "salt"]
+
+
+def failed_steps(client, auth, queue, clock, worker):
+    """A card regeneration whose title and ingredients are validated and whose steps stay invalid."""
+    draft = checked(client, auth, queue, clock, worker)
+    regenerate(client, auth, draft, stage="source-selection")
+    answer(queue, clock, worker, BAD_STEPS)
+    answer(queue, clock, worker, {"recipes": [{"steps": [99]}]})
+    return draft
+
+
+def test_unreadable_retry_keeps_the_validated_siblings(client, auth, queue, clock, worker):
+    draft = failed_steps(client, auth, queue, clock, worker)
+    check_post(client, auth, draft, latest(client, auth, draft)["id"], "retry")
+    drain(worker, clock)
+    queue.job().update(status="completed", result={"choices": [{"message": {"content": None}}]})
+    drain(worker, clock)
+
+    check_post(client, auth, draft, latest(client, auth, draft)["id"], "again")
+    answer(queue, clock, worker, {"recipes": [{"steps": [11]}]})
+
+    done = latest(client, auth, draft)
+    recipe = done["result"]["recipes"][0]
+    assert (done["state"], recipe["title"]["locator"]) == ("complete", 5)
+    assert [line["locator"] for line in recipe["ingredients"]] == [8, 9]
+
+
+def test_extension_after_a_card_check_stays_in_the_card(monkeypatch, client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    regenerate(client, auth, draft, stage="source-selection")
+    answer(queue, clock, worker, GLAZE_ANSWER)
+    done = latest(client, auth, draft)
+    first_request = sent(queue)[0]
+    monkeypatch.setattr(stages, "MAX_CALLS", check(client, auth, draft)["guards"]["calls"]["used"])
+
+    check_post(client, auth, draft, done["id"], "extend", **{"continue": True})
+    drain(worker, clock)
+
+    assert sent(queue)[0] == first_request
+    assert latest(client, auth, draft)["card"] == 1
+
+
+def system_prompt(queue):
+    return queue.submissions[-1]["payload"]["messages"][0]["content"]
+
+
+def test_resent_retry_keeps_its_request(client, auth, queue, clock, worker):
+    draft = failed_steps(client, auth, queue, clock, worker)
+    check_post(client, auth, draft, latest(client, auth, draft)["id"], "retry")
+    queue.lose_acknowledgement = True
+    drain(worker, clock)
+    queue.lose_acknowledgement = False
+    first = queue.submissions[-1]
+
+    check_post(client, auth, draft, latest(client, auth, draft)["id"], "resend")
+    drain(worker, clock)
+
+    # The broker refuses one key with other content.
+    second = queue.submissions[-1]
+    assert (second["idempotency_key"], second["payload"]) == (first["idempotency_key"], first["payload"])
+
+
+def test_resumed_retry_keeps_its_feedback(monkeypatch, client, auth, queue, clock, worker):
+    draft = failed_steps(client, auth, queue, clock, worker)
+    used = check(client, auth, draft)["guards"]["calls"]["used"]
+    check_post(client, auth, draft, latest(client, auth, draft)["id"], "retry")
+    monkeypatch.setattr(stages, "MAX_CALLS", used)
+    drain(worker, clock)
+    stopped = latest(client, auth, draft)
+    assert stopped["problem"] == "limit_reached"
+
+    check_post(client, auth, draft, stopped["id"], "extend", **{"continue": True})
+    drain(worker, clock)
+
+    assert "previous answer was rejected" in system_prompt(queue)
+
+
+def test_regeneration_carries_no_earlier_feedback(client, auth, queue, clock, worker):
+    draft = failed_steps(client, auth, queue, clock, worker)
+
+    regenerate(client, auth, draft, stage="source-selection", key="fresh")
+    drain(worker, clock)
+
+    assert system_prompt(queue) == selection.SYSTEM

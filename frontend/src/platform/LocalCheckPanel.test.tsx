@@ -233,6 +233,9 @@ test("cancelling the extension sends nothing", async () => {
   expect(screen.getByText(/Adds 100 queue calls/)).toHaveTextContent(
     "core check only",
   );
+  expect(screen.getByText(/Confirming also queues/)).toHaveTextContent(
+    "sends this source text to the local AI queue",
+  );
   await userEvent.click(
     screen.getByRole("button", { name: "Keep core check stopped" }),
   );

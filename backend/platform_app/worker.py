@@ -148,13 +148,20 @@ class Worker:
                                        group_id=stage["import_id"], idempotency_key=stage["client_key"])
 
     def _feedback(self, connection, stage):
-        """A retry, or the wider pass after an invalid narrow answer, carries the validation message back."""
-        if not stage["request_after"]:
-            return None
-        previous = one(connection, "SELECT problem, detail FROM import_stages WHERE id = :id",
-                       id=stage["request_after"])
-        if previous and previous["problem"] in ("invalid_result", "expanded"):
-            return previous["detail"]
+        """A retry, or the wider pass after an invalid narrow answer, carries the validation message back.
+
+        A request sent again after one that never reached the queue, or may have, keeps the
+        same message, because a queue refuses one key with other content. A regeneration starts clean.
+        """
+        while stage["request_after"] and not stage["request_key"].startswith("internal:regenerate:"):
+            stage = one(connection, """SELECT problem, detail, request_after, request_key FROM import_stages
+                WHERE id = :id""", id=stage["request_after"])
+            if not stage:
+                return None
+            if stage["problem"] in ("invalid_result", "expanded"):
+                return stage["detail"]
+            if stage["problem"] not in ("uncertain_submission", "limit_reached"):
+                return None
         return None
 
     def _held(self, connection, stage):

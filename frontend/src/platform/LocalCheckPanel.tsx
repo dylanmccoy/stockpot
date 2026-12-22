@@ -25,6 +25,7 @@ type Stage = {
   remote_cancel: string | null;
   stale: boolean;
   input_changed?: boolean;
+  card?: number | null;
   decisions?: Record<string, { state: string }> | null;
   comparison?: { ingredients: Sides; steps: Sides } | null;
   comparison_spans?: Span[];
@@ -407,6 +408,11 @@ export function LocalCheckPanel({
               Adds {amount(pending.budget, guards.extension[pending.budget])} to
               the {LABELS[task]} only. Attempts, calls and measured time are
               kept.
+            </p>
+            <p>
+              {guards.exhausted.length > 1
+                ? "Nothing is sent while another limit is reached."
+                : `Confirming also queues the ${LABELS[task]} again, which sends ${current?.card != null ? "saved text of this recipe card, and the text around it if needed," : "this source text"} to the local AI queue on this computer.`}
             </p>
             <button
               type="button"

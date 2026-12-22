@@ -145,8 +145,9 @@ def match_card(retained, extracted):
         other = _wording(candidate, extracted.get("spans") or [])
         overlap = len(words & other) / max(1, len(words | other))
         same = bool(title) and (candidate.get("title") or "").casefold().strip() == title
-        if same or overlap >= SAME_CARD:
-            scores.append((overlap + same, index))
+        if overlap >= SAME_CARD:
+            # Wording decides. A shared title only separates cards with equal wording.
+            scores.append(((overlap, same), index))
     best = max(scores, default=None)
     if best is None or sum(score == best[0] for score, _ in scores) > 1:
         return None
