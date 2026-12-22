@@ -49,11 +49,18 @@ type PendingSave = {
   payload?: RecipeSavePayload;
 };
 
-type InterchangeView = {
-  mode: "import" | "edit" | "export";
-  format: InterchangeFormat;
-  content: string;
-};
+/** What fills the page. "recipes" is the library, the open recipe or its editor. */
+type Screen =
+  | { at: "recipes" | LibraryPanel | "convert" | "history" }
+  | { at: "import"; id: string | null }
+  // An image source to open, or null for the list.
+  | { at: "images"; id: string | null }
+  | {
+      at: "interchange";
+      mode: "import" | "edit" | "export";
+      format: InterchangeFormat;
+      content: string;
+    };
 
 const empty = (): Document => ({
   version: 1,
@@ -95,13 +102,7 @@ export function App() {
       window.removeEventListener("offline", offline);
     };
   }, []);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [converting, setConverting] = useState(false);
-  const [catalogOpen, setCatalogOpen] = useState(false);
-  const [stockOpen, setStockOpen] = useState(false);
-  const [mealsOpen, setMealsOpen] = useState(false);
-  const [preferencesOpen, setPreferencesOpen] = useState(false);
-  const [evaluationsOpen, setEvaluationsOpen] = useState(false);
+  const [screen, setScreen] = useState<Screen>({ at: "recipes" });
   const [includeArchived, setIncludeArchived] = useState(false);
   const [saveReason, setSaveReason] = useState("");
   const [cacheRevision, setCacheRevision] = useState<string | null>(null);
@@ -143,30 +144,20 @@ export function App() {
   const pending = useRef<PendingSave | null>(null);
   // The saved document the draft's edits start from. It outlives the recipe on screen.
   const draftBase = useRef<Document | undefined>(undefined);
-  const [importing, setImporting] = useState(false);
-  const [importId, setImportId] = useState<string | null>(null);
-  // An image source to open, or null for the list.
-  const [images, setImages] = useState<{ id: string | null } | null>(null);
   const [kitchenView, setKitchenView] = useState(false);
-  const [interchange, setInterchange] = useState<InterchangeView | null>(null);
+
+  /** Names the screen to leave, so a late reply cannot close the one opened since. */
+  function leave(at: Screen["at"]) {
+    setScreen((now) => (now.at === at ? { at: "recipes" } : now));
+  }
 
   function clearDraft() {
     setKitchenView(false);
     setCacheRevision(null);
-    setHistoryOpen(false);
-    setConverting(false);
-    setCatalogOpen(false);
-    setStockOpen(false);
-    setMealsOpen(false);
-    setPreferencesOpen(false);
-    setEvaluationsOpen(false);
+    setScreen({ at: "recipes" });
     setSaveReason("");
     setDocument(null);
-    setImporting(false);
-    setImportId(null);
-    setImages(null);
     setLatest(null);
-    setInterchange(null);
     setError("");
     setNotice("");
     pending.current = null;
@@ -448,32 +439,10 @@ export function App() {
       );
     });
   }
-  function openPanel(panel: LibraryPanel) {
-    ({
-      meals: setMealsOpen,
-      catalog: setCatalogOpen,
-      stock: setStockOpen,
-      preferences: setPreferencesOpen,
-      evaluations: setEvaluationsOpen,
-    })[panel](true);
-  }
   // A plan belongs to the revision it was made for.
   const planKey = current ? current.id + ":" + current.revision_id : "";
   // The recipe itself is on screen, not an editor or another panel.
-  const reading =
-    signedIn &&
-    !!current &&
-    !evaluationsOpen &&
-    !preferencesOpen &&
-    !stockOpen &&
-    !catalogOpen &&
-    !mealsOpen &&
-    !images &&
-    !importing &&
-    !interchange &&
-    !document &&
-    !converting &&
-    !historyOpen;
+  const reading = signedIn && !!current && screen.at === "recipes" && !document;
   // Kitchen view hides these rather than unmounting them, so unsaved work stays.
   const kitchen = reading && kitchenView;
   useEffect(() => {
@@ -516,30 +485,30 @@ export function App() {
             {!loaded && !kitchen && (
               <button onClick={() => void run(list)}>Load library</button>
             )}
-            {evaluationsOpen ? (
+            {screen.at === "evaluations" ? (
               <EvaluationPanel
-                onClose={() => setEvaluationsOpen(false)}
+                onClose={() => leave("evaluations")}
                 onUnauthorized={clearSession}
               />
-            ) : preferencesOpen ? (
+            ) : screen.at === "preferences" ? (
               <PreferencesPanel
-                onClose={() => setPreferencesOpen(false)}
+                onClose={() => leave("preferences")}
                 onUnauthorized={clearSession}
               />
-            ) : stockOpen ? (
-              <StockPanel onClose={() => setStockOpen(false)} />
-            ) : mealsOpen ? (
+            ) : screen.at === "stock" ? (
+              <StockPanel onClose={() => leave("stock")} />
+            ) : screen.at === "meals" ? (
               <MealEditor
-                onClose={() => setMealsOpen(false)}
+                onClose={() => leave("meals")}
                 onUnauthorized={clearSession}
                 onOpenRecipe={(id) => {
-                  setMealsOpen(false);
+                  leave("meals");
                   openRecipe(id);
                 }}
               />
-            ) : catalogOpen ? (
+            ) : screen.at === "catalog" ? (
               <CatalogPanel
-                onClose={() => setCatalogOpen(false)}
+                onClose={() => leave("catalog")}
                 onRecipe={(id) =>
                   void run(async () => {
                     const recipe = await request<Recipe>("/recipes/" + id);
@@ -548,48 +517,46 @@ export function App() {
                   })
                 }
               />
-            ) : importing ? (
+            ) : screen.at === "import" ? (
               <ImportWorkspace
-                initialId={importId}
+                initialId={screen.id}
                 onClose={() => {
-                  setImporting(false);
-                  setImportId(null);
+                  leave("import");
                   void run(list);
                 }}
               />
-            ) : images ? (
+            ) : screen.at === "images" ? (
               <ImageReview
-                key={images.id ?? "all"}
-                initialId={images.id}
+                key={screen.id ?? "all"}
+                initialId={screen.id}
                 onUnauthorized={clearSession}
                 onClose={() => {
-                  setImages(null);
+                  leave("images");
                   void run(list);
                 }}
                 onManual={() => openEditor(null)}
                 onRecipe={(id, convert) =>
                   void run(async () => {
                     setCurrent(await request<Recipe>("/recipes/" + id));
-                    setImages(null);
-                    setConverting(convert);
+                    setScreen({ at: convert ? "convert" : "recipes" });
                   })
                 }
               />
-            ) : interchange ? (
+            ) : screen.at === "interchange" ? (
               <InterchangePanel<Recipe>
-                mode={interchange.mode}
-                initialFormat={interchange.format}
-                initialContent={interchange.content}
+                mode={screen.mode}
+                initialFormat={screen.format}
+                initialContent={screen.content}
                 recipeId={current?.id}
                 baseRevision={current?.revision_id}
                 recipeTitle={current?.document.title}
                 requestFn={interchangeRequest}
                 onSaved={async (saved) => {
-                  setInterchange(null);
+                  leave("interchange");
                   setCurrent(saved);
                   void run(list);
                 }}
-                onCancel={() => setInterchange(null)}
+                onCancel={() => leave("interchange")}
               />
             ) : document ? (
               <RecipeEditor
@@ -624,7 +591,7 @@ export function App() {
                 onCancel={discardEditor}
                 onUnauthorized={clearSession}
               />
-            ) : current && converting ? (
+            ) : current && screen.at === "convert" ? (
               <ConversionReview
                 key={current.id}
                 recipe={current}
@@ -632,16 +599,16 @@ export function App() {
                 onClose={() =>
                   void run(async () => {
                     setCurrent(await request<Recipe>("/recipes/" + current.id));
-                    setConverting(false);
+                    leave("convert");
                   })
                 }
                 onApproved={(saved) => {
                   setCurrent(saved);
-                  setConverting(false);
+                  leave("convert");
                   void run(list);
                 }}
               />
-            ) : current && historyOpen ? (
+            ) : current && screen.at === "history" ? (
               <HistoryPanel
                 key={
                   current.id + current.revision_id + String(current.archived)
@@ -649,19 +616,19 @@ export function App() {
                 recipe={current}
                 onChange={(r) => {
                   setCurrent(r);
-                  setHistoryOpen(false);
+                  leave("history");
                   void run(list);
                 }}
                 onRemoved={() => {
                   setCurrent(null);
-                  setHistoryOpen(false);
+                  leave("history");
                   void run(list);
                 }}
-                onClose={() => setHistoryOpen(false)}
+                onClose={() => leave("history")}
                 onOpen={(id) =>
                   void run(async () => {
                     setCurrent(await request<Recipe>("/recipes/" + id));
-                    setHistoryOpen(false);
+                    leave("history");
                   })
                 }
               />
@@ -678,15 +645,16 @@ export function App() {
                   openEditor(current, draft, reason);
                   if (focus !== undefined) setEditFocus(focus);
                 }}
-                onConvert={() => setConverting(true)}
-                onHistory={() => setHistoryOpen(true)}
+                onConvert={() => setScreen({ at: "convert" })}
+                onHistory={() => setScreen({ at: "history" })}
                 onInterchange={(mode, format) =>
                   void run(async () => {
                     const exported = await request<{
                       format: InterchangeFormat;
                       content: string;
                     }>(`/recipes/${current.id}/export?format=${format}`);
-                    setInterchange({
+                    setScreen({
+                      at: "interchange",
                       mode,
                       format: exported.format,
                       content: exported.content,
@@ -696,13 +664,12 @@ export function App() {
                 onImport={(id) => {
                   clearDraft();
                   setCurrent(null);
-                  setImportId(id);
-                  setImporting(true);
+                  setScreen({ at: "import", id });
                 }}
                 onImage={(id) => {
                   clearDraft();
                   setCurrent(null);
-                  setImages({ id });
+                  setScreen({ at: "images", id });
                 }}
                 onLibrary={() => {
                   clearDraft();
@@ -716,21 +683,22 @@ export function App() {
                 recipes={recipes}
                 includeArchived={includeArchived}
                 onArchived={showArchived}
-                onPanel={openPanel}
+                onPanel={(at) => setScreen({ at })}
                 onOpen={openRecipe}
                 onNew={() => openEditor(null)}
                 onImport={() => {
                   clearDraft();
-                  setImporting(true);
+                  setScreen({ at: "import", id: null });
                 }}
                 onImage={() => {
                   clearDraft();
-                  setImages({ id: null });
+                  setScreen({ at: "images", id: null });
                 }}
                 onInterchange={() => {
                   clearDraft();
                   setCurrent(null);
-                  setInterchange({
+                  setScreen({
+                    at: "interchange",
                     mode: "import",
                     format: "yaml",
                     content: "",
