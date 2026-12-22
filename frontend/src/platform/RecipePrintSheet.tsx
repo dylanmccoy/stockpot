@@ -9,6 +9,7 @@ import {
   useEngineeringRenderer,
   type PlanNote,
   type ScaledInput,
+  UNRESOLVED,
 } from "./EngineeringTable";
 import { planNotes } from "./planNotes";
 import type { CookPlanView } from "./RecipeFormat";
@@ -85,7 +86,14 @@ export function RecipePrint({
         <p>Engineering print needs a complete engineering graph.</p>
       )}
       {loading && <p role="status">Loading your cooking plan for print…</p>}
-      {printing && <PrintSheet recipe={recipe} plan={plan} format={format} />}
+      {printing && (
+        <PrintSheet
+          recipe={recipe}
+          plan={plan}
+          planFailed={planFailed}
+          format={format}
+        />
+      )}
     </div>
   );
 }
@@ -93,10 +101,12 @@ export function RecipePrint({
 function PrintSheet({
   recipe,
   plan,
+  planFailed,
   format,
 }: {
   recipe: Recipe;
   plan: CookPlanView | null;
+  planFailed: boolean;
   format: Format;
 }) {
   const doc = recipe.document;
@@ -134,8 +144,9 @@ function PrintSheet({
       <h1>{doc.title}</h1>
       {!plan && (
         <p>
-          Your cooking plan could not load, so this shows the recipe as written
-          and the plan is not applied.
+          Your cooking plan{" "}
+          {planFailed ? "could not load" : "has not loaded yet"}, so this shows
+          the recipe as written and the plan is not applied.
         </p>
       )}
       {plan && !applies && (
@@ -259,18 +270,31 @@ function Traditional({ document: doc, notes, scaled, scale }: SheetProps) {
       };
     }),
   );
-  // Authored allocations with no quantity, fraction or remainder.
+  // A remainder needs a total and known sibling uses. A plan's inputs already
+  // say whether the server could work it out.
+  const uncountable = (lineId: string) => {
+    const uses = actions
+      .flatMap((a) => a.inputs)
+      .filter((i) => i.source === "ingredient" && i.source_id === lineId);
+    return (
+      !graph?.totals.some((t) => t.ingredient_id === lineId) ||
+      uses.filter((i) => i.remainder).length > 1 ||
+      uses.some(
+        (i) =>
+          !i.remainder && i.quantity === undefined && i.fraction === undefined,
+      )
+    );
+  };
   const unresolved = (lineId: string) =>
     actions.flatMap((a) =>
       a.inputs.flatMap((input, position) =>
         input.source === "ingredient" &&
         input.source_id === lineId &&
-        input.quantity === undefined &&
-        input.fraction === undefined &&
-        !input.remainder
+        (r.amount(a, input, position) === UNRESOLVED ||
+          (!scaled && input.remainder && uncountable(lineId)))
           ? [
               <div key={a.id + ":" + position}>
-                Amount unresolved · {a.label}
+                {UNRESOLVED} · {a.label}
               </div>,
             ]
           : [],
@@ -308,7 +332,7 @@ function Traditional({ document: doc, notes, scaled, scale }: SheetProps) {
                     {x.text} to {x.user.label}
                   </div>
                 ))}
-              {unresolved(line.id!)}
+              {!omitted && unresolved(line.id!)}
             </>
           );
         }}

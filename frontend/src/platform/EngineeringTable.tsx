@@ -43,6 +43,8 @@ const KIND_TEXT: Record<Kind, string> = {
   rest: "Rest",
   finish: "Finish",
 };
+/** What paper says for an allocation with no known amount. */
+export const UNRESOLVED = "Amount unresolved";
 const DURATION =
   /\d\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)\b|overnight/i;
 
@@ -168,7 +170,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     quantityControl,
     print,
   } = props;
-  const unknown = print ? "Amount unresolved" : "amount unknown";
+  const unknown = print ? UNRESOLVED : "amount unknown";
   const graph: Engineering | undefined = doc.engineering ?? undefined;
   const pendingFocus = useRef<string | null>(null);
 
@@ -753,6 +755,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     renderAction,
     renderIngredientHeader,
     renderLoose,
+    amount,
     reserveAmount,
     links,
     lineText,

@@ -339,6 +339,95 @@ test("engineering print names an omission, a rest and a linked use without color
   expect(sheet).toHaveTextContent("800 g · Ragù · sauce");
 });
 
+/** The draft carbonara's flour-like line, with the remainder uses given. */
+function draftRemainders(uses: number, total: boolean) {
+  const draft = carbonara();
+  const graph = draft.document.engineering!;
+  graph.complete = false;
+  graph.totals = total ? graph.totals : [];
+  if (uses > 1)
+    graph.actions[1].inputs.push({
+      source: "ingredient",
+      source_id: "spaghetti",
+      remainder: true,
+    });
+  return draft;
+}
+
+test.each([
+  ["two remainder uses", 2, true],
+  ["no declared total", 1, false],
+])("a draft graph labels a remainder with %s", async (_name, uses, total) => {
+  mockServer("traditional");
+  const { sheet } = await printed(draftRemainders(uses, total));
+  expect(
+    within(sheet).getByText("200 g spaghetti").closest("li"),
+  ).toHaveTextContent("Amount unresolved · Boil pasta");
+});
+
+test("a draft remainder the plan cannot resolve is labelled", async () => {
+  mockServer("traditional", {
+    ...scaledTwice,
+    engineering_inputs: [
+      {
+        action_id: "a-boil",
+        source: "ingredient",
+        source_id: "spaghetti",
+        resolved_quantity: null,
+      },
+    ],
+  });
+  const { sheet } = await printed(draftRemainders(1, true));
+  expect(
+    within(sheet).getByText("200 g spaghetti").closest("li"),
+  ).toHaveTextContent("Amount unresolved · Boil pasta");
+});
+
+test("a resolvable single remainder carries no unresolved label", async () => {
+  mockServer("traditional");
+  const { sheet } = await printed(draftRemainders(1, true));
+  expect(
+    within(sheet).getByText("200 g spaghetti").closest("li"),
+  ).not.toHaveTextContent("unresolved");
+});
+
+test("an unresolved line prints the label with no number beside it", async () => {
+  mockServer("traditional");
+  const { sheet } = await printed(carbonara());
+  expect(
+    within(sheet).getByText("black pepper").closest("li"),
+  ).toHaveTextContent(/^black pepperAmount unresolved · Whisk yolks$/);
+  expect(
+    vi.mocked(request).mock.calls.every((c) => !c[1] || c[1] === "GET"),
+  ).toBe(true);
+});
+
+test("an omitted ingredient is not called unresolved", async () => {
+  mockServer("traditional", {
+    ...scaledTwice,
+    requirements: [
+      requirement("pepper", "pepper", "pepper", { included: false }),
+    ],
+  });
+  const { sheet } = await printed(carbonara());
+  const line = within(sheet).getByText("black pepper").closest("li");
+  expect(line).toHaveTextContent("Plan: Omitted");
+  expect(line).not.toHaveTextContent("unresolved");
+});
+
+test("printing before the plan arrives does not claim it failed", async () => {
+  vi.mocked(request).mockImplementation(() => new Promise(() => {}));
+  render(
+    <RecipeFormat recipe={plain()} onUnauthorized={() => {}}>
+      {() => <p>Prose</p>}
+    </RecipeFormat>,
+  );
+  act(() => void window.dispatchEvent(new Event("beforeprint")));
+  const sheet = document.querySelector("[data-print-sheet]");
+  expect(sheet).toHaveTextContent("has not loaded yet");
+  expect(sheet).not.toHaveTextContent("could not load");
+});
+
 test("the sheet is gone when printing ends", async () => {
   mockServer("traditional");
   await printed(plain());

@@ -52,6 +52,12 @@ function carbonara() {
     line("spaghetti", "200 g spaghetti", "spaghetti", "200", "g"),
     line("yolks", "80 g egg yolks", "egg yolks", "80", "g"),
     line("parm", "50 g parmesan", "parmesan", "50", "g"),
+    {
+      id: "temp:pepper",
+      text: "black pepper",
+      group: null as string | null,
+      interpretation: undefined as never,
+    },
   ];
   ingredients[1].group = ingredients[2].group = "temp:sauce";
   return {
@@ -89,7 +95,11 @@ function carbonara() {
           ],
         }),
         act("whisk", "Whisk sauce", "whisk", {
-          inputs: [take("yolks"), take("parm")],
+          inputs: [
+            take("yolks"),
+            take("parm"),
+            { source: "ingredient", source_id: "temp:pepper" },
+          ],
           outputs: [{ id: "sauce", label: "Sauce" }],
         }),
         act("emulsify", "Emulsify sauce", "emulsify", {
@@ -386,6 +396,13 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
   );
   await expect(sheet.locator(".in-trace, [data-traced]")).toHaveCount(0);
   await expect(sheet).toContainText("80 g egg yolks");
+  // The pepper has no known amount: it is labelled, with no number and no demand.
+  await expect(sheet.locator("th", { hasText: "black pepper" })).toContainText(
+    "Amount unresolved · Whisk sauce",
+  );
+  await expect(
+    sheet.locator("th", { hasText: "black pepper" }).locator("li"),
+  ).toHaveText("Amount unresolved · Whisk sauce");
   await expect(sheet).toContainText("Pasta water · 300 ml");
   await expect(sheet).toContainText("Pasta water from Boil spaghetti · 300 ml");
   if (shots)

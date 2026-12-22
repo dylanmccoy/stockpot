@@ -145,11 +145,8 @@ html[data-kitchen] .print-controls {
     margin: 2pt 0;
   }
 
-  .print-sheet :is(.engineering-cell p > span, li > span[data-omitted]) {
+  /* Reference and tag spans sit against the text before them. */
+  .print-sheet :is(.engineering-cell p, .engineering-table li) > span {
     margin-inline-start: 0.3em;
-  }
-
-  .print-sheet li > span[data-omitted] {
-    margin-inline-start: 0;
   }
 }
