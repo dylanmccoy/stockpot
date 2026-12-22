@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `d6f2462`, **52 of 90 tickets merged**. None is in progress, 32 tickets are planned and six are deferred. **[P07B](P07B.md), [P23A2](P23A2.md), [E03A3](E03A3.md) and [E05B](E05B.md) are ready.**
+At `origin/main` `6454abc`, **53 of 90 tickets merged**. None is in progress, 31 tickets are planned and six are deferred. **[P23A2](P23A2.md), [E03A3](E03A3.md) and [E05B](E05B.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -96,7 +96,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P20 — Resume queued local inference](P20.md) | P02 | Merged · #182 · `4c3f0c4` |
 | [P21A — Run bounded verification policies](P21A.md) | P20, P09 | Merged · #187 · `d66072c` |
 | [P21B — Expand context, retries and supplemental notes](P21B.md) | P21A | Merged · #189 · `7069545` |
-| [P07B — Regenerate one import stage](P07B.md) | P07A2, P21B, F04, F05 | Planned |
+| [P07B — Regenerate one import stage](P07B.md) | P07A2, P21B, F04, F05 | Merged · #237 · `6454abc` |
 | [P22A1a — Persist and claim owned jobs](P22A1a.md) | P21B | Merged · #195 · `3bedcb0` |
 | [P22A1b — Run owned jobs alongside imports](P22A1b.md) | P22A1a, F04, F05 | Merged · #208 · `61befe9` |
 | [P22A2 — Review ranked food candidates](P22A2.md) | P22A1b, P14 | Merged · #224 · `ca70598` |
