@@ -8,7 +8,12 @@ const webUrl = "http://127.0.0.1:" + webPort;
 
 export default defineConfig({
   testDir: "./platform-e2e",
-  use: { baseURL: webUrl, browserName: "chromium" },
+  use: {
+    baseURL: webUrl,
+    browserName: "chromium",
+    // CI uploads these. No retries, so a flaky journey still fails and gets fixed.
+    trace: process.env.CI ? "retain-on-failure" : "off",
+  },
   webServer: [
     {
       command:

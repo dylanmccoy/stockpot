@@ -332,6 +332,60 @@ test("a late 401 from an earlier session neither signs out nor alarms the next p
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("kitchen view opens and closes while another request is unanswered", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const recipe = { id: "r1", revision_id: "rev1", number: 1,
+    document: { version: 1, title: "Soup", ingredients: [], steps: [{ id: "s", text: "Simmer." }] } };
+  const json = (body: unknown) => Promise.resolve({ ok: true, json: async () => body });
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url === "/api/recipes") return json([recipe]);
+    if (url === "/api/recipes/r1") return json(recipe);
+    if (url.includes("/export")) return new Promise(() => {});
+    if (url.includes("kitchen-view"))
+      return json({ version: 0, density: "comfortable", text_size: 100, theme: "light", monochrome: false });
+    return json({ version: 0, format: "traditional" });
+  }));
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(await screen.findByRole("button", { name: "Soup" }));
+  await user.click(await screen.findByText("⋯ More recipe actions"));
+  await user.click(screen.getByRole("button", { name: "Edit YAML / JSON" }));
+  expect(screen.getByRole("button", { name: "Library" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Kitchen view" }));
+  expect(screen.queryByRole("button", { name: "Library" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Exit kitchen view" }));
+  expect(screen.getByRole("button", { name: "Kitchen view" })).toHaveFocus();
+});
+
+test("a panel that replaces the recipe ends kitchen view", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const recipe = { id: "r1", revision_id: "rev1", number: 1,
+    document: { version: 1, title: "Soup", ingredients: [], steps: [{ id: "s", text: "Simmer." }] } };
+  const json = (body: unknown) => ({ ok: true, json: async () => body });
+  let exported = () => {};
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.includes("/export"))
+      return new Promise((resolve) => { exported = () => resolve(json({ format: "yaml", content: "" })); });
+    if (url === "/api/recipes") return Promise.resolve(json([recipe]));
+    if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
+    if (url.includes("kitchen-view"))
+      return Promise.resolve(json({ version: 0, density: "comfortable", text_size: 100, theme: "light", monochrome: false }));
+    return Promise.resolve(json({ version: 0, format: "traditional" }));
+  }));
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(await screen.findByRole("button", { name: "Soup" }));
+  await user.click(await screen.findByText("⋯ More recipe actions"));
+  await user.click(screen.getByRole("button", { name: "Edit YAML / JSON" }));
+  await user.click(screen.getByRole("button", { name: "Kitchen view" }));
+  await act(async () => exported());
+  await user.click(await screen.findByRole("button", { name: /Cancel|Close/ }));
+  expect(screen.getByRole("button", { name: "Kitchen view" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Library" })).toBeVisible();
+});
+
 test("promotion saves an unsaved draft first and previews that revision", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const document = {

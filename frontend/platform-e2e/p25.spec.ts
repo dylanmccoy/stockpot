@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 test("learning controls retain explicit units after a keyboard reset on a phone", async ({
   page,
@@ -9,7 +10,7 @@ test("learning controls retain explicit units after a keyboard reset on a phone"
   await page.getByLabel("Username").fill("p25_" + Date.now());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
@@ -22,17 +23,13 @@ test("learning controls retain explicit units after a keyboard reset on a phone"
     });
     expect(saved.ok()).toBeTruthy();
   }
-  await page
-    .getByRole("button", { name: "Learning preferences" })
-    .press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Learning preferences" }));
   await page.getByLabel("Capability").selectOption("display.personal_units");
   await expect(page.getByText("Saved personal units")).toBeVisible();
-  await page.getByRole("button", { name: "Replay rule" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Replay rule" }));
   await expect(page.getByLabel("Replay comparison")).toBeVisible();
-  await page
-    .getByRole("button", { name: "Reset personal.units" })
-    .press("Enter");
-  await page.getByRole("button", { name: "Confirm reset" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Reset personal.units" }));
+  await pressEnter(page.getByRole("button", { name: "Confirm reset" }));
   await expect(page.getByText("Saved personal units")).toBeVisible();
   await page.getByRole("checkbox", { name: "Enable learning" }).uncheck();
   await expect(
@@ -41,16 +38,14 @@ test("learning controls retain explicit units after a keyboard reset on a phone"
   await expect(
     page.getByRole("button", { name: "Export learning" }),
   ).toBeEnabled();
-  await page.getByRole("button", { name: "Export learning" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Export learning" }));
   await expect(page.getByRole("link", { name: "Download JSON" })).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
   await expect(
     page.getByRole("button", { name: "Learning preferences" }),
   ).toBeEnabled();
-  await page
-    .getByRole("button", { name: "Learning preferences" })
-    .press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Learning preferences" }));
   await page.getByLabel("Capability").selectOption("display.personal_units");
   await expect(
     page.getByRole("checkbox", { name: "Enable learning" }),

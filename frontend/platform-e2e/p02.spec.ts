@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 test("capture, correct, resume and approve inert pasted HTML", async ({
   page,
@@ -42,8 +43,7 @@ test("phone keyboard upload rejects invalid input and preserves incomplete revie
   await page.getByLabel("Username").fill("phone_" + Date.now());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).focus();
-  await page.keyboard.press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Upload HTML").setInputFiles({
     name: "invalid.html",
