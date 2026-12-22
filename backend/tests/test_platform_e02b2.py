@@ -15,7 +15,7 @@ from tests.test_platform_e02a3 import snapshot
 URL = "/api/preferences/diagram-layout"
 ROWS = ["heat", "flour", "sugar", "egg", "milk", "lemon"]
 WIDTHS = {"wet": 14, "dry": 14, "heat": 14, "zest": 20, "cook": 20}
-# The only records of a layout save: the layout, its observations and its receipt.
+# The only records of a layout save: the layout, its observations and its saved reply.
 EFFECTS = ("recipe_diagram_layouts", "observations", "learning_observation_order", "sqlite_sequence", "operations")
 INGREDIENTS = {"egg": "1 egg", "milk": "250 ml milk", "flour": "125 g flour", "sugar": "20 g sugar",
                "lemon": "1 lemon"}
@@ -297,7 +297,7 @@ def test_removing_and_restoring_an_action_leaves_history_and_the_layout(alice, p
     assert "heat" not in fitted["rows"] and "heat" not in fitted["widths"]
 
 
-def test_permanent_removal_deletes_layouts_and_retires_their_receipts(alice, recipe, path):
+def test_permanent_removal_deletes_layouts_and_retires_their_replies(alice, recipe, path):
     assert alice.save(recipe).status_code == 200
     url = "/api/recipes/" + recipe["id"]
     change = {"base_revision": recipe["revision_id"]}

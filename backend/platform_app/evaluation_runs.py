@@ -45,7 +45,7 @@ METRICS = {
 
 
 class RunRequest(BaseModel):
-    """Names are checked after the receipt, so a reused key with another name conflicts."""
+    """Names are checked after the saved reply, so a reused key with another name conflicts."""
     model_config = ConfigDict(extra="forbid", strict=True)
     operation_id: str = Field(min_length=1, max_length=128)
     manifest_id: str = Field(min_length=1, max_length=128)
@@ -53,7 +53,7 @@ class RunRequest(BaseModel):
 
 
 class LiveRequest(BaseModel):
-    """One explicit live run. Names are checked after the receipt, as for an offline one."""
+    """One explicit live run. Names are checked after the saved reply, as for an offline one."""
     model_config = ConfigDict(extra="forbid", strict=True)
     operation_id: str = Field(min_length=1, max_length=128)
     manifest_id: str = Field(min_length=1, max_length=128)
@@ -187,7 +187,7 @@ def reconcile(engine, household_id):
 
 
 def start(engine, actor, payload):
-    """Reserve the run with its receipt, then replay it in this request only."""
+    """Reserve the run with its saved reply, then replay it in this request only."""
     selection = {"manifest_id": payload.manifest_id, "baseline": payload.baseline}
     registered = payload.manifest_id in MANIFESTS and payload.baseline in evaluation.BASELINES
     frozen = None

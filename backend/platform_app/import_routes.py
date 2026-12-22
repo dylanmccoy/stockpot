@@ -10,7 +10,7 @@ from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
     Approval, Candidate, Correction, Review, capture, delete_import, existing_url_matches, list_imports,
-    read_import, record_url_failure, review, select_candidate, source_bytes, url_receipt,
+    read_import, record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
 from platform_app.public_url import FetchError, destination, fetch_public
 from platform_app.recipes import StrictModel
@@ -59,7 +59,7 @@ def install(app, authenticate, engine, path, inference):
         try:
             url, _, _ = destination(payload.url)
             identity = ["url", url, payload.decision]
-            prior = url_receipt(engine, actor, payload.operation_id, identity)
+            prior = saved_url_reply(engine, actor, payload.operation_id, identity)
             if prior:
                 return prior
             if payload.decision is None:

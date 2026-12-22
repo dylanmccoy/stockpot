@@ -228,7 +228,7 @@ def test_malformed_redirect_and_truncated_response(monkeypatch):
         public_url.fetch_public("https://example.org")
 
 
-def test_known_redirect_recovery_and_failure_receipts(tmp_path, monkeypatch):
+def test_known_redirect_recovery_and_recorded_failures(tmp_path, monkeypatch):
     calls = []
     def fetch(url):
         calls.append(url)

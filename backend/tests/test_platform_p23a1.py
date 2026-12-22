@@ -361,7 +361,7 @@ def test_same_key_race_launches_once(platform, monkeypatch):
     assert rows(platform, "evaluation_runs", "operations") == {"evaluation_runs": 1, "operations": 1}
 
 
-def test_failed_receipt_leaves_no_run_or_launch(platform, monkeypatch):
+def test_failure_saving_the_reply_leaves_no_run_or_launch(platform, monkeypatch):
     alice = platform.register("alice")
     children = Children(monkeypatch)
 

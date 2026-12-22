@@ -225,7 +225,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     selected = baseline["evidence"].get("selected", 0)
     identity = ["url", url, "recheck"]
     with read_transaction(engine) as connection:
-        # An unchanged source stores no operation receipt, so refuse a key used elsewhere before the download.
+        # An unchanged source saves no reply, so refuse a key used elsewhere before the download.
         operations.prior(connection, actor, payload.operation_id, "import.capture", identity)
     try:
         raw, media, final_url = fetch(url)
@@ -297,10 +297,10 @@ def merge(engine, actor, import_id, payload):
             action="recipe.refresh_merged", source=recipe_id, revision=saved["revision_id"],
             result=outcome, choice="deliberate"))
         return {**read_import(connection, actor, import_id), "outcome": outcome}
-    receipt = operation(engine, actor, payload.operation_id, "import.merge",
-                        operations.sent(payload, import_id=import_id), action)
+    reply = operation(engine, actor, payload.operation_id, "import.merge",
+                      operations.sent(payload, import_id=import_id), action)
     # Replays return the original outcome with the saved head as it stands now.
-    if receipt.get("recipe_id") is None:  # permanently removed since the original response
-        return receipt
+    if reply.get("recipe_id") is None:  # permanently removed since the original response
+        return reply
     with read_transaction(engine) as connection:
-        return {**receipt, "recipe": read_recipe(connection, actor, receipt["recipe_id"])}
+        return {**reply, "recipe": read_recipe(connection, actor, reply["recipe_id"])}

@@ -808,12 +808,12 @@ def test_a_draft_built_on_an_answer_another_screen_set_aside(bench):
     assert set(actions(bench.proposed(review, graph(review)))) == {"Melt", "Stir"}
 
 
-def test_a_save_without_drafted_from_keeps_its_receipt_fingerprint(bench):
+def test_a_save_without_drafted_from_keeps_its_fingerprint(bench):
     review = bench.open()
     body = {"operation_id": "save-once", "version": 1, "document": review["document"]}
     assert bench.alice.patch(f"/api/conversions/{review['id']}", json=body).status_code == 200
     stored = bench.rows("SELECT payload_hash FROM operations WHERE operation_id = 'save-once'")[0]["payload_hash"]
-    assert stored == fixtures.receipt_hash("conversion.change", {"version": 1, "document": review["document"]},
+    assert stored == fixtures.request_hash("conversion.change", {"version": 1, "document": review["document"]},
                                            conversion_id=review["id"])
 
 

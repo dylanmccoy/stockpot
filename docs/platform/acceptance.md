@@ -59,7 +59,7 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 | S5 | Retriable writes | Replaying an identical operation after a lost reply returns the original result even if the base version advanced. |
 | S6 | Retriable writes | Reusing the same key with changed input returns 409. |
 | S7 | Concurrent writes | Two devices submitting the same operation commit one set of effects. |
-| S8 | Multi-step writes | Failure after the first write rolls back every effect, including observations and receipts. |
+| S8 | Multi-step writes | Failure after the first write rolls back every effect, including observations and saved replies. |
 | S9 | Household observations | Each deliberate action covered by the [observation contract](spec.md#learning-without-maintenance) records one event per effect across retries. |
 | S10 | Review and preview | Unconfirmed choices leave authoritative records unchanged except explicitly saved drafts or reviews. |
 | S11 | Generated results | A result identifies its frozen inputs and versions. |

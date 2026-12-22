@@ -689,14 +689,14 @@ def test_sourcing_survives_reopen_restart_and_restore(tmp_path):
             assert len(rows(again, "SELECT * FROM stock_balances")) == 1
 
 
-def test_old_receipts_and_lost_replies_replay(platform):
+def test_old_and_lost_replies_replay(platform):
     client = platform.register()
     food_id, red, dinner, filling, top, choices = confirmed(client)
     # A client from before sourcing existed sends only E04B's six choice fields.
     old_choices = [{**chosen(filling, red), "separate": False, "selections": {}, "measurement_context": ""}]
     body = {"operation_id": "old", "revision_id": dinner["revision_id"], "version": 0, "scale": "1",
             "selections": {}, "checked": None, "component_choices": old_choices}
-    fingerprint = fixtures.receipt_hash("cook_plan.save", {
+    fingerprint = fixtures.request_hash("cook_plan.save", {
         key: value for key, value in body.items() if key != "operation_id"}, recipe_id=dinner["id"])
     first = client.put(plan_url(dinner), json=body)
     assert first.status_code == 200, first.text

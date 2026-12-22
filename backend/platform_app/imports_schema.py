@@ -1,4 +1,4 @@
-"""Captured sources, import drafts and their receipts."""
+"""Captured sources, imports and their drafts."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(

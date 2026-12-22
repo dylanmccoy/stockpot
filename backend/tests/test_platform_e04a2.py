@@ -316,7 +316,7 @@ def opened(client, identity):
 
 
 def promoted(client, parent=None, **changes):
-    """Save the fixture's promotion and return the receipt, the parent and the child."""
+    """Save the fixture's promotion and return the reply, the parent and the child."""
     parent = parent or recipe(client, document=lasagna())
     response = promote(client, parent, **changes)
     assert response.status_code == 201, response.text
@@ -445,7 +445,7 @@ def test_two_devices_promote_once(platform, keys):
     assert sorted(r["number"] for r in recipes) == [1, 2]
 
 
-def test_a_failure_on_the_receipt_leaves_nothing(platform):
+def test_a_failure_saving_the_reply_leaves_nothing(platform):
     client = platform.register()
     parent = recipe(client, document=lasagna())
     digest = preview(client, parent).json()["preview_digest"]

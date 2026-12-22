@@ -62,7 +62,7 @@ still be met.
 
 After [both queues](tickets/README.md#foundation) merge, use F01's shared
 examples, F02's isolated fixtures and F03's current schema for each applicable
-ticket. Follow F05's receipt and registration pattern where the operation
+ticket. Follow F05's saved reply and registration pattern where the operation
 has the same semantics. Keep specialized completion keys and owner checks.
 Use F04 to check dependencies and evidence. Reviewers still judge the results.
 
@@ -165,7 +165,7 @@ Apply only the sections below that the change touches.
   markers, and reject different input under the same key.
 - For a new operation, recheck ownership, version and mutable constraints
   inside the transaction. Pass the same connection to helpers. Commit the
-  effects, receipt and [observations](spec.md#learning-without-maintenance)
+  effects, saved reply and [observations](spec.md#learning-without-maintenance)
   together. Use a stable event key per effect. Unknown alternatives are
   `null`, a known empty set is `[]`. The transaction context owns rollback.
 - For edits, preserve stable IDs and immutable history. Keep display changes
@@ -216,14 +216,14 @@ To add another action in the same feature, keep both entry points unchanged.
    It adds the key and keeps it until the server accepts or refuses the save.
    Report a subsequent refresh failure separately from the save.
 
-Every new write uses `operations.run`. Rules for operation receipts:
+Every new write uses `operations.run`. Rules for saved replies:
 
 - The same request means the same action, URL records and fields the client
   **sent**. A field added later needs no special case.
 - A save made inside another write calls `write_recipe` or `persist_document`
-  with that write's key. It stores no receipt of its own.
+  with that write's key. It saves no reply of its own.
 - Work done before the transaction, such as reading a file, looks for a saved
-  response first with `operations.prior`.
+  reply first with `operations.prior`.
 - `about` lists the records whose removal must erase the reply. List every recipe
   the reply names, or the write contract fails. Removal calls `operations.forget`.
 - Meal completion keys stay separate.

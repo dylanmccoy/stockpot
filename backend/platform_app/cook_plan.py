@@ -70,7 +70,7 @@ class ComponentChoice(Strict):
 
     def data(self):
         """The choice as stored and returned. Default sourcing fields are left out,
-        so plans and receipts from before them keep their shape."""
+        so plans and saved replies from before them keep their shape."""
         fields = type(self).model_fields
         return self.model_dump(exclude={name for name in prepared_stock.CHOICE_FIELDS
                                         if getattr(self, name) == fields[name].default})

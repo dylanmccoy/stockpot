@@ -377,7 +377,7 @@ def save_recipe(engine, actor, payload, recipe_id=None):
 
 
 def write_recipe(connection, actor, payload, recipe_id=None, *, restore_revision=None, copied=False):
-    """Save a recipe as part of a write that owns the key and its receipt."""
+    """Save a recipe as part of a write that owns the key and its saved reply."""
     current = None
     if recipe_id:
         current = read_recipe(connection, actor, recipe_id)

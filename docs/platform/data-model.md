@@ -15,7 +15,7 @@ generates the other indexes from primary and unique keys. They follow the table 
 Each row names its [platform](../../backend/platform_app) module.
 [F03](tickets/F03.md) moved each owner's SQL into that feature's `*_schema` module.
 See the [owner map](../../backend/platform_app/AGENTS.md#schema-owners).
-Every operation receipt stores an actor, operation ID, request hash, original response
+Every saved reply stores an actor, operation ID, request hash, original response
 and the records it is about. [Six feature stores](../../.scratch/operation-receipts/spec.md)
 merged into `operations` after that baseline, so 45 of the 51 tables remain.
 
@@ -27,7 +27,7 @@ merged into `operations` after that baseline, so 45 of the 51 tables remain.
 | `sessions` | — | `main.py` | Expiring login token hash → user |
 | `recipes` | — | `recipes.py` | Household head, archive state and fork source revision |
 | `revisions` | — | `recipes.py` | Immutable numbered document, parent, author and reason |
-| `operations` | — | `operations.py` | One operation receipt per client write, with the records whose removal erases its reply |
+| `operations` | — | `operations.py` | One saved reply per client write, with the records whose removal erases it |
 | `observations` | — | `observations.py` | Versioned event per actor, operation and effect key |
 | `purge_authorizations` | — | `history.py` | Temporary revision deletion gate |
 | `source_blobs` | — | `imports.py` | Compressed bytes per household and uncompressed digest |
@@ -138,7 +138,7 @@ brings back the base of that version. The request is an `owned_jobs` row with
 owner `conversion`, the review ID, task `graph-conversion` and the review
 `version` as `input_version`. POST `/api/conversions/{id}/generate`,
 `/generate/cancel` and `/availability` drive it. A review view adds
-`generation`, `generated` (the current base) and, outside the stored receipt,
+`generation`, `generated` (the current base) and, outside the saved reply,
 `local`. An answer applies only while the review, its version, its source and
 the recipe head are unchanged. A disagreement is a conflict whose ID starts
 `generated:` and ends with `#` and a digest of the generated value. It is not
@@ -246,7 +246,7 @@ examples happen to use the same string.
 | [E08A1a](tickets/E08A1a.md) relative tasks | Each frozen household session graph → many tasks. Scope by dish occurrence or shared batch, then action ID or traditional step ID | E08A1b uses pinned prerequisites, handoffs and cues. Preserve unknown timing for steps without actions | Derived from a single snapshot version. Discard solver output on input change |
 | [E08A1b](tickets/E08A1b.md) schedule | Household session + scoped task → dated active and passive intervals | E08A2, E08B and resumed devices read the pinned graph, preserve running deadlines and show uncertainty | Check session version on save. Replace unfinished schedule only. Remove with session |
 | [E09A](tickets/E09A.md) meal review | Household session and reviewing actor → pending review of pinned batches, revisions and proposed deductions | E09A and E09B compare live stock and accept edits without deducting on preview | Bind to session version, recheck stock at completion. Protect revisions until review is discarded or superseded by history |
-| [E09A](tickets/E09A.md) completion | Household session + completion ID → one receipt. Unique session + batch across actors → at most one recording | E09B, cook history and stock read effects and dish shares. Reuse P19 deduction logic, clamp at zero and skip unapproved estimates | Check replay before session version. Keep immutable results, stock change IDs and revision references after close |
+| [E09A](tickets/E09A.md) completion | Household session + completion ID → one saved reply. Unique session + batch across actors → at most one recording | E09B, cook history and stock read effects and dish shares. Reuse P19 deduction logic, clamp at zero and skip unapproved estimates | Check replay before session version. Keep immutable results, stock change IDs and revision references after close |
 | [E09B](tickets/E09B.md) partial output | Recorded batch → one conserved split and zero or one approved retained credit in household stock | Remaining review, history and future stock checks skip recorded raw inputs. Fresh handoff creates no credit | Session and stock versions. Retain partial receipts and shares through final completion. Corrections preserve original ledger |
 | [P13A2a](tickets/P13A2a.md) catalog | Household + retired food → one active successor path, many sources may converge | Live consumers below. Reject loops, missing targets and foreign IDs. Test-only seeds until P13A2b | Per-edge version. Retain chain and original labels while referenced, including history |
 | [P13A2b](tickets/P13A2b.md) merge | Household merge ID → actor, decisions, prior bindings, transfers and redirect | P13 recovery and audit use original contributions. Recompute reviewed impact, keep incompatible buckets separate | Reject stale digest. Keep resulting versions and immutable evidence through reversal |
@@ -267,10 +267,10 @@ one (batch b1, action mix). Timers have their own identity even on that action.
   reference locally. Recheck nested references. Reject incompatible, unlinked,
   archived or unknown-yield paths for new expansion until reviewed. Do not infer
   equivalence or invert one-way evidence.
-- For writes, check the actor's receipt before stale versions. Identical retries
-  return the saved result. Changed key payload, digest drift or stale version
+- For writes, check the actor's saved reply before stale versions. Identical retries
+  return it. Changed key payload, digest drift or stale version
   returns 409 with edits available for review. A second key cannot reuse a recorded
-  batch. Commit stock, observations, history, session and receipt together or roll
+  batch. Commit stock, observations, history, session and saved reply together or roll
   back all of them. Only deliberate choices provide deliberate evidence. Provisional
   allocation, redirects, suggestions and fixture replay never do.
 - [History dependencies](../../backend/platform_app/history.py) currently rechecks
@@ -278,7 +278,7 @@ one (batch b1, action mix). Timers have their own identity even on that action.
   Variants, retained parent links including historical revisions, plans, pending
   cook reviews, cook records, grocery lists, open conversions and prompt exchanges
   block removal. Closed conversions go with the recipe, as do view overrides.
-  Detach imports, preserve source bytes and suppress resurrection from receipts.
+  Detach imports, preserve source bytes and suppress resurrection from saved replies.
   Keep original evidence readable until authorized removal releases its final
   eligible reference. Extend both preview and commit checks for saved paths, meals,
   meal grocery snapshots, active sessions, pending meal reviews and completion
@@ -287,7 +287,7 @@ one (batch b1, action mix). Timers have their own identity even on that action.
 - [Staged recovery](../../backend/platform_app/backup.py) must preserve households
   and memberships, every ID and link above, revision JSON and edits, private settings,
   source metadata and bytes, import attempts, owner jobs with budgets and remote
-  IDs, stock balances and history, receipts, observation order and learning state.
+  IDs, stock balances and history, saved replies, observation order and learning state.
   Restore both list owner shapes and their receipts, snapshot contributions,
   pending meal reviews, session pins, scoped tasks, timer IDs and deadlines,
   completion shares, grants, redirects and frozen runs as each ships.
