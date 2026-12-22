@@ -2,7 +2,13 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { PromoteGroup } from "./PromoteGroup";
-import { request, RequestError, type Document, type Recipe } from "./api";
+import {
+  request,
+  RequestError,
+  SessionChangedError,
+  type Document,
+  type Recipe,
+} from "./api";
 import type * as Api from "./api";
 
 vi.mock("./api", async (original) => ({
@@ -236,6 +242,7 @@ test("a conflict keeps every entry and offers the latest revision", async () => 
   const user = userEvent.setup();
   const { onReload, onPromoted } = panel();
   await choose(user);
+  await user.type(screen.getByLabelText("New recipe title"), " base");
   await user.click(button("Preview promotion"));
   await user.click(
     await screen.findByRole("button", {
@@ -249,12 +256,41 @@ test("a conflict keeps every entry and offers the latest revision", async () => 
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Recipe changed");
   expect(screen.getByLabelText("Steps: Make the sauce")).toBeChecked();
+  expect(screen.getByLabelText("New recipe title")).toHaveValue(
+    "Make the sauce base",
+  );
+  expect(screen.getByLabelText("Promoted yield amount")).toHaveValue("400");
   expect(
     screen.getByText(/Layer takes 400 g of the promoted output/),
   ).toBeVisible();
   expect(onPromoted).not.toHaveBeenCalled();
   await user.click(button("Load the latest revision"));
   expect(onReload).toHaveBeenCalled();
+});
+
+test("a save answered after the sign-in changed updates nothing", async () => {
+  const user = userEvent.setup();
+  const { onRun, onPromoted } = panel();
+  // As `run` in the app does, drop an outcome that belongs to nobody on screen.
+  onRun.mockImplementation(async (action) =>
+    action().catch((e) => {
+      if (!(e instanceof SessionChangedError)) throw e;
+    }),
+  );
+  await choose(user);
+  await user.click(button("Preview promotion"));
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Use the promoted output in Layer",
+    }),
+  );
+  await screen.findByRole("region", { name: "Proposed recipe" });
+  vi.mocked(request).mockRejectedValue(new SessionChangedError());
+
+  await user.click(button("Promote group"));
+
+  expect(onPromoted).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("unsaved changes are saved first and the saved revision is previewed", async () => {

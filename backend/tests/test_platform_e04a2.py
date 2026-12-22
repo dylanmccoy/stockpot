@@ -639,7 +639,7 @@ def test_promoted_use_survives_edit_but_copy_needs_relink(platform):
     saved, parent, child = promoted(client)
     [original] = parent["document"]["components"]
     content = exported(client, parent, "yaml")
-    for private in (child["id"], child["revision_id"], saved["output_id"]):
+    for private in (child["id"], child["revision_id"], saved["output_id"], "tomatoes", STEPS[0]):
         assert private not in content
 
     relabelled = content.replace("label: Sauce\n", "label: Filling\n")
