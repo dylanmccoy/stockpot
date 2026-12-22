@@ -132,6 +132,52 @@ def promote_group_labels(raw):
     return copied
 
 
+def reidentify(document, temp_id, graph_id):
+    """Give a copy that becomes its own recipe new identities, keeping its references together.
+
+    `temp_id` names groups, lines, outputs and uses for normalize to replace.
+    `graph_id` names actions and their results, which normalize keeps as sent.
+    """
+    line_ids = {}
+    for field, groups in (("ingredients", "ingredient_groups"), ("steps", "instruction_groups")):
+        mapping = {}
+        for group in document.get(groups, []):
+            old_id = group["id"]
+            group["id"] = temp_id()
+            mapping[old_id] = group["id"]
+        for line in document.get(field, []):
+            old_id = line["id"]
+            line["id"] = temp_id()
+            line_ids[old_id] = line["id"]
+            if line.get("interpretation"):
+                for requirement in line["interpretation"]["requirements"]:
+                    requirement["id"] = None
+                    for choice in requirement["choices"]:
+                        choice["id"] = None
+            if line.get("group") is not None:
+                line["group"] = mapping[line["group"]]
+    component_links.reissue(document, temp_id)
+    graph = document.get("engineering")
+    if not graph:
+        return
+    action_ids = {a["id"]: graph_id() for a in graph["actions"]}
+    for entry in document.get("components", []):
+        if entry.get("action_id"):
+            entry["action_id"] = action_ids.get(entry["action_id"], entry["action_id"])
+    output_ids = {o["id"]: graph_id() for a in graph["actions"] for o in a["outputs"]}
+    for total in graph["totals"]:
+        total["ingredient_id"] = line_ids.get(total["ingredient_id"], total["ingredient_id"])
+    for action in graph["actions"]:
+        action["step_id"] = line_ids.get(action["step_id"], action["step_id"])
+        action["id"] = action_ids[action["id"]]
+        action["prerequisites"] = [action_ids.get(i, i) for i in action["prerequisites"]]
+        for output in action["outputs"]:
+            output["id"] = output_ids[output["id"]]
+        for item in action["inputs"]:
+            mapping = line_ids if item["source"] == "ingredient" else output_ids
+            item["source_id"] = mapping.get(item["source_id"], item["source_id"])
+
+
 def normalize(document, previous):
     result = document.model_dump()
     result["title"] = result["title"].strip()

@@ -30,6 +30,7 @@ import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 import { ConversionReview } from "./ConversionReview";
 import { ComponentLinks, ComponentSummary } from "./ComponentLinks";
+import { PromoteGroup } from "./PromoteGroup";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
 type PendingSave = { signature: string; id: string; payload?: RecipeSavePayload };
@@ -71,6 +72,7 @@ export function App() {
   const [current, setCurrent] = useState<Recipe | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [latest, setLatest] = useState<Recipe | null>(null);
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(() => !navigator.onLine);
@@ -129,6 +131,7 @@ export function App() {
     setLines("");
     setInterchange(null);
     setError("");
+    setNotice("");
     pending.current = null;
     draftBase.current = undefined;
   }
@@ -231,7 +234,8 @@ export function App() {
     if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
     clearDraft();
   }
-  async function save() {
+  /** Resolves to the saved recipe only when `stay` kept the editor open on it. */
+  async function save(stay = false) {
     if (latest) throw new Error("Review the latest revision before saving your draft.");
     if (window.document.querySelector("[data-ingredient-review-open]")) {
       throw new Error("Apply or cancel the open ingredient review before saving.");
@@ -283,13 +287,54 @@ export function App() {
       await list();
       return;
     }
-    setCacheRevision(null);
     pending.current = null;
     setSaveReason("");
     setLatest(null);
     setCurrent(saved);
-    setDocument(null);
-    await list();
+    if (stay) {
+      draftBase.current = saved.document;
+      setDocument(saved.document);
+      setCacheRevision(saved.revision_id);
+    } else {
+      setCacheRevision(null);
+      setDocument(null);
+    }
+    await list().catch(failed => {
+      if (!stay) throw failed;
+      setError("The recipe was saved, but the library could not reload.");
+    });
+    return stay ? saved : undefined;
+  }
+  async function saveAndStay() {
+    let saved: Recipe | null = null;
+    await run(async () => { saved = (await save(true)) ?? null; });
+    return saved;
+  }
+  const unsaved = !!document && !!current &&
+    (!!saveReason || JSON.stringify(document) !== JSON.stringify(current.document));
+  async function promoted(id: string) {
+    discardEditor();
+    setCurrent(null);
+    setNotice("Group promoted into a linked recipe.");
+    try {
+      setCurrent(await request<Recipe>("/recipes/" + id));
+      await list();
+    } catch (e) {
+      if (e instanceof SessionChangedError || (e instanceof RequestError && e.status === 401)) throw e;
+      setError("The group was promoted, but this page could not reload it.");
+    }
+  }
+  async function reloadParent() {
+    if (!current) return;
+    const saved = await request<Recipe>("/recipes/" + current.id);
+    if (unsaved) {
+      setLatest(saved);
+      return;
+    }
+    draftBase.current = saved.document;
+    setCurrent(saved);
+    setDocument(saved.document);
+    setCacheRevision(saved.revision_id);
   }
   function changeLine(
     field: "ingredients" | "steps",
@@ -323,6 +368,7 @@ export function App() {
     <main>
       <h1>Stockpot</h1>
       {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       {signedIn && (offline || connectionFailed) && <p role="status">Connection interrupted. Loaded content remains available. Unsaved changes are unsynced.{" "}
         <button type="button" onClick={() => void run(list)}>Retry connection</button></p>}
       {!signedIn ? (
@@ -411,7 +457,7 @@ export function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(save);
+                void run(async () => { await save(); });
               }}
             >
               <h2>{current ? "Edit recipe" : "New recipe"}</h2>
@@ -619,7 +665,10 @@ export function App() {
               )}
               <EngineeringEditor document={document} onChange={setDocument} />
               <ComponentLinks key={current?.id ?? "new"} document={document} recipeId={current?.id}
-                onChange={setDocument} onUnauthorized={clearSession} />
+                onChange={setDocument} onUnauthorized={clearSession}
+                promote={<PromoteGroup document={document} recipe={current} dirty={unsaved} awaitingReview={!!latest}
+                  onSave={saveAndStay} onRun={run} onPromoted={promoted} onReload={() => void run(reloadParent)}
+                  onUnauthorized={clearSession} />} />
               <label>Revision reason (optional)<input value={saveReason} onChange={e => setSaveReason(e.target.value)} /></label>
               {cacheRevision && <p role="status">{latest ? "Unsynced draft needs revision review." : "Draft changes are stored in this tab until saved."}</p>}
               <button disabled={busy || !!latest}>Save recipe</button>
