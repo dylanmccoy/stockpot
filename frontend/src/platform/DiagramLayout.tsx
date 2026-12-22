@@ -181,8 +181,11 @@ export function DiagramLayout({
             {branches(doc, layout.rows).map((branch) => (
               <li key={branch.actionId}>
                 <span>
-                  {branch.label}:{" "}
-                  {branch.rows.map((id) => rowName(doc, id)).join(", ")}
+                  {/* A lane of actions is named after itself. */}
+                  {branch.rows.length === 1 &&
+                  rowName(doc, branch.rows[0]) === branch.label
+                    ? branch.label
+                    : `${branch.label}: ${branch.rows.map((id) => rowName(doc, id)).join(", ")}`}
                 </span>
                 {movers(`branch ${branch.label}`, (direction) =>
                   layout.move(
