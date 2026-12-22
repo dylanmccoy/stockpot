@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 
 from platform_app.conversion import MARKER, keeps_wording
+from platform_app.conversion_generate import check
 from platform_app.interchange import InterchangeError, parse_interchange, validate_for_edit
+from platform_app.owner_work import Invalid
 
-VERSION = "conversion-graph/1"
+VERSION = "conversion-graph/2"
 
 
 def _references(document, graph):
@@ -83,6 +85,11 @@ def _conservation(graph):
     return violations
 
 
+def _omitted_steps(graph, expected):
+    """Expected steps that no action covers."""
+    return len({a["step_id"] for a in expected["actions"]} - {a["step_id"] for a in graph["actions"]})
+
+
 def score(case):
     source, proposal, expected = case["source"], case["proposal"], case["expected"]
     graph = proposal["engineering"]
@@ -90,13 +97,14 @@ def score(case):
     found, wanted = _timing(graph), _timing(expected)
     timing = {"expected": sum(wanted.values()), "matched": sum((found & wanted).values()),
               "invented": sum((found - wanted).values())}
-    omitted = sum((_uses(expected) - _uses(graph)).values()) + len(
-        {a["step_id"] for a in expected["actions"]} - {a["step_id"] for a in graph["actions"]})
+    critical = _omitted_steps(graph, expected)
+    omitted = sum((_uses(expected) - _uses(graph)).values()) + critical
     invented = sum((_amounts(graph) - _amounts(expected)).values())
     repairs = sum(((_amounts(graph) - _amounts(expected)) + (_amounts(expected) - _amounts(graph))
                    + (found - wanted) + (wanted - found)
                    + (_uses(graph) - _uses(expected)) + (_uses(expected) - _uses(graph))).values())
     result = {"id": case["id"], "references": references, "acyclic": _acyclic(graph),
+              "invalid_edges": references["total"] - references["valid"], "critical_omissions": critical,
               "prose_preserved": keeps_wording(source, proposal), "timing": timing, "omissions": omitted,
               "invented_amounts": invented, "conservation_violations": _conservation(graph), "repairs": repairs}
     failures = [name for name, failed in (
@@ -118,10 +126,34 @@ def score_response(case):
     return score({**case, "proposal": proposal})
 
 
+def score_answer(case):
+    """A queued answer is checked the way the worker checks it, then scored as a proposal."""
+    try:
+        result = check(case["source"], case["id"], case["answer"])
+    except Invalid as error:
+        failure, reason = "malformed", str(error)
+    else:
+        if result["decision"] == "graph":
+            return score({**case, "proposal": {**case["source"], "engineering": result["engineering"]}})
+        failure, reason = "abstention", None
+    # Nothing was proposed, so every expected step is missing.
+    return {"id": case["id"], "critical_omissions": _omitted_steps({"actions": []}, case["expected"]),
+            "reason": reason, "failures": [failure], "passed": False}
+
+
+def _case(case):
+    if "answer" in case:
+        return score_answer(case)
+    return score_response(case) if "response" in case else score(case)
+
+
 def replay(corpus):
-    cases = [score_response(case) if "response" in case else score(case) for case in corpus["cases"]]
+    cases = [_case(case) for case in corpus["cases"]]
     return {"dataset": corpus["version"], "scorer_version": VERSION, "cases": cases,
             "passed": sum(case["passed"] for case in cases), "total": len(cases),
+            # A proposal needs manual repair when it failed, abstained or differs from the reviewed graph.
+            "repair_share": {"needed": sum(not case["passed"] or case.get("repairs", 0) > 0 for case in cases),
+                             "total": len(cases)},
             "failures": dict(sorted(Counter(name for case in cases for name in case["failures"]).items()))}
 
 

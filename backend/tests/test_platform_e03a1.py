@@ -495,6 +495,7 @@ def test_no_exchange_or_inference(tmp_path, monkeypatch):
     class Provider:
         verification = "always"
         description = "fixture"
+        url = "http://127.0.0.1:1"  # Configuration shown beside the request button. Reading it contacts nothing.
 
         def __getattr__(self, name):
             called.append(name)

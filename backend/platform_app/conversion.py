@@ -13,6 +13,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
+from platform_app import conversion_jobs
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
 from platform_app.conversion_transfer import merge, placed
 from platform_app.database import one, read_transaction, write_transaction
@@ -363,7 +364,9 @@ def read(connection, actor, conversion_id):
                          if row["state"] == "review" else []),
             "allocations": allocations(source, document, passages), "applied_revision": row["applied_revision"],
             "exchange_id": row["exchange_id"], "origin_conversion_id": row["origin_conversion_id"],
-            "conflicts": conflicts, "unlinked_components": unlinked_uses(document)}
+            "conflicts": conflicts, "unlinked_components": unlinked_uses(document),
+            "generated": json.loads(row["generated"]) if row["generated"] else None,
+            "generation": conversion_jobs.view(connection, actor["household_id"], conversion_id)}
 
 
 def listing(connection, actor, recipe_id):
@@ -538,7 +541,8 @@ def _transfer(connection, actor, conversion_id, payload):
     source, latest = _source(connection, row["base_revision"]), recipe["document"]
     corrected = json.loads(row["document"])
     merged, passages, matches, conflicts = merge(source, corrected, json.loads(row["passages"]), latest,
-        [item for item in json.loads(row["conflicts"]) if not item["resolution"]])
+        [item for item in json.loads(row["conflicts"])
+         if not item["resolution"] and not item["id"].startswith("generated:")])
     document = _proposal(Document.model_validate(merged), latest)
     _require_own_lines(latest, document, passages)
     digest = hashlib.sha256(encode([conversion_id, row["version"], row["base_revision"], recipe["revision_id"],
@@ -607,6 +611,7 @@ def decide(engine, actor, conversion_id, payload):
         execute(connection, """UPDATE conversions SET state = :state, applied_revision = :applied,
             updated_at = :now WHERE id = :id""", state=state, applied=applied,
             now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
+        conversion_jobs.stop(connection, actor["household_id"], conversion_id)
         _observe(connection, actor, payload.operation_id, state, conversion_id, applied or row["base_revision"])
         if row["exchange_id"]:
             _close_exchange(connection, actor, payload.operation_id, row, state, applied)
