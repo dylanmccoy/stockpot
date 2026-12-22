@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ConversionReview, putBack, type Conflict, type Conversion } from "./ConversionReview";
 import type * as api from "./api";
-import { RequestError, request, type Document, type Recipe } from "./api";
+import { RequestError, request, type EngineeringAction, type Document, type Recipe } from "./api";
 import { clearPrivateDrafts } from "./draftStorage";
 
 vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof api>(), request: vi.fn() }));
@@ -469,10 +469,36 @@ test("putting back restores an action or passage only while every part still has
   const linked: Document = { ...changed, engineering: { complete: false, totals: [], actions: [melt] } };
   expect(putBack(twice, linked, [], changed)!.document.engineering!.actions[0].inputs)
     .toMatchObject([{ quantity: "60", remainder: false, reference: "A" }, { remainder: true }]);
+  // A lost link is not rebuilt, and a share with no amount leaves the draft's amount alone.
+  const once: Document = { ...linked, engineering: { complete: false, totals: [],
+    actions: [{ ...melt, inputs: [melt.inputs[1]] }] } };
+  expect(putBack(twice, once, [], changed)).toBeNull();
+  const bare = { ...twice, previous: { total: null, shares: [{ action_id: "a", label: "Melt" }] } };
+  const measured: Document = { ...once, engineering: { complete: false, totals: [],
+    actions: [{ ...melt, inputs: [{ ...melt.inputs[1], quantity: "20" }] }] } };
+  expect(putBack(bare, measured, [], changed)!.document.engineering!.actions[0].inputs[0]).toMatchObject({ quantity: "20" });
   const passage = { ingredient_id: "butter", line_id: "melt", text: "60 g" };
   const marked = { ...action, id: "passage:butter:melt:0", kind: "passage" as const, previous: passage };
   expect(putBack(marked, empty, [], saved)!.passages).toEqual([passage]);
+  expect(putBack(marked, empty, [passage], saved)!.passages).toEqual([passage]);
   expect(putBack(marked, empty, [], { ...saved, steps: [saved.steps[1]] })).toBeNull();
+});
+
+test.each([
+  ["an ID another result holds", { outputs: [] }, { outputs: [{ id: "b", label: "Sauce" }] }],
+  ["a step's ID", { outputs: [{ id: "melt", label: "Sauce" }] }, {}],
+  ["an inline name in use", { outputs: [{ id: "x", label: "X", reference: "A" }] },
+    { outputs: [{ id: "y", label: "Y", reference: "A" }] }],
+  ["a fraction with no total", { inputs: [{ source: "ingredient", source_id: "butter", fraction: "1/2" }] }, {}],
+  ["a dependency cycle", { prerequisites: ["a"] }, { prerequisites: ["b"] }],
+] as const)("an action is not put back over %s", (_, mine, other) => {
+  const base = { prerequisites: [], inputs: [], outputs: [] };
+  const previous = { ...base, id: "b", step_id: "stir", label: "Stir", ...mine };
+  const draft: Document = { ...saved, engineering: { complete: false, totals: [],
+    actions: [{ ...base, id: "a", step_id: "melt", label: "Melt", ...other } as EngineeringAction] } };
+  const action = { id: "action:b", kind: "action" as const, label: "Stir", reason: "", current: null,
+    previous, resolution: null };
+  expect(putBack(action, draft, [], saved)).toBeNull();
 });
 
 test("a closed review is listed and read only", async () => {

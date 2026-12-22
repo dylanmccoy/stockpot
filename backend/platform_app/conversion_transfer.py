@@ -75,9 +75,13 @@ def _without_amounts(item):
 
 
 def _identities(document):
-    """IDs the recipe's own lines and groups hold, which no action or result may reuse."""
-    return {item["id"] for field in ("ingredients", "steps", "ingredient_groups", "instruction_groups")
-            for item in document.get(field, [])}
+    """IDs the recipe's own lines, groups and readings hold, which no action or result may reuse."""
+    found = {item["id"] for field in ("ingredients", "steps", "ingredient_groups", "instruction_groups")
+             for item in document.get(field, [])}
+    for line in document.get("ingredients", []):
+        for requirement in (line.get("interpretation") or {}).get("requirements", []):
+            found |= {item["id"] for item in [requirement, *requirement["choices"]] if item.get("id")}
+    return found
 
 
 def _collision(actions, carried, taken):
@@ -95,6 +99,28 @@ def _collision(actions, carried, taken):
         for token, key in found:
             names.setdefault(token, key)
             sources.setdefault(key, token)
+    return None
+
+
+def _lost_result(actions, carried, ours, theirs):
+    """Our change to give up so no link changes producer or unit, and no fraction loses its amount."""
+    def made(graph):
+        return {o["id"]: (i, o) for i, a in graph.items() for o in a["outputs"]}
+    draft, mine, latest = made(actions), made(ours), made(theirs)
+    for identity, action in actions.items():
+        for item in action["inputs"]:
+            want = (mine if identity in carried else latest).get(item["source_id"])
+            if item["source"] != "output" or want is None:
+                continue
+            have = draft.get(item["source_id"])
+            amount = any(item.get(n) not in (None, False) for n in AMOUNTS)
+            if have is None:
+                bad = item.get("fraction") is not None
+            else:
+                bad = have[0] != want[0] or amount and (have[1].get("unit") != want[1].get("unit")) or (
+                    item.get("fraction") is not None and have[1].get("quantity") is None)
+            if bad:
+                return (identity if identity in carried else want[0]), "The result it uses or makes differs in the latest version."
     return None
 
 
@@ -124,7 +150,6 @@ def merge(source, corrected, passages, latest, unsettled=()):
     ours, our_totals = _graph(corrected)
     theirs, their_totals = _graph(latest)
     conflicts, matches, carried = [], [], set()
-    changed_amounts = {}
 
     def step_kept(identity):
         return identity in steps and identity in old_steps and (
@@ -145,81 +170,66 @@ def merge(source, corrected, passages, latest, unsettled=()):
                 conflicts.append(_conflict("action", identity, label, "Its step changed or was removed.", mine, current))
             else:
                 kept = mine
-                if mine is not None:
-                    carried.add(identity)
+                carried.add(identity)
         if kept is not None:
             actions[identity] = copy.deepcopy(kept)
 
-    # Allocations whose ingredient changed keep their links and lose their amounts.
+    # A combination that cannot be saved falls back to the latest revision's side.
+    # Every fallback finishes before amounts are settled, so none restores a stripped one.
+    def give_up(identity, reason):
+        carried.discard(identity)
+        mine = ours.get(identity)
+        conflicts.append(_conflict("action", identity, (mine or base[identity])["label"], reason, mine, theirs.get(identity)))
+        if identity in theirs:
+            actions[identity] = copy.deepcopy(theirs[identity])
+        else:
+            del actions[identity]
+
+    def problem():
+        if caught := sorted(_cycle(actions) & carried):
+            return caught[-1], "Together the two versions would make an action depend on itself."
+        return _collision(actions, carried, _identities(latest)) or _lost_result(actions, carried, ours, theirs)
+
+    while found := problem():
+        give_up(*found)
+
+    # One ingredient's total and shares are decided together, so no amount outlives its total.
     def shares(graph, ingredient):
         return [{"action_id": identity, "label": action["label"],
                  **{name: item.get(name) for name in AMOUNTS if item.get(name) not in (None, False)}}
                 for identity, action in graph.items() for item in action["inputs"]
                 if item["source"] == "ingredient" and item["source_id"] == ingredient]
 
+    def allocation(graph, graph_totals, ingredient):
+        held = {}
+        for share in shares(graph, ingredient):
+            held.setdefault(share["action_id"], []).append({k: v for k, v in share.items() if k in AMOUNTS})
+        return graph_totals.get(ingredient), held
+
     totals = {}
-    for identity in dict.fromkeys([*our_totals, *their_totals, *base_totals]):
-        before, mine, now = base_totals.get(identity), our_totals.get(identity), their_totals.get(identity)
-        totals[identity] = now
-        if mine != before and mine != now and now == before:
-            totals[identity] = mine
-        elif mine != before and mine != now:
-            conflicts.append(_conflict("allocation", identity, old_lines.get(identity, {}).get("text", identity),
-                "Both versions changed this total.", {"total": mine, "shares": shares(ours, identity)},
-                lines.get(identity, {}).get("text")))
-    used = [item["source_id"] for action in ours.values() for item in action["inputs"] if item["source"] == "ingredient"]
-    for identity in dict.fromkeys([*our_totals, *used]):
+    used = [item["source_id"] for graph in (ours, base) for action in graph.values() for item in action["inputs"] if item["source"] == "ingredient"]
+    for identity in dict.fromkeys([*our_totals, *their_totals, *base_totals, *used]):
+        before, mine, now = (allocation(*side, identity) for side in ((base, base_totals), (ours, our_totals), (theirs, their_totals)))
+        totals[identity] = mine[0] if now[0] == before[0] else now[0]
+        if mine in (before, now):
+            continue
         removed = identity not in lines
-        if not removed and _reading(lines[identity]) == _reading(old_lines.get(identity)):
+        changed = removed or _reading(lines[identity]) != _reading(old_lines.get(identity))
+        mixed = mine[0] != now[0] and not (before[0] is None and None in (mine[0], now[0])) and (
+            now[0] != before[0] or any(now[1].get(a) != mine[1].get(a) for a in actions if a not in carried))
+        if not changed and not mixed:
             continue
-        mine = {"total": our_totals.get(identity), "shares": shares(ours, identity)}
-        if mine == {"total": base_totals.get(identity), "shares": shares(base, identity)}:
-            continue
-        reason = "This ingredient was removed." if removed else "This ingredient's wording or reading changed."
-        conflicts = [item for item in conflicts if item["id"] != "allocation:" + identity]
+        stale = changed and now == before
+        totals[identity] = None if stale else now[0]
         conflicts.append(_conflict("allocation", identity, old_lines.get(identity, {}).get("text", identity),
-                                   reason, mine, lines.get(identity, {}).get("text")))
-        if their_totals.get(identity) == base_totals.get(identity):
-            totals.pop(identity, None)
-        changed_amounts[identity] = removed
-
-    # A combination that cannot be saved falls back to the latest revision's side.
-    def give_up(identity, reason):
-        carried.discard(identity)
-        conflicts.append(_conflict("action", identity, ours[identity]["label"], reason, ours[identity],
-                                   theirs.get(identity)))
-        if identity in theirs:
-            actions[identity] = copy.deepcopy(theirs[identity])
-        else:
-            del actions[identity]
-
-    while caught := sorted(_cycle(actions) & carried):
-        give_up(caught[-1], "Together the two versions would make an action depend on itself.")
-    while clash := _collision(actions, carried, _identities(latest)):
-        give_up(*clash)
-
-    # A changed ingredient leaves its amounts behind. With no total left, nobody may keep one.
-    for ingredient, removed in changed_amounts.items():
-        key = ("ingredient", ingredient)
-        for identity, action in actions.items():
-            if identity not in carried and totals.get(ingredient) is not None:
-                continue
-            action["inputs"] = [_without_amounts(item) if (item["source"], item["source_id"]) == key else item
-                                for item in action["inputs"]
-                                if not (removed and (item["source"], item["source_id"]) == key)]
-    # A fraction is refused without its total, whichever side dropped the total.
-    known = {("ingredient", identity) for identity, total in totals.items() if total is not None}
-    known |= {("output", output["id"]) for action in actions.values() for output in action["outputs"]
-              if output.get("quantity") is not None}
-    for identity, action in actions.items():
-        for number, item in enumerate(action["inputs"]):
-            key = (item["source"], item["source_id"])
-            if item.get("fraction") is None or key in known:
-                continue
-            action["inputs"][number] = _without_amounts(item)
-            if identity in carried and "allocation:" + key[1] not in {found["id"] for found in conflicts}:
-                conflicts.append(_conflict("action", identity, action["label"],
-                    "Its fraction needs a total that is no longer there.", ours[identity], theirs.get(identity)))
+            "This ingredient was removed." if removed else "This ingredient's wording or reading changed." if changed
+            else "Both versions changed this total or its shares.",
+            {"total": mine[0], "shares": shares(ours, identity)}, lines.get(identity, {}).get("text")))
+        key = ("ingredient", identity)
+        for name, action in actions.items():
+            if name in carried or stale:
+                action["inputs"] = [_without_amounts(i) if (i["source"], i["source_id"]) == key else i for i in action["inputs"]
+                                    if not (removed and (i["source"], i["source_id"]) == key)]
 
     order = {identity: number for number, identity in enumerate(steps)}
     ordered = sorted(actions.values(), key=lambda action: order.get(action["step_id"], len(order)))
@@ -262,7 +272,7 @@ def merge(source, corrected, passages, latest, unsettled=()):
                + matches)
 
     def current(old):
-        subject = old["id"].split(":")[1]
+        subject = old["id"].partition(":")[2]
         if old["kind"] == "action":
             return theirs.get(subject) or steps.get((old["previous"] or {}).get("step_id"), {}).get("text")
         line = old["previous"]["line_id"] if old["kind"] == "passage" else subject

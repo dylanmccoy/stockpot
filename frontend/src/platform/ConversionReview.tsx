@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { type Document, type EngineeringAction, type Recipe } from "./api";
+import { type Document, type EngineeringAction, type EngineeringInput, type Recipe } from "./api";
 import { ConversionTransfer } from "./ConversionTransfer";
 import { actionText, amountText, type Share } from "./conversionText";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
@@ -125,9 +125,36 @@ function PassageMarker({ source, onMark }: { source: Document; onMark: (passage:
   </fieldset>;
 }
 
+/** Whether an unfinished draft holding this graph would still save. */
+function savable(graph: NonNullable<Document["engineering"]>, source: Document) {
+  const outputs = graph.actions.flatMap(action => action.outputs);
+  const ids = [...graph.actions, ...outputs].map(item => item.id);
+  const taken = new Set([source.ingredients, source.steps, source.ingredient_groups ?? [],
+    source.instruction_groups ?? []].flat().map(item => item.id));
+  if (new Set(ids).size !== ids.length || ids.some(id => taken.has(id))) return false;
+  // One inline name stands for one source, and one source has one name.
+  const names = graph.actions.flatMap(action => [
+    ...action.inputs.map(input => [input.reference, input.source + ":" + input.source_id]),
+    ...action.outputs.map(output => [output.reference, "output:" + output.id])]).filter(([name]) => name);
+  if (names.some(([name, key]) => names.some(([other, otherKey]) => (name === other) !== (key === otherKey)))) return false;
+  const totalled = new Set([...graph.totals.map(total => "ingredient:" + total.ingredient_id),
+    ...outputs.filter(output => output.quantity).map(output => "output:" + output.id)]);
+  if (graph.actions.some(action => action.inputs.some(input =>
+    input.fraction && !totalled.has(input.source + ":" + input.source_id)))) return false;
+  const producer = new Map(graph.actions.flatMap(action => action.outputs.map(output => [output.id, action.id])));
+  const pending = new Map(graph.actions.map(action => [action.id, [...action.prerequisites,
+    ...action.inputs.filter(input => input.source === "output").map(input => producer.get(input.source_id) ?? "")]]));
+  for (let size = -1; size !== pending.size;) {
+    size = pending.size;
+    for (const [id, priors] of pending) if (!priors.some(prior => pending.has(prior))) pending.delete(id);
+  }
+  return !pending.size;
+}
+
 /**
  * The corrected value put back into the new draft. Null when any of it has no place
- * there, so nothing moves to another step or drops a use without the cook seeing it.
+ * there or the draft would no longer save, so nothing moves to another step or drops
+ * a use without the cook seeing it.
  */
 export function putBack(conflict: Conflict, document: Document, passages: Passage[], source: Document) {
   const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
@@ -135,40 +162,44 @@ export function putBack(conflict: Conflict, document: Document, passages: Passag
     const passage = conflict.previous as Passage;
     const line = [...source.steps, ...source.ingredients].find(item => item.id === passage.line_id);
     if (!line?.text.includes(passage.text) || !source.ingredients.some(item => item.id === passage.ingredient_id)) return null;
-    return { document, passages: [...passages, passage] };
+    const present = passages.some(item => item.ingredient_id === passage.ingredient_id
+      && item.line_id === passage.line_id && item.text === passage.text);
+    return { document, passages: present ? passages : [...passages, passage] };
   }
+  const restored = (next: NonNullable<Document["engineering"]>) =>
+    savable(next, source) ? { document: { ...document, engineering: next }, passages } : null;
   if (conflict.kind === "action") {
     const previous = conflict.previous as EngineeringAction | null;
     const id = conflict.id.slice("action:".length);
     const others = graph.actions.filter(action => action.id !== id);
-    if (!previous) return { document: { ...document, engineering: { ...graph, actions: others } }, passages };
+    if (!previous) return restored({ ...graph, actions: others });
     const known = new Set(source.ingredients.map(line => line.id));
-    const taken = new Set(others.flatMap(item => [item.id, ...item.outputs.map(output => output.id)]));
     if (!source.steps.some(line => line.id === previous.step_id)
-      || previous.inputs.some(input => input.source === "ingredient" && !known.has(input.source_id))
-      || previous.outputs.some(output => taken.has(output.id))) return null;
+      || previous.inputs.some(input => input.source === "ingredient" && !known.has(input.source_id))) return null;
     const at = graph.actions.findIndex(item => item.id === id);
-    const actions = at < 0 ? [...others, previous] : graph.actions.map(item => item.id === id ? previous : item);
-    return { document: { ...document, engineering: { ...graph, actions } }, passages };
+    return restored({ ...graph,
+      actions: at < 0 ? [...others, previous] : graph.actions.map(item => item.id === id ? previous : item) });
   }
   const ingredient = conflict.id.slice("allocation:".length);
   const { total, shares } = conflict.previous as Allocation;
-  if (!source.ingredients.some(line => line.id === ingredient)
-    || shares.some(share => !graph.actions.some(action => action.id === share.action_id))) return null;
+  if (!source.ingredients.some(line => line.id === ingredient)) return null;
+  const uses = (input: EngineeringInput) => input.source === "ingredient" && input.source_id === ingredient;
+  // A link the draft lost cannot be rebuilt here, since its scaling and name are not in the conflict.
+  if (shares.some(share => (graph.actions.find(action => action.id === share.action_id)?.inputs.filter(uses).length ?? 0)
+    < shares.filter(item => item.action_id === share.action_id).length)) return null;
   const totals = [...graph.totals.filter(item => item.ingredient_id !== ingredient), ...(total ? [total] : [])];
   const actions = graph.actions.map(action => {
     // One action can use an ingredient twice, so its shares are handed back in order.
-    const amounts = shares.filter(item => item.action_id === action.id)
-      .map(({ quantity, fraction, remainder, custom_factor }) =>
-        ({ quantity, fraction, remainder: !!remainder, ...(custom_factor ? { custom_factor } : {}) }));
-    if (!amounts.length) return action;
+    const held = shares.filter(item => item.action_id === action.id);
     let next = 0;
-    const inputs = action.inputs.map(input => input.source === "ingredient" && input.source_id === ingredient
-      && next < amounts.length ? { ...input, ...amounts[next++] } : input);
-    return { ...action, inputs: [...inputs, ...amounts.slice(next)
-      .map(item => ({ source: "ingredient" as const, source_id: ingredient, ...item }))] };
+    return { ...action, inputs: action.inputs.map(input => {
+      const share = uses(input) ? held[next++] : undefined;
+      // A share with no amount was only a link, so it leaves what the draft holds.
+      if (!share || !(share.quantity || share.fraction || share.remainder)) return input;
+      return { ...input, quantity: share.quantity, fraction: share.fraction, remainder: !!share.remainder };
+    }) };
   });
-  return { document: { ...document, engineering: { ...graph, totals, actions } }, passages };
+  return restored({ ...graph, totals, actions });
 }
 
 function conflictText(conflict: Conflict, source: Document, document: Document) {
@@ -430,7 +461,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
                 onClick={() => { setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired"); }}>Put it back</button>
               <button type="button" aria-label={"Mark repaired " + conflict.label} onClick={() => settle("repaired")}>Mark repaired</button>
               <button type="button" aria-label={"Discard " + conflict.label} onClick={() => settle("discarded")}>Discard</button>
-              {!repaired && <p>Part of its place is missing from this draft. Put back a missing action first, or repair it
+              {!repaired && <p>It cannot be put back exactly in this draft. Put back what it relies on first, or repair it
                 by hand and mark it, or discard it.</p>}
             </>}
           </li>;

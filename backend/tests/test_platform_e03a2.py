@@ -11,10 +11,12 @@ from sqlalchemy.exc import IntegrityError
 import yaml
 
 from platform_app.conversion_benchmark import replay
+from platform_app.conversion_transfer import merge
 from platform_app.evaluation import _block_network
 from platform_app.interchange import parse_interchange, validate_for_edit
 from platform_app.main import create_app
 from platform_app.prompt_exchange import build_prompt_preview
+from platform_app.recipes import Document, normalize
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import fail_after_write, race_writes
 from tests.test_platform_p01 import register
@@ -1265,3 +1267,92 @@ def test_unlinked_uses_are_named(client):
     review = open_review(client, auth, recipe, exchange["id"], checked["exchange"]["response_digest"]).json()
     assert review["unlinked_components"] == named
     assert client.get("/api/conversions/" + review["id"], headers=auth).json()["unlinked_components"] == named
+
+
+def use(source="butter", **amount):
+    return {"source": "output" if source == "melted" else "ingredient", "source_id": source, **amount}
+
+
+def version(melt=None, stir=None, *, text="100 g butter", total="100", unit="g", result=None,
+            label="Melt", extra=()):
+    """One side of a merge: Melt takes butter and Stir follows it. None is a bare butter link."""
+    totals = [] if total is None else [{"ingredient_id": "butter", "quantity": total, "unit": unit}]
+    return Document.model_validate({"version": 1, "title": "Butter sauce", "ingredients": [{"id": "butter", "text": text}],
+            "steps": [{"id": "one", "text": "Melt it."}, {"id": "two", "text": "Stir it."}],
+            "engineering": {"complete": False, "totals": totals, "actions": [
+                {"id": "melt", "step_id": "one", "label": label, "inputs": melt or [use()],
+                 "outputs": [] if result is None else [{"id": "melted", "label": "Melted", **result}]},
+                {"id": "stir", "step_id": "two", "label": "Stir", "inputs": stir or [use()]},
+                *extra]}}).model_dump(exclude_none=True)
+
+
+def merged(base, ours, theirs, unsettled=()):
+    """Merge, and hold the draft to the rules for saving an unfinished graph."""
+    document, _, _, conflicts = merge(base, ours, [], theirs, unsettled)
+    normalize(Document.model_validate(document), theirs)
+    found = {conflict["id"]: conflict for conflict in conflicts}
+    assert len(found) == len(conflicts)
+    graph = document["engineering"]
+    return ({action["id"]: action for action in graph["actions"]},
+            [(total["quantity"], total["unit"]) for total in graph["totals"]], found)
+
+
+def amounts(action):
+    return [{name: item[name] for name in ("quantity", "fraction", "remainder") if item.get(name)}
+            for item in action["inputs"]]
+
+
+MADE = {"quantity": "100", "unit": "g"}
+
+
+@pytest.mark.parametrize("base,ours,theirs,stir,totals,conflicts", [
+    pytest.param(version(total=None), version([use(quantity="60")], total=None),
+                 version(stir=[use(quantity="20")], total=None, text="80 g butter"),
+                 [{"quantity": "20"}], [], ["allocation:butter"], id="amount only they entered"),
+    pytest.param(version([use(fraction="1/2")]), version([use(quantity="60")]),
+                 version([use(fraction="1/4")], text="about 100 g butter"),
+                 [], [("100", "g")], ["action:melt", "allocation:butter"], id="they changed only a fraction"),
+    pytest.param(version(), version(total=None), version(stir=[use(fraction="1/4")]),
+                 [{"fraction": "1/4"}], [("100", "g")], ["allocation:butter"], id="we dropped their total"),
+    pytest.param(version(stir=[use("melted")], result=MADE), version(stir=[use("melted")], result={}),
+                 version(stir=[use("melted", fraction="1/4")], result=MADE),
+                 [{"fraction": "1/4"}], [("100", "g")], ["action:melt"], id="we dropped a result amount"),
+    pytest.param(version(text="1 kg butter", total="1", unit="kg"),
+                 version(stir=[use(quantity="0.4")], text="1 kg butter", total="1", unit="kg"),
+                 version(text="1000 g butter", total="1000"),
+                 [], [("1000", "g")], ["allocation:butter"], id="they rewrote the unit"),
+    pytest.param(version(stir=[use("melted")], result={"quantity": "1", "unit": "kg"}),
+                 version(stir=[use("melted", quantity="0.6")], result={"quantity": "1", "unit": "kg"}),
+                 version(stir=[use("melted")], result={"quantity": "1000", "unit": "g"}),
+                 [], [("100", "g")], ["action:stir"], id="they rewrote a result unit"),
+    pytest.param(version(), version(label="Melt gently"), version(text="80 g butter"),
+                 [], [("100", "g")], [], id="we only renamed an action"),
+    pytest.param(version(), version([use(fraction="1/4"), use(fraction="1/4")]), version(total=None),
+                 [], [], ["allocation:butter"], id="two fractions lose their total"),
+])
+def test_transfer_keeps_amounts_with_their_source(base, ours, theirs, stir, totals, conflicts):
+    """A45 and A82. An amount stays only beside the total or result it was entered against."""
+    actions, kept, found = merged(base, ours, theirs)
+    assert [item for item in amounts(actions["stir"]) if item] == stir
+    assert kept == totals
+    assert sorted(found) == conflicts
+
+
+def test_transfer_does_not_move_a_use_to_their_result_of_the_same_name():
+    """A42. Only the other device's action makes "melted" in the latest revision."""
+    ours = version(stir=[use("melted")], result={})
+    other = {"id": "brown", "step_id": "one", "label": "Brown", "inputs": [],
+             "outputs": [{"id": "melted", "label": "Brown butter"}]}
+    actions, _, found = merged(version(), ours, version(extra=[other]))
+    assert [item["source"] for item in actions["stir"]["inputs"]] == ["ingredient"] and actions["melt"]["outputs"] == []
+    assert sorted(found) == ["action:melt", "action:stir"]
+
+
+def test_an_older_conflict_on_an_action_with_a_colon_shows_that_action():
+    """A84."""
+    extra = {"id": "melt:butter", "step_id": "one", "label": "Melt butter", "inputs": []}
+    [extra] = version(extra=[extra])["engineering"]["actions"][2:]
+    old = {"id": "action:melt:butter", "kind": "action", "label": "Melt butter", "reason": "",
+           "previous": extra, "current": None, "resolution": None}
+    _, _, found = merged(version(extra=[extra]), version(extra=[extra]), version(extra=[extra]), [old])
+    assert found[old["id"]]["current"] == extra

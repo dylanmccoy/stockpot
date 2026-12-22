@@ -1,6 +1,6 @@
 import type { Document, EngineeringAction, EngineeringInput } from "./api";
 
-export type Amounts = Pick<EngineeringInput, "quantity" | "fraction" | "remainder" | "custom_factor">;
+export type Amounts = Pick<EngineeringInput, "quantity" | "fraction" | "remainder">;
 export type Share = Amounts & { action_id: string; label: string };
 
 export function amountText(item: Amounts) {
