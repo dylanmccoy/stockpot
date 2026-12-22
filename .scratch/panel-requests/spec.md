@@ -1,0 +1,107 @@
+# One request module for platform panels
+
+Status: active · Agreed with Dylan 2026-12-22 · Scope `frontend/src/platform/`
+
+Platform panels each hand-write how they send requests, and the copies disagree on
+retries, double submits and expired sign-in. One module, `usePanelRequest`, will own
+those rules. Panels move to it a few at a time.
+
+Plain refactor PRs, not a platform ticket.
+
+## Faults this fixes
+
+Traced in code at `61a5521`.
+
+| Fault | Fixed in |
+| --- | --- |
+| A Refresh merge whose reply was lost cannot be retried. The page says “This refresh proposal is closed” and keeps the old revision, although the merge was saved. | PR 1 |
+| Refresh, RegenerateStage, History and Stock show only a message on 401 and leave household data on screen. | PR 2 |
+| Catalog, LocalCheck, ImportWorkspace and IngredientReview do the same. | PR 3 |
+| LocalCheck keeps polling every 3 seconds after any error, including 401 and 404. | PR 6 |
+
+## Interface
+
+```ts
+const { read, write, run, busy, error } = usePanelRequest();
+```
+
+- `read(path)` and `write(path, method, body)` send one request. `write` adds the idempotency key as `operation_id`.
+- `run(action)` takes the submit lock, sets `busy`, and shows the error text if the action throws.
+- It replaces `useGuardedRequest`, `useWrite`, `useMeasurementSession`, `useFailure` and `sessionGuard`.
+
+It is our own module because TanStack Query, which only v1 uses, has no retry keys,
+private drafts or “recipe moved” handling.
+
+## Rules
+
+**Idempotency keys**
+
+- One key per distinct request, so sending B never forgets A's unanswered key.
+- Release the key on a final answer: success, or a 4xx other than 401, 408 and 429.
+- Keep it on a lost reply, a 5xx, 401, 408 or 429. `mealDrafts.ts` already does this.
+- A key lives as long as the component that called the hook.
+
+**Expired sign-in**
+
+- A 401 from an open panel in the current session signs the cook out.
+- Sign-out comes from a React context, not an `onUnauthorized` prop.
+- Sign-out clears private drafts, as it does today. This now also applies to the eight panels above.
+
+**Late replies**
+
+- `read` and `write` return `null` when the panel has closed or the sign-in has changed.
+- A 401 for a closed panel is ignored. This keeps the F05-G3 fix in
+  [followups](../../docs/platform/followups.md).
+
+**Submit lock**
+
+- `run` ignores a second action while one is in progress.
+- A panel with independent actions, such as Evaluation, calls the hook once for each.
+- The reload button in the food and span panels will do nothing during another action. Today the two can overlap.
+
+**Refusals**
+
+- The panel decides what a 409 means. It catches the error inside its action, then rethrows it.
+- CookPlan, Food and Span each read a 409 differently on purpose.
+
+**“Send again” in Evaluation**
+
+- A second “Send again” on one attempt has the same body as the first but is a new decision.
+- Put the buttons in their own component, keyed on the attempt's call count, so its keys reset with it. Add a test.
+- This replaces the `round` argument in `EvaluationPanel.tsx`.
+
+## Left out
+
+These keep their own sending code. The first two still go through `run`.
+
+- File and URL uploads in ImageReview and ImportWorkspace.
+- The image download in ImageReview.
+- Saves that store a pending payload: recipe, import and meal drafts, diagram layout and kitchen settings.
+
+## Polling
+
+A separate function beside the hook, added last.
+
+- It never overlaps itself.
+- It stops on unmount, 401 or 404.
+- It keeps trying after a lost connection or a 5xx.
+
+## Tests
+
+- One shared helper fakes `fetch`, so panel tests run the real `api.ts`.
+- 27 test files mock `api.ts` today. Each converts when its panel moves.
+- The module has its own tests: lost reply, each status in the key rule, double submit, 401 and late replies.
+
+## Rollout
+
+| PR | Contents |
+| --- | --- |
+| 1 | This spec and the Refresh merge fix |
+| 2 | The module, sign-out context and test helper. Refresh, RegenerateStage, History and Stock. Correct the TanStack line in the root `AGENTS.md` and point the platform `AGENTS.md` at the module |
+| 3 | Catalog, LocalCheck, ImportWorkspace, IngredientReview |
+| 4 | ConversionReview, ConversionTransfer, LocalConversion, PromptExchange, SpanReview, Food, ImageReview, Evaluation |
+| 5 | Planning, groceries, measurements, meals, preferences and any other caller. Delete the old helpers. Add an ESLint rule against importing `request` in a panel, with the exceptions above |
+| 6 | The poller, in Evaluation, Food, Span, LocalCheck and LocalConversion |
+
+E05B, E03B2, P23B1a and P23B4 edit panels in PRs 4 and 5. If one has started, move its
+panel after that ticket merges.
