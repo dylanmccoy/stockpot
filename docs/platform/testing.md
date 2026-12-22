@@ -98,6 +98,19 @@ request `{ page }` and call `await register(page)` after resizing. Playwright
 closes the context even on failure. On Linux and WSL it sends SIGINT so the API
 can stop the worker, close the queue and engine, and remove the temporary database.
 
+### Ingredient lines
+
+[ingredient_lines.json](../../backend/tests/fixtures/ingredient_lines.json) holds
+everyday lines and what a cook would understand by each. [Its test](../../backend/tests/test_platform_ingredient_lines.py)
+follows every line through reading, food choice, plan and grocery draft. A stage may
+say that it cannot read a line. It may never show another amount or drop one silently.
+
+- Add a line when you change the parser, food choice, scaling or groceries, and when a
+  bug shows a wrong amount. Write what it means before you run it.
+- `result` is `read` or `unclear`. When the code learns a line, the test fails until you
+  change `unclear` to `read`. Never change `needs` to match the output.
+- `gap` names a logged defect and the stages that show it. Remove it with the fix.
+
 ### Worked check for a lost response
 
 In P01, save a recipe at revision A. Submit an edit with key K and

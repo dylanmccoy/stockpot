@@ -127,7 +127,7 @@ class _Household:
         return Fraction(result["amount"]["value"])
 
 
-def _recipe_inputs(document):
+def recipe_inputs(document):
     """The graph inputs that draw on each ingredient line."""
     found = {}
     for action in (document.get("engineering") or {}).get("actions", []):
@@ -143,7 +143,7 @@ def _fixed_without_amount(inputs):
         and not item.get("remainder") for item in inputs)
 
 
-def _held(inputs):
+def held_scale(inputs):
     """The scaling every graph input of a line shares: "fixed", the recipe's own factor, or None."""
     modes = {(item.get("scale_mode"), item.get("custom_factor") if item.get("scale_mode") == "custom" else None)
              for item in inputs}
@@ -158,11 +158,11 @@ def _digest(value):
 def _selections(document, chosen):
     """The selections to plan a batch with, the factors its recipe sets, the lines awaiting review and a key."""
     from platform_app.cook_plan import Selection, factor, requirements
-    inputs = _recipe_inputs(document)
+    inputs = recipe_inputs(document)
     planned, factors, pending, key = dict(chosen), {}, set(), []
     for line, requirement in requirements(document):
         identity, used = requirement["id"], inputs.get(line["id"], [])
-        held, named = _held(used), identity in chosen
+        held, named = held_scale(used), identity in chosen
         selection = (Selection.model_validate(chosen[identity]) if named
                      else Selection(choice_id=requirement["choices"][0]["id"]))
         if isinstance(held, Fraction):
@@ -304,7 +304,7 @@ def _batch(recipe_id, members, shelf):
                 problem = "scale_conflict"
     if not problem:
         unresolved = planned["unresolved"]
-        lines = _recipe_inputs(first.document)
+        lines = recipe_inputs(first.document)
         graph = first.document.get("engineering") or {}
         for requirement in planned["requirements"]:
             used = lines.get(requirement["line_id"], [])

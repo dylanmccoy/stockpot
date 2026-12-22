@@ -18,7 +18,7 @@ from pydantic import Field, field_validator
 from platform_app import catalog, owned_jobs, owner_work, span_resolution
 from platform_app.catalog_values import key
 from platform_app.database import one, read_transaction
-from platform_app.ingredient_parser import VERSION as PARSER_VERSION, interpret
+from platform_app.ingredient_parser import DESCRIPTIONS, UNITS, VERSION as PARSER_VERSION, interpret
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
     promote_group_labels, read_recipe, run_operation, uid)
@@ -31,10 +31,16 @@ ELIGIBLE = ("exact", "satisfies", "similar")
 ANSWER_LIMIT = 100
 LIST_LIMIT = 50
 LIVE = ("queued", "sending", "submitted")
-# Words that describe a counted food. Any other word beside its name may be a unit, as in "head garlic".
-DESCRIPTIONS = frozenset(
-    "small medium large big baby medium-sized fresh frozen dried ripe unripe raw cooked whole organic peeled unpeeled "
-    "boneless skinless sweet white brown red yellow green black purple".split())
+# Wording that states an amount the parser did not read, as in "two eggs" or "a handful of parsley".
+NUMBER_WORDS = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter"
+MEASURES = "|".join(sorted(UNITS))
+SAYS_AMOUNT = re.compile(
+    rf"\d|(?<!\w)(?:{NUMBER_WORDS}|couple|few|several|{MEASURES})(?!\w)|^an?(?!\w)|(?<!\w)(?:of|an?)$")
+# A second amount after the one the parser read, as in "1 lb 2 oz". One after a slash restates the first.
+SECOND_AMOUNT = re.compile(
+    rf"(?!\s*/).*?(?:\d|(?<!\w)(?:{NUMBER_WORDS}))[\s-]*(?:fl(?:uid)?\s+)?(?:{MEASURES})(?!\w)")
+# An amount straight after one of these is the size of each, as in "2 cans 400 g".
+SIZED = ("can", "box", "block", "slice", "dozen")
 FORM_LIMIT = 80  # `Choice.form_constraint`
 
 UNREADABLE = "Review this ingredient’s wording first."
@@ -290,20 +296,24 @@ def _conflict(connection, household, recipe_id, wording):
 
 
 def _unread_amount(foods, frozen, position):
-    """A bare count beside a word that may be its unit, as in "1 head" of "head garlic", or None.
+    """An amount the parser left in the food name, as in "1 head" of "head garlic" or "two", or None.
 
-    The parser leaves a unit it does not know in the food name. Replacing that name with a catalog
-    food would drop the word and count the food itself.
+    Replacing that name with a catalog food would drop the words. A bare count would then count the
+    food itself, and an amount in words would disappear.
     """
     requirement, choice = position
     amount = frozen["reading"]["requirements"][requirement]["choices"][choice]["amount"]
-    if amount["kind"] != "measured" or amount.get("unit") or amount.get("sum"):
+    if amount.get("sum"):
         return None
     words = foods.unread(frozen["wanted"])
+    if amount["kind"] != "measured":
+        return words if SAYS_AMOUNT.search(words) else None
+    if amount.get("unit") and (not SECOND_AMOUNT.match(words) or amount["unit"] in SIZED and words[0].isdigit()):
+        return None
     if not words:
         return None
     count = amount["value"] or f"{amount['min']}–{amount['max']}"
-    return f"{count} {words}"
+    return " ".join(filter(None, (count, amount.get("source_unit") or amount.get("unit"), words)))
 
 
 # --- Reading a proposal ------------------------------------------------------
@@ -669,7 +679,8 @@ def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
                                   "requested_food": foods.foods[relation["target_id"]]["name"]}
     unread = _unread_amount(foods, frozen, (row["requirement"], row["choice"]))
     if unread:
-        choice["amount"] = {"kind": "unspecified"}
+        if choice["amount"]["kind"] == "measured":
+            choice["amount"] = {"kind": "unspecified"}
         line["interpretation"]["unresolved"] = [unread, *(line["interpretation"].get("unresolved") or [])][:30]
     unavailable = foods.unavailable(frozen)
     choice["selection_evidence"] = {
