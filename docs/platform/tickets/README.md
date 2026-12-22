@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `eae961f`, **43 of 90 tickets merged**. None is in progress, 41 tickets are planned and six are deferred. **[P07B](P07B.md), [P22A2](P22A2.md), [P23A2](P23A2.md), [E02A4](E02A4.md), [E02B1](E02B1.md), [E03A2](E03A2.md), [E03A3](E03A3.md), [E04B](E04B.md) and [E05A](E05A.md) are ready.**
+At `origin/main` `d432b49`, **44 of 90 tickets merged**. None is in progress, 40 tickets are planned and six are deferred. **[P07B](P07B.md), [P22A2](P22A2.md), [P23A2](P23A2.md), [E02A4](E02A4.md), [E02B1](E02B1.md), [E03A3](E03A3.md), [E04B](E04B.md) and [E05A](E05A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -130,7 +130,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E02B1 — Edit diagram connections](E02B1.md) | E02A2 | Planned |
 | [E02B2 — Save manual diagram layout](E02B2.md) | E02B1 | Planned |
 | [E03A1 — Review an engineering proposal](E03A1.md) | E01, P08 | Merged · #197 · `a47bfdb` |
-| [E03A2 — Exchange engineering prompts manually](E03A2.md) | E03A1, P28, F04, F05 | Planned |
+| [E03A2 — Exchange engineering prompts manually](E03A2.md) | E03A1, P28, F04, F05 | Merged · #221 · `d432b49` |
 | [E03A3 — Request a local graph conversion](E03A3.md) | E03A1, P22A1b | Planned |
 | [E03B1 — Review images with manual transcription](E03B1.md) | E03A1, P05, F04, F05 | Merged · #218 · `e7bcdd8` |
 | [E03B2 — Review local image recognition](E03B2.md) | E03B1, E03A3 | Planned |
