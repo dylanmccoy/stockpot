@@ -494,6 +494,7 @@ html[data-kitchen] {
     align-items: start;
   }
 }
+
 /* A changed case also says so in words. */
 .evaluation-changed {
   border-inline-start: 4px solid #8a5a00;
