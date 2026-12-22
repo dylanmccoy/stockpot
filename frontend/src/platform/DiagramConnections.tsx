@@ -81,6 +81,9 @@ export function DiagramConnections({
   const [choice, setChoice] = useState(NONE);
   const [applied, setApplied] = useState(false);
   const [dropped, setDropped] = useState(false);
+  const [dragged, setDragged] = useState("");
+  const dragTimer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(dragTimer.current), []);
   const graph = doc.engineering;
   // Any other graph edit makes an open preview stale. A title edit does not.
   const [seen, setSeen] = useState(graph);
@@ -101,30 +104,31 @@ export function DiagramConnections({
   const source = sources.find((s) => s.key === choice.source);
   const target = graph.actions.find((a) => a.id === choice.target);
   const moving = !!source?.edit.replace;
+  // While dragging, the cards answer for the dragged source, not the selected one.
+  const hovering = sources.find((s) => s.key === dragged);
+  const marked = hovering ?? source;
 
   /** The edit for one target. A missing input there is offered for replacement first. */
-  function editFor(action: EngineeringAction): {
-    edit: ConnectionEdit;
-    missing: number[];
-  } {
+  function editFor(picked: Source, action: EngineeringAction, form: Choice) {
+    const moving = !!picked.edit.replace;
     const missing = moving
       ? []
       : action.inputs.flatMap((input, n) => (exists(doc, input) ? [] : [n]));
     const position =
-      choice.target === action.id && choice.replace !== undefined
-        ? choice.replace
+      form.target === action.id && form.replace !== undefined
+        ? form.replace
         : (missing[0] ?? -1);
-    const edit: ConnectionEdit = { ...source!.edit, target: action.id };
+    const edit: ConnectionEdit = { ...picked.edit, target: action.id };
     if (missing.includes(position))
       edit.replace = { action: action.id, position };
-    else if (!moving && (choice.rest || choice.amount.trim()))
-      edit.allocation = choice.rest
+    else if (!moving && (form.rest || form.amount.trim()))
+      edit.allocation = form.rest
         ? { remainder: true }
-        : { quantity: choice.amount.trim() };
+        : { quantity: form.amount.trim() };
     return { edit, missing };
   }
 
-  const open = source && target ? editFor(target) : null;
+  const open = source && target ? editFor(source, target, choice) : null;
   const check = open && checkConnection(doc, open.edit);
   const problems = graphProblems(doc, saved);
   const ingredientIds = doc.ingredients.flatMap((l) => (l.id ? [l.id] : []));
@@ -146,13 +150,20 @@ export function DiagramConnections({
     setApplied(true);
     cancel();
   }
+  function stopDrag() {
+    window.clearTimeout(dragTimer.current);
+    setDragged("");
+  }
   const drag = (key: string) => ({
     draggable: true,
     onDragStart: (event: DragEvent) => {
       event.stopPropagation();
       event.dataTransfer.setData(DRAG_TYPE, key);
       event.dataTransfer.effectAllowed = "move";
+      // Chrome cancels a drag whose dragstart changes the page under it.
+      dragTimer.current = window.setTimeout(() => setDragged(key));
     },
+    onDragEnd: stopDrag,
   });
 
   const inputName = (input: EngineeringInput) => {
@@ -177,6 +188,10 @@ export function DiagramConnections({
       old && graph!.actions.find((a) => a.id === edit.replace!.action)!;
     const step = from && doc.steps.findIndex((s) => s.id === from.step_id);
     const marker = old?.reference && "[" + old.reference + "]";
+    const left =
+      !added.reference ||
+      from?.step_id !==
+        graph!.actions.find((a) => a.id === edit.target)!.step_id;
     return (
       <>
         {old && (
@@ -188,7 +203,7 @@ export function DiagramConnections({
           Adds: {inputName(added)} → {actionName(doc, edit.target)}
         </p>
         {marker &&
-          !added.reference &&
+          left &&
           step! >= 0 &&
           doc.steps[step!].text.includes(marker) && (
             <p>
@@ -352,7 +367,11 @@ export function DiagramConnections({
               const action = graph.actions.find((a) => a.id === id)!;
               const name = actionName(doc, id);
               const verdict =
-                source && checkConnection(doc, editFor(action).edit);
+                marked &&
+                checkConnection(
+                  doc,
+                  editFor(marked, action, hovering ? NONE : choice).edit,
+                );
               return (
                 <div
                   key={id}
@@ -366,6 +385,7 @@ export function DiagramConnections({
                     const key = e.dataTransfer.getData(DRAG_TYPE);
                     if (!sources.some((s) => s.key === key)) return;
                     e.preventDefault();
+                    stopDrag();
                     choose({
                       source: key,
                       target: id,

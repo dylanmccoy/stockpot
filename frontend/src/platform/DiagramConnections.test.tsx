@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
@@ -97,7 +103,9 @@ test("moving the reserve previews the removed link and the selector editor follo
   );
   await user.click(screen.getByRole("button", { name: "Apply connection" }));
   expect(inputs(doc(), "loosen")).toHaveLength(1);
-  const finish = screen.getAllByRole("group", { name: "Finish pasta" }).slice(-1)[0];
+  const finish = screen
+    .getAllByRole("group", { name: "Finish pasta" })
+    .slice(-1)[0];
   const linked = within(finish).getAllByLabelText(
     "Linked source",
   ) as HTMLSelectElement[];
@@ -149,7 +157,9 @@ test("a title edit keeps the preview and a graph edit discards it", async () => 
 
 test("a cycle made with the prerequisite checkboxes is named before saving", async () => {
   const { user } = setup();
-  const boil = screen.getAllByRole("group", { name: "Boil spaghetti" }).slice(-1)[0];
+  const boil = screen
+    .getAllByRole("group", { name: "Boil spaghetti" })
+    .slice(-1)[0];
   await user.click(
     within(boil).getByRole("checkbox", { name: "Toss spaghetti" }),
   );
@@ -210,6 +220,37 @@ test("a drop proposes the same edit and waits for Apply", async () => {
   expect(doc()).toEqual(carbonara());
   await user.click(screen.getByRole("button", { name: "Apply connection" }));
   expect(inputs(doc(), "finish")).toHaveLength(2);
+});
+
+test("a leftover marker is pointed out even when the new step mentions it too", async () => {
+  const doc = carbonara();
+  doc.steps[3].text = "Finish with [A].";
+  const { user } = setup(doc);
+  await user.selectOptions(source(), MOVE);
+  await user.selectOptions(target(), "Finish pasta");
+  expect(proposed()).toHaveTextContent(
+    "Step 2 still mentions [A]. Its wording is unchanged.",
+  );
+});
+
+test("a drag shows the allowed targets until it ends", async () => {
+  setup();
+  const dataTransfer = { setData: vi.fn(), getData: () => "", types: [] };
+  const tossed = within(
+    screen.getByRole("list", { name: "Draggable sources" }),
+  ).getByText("Tossed spaghetti");
+  fireEvent.dragStart(tossed, { dataTransfer });
+  await waitFor(() =>
+    expect(card("Boil spaghetti")).toHaveTextContent(
+      "Cannot connect: That would create a cycle",
+    ),
+  );
+  expect(card("Finish pasta")).toHaveTextContent(
+    "Cannot connect: Finish pasta already uses Tossed spaghetti.",
+  );
+  fireEvent.dragEnd(tossed, { dataTransfer });
+  expect(card("Boil spaghetti")).not.toHaveTextContent("connect");
+  expect(source()).toHaveValue("");
 });
 
 test("identically worded ingredients have different names", () => {

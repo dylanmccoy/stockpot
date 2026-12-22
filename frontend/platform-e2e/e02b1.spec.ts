@@ -1,5 +1,6 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
+import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const MOVE = "Move Pasta water from Loosen yolks";
@@ -57,13 +58,8 @@ type Saved = {
   document: { steps: Array<{ text: string }>; engineering: { actions: Array<{ id: string; inputs: Array<{ source_id: string }> }> } };
 };
 
-async function seed(page: Page, request: APIRequestContext, name: string) {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(name + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
+async function seed(page: Page, request: APIRequestContext) {
+  await register(page);
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
   const headers = { Authorization: "Bearer " + token };
   const created = await request.post(apiUrl + "/api/recipes", {
@@ -104,7 +100,7 @@ async function tabTo(page: Page, control: Locator) {
 }
 
 test("drag and keyboard move the reserve to the same links", async ({ page, request }) => {
-  const { recipe, headers, read, revisions } = await seed(page, request, "e02b1_");
+  const { recipe, headers, read, revisions } = await seed(page, request);
   await open(page);
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByLabel("Connection source")).toHaveCount(0);
@@ -178,7 +174,7 @@ test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   test("moves the reserve by touch and reads refusals as words", async ({ page, request }) => {
-    const { read, revisions } = await seed(page, request, "e02b1p_");
+    const { read, revisions } = await seed(page, request);
     await open(page);
     await page.getByRole("button", { name: "Edit recipe" }).tap();
     await page.getByLabel("Connection source").selectOption({ label: "Tossed spaghetti" });

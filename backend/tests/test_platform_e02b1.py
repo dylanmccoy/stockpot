@@ -2,9 +2,8 @@
 import copy
 
 import pytest
-from fastapi.testclient import TestClient
 
-from platform_app.main import create_app
+from tests.platform_fixtures import platform  # noqa: F401
 
 
 def document():
@@ -32,14 +31,11 @@ def document():
 
 
 @pytest.fixture
-def saved(tmp_path):
-    with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
-        token = client.post("/api/register", json={"username": "alice", "password": "password123"},
-                            headers={"X-Registration-Code": "fixture"}).json()["token"]
-        client.headers["Authorization"] = "Bearer " + token
-        created = client.post("/api/recipes", json={"operation_id": "create", "document": document()})
-        assert created.status_code == 201, created.text
-        yield client, created.json()
+def saved(platform):
+    client = platform.register("alice")
+    created = client.post("/api/recipes", json={"operation_id": "create", "document": document()})
+    assert created.status_code == 201, created.text
+    return client, created.json()
 
 
 def moved(doc):
@@ -80,6 +76,9 @@ def test_a_stale_move_is_a_conflict(saved):
     stale = put(client, recipe, "move", moved(recipe["document"]))
     assert stale.status_code == 409
     assert stale.json()["detail"]["message"] == "Recipe changed"
+    head = client.get("/api/recipes/" + recipe["id"]).json()
+    assert stale.json()["detail"]["current_revision"] == head["revision_id"]
+    assert len(history(client, recipe)) == 2
 
 
 def foreign(doc):

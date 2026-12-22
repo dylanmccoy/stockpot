@@ -383,5 +383,6 @@ export function graphProblems(doc: Document, saved?: Document): string[] {
       const over = excess(doc, source);
       if (over) problems.push(over);
     });
-  return problems;
+  // Two links can be broken the same way. Say it once.
+  return [...new Set(problems)];
 }

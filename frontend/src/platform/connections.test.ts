@@ -231,3 +231,14 @@ test("lists cycles, excess and missing producers", () => {
     "Toss spaghetti uses a result that no action makes (ID gone).",
   );
 });
+
+test("the same problem is listed once", () => {
+  const doc = carbonara(false);
+  doc.ingredients = [];
+  inputs(doc, "boil").push({ source: "ingredient", source_id: "yolks" });
+  expect(
+    graphProblems(doc).filter((p) => p.startsWith("Boil spaghetti")),
+  ).toEqual([
+    "Boil spaghetti uses an ingredient that is no longer in this recipe.",
+  ]);
+});
