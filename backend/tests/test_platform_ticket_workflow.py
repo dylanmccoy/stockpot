@@ -746,6 +746,17 @@ def test_preflight_reports_broken_code_and_failing_changed_tests(repo, finished)
     assert "FAIL Changed backend tests" in out and "test_more" in out
 
 
+def test_preflight_reports_a_type_error_in_checked_code(repo, finished):
+    tree, _ = finished
+    repo.commit(tree, "F05: Mistype", {
+        "backend/platform_app/AGENTS.md": "# Map\n\n[`amount`](amount.py)\n",
+        "backend/platform_app/amount.py": 'def grams() -> int:\n    return "60"\n',
+    })  # fmt: skip
+    code, out = repo.run("preflight", "F05", cwd=tree)
+    assert code == 1
+    assert "FAIL Python types" in out and "amount.py:2" in out
+
+
 # cleanup
 
 

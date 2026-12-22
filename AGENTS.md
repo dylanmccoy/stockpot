@@ -34,6 +34,7 @@ All backend commands run from `backend/`; all frontend commands from `frontend/`
 | Run all backend tests | `uv run pytest -n 4 --dist worksteal` (4 parallel workers; drop both flags to debug with `-s` or `--pdb`) |
 | Run one backend test | `uv run pytest tests/test_recipes.py::test_create_and_list_recipe` |
 | Lint backend | `uv run ruff check` (mistakes only; rules in `pyproject.toml`) |
+| Type-check backend | `uv run basedpyright` (fails on errors outside its [baseline](docs/platform/testing.md#python-type-baseline)) |
 | Add a backend dep | `uv add <pkg>` (runtime) / `uv add --dev <pkg>` (dev) |
 | Install frontend deps | `npm install` |
 | Run frontend (dev) | `npm run dev` (serves on :5173, proxies `/api` → `:8000`) |
