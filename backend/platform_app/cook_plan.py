@@ -307,8 +307,14 @@ def resolve_linked(connection, actor, recipe_id, document, scale="1", selections
     """The whole plan. Linked uses take their stock first and the recipe's own lines get what is left."""
     linked, reserved, purchases = component_batches.expand(
         connection, actor, recipe_id, document, factor(scale), choices)
-    return {**resolve_checked(connection, actor, document, scale, selections, recipe_id=recipe_id, pinned=pinned,
+    plan = {**resolve_checked(connection, actor, document, scale, selections, recipe_id=recipe_id, pinned=pinned,
                               reserved=reserved, purchases=purchases), **linked}
+    # The stock check covers the recipe's own lines and bought portions, never a batch's ingredients.
+    if not plan["expansion"]["complete"] or any(b["inputs"] or b["unresolved"] for b in plan["batches"]):
+        plan["stock_check"]["linked_unchecked"] = True
+        if plan["stock_check"]["required"] == "ready":
+            plan["stock_check"]["required"], plan["stock"] = "uncertain", "unknown"
+    return plan
 
 
 def resolve_checked(connection, actor, document, scale="1", selections=None, *, recipe_id=None, pinned=None,

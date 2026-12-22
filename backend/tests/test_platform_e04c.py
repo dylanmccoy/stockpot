@@ -451,6 +451,43 @@ def test_buying_adds_only_the_uncovered_sauce(platform):
     assert snapshot(platform, STOCK) == before
 
 
+def readiness(plan):
+    checked = plan["stock_check"]
+    return checked["required"], plan["stock"], checked.get("linked_unchecked", False)
+
+
+def test_a_plan_with_a_fresh_batch_is_not_called_ready(platform):
+    """Nothing checks a batch's own ingredients yet, so an empty kitchen must not read as ready."""
+    client = platform.register()
+    red, _, _, dinner, filling, _ = nested(client)
+
+    plan = saved(client, dinner, 0, [])
+
+    assert plan["expansion"]["complete"] and batches(plan, red)
+    assert readiness(plan) == ("uncertain", "unknown", True)
+    assert readiness(view(client, dinner)) == ("uncertain", "unknown", True)
+
+    edit(client, red, "rename", lambda document: document.update(title="Redder sauce"))
+    blocked = view(client, dinner)
+    assert not blocked["expansion"]["complete"]
+    assert readiness(blocked) == ("uncertain", "unknown", True)
+
+
+def test_uses_covered_by_stock_can_be_ready(platform):
+    client = platform.register()
+    _, dinner, _ = direct(client, stocked(client, "200"))
+    plan = view(client, dinner)
+    assert plan["batches"] == [] and readiness(plan) == ("ready", "sufficient", False)
+
+
+def test_a_shortfall_outranks_unchecked_batches(platform):
+    client = platform.register()
+    food_id = prepared_food(client)
+    red, dinner, uses = direct(client, food_id)
+    plan = preview(client, dinner, component_choices=[chosen(uses[0], red, sourcing="buy")])
+    assert batches(plan, red) and readiness(plan) == ("short", "short", True)
+
+
 def test_bought_and_made_remainders_stay_apart(platform):
     client = platform.register()
     food_id = stocked(client)

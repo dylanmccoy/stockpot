@@ -122,35 +122,43 @@ _ENGINEERING_RULES = (
 _PRIVATE_KEY_BEGIN = re.compile(r"-----BEGIN (?:[A-Z0-9 ]{0,32} )?PRIVATE KEY-----", re.I)
 _PRIVATE_KEY_END = re.compile(r"-----END (?:[A-Z0-9 ]{0,32} )?PRIVATE KEY-----", re.I)
 
-_SECRET_KEYS = (
-    r"password|passwd|secret|token|csrf[-_]?token|xsrf[-_]?token"
-    r"|api[-_]?key|access[-_]?token|auth[-_]?token|session[-_]?id"
-)
+_PASSWORD_KEYS = r"password|passwd|passphrase|pwd"
+_TOKEN_KEYS = r"secret|token|api[-_]?key|access[-_]?key|private[-_]?key|session[-_]?id"
 _QUERY_SECRET_KEYS = r"password|passwd|secret|csrf|xsrf|token|api[-_]?key|access[-_]?token|authorization|session[-_]?id|sig|signature|credential"
 
-_REDACTION_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("bearer_token", re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.I)),
-    ("credential_url", re.compile(r"(https?://)[^\s/<>@:]{1,200}:[^\s/<>@]{1,200}@", re.I)),
-    ("secret_query", re.compile(rf"([?&](?:{_QUERY_SECRET_KEYS})=)[^&\s\"'<>]+", re.I)),
-    (
-        "secret_assignment",
-        re.compile(
-            rf"""(\b(?:{_SECRET_KEYS})\s*[:=]\s*)(?:"[^"\r\n]{{1,500}}"|'[^'\r\n]{{1,500}}'|[^\s"'<>;,]+)""",
-            re.I,
-        ),
-    ),
-    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
-    ("phone", re.compile(r"(?<!\d)(?:\+?\d[\d\s().-]{8,}\d)(?!\d)")),
-)
 
-_SECRET_LEAK_CHECK = re.compile(
-    r"-----BEGIN (?:[A-Z0-9 ]{0,32} )?PRIVATE KEY-----"
-    r"|\bBearer\s+(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{8,}"
-    r"|https?://(?!\[REDACTED\])[^\s/<>@:]{1,200}:[^\s/<>@]{1,200}@"
-    rf"|[?&](?:{_QUERY_SECRET_KEYS})=(?!\[REDACTED\])[^&\s\"'<>]+"
-    rf"""|\b(?:{_SECRET_KEYS})\s*[:=]\s*(?!\[REDACTED\]|\"\[REDACTED\]\"|'\[REDACTED\]')(?:\"[^\"\r\n]{{1,500}}\"|'[^'\r\n]{{1,500}}'|[^\s\"'<>;,]{{4,}})""",
-    re.I,
+def _key(words):
+    """A setting's name around one of `words`, as in OPENAI_API_KEY, client_secret or "password"."""
+    return rf"""(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*?(?:{words})(?:[-_][A-Za-z0-9]{{1,40}}){{0,6}}["']?"""
+
+
+_QUOTED = r""""[^"\r\n]{1,500}"|'[^'\r\n]{1,500}'"""
+# Another setting always ends a value, so that its own value is removed as well.
+_NEXT = rf"""(?<!\[REDACTED)[^A-Za-z0-9_-]["']?[A-Za-z0-9_-]*?(?:{_PASSWORD_KEYS}|{_TOKEN_KEYS})[A-Za-z0-9_-]*["']?\s*[:=]"""
+# A comma, semicolon or full stop belongs to a password unless the clause ends there.
+_ENDS = rf"[,;.](?:\s|$)|{_NEXT}"
+
+# Each pattern keeps its first group. Quotes around a removed value stay too.
+_SECRET_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("bearer_token", re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}", re.I)),
+    ("credential_url", re.compile(r"(https?://)[^\s/<>@:]{1,200}:[^\s/<>@]{1,200}(?=@)", re.I)),
+    ("secret_query", re.compile(rf"([?&](?:{_QUERY_SECRET_KEYS})=)[^&\s\"'<>]+", re.I)),
+    # A written password can hold spaces, so it runs to the end of its clause.
+    ("secret_assignment", re.compile(
+        rf"({_key(_PASSWORD_KEYS)}(?:\s*:\s*|\s+is\s+(?=\S*\d)))(?:{_QUOTED}|(?:(?!{_ENDS})[^\r\n<>])+)", re.I)),
+    ("secret_assignment", re.compile(
+        rf"({_key(_PASSWORD_KEYS)}\s*=\s*)(?:{_QUOTED}|(?:(?!{_ENDS})[^\s\"'<>])+)", re.I)),
+    ("secret_assignment", re.compile(rf"({_key(_TOKEN_KEYS)}\s*[:=]\s*)(?:{_QUOTED}|(?:(?!{_NEXT})[^\s\"'<>;,])+)", re.I)),
 )
+_EMAIL = re.compile(r"()(?<![\w.%+-])[\w.%+-]+@[\w.-]+\.[^\W\d_]{2,}")
+
+# Any long run of digits may be a phone number. Only a run that reads as cooking amounts is kept:
+# a range, or two amounts with the second in brackets, as in "1000 - 1200", "2 (14.5 - 15.5" and
+# "25 - 30 (350". A list number may come first, and the next sentence may start with a number.
+_DIGITS = re.compile(r"(?<!\d)\+?\d[\d\s().-]{8,}\d(?!\d)")
+_NUMBER = r"(?:(?:[1-9]\d{0,3}|0)(?:\.\d{1,3})?|[1-9]\d\d00)"
+_AMOUNT = rf"({_NUMBER})(?:([ ]?-[ ]?)({_NUMBER}))?"
+_AMOUNTS = re.compile(rf"(?:\d{{1,2}}\.\s+)?{_AMOUNT}(?:[ ]?\({_AMOUNT})?(?:\.\s+{_NUMBER})?")
 
 
 class ExchangePreviewRequest(StrictModel):
@@ -204,32 +212,66 @@ def _redact_private_keys(value: str) -> tuple[str, int]:
     return "".join(parts), count
 
 
+def _remove(match: re.Match[str]) -> str:
+    kept, value = match[1], match[0][len(match[1]):]
+    quote = value[0] if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'" else ""
+    return f"{kept}{quote}{REDACTED}{quote}"
+
+
+def _is_cooking(digits: str) -> bool:
+    """Whether a run of digits is one or two amounts, each a number or a plausible low to high range."""
+    match = _AMOUNTS.fullmatch(digits)
+    if not match:
+        return False
+    for low, dash, high in (match.group(1, 2, 3), match.group(4, 5, 6)):
+        numbers = [float(number) for number in (low, high) if number]
+        # Recipes round large amounts. Phone numbers seldom do.
+        if any(number >= 1000 and number % 10 for number in numbers):
+            return False
+        # 555-1234 climbs too, but no recipe writes so wide a range.
+        widest = 5 if numbers and numbers[0] < 100 else 3 if dash == " - " else 2
+        if high and not numbers[0] < numbers[1] <= numbers[0] * widest:
+            return False
+    return True
+
+
 def redact_text(value: str) -> tuple[str, int, list[str]]:
     """Redact recognizable credentials, emails, and phone numbers from prompt text."""
-    text, pk_count = _redact_private_keys(value)
-    total = pk_count
-    categories: list[str] = ["private_key"] if pk_count else []
+    text, total = _redact_private_keys(value)
+    categories: list[str] = ["private_key"] if total else []
 
-    for name, pattern in _REDACTION_RULES:
-        if name in ("credential_url", "secret_query"):
-            text, count = pattern.subn(lambda m: f"{m.group(1)}[REDACTED]", text)
-        elif name == "secret_assignment":
-            def _sub_assign(m: re.Match[str]) -> str:
-                full = m.group(0)
-                prefix = m.group(1)
-                val = full[len(prefix) :]
-                if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
-                    return f"{prefix}{val[0]}[REDACTED]{val[-1]}"
-                return f"{prefix}[REDACTED]"
-            text, count = pattern.subn(_sub_assign, text)
-        elif name == "bearer_token":
-            text, count = pattern.subn("Bearer [REDACTED]", text)
-        else:
-            text, count = pattern.subn("[REDACTED]", text)
-        if count:
-            total += count
-            categories.append(name)
+    def apply(name, pattern, replace, text):
+        def change(match):
+            nonlocal total
+            result = replace(match)
+            if result != match[0]:
+                total += 1
+                if name not in categories:
+                    categories.append(name)
+            return result
+        return pattern.sub(change, text)
+
+    # Removing one value can uncover the edge of the next, so repeat until nothing changes.
+    for _ in range(5):
+        before = text
+        for name, pattern in (*_SECRET_RULES, ("email", _EMAIL)):
+            text = apply(name, pattern, _remove, text)
+        text = apply("phone", _DIGITS, lambda m: m[0] if _is_cooking(m[0]) else REDACTED, text)
+        if text == before:
+            break
     return text, total, categories
+
+
+def _refuse_leaks(document, note):
+    """A last look at every string that leaves, including the codes that are never redacted."""
+    def visit(path, field, value):
+        if _PRIVATE_KEY_BEGIN.search(value) or any(pattern.sub(_remove, value) != value
+                                                   for _, pattern in _SECRET_RULES):
+            raise HTTPException(422, f"{path} still appears to contain a secret. Remove it before exporting.")
+        return value
+
+    _walk(document, visit)
+    visit("instructions", None, note)
 
 
 def _walk(value, visit, path="", field=None):
@@ -352,6 +394,7 @@ def build_prompt_preview(
     note, note_count, note_categories = redact_text(instructions.strip()) if instructions.strip() else ("", 0, [])
     if note_count:
         redactions.append({"path": "instructions", "categories": sorted(note_categories), "count": note_count})
+    _refuse_leaks(redacted, note)
     version = ENGINEERING_VERSION if purpose == "engineering" else PROMPT_VERSION
 
     parts = [
@@ -362,9 +405,6 @@ def build_prompt_preview(
         parts.extend(["", "## User request", note])
     parts.extend(["", "## Current recipe (Interchange v1 YAML, redacted)", "```yaml", redacted_yaml.rstrip(), "```"])
     prompt_text = "\n".join(parts) + "\n"
-
-    if _SECRET_LEAK_CHECK.search(prompt_text):
-        raise HTTPException(422, "Exported prompt still appears to contain a secret. Remove it before exporting.")
 
     return {
         "prompt_version": version,

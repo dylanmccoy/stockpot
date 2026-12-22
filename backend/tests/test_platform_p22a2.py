@@ -614,6 +614,74 @@ def test_manual_choice_without_provider(tmp_path, queue, clock):
     assert queue.requests == []
 
 
+@pytest.mark.parametrize("line,food,left", [
+    ("1 head garlic", "food:garlic", "1 head"),
+    ("2 glugs milk", "food:milk", "2 glugs"),
+    ("1-2 sticks butter", "food:butter", "1–2 sticks"),
+    ("1 bunch green onions", GREEN_ONION, "1 bunch"),
+    ("2 sticks onion", YELLOW_ONION, "2 sticks"),
+    ("1 garlic head", "food:garlic", "1 head"),
+    ("2 splashes", "food:milk", "2 splashes"),
+])
+def test_approval_never_counts_an_unread_unit(bench, line, food, left):
+    """The parser leaves an unknown unit in the food name, so the bare number counts something else."""
+    recipe, view = bench.propose(line, rank=False)
+    assert view["unread_amount"] == left
+    assert bench.approve(view, food).status_code == 200
+    saved = bench.line(recipe)
+    choice = choice_of(saved)
+    assert (saved["text"], choice["food_id"], choice["amount"]["kind"]) == (line, food, "unspecified")
+    assert saved["interpretation"]["unresolved"] == [left]
+    plan = bench.alice.get(f"/api/recipes/{recipe['id']}/cook-plan").json()
+    assert plan["stock_check"]["required"] == "uncertain"
+    assert all(s["shortfall"] is None for s in plan["stock_check"]["suggestions"])
+
+
+@pytest.mark.parametrize("line,food,value,unit", [
+    ("1 onion", ONION, "1", None),
+    ("2 onions", ONION, "2", None),
+    ("2 onions", YELLOW_ONION, "2", None),
+    ("3 large ripe onions", ONION, "3", None),
+    ("1 peeled white onion", ONION, "1", None),
+    ("3 cloves garlic", "food:garlic", "3", "clove"),
+    ("2 cups cold milk", "food:milk", "2", "cup"),
+])
+def test_approval_keeps_an_amount_it_can_read(bench, line, food, value, unit):
+    recipe, view = bench.propose(line, rank=False)
+    assert view["unread_amount"] is None
+    assert bench.approve(view, food).status_code == 200
+    saved = bench.line(recipe)
+    amount = choice_of(saved)["amount"]
+    assert (amount["value"], amount["unit"], saved["interpretation"]["unresolved"]) == (value, unit, [])
+
+
+@pytest.mark.parametrize("line,name", [("4 cherries", "Test cherry"), ("2 bay leaves", "Test bay leaf")])
+def test_irregular_plurals_keep_their_count(bench, line, name):
+    food = bench.food(name)
+    line = line.replace(" ", " test ", 1)
+    recipe, view = bench.propose(line, rank=False)
+    assert view["unread_amount"] is None
+    assert bench.approve(view, food).status_code == 200
+    assert choice_of(bench.line(recipe))["amount"]["value"] == line.split()[0]
+
+
+def test_an_unknown_word_split_from_its_food_is_not_counted(bench):
+    recipe, view = bench.propose("1 head, garlic", rank=False)
+    assert bench.approve(view, "food:garlic").status_code == 200
+    saved = bench.line(recipe)
+    assert choice_of(saved)["amount"]["kind"] == "unspecified"
+    assert saved["interpretation"]["unresolved"] == ["1 head", "garlic"]
+
+
+def test_naming_the_food_in_the_catalog_restores_its_count(bench):
+    recipe, view = bench.propose("3 dragon fruits", rank=False)
+    assert view["unread_amount"] == "3 dragon fruits"
+    dragon = bench.food("Dragon fruit")
+    assert bench.view(view)["unread_amount"] is None
+    assert bench.approve(view, dragon).status_code == 200
+    assert choice_of(bench.line(recipe))["amount"]["value"] == "3"
+
+
 def test_approval_rechecks_catalog(bench):
     recipe, view = bench.propose(LINES["shallot"], rank=False)
     bench.food("Shallot onion")

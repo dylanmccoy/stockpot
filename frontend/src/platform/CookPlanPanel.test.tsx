@@ -70,6 +70,16 @@ async function open(first: unknown) {
 }
 const lastBody = () => vi.mocked(request).mock.lastCall![2] as { component_choices: unknown[] };
 
+test.each([[true, "No purchases suggested for this recipe’s own lines."], [undefined, "No purchases suggested."]])(
+  "readiness says when linked ingredients are unchecked: %s", async (linked_unchecked, purchases) => {
+    vi.mocked(request).mockResolvedValue([]);
+    await open({ ...linked, stock_check: { required: linked_unchecked ? "uncertain" : "ready", optional: "ready", rows: [],
+      search_limited: false, suggestions: [], linked_unchecked } });
+    const section = within(screen.getByRole("region", { name: "Stock readiness" }));
+    expect(section.getByText(purchases)).toBeVisible();
+    expect(section.queryAllByText(/Ingredients of linked recipes are not checked here/)).toHaveLength(linked_unchecked ? 1 : 0);
+  });
+
 test("a shared batch names both paths, keeps the fixed leaf and says what linked needs are left out of", async () => {
   await open(linked);
   const section = screen.getByRole("region", { name: "Linked recipes" });
