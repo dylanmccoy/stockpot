@@ -385,7 +385,7 @@ def test_worker_rechecks_guard_before_submit(monkeypatch, client, auth, queue, c
 
 
 def test_narrow_prompt_omits_prose(client, auth, queue, clock, worker):
-    draft = capture(client, auth, body=PROSE)
+    capture(client, auth, body=PROSE)
     drain(worker, clock)
     assert sent_ids(queue, 0) == NARROW
     assert b"Serve hot" not in json.dumps(queue.submissions[0]).encode()

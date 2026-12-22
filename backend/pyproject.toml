@@ -19,6 +19,7 @@ dev = [
     "pytest>=8.3",
     "httpx>=0.28",
     "pylint>=4.0.8",
+    "ruff>=0.17.8",
 ]
 
 [tool.pytest.ini_options]
@@ -28,6 +29,17 @@ filterwarnings = [
     # Upstream: Starlette's TestClient still imports httpx. Not our warning to fix.
     "ignore:Using `httpx` with `starlette.testclient`:UserWarning",
 ]
+
+[tool.ruff.lint]
+# Only mistakes a reviewer would block on: broken syntax, undefined or unused names,
+# repeated keys. Style stays with the reviewers.
+select = ["E9", "F"]
+ignore = ["F402"] # A loop variable may reuse an imported name.
+
+[tool.ruff.lint.per-file-ignores]
+# Tests import fixtures by name, which reads as an unused and then redefined import.
+"tests/*" = ["F401", "F811"]
+"__init__.py" = ["F401"]
 
 [build-system]
 requires = ["hatchling"]

@@ -4,7 +4,6 @@ from fractions import Fraction
 import hashlib
 import json
 import re
-from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
