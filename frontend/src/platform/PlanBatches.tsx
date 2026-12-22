@@ -1,5 +1,6 @@
 import type { RecipeOutput } from "./api";
 import { FLAGS, yieldText } from "./ComponentLinks";
+import { readable } from "./readableAmount";
 import {
   PreparedBalances,
   UseSupply,
@@ -264,7 +265,7 @@ export function PlanBatches({
             <li key={key(use.path)}>
               <strong>{at}</strong> · Needs{" "}
               {use.demand
-                ? use.demand + " " + use.demand_unit
+                ? readable(use.demand, use.demand_unit) + " " + use.demand_unit
                 : use.amount + " " + use.unit}
               {!settled &&
                 use.flags.map((flag) => (
@@ -398,18 +399,21 @@ export function PlanBatches({
             ) : (
               <p>
                 {batch.output_label} made here, not something to get ·{" "}
-                {batch.total} {batch.unit} · Scale {batch.scale} of a{" "}
-                {batch.yield.amount} {batch.yield.unit} batch
+                {batch.total && readable(batch.total, batch.unit)} {batch.unit}{" "}
+                · Scale {batch.scale} of a {batch.yield.amount}{" "}
+                {batch.yield.unit} batch
               </p>
             )}
             {!batch.problem && batch.extra && batch.extra !== "0" && (
               <p>
-                Includes {batch.extra} {batch.unit} planned extra
+                Includes {readable(batch.extra, batch.unit)} {batch.unit}{" "}
+                planned extra
               </p>
             )}
             {batch.retained?.map((kept) => (
               <p key={key(kept.path)}>
-                Plan to keep {kept.amount} {batch.unit} as {kept.food}
+                Plan to keep {readable(kept.amount, batch.unit)} {batch.unit} as{" "}
+                {kept.food}
               </p>
             ))}
             <ul>

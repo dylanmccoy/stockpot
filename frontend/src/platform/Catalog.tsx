@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { request } from "./api";
+import { readable } from "./readableAmount";
 
 type Relation = {
   id: string;
@@ -97,7 +98,8 @@ function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
         ))}
         {knowledge.purchase_defaults.map((p, i) => (
           <li key={"p" + i}>
-            Package · {p.size} {p.unit} · {p.state} · {p.basis}
+            Package · {readable(p.size, p.unit)} {p.unit} · {p.state} ·{" "}
+            {p.basis}
           </li>
         ))}
       </ul>
@@ -109,13 +111,14 @@ function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
         {knowledge.stock.map((s, i) => (
           <li key={"s" + i}>
             {s.estimated ? "Approximately " : ""}
-            {s.value} {s.unit} · {s.state} · {s.basis}
+            {readable(s.value, s.unit)} {s.unit} · {s.state} · {s.basis}
             {s.stale ? " · Count required" : ""}
           </li>
         ))}
         {knowledge.history.map((h) => (
           <li key={h.id}>
-            {h.action} · {h.after_value} {h.unit} · {h.created_at}
+            {h.action} · {readable(h.after_value, h.unit)} {h.unit} ·{" "}
+            {h.created_at}
           </li>
         ))}
       </ul>
