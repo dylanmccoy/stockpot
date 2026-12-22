@@ -67,6 +67,28 @@ export function traceIngredient(
   return seen;
 }
 
+/** Ingredient occurrences an action uses, directly or through earlier outputs. */
+export function feedingIngredients(
+  graph: Engineering,
+  actionId: string,
+  ingredientIds: string[],
+): string[] {
+  const producer = new Map<string, string>();
+  for (const a of graph.actions) for (const o of a.outputs) producer.set(o.id, a.id);
+  const feeds = (id: string, target: string, seen: Set<string>): boolean => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const action = graph.actions.find((a) => a.id === id);
+    if (!action) return false;
+    return action.inputs.some((input) =>
+      input.source === "ingredient"
+        ? input.source_id === target
+        : feeds(producer.get(input.source_id) ?? "", target, seen),
+    );
+  };
+  return ingredientIds.filter((id) => feeds(actionId, id, new Set()));
+}
+
 /** Pair each referenced source with the uses that carry its reference. */
 export function referenceLinks(graph: Engineering): ReferenceLink[] {
   const outputs = new Map<string, { output: EngineeringAction["outputs"][number]; actionId: string }>();

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { Document, EngineeringAction } from "./api";
 import { VerticalStages } from "./VerticalStages";
@@ -148,4 +148,66 @@ test("tracing a hidden ingredient expands it and focuses the ingredient control"
   expect(onToggleGroup).toHaveBeenCalledWith("sauce");
   rerender(<VerticalStages document={carbonara()} collapsed={new Set()} onToggleGroup={onToggleGroup} />);
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }));
+});
+
+test("cards show split allocations, remainders and omissions", () => {
+  const d: Document = {
+    version: 1,
+    title: "Dough",
+    ingredients: [{ id: "flour", text: "1 1/2 cups flour" }],
+    steps: [
+      { id: "s-mix", text: "Mix the flour." },
+      { id: "s-dust", text: "Dust with the rest." },
+    ],
+    engineering: {
+      complete: true,
+      totals: [{ ingredient_id: "flour", quantity: "3/2", unit: "cup" }],
+      actions: [
+        action("mix", {
+          label: "Mix",
+          inputs: [{ source: "ingredient", source_id: "flour", quantity: "1" }],
+          outputs: [{ id: "dough", label: "Dough" }],
+        }),
+        action("dust", {
+          label: "Dust",
+          inputs: [{ source: "ingredient", source_id: "flour", remainder: true }],
+        }),
+      ],
+    },
+  };
+  render(<VerticalStages document={d} />);
+  expect(screen.getByRole("article", { name: "Mix" })).toHaveTextContent("1 cup · 1 1/2 cups flour");
+  expect(screen.getByRole("article", { name: "Dust" })).toHaveTextContent("remainder · 1 1/2 cups flour");
+});
+
+test("collapsed vertical cards show plan notes for hidden members", () => {
+  render(
+    <VerticalStages
+      document={carbonara()}
+      collapsed={new Set(["sauce"])}
+      notes={new Map([
+        ["yolks", [{ text: "160 g oat yolks (substitute)", factor: "1" }]],
+        ["parm1", [{ text: "Omitted parmesan", omitted: true, factor: "1" }]],
+      ])}
+    />,
+  );
+  const whisk = screen.getByRole("article", { name: "Whisk sauce" });
+  expect(whisk).toHaveTextContent("Plan: 160 g oat yolks (substitute)");
+  expect(whisk).toHaveTextContent("Plan: Omitted parmesan");
+});
+
+test("the Ingredients section respects collapsed groups", () => {
+  render(
+    <VerticalStages
+      document={carbonara()}
+      collapsed={new Set(["sauce"])}
+      quantityControl={(line) => <button type="button">Convert {line.text}</button>}
+    />,
+  );
+  const ingredients = screen.getByRole("region", { name: "Ingredients" });
+  expect(ingredients).toHaveTextContent("Sauce (2 ingredients)");
+  expect(within(ingredients).getAllByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" })).toHaveLength(1);
+  expect(within(ingredients).getAllByRole("button", { name: "Trace 80 g egg yolks (ingredient 3)" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Convert 80 g egg yolks" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Convert 100 g pancetta" })).toBeInTheDocument();
 });

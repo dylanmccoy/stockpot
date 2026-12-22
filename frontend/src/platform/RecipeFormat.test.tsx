@@ -628,3 +628,97 @@ test("opening a different recipe starts with no trace and every group expanded",
   expect(screen.queryByText(/Tracing/)).toBeNull();
   expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute("aria-expanded", "true");
 });
+
+function convertibleRecipe(revision_id = "rev1"): Recipe {
+  const r = recipe();
+  r.revision_id = revision_id;
+  r.document.ingredients[0] = {
+    id: "flour",
+    text: "125 g flour",
+    interpretation: {
+      requirements: [{
+        id: "req1", optional: false, divided: false,
+        choices: [{
+          id: "c", food: "Flour",
+          amount: { kind: "measured", value: "125", min: null, max: null, unit: "g", approximate: false },
+          package: null, size: null, preparation: [], form_constraint: null, purpose: null, notes: null,
+        }],
+      }],
+      unresolved: [],
+    },
+  };
+  return r;
+}
+
+const measurementResult = {
+  convention: "metric", basis: "consumption",
+  lines: { flour: [{ id: "c", food: "Flour", text: "125 g", units: ["g"], estimated: false, requirement_id: "req1" }] },
+};
+
+function mockWithMeasurements() {
+  mockServer();
+  const impl = vi.mocked(request).getMockImplementation()!;
+  vi.mocked(request).mockImplementation(async (path, method, body) => {
+    if (path === "/recipes/r1/measurements") return measurementResult;
+    return impl(path, method, body);
+  });
+}
+
+test("a second Escape after closing quantity details clears the trace", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  mockWithMeasurements();
+  const user = userEvent.setup();
+  show({ recipe: convertibleRecipe(), onRecipeRefresh: vi.fn() });
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(screen.getByRole("button", { name: "Trace 125 g flour (ingredient 1)" }));
+  expect(screen.getByText(/Tracing 125 g flour/)).toBeInTheDocument();
+  const convert = screen.getByRole("button", { name: "Convert quantity for 125 g flour (ingredient 1)" });
+  await user.click(convert);
+  expect(await screen.findByText("Flour · 125 g")).toBeVisible();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(convert).toHaveFocus());
+  expect(screen.getByText(/Tracing 125 g flour/)).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByText(/Tracing 125 g flour/)).toBeNull());
+});
+
+test("a late conversion from a previous revision does not appear in the new one", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  mockServer();
+  let resolveConversion!: (value: unknown) => void;
+  const base = vi.mocked(request).getMockImplementation()!;
+  vi.mocked(request).mockImplementation(async (path, method, body) => {
+    if (path === "/recipes/r1/measurements")
+      return new Promise((resolve) => { resolveConversion = resolve; });
+    return base(path, method, body);
+  });
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <RecipeFormat recipe={convertibleRecipe("rev1")} onUnauthorized={() => {}} onRecipeRefresh={vi.fn()}>{prose}</RecipeFormat>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(screen.getByRole("button", { name: "Convert quantity for 125 g flour (ingredient 1)" }));
+  rerender(
+    <RecipeFormat recipe={convertibleRecipe("rev2")} onUnauthorized={() => {}} onRecipeRefresh={vi.fn()}>{prose}</RecipeFormat>,
+  );
+  resolveConversion(measurementResult);
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.queryByText("Flour · 125 g")).toBeNull();
+});
+
+test("opening a different recipe returns layout to Auto", async () => {
+  mockServer({ plan: carbonaraPlan() });
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <RecipeFormat recipe={carbonaraRecipe()} onUnauthorized={() => {}}>{prose}</RecipeFormat>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
+  expect(screen.getByRole("region", { name: "Vertical stages" })).toBeInTheDocument();
+  const other = carbonaraRecipe();
+  other.id = "r2";
+  rerender(<RecipeFormat recipe={other} onUnauthorized={() => {}}>{prose}</RecipeFormat>);
+  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  expect(screen.getByRole("button", { name: /^Auto$/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("table")).toBeInTheDocument();
+});

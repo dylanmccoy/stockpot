@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Engineering, EngineeringAction, EngineeringInput } from "./api";
 import {
   classify,
+  feedingIngredients,
   layoutGraph,
   referenceLinks,
   restInstruction,
@@ -330,5 +331,19 @@ describe("classify", () => {
     expect(kind("Dough", {}, 0, true)).toBe("rest");
     expect(kind("Serve")).toBe("finish");
     expect(kind("Dough")).toBeNull();
+  });
+});
+
+describe("feedingIngredients", () => {
+  test("follows outputs to the original occurrences and names every feeder", () => {
+    const g = graph([
+      action("whisk", [ing("yolks"), ing("parm1")]),
+      action("grate", [ing("parm2")]),
+      action("custard", [out("whisk-out")]),
+      action("toss", [out("grate-out"), ing("spaghetti")]),
+    ]);
+    expect(feedingIngredients(g, "custard", ["yolks", "parm1", "parm2"])).toEqual(["yolks", "parm1"]);
+    expect(feedingIngredients(g, "toss", ["yolks", "parm1", "parm2", "spaghetti"])).toEqual(["parm2", "spaghetti"]);
+    expect(feedingIngredients(g, "whisk", ["yolks", "parm2"])).toEqual(["yolks"]);
   });
 });

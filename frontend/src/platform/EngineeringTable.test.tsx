@@ -423,7 +423,8 @@ test("tracing from a collapsed group expands it and focuses the ingredient", () 
     <EngineeringTable document={d} collapsed={new Set(["sauce"])} onToggleGroup={onToggleGroup} />,
   );
   expect(screen.getAllByRole("rowheader")).toHaveLength(4);
-  const trace = screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" });
+  const trace = within(screen.getByRole("rowheader", { name: /Sauce \(2 ingredients\)/ }))
+    .getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" });
   trace.click();
   expect(onToggleGroup).toHaveBeenCalledWith("sauce");
   rerender(<EngineeringTable document={d} collapsed={new Set()} onToggleGroup={onToggleGroup} />);
@@ -465,3 +466,4 @@ test("an ingredient reference returns to its source and expands a collapsed grou
   expect(screen.getByRole("button", { name: "[C] to Emulsify sauce" })).toHaveAttribute("aria-current", "true");
   expect(screen.getByRole("button", { name: "[C] from 50 g parmesan" })).toHaveAttribute("aria-current", "true");
 });
+
