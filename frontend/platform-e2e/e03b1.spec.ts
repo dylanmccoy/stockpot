@@ -216,6 +216,7 @@ for (const input of ["keyboard", "touch"] as const) {
         await page.keyboard.press("Enter");
       };
       await press(button(page, "Recipe from an image"));
+      await expect(page.getByText("No saved images.")).toBeVisible(); // The form is disabled until the list loads.
       const chooser = page.waitForEvent("filechooser");
       if (input === "touch") await picker(page).tap();
       else { await tabTo(page, picker(page)); await page.keyboard.press("Enter"); }

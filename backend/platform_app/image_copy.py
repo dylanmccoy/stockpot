@@ -22,7 +22,7 @@ TURNS = {2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.ROTATE_180, 4: I
 SAMPLES = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}  # per pixel, by PNG color type
 # Where each pass of an interlaced PNG starts, and its steps: x, y, across, down.
 PASSES = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
-# A full frame takes up to 80 MB, so pictures take turns.
+# Cleaning one full frame can take several hundred megabytes, so pictures take turns.
 _decoding = Lock()
 
 
