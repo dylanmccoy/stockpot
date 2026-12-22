@@ -185,6 +185,43 @@ test("a source conflict needs review", async () => {
   expect(calls("POST")[0][2]).toMatchObject({ food_id: "food:onion", reviewed_conflict: true, base_revision: "v" });
 });
 
+test("an amount nobody can read is explained before approval", async () => {
+  let approved = 0;
+  const { user } = await open(proposal({ unread_amount: "1 head" }), {
+    [APPROVE]: () => { approved += 1; return proposal({ state: "approved" }); },
+    "GET /recipes/r": () => recipe });
+  await user.click(screen.getByRole("button", { name: "Choose Onion (fresh) for 1 onion" }));
+  expect(screen.getByText(/“1 head” is not an amount Stockpot can read/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Approve Onion" }));
+  await waitFor(() => expect(approved).toBe(1));
+});
+
+test("choosing by hand stops once to show an amount nobody can read", async () => {
+  serve({ [LIST]: listed(), [CREATE]: () => proposal({ unread_amount: "1 head" }),
+    [APPROVE]: () => proposal({ state: "approved" }), "GET /recipes/r": () => recipe,
+    "GET /catalog/search?q=onion": () => [{ id: "food:onion", name: "Onion", form: "fresh", status: "curated" }] });
+  const user = userEvent.setup();
+  show();
+  await user.click(screen.getByRole("button", { name: "Find a food for 1 onion" }));
+  await user.click(await screen.findByRole("button", { name: "Find foods for 1 onion" }));
+  await user.click(await screen.findByRole("button", { name: "Select Onion fresh" }));
+  await user.click(screen.getByRole("button", { name: "Approve Onion" }));
+  expect(await screen.findByText(/“1 head” is not an amount Stockpot can read/)).toBeVisible();
+  expect(posted()).toEqual(["/recipes/r/food-proposals"]);
+  await user.click(screen.getByRole("button", { name: "Approve Onion" }));
+  await waitFor(() => expect(posted()).toContain("/food-proposals/p/approve"));
+});
+
+test("a food chosen by hand rechecks an amount nobody could read", async () => {
+  const { user } = await open(proposal({ unread_amount: "1 head" }), {
+    "GET /food-proposals/p": () => proposal({ unread_amount: null }),
+    "GET /catalog/search?q=onion": () => [{ id: "food:new", name: "Head onion", form: "", status: "draft" }] });
+  await user.click(screen.getByRole("button", { name: "Find foods for 1 onion" }));
+  await user.click(await screen.findByRole("button", { name: /Select Head onion/ }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Approve Head onion" })).toBeEnabled());
+  expect(screen.queryByText(/is not an amount Stockpot can read/)).not.toBeInTheDocument();
+});
+
 test("choosing by hand sends no ranking", async () => {
   const onChange = vi.fn();
   serve({ [LIST]: listed(),

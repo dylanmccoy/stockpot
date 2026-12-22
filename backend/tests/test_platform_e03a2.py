@@ -184,6 +184,23 @@ def test_changed_redacted_value_names_its_path(client):
     assert client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json() == []
 
 
+@pytest.mark.parametrize("note", ["Wifi password:\thunter2", "Wifi password: \nhunter2", 'Set "password": "hunter2"'])
+def test_redacted_whitespace_is_not_read_as_a_leak(client, note):
+    auth = register(client)
+    recipe = save(client, auth, butter_document((note, "Stir in the rest.")))
+    shown = preview(client, auth, recipe)
+    assert shown.status_code == 200, shown.text
+    assert "hunter2" not in shown.json()["redacted_prompt"]
+
+
+def test_cooking_quantities_reach_the_prompt(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Bake 25 - 30 (350 F) in 1000 - 1200 ml stock.", "Stir in the rest.")))
+    shown = preview(client, auth, recipe).json()
+    assert "Bake 25 - 30 (350 F) in 1000 - 1200 ml stock." in shown["redacted_prompt"]
+    assert shown["redactions"] == []
+
+
 def test_split_private_key_blocks_preview(client):
     auth = register(client)
     recipe = save(client, auth, butter_document(

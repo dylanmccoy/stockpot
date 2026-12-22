@@ -76,6 +76,51 @@ def test_redaction_strips_secrets_emails_and_phones_without_leaking():
     assert set(cats) >= {"private_key", "bearer_token", "credential_url", "secret_query", "secret_assignment", "email", "phone"}
 
 
+@pytest.mark.parametrize("wording", [
+    "1000 - 1200 ml stock", "1000-1200 ml stock", "2 (14.5 - 15.5 oz) cans tomatoes", "bake 25 - 30 (350 F)",
+    "Bake at 180 - 200 (350 - 400 F)", "12.5-13.75 (350-400 g)", "100 g (3 1/2 oz) 00 flour", "0.25 - 0.375 cup",
+    "10000 - 12000 g dough", "simmer 10 - 12 (15 - 20) minutes", "250-300 g (9-10 1/2 oz)", "1 1/2 - 2 1/4 cups",
+    "Serves 8 - 10 (makes 24)", "Chill 12-24 hours, 2-3 (4-5) turns", "Secret ingredient: 200 g fish sauce",
+    "500 - 1500 g flour", "1000 - 2500 ml water", "1. 1000 - 1200 ml stock", "Bake 25 - 30. 10 minutes later, stir",
+    "Add 2 tokens of love", "The password is not needed", "Rest 1.5 - 2.5 (3.5) hours", "Reduce 1500 - 2000 (500) ml",
+])
+def test_redaction_keeps_cooking_wording(wording):
+    assert redact_text(wording) == (wording, 0, [])
+
+
+@pytest.mark.parametrize("wording,secret", [
+    ("OPENAI_API_KEY=sk-abcdef123456", "sk-abcdef"), ("DB_PASSWORD=hunter2xyz", "hunter2"),
+    ("client_secret=abc123def", "abc123"), ("aws-secret-access-key: AbC123", "AbC123"),
+    ('"password": "hunter2xyz"', "hunter2"), ("'api_key': 'hunter2xyz'", "hunter2"),
+    ("password: p@ss,w0rd!", "w0rd"), ("wifi password: my dog rex", "rex"), ("Wifi password:\thunter2", "hunter2"),
+    ("wifi password: \nhunter2", "hunter2"), ("Passphrase: correct horse battery", "battery"),
+    ("password is hunter2", "hunter2"), ("Write to josé@example.com", "josé"), ("Write to chef@exämple.org", "chef"),
+    ("555-123-4567", "4567"), ("(555) 123-4567", "4567"), ("555 - 123 - 4567", "4567"), ("5551234567", "4567"),
+    ("+1 555.123.4567", "4567"), ("1-800-555-1212", "1212"), ("+44 (0)20 7946 0958", "0958"),
+    ("020 7946 0958", "0958"), ("07700 900123", "900123"), ("01 23 45 67 89", "67"), ("612 34 56 78", "56"),
+    ("+49 30 901820", "901820"), ("555-123-4567/555-987-6543", "6543"), ("555-123-4567,555-987-6543", "6543"),
+    ("2/555-123-4567", "4567"), ("(555) 123 - 4567", "4567"), ("555  123  4567", "4567"), ("98765 43210", "43210"),
+    ("(11) 91234-5678", "5678"), ("(495) 123-45-67", "45-67"), ("22 33 44 55", "44"), ("3782 822463 10005", "10005"),
+    ("555-1234 (5678)", "1234"), ("5551 - 6789", "6789"),
+    ("9123 - 9456", "9456"), ("800-1234 (5678)", "1234"), ('<a href="?token=abc123"data-token="x1">', "abc123"), ("chef@mail..com", "chef"), ("a" * 80 + "@example.org", "aaa"),
+    ("token=abc123,client_secret=\"hunter2xyz\"", "hunter2"), ("api_key=abc123;token: hunter2xyz", "hunter2"),
+    ("password=abc123;token: hunter2xyz", "hunter2"), ("password: abc123;token: hunter2xyz", "hunter2"),
+    ("password=abc,secret='hunter2'", "hunter2"), ('DB_PASSWORD = abc/api_key="hunter2"', "hunter2"),
+    ('token=abc/api_key="hunter2"', "hunter2"), ('password: my dog token: "hunter2"', "hunter2"), ("my-" * 30 + "token=hunter2", "hunter2"),
+    ('<a href="https://x.example/?password=abc123">here</a>.', "abc123"),
+])
+def test_redaction_removes_private_wording(wording, secret):
+    cleaned, count, _ = redact_text("Note. " + wording)
+    assert count and "[REDACTED]" in cleaned and secret not in cleaned
+    assert redact_text(cleaned)[0] == cleaned
+
+
+def test_redacted_password_leaves_the_rest_of_the_step():
+    assert redact_text("Password: my dog rex, then melt 60 g butter.")[0] == (
+        "Password: [REDACTED], then melt 60 g butter.")
+    assert redact_text("Password: hunter2. Melt 60 g butter.")[0] == "Password: [REDACTED]. Melt 60 g butter."
+
+
 def test_disabled_providers_zero_external_calls_and_full_valid_exchange(client, app, monkeypatch):
     # Ensure zero AI provider env vars are set
     for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "LOCAL_AI_URL", "IDLELLM_URL"):
