@@ -76,7 +76,8 @@ matching the backend defaulting to registration-closed.
 request, as parallel jobs:
 
 - **backend** — `uv run pytest -n 4 --dist worksteal`.
-- **frontend** — `npm run lint`, `npm run test:run`, `npm run build`.
+- **frontend** — `npm run lint`, `npm run format:check`, `npm run test:run`,
+  `npm run build`.
 - **integration** — `npm run test:integration`.
   - The real-backend Playwright suite: real SPA + real FastAPI process through
     the Vite dev proxy, on dedicated ports against a disposable SQLite DB.
