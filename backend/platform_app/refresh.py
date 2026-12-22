@@ -214,7 +214,6 @@ def _supersede(engine, actor, recipe_id):
 
 def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     """Fetch the recipe's source once, on request. Outcomes: unchanged, no_source_change or proposed."""
-    operations.client_key(payload.operation_id)
     with read_transaction(engine) as connection:
         recipe = read_recipe(connection, actor, recipe_id)
         if recipe.get("archived"):
@@ -224,6 +223,10 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
         raise HTTPException(422, "Only a recipe saved from a public URL can be refreshed")
     url = baseline["source"]["origin"]
     selected = baseline["evidence"].get("selected", 0)
+    identity = ["url", url, "recheck"]
+    with read_transaction(engine) as connection:
+        # An unchanged source stores no operation receipt, so refuse a key used elsewhere before the download.
+        operations.prior(connection, actor, payload.operation_id, "import.capture", identity)
     try:
         raw, media, final_url = fetch(url)
         if hashlib.sha256(raw).hexdigest() == baseline["source"]["digest"]:
@@ -234,7 +237,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
                 outcome = {"outcome": "no_source_change"}
             else:
                 imported = capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
-                                   identity=["url", url, "recheck"], decision="recheck", inference=inference,
+                                   identity=identity, decision="recheck", inference=inference,
                                    refresh_of=recipe_id, selected=selected)
                 outcome = {"outcome": "proposed", "import_id": imported["id"]}
     except (HTTPException, ValueError) as exc:
