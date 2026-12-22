@@ -359,6 +359,46 @@ def test_control_start_refuses_a_port_another_server_answers_on(
     assert not (tmp_path / "data" / "run" / "recipe.pid").exists()
 
 
+def _executable(path: Path, script: str) -> str:
+    path.write_text(f"#!/usr/bin/env bash\n{script}\n")
+    path.chmod(0o755)
+    return str(path)
+
+
+def test_control_start_does_not_wait_on_a_port_that_never_answers(
+    deploy_env, tmp_path: Path
+):
+    # WSL with mirrored networking leaves a connection to a closed port hanging
+    # for over two minutes. A listener with a full backlog hangs on any Linux.
+    # The app cannot bind that port, so `uv` and the health check are stubs.
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    _executable(stubs / "curl", "exit 0")
+    with contextlib.ExitStack() as sockets:
+        silent = sockets.enter_context(socket.socket())
+        silent.bind(("127.0.0.1", 0))
+        silent.listen(0)
+        for _ in range(4):
+            client = sockets.enter_context(socket.socket())
+            client.setblocking(False)
+            client.connect_ex(silent.getsockname())
+        started = time.monotonic()
+        result = _run(
+            CONTROL,
+            "start",
+            env={
+                **deploy_env,
+                "PATH": f"{stubs}{os.pathsep}{deploy_env['PATH']}",
+                "RECIPE_DEPLOY_PORT": str(silent.getsockname()[1]),
+                # No exec: `stop` recognises the app by its command line.
+                "RECIPE_DEPLOY_UV_BIN": _executable(stubs / "uv", "sleep 60"),
+            },
+        )
+        elapsed = time.monotonic() - started
+    assert result.returncode == 0, result.stderr
+    assert elapsed < 10
+
+
 def test_deployment_is_stopped_when_its_test_process_is_killed(deploy_env):
     # SIGKILL runs no fixture teardown, so only the reaper can stop the app.
     assert _run(INSTALL, "--skip-build", env=deploy_env).returncode == 0
