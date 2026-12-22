@@ -56,6 +56,6 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 
 ## Verify
 
-From `backend/` run `uv run pytest tests/test_platform_p01.py` with the relevant suite substituted. Run `uv run pytest` for the backend pass.
+From `backend/` run `uv run pytest tests/test_platform_p01.py` with the relevant suite substituted. Run `uv run pytest -n 4 --dist worksteal` for the backend pass.
 
 [Implementation rules](../../docs/platform/implementation.md#ticket-conventions) · [Isolated fixtures](../../docs/platform/testing.md#fixture-rules) · [Required suites and evidence](../../docs/platform/testing.md#finish-the-ticket)

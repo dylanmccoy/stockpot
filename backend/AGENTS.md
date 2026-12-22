@@ -80,7 +80,7 @@ order and the R-7 rules: `.scratch/backend-v1/issues/README.md`.
   `UPDATE` does **not** fire the ORM `onupdate` — bind `_utcnow()` explicitly.
 - The three R-7 oracle-lock tickets (`phase-4a`, `-5a`, `-6a`) deliver an
   **accepted, locked, non-green** black-box suite. They do not go green. Every
-  other ticket ends `cd backend && uv run pytest` green.
+  other ticket ends `cd backend && uv run pytest -n 4 --dist worksteal` green.
 - `.scratch/backend-v1/spec.md` is edited only via a paired spec+test change
   when a locked oracle proves it wrong (`.scratch/backend-v1/plan.md`
   §Independent contract-test gate).
@@ -89,5 +89,5 @@ order and the R-7 rules: `.scratch/backend-v1/issues/README.md`.
 
 ## Commands
 
-Full table in root `AGENTS.md`. From `backend/`: `uv run pytest` (all),
+Full table in root `AGENTS.md`. From `backend/`: `uv run pytest -n 4 --dist worksteal` (all),
 `uv run pytest tests/test_inventory.py::test_name` (one).

@@ -35,7 +35,7 @@ The per-app commands below still work directly if you prefer them.
 cd backend
 uv sync                                 # install deps into .venv
 uv run uvicorn app.main:app --reload    # http://localhost:8000  (interactive docs at /docs)
-uv run pytest                           # run tests
+uv run pytest -n 4 --dist worksteal     # run tests, 4 workers
 uv run pylint app scripts tests         # Google Python Style lint
 ```
 
@@ -75,7 +75,7 @@ matching the backend defaulting to registration-closed.
 `.github/workflows/ci.yml` runs on every push to `main` and every pull
 request, as parallel jobs:
 
-- **backend** — `uv run pytest`.
+- **backend** — `uv run pytest -n 4 --dist worksteal`.
 - **frontend** — `npm run lint`, `npm run test:run`, `npm run build`.
 - **integration** — `npm run test:integration`.
   - The real-backend Playwright suite: real SPA + real FastAPI process through
