@@ -157,3 +157,76 @@ test("joint stock choices and editable grocery packages survive reload", async (
   const stock = await request.get("/api/stock/history/food:flour", { headers });
   expect(await stock.json()).toEqual([]);
 });
+
+test("cup amounts read as numbers from the plan to received stock", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/platform.html");
+  await page.getByLabel("Username").fill("p17cups_" + Date.now());
+  await page.getByLabel("Password").fill("password123");
+  await page.getByLabel("Registration code").fill("p01-fixture");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
+  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
+  const headers = { Authorization: "Bearer " + token };
+  const response = await request.post("/api/recipes", {
+    headers,
+    data: {
+      operation_id: "recipe",
+      document: {
+        title: "Cup check",
+        ingredients: [
+          {
+            text: "2 cups wheat flour",
+            interpretation: {
+              requirements: [
+                {
+                  choices: [
+                    {
+                      food: "Wheat flour",
+                      food_id: "food:flour",
+                      amount: { value: "2", unit: "cup" },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        steps: [{ text: "Sift the flour." }],
+      },
+    },
+  });
+  expect(response.status()).toBe(201);
+  await page.reload();
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Cup check" }));
+  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
+  await expect(
+    page.getByLabel("Stock readiness").getByText(/Shortfall about 473.18 ml/),
+  ).toBeVisible();
+  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
+  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  await pressEnter(
+    page.getByRole("button", { name: "Create or open grocery draft" }),
+  );
+  const draft = page.getByLabel("Grocery draft");
+  await expect(draft.getByText("Shortfall about 473.18 ml")).toBeVisible();
+  await expect(draft.getByLabel("Purchase amount (ml)")).toHaveValue(
+    "473.176473",
+  );
+  await expect(page.locator("body")).not.toContainText(/\d{3}\/\d{2}/);
+  await draft.getByLabel("Mark for purchase").check();
+  await pressEnter(draft.getByRole("button", { name: "Save grocery draft" }));
+  await expect(draft.getByText("Grocery draft saved.")).toBeVisible();
+  await pressEnter(
+    draft.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  await expect(draft.getByText(/Receipt saved/)).toBeVisible();
+  // Nothing was rounded on the way into stock.
+  const stock = await request.get("/api/stock/history/food:flour", { headers });
+  expect((await stock.json())[0].after_value).toBe("473176473/1000000");
+});

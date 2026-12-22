@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { amountText, exactDecimal } from "./amountText";
 import { request, type Document } from "./api";
 
 type Row = {
@@ -199,7 +200,7 @@ export function CookReviewPanel({
           r.requirement_id,
           {
             requirement_id: r.requirement_id,
-            amount: r.requested ?? "",
+            amount: exactDecimal(r.requested ?? ""),
             accept_estimate: false,
             skip: r.default_skip,
             note: "",
@@ -421,14 +422,17 @@ export function CookReviewPanel({
           <ul>
             {result.effects.map((e) => (
               <li key={e.requirement_id}>
-                {e.food} · Requested {e.requested ?? "unknown"} · Actual{" "}
-                {e.actual} {e.unit} · {e.reason} {e.note}
+                {e.food} · Requested {amountText(e.requested ?? "unknown")} ·
+                Actual {amountText(e.actual)} {e.unit} · {e.reason} {e.note}
                 {!!e.changes?.length && (
                   <span>
                     {" "}
                     ·{" "}
                     {e.changes
-                      .map((ch) => `${ch.before} → ${ch.after} ${ch.unit}`)
+                      .map(
+                        (ch) =>
+                          `${amountText(ch.before)} → ${amountText(ch.after)} ${ch.unit}`,
+                      )
                       .join(", ")}
                   </span>
                 )}

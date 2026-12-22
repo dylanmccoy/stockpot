@@ -2,7 +2,7 @@
 
 Fetch only on request. The proposal is an import that records its recipe; nothing
 changes the saved head until a merge names the proposal, its head and the head it
-was compared against. Per field, the reviewed source, the incoming proposal and the
+was compared against. Per field, the source as it was read, the incoming proposal and the
 household head decide what is automatic and what needs a choice.
 """
 
@@ -78,7 +78,7 @@ def display(document, field):
 
 
 def classify(baseline, incoming, household):
-    """Three-way status for one field: reviewed source, incoming proposal, household head."""
+    """Three-way status for one field: the source as read, incoming proposal, household head."""
     if incoming == baseline:
         return "household" if household != baseline else "unchanged"
     if household == incoming:
@@ -116,16 +116,17 @@ def apply_fields(household, incoming, taken):
 
 
 def _baseline(connection, actor, recipe_id):
-    """The latest reviewed source for the recipe: its most recent approved import."""
+    """The latest source applied to the recipe: its most recent approved import."""
     row = latest_source(connection, actor, recipe_id)
     return read_import(connection, actor, row["id"]) if row else None
 
 
 def _baseline_document(connection, actor, recipe_id):
+    """What the source said, not the draft as corrected in review, so a correction counts as a household edit."""
     baseline = _baseline(connection, actor, recipe_id)
     if baseline is None:
         raise HTTPException(409, "The saved source was removed")
-    return baseline["document"]
+    return baseline["original_document"]
 
 
 def _open_proposals(connection, actor, recipe_id, *, regenerated=False):
@@ -227,7 +228,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
             outcome = {"outcome": "unchanged"}
         else:
             incoming, _ = extract_document(raw, media, origin_url(final_url), selected)
-            if not upstream_changed(baseline["document"], incoming):
+            if not upstream_changed(baseline["original_document"], incoming):
                 outcome = {"outcome": "no_source_change"}
             else:
                 imported = capture(engine, actor, payload.operation_id, raw, media, "url", final_url,

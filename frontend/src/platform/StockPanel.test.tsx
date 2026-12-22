@@ -298,3 +298,13 @@ test("fraction checks are unavailable without a remembered size", async () => {
     screen.queryByRole("button", { name: "Half package" }),
   ).not.toBeInTheDocument();
 });
+
+test("a balance shows the exact amount that a removal must match", async () => {
+  const balance = { ...butter.balances[0], value: "473176473/1000000" };
+  vi.mocked(request).mockImplementation(async (path) =>
+    path.startsWith("/stock?") ? [{ ...butter, balances: [balance] }] : [],
+  );
+  render(<StockPanel onClose={vi.fn()} />);
+  expect(await screen.findByText(/473\.176473 g/)).toBeVisible();
+  expect(screen.queryByText(/about/)).toBeNull();
+});

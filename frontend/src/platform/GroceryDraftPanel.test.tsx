@@ -435,3 +435,41 @@ test("hides removal once receipts exist and flags a line whose tracking changed"
   expect(screen.getByText(/tracking changed; reload the draft/)).toBeVisible();
   expect(screen.queryByText(/marks available/)).not.toBeInTheDocument();
 });
+
+test("a cup amount reads as a number and keeps its exact value", async () => {
+  const user = userEvent.setup();
+  const exact = "473176473/1000000";
+  const line = {
+    ...draft.lines[0],
+    unit: "ml",
+    remembered_size: null,
+    shortfall: exact,
+    package_size: null,
+    packages: null,
+    purchase_amount: exact,
+    outstanding_amount: exact,
+    selected: true,
+  };
+  vi.mocked(Api.request).mockResolvedValueOnce({ ...draft, version: 2 });
+  const { container } = render(
+    <GroceryDraftPanel
+      initial={{ ...draft, lines: [line] }}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("Shortfall about 473.18 ml")).toBeVisible();
+  expect(screen.getByText("Outstanding about 473.18 ml")).toBeVisible();
+  expect(container).not.toHaveTextContent("/1000000");
+  expect(screen.getByLabelText("Purchase amount (ml)")).toHaveValue(
+    "473.176473",
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  await waitFor(() =>
+    expect(vi.mocked(Api.request).mock.calls[0][2]).toMatchObject({
+      lines: [{ id: "line", amount: "473.176473" }],
+    }),
+  );
+});

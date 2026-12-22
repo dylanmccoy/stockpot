@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { exactDecimal } from "./amountText";
 import { request, RequestError } from "./api";
 
 type View = "available" | "low" | "out" | "unknown" | "all";
@@ -404,7 +405,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             {f.balances.map((b) => (
               <span key={JSON.stringify([b.unit, b.state, b.basis])}>
                 {" "}
-                · {b.value} {b.unit} {b.state} {b.basis}{" "}
+                · {exactDecimal(b.value)} {b.unit} {b.state} {b.basis}{" "}
                 {b.stale
                   ? "(count required)"
                   : b.estimated
@@ -431,7 +432,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                   key={JSON.stringify([b.unit, b.state, b.basis])}
                   onClick={() => selectBalance(b)}
                 >
-                  Edit {b.value} {b.unit} {b.state} {b.basis}{" "}
+                  Edit {exactDecimal(b.value)} {b.unit} {b.state} {b.basis}{" "}
                   {b.stale ? "(count required)" : ""}
                 </button>
               ))}
@@ -465,7 +466,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                     {action === "recalibrate" && remembered && (
                       <fieldset>
                         <legend>
-                          Remembered package · {remembered.size}{" "}
+                          Remembered package · {exactDecimal(remembered.size)}{" "}
                           {remembered.unit}
                         </legend>
                         {[
@@ -631,8 +632,9 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
           <ul>
             {history.map((h) => (
               <li key={h.id}>
-                {h.action} · {h.before_value} → {h.after_value} {h.unit}{" "}
-                {h.state} {h.basis} · {h.actor} · {h.created_at} · {h.reason}{" "}
+                {h.action} · {exactDecimal(h.before_value)} →{" "}
+                {exactDecimal(h.after_value)} {h.unit} {h.state} {h.basis} ·{" "}
+                {h.actor} · {h.created_at} · {h.reason}{" "}
                 {h.estimated ? "(estimated)" : ""}
                 {!h.reversed_by &&
                   ["add", "remove", "recalibrate"].includes(h.action) && (

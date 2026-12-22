@@ -1,3 +1,4 @@
+import { amountText, plannedText } from "./amountText";
 import type { RecipeOutput } from "./api";
 import { FLAGS, yieldText } from "./ComponentLinks";
 import {
@@ -264,7 +265,7 @@ export function PlanBatches({
             <li key={key(use.path)}>
               <strong>{at}</strong> · Needs{" "}
               {use.demand
-                ? use.demand + " " + use.demand_unit
+                ? amountText(use.demand) + " " + use.demand_unit
                 : use.amount + " " + use.unit}
               {!settled &&
                 use.flags.map((flag) => (
@@ -398,18 +399,20 @@ export function PlanBatches({
             ) : (
               <p>
                 {batch.output_label} made here, not something to get ·{" "}
-                {batch.total} {batch.unit} · Scale {batch.scale} of a{" "}
-                {batch.yield.amount} {batch.yield.unit} batch
+                {amountText(batch.total ?? "")} {batch.unit} · Scale{" "}
+                {amountText(batch.scale ?? "")} of a {batch.yield.amount}{" "}
+                {batch.yield.unit} batch
               </p>
             )}
             {!batch.problem && batch.extra && batch.extra !== "0" && (
               <p>
-                Includes {batch.extra} {batch.unit} planned extra
+                Includes {amountText(batch.extra)} {batch.unit} planned extra
               </p>
             )}
             {batch.retained?.map((kept) => (
               <p key={key(kept.path)}>
-                Plan to keep {kept.amount} {batch.unit} as {kept.food}
+                Plan to keep {amountText(kept.amount)} {batch.unit} as{" "}
+                {kept.food}
               </p>
             ))}
             <ul>
@@ -428,8 +431,7 @@ export function PlanBatches({
                 return (
                   <li key={input.requirement_id}>
                     {!input.included && "Omitted · "}
-                    {shown?.estimated && "Approximately "}
-                    {shown?.display} {input.food}
+                    {shown && plannedText(shown)} {input.food}
                     {input.optional && " · Optional"}
                     {input.set_by_recipe && " · Set by the recipe"}
                     {input.pending && (
@@ -443,7 +445,9 @@ export function PlanBatches({
                             )
                           }
                         >
-                          Confirm {input.proposed?.display} {input.food}
+                          Confirm{" "}
+                          {input.proposed && plannedText(input.proposed)}{" "}
+                          {input.food}
                         </button>
                       </p>
                     )}

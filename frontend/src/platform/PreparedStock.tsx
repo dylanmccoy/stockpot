@@ -1,3 +1,4 @@
+import { amountText, exactDecimal } from "./amountText";
 import type { ComponentChoice } from "./PlanBatches";
 import "./PreparedStock.css";
 
@@ -63,11 +64,24 @@ const REVIEW: Record<string, string> = {
 };
 
 /** A choice's source in words, for a merge conflict. */
+/** Saved amounts come back as fractions. The inputs show the decimal the cook typed. */
+export function readableChoices(choices: ComponentChoice[] = []) {
+  return choices.map((choice) => ({
+    ...choice,
+    ...(choice.stock_amount && {
+      stock_amount: exactDecimal(choice.stock_amount),
+    }),
+    ...(choice.extra_amount && {
+      extra_amount: exactDecimal(choice.extra_amount),
+    }),
+  }));
+}
+
 export function describeSupply(choice: ComponentChoice) {
   return [
     choice.sourcing && SOURCES[choice.sourcing],
-    choice.stock_amount && choice.stock_amount + " from stock",
-    choice.extra_amount && choice.extra_amount + " extra",
+    choice.stock_amount && amountText(choice.stock_amount) + " from stock",
+    choice.extra_amount && amountText(choice.extra_amount) + " extra",
     choice.retained_food_id && "Keep the extra",
   ]
     .filter(Boolean)
@@ -116,10 +130,11 @@ export function UseSupply({
   return (
     <div className="prepared-use">
       <p>
-        Stored {supply.stored} {supply.unit} · Buy {supply.bought} {supply.unit}{" "}
-        · Make {supply.made} {supply.unit}
+        Stored {amountText(supply.stored)} {supply.unit} · Buy{" "}
+        {amountText(supply.bought)} {supply.unit} · Make{" "}
+        {amountText(supply.made)} {supply.unit}
         {supply.unresolved !== "0" &&
-          " · Unresolved " + supply.unresolved + " " + supply.unit}
+          " · Unresolved " + amountText(supply.unresolved) + " " + supply.unit}
       </p>
       <p>
         {COVERAGE[supply.coverage]}
@@ -127,13 +142,15 @@ export function UseSupply({
       </p>
       {unused.map((row, i) => (
         <p key={i}>
-          Not counted: {row.value} {row.unit} {row.state} {row.basis}
+          Not counted: {amountText(row.value)} {row.unit} {row.state}{" "}
+          {row.basis}
           {!!row.stale && " · Count required"}
         </p>
       ))}
       {supply.held !== "0" && (
         <p>
-          {supply.held} {supply.unit} is held for this use but not needed.{" "}
+          {amountText(supply.held)} {supply.unit} is held for this use but not
+          needed.{" "}
           <button
             type="button"
             onClick={() => onPreview({ stock_amount: undefined })}
@@ -234,10 +251,11 @@ export function PreparedBalances({
       <ul>
         {balances.map((b) => (
           <li key={[b.food_id, b.unit, b.state, b.basis].join("\n")}>
-            {b.food} · {b.recorded} {b.unit} {b.basis} recorded
-            {b.estimated && " (estimated)"} · {b.allocated} {b.unit} planned
-            here · {b.remaining} {b.unit} left
-            {b.held !== "0" && " · " + b.held + " " + b.unit + " held"}
+            {b.food} · {amountText(b.recorded)} {b.unit} {b.basis} recorded
+            {b.estimated && " (estimated)"} · {amountText(b.allocated)} {b.unit}{" "}
+            planned here · {amountText(b.remaining)} {b.unit} left
+            {b.held !== "0" &&
+              " · " + amountText(b.held) + " " + b.unit + " held"}
           </li>
         ))}
       </ul>

@@ -7,7 +7,11 @@ import {
   readPrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
-import { canonicalizeDraftGroups, reconcileDraftWithLatest } from "./api";
+import {
+  canonicalizeDraftGroups,
+  originHeader,
+  reconcileDraftWithLatest,
+} from "./api";
 
 // These tests script fetch responses in order. The panel reads on its own and has its own tests.
 vi.mock("./LocalCheckPanel", () => ({ LocalCheckPanel: () => null }));
@@ -243,4 +247,17 @@ test("reconcileDraftWithLatest preserves draft-added temp groups and merges matc
     "g-base",
     "temp:sauce",
   ]);
+});
+
+test("an origin in any script fits in a header", () => {
+  const sent = (origin: string) =>
+    new Headers(originHeader(origin)).get("X-Source-Origin");
+  expect(sent("https://example.com/寿司")).toBe(
+    "https://example.com/%E5%AF%BF%E5%8F%B8",
+  );
+  expect(sent(" https://example.com/soup?x=1 ")).toBe(
+    "https://example.com/soup?x=1",
+  );
+  expect(sent("  ")).toBeNull();
+  expect(() => sent("example.com/soup")).toThrow("Enter the full web address");
 });

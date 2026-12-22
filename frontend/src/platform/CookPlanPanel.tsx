@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { amountText, plannedText } from "./amountText";
 import { request, RequestError, type Document, type Recipe } from "./api";
 import {
   readPrivateDraft,
@@ -19,7 +20,7 @@ import {
   type PlanExpansion,
   type PlanSelection as Selection,
 } from "./PlanBatches";
-import { describeSupply } from "./PreparedStock";
+import { describeSupply, readableChoices } from "./PreparedStock";
 
 function mergeSelection(
   base: Selection,
@@ -274,7 +275,7 @@ export function CookPlanPanel({
     setSelections(next.selections);
     setChecked(next.checked ?? []);
     setDirty(false);
-    setChoices(next.component_choices ?? []);
+    setChoices(readableChoices(next.component_choices));
     setStale(false);
     setLatest(null);
     setDraft(null);
@@ -354,7 +355,9 @@ export function CookPlanPanel({
       setChecked(cached.value.checked);
       setDirty(true);
       setChoices(
-        cached.value.choices ?? cached.value.plan.component_choices ?? [],
+        readableChoices(
+          cached.value.choices ?? cached.value.plan.component_choices,
+        ),
       );
       if (cached.revision !== revisionKey(next)) {
         setStale(true);
@@ -482,9 +485,9 @@ export function CookPlanPanel({
     }
     setChoices(
       mergeChoices(
-        base.component_choices ?? [],
+        readableChoices(base.component_choices),
         choices,
-        latest.component_choices ?? [],
+        readableChoices(latest.component_choices),
         plan,
         conflicts,
       ),
@@ -550,7 +553,9 @@ export function CookPlanPanel({
                         {item.action_label} · {item.source_label}{" "}
                         {item.omitted
                           ? "Omitted"
-                          : (item.resolved_quantity ?? "Unknown quantity")}
+                          : amountText(
+                              item.resolved_quantity ?? "Unknown quantity",
+                            )}
                       </p>
                     ))}
                   </section>
@@ -884,27 +889,28 @@ export function CookPlanPanel({
                           {r.needed && (
                             <span>
                               {" "}
-                              · Need {r.needed.join("–")} {r.unit}
+                              · Need {r.needed.map(amountText).join("–")}{" "}
+                              {r.unit}
                             </span>
                           )}
                           {r.allocated !== null && (
                             <span>
                               {" "}
-                              · Allocated {r.allocated} {r.unit}
+                              · Allocated {amountText(r.allocated)} {r.unit}
                             </span>
                           )}
                           {r.shortfall && r.shortfall !== "0" && (
                             <span>
                               {" "}
-                              · Shortfall {r.shortfall} {r.unit}
+                              · Shortfall {amountText(r.shortfall)} {r.unit}
                             </span>
                           )}
                           {!!r.stock_detail.length && (
                             <ul>
                               {r.stock_detail.map((b, i) => (
                                 <li key={i}>
-                                  Recorded {b.value} {b.unit} {b.state}{" "}
-                                  {b.basis}
+                                  Recorded {amountText(b.value)} {b.unit}{" "}
+                                  {b.state} {b.basis}
                                   {b.stale
                                     ? " · Count required"
                                     : b.estimated
@@ -930,7 +936,10 @@ export function CookPlanPanel({
                       <li key={i}>
                         {s.food}
                         {s.shortfall &&
-                          " · " + s.shortfall + " " + (s.unit ?? "")}
+                          " · " +
+                            amountText(s.shortfall) +
+                            " " +
+                            (s.unit ?? "")}
                         {s.optional && " · Optional"}
                         {s.uncertain && " · Uncertain"}
                       </li>
@@ -1021,8 +1030,7 @@ export function CookPlanPanel({
                   .filter((r) => r.included)
                   .map((r) => (
                     <li key={r.id}>
-                      {r.food} · {r.estimated ? "Approximately " : ""}
-                      {r.display}
+                      {r.food} · {plannedText(r)}
                       {r.practical && (
                         <span> · Practical suggestion · {r.practical}</span>
                       )}
