@@ -2,6 +2,8 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./main";
+import { carbonara } from "./connections.fixture";
+import type { Document } from "./api";
 
 afterEach(() => {
   sessionStorage.clear();
@@ -537,4 +539,46 @@ test("signing out clears the pasted response", async () => {
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByLabelText("Username");
   expect(JSON.stringify({ ...sessionStorage })).toBe("{}");
+});
+
+test("a moved connection survives a conflict and is cleared by signing out", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const recipe = (revision_id: string, number: number) =>
+    ({ id: "r1", revision_id, number, document: carbonara() });
+  const sent: Array<{ base_revision: string; document: Document }> = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+    const reply = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+    if (url.endsWith("/preferences/display")) return reply({ mode: "original" });
+    if (url.includes("/preferences/recipe-view"))
+      return reply({ version: 0, format: "traditional", recipe_id: "r1", recipe_override: null, effective: "traditional" });
+    if (url.endsWith("/api/recipes")) return reply([recipe("rev1", 1)]);
+    if (init.method === "PUT") {
+      sent.push(JSON.parse(String(init.body)));
+      return reply({ detail: { message: "Recipe changed" } }, 409);
+    }
+    if (url.endsWith("/api/recipes/r1")) return reply(recipe(sent.length ? "rev2" : "rev1", sent.length ? 2 : 1));
+    return reply({ ok: true });
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(screen.getByRole("button", { name: "Carbonara" }));
+  // Reading mode offers no connection edits.
+  await screen.findByRole("button", { name: "Edit recipe" });
+  expect(screen.queryByRole("region", { name: "Edit connections" })).toBeNull();
+  expect(screen.queryByLabelText("Connection source")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Edit recipe" }));
+  await user.selectOptions(screen.getByLabelText("Connection source"), "Move Pasta water from Loosen yolks");
+  await user.selectOptions(screen.getByLabelText("Connection target"), "Finish pasta");
+  await user.click(screen.getByRole("button", { name: "Apply connection" }));
+  await user.click(screen.getByRole("button", { name: "Save recipe" }));
+  await user.click(await screen.findByRole("button", { name: "Keep my draft against this revision" }));
+  await user.click(screen.getByRole("button", { name: "Save recipe" }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1].base_revision).toBe("rev2");
+  const finish = sent[1].document.engineering!.actions.find(a => a.id === "finish")!;
+  expect(finish.inputs).toContainEqual({ source: "output", source_id: "water", quantity: "150" });
+  expect(JSON.stringify({ ...sessionStorage })).toContain("water");
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain("water");
 });
