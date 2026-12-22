@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from threading import Event
 
+from platform_app import evaluation_queue  # noqa: F401  registers the evaluation run handler
 from platform_app import food_resolution  # noqa: F401  registers the food-rank handler
 from platform_app import import_decisions, import_limits, owner_work, queue_client, selection, stages
 from platform_app.database import IncompatibleDatabase, one, open_database, read_transaction, write_transaction
@@ -335,7 +336,7 @@ def supervise(run_child, stop: Event, clock=time.monotonic):
 
 
 def main(argv=None):
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", force=True)
     argv = sys.argv[1:] if argv is None else argv
     path, url = os.environ.get("STOCKPOT_PLATFORM_DB"), os.environ.get("STOCKPOT_PLATFORM_INFERENCE_URL")
     if not path or not url:
