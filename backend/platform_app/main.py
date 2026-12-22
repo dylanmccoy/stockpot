@@ -30,6 +30,7 @@ from platform_app import (
     prompt_exchange_routes,
     queue_client,
     recipe_routes,
+    regeneration,
     stock_routes,
 )
 from platform_app.database import one, open_database, read_transaction, write_transaction
@@ -124,6 +125,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     cook_routes.install(app, authenticate, engine)
     conversion_routes.install(app, authenticate, engine)
     import_routes.install(app, authenticate, engine, path, inference)
+    regeneration.install(app, authenticate, engine, inference)
     interchange_routes.install(app, authenticate, engine)
     prompt_exchange_routes.install(app, authenticate, engine)
     catalog_routes.install(app, authenticate, engine)

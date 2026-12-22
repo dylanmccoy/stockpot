@@ -1,5 +1,6 @@
 """Household-scoped stage records: queue, inspect, cancel. The worker owns execution."""
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Literal
@@ -7,7 +8,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import selection
+from platform_app import import_decisions, import_limits, selection
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -19,7 +20,7 @@ TASKS = {
     selection.TASK: {"output": selection.OUTPUT_KIND, "versions": selection.VERSIONS},
     selection.NOTES_TASK: {"output": selection.NOTES_OUTPUT_KIND, "versions": selection.NOTES_VERSIONS},
 }
-# Outlier guards from import.md. A window restarts at each explicit continuation. No row is deleted.
+# Outlier guards from import.md. Only a confirmed extension raises one. No row is deleted.
 MAX_CALLS = 100
 MAX_ATTEMPTS = 4  # one attempt and three retries per task
 MAX_ACTIVE_SECONDS = 3600
@@ -30,6 +31,7 @@ class Request(StrictModel):
     after: str | None = Field(default=None, max_length=128)
     task: Literal["source-selection", "supplemental-notes"] = selection.TASK
     continue_: bool = Field(default=False, alias="continue")
+    budget: Literal["calls", "active_seconds"] | None = None
 
 
 class Cancel(StrictModel):
@@ -49,7 +51,7 @@ def observe(connection, stage, action, result, choice, actor_id=None):
 
 
 def _import(connection, actor, import_id):
-    row = one(connection, """SELECT i.id, i.state, i.head_id, s.digest FROM imports i
+    row = one(connection, """SELECT i.id, i.state, i.head_id, i.recipe_id, s.digest FROM imports i
         JOIN import_sources s ON s.id = i.source_id
         WHERE i.id = :id AND i.household_id = :household""", id=import_id, household=actor["household_id"])
     if not row:
@@ -57,75 +59,10 @@ def _import(connection, actor, import_id):
     return row
 
 
-def _latest(connection, actor, import_id, task):
+def latest(connection, actor, import_id, task):
     return one(connection, """SELECT * FROM import_stages WHERE import_id = :import AND household_id = :household
         AND task = :task ORDER BY rowid DESC LIMIT 1""", **{"import": import_id}, household=actor["household_id"],
                task=task)
-
-
-def _insert(connection, stage, choice):
-    execute(connection, """INSERT INTO import_stages (id, household_id, actor_id, import_id, task, attempt,
-        request_key, request_after, client_key, input_digest, input_revision, output_kind, versions, requested, state,
-        next_at, created_at, updated_at)
-        VALUES (:id, :household_id, :actor_id, :import_id, :task, :attempt, :request_key, :request_after, :client_key,
-        :input_digest, :input_revision, :output_kind, :versions, :requested, 'pending', 0,
-        :created_at, :created_at)""", **stage)
-    observe(connection, stage, "inference.requested", stage["task"], choice)
-
-
-def queue_check(connection, actor, import_id, provider, *, request_key, choice, previous=None,
-                task=selection.TASK, continued=False):
-    """Persist the intent to check an import. Nothing is sent here."""
-    source = _import(connection, actor, import_id)
-    attempt, revision, client_key = 1, source["head_id"], None
-    if previous:
-        attempt = previous["attempt"] + 1
-        if previous["problem"] == "uncertain_submission":
-            # The same key lets a queue that supports it return the job it already holds.
-            attempt, revision, client_key = previous["attempt"], previous["input_revision"], previous["client_key"]
-    evidence = one(connection, "SELECT version FROM import_runs WHERE import_id = :import", **{"import": import_id})
-    requested = {"model_policy": provider.model_policy, "priority": provider.priority}
-    if previous and task == selection.TASK and json.loads(previous["requested"]).get("context_level") == 1:
-        # A retry of a widened check stays widened. The continuation flag never carries over.
-        requested["context_level"] = 1
-    if continued:
-        requested["continued"] = True
-    stage = {
-        "id": uid(), "household_id": actor["household_id"], "actor_id": actor["id"], "import_id": import_id,
-        "task": task, "attempt": attempt, "request_key": request_key,
-        "request_after": previous["id"] if previous else None,
-        "client_key": client_key or f"{import_id}:{revision}:{task}:{attempt}",
-        "input_digest": source["digest"], "input_revision": revision, "output_kind": TASKS[task]["output"],
-        "versions": encode({**TASKS[task]["versions"], "preprocessing": evidence["version"]}),
-        "requested": encode(requested),
-        "created_at": timestamp(),
-    }
-    _insert(connection, stage, choice)
-
-
-def expand(connection, stage):
-    """Queue the same attempt again with every span. It names the narrow pass it widens, for feedback.
-
-    The expansion never carries a continuation flag.
-    """
-    requested = json.loads(stage["requested"])
-    _insert(connection, {
-        "id": uid(), "household_id": stage["household_id"], "actor_id": stage["actor_id"],
-        "import_id": stage["import_id"], "task": stage["task"], "attempt": stage["attempt"],
-        "request_key": "internal:expand:" + stage["id"], "request_after": stage["id"],
-        "client_key": f"{stage['client_key']}:1", "input_digest": stage["input_digest"],
-        "input_revision": stage["input_revision"], "output_kind": stage["output_kind"],
-        "versions": stage["versions"],
-        "requested": encode({"model_policy": requested["model_policy"], "priority": requested["priority"],
-                             "context_level": 1}),
-        "created_at": timestamp(),
-    }, "automatic")
-
-
-def _chosen(evidence):
-    """The candidate the draft was built from, or None when extraction found none."""
-    candidates = evidence.get("candidates") or []
-    return candidates[evidence.get("selected", 0)] if candidates else None
 
 
 def _evidence(connection, import_id):
@@ -133,9 +70,111 @@ def _evidence(connection, import_id):
     return json.loads(run["evidence"]) if run else {}
 
 
+def budget_of(evidence, import_id):
+    """A regeneration proposal shares the calls and time of the import it came from."""
+    return (evidence.get("regeneration") or {}).get("budget_import_id") or import_id
+
+
+def versions_of(evidence, task):
+    return {**TASKS[task]["versions"], "preprocessing": evidence.get("version")}
+
+
+def digest_of(source_digest, evidence, task):
+    return import_decisions.input_digest(source_digest, evidence, task, versions_of(evidence, task))
+
+
+def defaults():
+    """Read at call time, so an installation or a test can change a limit."""
+    return {"calls": MAX_CALLS, "active_seconds": MAX_ACTIVE_SECONDS}
+
+
+def _insert(connection, stage, choice):
+    execute(connection, """INSERT INTO import_stages (id, household_id, actor_id, import_id, task, attempt,
+        request_key, request_after, client_key, input_digest, input_revision, output_kind, versions, requested, state,
+        next_at, created_at, updated_at, budget_import_id, lineage_id, stage_digest, scope)
+        VALUES (:id, :household_id, :actor_id, :import_id, :task, :attempt, :request_key, :request_after, :client_key,
+        :input_digest, :input_revision, :output_kind, :versions, :requested, 'pending', 0,
+        :created_at, :created_at, :budget_import_id, :lineage_id, :stage_digest, :scope)""", **stage)
+    observe(connection, stage, "inference.requested", stage["task"], choice)
+
+
+def plan(connection, actor, import_id, task, previous, *, regenerate=False):
+    """What the next request for one task would be: its attempt, client key, retry lineage and scope.
+
+    Nothing is written. A request that never reached the queue, or may have, is sent again
+    under the same attempt and key. An invalid answer is retried for its invalid fields only.
+    """
+    source = _import(connection, actor, import_id)
+    evidence = _evidence(connection, import_id)
+    stage_digest = digest_of(source["digest"], evidence, task)
+    unchanged = previous is not None and previous["stage_digest"] == stage_digest
+    attempt = previous["attempt"] + 1 if previous else 1
+    revision, client_key, scope = source["head_id"], None, None
+    lineage = previous["lineage_id"] if unchanged and previous["state"] != "complete" else None
+    if regenerate:
+        scope = import_decisions.card_scope(evidence, task)
+    elif unchanged and previous["problem"] in ("uncertain_submission", "limit_reached"):
+        # The same key lets a queue that supports it return the job it already holds.
+        attempt, revision, client_key = previous["attempt"], previous["input_revision"], previous["client_key"]
+        scope = json.loads(previous["scope"])
+    elif lineage and previous["problem"] == "invalid_result":
+        scope = import_decisions.retry_scope(
+            evidence, task, json.loads(previous["scope"]), raw_output=previous["raw_output"],
+            decisions=json.loads(previous["decisions"]) if previous["decisions"] else None)
+    elif lineage:
+        scope = json.loads(previous["scope"])
+    return {
+        "attempt": attempt, "input_revision": revision, "lineage_id": lineage,
+        "client_key": client_key or f"{import_id}:{revision}:{task}:{attempt}",
+        "scope": scope or import_decisions.page_scope(), "stage_digest": stage_digest,
+        "input_digest": source["digest"], "versions": versions_of(evidence, task),
+        "budget_import_id": budget_of(evidence, import_id),
+    }
+
+
+def queue_check(connection, actor, import_id, provider, *, request_key, choice, previous=None,
+                task=selection.TASK, continued=False, planned=None):
+    """Persist the intent to check an import. Nothing is sent here."""
+    planned = planned or plan(connection, actor, import_id, task, previous)
+    requested = {"model_policy": provider.model_policy, "priority": provider.priority}
+    if planned["scope"]["level"] and task == selection.TASK:
+        # A retry of a widened check stays widened. The continuation flag never carries over.
+        requested["context_level"] = 1
+    if continued:
+        requested["continued"] = True
+    identity = uid()
+    stage = {
+        **planned, "id": identity, "household_id": actor["household_id"], "actor_id": actor["id"],
+        "import_id": import_id, "task": task, "request_key": request_key,
+        "request_after": previous["id"] if previous else None, "output_kind": TASKS[task]["output"],
+        "lineage_id": planned["lineage_id"] or identity, "versions": encode(planned["versions"]),
+        "scope": encode(planned["scope"]), "requested": encode(requested), "created_at": timestamp(),
+    }
+    _insert(connection, stage, choice)
+    return identity
+
+
+def expand(connection, stage, scope):
+    """Queue the same attempt again with a wider scope. It names the narrow pass it widens, for feedback.
+
+    The expansion never carries a continuation flag.
+    """
+    requested = json.loads(stage["requested"])
+    _insert(connection, {
+        "id": uid(), "request_key": "internal:expand:" + stage["id"], "request_after": stage["id"],
+        "client_key": f"{stage['client_key']}:1", "scope": encode(scope),
+        "requested": encode({"model_policy": requested["model_policy"], "priority": requested["priority"],
+                             "context_level": 1}),
+        "created_at": timestamp(),
+        **{key: stage[key] for key in ("household_id", "actor_id", "import_id", "task", "attempt", "input_digest",
+                                       "input_revision", "output_kind", "versions", "budget_import_id",
+                                       "lineage_id", "stage_digest")},
+    }, "automatic")
+
+
 def needs_second_opinion(evidence):
     """The chosen deterministic draft is incomplete or conflicts with its metadata."""
-    chosen = _chosen(evidence)
+    chosen = import_decisions.chosen(evidence)
     if chosen is None:
         return True
     document = chosen["document"]
@@ -153,13 +192,16 @@ def queue_new_import(connection, actor, import_id, provider):
                 request_key="internal:capture:" + import_id, choice="automatic")
 
 
-def compare_with_baseline(evidence, result):
+def compare_with_baseline(evidence, result, card=None):
     """The answer against the deterministic extraction, by source locator. Both sides come from one import.
 
-    The baseline spans every candidate on the page, because the answer may select lines from any recipe.
+    The baseline spans every candidate on the page, because a page answer may select lines from any recipe.
+    A card answer is compared with its own card only.
     """
-    chosen = _chosen(evidence) or {"conflicts": []}
+    chosen = import_decisions.chosen(evidence) or {"conflicts": []}
     candidates = evidence.get("candidates") or []
+    if card is not None:
+        candidates = [chosen]
     fields = ("ingredients", "steps")
     baseline = {f: {x["locator"] for c in candidates for x in c.get("locators", [])
                     if x["field"] == f and x.get("role") == "line"} for f in fields}
@@ -169,66 +211,75 @@ def compare_with_baseline(evidence, result):
     return {**report, "conflicts": len(chosen.get("conflicts") or [])}
 
 
-def _sent(row):
-    """Whether a submission reached the queue, so that it counts as a call."""
-    state = row["state"]
-    if state in ("running", "submitted", "complete", "failed"):
-        return True
-    if state == "skipped":
-        return row["problem"] == "expanded"
-    if state == "needs_attention":
-        return row["problem"] != "limit_reached"
-    if state == "cancelled":
-        return row["external_id"] is not None
-    return False
+def _window(connection, household, budget_import_id, task, lineage_id):
+    return (import_limits.usage(connection, household, budget_import_id, lineage_id),
+            import_limits.limits(connection, household, budget_import_id, task, defaults()))
 
 
-def usage(connection, household, import_id, task):
-    """Guard counts for the current window. An explicit continuation starts a new window."""
-    start = one(connection, """SELECT COALESCE(MAX(rowid), 0) AS start FROM import_stages
-        WHERE import_id = :import AND household_id = :household AND json_extract(requested, '$.continued') = 1""",
-                **{"import": import_id}, household=household)["start"]
-    rows = execute(connection, """SELECT * FROM import_stages WHERE import_id = :import
-        AND household_id = :household AND rowid >= :start""", **{"import": import_id}, household=household,
-                   start=start).mappings().all()
-    sent = [row for row in rows if _sent(row)]
-    finished = [row for row in sent if row["state"] not in ("running", "submitted")]
-    # Queue wait is never counted. An unknown compute time makes the total unknown but does not block.
-    measured = [json.loads(row["execution"]).get("compute_seconds") if row["execution"] else None
-                for row in finished]
-    known = sum(value for value in measured if value is not None)
-    return {
-        "calls": len(sent),
-        "attempts": len({row["attempt"] for row in rows if row["task"] == task}),
-        "active_seconds": None if any(value is None for value in measured) else round(known, 3),
-        "measured_seconds": known,
-    }
-
-
-def limit_reason(connection, household, import_id, task, *, new_attempt):
-    """Why a further submission for this task must stop, or None."""
-    window = usage(connection, household, import_id, task)
-    if window["calls"] >= MAX_CALLS:
-        return f"{MAX_CALLS} queue calls used for this import"
-    if window["attempts"] + (1 if new_attempt else 0) > MAX_ATTEMPTS:
+def _refusal(window, allowed, attempt):
+    """Why a submission of this attempt must stop, or None. Attempts are never extended."""
+    spent = import_limits.exhausted(window, allowed)
+    if "calls" in spent:
+        return import_limits.describe("calls", allowed)
+    if len(window["attempts"] | {attempt}) > MAX_ATTEMPTS:
         return f"{MAX_ATTEMPTS} attempts used for this check"
-    if window["measured_seconds"] >= MAX_ACTIVE_SECONDS:
-        return f"{MAX_ACTIVE_SECONDS // 60} minutes of active inference used"
-    return None
+    return import_limits.describe(spent[0], allowed) if spent else None
+
+
+def limit_reason(connection, stage):
+    """Why a queued or planned request must stop, or None."""
+    window, allowed = _window(connection, stage["household_id"], stage["budget_import_id"], stage["task"],
+                              stage["lineage_id"])
+    return _refusal(window, allowed, stage["attempt"])
+
+
+def _extend(connection, actor, import_id, payload, planned, fingerprint):
+    """Store one confirmed extension of one exhausted budget. Returns why work must still stop, or None."""
+    stage = {**planned, "household_id": actor["household_id"], "task": payload.task}
+    window, allowed = _window(connection, actor["household_id"], planned["budget_import_id"], payload.task,
+                              planned["lineage_id"])
+    spent = import_limits.exhausted(window, allowed)
+    budget = payload.budget or (spent[0] if len(spent) == 1 else None)
+    if not spent or (budget and budget not in spent):
+        reason = _refusal(window, allowed, planned["attempt"])
+        if reason and not spent:
+            raise HTTPException(409, f"Inference limit reached: {reason}. Retries cannot be extended.")
+        raise HTTPException(409, "Nothing to continue: that inference limit has not been reached.")
+    if not budget:
+        reasons = " and ".join(import_limits.describe(item, allowed) for item in spent)
+        raise HTTPException(409, f"Inference limit reached: {reasons}. Choose which budget to extend.")
+    used = window["calls"] if budget == "calls" else window["measured_seconds"]
+    import_limits.grant(
+        connection, id=uid(), household_id=actor["household_id"], budget_import_id=planned["budget_import_id"],
+        import_id=import_id, task=payload.task, budget=budget, allowance=used + defaults()[budget],
+        actor_id=actor["id"], operation_id=payload.operation_id, after=payload.after, payload_hash=fingerprint,
+        created_at=timestamp())
+    record(connection, payload.operation_id, "inference.extended", Observation(
+        actor_id=actor["id"], household_id=actor["household_id"], time=timestamp(), action="inference.extended",
+        source=import_id, revision=planned["input_revision"], result=budget, choice="deliberate"))
+    return limit_reason(connection, stage)
 
 
 def request_check(engine, actor, import_id, payload, provider):
     if payload.operation_id.startswith("internal:"):
         raise HTTPException(422, "Reserved operation key")
+    fingerprint = hashlib.sha256(encode([import_id, payload.after, payload.task, payload.continue_,
+                                         payload.budget]).encode()).hexdigest()
     with write_transaction(engine) as connection:
         source = _import(connection, actor, import_id)
+        recorded = import_limits.granted(connection, actor["id"], payload.operation_id)
+        if recorded:
+            if recorded != fingerprint:
+                raise HTTPException(409, "Operation key was used for different input")
+            return
         prior = one(connection, """SELECT import_id, request_after, task, requested FROM import_stages
             WHERE actor_id = :actor AND request_key = :key""", actor=actor["id"], key=payload.operation_id)
         if prior:
             same = (prior["import_id"], prior["request_after"], prior["task"],
                     bool(json.loads(prior["requested"]).get("continued"))) == (
                 import_id, payload.after, payload.task, payload.continue_)
-            if not same:
+            # An extension records its own fingerprint, so a request without one never named a budget.
+            if not same or payload.budget:
                 raise HTTPException(409, "Operation key was used for different input")
             return
         if provider is None:
@@ -237,18 +288,26 @@ def request_check(engine, actor, import_id, payload, provider):
             raise HTTPException(409, "Local AI checks are disabled")
         if source["state"] == "rejected":
             raise HTTPException(409, "This import was rejected")
-        previous = _latest(connection, actor, import_id, payload.task)
+        previous = latest(connection, actor, import_id, payload.task)
         if (previous["id"] if previous else None) != payload.after:
             raise HTTPException(409, "The local AI check changed. Reload it.")
         if previous and previous["state"] in ACTIVE:
             raise HTTPException(409, "A local AI check is already running")
-        reason = limit_reason(connection, actor["household_id"], import_id, payload.task, new_attempt=True)
-        if payload.continue_ and not reason:
-            raise HTTPException(409, "Nothing to continue: no inference limit has been reached.")
-        if reason and not payload.continue_:
-            raise HTTPException(409, f"Inference limit reached: {reason}. Continue to allow more.")
+        planned = plan(connection, actor, import_id, payload.task, previous)
+        if payload.continue_:
+            if _extend(connection, actor, import_id, payload, planned, fingerprint):
+                return
+        else:
+            if payload.budget:
+                raise HTTPException(422, "A budget is named only with a continuation")
+            reason = limit_reason(connection, {**planned, "household_id": actor["household_id"],
+                                               "task": payload.task})
+            if reason:
+                raise HTTPException(409, f"Inference limit reached: {reason}. Continue to allow more.")
         queue_check(connection, actor, import_id, provider, request_key=payload.operation_id,
-                    choice="deliberate", previous=previous, task=payload.task, continued=payload.continue_)
+                    # The extension above is the one deliberate event of a continuation.
+                    choice="automatic" if payload.continue_ else "deliberate", previous=previous,
+                    task=payload.task, continued=payload.continue_, planned=planned)
 
 
 def _cancel(connection, stage, choice, actor_id):
@@ -257,6 +316,7 @@ def _cancel(connection, stage, choice, actor_id):
     remote = "requested" if stage["external_id"] or running else None
     execute(connection, """UPDATE import_stages SET state = 'cancelled', problem = NULL, detail = NULL,
         remote_cancel = :remote, backoff = 0, next_at = 0, updated_at = :now,
+        active_complete = CASE WHEN :remote IS NULL THEN active_complete ELSE 0 END,
         lease_token = CASE WHEN :running THEN lease_token END,
         lease_until = CASE WHEN :running THEN lease_until END
         WHERE id = :id""", remote=remote, running=running, now=timestamp(), id=stage["id"])
@@ -286,29 +346,67 @@ def stop_import(connection, actor, import_id, *, erase=False):
         if stage["state"] in ACTIVE:
             _cancel(connection, stage, "automatic", actor["id"])
     if erase:
-        execute(connection, """UPDATE import_stages SET result = NULL, raw_output = NULL, detail = NULL
-            WHERE import_id = :import AND household_id = :household""",
+        execute(connection, """UPDATE import_stages SET result = NULL, raw_output = NULL, detail = NULL,
+            scope = NULL, decisions = NULL WHERE import_id = :import AND household_id = :household""",
                 **{"import": import_id}, household=actor["household_id"])
 
 
-def _present(stage, source, evidence):
+def present(stage, source, evidence):
     result = json.loads(stage["result"]) if stage["result"] else None
+    scope = json.loads(stage["scope"]) if stage["scope"] else import_decisions.page_scope()
+    decisions = json.loads(stage["decisions"]) if stage["decisions"] else None
+    spans = evidence.get("spans") or []
+    if result is None and stage["task"] == selection.TASK and scope["card"] is not None:
+        # A stopped or failed card check still shows the fields that were validated.
+        held = {**scope["kept"], **{field: state["locators"] for field, state in (decisions or {}).items()
+                                    if state["state"] == "selected"}}
+        result = import_decisions.recipe_result(spans, held) if held else None
+    comparison = (compare_with_baseline(evidence, result, scope["card"])
+                  if result and stage["task"] == selection.TASK else None)
+    named = {locator for field in ("ingredients", "steps") for side in (comparison or {}).get(field, {}).values()
+             for locator in side}
     return {
         **{key: stage[key] for key in ("id", "task", "attempt", "state", "problem", "detail", "provider_status",
                                        "remote_cancel", "input_digest", "input_revision", "output_kind",
-                                       "external_id", "created_at")},
+                                       "external_id", "created_at", "stage_digest")},
+        "card": scope["card"],
         "versions": json.loads(stage["versions"]),
         "requested": json.loads(stage["requested"]),
         "execution": json.loads(stage["execution"]) if stage["execution"] else {
             "executed_model": None, "reported_model": None, "queue_seconds": None, "compute_seconds": None},
         "result": result,
-        "comparison": (compare_with_baseline(evidence, result)
-                       if result and stage["task"] == selection.TASK else None),
+        "decisions": decisions,
+        "comparison": comparison,
+        "comparison_spans": [{"locator": s["locator"], "text": s["text"]} for s in spans if s["locator"] in named],
         "stale": stage["input_revision"] != source["head_id"] or source["state"] != "review",
+        "input_changed": stage["stage_digest"] != digest_of(source["digest"], evidence, stage["task"])
+        if stage["task"] in TASKS else False,
     }
 
 
-def read_check(connection, actor, import_id):
+def _guards(connection, household, budget_import_id, task, row):
+    window, allowed = _window(connection, household, budget_import_id, task, row["lineage_id"] if row else None)
+    return {
+        "calls": {"used": window["calls"], "limit": int(allowed["calls"])},
+        "attempts": {"used": len(window["attempts"]), "limit": MAX_ATTEMPTS},
+        "active_seconds": window["active_seconds"],
+        "active_limit_seconds": int(allowed["active_seconds"]),
+        "measured_seconds": window["measured_seconds"],
+        "exhausted": import_limits.exhausted(window, allowed),
+        "extension": {budget: defaults()[budget] for budget in import_limits.BUDGETS},
+    }
+
+
+def _skip_reason(evidence, provider):
+    """Why an import has no core check, when the application chose not to queue one."""
+    if evidence.get("regeneration"):
+        return "regenerated"
+    if provider is not None and provider.verification == "uncertain" and not needs_second_opinion(evidence):
+        return "confident_draft"
+    return None
+
+
+def read_check(connection, actor, import_id, provider=None):
     source = _import(connection, actor, import_id)
     evidence = _evidence(connection, import_id)
     rows = execute(connection, """SELECT * FROM import_stages WHERE import_id = :import AND household_id = :household
@@ -316,15 +414,12 @@ def read_check(connection, actor, import_id):
     # Everything that is not supplemental is the core check, so a retired task name still shows its state.
     core = [row for row in rows if row["task"] != selection.NOTES_TASK]
     notes = [row for row in rows if row["task"] == selection.NOTES_TASK]
-    window = usage(connection, actor["household_id"], import_id, selection.TASK)
+    household, budget = actor["household_id"], budget_of(evidence, import_id)
     return {
-        "stage": _present(core[0], source, evidence) if core else None,
+        "stage": present(core[0], source, evidence) if core else None,
         "attempts": [{key: row[key] for key in ("id", "attempt", "state", "problem")} for row in core],
-        "notes": _present(notes[0], source, evidence) if notes else None,
-        "guards": {
-            "calls": {"used": window["calls"], "limit": MAX_CALLS},
-            "attempts": {"used": window["attempts"], "limit": MAX_ATTEMPTS},
-            "active_seconds": window["active_seconds"],
-            "active_limit_seconds": MAX_ACTIVE_SECONDS,
-        },
+        "notes": present(notes[0], source, evidence) if notes else None,
+        "guards": _guards(connection, household, budget, selection.TASK, core[0] if core else None),
+        "notes_guards": _guards(connection, household, budget, selection.NOTES_TASK, notes[0] if notes else None),
+        "skip_reason": None if core else _skip_reason(evidence, provider),
     }
