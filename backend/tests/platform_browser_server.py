@@ -57,9 +57,13 @@ def main():
         database = Path(directory).resolve() / "platform.sqlite"
         queue, stop = FakeQueue(), Event()
         queue.on_submit = lambda job: answer(queue, job)
-        app = create_app(database, "p01-fixture", inference=Provider(queue.url))
-        worker = Thread(target=run, args=(Worker(app.state.engine, Provider(queue.url)), database, stop, 0.2))
-        worker.start()
+        # PLATFORM_TEST_PROVIDER=off serves the app as a household with no provider or worker has it.
+        provider = None if os.environ.get("PLATFORM_TEST_PROVIDER") == "off" else Provider(queue.url)
+        app = create_app(database, "p01-fixture", inference=provider)
+        worker = None
+        if provider:
+            worker = Thread(target=run, args=(Worker(app.state.engine, Provider(queue.url)), database, stop, 0.2))
+            worker.start()
         try:
             uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PLATFORM_TEST_API_PORT", "8019")))
         finally:
@@ -67,7 +71,8 @@ def main():
             # Once Uvicorn has stopped, let the worker, queue and engine finish cleanup.
             signal.signal(signal.SIGINT, signal.SIG_IGN)
             stop.set()
-            worker.join(15)
+            if worker:
+                worker.join(15)
             queue.close()
             app.state.engine.dispose()
 

@@ -39,7 +39,7 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `prompt_exchanges` | — | `prompt_exchange.py` | Actor, base, prompt digest, draft and applied revision |
 | `owned_jobs` | `owned_jobs_due`, `owned_jobs_owner` | `owned_jobs.py` | Owner attempts and provider acknowledgement |
 | `owned_job_grants` | — | `owned_jobs.py` | One row per continuation, keyed by household and operation. Raises one limit for one owner and task |
-| `conversions` | — | `conversion.py` | Pinned engineering review and disposition |
+| `conversions` | — | `conversion.py` | Pinned engineering review and disposition, its exchange or transfer origin and conflicts |
 | `personal_display_preferences` | — | `measurements.py` | User's measurement display mode |
 | `household_measurement_settings` | — | `measurements.py` | Household estimate trust |
 | `measurement_evidence` | — | `measurement_evidence.py` | Immutable attributed measurement payload |
@@ -120,7 +120,16 @@ and valid complete graph can apply the edit and record `applied_revision`.
 Reject or cancel closes the review. A changed source leaves edits available.
 Keep the source prose and reviewed allocation evidence. Unknown time and yield
 stay warnings. A later generated proposal must be separate and may never overwrite
-corrections. Carrying corrections to a different base remains [E03A2](tickets/E03A2.md).
+corrections.
+
+[E03A2](tickets/E03A2.md) adds three columns to `conversions`. `exchange_id` is the
+`engineering-exchange/1` response the review opened, unique across reviews. Once
+held, the exchange takes no further validation or decision of its own, and
+`conversion.decide` closes both records with the same `applied_revision`.
+`origin_conversion_id` names the review a transferred draft came from.
+`conflicts` is what a transfer could not carry, each blocking approval until it
+is repaired or discarded. A transfer creates a new review against the latest
+revision and leaves the earlier one unchanged.
 
 **Images.** [E03B1](tickets/E03B1.md) adds two tables in
 [image_source_schema.py](../../backend/platform_app/image_source_schema.py).
