@@ -1,18 +1,11 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { request, RequestError } from "./api";
-import type * as Api from "./api";
+import { afterEach, expect, test, vi } from "vitest";
 import { EvaluationPanel } from "./EvaluationPanel";
+import { RequestError } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
-beforeEach(() => {
-  vi.resetAllMocks();
-  sessionStorage.clear();
-});
+const request = scripted();
 
 const checks = {
   units: { status: "unscorable", reason: "units_not_compared" },
@@ -152,15 +145,14 @@ const compared = {
 
 /** Serves the list, each run by ID and the given comparison. */
 function serve(comparison: object, ...runs: Array<ReturnType<typeof summary>>) {
-  vi.mocked(request).mockImplementation(async (path) => {
+  request.mockImplementation(async (path) => {
     if (path === "/evaluation-runs") return listing(...runs);
     const [id, query] = path.replace("/evaluation-runs/", "").split("?");
     return run(id, query ? { comparison } : {});
   });
 }
 
-const mount = (onUnauthorized = vi.fn()) =>
-  render(<EvaluationPanel onClose={vi.fn()} onUnauthorized={onUnauthorized} />);
+const mount = () => renderPanel(<EvaluationPanel onClose={vi.fn()} />);
 
 async function compare(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
@@ -182,7 +174,7 @@ async function compare(user: ReturnType<typeof userEvent.setup>) {
 
 test("selects a manifest and baseline", async () => {
   const user = userEvent.setup();
-  vi.mocked(request).mockImplementation(async (path, method) => {
+  request.mockImplementation(async (path, method) => {
     if (method === "POST") return { run_id: "new00000" };
     if (path === "/evaluation-runs") return listing();
     return run("new00000");
@@ -209,7 +201,7 @@ test("selects a manifest and baseline", async () => {
 test("keeps one key until a reply arrives", async () => {
   const user = userEvent.setup();
   const sent: string[] = [];
-  vi.mocked(request).mockImplementation(async (path, method, body) => {
+  request.mockImplementation(async (path, method, body) => {
     if (method === "POST") {
       sent.push((body as { operation_id: string }).operation_id);
       if (sent.length === 1) throw new TypeError("Failed to fetch");
@@ -234,7 +226,7 @@ test("keeps one key until a reply arrives", async () => {
 
 test("shows why a run failed", async () => {
   const user = userEvent.setup();
-  vi.mocked(request).mockImplementation(async (path) =>
+  request.mockImplementation(async (path) =>
     path === "/evaluation-runs"
       ? listing(summary("failed00", "failed"))
       : run("failed00", {
@@ -379,19 +371,17 @@ test("explains why an action is unavailable", async () => {
 
 test("drops a late reply after the account changes", async () => {
   const user = userEvent.setup();
-  const onUnauthorized = vi.fn();
   let reply: (value: unknown) => void = () => undefined;
-  let refuse: (reason: unknown) => void = () => undefined;
-  sessionStorage.setItem("platform-token", "alice");
-  vi.mocked(request).mockImplementation((path) =>
+  let deny: (reason: unknown) => void = () => undefined;
+  request.mockImplementation((path) =>
     path === "/evaluation-runs"
       ? Promise.resolve(listing(summary("after000"), summary("before00")))
       : new Promise((resolve, reject) => {
           reply = resolve;
-          refuse = reject;
+          deny = reject;
         }),
   );
-  mount(onUnauthorized);
+  const { signOut } = mount();
 
   await user.click(
     await screen.findByRole("button", { name: /Open .*after000/ }),
@@ -400,15 +390,17 @@ test("drops a late reply after the account changes", async () => {
   await act(async () => reply(run("after000")));
   expect(screen.queryByRole("region", { name: "Opened run" })).toBeNull();
 
+  sessionStorage.setItem("platform-token", "alice");
   await user.click(screen.getByRole("button", { name: /Open .*before00/ }));
-  await act(async () => refuse(new RequestError("Sign in required", 401)));
-  expect(onUnauthorized).not.toHaveBeenCalled();
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => deny(new RequestError("Sign in required", 401)));
+  expect(signOut).not.toHaveBeenCalled();
 });
 
 test("shows only the reply to the latest run opened", async () => {
   const user = userEvent.setup();
   const replies: Record<string, (value: unknown) => void> = {};
-  vi.mocked(request).mockImplementation((path) =>
+  request.mockImplementation((path) =>
     path === "/evaluation-runs"
       ? Promise.resolve(listing(summary("after000"), summary("before00")))
       : new Promise((resolve) => {
@@ -435,7 +427,7 @@ test("shows only the reply to the latest run opened", async () => {
 test("reports a failed refresh apart from a saved run", async () => {
   const user = userEvent.setup();
   let loads = 0;
-  vi.mocked(request).mockImplementation(async (path, method) => {
+  request.mockImplementation(async (path, method) => {
     if (method === "POST") return { run_id: "new00000" };
     if (path !== "/evaluation-runs") return run("new00000");
     if (++loads === 2) throw new TypeError("Failed to fetch");
@@ -475,8 +467,8 @@ test("offers only runs that started earlier", async () => {
 
 test("clears the load error after a successful retry", async () => {
   const user = userEvent.setup();
-  vi.mocked(request).mockRejectedValueOnce(new TypeError("Failed to fetch"));
-  vi.mocked(request).mockResolvedValue(listing());
+  request.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  request.mockResolvedValue(listing());
   mount();
 
   await user.click(
@@ -490,7 +482,7 @@ test("clears the load error after a successful retry", async () => {
 test("refreshes the opened run with the list", async () => {
   const user = userEvent.setup();
   let state = "running";
-  vi.mocked(request).mockImplementation(async (path) =>
+  request.mockImplementation(async (path) =>
     path === "/evaluation-runs"
       ? listing(summary("after000", state))
       : run("after000", { state }),
@@ -508,7 +500,7 @@ test("refreshes the opened run with the list", async () => {
 test("ignores an older list that arrives late", async () => {
   const user = userEvent.setup();
   const replies: Array<(value: unknown) => void> = [];
-  vi.mocked(request).mockImplementation(
+  request.mockImplementation(
     () => new Promise((resolve) => replies.push(resolve)),
   );
   mount();
@@ -527,7 +519,7 @@ test("keeps a pending open when the list is refreshed", async () => {
   const user = userEvent.setup();
   const replies: Array<{ path: string; resolve: (value: unknown) => void }> =
     [];
-  vi.mocked(request).mockImplementation((path) =>
+  request.mockImplementation((path) =>
     path === "/evaluation-runs"
       ? Promise.resolve(listing(summary("after000"), summary("before00")))
       : new Promise((resolve) => replies.push({ path, resolve })),
@@ -642,7 +634,7 @@ const liveRun = (run_id: string, state = "complete", extra: object = {}) =>
 /** Serves a list with one live run, which the test can change between reads. */
 function serveLive(state = "complete", extra: object = {}, base: object = {}) {
   const served = { run: liveRun("live0000", state, extra) };
-  vi.mocked(request).mockImplementation(async (path, method) => {
+  request.mockImplementation(async (path, method) => {
     if (method === "POST") return { run_id: "live0000" };
     if (path === "/evaluation-runs")
       return { ...listing(liveSummary("live0000", state)), ...base };
@@ -652,7 +644,7 @@ function serveLive(state = "complete", extra: object = {}, base: object = {}) {
 }
 
 const posts = () =>
-  vi.mocked(request).mock.calls.filter(([, method]) => method === "POST");
+  request.mock.calls.filter(([, method]) => method === "POST");
 
 async function openLive(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
@@ -869,7 +861,7 @@ test("resolves an uncertain request with a key kept until it is answered", async
   mount();
   await openLive(user);
   const name = "Send again for eggs, pass 1";
-  vi.mocked(request).mockImplementationOnce(async () => {
+  request.mockImplementationOnce(async () => {
     throw new TypeError("network down");
   });
 
@@ -988,9 +980,9 @@ test("polls a running run until it ends", async () => {
 
   await act(() => vi.advanceTimersByTimeAsync(3000));
   expect(within(opened).getByText("State: Complete")).toBeVisible();
-  const reads = vi.mocked(request).mock.calls.length;
+  const reads = request.mock.calls.length;
   await act(() => vi.advanceTimersByTimeAsync(10000));
-  expect(vi.mocked(request).mock.calls.length).toBe(reads);
+  expect(request.mock.calls.length).toBe(reads);
   vi.useRealTimers();
 });
 
@@ -998,7 +990,7 @@ test("the saved list follows a waiting run that starts", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   let state = "pending";
-  vi.mocked(request).mockImplementation(async (path) =>
+  request.mockImplementation(async (path) =>
     path === "/evaluation-runs"
       ? listing(liveSummary("live0000", state))
       : liveRun("live0000", state),
@@ -1019,7 +1011,7 @@ test("a late poll does not replace the opened run", async () => {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   let finishPoll: (value: unknown) => void = () => {};
   let reads = 0;
-  vi.mocked(request).mockImplementation(async (path) => {
+  request.mockImplementation(async (path) => {
     if (path === "/evaluation-runs")
       return listing(
         liveSummary("live0000", "running"),
@@ -1045,21 +1037,20 @@ test("a late poll does not replace the opened run", async () => {
 
 test("drops a late live reply after the account changes", async () => {
   const user = userEvent.setup();
-  sessionStorage.setItem("platform-token", "alice");
   let reply: (value: unknown) => void = () => {};
   serveLive();
   mount();
   await screen.findByRole("button", { name: "Start live run" });
-  vi.mocked(request).mockImplementationOnce(
+  request.mockImplementationOnce(
     () => new Promise((resolve) => (reply = resolve)),
   );
   await user.click(screen.getByRole("button", { name: "Start live run" }));
   sessionStorage.setItem("platform-token", "bob");
-  const before = vi.mocked(request).mock.calls.length;
+  const before = request.mock.calls.length;
 
   await act(async () => reply({ run_id: "live0000" }));
 
-  expect(vi.mocked(request).mock.calls.length).toBe(before);
+  expect(request.mock.calls.length).toBe(before);
   expect(
     screen.queryByRole("region", { name: "Opened run" }),
   ).not.toBeInTheDocument();
@@ -1069,7 +1060,7 @@ test("keeps polling the run on screen after another run cannot be opened", async
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   let state = "running";
-  vi.mocked(request).mockImplementation(async (path) => {
+  request.mockImplementation(async (path) => {
     if (path === "/evaluation-runs")
       return listing(liveSummary("live0000", state), liveSummary("other000"));
     if (path.includes("other000")) throw new TypeError("network down");
@@ -1090,7 +1081,7 @@ test("follows the worker coming back while a run is open", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   let alive = false;
-  vi.mocked(request).mockImplementation(async (path) =>
+  request.mockImplementation(async (path) =>
     path === "/evaluation-runs"
       ? { ...listing(liveSummary("live0000", "running")), worker: { alive } }
       : liveRun("live0000", "running"),
@@ -1113,7 +1104,7 @@ test("sends a new decision when the same request is uncertain again", async () =
   mount();
   await openLive(user);
   const name = "Send again for eggs, pass 1";
-  vi.mocked(request).mockImplementationOnce(async () => {
+  request.mockImplementationOnce(async () => {
     throw new TypeError("network down");
   });
   await user.click(screen.getByRole("button", { name }));
@@ -1151,12 +1142,12 @@ test("an offline replay and a live start do not disable each other", async () =>
   const live = screen.getByRole("button", { name: "Start live run" });
   const never = () => new Promise<never>(() => {});
 
-  vi.mocked(request).mockImplementationOnce(never);
+  request.mockImplementationOnce(never);
   await user.click(offline);
   expect(offline).toBeDisabled();
   expect(live).toBeEnabled();
 
-  vi.mocked(request).mockImplementationOnce(never);
+  request.mockImplementationOnce(never);
   await user.click(live);
   expect(live).toBeDisabled();
   expect(screen.getAllByText(/A run is in progress/)).toHaveLength(1);
@@ -1224,7 +1215,7 @@ type Call = {
 /** Every request but the list waits for the test. */
 function hold(list: () => object, holdList = { on: false }) {
   const calls: Call[] = [];
-  vi.mocked(request).mockImplementation((path, method) =>
+  request.mockImplementation((path, method) =>
     path === "/evaluation-runs" && method !== "POST" && !holdList.on
       ? Promise.resolve(list())
       : new Promise((resolve, reject) =>
@@ -1448,7 +1439,6 @@ test.each(["Start run", "cancel"])(
   "after %s nothing is read once the account changes",
   async (what) => {
     const user = userEvent.setup();
-    sessionStorage.setItem("platform-token", "alice");
     const h = hold(all);
     mount();
     await user.click(
@@ -1463,3 +1453,9 @@ test.each(["Start run", "cancel"])(
     expect(h.calls.map((c) => c.path)).toEqual([]);
   },
 );
+
+test("an ended session signs out from the list", async () => {
+  request.mockRejectedValue(new RequestError("Sign in required", 401));
+  const { signOut } = mount();
+  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+});

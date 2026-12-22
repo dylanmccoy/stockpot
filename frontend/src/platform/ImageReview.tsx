@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   originHeader,
   refusal,
-  request,
   requestImage,
   RequestError,
   sessionFetch,
@@ -13,6 +12,7 @@ import {
   writePrivateDraft,
 } from "./draftStorage";
 import { ImageRefusal, readImageFile, type ImageFile } from "./imageFile";
+import { isFinal, usePanelRequest } from "./usePanelRequest";
 import "./ImageReview.css";
 
 type Item = {
@@ -124,29 +124,23 @@ function Attribution({
 export function ImageOrigin({
   id,
   onOpen,
-  onUnauthorized,
 }: {
   id: string;
   onOpen: () => void;
-  onUnauthorized: () => void;
 }) {
+  const { read } = usePanelRequest();
   const [source, setSource] = useState<ImageSource | null>(null);
-  const unauthorized = useRef(onUnauthorized);
-  unauthorized.current = onUnauthorized;
   useEffect(() => {
     let active = true;
-    request<ImageSource>("/image-sources/" + id)
+    read<ImageSource>("/image-sources/" + id)
       .then((value) => {
         if (active) setSource(value);
       })
-      .catch((e) => {
-        if (active && e instanceof RequestError && e.status === 401)
-          unauthorized.current();
-      });
+      .catch(() => undefined); // The recipe reads the same without it.
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, read]);
   return (
     <section aria-label="Image source">
       {source ? (
@@ -166,13 +160,11 @@ export function ImageReview({
   onClose,
   onManual,
   onRecipe,
-  onUnauthorized,
 }: {
   initialId?: string | null;
   onClose: () => void;
   onManual: () => void;
   onRecipe: (id: string, convert: boolean) => void;
-  onUnauthorized: () => void;
 }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [chosen, setChosen] = useState<Chosen | null>(null);
@@ -186,85 +178,47 @@ export function ImageReview({
   // Saved text from another device, waiting for the user to choose.
   const [elsewhere, setElsewhere] = useState<Transcript | null>(null);
   const [gone, setGone] = useState(false);
-  const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
+  const {
+    read,
+    write,
+    run: runOnce,
+    busy,
+    error,
+    setError,
+  } = usePanelRequest();
   const [token] = useState(() => sessionStorage.getItem("platform-token"));
-  const mounted = useRef(false);
-  const running = useRef(false);
   const reading = useRef(0);
   const uploadKey = useRef<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const pending = useRef<{ signature: string; id: string } | null>(null);
-  const unauthorized = useRef(onUnauthorized);
-  unauthorized.current = onUnauthorized;
 
   const editing = source?.state === "review" && !gone;
   const dirty = !!saved && text !== saved.text;
   const length = [...text].length;
 
-  /** Null when the answer arrives after sign-out or after this review closed. */
-  const guarded = useCallback(
-    async <T,>(call: Promise<T>): Promise<T | null> => {
-      const current = () =>
-        mounted.current && token === sessionStorage.getItem("platform-token");
-      try {
-        const result = await call;
-        return current() ? result : null;
-      } catch (e) {
-        if (!current()) return null;
-        if (e instanceof RequestError && e.status === 401)
-          unauthorized.current();
-        throw e;
-      }
-    },
-    [token],
+  const run = useCallback(
+    (action: () => Promise<void>) =>
+      runOnce(async () => {
+        setStatus("");
+        await action();
+      }),
+    [runOnce],
   );
 
-  const run = useCallback(async (action: () => Promise<void>) => {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setStatus("");
-    try {
-      await action();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
-    } finally {
-      running.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }, []);
-
-  async function write<T>(path: string, method: string, body: object) {
-    const signature = JSON.stringify([path, method, body]);
-    if (pending.current?.signature !== signature)
-      pending.current = { signature, id: crypto.randomUUID() };
-    const result = await guarded(
-      request<T>(path, method, { operation_id: pending.current.id, ...body }),
-    );
-    pending.current = null;
-    return result;
-  }
-
   const list = useCallback(async () => {
-    const found = await guarded(request<Item[]>("/image-sources"));
+    const found = await read<Item[]>("/image-sources");
     if (found) setItems(found);
-  }, [guarded]);
+  }, [read]);
 
   const open = useCallback(
     async (id: string) => {
       const path = "/image-sources/" + id;
-      const found = await guarded(
-        Promise.all([
-          request<ImageSource>(path),
-          request<Transcript>(path + "/transcript"),
-          requestImage(path + "/image"),
-        ]),
-      );
-      if (!found) return;
-      const [next, transcript, picture] = found;
+      const [next, transcript, picture] = await Promise.all([
+        read<ImageSource>(path),
+        read<Transcript>(path + "/transcript"),
+        requestImage(path + "/image"),
+      ]);
+      if (!next || !transcript) return;
       const scope = "image:" + id;
       const cached = readPrivateDraft<Cached>(
         scope,
@@ -289,16 +243,11 @@ export function ImageReview({
       );
       setElsewhere(behind ? transcript : null);
     },
-    [guarded, token],
+    [read, token],
   );
 
   useEffect(() => {
-    mounted.current = true;
     void run(initialId ? () => open(initialId) : list);
-    return () => {
-      mounted.current = false;
-      running.current = false;
-    };
   }, [initialId, list, open, run]);
 
   useEffect(() => {
@@ -329,7 +278,7 @@ export function ImageReview({
     clearFile();
     if (!file) return;
     const turn = reading.current;
-    const latest = () => mounted.current && turn === reading.current;
+    const latest = () => turn === reading.current;
     try {
       const details = await readImageFile(file);
       if (latest()) setChosen({ file, ...details });
@@ -347,25 +296,21 @@ export function ImageReview({
     if (!chosen) return;
     setRefused(false);
     uploadKey.current ??= crypto.randomUUID();
-    const sent = await guarded(
-      sessionFetch("/image-sources", {
-        method: "POST",
-        headers: {
-          "Content-Type": chosen.type,
-          "X-Operation-Key": uploadKey.current,
-          ...(attribution.trim()
-            ? { "X-Source-Attribution": encodeURIComponent(attribution.trim()) }
-            : {}),
-          ...originHeader(origin),
-        },
-        body: chosen.file,
-      }),
-    );
-    if (!sent) return;
+    const sent = await sessionFetch("/image-sources", {
+      method: "POST",
+      headers: {
+        "Content-Type": chosen.type,
+        "X-Operation-Key": uploadKey.current,
+        ...(attribution.trim()
+          ? { "X-Source-Attribution": encodeURIComponent(attribution.trim()) }
+          : {}),
+        ...originHeader(origin),
+      },
+      body: chosen.file,
+    });
     if (!sent.response.ok) {
       const failure = refusal(sent.response, sent.data);
-      if (failure.status === 401) unauthorized.current();
-      if (failure.status < 500) uploadKey.current = null;
+      if (isFinal(failure)) uploadKey.current = null;
       if ([413, 415, 422].includes(failure.status)) setRefused(true);
       throw failure;
     }
@@ -378,7 +323,6 @@ export function ImageReview({
         "This upload was already rejected. Upload the image again to start over.",
       );
     }
-    if (!mounted.current) return;
     uploadKey.current = null;
     setAttribution("");
     setOrigin("");
@@ -394,17 +338,13 @@ export function ImageReview({
     }
     if (e instanceof RequestError && e.status === 409 && source) {
       const path = "/image-sources/" + source.id;
-      const latest = await guarded(
-        Promise.all([
-          request<ImageSource>(path),
-          request<Transcript>(path + "/transcript"),
-        ]),
-      );
-      if (latest) {
-        setSource(latest[0]);
-        if (latest[1].text === text) setSaved(latest[1]);
-        else setElsewhere(latest[1]);
-      }
+      const [latest, transcript] = await Promise.all([
+        read<ImageSource>(path),
+        read<Transcript>(path + "/transcript"),
+      ]);
+      if (latest) setSource(latest);
+      if (transcript?.text === text) setSaved(transcript);
+      else setElsewhere(transcript);
     }
     throw e;
   }
@@ -422,8 +362,8 @@ export function ImageReview({
   }
 
   async function preview(done: string) {
-    const latest = await guarded(
-      request<Transcript>("/image-sources/" + source!.id + "/transcript"),
+    const latest = await read<Transcript>(
+      "/image-sources/" + source!.id + "/transcript",
     ).catch(() => {
       throw new Error(
         (done + " The recipe preview could not be loaded.").trim(),

@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
+import { RequestError } from "./api";
 import { SignOutContext } from "./usePanelRequest";
 
 type Body = Record<string, unknown>;
@@ -51,6 +52,42 @@ export function serve(routes: Record<string, unknown>) {
     }),
   );
   return calls;
+}
+
+/**
+ * Like `serve`, for a test that scripts replies in order or holds them back. Call it
+ * once at the top of a test file. The mock returned gets the path, method and body of
+ * every request, and each test starts with it cleared. Throw a `RequestError` for a refusal.
+ */
+export function scripted() {
+  const reply =
+    vi.fn<(path: string, method?: string, body?: unknown) => unknown>();
+  beforeEach(() => {
+    reply.mockReset();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      const path = url.replace(/^\/api/, "");
+      const { method = "GET", body } = init;
+      try {
+        const value = await (body
+          ? reply(path, method, JSON.parse(String(body)))
+          : method === "GET"
+            ? reply(path)
+            : reply(path, method));
+        return value === undefined
+          ? refuse(500, "Unexpected request " + method + " " + path)
+          : new Response(JSON.stringify(value));
+      } catch (e) {
+        if (!(e instanceof RequestError)) throw e;
+        return refuse(
+          e.status,
+          e.detail && typeof e.detail === "object"
+            ? { message: e.message, ...e.detail }
+            : e.message,
+        );
+      }
+    });
+  });
+  return reply;
 }
 
 /** The calls to one route, such as "POST /stock/change". */

@@ -21,6 +21,21 @@ export const isFinal = (e: unknown) =>
   e.status < 500 &&
   ![401, 408, 429].includes(e.status);
 
+/** What the server said about a refusal, when it sent more than a message. */
+export const refusedDetail = (e: unknown) =>
+  e instanceof RequestError
+    ? (e.detail as
+        | {
+            message?: string;
+            version?: number;
+            state?: string;
+            proposal_id?: string;
+            current_revision?: string;
+            applied_revision?: string | null;
+          }
+        | undefined)
+    : undefined;
+
 const sessionToken = () => sessionStorage.getItem("platform-token");
 
 /**

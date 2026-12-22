@@ -1,14 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type * as api from "./api";
-import { RequestError, request, type Recipe } from "./api";
+import { beforeEach, expect, test, vi } from "vitest";
+import { type Recipe } from "./api";
+import * as fake from "./fakeServer";
+import { refuse, renderPanel, type Call } from "./fakeServer";
 import { PromptExchangePanel } from "./PromptExchangePanel";
-
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof api>()),
-  request: vi.fn(),
-}));
 
 const recipe: Recipe = {
   id: "r",
@@ -52,38 +48,23 @@ const validated = {
   response_digest: "answer",
 };
 
+let served: Call[][] = [];
 function serve(handlers: Record<string, (body?: unknown) => unknown>) {
-  vi.mocked(request).mockImplementation((async (
-    path: string,
-    method = "GET",
-    body?: unknown,
-  ) => {
-    const handler = handlers[method + " " + path];
-    if (!handler) throw new Error("Unexpected request " + method + " " + path);
-    return handler(body);
-  }) as typeof request);
+  served.push(fake.serve(handlers));
 }
 const list = (items: unknown[] = []) => ({
   "GET /recipes/r/prompt-exchanges": () => items,
 });
-const posts = () =>
-  vi.mocked(request).mock.calls.filter((call) => call[1] === "POST");
+const posts = () => served.flat().filter((call) => call.method === "POST");
 const show = (props: Partial<Parameters<typeof PromptExchangePanel>[0]> = {}) =>
-  render(
-    <PromptExchangePanel
-      recipe={recipe}
-      onOpened={vi.fn()}
-      onUnauthorized={vi.fn()}
-      {...props}
-    />,
+  renderPanel(
+    <PromptExchangePanel recipe={recipe} onOpened={vi.fn()} {...props} />,
   );
 const button = (name: string) => screen.getByRole("button", { name });
 
 beforeEach(() => {
-  vi.mocked(request).mockReset();
-  sessionStorage.setItem("platform-token", "alice");
+  served = [];
 });
-afterEach(() => sessionStorage.clear());
 
 test("nothing can be copied until the cook confirms reading the prompt and exports it", async () => {
   serve({
@@ -127,7 +108,7 @@ test("nothing can be copied until the cook confirms reading the prompt and expor
   await user.click(button("Export prompt"));
   await user.click(await screen.findByRole("button", { name: "Copy prompt" }));
   expect(write).toHaveBeenCalledWith(prompt);
-  expect(posts()[2][2]).toMatchObject({
+  expect(posts()[2].body).toMatchObject({
     purpose: "engineering",
     instructions: "x",
     base_revision: "v",
@@ -210,7 +191,7 @@ test("an uploaded JSON file is checked as JSON and an oversize one is never sent
   expect(
     await screen.findByText("Original wording put back in: Step 1."),
   ).toBeInTheDocument();
-  expect(posts()[0][2]).toMatchObject({
+  expect(posts()[0].body).toMatchObject({
     format: "json",
     response: "{}",
     prompt_sha256: "digest",
@@ -231,7 +212,7 @@ test("a second device sees the saved answer and opens its review", async () => {
   );
   await user.click(button("Open review"));
   await waitFor(() => expect(onOpened).toHaveBeenCalledWith(review));
-  expect(posts()[0][2]).toMatchObject({
+  expect(posts()[0].body).toMatchObject({
     base_revision: "v",
     exchange_id: "e",
     response_digest: "answer",
@@ -244,7 +225,7 @@ test("an answer for an older revision keeps its text and says why it cannot open
     "GET /recipes/r/prompt-exchanges": () => items,
     "POST /recipes/r/conversions": () => {
       items = [{ ...validated, stale: true }];
-      throw new RequestError("Recipe changed", 409, {
+      return refuse(409, {
         message: "Recipe changed",
         current_revision: "w",
       });
@@ -367,10 +348,9 @@ test("an expired session signs out, and every control is named", async () => {
   view.unmount();
   serve({
     "GET /recipes/r/prompt-exchanges": () => {
-      throw new RequestError("Sign in required", 401);
+      return refuse(401, "Sign in required");
     },
   });
-  const onUnauthorized = vi.fn();
-  show({ onUnauthorized });
-  await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+  const { signOut } = show();
+  await waitFor(() => expect(signOut).toHaveBeenCalled());
 });

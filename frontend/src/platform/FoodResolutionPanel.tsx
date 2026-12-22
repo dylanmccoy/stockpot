@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { FoodPicker } from "./Catalog";
-import { request, RequestError, type Line, type Recipe } from "./api";
+import type { Line, Recipe } from "./api";
 import type { Interpretation } from "./IngredientReview";
+import { refusedDetail, usePanelRequest } from "./usePanelRequest";
 import "./FoodResolutionPanel.css";
 
 type Position = { requirement: number; choice: number };
@@ -164,7 +165,6 @@ export function FoodResolutionPanel({
   hideActions,
   onChange,
   onEdit,
-  onUnauthorized,
 }: {
   recipe: Recipe;
   line: Line;
@@ -172,7 +172,6 @@ export function FoodResolutionPanel({
   hideActions?: boolean;
   onChange: (recipe: Recipe) => void;
   onEdit: () => void;
-  onUnauthorized: () => void;
 }) {
   const reading = currentReading(line);
   const choices = (reading?.requirements ?? []).flatMap((requirement, r) =>
@@ -192,100 +191,42 @@ export function FoodResolutionPanel({
   const [view, setView] = useState<FoodProposal | null>(null);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [reviewed, setReviewed] = useState(false);
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState(0);
   const [saved, setSaved] = useState(false);
   const [moved, setMoved] = useState(false);
-  const mounted = useRef(true);
-  const keys = useRef(new Map<string, string>());
-  const busy = pending > 0;
+  const {
+    read,
+    write,
+    run: runOnce,
+    busy,
+    error,
+    setError,
+  } = usePanelRequest();
   const asked = compared?.choices ?? [];
   const target = asked[position];
   const base = "/recipes/" + recipe.id + "/food-proposals";
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  /** Null when the answer arrives after sign-out or after this panel was replaced. */
-  async function send<T>(
-    path: string,
-    method = "GET",
-    body?: unknown,
-  ): Promise<T | null> {
-    const owner = sessionStorage.getItem("platform-token");
-    const current = () =>
-      mounted.current && owner === sessionStorage.getItem("platform-token");
-    try {
-      const result = await request<T>(path, method, body);
-      return current() ? result : null;
-    } catch (e) {
-      if (!current()) return null;
-      if (e instanceof RequestError && e.status === 401) onUnauthorized();
-      throw e;
-    }
-  }
-
-  /** A retry after a lost response keeps its key. A settled request releases it. */
-  async function write<T>(path: string, body: object): Promise<T | null> {
-    const signature = path + JSON.stringify(body);
-    const id = keys.current.get(signature) ?? crypto.randomUUID();
-    keys.current.set(signature, id);
-    try {
-      const result = await send<T>(path, "POST", { operation_id: id, ...body });
-      keys.current.delete(signature);
-      return result;
-    } catch (e) {
-      if (e instanceof RequestError && e.status < 500)
-        keys.current.delete(signature);
-      throw e;
-    }
-  }
-
-  const message = (e: unknown) =>
-    e instanceof Error ? e.message : "Request failed";
-
   /** Controls stay disabled while anything is in flight, so an answer cannot land on another choice. */
-  async function run(action: () => Promise<void>) {
-    setPending((count) => count + 1);
-    setError("");
-    try {
-      await action();
-    } catch (e) {
-      if (!mounted.current) return;
-      const detail =
-        e instanceof RequestError
-          ? (e.detail as {
-              proposal_id?: string;
-              state?: string;
-              current_revision?: string;
-              applied_revision?: string | null;
-            })
-          : undefined;
-      if (detail?.current_revision || detail?.applied_revision) setMoved(true);
-      // The comparison was closed somewhere else, so it leaves the screen.
-      if (detail?.state) setView(null);
+  const run = (action: () => Promise<void>) =>
+    runOnce(async () => {
       try {
-        if (detail?.proposal_id) {
-          const existing = await send<FoodProposal>(
-            "/food-proposals/" + detail.proposal_id,
-          );
-          if (existing) setView(existing);
-        } else setError(message(e));
-      } catch (failed) {
-        if (mounted.current) setError(message(failed));
+        await action();
+      } catch (e) {
+        const detail = refusedDetail(e);
+        if (detail?.current_revision || detail?.applied_revision)
+          setMoved(true);
+        // The comparison was closed somewhere else, so it leaves the screen.
+        if (detail?.state) setView(null);
+        if (!detail?.proposal_id) throw e;
+        const existing = await read<FoodProposal>(
+          "/food-proposals/" + detail.proposal_id,
+        );
+        if (existing) setView(existing);
       }
-    } finally {
-      if (mounted.current) setPending((count) => count - 1);
-    }
-  }
+    });
 
   /** Reads the line's open choices and their comparisons. Without `at`, shows the newest one. */
   async function load(at?: Position) {
-    const found = await send<{ proposals: FoodProposal[]; line: LineChoices }>(
+    const found = await read<{ proposals: FoodProposal[]; line: LineChoices }>(
       base + "?occurrence_id=" + encodeURIComponent(line.id!),
     );
     if (!found) return;
@@ -320,7 +261,7 @@ export function FoodResolutionPanel({
   }
 
   const create = (rank: boolean) =>
-    write<FoodProposal>(base, {
+    write<FoodProposal>(base, "POST", {
       revision_id: recipe.revision_id,
       occurrence_id: line.id,
       choice: target
@@ -343,6 +284,7 @@ export function FoodResolutionPanel({
     run(async () => {
       const next = await write<FoodProposal>(
         "/food-proposals/" + view!.id + "/" + action,
+        "POST",
         body,
       );
       if (!next) return;
@@ -370,6 +312,7 @@ export function FoodResolutionPanel({
       if (proposal.unread_amount && proposal !== view) return;
       const done = await write<FoodProposal>(
         "/food-proposals/" + proposal.id + "/approve",
+        "POST",
         {
           base_revision: proposal.revision_id,
           food_id: selected!.food_id,
@@ -385,15 +328,14 @@ export function FoodResolutionPanel({
 
   async function reload(afterSave: boolean) {
     try {
-      const latest = await send<Recipe>("/recipes/" + recipe.id);
+      const latest = await read<Recipe>("/recipes/" + recipe.id);
       if (latest) onChange(latest);
     } catch {
-      if (mounted.current)
-        setError(
-          afterSave
-            ? "The food was saved, but this page could not reload the recipe."
-            : "Could not load the latest recipe.",
-        );
+      setError(
+        afterSave
+          ? "The food was saved, but this page could not reload the recipe."
+          : "Could not load the latest recipe.",
+      );
     }
   }
 
@@ -405,7 +347,7 @@ export function FoodResolutionPanel({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       try {
-        const next = await send<FoodProposal>("/food-proposals/" + viewId);
+        const next = await read<FoodProposal>("/food-proposals/" + viewId);
         if (!active || !next) return;
         setView(next.state === "open" ? next : null);
       } catch {
@@ -418,9 +360,7 @@ export function FoodResolutionPanel({
       active = false;
       clearTimeout(timer);
     };
-    // `send` reads only refs and the callback for a lost session.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, viewId]);
+  }, [live, read, viewId]);
 
   const ranked =
     view?.ranking.result?.decision === "ranked"
@@ -721,7 +661,7 @@ export function FoodResolutionPanel({
                       // A food created here can name the word that made the amount unreadable.
                       if (view?.unread_amount)
                         void run(async () => {
-                          const next = await send<FoodProposal>(
+                          const next = await read<FoodProposal>(
                             "/food-proposals/" + view.id,
                           );
                           if (next?.state === "open") setView(next);

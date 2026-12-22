@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   RequestError,
   type Document,
@@ -25,7 +25,7 @@ import {
   type LocalQueue,
 } from "./LocalConversionPanel";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
-import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
+import { errorText, refusedDetail, usePanelRequest } from "./usePanelRequest";
 import "./ConversionReview.css";
 
 /** Words in the pinned source that the cook says give one ingredient's amount. */
@@ -601,12 +601,10 @@ export function ConversionReview({
   recipe,
   onClose,
   onApproved,
-  onUnauthorized,
 }: {
   recipe: Recipe;
   onClose: () => void;
   onApproved: (recipe: Recipe) => void;
-  onUnauthorized: () => void;
 }) {
   const [review, setReview] = useState<Conversion | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
@@ -620,11 +618,15 @@ export function ConversionReview({
   const [ended, setEnded] = useState("");
   const [elsewhere, setElsewhere] = useState<Conversion | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  const running = useRef(false);
-  const { send, write, mounted } = useGuardedRequest(onUnauthorized);
+  const {
+    read,
+    write,
+    run: runOnce,
+    busy,
+    error,
+    setError,
+  } = usePanelRequest();
   const token = sessionStorage.getItem("platform-token");
   const closed = !!review && review.state !== "review";
   const dirty =
@@ -635,50 +637,43 @@ export function ConversionReview({
       JSON.stringify([document, passages]) !==
         JSON.stringify([review.document, review.passages]));
 
-  async function run(action: () => Promise<void>) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setStatus("");
-    try {
-      await action();
-    } catch (e) {
-      const detail = refusedDetail(e);
-      if (detail?.message === "Recipe changed") {
-        setError(
-          "The recipe changed since this draft was pinned. Your edits are preserved here. Compare them with the latest revision to carry them into a new draft.",
-        );
-        if (review) {
-          const latest = await send<Conversion>(
-            "/conversions/" + review.id,
-          ).catch(() => null);
-          if (latest)
-            setReview((current) =>
-              current?.id === latest.id
-                ? {
-                    ...current,
-                    stale: true,
-                    current_revision: latest.current_revision,
-                  }
-                : current,
-            );
-        }
-      } else {
-        setError(e instanceof Error ? e.message : "Request failed");
-        if (detail?.version && review) {
-          const latest = await send<Conversion>(
-            "/conversions/" + review.id,
-          ).catch(() => null);
-          // A closed review offers no choice to keep edits, so `receive` leaves them on screen.
-          if (latest && dirty && latest.state !== review.state) receive(latest);
-          else if (latest) setElsewhere(latest);
-        }
+  const run = (action: () => Promise<void>) =>
+    runOnce(async () => {
+      setStatus("");
+      try {
+        await action();
+      } catch (e) {
+        await explain(e);
       }
-    } finally {
-      running.current = false;
-      if (mounted.current) setBusy(false);
-    }
+    });
+
+  /** Shows a refusal, and what the server has now when the draft or the recipe moved on. */
+  async function explain(e: unknown) {
+    const detail = refusedDetail(e);
+    const moved = detail?.message === "Recipe changed";
+    setError(
+      moved
+        ? "The recipe changed since this draft was pinned. Your edits are preserved here. Compare them with the latest revision to carry them into a new draft."
+        : errorText(e),
+    );
+    if (!review || !(moved || detail?.version)) return;
+    const latest = await read<Conversion>("/conversions/" + review.id).catch(
+      () => null,
+    );
+    if (!latest) return;
+    if (moved)
+      setReview((current) =>
+        current?.id === latest.id
+          ? {
+              ...current,
+              stale: true,
+              current_revision: latest.current_revision,
+            }
+          : current,
+      );
+    // A closed review offers no choice to keep edits, so `receive` leaves them on screen.
+    else if (dirty && latest.state !== review.state) receive(latest);
+    else setElsewhere(latest);
   }
 
   function open(next: Conversion | null) {
@@ -750,7 +745,7 @@ export function ConversionReview({
 
   useEffect(() => {
     void run(async () => {
-      const items = await send<Conversion[]>(
+      const items = await read<Conversion[]>(
         "/recipes/" + recipe.id + "/conversions",
       );
       if (!items) return;
@@ -760,9 +755,6 @@ export function ConversionReview({
       open(unfinished);
       setLoaded(true);
     });
-    return () => {
-      running.current = false;
-    };
     // Load once per recipe. The helpers only close over refs and state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe.id]);
@@ -857,7 +849,7 @@ export function ConversionReview({
     setStatus("Approved and saved.");
     setLoaded(false);
     try {
-      const saved = await send<Recipe>("/recipes/" + recipe.id);
+      const saved = await read<Recipe>("/recipes/" + recipe.id);
       if (saved) onApproved(saved);
     } catch {
       setError(
@@ -949,7 +941,7 @@ export function ConversionReview({
                   aria-current={item.id === review?.id ? "true" : undefined}
                   onClick={() =>
                     void run(async () => {
-                      const next = await send<Conversion>(
+                      const next = await read<Conversion>(
                         "/conversions/" + item.id,
                       );
                       if (next) open(next);
@@ -977,7 +969,6 @@ export function ConversionReview({
           <PromptExchangePanel
             key={recipe.id}
             recipe={recipe}
-            onUnauthorized={onUnauthorized}
             onOpened={(next) => {
               setError("");
               open(next);
@@ -1054,7 +1045,7 @@ export function ConversionReview({
                 type="button"
                 onClick={() =>
                   void run(async () => {
-                    const next = await send<Conversion>(
+                    const next = await read<Conversion>(
                       "/conversions/" + review.origin_conversion_id,
                     );
                     if (next) open(next);
@@ -1089,7 +1080,6 @@ export function ConversionReview({
             <ConversionTransfer
               key={review.id}
               review={review}
-              onUnauthorized={onUnauthorized}
               onCancel={() => setComparing(false)}
               onTransferred={(next) => {
                 open(next);
@@ -1105,9 +1095,8 @@ export function ConversionReview({
             review={review}
             dirty={dirty}
             choosing={!!elsewhere}
-            onUnauthorized={onUnauthorized}
             onPolled={(next) => {
-              if (!running.current) receive(next);
+              if (!busy) receive(next);
             }}
             onRequest={() =>
               void run(async () => {
@@ -1127,7 +1116,7 @@ export function ConversionReview({
                     !detail?.version &&
                     detail?.message !== "Recipe changed"
                   ) {
-                    const latest = await send<Conversion>(
+                    const latest = await read<Conversion>(
                       "/conversions/" + review.id,
                     ).catch(() => null);
                     if (latest) receive(latest);

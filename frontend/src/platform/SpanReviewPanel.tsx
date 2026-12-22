@@ -1,13 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { RequestError, type Line, type Recipe } from "./api";
+import type { Line, Recipe } from "./api";
 import { sliceCodePoints } from "./codePoints";
 import type { Amount } from "./IngredientReview";
-import {
-  useMeasurementSession,
-  useSaveEvidence,
-  type Convention,
-} from "./measurementApi";
-import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
+import type { Convention, EvidenceInput } from "./measurementApi";
+import { isFinal, refusedDetail, usePanelRequest } from "./usePanelRequest";
 import "./SpanReviewPanel.css";
 
 type Field =
@@ -176,7 +172,6 @@ export function SpanReviewPanel({
   hideActions,
   onChange,
   onEdit,
-  onUnauthorized,
 }: {
   recipe: Recipe;
   line: Line;
@@ -184,16 +179,13 @@ export function SpanReviewPanel({
   hideActions?: boolean;
   onChange: (recipe: Recipe) => void;
   onEdit: () => void;
-  onUnauthorized: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<LineReview | null>(null);
   const [view, setView] = useState<SpanReview | null>(null);
   const [ticked, setTicked] = useState<number[]>([]);
   const [reviewed, setReviewed] = useState(false);
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [pending, setPending] = useState(0);
   const [saved, setSaved] = useState(false);
   const [moved, setMoved] = useState(false);
   const [convention, setConvention] = useState<Convention>("us_customary");
@@ -203,52 +195,39 @@ export function SpanReviewPanel({
     mode: string;
     next: string;
   } | null>(null);
-  const busy = pending > 0;
-  const { send, write, mounted } = useGuardedRequest(onUnauthorized);
-  const saveEvidence = useSaveEvidence();
-  const alive = useMeasurementSession();
+  const {
+    read,
+    write,
+    run: runOnce,
+    busy,
+    error,
+    setError,
+  } = usePanelRequest();
   const base = "/recipes/" + recipe.id + "/food-proposals";
 
   /** Controls stay disabled while anything is in flight. A refusal keeps what was ticked. */
-  async function run(action: () => Promise<void>) {
-    setPending((count) => count + 1);
-    setError("");
-    setNotice("");
-    try {
-      await action();
-    } catch (e) {
-      if (!mounted.current || !alive()) return;
-      if (e instanceof RequestError && e.status === 401) onUnauthorized();
-      const detail = refusedDetail(e) as
-        | {
-            proposal_id?: string;
-            state?: string;
-            current_revision?: string;
-            applied_revision?: string | null;
-          }
-        | undefined;
-      if (detail?.current_revision || detail?.applied_revision) setMoved(true);
-      // Closed somewhere else. Its parts and ticks stay on screen, with nothing left to do to it.
-      const state = detail?.state as SpanReview["state"] | undefined;
-      if (state) setView((shown) => shown && { ...shown, state });
+  const run = (action: () => Promise<void>) =>
+    runOnce(async () => {
+      setNotice("");
       try {
-        if (detail?.proposal_id) {
-          const existing = await send<SpanReview>(
-            "/food-proposals/" + detail.proposal_id,
-          );
-          if (existing) setView(existing);
-        } else setError(e instanceof Error ? e.message : "Request failed");
-      } catch (failed) {
-        if (mounted.current)
-          setError(failed instanceof Error ? failed.message : "Request failed");
+        await action();
+      } catch (e) {
+        const detail = refusedDetail(e);
+        if (detail?.current_revision || detail?.applied_revision)
+          setMoved(true);
+        // Closed somewhere else. Its parts and ticks stay on screen, with nothing left to do to it.
+        const state = detail?.state as SpanReview["state"] | undefined;
+        if (state) setView((shown) => shown && { ...shown, state });
+        if (!detail?.proposal_id) throw e;
+        const existing = await read<SpanReview>(
+          "/food-proposals/" + detail.proposal_id,
+        );
+        if (existing) setView(existing);
       }
-    } finally {
-      if (mounted.current) setPending((count) => count - 1);
-    }
-  }
+    });
 
   async function load() {
-    const listed = await send<{ proposals: SpanReview[]; line: LineReview }>(
+    const listed = await read<{ proposals: SpanReview[]; line: LineReview }>(
       base + "?task=" + TASK + "&occurrence_id=" + encodeURIComponent(line.id!),
     );
     if (!listed) return;
@@ -262,15 +241,14 @@ export function SpanReviewPanel({
 
   async function reload(afterSave: boolean) {
     try {
-      const latest = await send<Recipe>("/recipes/" + recipe.id);
+      const latest = await read<Recipe>("/recipes/" + recipe.id);
       if (latest) onChange(latest);
     } catch {
-      if (mounted.current)
-        setError(
-          afterSave
-            ? "The measurement was saved, but this page could not reload the recipe."
-            : "Could not load the latest recipe.",
-        );
+      setError(
+        afterSave
+          ? "The measurement was saved, but this page could not reload the recipe."
+          : "Could not load the latest recipe.",
+      );
     }
   }
 
@@ -335,7 +313,7 @@ export function SpanReviewPanel({
   const estimate = () =>
     run(async () => {
       const offered = view!.suggestions.knowledge!;
-      await saveEvidence({
+      const evidence: EvidenceInput = {
         ...offered,
         convention: offered.convention ?? convention,
         certainty: "estimated",
@@ -343,8 +321,9 @@ export function SpanReviewPanel({
         unit_kind: null,
         package_size: null,
         supersedes: null,
-      });
-      if (alive()) setEstimated(view!.id);
+      };
+      if (await write("/measurements/evidence", "POST", evidence))
+        setEstimated(view!.id);
     });
 
   const tracking = () => ({
@@ -355,10 +334,10 @@ export function SpanReviewPanel({
 
   const previewTracking = () =>
     run(async () => {
-      const result = await send<{
+      const result = await read<{
         token: string;
         affected: Array<{ mode: string; next_mode: string }>;
-      }>("/stock/settings/preview", "POST", {
+      }>("/stock/settings/preview", {
         operation_id: crypto.randomUUID(),
         ...tracking(),
       });
@@ -380,13 +359,13 @@ export function SpanReviewPanel({
         });
       } catch (e) {
         // A refusal retires the preview. A lost reply keeps it, so the retry reuses its key.
-        if (e instanceof RequestError && e.status < 500) setPreview(null);
+        if (isFinal(e)) setPreview(null);
         throw e;
       }
       if (!done) return;
       setPreview(null);
       setNotice("Tracking changed.");
-      const next = await send<SpanReview>("/food-proposals/" + view!.id);
+      const next = await read<SpanReview>("/food-proposals/" + view!.id);
       if (next) setView(next);
     });
 
@@ -405,7 +384,7 @@ export function SpanReviewPanel({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       try {
-        const next = await send<SpanReview>("/food-proposals/" + viewId);
+        const next = await read<SpanReview>("/food-proposals/" + viewId);
         if (!active || !next) return;
         setView(next.state === "open" ? next : null);
       } catch {
@@ -418,9 +397,7 @@ export function SpanReviewPanel({
       active = false;
       clearTimeout(timer);
     };
-    // `send` reads only refs and the callback for a lost session.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, viewId]);
+  }, [live, read, viewId]);
 
   const reading = currentReading(line);
   const offered =

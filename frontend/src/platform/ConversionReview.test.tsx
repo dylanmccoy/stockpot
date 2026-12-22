@@ -1,26 +1,16 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import {
   ConversionReview,
   putBack,
   type Conflict,
   type Conversion,
 } from "./ConversionReview";
-import type * as api from "./api";
-import {
-  RequestError,
-  request,
-  type EngineeringAction,
-  type Document,
-  type Recipe,
-} from "./api";
+import { type EngineeringAction, type Document, type Recipe } from "./api";
+import * as fake from "./fakeServer";
+import { refuse, renderPanel, type Call } from "./fakeServer";
 import { clearPrivateDrafts } from "./draftStorage";
-
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof api>()),
-  request: vi.fn(),
-}));
 
 const saved: Document = {
   version: 1,
@@ -102,38 +92,27 @@ const conversion: Conversion = {
   passages: [],
 };
 
+let served: Call[][] = [];
 function serve(handlers: Record<string, (body?: unknown) => unknown>) {
-  const all: typeof handlers = { ...exchanges, ...handlers };
-  vi.mocked(request).mockImplementation((async (
-    path: string,
-    method = "GET",
-    body?: unknown,
-  ) => {
-    const handler = all[method + " " + path];
-    if (!handler) throw new Error("Unexpected request " + method + " " + path);
-    return handler(body);
-  }) as typeof request);
+  served.push(fake.serve({ ...exchanges, ...handlers }));
 }
 // No prompt has been exported unless a test says so.
 const exchanges = { "GET /recipes/r/prompt-exchanges": () => [] };
 const calls = (method: string) =>
-  vi.mocked(request).mock.calls.filter((c) => (c[1] ?? "GET") === method);
+  served.flat().filter((call) => call.method === method);
 const show = (props: Partial<Parameters<typeof ConversionReview>[0]> = {}) =>
-  render(
+  renderPanel(
     <ConversionReview
       recipe={recipe}
       onClose={vi.fn()}
       onApproved={vi.fn()}
-      onUnauthorized={vi.fn()}
       {...props}
     />,
   );
 
 beforeEach(() => {
-  vi.mocked(request).mockReset();
-  sessionStorage.setItem("platform-token", "alice");
+  served = [];
 });
-afterEach(() => sessionStorage.clear());
 
 test("opening creates nothing until the cook starts a draft", async () => {
   serve({
@@ -148,7 +127,7 @@ test("opening creates nothing until the cook starts a draft", async () => {
   expect(calls("POST")).toHaveLength(0);
   await user.click(start);
   await screen.findByRole("region", { name: "Source" });
-  expect(calls("POST")[0][2]).toMatchObject({
+  expect(calls("POST")[0].body).toMatchObject({
     base_revision: "v",
     document: {
       title: "Butter sauce",
@@ -209,7 +188,7 @@ test("saves edits before approval, keeps them across reload and reuses the retry
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await screen.findByText("Draft saved.");
   const [first, second] = calls("PATCH");
-  expect(second[2]).toEqual(first[2]);
+  expect(second.body).toEqual(first.body);
   expect(
     screen.getByRole("button", { name: "Approve and save recipe" }),
   ).toBeEnabled();
@@ -219,7 +198,7 @@ test("approval of a changed source keeps the edits and explains the next step", 
   serve({
     "GET /recipes/r/conversions": () => [conversion],
     "POST /conversions/c/decision": () => {
-      throw new RequestError("changed", 409, {
+      return refuse(409, {
         message: "Recipe changed",
         current_revision: "w",
       });
@@ -259,7 +238,7 @@ test("approval reloads the saved recipe", async () => {
     await screen.findByRole("button", { name: "Approve and save recipe" }),
   );
   await waitFor(() => expect(onApproved).toHaveBeenCalledWith(approved));
-  expect(calls("POST")[0][2]).toMatchObject({
+  expect(calls("POST")[0].body).toMatchObject({
     version: 1,
     decision: "approve",
   });
@@ -272,7 +251,7 @@ test("a draft saved elsewhere lets the cook keep their edits", async () => {
     "GET /recipes/r/conversions": () => [conversion],
     "PATCH /conversions/c": (body) => {
       if (!patched++)
-        throw new RequestError("This draft changed elsewhere.", 409, {
+        return refuse(409, {
           message: "x",
           version: 2,
         });
@@ -294,7 +273,7 @@ test("a draft saved elsewhere lets the cook keep their edits", async () => {
   );
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await screen.findByText("Draft saved.");
-  expect(calls("PATCH")[1][2]).toMatchObject({ version: 2 });
+  expect(calls("PATCH")[1].body).toMatchObject({ version: 2 });
   expect(screen.getAllByLabelText("label")[0]).toHaveValue("Melt gently");
 });
 
@@ -343,12 +322,11 @@ test("a recipe that will not reload after approval is not reported as a failed s
 test("an expired session signs out", async () => {
   serve({
     "GET /recipes/r/conversions": () => {
-      throw new RequestError("Sign in required", 401);
+      return refuse(401, "Sign in required");
     },
   });
-  const onUnauthorized = vi.fn();
-  show({ onUnauthorized });
-  await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+  const { signOut } = show();
+  await waitFor(() => expect(signOut).toHaveBeenCalled());
 });
 
 const twoButters: Conversion = {
@@ -407,7 +385,7 @@ test("a cook chooses the occurrence and the passage that states an amount", asyn
   ).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await screen.findByText("Draft saved.");
-  expect(calls("PATCH")[0][2]).toMatchObject({
+  expect(calls("PATCH")[0].body).toMatchObject({
     version: 1,
     passages: [
       {
@@ -550,7 +528,7 @@ test("an approval that answers after the review closed updates nothing", async (
   finish({ ...conversion, state: "approved" });
   await Promise.resolve();
   expect(onApproved).not.toHaveBeenCalled();
-  expect(calls("GET").map((call) => call[0])).toEqual([
+  expect(calls("GET").map((call) => call.path)).toEqual([
     "/recipes/r/conversions",
   ]);
   expect(
@@ -768,7 +746,7 @@ test("a stale review is compared, cancelled, then carried to a new draft without
       /Corrections carried from the review of revision 1/,
     ),
   ).toBeInTheDocument();
-  expect(calls("POST")[2][2]).toMatchObject({
+  expect(calls("POST")[2].body).toMatchObject({
     version: 1,
     target_revision: "w",
     preview_digest: "p",
@@ -791,7 +769,7 @@ test("unsaved edits are saved before comparing, and a newer revision asks for a 
     "GET /conversions/c": () => stale,
     "POST /conversions/c/transfer/preview": () => {
       if (!previews++)
-        throw new RequestError("Recipe changed", 409, {
+        return refuse(409, {
           message: "Recipe changed",
           current_revision: "x",
         });
@@ -828,7 +806,7 @@ test("unsaved edits are saved before comparing, and a newer revision asks for a 
   ).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Compare again" }));
   await screen.findByRole("region", { name: "Pinned source" });
-  expect(calls("POST")[1][2]).toMatchObject({ target_revision: "x" });
+  expect(calls("POST")[1].body).toMatchObject({ target_revision: "x" });
 });
 
 test("a transfer that answers after the account changed opens nothing", async () => {
@@ -901,7 +879,7 @@ test("a conflict is put back or discarded, survives a reload and is saved with t
   ).toHaveTextContent("Marked repaired.");
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await screen.findByText("Draft saved.");
-  const sent = calls("PATCH")[0][2] as {
+  const sent = calls("PATCH")[0].body as {
     document: Document;
     resolutions: unknown;
   };

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Document } from "./api";
 import type { Conflict, Conversion } from "./ConversionReview";
 import { actionText } from "./conversionText";
-import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
+import { refusedDetail, usePanelRequest } from "./usePanelRequest";
 import "./ConversionTransfer.css";
 
 type Comparison = {
@@ -67,53 +67,39 @@ export function ConversionTransfer({
   review,
   onTransferred,
   onCancel,
-  onUnauthorized,
 }: {
   review: Conversion;
   onTransferred: (draft: Conversion) => void;
   onCancel: () => void;
-  onUnauthorized: () => void;
 }) {
-  const { send, write, mounted } = useGuardedRequest(onUnauthorized);
+  const { read, write, run: runOnce, busy, error } = usePanelRequest();
   // The comparison and the draft version it was made from.
   const [shown, setShown] = useState<(Comparison & { version: number }) | null>(
     null,
   );
   const [target, setTarget] = useState(review.current_revision);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const running = useRef(false);
   const url = "/conversions/" + review.id + "/transfer";
 
-  async function run(action: () => Promise<void>) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    try {
-      await action();
-    } catch (e) {
-      if (!mounted.current) return;
-      const detail = refusedDetail(e);
-      if (detail?.current_revision) {
+  const run = (action: () => Promise<void>) =>
+    runOnce(async () => {
+      try {
+        await action();
+      } catch (e) {
+        const detail = refusedDetail(e);
+        if (detail?.version || detail?.current_revision) setShown(null);
+        if (!detail?.current_revision) throw e;
         setTarget(detail.current_revision);
-        setShown(null);
-        setError("The recipe changed again. Compare with the newest revision.");
-      } else {
-        if (detail?.version) setShown(null);
-        setError(e instanceof Error ? e.message : "Request failed");
+        throw new Error(
+          "The recipe changed again. Compare with the newest revision.",
+        );
       }
-    } finally {
-      running.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
+    });
 
   async function compare(revision: string) {
-    setError("");
     // The draft may have been saved elsewhere since this panel opened.
-    const latest = await send<Conversion>("/conversions/" + review.id);
+    const latest = await read<Conversion>("/conversions/" + review.id);
     if (!latest) return;
-    const next = await send<Comparison>(url + "/preview", "POST", {
+    const next = await read<Comparison>(url + "/preview", {
       version: latest.version,
       target_revision: revision,
     });

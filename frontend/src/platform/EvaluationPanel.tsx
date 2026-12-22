@@ -5,7 +5,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { request, RequestError } from "./api";
 import {
   awaitingCancel,
   LiveRunForm,
@@ -14,11 +13,11 @@ import {
   ran,
   workflowNames,
   type Identity,
-  type LiveSelection,
   type PolicyChoice,
   type Queued,
   type WorkflowChoice,
 } from "./QueuedRun";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 
 type State = "pending" | "running" | "complete" | "failed" | "cancelled";
 type Summary = {
@@ -393,24 +392,18 @@ function RunDetails({ run, children }: { run: Run; children?: ReactNode }) {
   );
 }
 
-export function EvaluationPanel({
-  onClose,
-  onUnauthorized,
-}: {
-  onClose: () => void;
-  onUnauthorized: () => void;
-}) {
+export function EvaluationPanel({ onClose }: { onClose: () => void }) {
   const [listing, setListing] = useState<Listing | null>(null);
   const [manifest, setManifest] = useState("");
   const [baseline, setBaseline] = useState("");
   const [run, setRun] = useState<Run | null>(null);
   const [prior, setPrior] = useState("");
-  const [starting, setStarting] = useState(false);
-  const [startingLive, setStartingLive] = useState(false);
-  const [deciding, setDeciding] = useState(false);
-  const [error, setError] = useState("");
+  const { read, error, setError } = usePanelRequest();
+  // These may overlap, so each has its own lock. They share the one message above.
+  const offlineStart = usePanelRequest();
+  const liveStart = usePanelRequest();
+  const decision = usePanelRequest();
   const stateLine = useRef<HTMLHeadingElement>(null);
-  const pending = useRef(new Map<string, string>());
   const latest = useRef(0);
   // The last thing the user chose to see. A re-read is not a choice.
   const choice = useRef(0);
@@ -418,35 +411,19 @@ export function EvaluationPanel({
   // What is on screen. A failed open goes back to it, so it keeps being polled.
   const shown = useRef<{ runId: string; compareTo?: string }>();
   const latestList = useRef(0);
-  const owner = useRef(sessionStorage.getItem("platform-token"));
-  const mounted = useRef(false);
-  const unauthorized = useRef(onUnauthorized);
-
-  useEffect(() => {
-    unauthorized.current = onUnauthorized;
-  }, [onUnauthorized]);
-
-  const isCurrent = useCallback(
-    () =>
-      mounted.current &&
-      owner.current === sessionStorage.getItem("platform-token"),
-    [],
-  );
 
   const fail = useCallback(
-    (e: unknown, context: string) => {
-      if (!isCurrent()) return;
-      if (e instanceof RequestError && e.status === 401) unauthorized.current();
-      else setError(`${context} ${e instanceof Error ? e.message : String(e)}`);
-    },
-    [isCurrent],
+    (e: unknown, context: string) => setError(`${context} ${errorText(e)}`),
+    [setError],
   );
 
+  /** False once this panel has closed or the sign-in has changed, so nothing more is read. */
   const load = useCallback(async () => {
     const ticket = ++latestList.current;
     try {
-      const result = await request<Listing>("/evaluation-runs");
-      if (!isCurrent() || ticket !== latestList.current) return;
+      const result = await read<Listing>("/evaluation-runs");
+      if (!result) return false;
+      if (ticket !== latestList.current) return true;
       setListing(result);
       setManifest((chosen) => chosen || result.manifest_ids[0] || "");
       setBaseline((chosen) => chosen || result.baselines[0] || "");
@@ -454,14 +431,11 @@ export function EvaluationPanel({
       if (ticket === latestList.current)
         fail(e, "The saved runs could not be loaded.");
     }
-  }, [fail, isCurrent]);
+    return true;
+  }, [fail, read]);
 
   useEffect(() => {
-    mounted.current = true;
     void load();
-    return () => {
-      mounted.current = false;
-    };
   }, [load]);
 
   // Only the reply to the latest open or comparison is shown.
@@ -470,8 +444,8 @@ export function EvaluationPanel({
     const target = { runId, compareTo };
     requested.current = target;
     try {
-      const result = await request<Run>(runPath(runId, compareTo));
-      if (isCurrent() && ticket === latest.current) {
+      const result = await read<Run>(runPath(runId, compareTo));
+      if (result && ticket === latest.current) {
         // An earlier run chosen for one opened run means nothing for another.
         if (shown.current?.runId !== runId) setPrior("");
         shown.current = target;
@@ -499,8 +473,7 @@ export function EvaluationPanel({
 
   /** Lists a started run, and opens it unless the user chose something else since. */
   async function openStarted(runId: string, chosen: number) {
-    await load();
-    if (isCurrent() && chosen === choice.current) await show(runId);
+    if ((await load()) && chosen === choice.current) await show(runId);
   }
 
   // Poll while the opened run can still change. A newer open or comparison wins.
@@ -517,16 +490,14 @@ export function EvaluationPanel({
       // An open still loading has its own reply, so only a settled screen polls.
       if (last && last === shown.current) {
         try {
-          const next = await request<Run>(runPath(last.runId, last.compareTo));
-          if (active && isCurrent() && ticket === latest.current) {
+          const next = await read<Run>(runPath(last.runId, last.compareTo));
+          if (active && next && ticket === latest.current) {
             setRun(next);
             // The list has the worker's state, and shows the run's state too.
             void load();
           }
-        } catch (e) {
-          if (e instanceof RequestError && e.status === 401 && isCurrent())
-            unauthorized.current();
-          // Otherwise the last state stays on screen until the server answers.
+        } catch {
+          // The last state stays on screen until the server answers.
         }
       }
       if (active) timer = setTimeout(poll, POLL_MS);
@@ -536,109 +507,46 @@ export function EvaluationPanel({
       active = false;
       clearTimeout(timer);
     };
-  }, [liveId, liveState, isCurrent, load]);
+  }, [liveId, liveState, load, read]);
 
-  /**
-   * One key per request until a reply arrives, so a retry is not sent twice.
-   * `round` changes when the same words mean a new decision.
-   */
-  async function send<T>(
+  /** Starts a run and opens it. The run stays listed if its reply was lost. */
+  const begin = (
+    { run: once, write }: ReturnType<typeof usePanelRequest>,
     path: string,
     body: object,
-    round?: number,
-  ): Promise<T> {
-    const signature = path + JSON.stringify([body, round]);
-    const operation = pending.current.get(signature) ?? crypto.randomUUID();
-    pending.current.set(signature, operation);
-    try {
-      const result = await request<T>(path, "POST", {
-        operation_id: operation,
-        ...body,
-      });
-      pending.current.delete(signature);
-      return result;
-    } catch (e) {
-      if (e instanceof RequestError && e.status < 500)
-        pending.current.delete(signature);
-      throw e;
-    }
-  }
-
-  async function startLive(selection: LiveSelection) {
-    const chosen = ++choice.current;
-    setStartingLive(true);
-    setError("");
-    try {
-      const { run_id } = await send<{ run_id: string }>(
-        "/evaluation-runs/live",
-        selection,
-      );
-      if (!isCurrent()) return;
-      await openStarted(run_id, chosen);
-    } catch (e) {
-      fail(e, "The live run could not be started.");
-    } finally {
-      if (isCurrent()) setStartingLive(false);
-    }
-  }
-
-  async function decide(
-    runId: string,
-    action: "cancel" | "resolve",
-    body: object,
     context: string,
-    round?: number,
-  ) {
-    setDeciding(true);
-    setError("");
-    try {
-      await send(
-        `/evaluation-runs/${encodeURIComponent(runId)}/${action}`,
-        body,
-        round,
-      );
-      if (!isCurrent()) return;
-    } catch (e) {
-      fail(e, context);
-    }
-    // Also after a refusal, because the run may have moved on.
-    if (!isCurrent()) return;
-    await load();
-    const last = requested.current;
-    if (isCurrent() && last?.runId === runId) {
+  ) =>
+    once(async () => {
+      const chosen = ++choice.current;
+      setError("");
+      try {
+        const started = await write<{ run_id: string }>(path, "POST", body);
+        if (started) await openStarted(started.run_id, chosen);
+      } catch (e) {
+        fail(e, context);
+      }
+    });
+
+  const decide = (
+    runId: string,
+    send: () => Promise<unknown>,
+    context: string,
+  ) =>
+    decision.run(async () => {
+      setError("");
+      const sent = await send().catch((e) => fail(e, context));
+      // Also after a refusal, because the run may have moved on.
+      if (sent === null || !(await load())) return;
+      const last = requested.current;
+      if (last?.runId !== runId) return;
       await show(last.runId, last.compareTo);
       // The button that was used has gone, so focus moves to the run.
       if (requested.current?.runId === runId) stateLine.current?.focus();
-    }
-    if (isCurrent()) setDeciding(false);
-  }
-
-  async function start() {
-    const signature = JSON.stringify([manifest, baseline]);
-    const operation = pending.current.get(signature) ?? crypto.randomUUID();
-    pending.current.set(signature, operation);
-    const chosen = ++choice.current;
-    setStarting(true);
-    setError("");
-    try {
-      const { run_id } = await request<{ run_id: string }>(
-        "/evaluation-runs",
-        "POST",
-        { operation_id: operation, manifest_id: manifest, baseline },
-      );
-      if (!isCurrent()) return;
-      pending.current.delete(signature);
-      await openStarted(run_id, chosen);
-    } catch (e) {
-      fail(e, "The run could not be started.");
-    } finally {
-      if (isCurrent()) setStarting(false);
-    }
-  }
+    });
 
   // A live run has its own limit on the server, so it does not block an offline one.
   const inProgress =
-    starting ||
+    offlineStart.busy ||
     (listing?.runs.some((r) => r.kind !== "queued" && r.state === "running") ??
       false);
   const startBlocked = inProgress
@@ -715,7 +623,14 @@ export function EvaluationPanel({
           <button
             type="button"
             disabled={inProgress}
-            onClick={() => void start()}
+            onClick={() =>
+              void begin(
+                offlineStart,
+                "/evaluation-runs",
+                { manifest_id: manifest, baseline },
+                "The run could not be started.",
+              )
+            }
           >
             Start run
           </button>
@@ -726,8 +641,15 @@ export function EvaluationPanel({
             policies={listing.model_policies}
             eligible={listing.eligible_cases}
             workerAlive={listing.worker.alive}
-            starting={startingLive}
-            onStart={(selection) => void startLive(selection)}
+            starting={liveStart.busy}
+            onStart={(selection) =>
+              void begin(
+                liveStart,
+                "/evaluation-runs/live",
+                selection,
+                "The live run could not be started.",
+              )
+            }
           />
           <h3>Saved runs</h3>
           <button
@@ -799,29 +721,29 @@ export function EvaluationPanel({
               <RunDetails run={run}>
                 {run.queued && (
                   <QueuedRunDetails
+                    runId={run.run_id}
                     name={runName(run)}
                     state={run.state}
                     queued={run.queued}
                     workerAlive={listing.worker.alive}
-                    busy={deciding}
+                    busy={decision.busy}
                     onCancel={() =>
                       void decide(
                         run.run_id,
-                        "cancel",
-                        {},
+                        () =>
+                          decision.write(
+                            `/evaluation-runs/${encodeURIComponent(run.run_id)}/cancel`,
+                            "POST",
+                            {},
+                          ),
                         "The run could not be cancelled.",
                       )
                     }
-                    onResolve={(attempt_id, action) =>
+                    onResolve={(send) =>
                       void decide(
                         run.run_id,
-                        "resolve",
-                        { attempt_id, action },
+                        send,
                         "The request could not be resolved.",
-                        // Each submission of an attempt adds a call.
-                        run.queued?.attempts.find(
-                          (item) => item.id === attempt_id,
-                        )?.job?.calls,
                       )
                     }
                   />
