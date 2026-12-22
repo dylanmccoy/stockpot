@@ -564,9 +564,9 @@ def test_check_explains_policy_skip(tmp_path, queue):
 
 # --- Limits -------------------------------------------------------------------
 
-def failed_check(client, auth, queue, clock, worker, **job):
+def failed_check(client, auth, queue, clock, worker, key="capture", **job):
     """A one-card review whose automatic check answered with nothing usable."""
-    draft = capture(client, auth)
+    draft = capture(client, auth, key=key)
     answer(queue, clock, worker, "not json", **job)
     return draft
 
@@ -812,12 +812,18 @@ def test_complete_result_starts_new_lineage(client, auth, queue, clock, worker):
 
 
 def test_restart_and_restore_keep_limits(tmp_path, app, client, auth, queue, clock, worker, monkeypatch):
-    draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 3600)))
+    other = checked(client, auth, queue, clock, worker)
+    saved = approve(client, auth, other)
+    draft = failed_check(client, auth, queue, clock, worker, key="limited", attempt_history=ran((0, 3600)))
     check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", **{"continue": True})
     drain(worker, clock)
-    saved = approve(client, auth, card(client, auth, key="second"), key="approve-second")
     newer_extractor(monkeypatch)
     proposal = regenerate(client, auth, saved)["proposal_import_id"]
+    # A card-scoped regeneration that the queue has accepted and not yet answered.
+    regenerate(client, auth, saved, stage="source-selection", key="rerun")
+    drain(worker, clock)
+    submitted = latest(client, auth, saved)
+    assert (submitted["state"], submitted["card"]) == ("submitted", 1)
     before = check(client, auth, draft)
     tables = ("imports", "import_runs", "import_stages", "import_stage_grants", "operations")
     stored = snapshot(app, *tables)
@@ -838,9 +844,14 @@ def test_restart_and_restore_keep_limits(tmp_path, app, client, auth, queue, clo
                 check_post(again, headers, draft, before["attempts"][-1]["id"], "more", **{"continue": True})
                 assert len(rows(application, "SELECT id FROM import_stage_grants")) == 1
                 resumed = Worker(application.state.engine, Provider(queue.url), clock=clock)
-                queue.complete("not json", attempt_history=ran((0, 5)))
-                drain(resumed, clock)
-                assert latest(again, headers, draft)["external_id"] == before["stage"]["external_id"]
+                submissions = len(queue.submissions)
+                for number, job in enumerate(list(queue.jobs.values())):
+                    if job["status"] == "queued":
+                        queue.complete(GLAZE_ANSWER, number=number, attempt_history=ran((0, 5)))
+                drain(resumed, clock, ticks=4)
+                done = latest(again, headers, saved)
+                assert (done["state"], done["external_id"]) == ("complete", submitted["external_id"])
+                assert len(queue.submissions) == submissions
         finally:
             application.state.engine.dispose()
 
