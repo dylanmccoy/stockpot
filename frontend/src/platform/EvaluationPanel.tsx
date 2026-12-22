@@ -487,6 +487,7 @@ export function EvaluationPanel({
               <label>
                 Compare with
                 <select
+                  aria-label={"Compare with, for " + runName(run)}
                   value={prior}
                   disabled={run.state !== "complete" || others.length === 0}
                   onChange={(e) => setPrior(e.target.value)}
@@ -501,6 +502,7 @@ export function EvaluationPanel({
               </label>
               <button
                 type="button"
+                aria-label={"Compare runs for " + runName(run)}
                 disabled={compareBlocked !== ""}
                 onClick={() => {
                   setError("");

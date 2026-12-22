@@ -133,10 +133,16 @@ async function compare(user: ReturnType<typeof userEvent.setup>) {
     await screen.findByRole("button", { name: /Open .*after000/ }),
   );
   await user.selectOptions(
-    await screen.findByLabelText("Compare with"),
+    await screen.findByLabelText(
+      /^Compare with, for platform_cards on p09, after000/,
+    ),
     "before00",
   );
-  await user.click(screen.getByRole("button", { name: "Compare runs" }));
+  await user.click(
+    screen.getByRole("button", {
+      name: /^Compare runs for platform_cards on p09, after000/,
+    }),
+  );
   return screen.findByRole("region", { name: "Comparison" });
 }
 
@@ -214,7 +220,7 @@ test("shows why a run failed", async () => {
     "The evaluator passed its time limit and was stopped.",
   );
   expect(screen.getByText("State: Failed")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Compare runs" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^Compare runs/ })).toBeDisabled();
 });
 
 test("labels results as synthetic fixtures", async () => {
@@ -325,11 +331,16 @@ test("explains why an action is unavailable", async () => {
     await screen.findByRole("button", { name: "Start run" }),
   ).toBeDisabled();
   expect(screen.getByText(/A run is in progress/)).toBeVisible();
+  expect(screen.getByText(/^\s*Running ·/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: /Open .*after000/ }));
   expect(
     await screen.findByText("There is no other complete run to compare with."),
   ).toBeVisible();
-  expect(screen.getByRole("button", { name: "Compare runs" })).toBeDisabled();
+  expect(
+    screen.getByRole("button", {
+      name: /^Compare runs for platform_cards on p09, after000/,
+    }),
+  ).toBeDisabled();
 });
 
 test("drops a late reply after the account changes", async () => {

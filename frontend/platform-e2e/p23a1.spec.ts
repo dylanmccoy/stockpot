@@ -49,6 +49,16 @@ test("runs and compares offline evaluations for one household", async ({
   await bread.getByText("Results for rep_grouped_bread").click();
   await expect(bread.getByText(/^Error: (?!None)/)).toBeVisible();
   await expect(bread.getByText(/^Time: [\d.]+ ms$/)).toBeVisible();
+  await opened(page).getByText("Frozen manifest and versions").click();
+  await expect(
+    opened(page).getByText(/^Manifest hash: b00b2cc3/),
+  ).toBeVisible();
+  await expect(
+    opened(page).getByText(/^rep_grouped_bread: e9afee76/),
+  ).toBeVisible();
+  await expect(
+    opened(page).getByText(/^baseline: recipe-scrapers\//),
+  ).toBeVisible();
   await page.getByLabel("Compare with").selectOption({ label: first });
   await page.getByRole("button", { name: "Compare runs" }).click();
   const comparison = page.getByRole("region", { name: "Comparison" });
