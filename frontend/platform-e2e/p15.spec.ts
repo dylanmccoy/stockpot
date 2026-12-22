@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { apiUrl } from "./api-url";
+import { pressEnter } from "./keyboard";
 
 test("personal cooking choices scale and reopen without changing the recipe", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -7,7 +8,7 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   await page.getByLabel("Username").fill("p15_" + Date.now());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
   const headers = { Authorization: "Bearer " + token };
@@ -23,22 +24,22 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   expect(response.status()).toBe(201);
   const original = await response.json();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Omelette" }).press("Enter");
-  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Omelette" }));
+  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(page.getByText("Provisional plan")).toBeVisible();
   await page.getByLabel("Choice for requirement 2").selectOption({ label: "dried oregano" });
   await page.getByLabel("Include optional parsley").uncheck();
   await page.getByLabel("Cooking scale", { exact: true }).fill("3/2");
-  await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await expect(page.getByText("Buy 2 whole eggs", { exact: false })).toBeVisible();
   await expect(page.getByLabel("Cooking plan").locator("ol").getByText("Add fresh oregano and parsley.", { exact: true })).toBeVisible();
   await expect(page.getByText(/Plan adjustment · Use dried oregano/)).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Omelette" }).press("Enter");
-  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Omelette" }));
+  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Cooking scale", { exact: true })).toHaveValue("3/2");
   await expect(page.getByLabel("Include optional parsley")).not.toBeChecked();

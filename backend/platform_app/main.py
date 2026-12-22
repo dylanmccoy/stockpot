@@ -201,6 +201,15 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def save_recipe_view_preference(payload: view_preferences.RecipeViewWrite, actor=Depends(authenticate)):
         return view_preferences.save_view(engine, actor, payload)
 
+    @app.get("/api/preferences/kitchen-view")
+    def kitchen_view_preference(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return view_preferences.read_kitchen_view(connection, actor)
+
+    @app.put("/api/preferences/kitchen-view")
+    def save_kitchen_view_preference(payload: view_preferences.KitchenViewWrite, actor=Depends(authenticate)):
+        return view_preferences.save_kitchen_view(engine, actor, payload)
+
     @app.get("/api/preferences/display")
     def personal_display(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:

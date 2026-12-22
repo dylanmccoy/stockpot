@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 test("refresh proposal keeps a household edit and applies only the source step change", async ({
   page,
@@ -8,23 +9,21 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await page.getByLabel("Username").fill("refresh_" + Date.now());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")
     .fill("https://recipes.example/cake?version=1");
-  await page
-    .getByRole("button", { name: "Fetch URL for review" })
-    .press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Fetch URL for review" }));
   await expect(page.getByLabel("Reviewed title")).toHaveValue("Cake");
-  await page
-    .getByRole("button", { name: "Approve and save recipe" })
-    .press("Enter");
+  await pressEnter(
+    page.getByRole("button", { name: "Approve and save recipe" }),
+  );
   await expect(page.getByText("Status · approved")).toBeVisible();
   await page.getByRole("button", { name: "Back to library" }).click();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Cake", exact: true }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
 
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Ingredient 1").fill("Sea salt");
@@ -47,16 +46,16 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await expect(
     page.getByRole("status").filter({ hasText: "Source changed" }),
   ).toBeVisible();
-  await review
-    .getByRole("button", { name: "Apply selected changes" })
-    .press("Enter");
+  await pressEnter(
+    review.getByRole("button", { name: "Apply selected changes" }),
+  );
   await expect(
     page.getByText("Applied source changes as a new revision."),
   ).toBeVisible();
 
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Cake", exact: true }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
   await expect(page.getByText("Sea salt")).toBeVisible();
   await expect(page.getByText("Simmer gently")).toBeVisible();
 });
@@ -69,23 +68,21 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await page.getByLabel("Username").fill("conflict_" + Date.now());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")
     .fill("https://recipes.example/conflict?version=1");
-  await page
-    .getByRole("button", { name: "Fetch URL for review" })
-    .press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Fetch URL for review" }));
   await expect(page.getByLabel("Reviewed title")).toHaveValue("Cake");
-  await page
-    .getByRole("button", { name: "Approve and save recipe" })
-    .press("Enter");
+  await pressEnter(
+    page.getByRole("button", { name: "Approve and save recipe" }),
+  );
   await expect(page.getByText("Status · approved")).toBeVisible();
   await page.getByRole("button", { name: "Back to library" }).click();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Cake", exact: true }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
 
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Ingredient 1").fill("Sea salt");
@@ -96,7 +93,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   // The saved text shows before the form is enabled again, and a key press does not wait for that.
   const check = page.getByRole("button", { name: "Check source" });
   await expect(check).toBeEnabled();
-  await check.press("Enter");
+  await pressEnter(check);
   const review = page.getByRole("form", { name: "Source changes" });
   await expect(review).toContainText("Kosher salt");
   const apply = review.getByRole("button", { name: "Apply selected changes" });
@@ -105,8 +102,8 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
 
   // Reload keeps the open proposal and its unresolved choice.
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Cake", exact: true }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
   await expect(
     page.getByRole("form", { name: "Source changes" }),
   ).toContainText("Kosher salt");
@@ -120,14 +117,14 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
     0,
   );
   await expect(apply).toBeEnabled();
-  await apply.press("Enter");
+  await pressEnter(apply);
 
   await expect(
     page.getByText("Applied source changes as a new revision."),
   ).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Cake", exact: true }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
   await expect(page.getByText("Sea salt")).toBeVisible();
   await expect(page.getByText("Kosher salt")).toHaveCount(0);
   await expect(page.getByText("Simmer gently")).toBeVisible();

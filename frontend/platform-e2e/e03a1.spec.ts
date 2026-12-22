@@ -1,16 +1,17 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 async function register(page: Page) {
   await page.goto("/platform.html");
   await page.getByLabel("Username").fill("e03a1_" + Date.now() + "_" + Math.floor(Math.random() * 1000));
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
 }
 
 async function addAction(page: Page, index: number, step: string, label: string) {
-  await page.getByRole("button", { name: "Add action" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Add action" }));
   await page.getByLabel("Prose step").nth(index).selectOption({ label: step });
   await page.getByLabel("label", { exact: true }).nth(index).fill(label);
   await page.getByLabel("Add input").nth(index).selectOption("0");
@@ -19,57 +20,57 @@ async function addAction(page: Page, index: number, step: string, label: string)
 test("a cook reviews, resumes and approves a conversion on a phone by keyboard", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await register(page);
-  await page.getByRole("button", { name: "New recipe" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "New recipe" }));
   await page.getByLabel("Title").fill("Butter sauce");
-  await page.getByRole("button", { name: "Add ingredient" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Add ingredient" }));
   await page.getByLabel("Ingredient 1", { exact: true }).fill("100 g butter");
   for (const [n, text] of ["Melt 60 g butter.", "Stir in the rest."].entries()) {
-    await page.getByRole("button", { name: "Add step" }).press("Enter");
+    await pressEnter(page.getByRole("button", { name: "Add step" }));
     await page.getByLabel("Step " + (n + 1), { exact: true }).fill(text);
   }
-  await page.getByRole("button", { name: "Save recipe" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Save recipe" }));
   await expect(page.getByText("Revision 1")).toBeVisible();
 
-  await page.getByRole("button", { name: "Convert to engineering" }).press("Enter");
-  await page.getByRole("button", { name: "Start conversion draft" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Convert to engineering" }));
+  await pressEnter(page.getByRole("button", { name: "Start conversion draft" }));
   await expect(page.getByRole("region", { name: "Source" })).toContainText("Melt 60 g butter.");
-  await page.getByRole("button", { name: "Add total" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Add total" }));
   await page.getByRole("combobox", { name: "Ingredient", exact: true }).selectOption({ label: "100 g butter" });
   await page.getByLabel("quantity", { exact: true }).fill("100");
   await addAction(page, 0, "Melt 60 g butter.", "Melt");
   await page.getByLabel("Quantity", { exact: true }).nth(0).fill("60");
   await addAction(page, 1, "Stir in the rest.", "Stir");
   await page.getByLabel("Remainder").nth(1).check();
-  await page.getByRole("button", { name: "Save draft" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Save draft" }));
   await expect(page.getByText("Draft saved.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Before approval" })).toContainText("Tick Complete graph");
 
   await page.getByLabel("label", { exact: true }).nth(1).fill("Stir gently");
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Butter sauce" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Butter sauce" }));
   await expect(page.getByLabel("Engineering actions")).toHaveCount(0);
-  await page.getByRole("button", { name: "Convert to engineering" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Convert to engineering" }));
   await expect(page.getByLabel("label", { exact: true }).nth(1)).toHaveValue("Stir gently");
   await page.getByLabel("Complete graph").press("Space");
-  await page.getByRole("button", { name: "Save draft" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Save draft" }));
   await expect(page.getByRole("region", { name: "Resolved amounts" })).toContainText("remainder 40 g");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("conversion-phone.png"), fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: testInfo.outputPath("conversion-desktop.png"), fullPage: true });
 
-  await page.getByRole("button", { name: "Approve and save recipe" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Approve and save recipe" }));
   await expect(page.getByText("Revision 2")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Butter sauce" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Butter sauce" }));
   await expect(page.getByLabel("Engineering actions")).toContainText("100 g butter (remainder)");
 
   // Removing a line in the recipe editor names the actions and allocations it would break.
-  await page.getByRole("button", { name: "Edit recipe" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
   const warned = page.waitForEvent("dialog").then(async dialog => { await dialog.dismiss(); return dialog.message(); });
-  await page.getByRole("button", { name: "Remove", exact: true }).first().press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Remove", exact: true }).first());
   expect(await warned).toContain("Affected actions: Melt, Stir gently; allocations: Melt · 100 g butter, Stir gently · 100 g butter.");
 });
 
@@ -108,18 +109,18 @@ for (const input of ["keyboard", "touch"] as const) {
       };
 
       await register(page);
-      await page.getByRole("button", { name: "New recipe" }).press("Enter");
+      await pressEnter(page.getByRole("button", { name: "New recipe" }));
       await page.getByLabel("Title").fill("Spelled butter");
-      await page.getByRole("button", { name: "Add ingredient" }).press("Enter");
+      await pressEnter(page.getByRole("button", { name: "Add ingredient" }));
       await page.getByLabel("Ingredient 1", { exact: true }).fill("200 g butter");
       for (const [n, text] of ["Twenty grams of butter goes in the pan.", "Stir in the rest."].entries()) {
-        await page.getByRole("button", { name: "Add step" }).press("Enter");
+        await pressEnter(page.getByRole("button", { name: "Add step" }));
         await page.getByLabel("Step " + (n + 1), { exact: true }).fill(text);
       }
-      await page.getByRole("button", { name: "Save recipe" }).press("Enter");
-      await page.getByRole("button", { name: "Convert to engineering" }).press("Enter");
-      await page.getByRole("button", { name: "Start conversion draft" }).press("Enter");
-      await page.getByRole("button", { name: "Add total" }).press("Enter");
+      await pressEnter(page.getByRole("button", { name: "Save recipe" }));
+      await pressEnter(page.getByRole("button", { name: "Convert to engineering" }));
+      await pressEnter(page.getByRole("button", { name: "Start conversion draft" }));
+      await pressEnter(page.getByRole("button", { name: "Add total" }));
       await page.getByRole("combobox", { name: "Ingredient", exact: true }).selectOption({ label: "200 g butter" });
       await page.getByLabel("quantity", { exact: true }).fill("200");
       await addAction(page, 0, "Twenty grams of butter goes in the pan.", "Melt");
@@ -139,9 +140,9 @@ for (const input of ["keyboard", "touch"] as const) {
       await expect(page.getByRole("region", { name: "Resolved amounts" })).toContainText("remainder 180 g");
 
       await page.reload();
-      await page.getByRole("button", { name: "Load library" }).press("Enter");
-      await page.getByRole("button", { name: "Spelled butter" }).press("Enter");
-      await page.getByRole("button", { name: "Convert to engineering" }).press("Enter");
+      await pressEnter(page.getByRole("button", { name: "Load library" }));
+      await pressEnter(page.getByRole("button", { name: "Spelled butter" }));
+      await pressEnter(page.getByRole("button", { name: "Convert to engineering" }));
       await expect(page.getByRole("region", { name: "Source" }))
         .toContainText("Marked for ingredient 1, 200 g butter: “Twenty grams of butter goes in the pan.”");
       await expect(page.getByText("Draft in review · saved version 3")).toBeVisible();
@@ -155,19 +156,19 @@ for (const input of ["keyboard", "touch"] as const) {
 
 test("signing out clears an unsaved conversion draft", async ({ page }) => {
   await register(page);
-  await page.getByRole("button", { name: "New recipe" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "New recipe" }));
   await page.getByLabel("Title").fill("Plain butter");
-  await page.getByRole("button", { name: "Add ingredient" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Add ingredient" }));
   await page.getByLabel("Ingredient 1", { exact: true }).fill("100 g butter");
-  await page.getByRole("button", { name: "Add step" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Add step" }));
   await page.getByLabel("Step 1", { exact: true }).fill("Melt the butter.");
-  await page.getByRole("button", { name: "Save recipe" }).press("Enter");
-  await page.getByRole("button", { name: "Convert to engineering" }).press("Enter");
-  await page.getByRole("button", { name: "Start conversion draft" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Save recipe" }));
+  await pressEnter(page.getByRole("button", { name: "Convert to engineering" }));
+  await pressEnter(page.getByRole("button", { name: "Start conversion draft" }));
   await addAction(page, 0, "Melt the butter.", "Unsaved label");
   const stored = () => page.evaluate(() => Object.values({ ...sessionStorage }).join());
   await expect.poll(stored).toContain("Unsaved label");
-  await page.getByRole("button", { name: "Sign out" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Sign out" }));
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(await stored()).not.toContain("Unsaved label");
 });

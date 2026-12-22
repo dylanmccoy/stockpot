@@ -31,6 +31,7 @@ import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 import { ConversionReview } from "./ConversionReview";
 import { ComponentLinks, ComponentSummary } from "./ComponentLinks";
+import { KitchenControls } from "./KitchenControls";
 import { PromoteGroup } from "./PromoteGroup";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
@@ -120,10 +121,12 @@ export function App() {
   // An image source to open, or null for the list.
   const [images, setImages] = useState<{ id: string | null } | null>(null);
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
+  const [kitchenView, setKitchenView] = useState(false);
   const [lines, setLines] = useState("");
   const [interchange, setInterchange] = useState<InterchangeView | null>(null);
 
   function clearDraft() {
+    setKitchenView(false);
     setCacheRevision(null);
     setHistoryOpen(false);
     setConverting(false);
@@ -372,9 +375,17 @@ export function App() {
     ];
     setDocument({ ...document, [field]: lines });
   }
+  // The recipe itself is on screen, not an editor or another panel.
+  const reading = signedIn && !!current && !preferencesOpen && !stockOpen && !catalogOpen
+    && !images && !importing && !interchange && !document && !converting && !historyOpen;
+  // Kitchen view hides these rather than unmounting them, so unsaved work stays.
+  const kitchen = reading && kitchenView;
+  useEffect(() => {
+    if (!reading) setKitchenView(false);
+  }, [reading]);
   return (
     <main>
-      <h1>Stockpot</h1>
+      <h1 hidden={kitchen}>Stockpot</h1>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {signedIn && (offline || connectionFailed) && <p role="status">Connection interrupted. Loaded content remains available. Unsaved changes are unsynced.{" "}
@@ -422,9 +433,15 @@ export function App() {
           </button>
         </form>
       ) : (
+        <>
+        {/* Outside the fieldset, so exit works while a request is pending. */}
+        {reading && current && (
+          <KitchenControls key={current.id} open={kitchenView} onOpenChange={setKitchenView}
+            onUnauthorized={clearSession} />
+        )}
         <fieldset disabled={busy} className="session">
-          <button onClick={() => void run(signOut)}>Sign out</button>
-          {!loaded && (
+          <button hidden={kitchen} onClick={() => void run(signOut)}>Sign out</button>
+          {!loaded && !kitchen && (
             <button onClick={() => void run(list)}>Load library</button>
           )}
           {preferencesOpen ? (
@@ -738,7 +755,7 @@ export function App() {
                     {!!l.interpretation?.unresolved.length && <span className="unresolved-tag"> (partial interpretation)</span>}
                     {(l.unresolved || l.interpretation?.needs_review || !!l.interpretation?.unresolved.length ||
                       (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
-                      <button type="button" disabled={!!current.archived} onClick={() => {
+                      <button type="button" hidden={kitchen} disabled={!!current.archived} onClick={() => {
                         openEditor(current); setEditFocus(current.document.ingredients.findIndex(item => item.id === l.id));
                       }}>Review ingredient</button>}
                     {l.unresolved && (
@@ -815,9 +832,12 @@ export function App() {
               </>}
               </RecipeFormat>
               <EngineeringSummary document={current.document} />
+              <div className="linked-recipes">
               <ComponentSummary key={"links:" + current.id + ":" + current.revision_id} document={current.document}
                 onUnauthorized={clearSession}
                 onOpen={id => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + id)); })} />
+              </div>
+              <div hidden={kitchen}>
               <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession} onPlan={plan => setLivePlan(plan && { key: current.id + ":" + current.revision_id, plan })}
                 onPropose={(draft, reason) => openEditor(current, draft, reason)} />
               <MeasurementPanel key={"measure:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
@@ -919,6 +939,7 @@ export function App() {
               >
                 Library
               </button>
+              </div>
             </article>
           ) : (
             <section>
@@ -967,6 +988,7 @@ export function App() {
             </section>
           )}
         </fieldset>
+        </>
       )}
     </main>
   );

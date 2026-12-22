@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 test("cook review records once and reopens feedback on a phone", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -6,7 +7,7 @@ test("cook review records once and reopens feedback on a phone", async ({ page, 
   await page.getByLabel("Username").fill("p19_" + Date.now());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
   const headers = { Authorization: "Bearer " + token };
@@ -20,28 +21,28 @@ test("cook review records once and reopens feedback on a phone", async ({ page, 
   } } });
   expect(response.status()).toBe(201);
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Cook fixture" }).press("Enter");
-  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
-  await page.getByRole("button", { name: "Mark as cooked" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Cook fixture" }));
+  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
+  await pressEnter(page.getByRole("button", { name: "Mark as cooked" }));
   await expect(page.getByLabel("Actual requested amount (g)")).toHaveValue("800");
   await page.getByLabel("Rating").selectOption("4");
   await page.getByLabel("Feedback").fill("Less flour next time");
   await page.getByLabel("Suggested ingredient wording (optional)").fill("750 g wheat flour");
-  await page.getByRole("button", { name: "Confirm cook" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Confirm cook" }));
   await expect(page.getByText(/Actual 800 g/)).toBeVisible();
   await expect(page.getByText(/1000 → 200 g/)).toBeVisible();
   const history = await request.get("/api/stock/history/food:flour", { headers });
   expect((await history.json())[0].after_value).toBe("200");
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Cook fixture" }).press("Enter");
-  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Cook fixture" }));
+  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(page.getByLabel("Recent cooks").getByText("Less flour next time")).toBeVisible();
-  await page.getByRole("button", { name: "Propose from this cook" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Propose from this cook" }));
   await expect(page.getByRole("heading", { name: "Edit recipe" })).toBeVisible();
   await expect(page.getByLabel("Ingredient 1")).toHaveValue("750 g wheat flour");
-  await page.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Cancel", exact: true }));
   await expect(page.getByText("800 g wheat flour")).toBeVisible();
   await expect(page.getByText("Revision 1")).toBeVisible();
 });

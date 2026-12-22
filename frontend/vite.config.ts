@@ -19,6 +19,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/setupTests.ts"],
     css: false,
+    // A developer's own .env must not change results. Tests that need the flag stub it.
+    env: { VITE_ENABLE_REGISTER: "" },
     // Playwright owns `e2e/` — keep its specs out of the Vitest run.
     exclude: [...configDefaults.exclude, "e2e/**", "platform-e2e/**"],
   },
