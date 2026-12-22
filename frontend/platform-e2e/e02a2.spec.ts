@@ -260,12 +260,18 @@ test.describe("phone", () => {
     ).not.toHaveAttribute("aria-current");
     if (shots)
       await page.screenshot({
+        path: `${shots}/phone-reference-destination.png`,
+      });
+    if (shots)
+      await page.screenshot({
         path: `${shots}/phone-vertical-trace.png`,
         fullPage: true,
       });
     await destination.press("Enter");
     await expect(source).toBeFocused();
     expect(await inViewport(source, page)).toBe(true);
+    if (shots)
+      await page.screenshot({ path: `${shots}/phone-reference-return.png` });
     // Keyboard-only focus: Tab to a Trace button, then a group button.
     await tabTo(page, "Trace 50 g parmesan (ingredient 4) from Whisk sauce");
     if (shots)
