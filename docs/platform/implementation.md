@@ -153,6 +153,22 @@ Apply only the sections below that the change touches.
   extend [history.dependencies](../../backend/platform_app/history.py)
   and recheck [permanent removal](spec.md#archive-and-restore) on commit.
 
+- Give each new write route a sample in
+  [test_platform_write_contract.py](../../backend/tests/test_platform_write_contract.py),
+  or a reason it needs no key. The test then checks sign-in, household, replay
+  and changed input for every field. It fails until the route is listed.
+
+### Read free text
+
+Recipe and evidence wording is open-ended, so a list of phrases to reject never ends.
+
+- Accept only wording that proves the reading. Everything else stays unclear and
+  goes to a person.
+- Collect real phrases with their expected readings in one parametrized test before
+  writing a pattern. Include phrases that must stay unclear.
+- When a review finds a phrase that slips through, narrow what is accepted. Do not
+  add an exception.
+
 ### Add a retryable measurement action
 
 The evidence and accounting forms share one registration point on each side.
@@ -237,6 +253,9 @@ share one check against the registered definitions.
 Create, restart populated and restore to a different path. Compare actual records
 and references. [test_platform_f03.py](../../backend/tests/test_platform_f03.py)
 already checks the mechanism for every registered feature.
+[test_platform_persistence_contract.py](../../backend/tests/test_platform_persistence_contract.py)
+restarts, restores and purges one file filled by every retryable write. It fails
+on a table that stays empty and on a recipe reference that purge does not handle.
 
 **Before retaining real data** · All three are required.
 

@@ -1,0 +1,587 @@
+"""Every retryable write route follows one contract, checked from the app's own route list.
+
+A route that takes `operation_id` needs a sample below. From it the test requires that a
+retry returns the first response and writes nothing, that reusing the key with any other
+input is refused, and that signed-out and other-household callers change nothing. Any other
+write route is listed in `UNKEYED` with the reason it needs no key.
+"""
+from copy import deepcopy
+import json
+import shutil
+
+from fastapi.testclient import TestClient
+import pytest
+
+from platform_app.main import create_app
+from platform_app.queue_client import Provider
+from tests import platform_fixtures as fixtures
+from tests.test_platform_p07 import URL, Remote, page
+
+UNKEYED = {
+    "POST /api/register": "creates the account that would own the key",
+    "POST /api/login": "each sign-in is a new session",
+    "POST /api/logout": "revoking a session twice is the same",
+    "POST /api/ingredients/interpret": "read only",
+    "POST /api/measurements/temperature": "read only",
+    "POST /api/measurements/sum": "read only",
+    "POST /api/recipes/{recipe_id}/measurements": "read only",
+    "POST /api/recipes/{recipe_id}/cook-plan/preview": "read only",
+    "POST /api/components/review": "read only",
+    "POST /api/interchange/preview": "read only",
+    "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
+    "POST /api/stock/settings/preview": "read only, and carries the key of the write it previews",
+    "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
+    "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
+    "DELETE /api/cook-reviews/{review_id}": "names the review, which is cancelled once",
+    "POST /api/imports": "the key is the X-Import-Key header, covered by P02",
+    "DELETE /api/imports/{import_id}": "the key is the X-Operation-Key header, covered by P02",
+}
+SAMPLES = {}
+# Imports queue a check only with a provider. The worker calls it, so nothing listens here.
+PROVIDER = Provider("http://127.0.0.1:9")
+
+
+def sample(route):
+    """Register `kitchen -> (path values, body, other values)` for one route.
+
+    The test invents another value for each plain field. Give one in the third item where
+    it cannot, or `None` with a comment for a field that must not change the outcome.
+    """
+    def register(build):
+        assert route not in SAMPLES, route
+        SAMPLES[route] = build
+        return build
+    return register
+
+
+class Kitchen:
+    """One signed-in household and the records that samples start from."""
+
+    def __init__(self, client, remote):
+        self.client, self.remote, self.keys = client, remote, 0
+
+    def send(self, method, url, body, keyed=True):
+        self.keys += 1
+        key = {"operation_id": f"setup-{self.keys}"} if keyed else {}
+        response = self.client.request(method, url, json={**key, **body})
+        assert response.is_success, (method, url, response.text)
+        return response.json()
+
+    def recipe(self, title="Soup"):
+        choice = {"food": "Wheat flour", "food_id": "food:flour", "amount": {"value": "800", "unit": "g"}}
+        document = {"title": title, "steps": [{"text": "Simmer"}], "ingredients": [
+            {"text": "800 g flour", "interpretation": {"requirements": [{"choices": [choice]}]}}]}
+        return self.send("POST", "/api/recipes", {"document": document})
+
+    def edited(self):
+        first = self.recipe()
+        document = {**first["document"], "title": "Stew"}
+        head = self.send("PUT", f"/api/recipes/{first['id']}",
+                         {"document": document, "base_revision": first["revision_id"]})
+        return first, head
+
+    def plan(self):
+        recipe = self.recipe()
+        url = f"/api/recipes/{recipe['id']}/cook-plan"
+        view = self.client.get(url).json()
+        return recipe, self.send("PUT", url, {"revision_id": view["revision_id"], "version": 0, "scale": "1",
+                                              "selections": view["selections"]})
+
+    def reviewable(self):
+        recipe, plan = self.plan()
+        view = self.client.get(f"/api/recipes/{recipe['id']}/cook-plan").json()
+        rows = {row["requirement_id"]: [row["choice_id"], row["food_id"]] for row in view["stock_check"]["rows"]}
+        return recipe, {"version": plan["version"], "revision_id": plan["revision_id"], "choices": rows}
+
+    def draft(self):
+        fixtures.stock(self.client, "food:flour", "1", operation="stock-flour")
+        self.send("POST", "/api/groceries/purchase-defaults",
+                  {"food_id": "food:flour", "unit": "g", "size": "500", "version": 0})
+        recipe, plan = self.plan()
+        draft = self.send("POST", f"/api/recipes/{recipe['id']}/cook-plan/groceries", {"version": plan["version"]})
+        line = {"id": draft["lines"][0]["id"], "package_size": "500", "packages": 2, "selected": True}
+        return self.send("PUT", f"/api/groceries/{draft['id']}", {"version": draft["version"], "lines": [line]})
+
+    def review(self):
+        recipe, body = self.reviewable()
+        return self.send("POST", f"/api/recipes/{recipe['id']}/cook-reviews", body)
+
+    def capture(self):
+        return self.send("POST", "/api/imports/url", {"url": URL})
+
+    def sourced(self):
+        draft = self.capture()
+        saved = self.send("POST", f"/api/imports/{draft['id']}/approve", {"revision": draft["revision"]})
+        return self.client.get(f"/api/recipes/{saved['recipe_id']}").json()
+
+    def conversion(self):
+        recipe = self.recipe()
+        return self.send("POST", f"/api/recipes/{recipe['id']}/conversions",
+                         {"base_revision": recipe["revision_id"], "document": graph(recipe)})
+
+    def exchange(self, answered=False):
+        recipe = self.recipe()
+        started = self.send("POST", f"/api/recipes/{recipe['id']}/prompt-exchanges", {})
+        if answered:
+            exported = json.loads(self.client.get(f"/api/recipes/{recipe['id']}/export?format=json").json()["content"])
+            self.send("POST", f"/api/prompt-exchanges/{started['id']}/validate",
+                      {"format": "json", "response": json.dumps({**exported, "title": "Stew"})}, keyed=False)
+        return started
+
+    def replayed(self):
+        return self.send("POST", "/api/learning/replay", {"capability": "food.choice", "version": 1})
+
+
+def graph(recipe):
+    return {**recipe["document"], "engineering": {"complete": False, "totals": [], "actions": []}}
+
+
+def passage(document):
+    return [{"ingredient_id": document["ingredients"][0]["id"], "line_id": document["steps"][0]["id"], "text": "Simmer"}]
+
+
+def titled(document, title="Changed"):
+    return {**deepcopy(document), "title": title}
+
+
+# Recipes and their history
+
+
+@sample("POST /api/recipes")
+def _(k):
+    return {}, {"document": {"title": "Soup"}}, {"document": {"title": "Stew"}}
+
+
+@sample("PUT /api/recipes/{recipe_id}")
+def _(k):
+    recipe = k.recipe()
+    return ({"recipe_id": recipe["id"]},
+            {"document": titled(recipe["document"]), "base_revision": recipe["revision_id"]},
+            {"document": titled(recipe["document"], "Other")})
+
+
+@sample("POST /api/recipes/{recipe_id}/archive")
+def _(k):
+    recipe = k.recipe()
+    return {"recipe_id": recipe["id"]}, {"base_revision": recipe["revision_id"]}, {}
+
+
+@sample("POST /api/recipes/{recipe_id}/unarchive")
+def _(k):
+    recipe = k.recipe()
+    k.send("POST", f"/api/recipes/{recipe['id']}/archive", {"base_revision": recipe["revision_id"]})
+    return {"recipe_id": recipe["id"]}, {"base_revision": recipe["revision_id"]}, {}
+
+
+@sample("POST /api/recipes/{recipe_id}/restore")
+@sample("POST /api/recipes/{recipe_id}/fork")
+def _(k):
+    first, head = k.edited()
+    return {"recipe_id": first["id"]}, {"base_revision": head["revision_id"], "revision_id": first["revision_id"]}, {}
+
+
+@sample("POST /api/recipes/{recipe_id}/purge")
+def _(k):
+    recipe = k.recipe()
+    k.send("POST", f"/api/recipes/{recipe['id']}/archive", {"base_revision": recipe["revision_id"]})
+    seen = k.client.get(f"/api/recipes/{recipe['id']}/dependencies").json()
+    return ({"recipe_id": recipe["id"]},
+            {"base_revision": recipe["revision_id"], "confirmation": seen["confirmation"]}, {})
+
+
+@sample("POST /api/recipes/{recipe_id}/refresh")
+def _(k):
+    recipe = k.sourced()
+    k.remote.body = page(minutes="45 minutes")
+    return {"recipe_id": recipe["id"]}, {}, {}
+
+
+@sample("PUT /api/recipes/{recipe_id}/interchange")
+def _(k):
+    recipe = k.recipe()
+    content = json.loads(k.client.get(f"/api/recipes/{recipe['id']}/export?format=json").json()["content"])
+    return ({"recipe_id": recipe["id"]},
+            {"format": "json", "content": json.dumps(titled(content)), "base_revision": recipe["revision_id"]},
+            {"content": json.dumps(titled(content, "Other"))})
+
+
+@sample("POST /api/interchange/import")
+def _(k):
+    return {}, {"format": "json", "content": json.dumps({"version": 1, "title": "Soup"})}, {
+        "content": json.dumps({"version": 1, "title": "Stew"})}
+
+
+# Imports
+
+
+@sample("POST /api/imports/url")
+def _(k):
+    return {}, {"url": URL}, {"url": URL + "-other"}
+
+
+@sample("PUT /api/imports/{import_id}")
+def _(k):
+    draft = k.capture()
+    return ({"import_id": draft["id"]}, {"revision": draft["revision"], "document": titled(draft["document"])},
+            {"document": titled(draft["document"], "Other")})
+
+
+@sample("POST /api/imports/{import_id}/approve")
+@sample("POST /api/imports/{import_id}/reject")
+def _(k):
+    draft = k.capture()
+    return {"import_id": draft["id"]}, {"revision": draft["revision"]}, {}
+
+
+@sample("POST /api/imports/{import_id}/candidate")
+def _(k):
+    draft = k.capture()
+    return {"import_id": draft["id"]}, {"revision": draft["revision"], "index": 0}, {}
+
+
+@sample("POST /api/imports/{import_id}/merge")
+def _(k):
+    recipe = k.sourced()
+    k.remote.body = page(minutes="45 minutes")
+    found = k.send("POST", f"/api/recipes/{recipe['id']}/refresh", {})
+    return ({"import_id": found["import"]["id"]},
+            {"revision": found["import"]["revision"], "base_revision": found["preview"]["base_revision"]},
+            {"choices": {"steps": "household"}})
+
+
+@sample("POST /api/imports/{import_id}/check")
+def _(k):
+    draft = k.capture()
+    stage = k.client.get(f"/api/imports/{draft['id']}/check").json()["stage"]
+    k.send("POST", f"/api/imports/{draft['id']}/check/cancel", {"stage_id": stage["id"]}, keyed=False)
+    return {"import_id": draft["id"]}, {"after": stage["id"]}, {}
+
+
+# Plans, shopping and cooking
+
+
+@sample("PUT /api/recipes/{recipe_id}/cook-plan")
+def _(k):
+    recipe = k.recipe()
+    view = k.client.get(f"/api/recipes/{recipe['id']}/cook-plan").json()
+    chosen = deepcopy(view["selections"])
+    next(iter(chosen.values()))["explicit"] = True
+    return ({"recipe_id": recipe["id"]},
+            {"revision_id": view["revision_id"], "version": 0, "scale": "1", "selections": view["selections"]},
+            {"scale": "2", "selections": chosen, "checked": ["line"]})
+
+
+@sample("DELETE /api/recipes/{recipe_id}/cook-plan")
+@sample("POST /api/recipes/{recipe_id}/cook-plan/groceries")
+def _(k):
+    recipe, plan = k.plan()
+    return {"recipe_id": recipe["id"]}, {"version": plan["version"]}, {}
+
+
+@sample("POST /api/recipes/{recipe_id}/cook-reviews")
+def _(k):
+    recipe, body = k.reviewable()
+    return {"recipe_id": recipe["id"]}, body, {"choices": {}}
+
+
+@sample("POST /api/cooks")
+def _(k):
+    return {}, {"review_id": k.review()["id"]}, {"edits": [{"requirement_id": "line", "amount": "1"}]}
+
+
+@sample("PUT /api/groceries/{identity}")
+def _(k):
+    draft = k.draft()
+    line = {"id": draft["lines"][0]["id"], "package_size": "1000", "packages": 1, "selected": True}
+    return ({"identity": draft["id"]}, {"version": draft["version"], "lines": [line]},
+            {"lines": [{**line, "packages": 2}]})
+
+
+@sample("DELETE /api/groceries/{identity}")
+def _(k):
+    draft = k.draft()
+    return {"identity": draft["id"]}, {"version": draft["version"]}, {}
+
+
+@sample("POST /api/groceries/{identity}/receive")
+def _(k):
+    draft = k.draft()
+    line = {"id": draft["lines"][0]["id"], "packages": 1}
+    return ({"identity": draft["id"]}, {"version": draft["version"], "lines": [line]},
+            {"lines": [{**line, "packages": 2}]})
+
+
+@sample("POST /api/groceries/purchase-defaults")
+def _(k):
+    return {}, {"food_id": "food:flour", "unit": "g", "size": "500", "version": 0}, {"size": "600"}
+
+
+# Conversions and prompts
+
+
+@sample("POST /api/recipes/{recipe_id}/conversions")
+def _(k):
+    recipe = k.recipe()
+    return ({"recipe_id": recipe["id"]}, {"base_revision": recipe["revision_id"], "document": graph(recipe)},
+            {"document": titled(graph(recipe)), "passages": passage(recipe["document"])})
+
+
+@sample("PATCH /api/conversions/{conversion_id}")
+def _(k):
+    opened = k.conversion()
+    return ({"conversion_id": opened["id"]}, {"version": opened["version"], "document": opened["document"]},
+            {"document": titled(opened["document"]), "passages": passage(opened["document"])})
+
+
+@sample("POST /api/conversions/{conversion_id}/decision")
+def _(k):
+    opened = k.conversion()
+    return {"conversion_id": opened["id"]}, {"version": opened["version"], "decision": "reject"}, {}
+
+
+@sample("POST /api/recipes/{recipe_id}/prompt-exchanges")
+def _(k):
+    return {"recipe_id": k.recipe()["id"]}, {}, {}
+
+
+@sample("POST /api/prompt-exchanges/{exchange_id}/approve")
+def _(k):
+    return {"exchange_id": k.exchange(answered=True)["id"]}, {}, {}
+
+
+@sample("POST /api/prompt-exchanges/{exchange_id}/reject")
+@sample("POST /api/prompt-exchanges/{exchange_id}/cancel")
+def _(k):
+    return {"exchange_id": k.exchange()["id"]}, {}, {}
+
+
+# Foods, stock and measurements
+
+
+@sample("POST /api/catalog/categories")
+@sample("POST /api/catalog/foods")
+def _(k):
+    return {}, {"name": "Garden"}, {}
+
+
+@sample("POST /api/catalog/foods/{identity}/approve")
+def _(k):
+    return {"identity": fixtures.food(k.client)["id"]}, {}, {}
+
+
+@sample("POST /api/catalog/foods/{identity}/aliases")
+def _(k):
+    return {"identity": fixtures.food(k.client)["id"]}, {"name": "My flour"}, {}
+
+
+@sample("POST /api/catalog/foods/{identity}/relations")
+def _(k):
+    return ({"identity": fixtures.food(k.client)["id"]},
+            {"target_id": "food:flour", "kind": "satisfies", "note": "Same use"}, {})
+
+
+@sample("POST /api/stock/change")
+def _(k):
+    return {}, {"food_id": "food:butter", "action": "recalibrate", "expected_version": 0, "amount": "600",
+                "unit": "g", "reason": "Counted"}, {}
+
+
+@sample("POST /api/stock/recalibrate-package")
+def _(k):
+    k.send("POST", "/api/groceries/purchase-defaults",
+           {"food_id": "food:flour", "unit": "g", "size": "500", "version": 0})
+    return {}, {"food_id": "food:flour", "unit": "g", "fraction": "1/2", "expected_version": 0}, {"fraction": "1/4"}
+
+
+@sample("POST /api/stock/settings")
+def _(k):
+    body = {"operation_id": "key", "scope": "food", "target": "food:butter", "mode": "quantity"}
+    preview = k.client.post("/api/stock/settings/preview", json=body).json()
+    return {}, {**body, "preview_token": preview["token"]}, {}
+
+
+@sample("POST /api/measurements/evidence")
+def _(k):
+    amount = {"value": "1", "unit": "cup"}
+    return {}, {"food": "Flour", "convention": "metric", "context": "level", "source": "scale", "certainty": "exact",
+                "provenance": "reviewed_reference", "from_amount": amount, "to_amount": {"value": "120", "unit": "g"}}, {
+        "from_amount": {"value": "2", "unit": "cup"}, "to_amount": {"value": "130", "unit": "g"},
+        "package_size": {"value": "500", "unit": "g"}}
+
+
+@sample("POST /api/measurements/accounting")
+def _(k):
+    return {}, {"food": "Flour", "basis": "consumption", "unit": "g"}, {}
+
+
+# Preferences and learning
+
+
+@sample("PUT /api/preferences/recipe-view")
+def _(k):
+    first, second = k.recipe(), k.recipe("Stew")
+    return ({}, {"version": 0, "format": "engineering", "recipe_id": first["id"], "recipe_format": "engineering"},
+            {"recipe_id": second["id"]})
+
+
+@sample("POST /api/preferences/display")
+def _(k):
+    return {}, {"mode": "metric"}, {}
+
+
+@sample("POST /api/preferences/trusted-estimates")
+def _(k):
+    return {}, {"enabled": True}, {}
+
+
+@sample("POST /api/learning/rules")
+def _(k):
+    return {}, {"capability": "food.choice", "rule": {"minimum_deliberate": 1}}, {"rule": {"minimum_deliberate": 2}}
+
+
+@sample("POST /api/learning/replay")
+def _(k):
+    return {}, {"capability": "food.choice", "version": 1}, {}
+
+
+@sample("POST /api/learning/activate")
+def _(k):
+    return {}, {"run_id": k.replayed()["id"]}, {}
+
+
+@sample("POST /api/learning/control")
+def _(k):
+    return {}, {"capability": "food.choice", "enabled": False}, {}
+
+
+@sample("POST /api/learning/override")
+def _(k):
+    return {}, {"capability": "food.choice", "subject": "food:onion", "value": "food:yellow-onion"}, {}
+
+
+@sample("POST /api/learning/reset")
+@sample("POST /api/learning/delete")
+def _(k):
+    return {}, {"capability": "food.choice", "subject": "food:onion"}, {}
+
+
+# The contract
+
+
+@pytest.fixture(scope="module")
+def signed_up(tmp_path_factory):
+    """One file with two households, copied per test so accounts are hashed once."""
+    path = tmp_path_factory.mktemp("contract") / "platform.sqlite"
+    with fixtures.installation(path) as instance:
+        return path, *(dict(instance.register(name).headers) for name in ("alice", "bob"))
+
+
+class Installed:
+    def __init__(self, app, alice, bob, guest):
+        self.app, self.alice, self.bob, self.guest = app, alice, bob, guest
+
+    def dump(self):
+        """Every row of every table, so an unexpected write cannot hide."""
+        with self.app.state.engine.connect() as db:
+            names = db.exec_driver_sql("SELECT name FROM sqlite_schema WHERE type='table' "
+                                       "AND name NOT GLOB 'sqlite_*'").scalars().all()
+            return {name: sorted(map(repr, db.exec_driver_sql(f'SELECT * FROM "{name}"').all())) for name in names}
+
+
+@pytest.fixture
+def installed(tmp_path, signed_up, monkeypatch):
+    template, alice, bob = signed_up
+    remote = Remote()
+    monkeypatch.setattr("platform_app.main.fetch_public", remote.fetch)
+    path = tmp_path / "platform.sqlite"
+    shutil.copy(template, path)
+    app = create_app(path, "fixture-code", inference=PROVIDER)
+    with TestClient(app) as first, TestClient(app) as second, TestClient(app) as guest:
+        first.headers["Authorization"], second.headers["Authorization"] = alice["authorization"], bob["authorization"]
+        result = Installed(app, first, second, guest)
+        result.remote = remote
+        yield result
+    app.state.engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def spec(tmp_path_factory):
+    """The app's own description, built once because every test reads it."""
+    app = create_app(tmp_path_factory.mktemp("spec") / "platform.sqlite", "fixture-code")
+    yield app.openapi()
+    app.state.engine.dispose()
+
+
+def fields_of(spec, route):
+    """The JSON body of a write route as its properties, with shared definitions resolved."""
+    method, path = route.split(" ")
+    body = spec["paths"][path][method.lower()].get("requestBody", {}).get("content", {}).get("application/json")
+    if not body:
+        return {}
+    return {name: resolve(spec, field) for name, field in resolve(spec, body["schema"]).get("properties", {}).items()}
+
+
+def resolve(spec, schema):
+    if "$ref" in schema:
+        return spec["components"]["schemas"][schema["$ref"].split("/")[-1]]
+    options = [option for option in schema.get("anyOf", []) if option.get("type") != "null"]
+    return {**resolve(spec, options[0]), "default": schema.get("default")} if options else schema
+
+
+def writes(spec):
+    return {f"{method.upper()} {path}" for path, methods in spec["paths"].items()
+            for method in methods if method != "get"}
+
+
+def another(schema, value):
+    """Some other valid value for a plain field."""
+    if "enum" in schema:
+        return next(option for option in schema["enum"] if option != value)
+    kind = schema.get("type")
+    if kind == "boolean":
+        return not value
+    if kind == "integer":
+        return (value or 0) + 1
+    if kind == "string" and "pattern" not in schema:
+        return (value or "") + "x"
+    raise AssertionError(f"Give another value for this field in the sample: {schema}")
+
+
+def test_every_write_route_has_a_sample_or_a_reason(spec):
+    routes = writes(spec)
+    keyed = {route for route in routes if "operation_id" in fields_of(spec, route)}
+    assert keyed - UNKEYED.keys() == SAMPLES.keys()
+    assert routes - SAMPLES.keys() == UNKEYED.keys()
+
+
+@pytest.mark.parametrize("route", SAMPLES)
+def test_retryable_write_contract(installed, spec, route):
+    values, body, others = SAMPLES[route](Kitchen(installed.alice, installed.remote))
+    method, path = route.split(" ")
+    url, body = path.format(**values), {"operation_id": "key", **body}
+    start = installed.dump()
+
+    assert installed.guest.request(method, url, json=body).status_code == 401
+    if values:
+        assert installed.bob.request(method, url, json=body).status_code == 404
+    assert installed.dump() == start
+
+    first = installed.alice.request(method, url, json=body)
+    assert first.is_success, first.text
+    saved = installed.dump()
+    assert saved != start
+
+    retry = installed.alice.request(method, url, json=body)
+    assert (retry.status_code, retry.json()) == (first.status_code, first.json())
+    assert installed.dump() == saved
+
+    accepted = {}
+    for name, schema in fields_of(spec, route).items():
+        if name == "operation_id":
+            continue
+        other = others[name] if name in others else another(schema, body.get(name, schema.get("default")))
+        changed = installed.alice.request(method, url, json={**body, name: other})
+        if changed.status_code != 409:
+            accepted[name] = (changed.status_code, changed.text[:200])
+    assert not accepted, "The key was reused with other input"
+    assert installed.dump() == saved
