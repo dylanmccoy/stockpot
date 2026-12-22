@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `9a7447d`, **54 of 90 tickets merged**. None is in progress, 30 tickets are planned and six are deferred. **[P23B1a](P23B1a.md), [P23B4](P23B4.md), [E03A3](E03A3.md) and [E05B](E05B.md) are ready.**
+At `origin/main` `7091724`, **55 of 90 tickets merged**. None is in progress, 29 tickets are planned and six are deferred. **[P23B1a](P23B1a.md), [P23B4](P23B4.md), [E03B2](E03B2.md) and [E05B](E05B.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -131,7 +131,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E02B2 — Save manual diagram layout](E02B2.md) | E02B1 | Merged · #240 · `265ca80` |
 | [E03A1 — Review an engineering proposal](E03A1.md) | E01, P08 | Merged · #197 · `a47bfdb` |
 | [E03A2 — Exchange engineering prompts manually](E03A2.md) | E03A1, P28, F04, F05 | Merged · #221 · `d432b49` |
-| [E03A3 — Request a local graph conversion](E03A3.md) | E03A1, P22A1b | Planned |
+| [E03A3 — Request a local graph conversion](E03A3.md) | E03A1, P22A1b | Merged · #239 · `7091724` |
 | [E03B1 — Review images with manual transcription](E03B1.md) | E03A1, P05, F04, F05 | Merged · #218 · `e7bcdd8` |
 | [E03B2 — Review local image recognition](E03B2.md) | E03B1, E03A3 | Planned |
 | [E04A1 — Link existing recipe outputs](E04A1.md) | E01, P19 | Merged · #196 · `640456c` |
