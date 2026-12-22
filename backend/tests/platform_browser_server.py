@@ -67,6 +67,22 @@ def newer_extractor():
 slowed = set()
 
 
+def graph(question, later):
+    """One action per step. The first ingredient is split over the first two, and a later answer renames the last."""
+    ingredients, steps = question["ingredients"], question["steps"]
+    actions = [{"id": f"a{n}", "step_id": step["id"], "label": step["text"].split()[0].rstrip("."),
+                "prerequisites": [f"a{n - 1}"] if n else [], "inputs": []} for n, step in enumerate(steps)]
+    use = {"source": "ingredient", "source_id": ingredients[0]["id"]}
+    actions[0]["inputs"].append({**use, "quantity": "60"})
+    actions[1]["inputs"].append({**use, "remainder": True})
+    actions[-1].update(passive_minutes="5", label="Rest longer" if later else actions[-1]["label"])
+    return {"decision": "graph", "engineering": {
+        "totals": [{"ingredient_id": ingredients[0]["id"], "quantity": "100", "unit": "g"}], "actions": actions}}
+
+
+ANSWERED = {}  # Graph answers given for each review.
+
+
 def answer_evaluation(queue, job):
     """Answer a live evaluation request from its page headings.
 
@@ -116,12 +132,25 @@ def measurement_spans(question):
 
 
 def answer(queue, job):
-    """Answer by task. A source or ingredient line saying HOLD stays queued.
+    """Answer by task. A source, ingredient or step line saying HOLD stays queued.
 
-    The first answer for a source with a line saying SLOW uses an hour of active time. A line saying DIFFER is followed by an
-    answer that leaves out the last ingredient, so it conflicts with extraction.
+    The first answer for a source with a line saying SLOW uses an hour of active time. A line saying DIFFER is
+    followed by an answer that leaves out the last ingredient, so it conflicts with extraction.
     """
     queue.lose_acknowledgement = False
+    if job["body"]["task"] == "graph-conversion":
+        question = json.loads(job["body"]["payload"]["messages"][1]["content"])
+        review = job["body"]["group_id"]
+        # "HOLD ONCE" holds the first request only, so a journey can cancel it and ask again.
+        held = [step["text"] for step in question["steps"] if "HOLD" in step["text"]]
+        if held and not ("ONCE" in held[0] and review in ANSWERED):
+            ANSWERED.setdefault(review, 0)
+            return
+        later = ANSWERED.get(review, 0) > 0
+        ANSWERED[review] = ANSWERED.get(review, 0) + 1
+        job.update(created_at=100, started_at=112)
+        complete(queue, job, graph(question, later))
+        return
     if job["body"]["task"] in ("constrained-selection", "structured-generation", "hybrid-verification"):
         return answer_evaluation(queue, job)
     if job["body"]["task"] == "measurement-spans":

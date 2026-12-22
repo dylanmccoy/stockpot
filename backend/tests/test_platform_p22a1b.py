@@ -282,7 +282,7 @@ def test_acknowledged_job_waits_for_its_handler(bench, queue):
 
 
 def test_no_production_route_or_handler(bench, queue):
-    assert set(HANDLERS) == {"evaluation_run", "food_proposal"}
+    assert set(HANDLERS) == {"conversion", "evaluation_run", "food_proposal"}
     job = bench.start()
     bench.drain(Worker(bench.engine, Provider(queue.url), clock=bench.clock))
     assert (bench.state(job), queue.requests) == (("needs_attention", "unknown_task"), [])

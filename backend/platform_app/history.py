@@ -9,7 +9,7 @@ import re
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import components, food_resolution, meals
+from platform_app import components, conversion_jobs, food_resolution, meals
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, save_recipe, uid
@@ -296,6 +296,7 @@ def operation(engine, actor, recipe_id, action, payload):
             execute(connection, """UPDATE operations SET response = :removed WHERE json_extract(response, '$.recipe_id') = :id""",
                     id=recipe_id, removed=encode({"_removed": True}))
             # Closed reviews no longer need the source. Open ones blocked removal above.
+            conversion_jobs.forget_recipe(connection, actor["household_id"], recipe_id)
             execute(connection, "DELETE FROM conversions WHERE recipe_id = :id", id=recipe_id)
             food_resolution.forget_recipe(connection, actor["household_id"], recipe_id)
             execute(connection, "DELETE FROM revisions WHERE recipe_id = :id", id=recipe_id)

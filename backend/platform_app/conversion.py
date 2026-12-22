@@ -13,6 +13,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
+from platform_app import conversion_jobs
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
 from platform_app.conversion_transfer import merge, placed
 from platform_app.database import one, read_transaction, write_transaction
@@ -54,6 +55,8 @@ class Change(StrictModel):
     document: Document
     passages: list[Passage] | None = Field(default=None, max_length=200)
     resolutions: dict[str, Literal["repaired", "discarded"]] | None = Field(default=None, max_length=2000)
+    # The saved version the edits started from, when the reviewer kept them over a newer one.
+    drafted_from: int | None = Field(default=None, ge=1)
 
 
 class TransferPreview(StrictModel):
@@ -348,6 +351,16 @@ def _open_conflicts(conflicts):
             for item in conflicts if not item["resolution"]]
 
 
+def merge_bases(row):
+    """Every generated record the saved draft was built on, oldest first, each `from` the version it began at."""
+    return json.loads(row["generated"]) if row["generated"] else []
+
+
+def merge_base(bases, version):
+    """The generated record that saved version was built on, or None before any answer."""
+    return next((item["record"] for item in reversed(bases) if item["from"] <= version), None)
+
+
 def read(connection, actor, conversion_id):
     row = _row(connection, actor, conversion_id)
     current = read_recipe(connection, actor, row["recipe_id"])
@@ -363,7 +376,9 @@ def read(connection, actor, conversion_id):
                          if row["state"] == "review" else []),
             "allocations": allocations(source, document, passages), "applied_revision": row["applied_revision"],
             "exchange_id": row["exchange_id"], "origin_conversion_id": row["origin_conversion_id"],
-            "conflicts": conflicts, "unlinked_components": unlinked_uses(document)}
+            "conflicts": conflicts, "unlinked_components": unlinked_uses(document),
+            "generated": merge_base(merge_bases(row), row["version"]),
+            "generation": conversion_jobs.view(connection, actor["household_id"], conversion_id)}
 
 
 def listing(connection, actor, recipe_id):
@@ -378,7 +393,8 @@ def _retryable(engine, actor, payload, identity, action):
     if payload.operation_id.startswith("internal:"):
         raise HTTPException(422, "Reserved operation key")
     # A field added later stays out when unsent, so receipts written without it still replay.
-    unsent = {name for name in ("exchange_id", "response_digest", "resolutions") if getattr(payload, name, None) is None}
+    later = ("exchange_id", "response_digest", "resolutions", "drafted_from")
+    unsent = {name for name in later if getattr(payload, name, None) is None}
     fields = payload.model_dump(exclude={"operation_id"} | unsent)
     fingerprint = hashlib.sha256(encode([*identity, fields]).encode()).hexdigest()
     with write_transaction(engine) as connection:
@@ -506,11 +522,18 @@ def change(engine, actor, conversion_id, payload):
         if resolutions.keys() - {item["id"] for item in conflicts}:
             raise HTTPException(422, "That conflict is not part of this draft")
         conflicts = [{**item, "resolution": resolutions.get(item["id"], item["resolution"])} for item in conflicts]
-        if (document != json.loads(row["document"]) or passages != json.loads(row["passages"])
+        bases = merge_bases(row)
+        base = merge_base(bases, payload.drafted_from or row["version"])
+        rebased = base != merge_base(bases, row["version"])
+        if rebased:
+            # The next answer merges from the one these edits were made on, not from one never shown.
+            bases.append({"from": row["version"] + 1, "record": base})
+        if (rebased or document != json.loads(row["document"]) or passages != json.loads(row["passages"])
                 or conflicts != json.loads(row["conflicts"])):
             execute(connection, """UPDATE conversions SET document = :document, passages = :passages,
-                warnings = :warnings, conflicts = :conflicts, version = version + 1, updated_at = :now
-                WHERE id = :id""",
+                warnings = :warnings, conflicts = :conflicts, generated = :generated, version = version + 1,
+                updated_at = :now WHERE id = :id""",
+                generated=encode(bases) if bases else None,
                 document=encode(document), passages=encode(passages),
                 warnings=encode(field_warnings(source, document, passages)), conflicts=encode(conflicts),
                 now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
@@ -538,7 +561,8 @@ def _transfer(connection, actor, conversion_id, payload):
     source, latest = _source(connection, row["base_revision"]), recipe["document"]
     corrected = json.loads(row["document"])
     merged, passages, matches, conflicts = merge(source, corrected, json.loads(row["passages"]), latest,
-        [item for item in json.loads(row["conflicts"]) if not item["resolution"]])
+        [item for item in json.loads(row["conflicts"])
+         if not item["resolution"] and not item["id"].startswith("generated:")])
     document = _proposal(Document.model_validate(merged), latest)
     _require_own_lines(latest, document, passages)
     digest = hashlib.sha256(encode([conversion_id, row["version"], row["base_revision"], recipe["revision_id"],
@@ -607,6 +631,7 @@ def decide(engine, actor, conversion_id, payload):
         execute(connection, """UPDATE conversions SET state = :state, applied_revision = :applied,
             updated_at = :now WHERE id = :id""", state=state, applied=applied,
             now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
+        conversion_jobs.stop(connection, actor["household_id"], conversion_id)
         _observe(connection, actor, payload.operation_id, state, conversion_id, applied or row["base_revision"])
         if row["exchange_id"]:
             _close_exchange(connection, actor, payload.operation_id, row, state, applied)

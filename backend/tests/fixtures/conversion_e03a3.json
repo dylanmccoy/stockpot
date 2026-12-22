@@ -1,0 +1,979 @@
+{
+  "version": "e03a3-1",
+  "cases": [
+    {
+      "id": "good-split",
+      "source": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "complete": false,
+        "totals": [
+          {
+            "ingredient_id": "butter",
+            "quantity": "100",
+            "unit": "g"
+          }
+        ],
+        "actions": [
+          {
+            "id": "a",
+            "step_id": "s1",
+            "label": "Melt",
+            "prerequisites": [],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "quantity": "60"
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "b",
+            "step_id": "s2",
+            "label": "Stir",
+            "prerequisites": [
+              "a"
+            ],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "remainder": true
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "c",
+            "step_id": "s3",
+            "label": "Rest",
+            "prerequisites": [
+              "b"
+            ],
+            "inputs": [],
+            "outputs": [],
+            "passive_minutes": "5"
+          }
+        ]
+      },
+      "answer": "{\"decision\": \"graph\", \"engineering\": {\"actions\": [{\"id\": \"a\", \"inputs\": [{\"quantity\": \"60\", \"source\": \"ingredient\", \"source_id\": \"butter\"}], \"label\": \"Melt\", \"outputs\": [], \"prerequisites\": [], \"step_id\": \"s1\"}, {\"id\": \"b\", \"inputs\": [{\"remainder\": true, \"source\": \"ingredient\", \"source_id\": \"butter\"}], \"label\": \"Stir\", \"outputs\": [], \"prerequisites\": [\"a\"], \"step_id\": \"s2\"}, {\"id\": \"c\", \"inputs\": [], \"label\": \"Rest\", \"outputs\": [], \"passive_minutes\": \"5\", \"prerequisites\": [\"b\"], \"step_id\": \"s3\"}], \"complete\": false, \"totals\": [{\"ingredient_id\": \"butter\", \"quantity\": \"100\", \"unit\": \"g\"}]}}"
+    },
+    {
+      "id": "dropped-step",
+      "source": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "complete": false,
+        "totals": [
+          {
+            "ingredient_id": "butter",
+            "quantity": "100",
+            "unit": "g"
+          }
+        ],
+        "actions": [
+          {
+            "id": "a",
+            "step_id": "s1",
+            "label": "Melt",
+            "prerequisites": [],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "quantity": "60"
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "b",
+            "step_id": "s2",
+            "label": "Stir",
+            "prerequisites": [
+              "a"
+            ],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "remainder": true
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "c",
+            "step_id": "s3",
+            "label": "Rest",
+            "prerequisites": [
+              "b"
+            ],
+            "inputs": [],
+            "outputs": [],
+            "passive_minutes": "5"
+          }
+        ]
+      },
+      "answer": "{\"decision\": \"graph\", \"engineering\": {\"actions\": [{\"id\": \"a\", \"inputs\": [{\"quantity\": \"60\", \"source\": \"ingredient\", \"source_id\": \"butter\"}], \"label\": \"Melt\", \"outputs\": [], \"prerequisites\": [], \"step_id\": \"s1\"}, {\"id\": \"b\", \"inputs\": [{\"remainder\": true, \"source\": \"ingredient\", \"source_id\": \"butter\"}], \"label\": \"Stir\", \"outputs\": [], \"prerequisites\": [\"a\"], \"step_id\": \"s2\"}], \"complete\": false, \"totals\": [{\"ingredient_id\": \"butter\", \"quantity\": \"100\", \"unit\": \"g\"}]}}"
+    },
+    {
+      "id": "invalid-edge",
+      "source": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "complete": false,
+        "totals": [
+          {
+            "ingredient_id": "butter",
+            "quantity": "100",
+            "unit": "g"
+          }
+        ],
+        "actions": [
+          {
+            "id": "a",
+            "step_id": "s1",
+            "label": "Melt",
+            "prerequisites": [],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "quantity": "60"
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "b",
+            "step_id": "s2",
+            "label": "Stir",
+            "prerequisites": [
+              "a"
+            ],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "remainder": true
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "c",
+            "step_id": "s3",
+            "label": "Rest",
+            "prerequisites": [
+              "b"
+            ],
+            "inputs": [],
+            "outputs": [],
+            "passive_minutes": "5"
+          }
+        ]
+      },
+      "proposal": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ],
+        "engineering": {
+          "complete": false,
+          "totals": [
+            {
+              "ingredient_id": "butter",
+              "quantity": "100",
+              "unit": "g"
+            }
+          ],
+          "actions": [
+            {
+              "id": "a",
+              "step_id": "s1",
+              "label": "Melt",
+              "prerequisites": [],
+              "inputs": [
+                {
+                  "source": "ingredient",
+                  "source_id": "butter",
+                  "quantity": "60"
+                }
+              ],
+              "outputs": []
+            },
+            {
+              "id": "b",
+              "step_id": "s2",
+              "label": "Stir",
+              "prerequisites": [
+                "missing"
+              ],
+              "inputs": [
+                {
+                  "source": "ingredient",
+                  "source_id": "butter",
+                  "remainder": true
+                }
+              ],
+              "outputs": []
+            },
+            {
+              "id": "c",
+              "step_id": "s3",
+              "label": "Rest",
+              "prerequisites": [
+                "b"
+              ],
+              "inputs": [],
+              "outputs": [],
+              "passive_minutes": "5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "five-to-ten",
+      "source": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "complete": false,
+        "totals": [
+          {
+            "ingredient_id": "butter",
+            "quantity": "100",
+            "unit": "g"
+          }
+        ],
+        "actions": [
+          {
+            "id": "a",
+            "step_id": "s1",
+            "label": "Melt",
+            "prerequisites": [],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "quantity": "60"
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "b",
+            "step_id": "s2",
+            "label": "Stir",
+            "prerequisites": [
+              "a"
+            ],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "remainder": true
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "c",
+            "step_id": "s3",
+            "label": "Rest",
+            "prerequisites": [
+              "b"
+            ],
+            "inputs": [],
+            "outputs": [],
+            "passive_minutes": "5"
+          }
+        ]
+      },
+      "proposal": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ],
+        "engineering": {
+          "complete": false,
+          "totals": [
+            {
+              "ingredient_id": "butter",
+              "quantity": "100",
+              "unit": "g"
+            }
+          ],
+          "actions": [
+            {
+              "id": "a",
+              "step_id": "s1",
+              "label": "Melt",
+              "prerequisites": [],
+              "inputs": [
+                {
+                  "source": "ingredient",
+                  "source_id": "butter",
+                  "quantity": "60"
+                }
+              ],
+              "outputs": []
+            },
+            {
+              "id": "b",
+              "step_id": "s2",
+              "label": "Stir",
+              "prerequisites": [
+                "a"
+              ],
+              "inputs": [
+                {
+                  "source": "ingredient",
+                  "source_id": "butter",
+                  "remainder": true
+                }
+              ],
+              "outputs": []
+            },
+            {
+              "id": "c",
+              "step_id": "s3",
+              "label": "Rest",
+              "prerequisites": [
+                "b"
+              ],
+              "inputs": [],
+              "outputs": [],
+              "passive_minutes": "10"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "over-allocation",
+      "source": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "complete": false,
+        "totals": [
+          {
+            "ingredient_id": "butter",
+            "quantity": "100",
+            "unit": "g"
+          }
+        ],
+        "actions": [
+          {
+            "id": "a",
+            "step_id": "s1",
+            "label": "Melt",
+            "prerequisites": [],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "quantity": "60"
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "b",
+            "step_id": "s2",
+            "label": "Stir",
+            "prerequisites": [
+              "a"
+            ],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "remainder": true
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "c",
+            "step_id": "s3",
+            "label": "Rest",
+            "prerequisites": [
+              "b"
+            ],
+            "inputs": [],
+            "outputs": [],
+            "passive_minutes": "5"
+          }
+        ]
+      },
+      "proposal": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ],
+        "engineering": {
+          "complete": false,
+          "totals": [
+            {
+              "ingredient_id": "butter",
+              "quantity": "100",
+              "unit": "g"
+            }
+          ],
+          "actions": [
+            {
+              "id": "a",
+              "step_id": "s1",
+              "label": "Melt",
+              "prerequisites": [],
+              "inputs": [
+                {
+                  "source": "ingredient",
+                  "source_id": "butter",
+                  "quantity": "60"
+                }
+              ],
+              "outputs": []
+            },
+            {
+              "id": "b",
+              "step_id": "s2",
+              "label": "Stir",
+              "prerequisites": [
+                "a"
+              ],
+              "inputs": [
+                {
+                  "source": "ingredient",
+                  "source_id": "butter",
+                  "quantity": "50"
+                }
+              ],
+              "outputs": []
+            },
+            {
+              "id": "c",
+              "step_id": "s3",
+              "label": "Rest",
+              "prerequisites": [
+                "b"
+              ],
+              "inputs": [],
+              "outputs": [],
+              "passive_minutes": "5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "some-butter-split",
+      "source": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt some butter, then the rest."
+          },
+          {
+            "id": "s2",
+            "text": "Stir."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "complete": false,
+        "totals": [
+          {
+            "ingredient_id": "butter",
+            "quantity": "100",
+            "unit": "g"
+          }
+        ],
+        "actions": [
+          {
+            "id": "a",
+            "step_id": "s1",
+            "label": "Melt",
+            "prerequisites": [],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter"
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "b",
+            "step_id": "s2",
+            "label": "Stir",
+            "prerequisites": [
+              "a"
+            ],
+            "inputs": [],
+            "outputs": []
+          },
+          {
+            "id": "c",
+            "step_id": "s3",
+            "label": "Rest",
+            "prerequisites": [
+              "b"
+            ],
+            "inputs": [],
+            "outputs": [],
+            "passive_minutes": "5"
+          }
+        ]
+      },
+      "answer": "{\"decision\": \"graph\", \"engineering\": {\"actions\": [{\"id\": \"a\", \"inputs\": [{\"quantity\": \"60\", \"source\": \"ingredient\", \"source_id\": \"butter\"}], \"label\": \"Melt some\", \"outputs\": [], \"prerequisites\": [], \"step_id\": \"s1\"}, {\"id\": \"b\", \"inputs\": [{\"quantity\": \"40\", \"source\": \"ingredient\", \"source_id\": \"butter\"}], \"label\": \"Melt the rest\", \"outputs\": [], \"prerequisites\": [\"a\"], \"step_id\": \"s1\"}, {\"id\": \"c\", \"inputs\": [], \"label\": \"Stir\", \"outputs\": [], \"prerequisites\": [\"b\"], \"step_id\": \"s2\"}, {\"id\": \"d\", \"inputs\": [], \"label\": \"Rest\", \"outputs\": [], \"passive_minutes\": \"5\", \"prerequisites\": [\"c\"], \"step_id\": \"s3\"}], \"complete\": false, \"totals\": [{\"ingredient_id\": \"butter\", \"quantity\": \"100\", \"unit\": \"g\"}]}}"
+    },
+    {
+      "id": "abstention",
+      "source": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "complete": false,
+        "totals": [
+          {
+            "ingredient_id": "butter",
+            "quantity": "100",
+            "unit": "g"
+          }
+        ],
+        "actions": [
+          {
+            "id": "a",
+            "step_id": "s1",
+            "label": "Melt",
+            "prerequisites": [],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "quantity": "60"
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "b",
+            "step_id": "s2",
+            "label": "Stir",
+            "prerequisites": [
+              "a"
+            ],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "remainder": true
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "c",
+            "step_id": "s3",
+            "label": "Rest",
+            "prerequisites": [
+              "b"
+            ],
+            "inputs": [],
+            "outputs": [],
+            "passive_minutes": "5"
+          }
+        ]
+      },
+      "answer": "{\"decision\": \"unknown\"}"
+    },
+    {
+      "id": "malformed",
+      "source": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "complete": false,
+        "totals": [
+          {
+            "ingredient_id": "butter",
+            "quantity": "100",
+            "unit": "g"
+          }
+        ],
+        "actions": [
+          {
+            "id": "a",
+            "step_id": "s1",
+            "label": "Melt",
+            "prerequisites": [],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "quantity": "60"
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "b",
+            "step_id": "s2",
+            "label": "Stir",
+            "prerequisites": [
+              "a"
+            ],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "remainder": true
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "c",
+            "step_id": "s3",
+            "label": "Rest",
+            "prerequisites": [
+              "b"
+            ],
+            "inputs": [],
+            "outputs": [],
+            "passive_minutes": "5"
+          }
+        ]
+      },
+      "answer": "Here is your graph: melt, then stir."
+    },
+    {
+      "id": "unsupplied-id",
+      "source": {
+        "version": 1,
+        "title": "Butter sauce",
+        "ingredient_groups": [],
+        "instruction_groups": [],
+        "ingredients": [
+          {
+            "id": "butter",
+            "text": "100 g butter"
+          }
+        ],
+        "steps": [
+          {
+            "id": "s1",
+            "text": "Melt 60 g butter."
+          },
+          {
+            "id": "s2",
+            "text": "Stir in the rest."
+          },
+          {
+            "id": "s3",
+            "text": "Rest the sauce 5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "complete": false,
+        "totals": [
+          {
+            "ingredient_id": "butter",
+            "quantity": "100",
+            "unit": "g"
+          }
+        ],
+        "actions": [
+          {
+            "id": "a",
+            "step_id": "s1",
+            "label": "Melt",
+            "prerequisites": [],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "quantity": "60"
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "b",
+            "step_id": "s2",
+            "label": "Stir",
+            "prerequisites": [
+              "a"
+            ],
+            "inputs": [
+              {
+                "source": "ingredient",
+                "source_id": "butter",
+                "remainder": true
+              }
+            ],
+            "outputs": []
+          },
+          {
+            "id": "c",
+            "step_id": "s3",
+            "label": "Rest",
+            "prerequisites": [
+              "b"
+            ],
+            "inputs": [],
+            "outputs": [],
+            "passive_minutes": "5"
+          }
+        ]
+      },
+      "answer": "{\"decision\": \"graph\", \"engineering\": {\"actions\": [{\"id\": \"a\", \"inputs\": [{\"quantity\": \"60\", \"source\": \"ingredient\", \"source_id\": \"butter\"}], \"label\": \"Melt\", \"outputs\": [], \"prerequisites\": [], \"step_id\": \"s9\"}, {\"id\": \"b\", \"inputs\": [{\"remainder\": true, \"source\": \"ingredient\", \"source_id\": \"butter\"}], \"label\": \"Stir\", \"outputs\": [], \"prerequisites\": [\"a\"], \"step_id\": \"s2\"}, {\"id\": \"c\", \"inputs\": [], \"label\": \"Rest\", \"outputs\": [], \"passive_minutes\": \"5\", \"prerequisites\": [\"b\"], \"step_id\": \"s3\"}], \"complete\": false, \"totals\": [{\"ingredient_id\": \"butter\", \"quantity\": \"100\", \"unit\": \"g\"}]}}"
+    }
+  ]
+}

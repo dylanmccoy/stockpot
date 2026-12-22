@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from threading import Event
 
+from platform_app import conversion_generate  # noqa: F401  registers the graph-conversion handler
 from platform_app import evaluation_queue  # noqa: F401  registers the evaluation run handler
 from platform_app import food_resolution  # noqa: F401  registers the food-rank handler
 from platform_app import import_decisions, import_limits, owner_work, queue_client, selection, stages

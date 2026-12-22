@@ -57,7 +57,7 @@ class Handler:
     group: Callable | None = None
 
 
-# Owner kind to handler. `food_resolution` and `evaluation_queue` add their own. E03A3 will add its.
+# Owner kind to handler. `conversion_generate`, `evaluation_queue` and `food_resolution` add their own.
 HANDLERS: dict[str, Handler] = {}
 
 

@@ -42,6 +42,7 @@ UNKEYED = {
     "POST /api/imports/{import_id}/regenerate/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
     "POST /api/conversions/{conversion_id}/transfer/preview": "read only",
+    "POST /api/conversions/{conversion_id}/availability": "read only, one question to the local queue",
     "POST /api/stock/settings/preview": "read only, and carries the key of the write it previews",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
@@ -421,6 +422,19 @@ def _(k):
     body = {"version": opened["version"], "target_revision": head["revision_id"]}
     preview = k.send("POST", f"/api/conversions/{opened['id']}/transfer/preview", body, keyed=False)
     return {"conversion_id": opened["id"]}, {**body, "preview_digest": preview["preview_digest"]}, {}
+
+
+@sample("POST /api/conversions/{conversion_id}/generate")
+def _(k):
+    opened = k.conversion()
+    return {"conversion_id": opened["id"]}, {"version": opened["version"]}, {}
+
+
+@sample("POST /api/conversions/{conversion_id}/generate/cancel")
+def _(k):
+    opened = k.conversion()
+    asked = k.send("POST", f"/api/conversions/{opened['id']}/generate", {"version": opened["version"]})
+    return {"conversion_id": opened["id"]}, {"job_id": asked["generation"]["job_id"]}, {}
 
 
 @sample("POST /api/recipes/{recipe_id}/prompt-exchanges")

@@ -18,6 +18,7 @@ SCHEMA = Feature(ddl=(
         exchange_id TEXT UNIQUE REFERENCES prompt_exchanges(id),
         origin_conversion_id TEXT REFERENCES conversions(id),
         conflicts TEXT NOT NULL,
+        generated TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )""",
