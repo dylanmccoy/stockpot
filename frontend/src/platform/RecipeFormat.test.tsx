@@ -593,7 +593,7 @@ test("layout switch shows vertical stages and retains the trace", async () => {
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(screen.queryByRole("table")).toBeNull();
   expect(
-    screen.getByRole("region", { name: "Vertical stages" }),
+    screen.getByRole("region", { name: "Vertical phases" }),
   ).toBeInTheDocument();
   expect(
     screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article"),
@@ -670,7 +670,7 @@ test("switching formats retains the trace and layout", async () => {
   await user.click(screen.getByRole("button", { name: "Traditional" }));
   await user.click(screen.getByRole("button", { name: "Engineering" }));
   expect(
-    screen.getByRole("region", { name: "Vertical stages" }),
+    screen.getByRole("region", { name: "Vertical phases" }),
   ).toBeInTheDocument();
   expect(
     screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article"),
@@ -776,7 +776,7 @@ test("rests and waits survive switching layouts", async () => {
   expect(table.querySelectorAll(".engineering-idle")).toHaveLength(3);
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(
-    screen.getByRole("region", { name: "Vertical stages" }),
+    screen.getByRole("region", { name: "Vertical phases" }),
   ).toHaveTextContent("Rest batter 5 minutes.");
   await user.click(screen.getByRole("button", { name: /^Table$/ }));
   expect(await screen.findByRole("table")).toHaveTextContent(
@@ -982,7 +982,7 @@ test("opening a different recipe returns layout to Auto", async () => {
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(
-    screen.getByRole("region", { name: "Vertical stages" }),
+    screen.getByRole("region", { name: "Vertical phases" }),
   ).toBeInTheDocument();
   const other = carbonaraRecipe();
   other.id = "r2";

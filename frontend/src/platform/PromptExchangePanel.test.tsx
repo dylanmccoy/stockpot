@@ -144,9 +144,9 @@ test("a refused answer shows every path and keeps the pasted text across a reloa
   expect(alert).toHaveTextContent("Error: the response was not accepted");
   expect(alert).toHaveTextContent("$: duplicate key title");
   expect(alert).toHaveTextContent("steps[0].text: Keep the wordingUndo it");
-  expect(button("Open review")).toBeDisabled();
+  expect(button("Open draft")).toBeDisabled();
   expect(
-    screen.getByText("Check this response before opening its review."),
+    screen.getByText("Check this response before opening a draft from it."),
   ).toBeInTheDocument();
   view.unmount();
   show();
@@ -196,7 +196,7 @@ test("an uploaded JSON file is checked as JSON and an oversize one is never sent
     response: "{}",
     prompt_sha256: "digest",
   });
-  expect(button("Open review")).toBeEnabled();
+  expect(button("Open draft")).toBeEnabled();
 });
 
 test("a second device sees the saved answer and opens its review", async () => {
@@ -210,7 +210,7 @@ test("a second device sees the saved answer and opens its review", async () => {
       "title: Butter sauce",
     ),
   );
-  await user.click(button("Open review"));
+  await user.click(button("Open draft"));
   await waitFor(() => expect(onOpened).toHaveBeenCalledWith(review));
   expect(posts()[0].body).toMatchObject({
     base_revision: "v",
@@ -233,14 +233,14 @@ test("an answer for an older revision keeps its text and says why it cannot open
   });
   const user = userEvent.setup();
   show();
-  await waitFor(() => expect(button("Open review")).toBeEnabled());
-  await user.click(button("Open review"));
+  await waitFor(() => expect(button("Open draft")).toBeEnabled());
+  await user.click(button("Open draft"));
   expect(
     await screen.findByText(
       /The recipe changed after this prompt was exported/,
     ),
   ).toBeInTheDocument();
-  expect(button("Open review")).toBeDisabled();
+  expect(button("Open draft")).toBeDisabled();
   expect(button("Check response")).toBeDisabled();
   expect(screen.getByLabelText("Pasted response")).toHaveValue(
     "title: Butter sauce",
@@ -323,8 +323,8 @@ test("late validation and opening replies change nothing once the account or pan
   serve({ ...list([validated]), "POST /recipes/r/conversions": later });
   const onOpened = vi.fn();
   const second = show({ onOpened });
-  await waitFor(() => expect(button("Open review")).toBeEnabled());
-  await user.click(button("Open review"));
+  await waitFor(() => expect(button("Open draft")).toBeEnabled());
+  await user.click(button("Open draft"));
   second.unmount();
   finish({ id: "c" });
   await Promise.resolve();

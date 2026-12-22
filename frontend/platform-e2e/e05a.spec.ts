@@ -251,7 +251,7 @@ test("changed and archived dishes are repaired, and an unstorable one-off says s
   await expect(page.getByText("Ready to use.")).toBeVisible();
   await page.getByLabel("Include dish 2: Sauce").click();
   await pressEnter(
-    page.getByRole("button", { name: "Restore recipe for dish 2: Sauce" }),
+    page.getByRole("button", { name: "Unarchive recipe for dish 2: Sauce" }),
   );
   await expect(page.getByText("Ready to use.")).toBeVisible();
 

@@ -243,9 +243,8 @@ export function PlanBatches({
     <section aria-label="Linked recipes">
       <h4>Linked recipes</h4>
       <p>
-        Linked ingredients are not yet in stock readiness, grocery drafts or
-        cook recording. Portions you choose to buy are added to the grocery
-        draft.
+        Linked ingredients are not yet in stock readiness, grocery lists or cook
+        records. Portions you choose to buy are added to the grocery list.
       </p>
       {plan.expansion?.problem && (
         <p role="status">

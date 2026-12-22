@@ -232,9 +232,7 @@ for (const input of ["keyboard", "touch"] as const) {
       await expect(page.getByRole("region", { name: "Source" })).toContainText(
         "Marked for ingredient 1, 200 g butter: “Twenty grams of butter goes in the pan.”",
       );
-      await expect(
-        page.getByText("Draft in review · saved version 3"),
-      ).toBeVisible();
+      await expect(page.getByText("Draft · saved version 3")).toBeVisible();
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,

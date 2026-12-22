@@ -246,13 +246,13 @@ test("a request shows its progress in the review and applies the answer to a cle
   ).toBeInTheDocument();
   expect(screen.getAllByLabelText("label")[0]).toHaveValue("Melt");
   expect(
-    screen.getByText("Where the local proposal came from"),
+    screen.getByText("Where the local answer came from"),
   ).toBeInTheDocument();
   const provenance = screen.getByText("Source digest").closest("dl")!;
   for (const value of ["d".repeat(64), "default"])
     expect(provenance).toHaveTextContent(value);
   for (const name of [
-    "Review version",
+    "Draft version",
     "Attempt",
     "Prompt version",
     "Schema version",
@@ -336,7 +336,7 @@ test("unknown model and compute", async () => {
   expect(region).toHaveTextContent("Queue delay: 12 s. Compute time: unknown.");
 });
 
-test("an abstention shows no proposal", async () => {
+test("an abstention shows no answer", async () => {
   serve(
     opening({
       ...conversion,
@@ -344,13 +344,13 @@ test("an abstention shows no proposal", async () => {
     }),
   );
   show();
-  expect(await screen.findByText(/^No proposal\./)).toHaveAttribute(
+  expect(await screen.findByText(/^No answer\./)).toHaveAttribute(
     "role",
     "status",
   );
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(
-    screen.queryByText("Where the local proposal came from"),
+    screen.queryByText("Where the local answer came from"),
   ).not.toBeInTheDocument();
 });
 
@@ -929,7 +929,7 @@ test("unsaved edits stay when a save finds the review closed on another device",
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() =>
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "This review was rejected elsewhere.",
+      "This draft was rejected elsewhere.",
     ),
   );
   expect(
@@ -956,7 +956,7 @@ test("unsaved edits stay when the review is closed on another device", async () 
   await user.click(await screen.findByRole("button", { name: "Add action" }));
   await poll();
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "This review was rejected elsewhere.",
+    "This draft was rejected elsewhere.",
   );
   expect(labelValues()).toHaveLength(1);
 });

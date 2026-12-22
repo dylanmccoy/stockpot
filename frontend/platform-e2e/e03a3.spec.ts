@@ -95,7 +95,7 @@ test("a cook requests a local conversion, keeps a correction and approves", asyn
   );
   await expect(conflicts).toContainText("Conflict · Rest longer");
   await expect(label(page, 2)).toHaveValue("Stand");
-  await panel.getByText("Where the local proposal came from").click();
+  await panel.getByText("Where the local answer came from").click();
   await expect(panel).toContainText("Prompt version");
 
   await page.getByLabel("Complete graph").check();

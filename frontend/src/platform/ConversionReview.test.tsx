@@ -433,7 +433,7 @@ test("shows the saved version and how the last review ended", async () => {
   });
   const view = show();
   expect(
-    await screen.findByText("Draft in review · saved version 4"),
+    await screen.findByText("Draft · saved version 4"),
   ).toBeInTheDocument();
   view.unmount();
   serve({
@@ -441,7 +441,7 @@ test("shows the saved version and how the last review ended", async () => {
   });
   show();
   expect(
-    await screen.findByText("The last review was rejected."),
+    await screen.findByText("The last draft was rejected."),
   ).toBeInTheDocument();
 });
 
@@ -462,14 +462,10 @@ test("a save that answers after sign-out or an account switch changes nothing", 
   sessionStorage.setItem("platform-token", "bob");
   finish({ ...conversion, version: 2 });
   await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Reject proposal" }),
-    ).toBeEnabled(),
+    expect(screen.getByRole("button", { name: "Reject draft" })).toBeEnabled(),
   );
   expect(screen.queryByText("Draft saved.")).not.toBeInTheDocument();
-  expect(
-    screen.getByText("Draft in review · saved version 1"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Draft · saved version 1")).toBeInTheDocument();
 });
 
 test("signing out removes the unsaved conversion draft from the browser", async () => {
@@ -552,10 +548,10 @@ test("the last state follows the draft that was just closed", async () => {
   );
   await user.click(await screen.findByRole("button", { name: "Cancel draft" }));
   expect(
-    await screen.findByText("The last review was cancelled."),
+    await screen.findByText("The last draft was cancelled."),
   ).toBeInTheDocument();
   expect(
-    screen.queryByText("The last review was rejected."),
+    screen.queryByText("The last draft was rejected."),
   ).not.toBeInTheDocument();
 });
 
@@ -742,9 +738,7 @@ test("a stale review is compared, cancelled, then carried to a new draft without
     await screen.findByRole("button", { name: "Transfer to a new draft" }),
   );
   expect(
-    await screen.findByText(
-      /Corrections carried from the review of revision 1/,
-    ),
+    await screen.findByText(/Corrections carried from the draft of revision 1/),
   ).toBeInTheDocument();
   expect(calls("POST")[2].body).toMatchObject({
     version: 1,
@@ -752,10 +746,12 @@ test("a stale review is compared, cancelled, then carried to a new draft without
     preview_digest: "p",
   });
   expect(
-    screen.getByRole("navigation", { name: "Reviews of this recipe" }),
-  ).toHaveTextContent("Revision 2 · review · carried from revision 1");
+    screen.getByRole("navigation", {
+      name: "Conversion drafts of this recipe",
+    }),
+  ).toHaveTextContent("Revision 2 · draft · carried from revision 1");
   await user.click(
-    screen.getByRole("button", { name: "Open the original review" }),
+    screen.getByRole("button", { name: "Open the original draft" }),
   );
   expect(
     await screen.findByRole("button", { name: "Compare with latest revision" }),
@@ -1084,7 +1080,7 @@ test("a closed review is listed and read only", async () => {
     }),
   );
   expect(
-    await screen.findByText("Review approved · read only"),
+    await screen.findByText("Draft approved · read only"),
   ).toBeInTheDocument();
   const facts = screen.getByLabelText("Response provenance");
   for (const value of ["engineering-exchange/1", "sent", "got"])

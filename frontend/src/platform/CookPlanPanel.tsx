@@ -404,7 +404,7 @@ export function CookPlanPanel({
     if (!next) return;
     setDraft(next);
     setDrafts(null);
-    setMessage("Grocery draft ready.");
+    setMessage("Grocery list ready.");
   }
   async function listDrafts() {
     const list = await read<GrocerySummary[]>(
@@ -924,27 +924,27 @@ export function CookPlanPanel({
                     disabled={busy || dirty || !plan.version}
                     onClick={() => void perform(createDraft)}
                   >
-                    Create or open grocery draft
+                    Create or open grocery list
                   </button>
                   <button
                     disabled={busy}
                     onClick={() => void perform(listDrafts)}
                   >
-                    Browse grocery drafts
+                    Browse grocery lists
                   </button>
                 </section>
               )}
               {drafts && (
-                <section aria-label="Saved grocery drafts">
-                  <h4>Saved grocery drafts</h4>
-                  {!drafts.length && <p>No saved drafts.</p>}
+                <section aria-label="Saved grocery lists">
+                  <h4>Saved grocery lists</h4>
+                  {!drafts.length && <p>No saved lists.</p>}
                   {drafts.map((d) => (
                     <button
                       key={d.id}
                       disabled={busy}
                       onClick={() => void perform(() => openDraft(d.id))}
                     >
-                      Open draft · {d.created_at}
+                      Open list · {d.created_at}
                     </button>
                   ))}
                 </section>

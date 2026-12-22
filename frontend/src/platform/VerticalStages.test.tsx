@@ -150,7 +150,7 @@ const scaled2 = [
 
 test("shows every action with inputs, prior results and full instructions", () => {
   render(<VerticalStages document={carbonara()} />);
-  const region = screen.getByRole("region", { name: "Vertical stages" });
+  const region = screen.getByRole("region", { name: "Vertical phases" });
   for (const label of [
     "Crisp pancetta",
     "Boil spaghetti",
@@ -398,7 +398,7 @@ test("a scaled split whose allocation equals the authored amount still shows it"
 
 test("vertical stages list actions and ingredients in the saved order", () => {
   render(<VerticalStages document={pancakes()} rowOrder={alice().rows} />);
-  const stage = screen.getByRole("region", { name: "Stage 1" });
+  const stage = screen.getByRole("region", { name: "Phase 1" });
   expect(
     within(stage)
       .getAllByRole("article")

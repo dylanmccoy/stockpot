@@ -254,7 +254,7 @@ test("a shared batch names both paths, keeps the fixed leaf and says what linked
   await open(linked);
   const section = screen.getByRole("region", { name: "Linked recipes" });
   expect(section).toHaveTextContent(
-    "Linked ingredients are not yet in stock readiness, grocery drafts or cook recording.",
+    "Linked ingredients are not yet in stock readiness, grocery lists or cook records.",
   );
   const shared = screen.getByRole("group", {
     name: "Sauce batch for Sauce, Pie › Sauce",

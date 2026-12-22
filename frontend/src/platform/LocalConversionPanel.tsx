@@ -80,7 +80,7 @@ export function statusText(generation: Generation) {
         : "Waiting in the local queue.";
     case "complete":
       return generation.outcome === "abstained"
-        ? "No proposal. The local model could not tell from these steps. The draft is unchanged."
+        ? "No answer. The local model could not tell from these steps. The draft is unchanged."
         : "The local answer was applied to the draft.";
     case "uncertain":
       return "Needs attention. The queue may already hold this request. Asking again may run it twice.";
@@ -269,11 +269,11 @@ export function LocalConversionPanel({
       )}
       {generated && (
         <details>
-          <summary>Where the local proposal came from</summary>
+          <summary>Where the local answer came from</summary>
           <dl className="source-digest">
             <dt>Source digest</dt>
             <dd>{generated.source_digest}</dd>
-            <dt>Review version</dt>
+            <dt>Draft version</dt>
             <dd>{generated.input_version}</dd>
             <dt>Attempt</dt>
             <dd>{generated.attempt}</dd>

@@ -244,7 +244,7 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
   await panel.getByRole("button", { name: "Check response" }).click();
   await expect(panel.getByRole("alert")).toContainText("engineering.complete");
   await expect(panel).toContainText(
-    "Check this response before opening its review.",
+    "Check this response before opening a draft from it.",
   );
   await openRecipe(page, "Pasted butter");
   await page.getByRole("button", { name: "Convert to engineering" }).click();
@@ -257,7 +257,7 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
   });
   await panel.getByRole("button", { name: "Check response" }).click();
   await expect(panel).toContainText("The response is valid.");
-  await panel.getByRole("button", { name: "Open review" }).click();
+  await panel.getByRole("button", { name: "Open draft" }).click();
   await expect(page.getByRole("region", { name: "Source" })).toContainText(
     "Melt 60 g butter.",
   );
@@ -277,7 +277,7 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
       name: /Revision 1 · approved · from a pasted response/,
     })
     .click();
-  await expect(page.getByText("Review approved · read only")).toBeVisible();
+  await expect(page.getByText("Draft approved · read only")).toBeVisible();
   await expect(page.getByLabel("Response provenance")).toContainText(
     "engineering-exchange/1",
   );
@@ -313,11 +313,11 @@ test("two devices share the saved response and keep unsaved corrections", async 
   await expect(other.getByLabel("Pasted response")).toHaveValue(
     /"engineering"/,
   );
-  await other.getByRole("button", { name: "Open review" }).click();
+  await other.getByRole("button", { name: "Open draft" }).click();
   await expect(other.getByRole("region", { name: "Source" })).toBeVisible();
 
   // The first device can no longer open a second review of the same exchange.
-  await page.getByRole("button", { name: "Open review" }).click();
+  await page.getByRole("button", { name: "Open draft" }).click();
   await expect(
     page.getByRole("region", { name: "Prompt exchange" }).getByRole("alert"),
   ).toBeVisible();
@@ -388,7 +388,7 @@ test("relink warnings name both uses before approval and after reload", async ({
   const warnings = page.getByRole("region", { name: "Links to repair" });
   await expect(warnings).toContainText("Sauce needs relinking.");
   await expect(warnings).toContainText("Dough needs relinking.");
-  await page.getByRole("button", { name: "Open review" }).click();
+  await page.getByRole("button", { name: "Open draft" }).click();
   await expect(warnings).toContainText("Sauce needs relinking.");
   await openRecipe(page, "Linked pie");
   await page.getByRole("button", { name: "Convert to engineering" }).click();
@@ -444,7 +444,7 @@ for (const input of ["keyboard", "touch"] as const) {
         path: testInfo.outputPath(`exchange-${input}.png`),
         fullPage: true,
       });
-      await press(panel.getByRole("button", { name: "Open review" }));
+      await press(panel.getByRole("button", { name: "Open draft" }));
       await expect(
         page.getByRole("region", { name: "Resolved amounts" }),
       ).toContainText("remainder 40 g");
@@ -497,17 +497,15 @@ for (const input of ["keyboard", "touch"] as const) {
       await press(
         transfer.getByRole("button", { name: "Transfer to a new draft" }),
       );
-      await expect(
-        page.getByText("Draft in review · saved version 1"),
-      ).toBeVisible();
+      await expect(page.getByText("Draft · saved version 1")).toBeVisible();
 
       // The original review stays readable beside the transferred draft.
       const reviews = page.getByRole("navigation", {
-        name: "Reviews of this recipe",
+        name: "Conversion drafts of this recipe",
       });
       await everyControlIsNamed(reviews);
       await press(
-        page.getByRole("button", { name: "Open the original review" }),
+        page.getByRole("button", { name: "Open the original draft" }),
       );
       await expect(page.getByRole("region", { name: "Source" })).toContainText(
         "100 g butter",

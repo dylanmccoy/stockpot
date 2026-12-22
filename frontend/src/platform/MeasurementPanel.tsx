@@ -368,7 +368,7 @@ export function MeasurementPanel({
                     {v.resolution && (
                       <details>
                         <summary>
-                          Conversion evidence · {v.resolution.status}
+                          Measurement evidence · {v.resolution.status}
                         </summary>
                         {v.resolution.reason && <p>{v.resolution.reason}</p>}
                         <ul>

@@ -196,7 +196,7 @@ export function CookReviewPanel({
     onPropose(draft.document, draft.reason);
   }
   return (
-    <section aria-label="Record a cook">
+    <section aria-label="Record cooking">
       {!review && !result && (
         <button disabled={disabled || busy} onClick={() => void run(open)}>
           Mark as cooked
@@ -336,7 +336,7 @@ export function CookReviewPanel({
               onChange={(e) => setFeedback(e.target.value)}
             />
           </label>
-          <button onClick={() => void run(complete)}>Confirm cook</button>
+          <button onClick={() => void run(complete)}>Save cook record</button>
           <button
             onClick={() =>
               void run(async () => {
@@ -353,7 +353,7 @@ export function CookReviewPanel({
       )}
       {result && (
         <section>
-          <h4>Cook recorded</h4>
+          <h4>Cook record saved</h4>
           <ul>
             {result.effects.map((e) => (
               <li key={e.requirement_id}>
@@ -387,8 +387,8 @@ export function CookReviewPanel({
         </section>
       )}
       {!!history.length && (
-        <section aria-label="Recent cooks">
-          <h4>Recent cooks</h4>
+        <section aria-label="Cook history">
+          <h4>Cook history</h4>
           {history.slice(0, 10).map((cook) => (
             <article key={cook.id}>
               <p>
@@ -402,7 +402,7 @@ export function CookReviewPanel({
                   disabled={busy || disabled}
                   onClick={() => void run(() => propose(cook.id))}
                 >
-                  Propose from this cook
+                  Propose from this cook record
                 </button>
               )}
             </article>

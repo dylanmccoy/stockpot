@@ -89,11 +89,11 @@ function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
           </li>
         ))}
       </ul>
-      <h4>Display and purchase defaults</h4>
+      <h4>Accounting unit and purchase defaults</h4>
       <ul>
         {knowledge.accounting.map((a, i) => (
           <li key={"a" + i}>
-            Display · {a.unit} · {a.state} · {a.basis}
+            Accounting unit · {a.unit} · {a.state} · {a.basis}
           </li>
         ))}
         {knowledge.purchase_defaults.map((p, i) => (

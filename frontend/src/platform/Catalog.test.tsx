@@ -183,6 +183,27 @@ test("approving a food shows its new state, and a refusal gets a new key", async
   expect(second.body.operation_id).not.toBe(first.body.operation_id);
 });
 
+test("a food names its accounting unit apart from its package default", async () => {
+  serve({
+    "GET /catalog/search?q=mint": [mint],
+    "GET /catalog/foods/mint": {
+      ...mint,
+      knowledge: {
+        ...mint.knowledge,
+        accounting: [{ state: "", basis: "consumption", unit: "g" }],
+      },
+    },
+  });
+  renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Food name"), {
+    target: { value: "mint" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Search catalog" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mint" }));
+  expect(await screen.findByText(/^Accounting unit · g/)).toBeInTheDocument();
+  expect(screen.queryByText(/^Display ·/)).not.toBeInTheDocument();
+});
+
 test("an ended session signs out from the catalog and from a food search", async () => {
   serve({
     "GET /catalog/categories": refuse(401, "Sign in again"),

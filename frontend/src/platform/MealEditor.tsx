@@ -313,7 +313,7 @@ export function MealEditor({
                     (flag === "changed"
                       ? "needs its changes reviewed"
                       : flag === "archived"
-                        ? "needs restoring, replacing or omitting"
+                        ? "needs unarchiving, replacing or omitting"
                         : "needs replacing or omitting"),
                 ),
                 ...(dish.incompatible.length
@@ -504,7 +504,7 @@ export function MealEditor({
                           type="button"
                           onClick={() => void perform(() => restore(state))}
                         >
-                          Restore recipe for {name}
+                          Unarchive recipe for {name}
                         </button>
                       </p>
                     )}

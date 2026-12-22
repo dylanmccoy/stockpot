@@ -717,7 +717,7 @@ export function ConversionReview({
       // A closed review shows its saved draft, which would hide what was typed here.
       setReview({ ...review, generation: next.generation, local: next.local });
       setError(
-        `This review was ${next.state} elsewhere. Your unsaved edits are still shown. Copy what you need, ` +
+        `This draft was ${next.state} elsewhere. Your unsaved edits are still shown. Copy what you need, ` +
           "then open the recipe again.",
       );
       return;
@@ -841,7 +841,7 @@ export function ConversionReview({
     if (decision !== "approve") {
       setStatus(
         decision === "reject"
-          ? "Proposal rejected. The recipe is unchanged."
+          ? "Draft rejected. The recipe is unchanged."
           : "Draft cancelled. The recipe is unchanged.",
       );
       return;
@@ -853,7 +853,7 @@ export function ConversionReview({
       if (saved) onApproved(saved);
     } catch {
       setError(
-        "The recipe was saved but could not be reloaded. Close the review to reload it.",
+        "The recipe was saved but could not be reloaded. Close the engineering conversion to reload it.",
       );
     }
   }
@@ -901,7 +901,7 @@ export function ConversionReview({
   const originOf = (item: Conversion) =>
     reviews.find((other) => other.id === item.origin_conversion_id);
   const reviewName = (item: Conversion) =>
-    `Revision ${item.provenance.revision_number} · ${item.state}` +
+    `Revision ${item.provenance.revision_number} · ${item.state === "review" ? "draft" : item.state}` +
     (item.provenance.exchange_id ? " · from a pasted response" : "") +
     (item.origin_conversion_id
       ? ` · carried from revision ${originOf(item)?.provenance.revision_number ?? "?"}`
@@ -925,13 +925,13 @@ export function ConversionReview({
     <section aria-label="Engineering conversion" className="conversion-review">
       <h2>Convert {recipe.document.title}</h2>
       <button type="button" onClick={onClose}>
-        Close review
+        Close engineering conversion
       </button>
       {error && <p role="alert">{error}</p>}
       {status && <p role="status">{status}</p>}
       {(reviews.length > 1 || (!review && reviews.length > 0)) && (
-        <nav aria-label="Reviews of this recipe">
-          <h3>Reviews of this recipe</h3>
+        <nav aria-label="Conversion drafts of this recipe">
+          <h3>Conversion drafts of this recipe</h3>
           <ul>
             {reviews.map((item) => (
               <li key={item.id}>
@@ -958,7 +958,7 @@ export function ConversionReview({
       )}
       {loaded && !review && (
         <>
-          {ended && <p>The last review was {ended}.</p>}
+          {ended && <p>The last draft was {ended}.</p>}
           <p>
             Draft engineering actions against revision {recipe.number}. The
             recipe changes only when you approve.
@@ -1019,8 +1019,8 @@ export function ConversionReview({
           )}
           <p>
             {closed
-              ? "Review " + review.state + " · read only"
-              : "Draft in review · saved version " + review.version}
+              ? "Draft " + review.state + " · read only"
+              : "Draft · saved version " + review.version}
           </p>
           {closed && (
             <button type="button" onClick={() => open(null)}>
@@ -1039,7 +1039,7 @@ export function ConversionReview({
           )}
           {review.origin_conversion_id && (
             <p>
-              Corrections carried from the review of revision{" "}
+              Corrections carried from the draft of revision{" "}
               {originOf(review)?.provenance.revision_number ?? "unknown"}.{" "}
               <button
                 type="button"
@@ -1052,7 +1052,7 @@ export function ConversionReview({
                   })
                 }
               >
-                Open the original review
+                Open the original draft
               </button>
             </p>
           )}
@@ -1085,7 +1085,7 @@ export function ConversionReview({
                 open(next);
                 setError("");
                 setStatus(
-                  "Opened a new draft on the latest revision. The earlier review is unchanged.",
+                  "Opened a new draft on the latest revision. The earlier draft is unchanged.",
                 );
               }}
             />
@@ -1355,8 +1355,8 @@ export function ConversionReview({
           )}
           <RelinkWarnings uses={review.unlinked_components} />
           {closed ? (
-            <section aria-label="Proposal">
-              <h3>Proposal</h3>
+            <section aria-label="Final actions">
+              <h3>Final actions</h3>
               <EngineeringSummary document={review.document} />
             </section>
           ) : (
@@ -1373,8 +1373,8 @@ export function ConversionReview({
                   ])
                 }
               />
-              <section aria-label="Proposal">
-                <h3>Proposal</h3>
+              <section aria-label="Draft actions">
+                <h3>Draft actions</h3>
                 <EngineeringEditor
                   document={document}
                   flags={dirty ? [] : review.warnings}
@@ -1458,7 +1458,7 @@ export function ConversionReview({
                 type="button"
                 onClick={() => void run(() => decide("reject"))}
               >
-                Reject proposal
+                Reject draft
               </button>
               <button
                 type="button"

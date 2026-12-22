@@ -11,16 +11,16 @@ export function VerticalStages(props: EngineeringReadingProps) {
     (a, b) => a - b,
   );
   return (
-    <section aria-label="Vertical stages" className="vertical-stages">
-      <h3>Vertical stages</h3>
+    <section aria-label="Vertical phases" className="vertical-stages">
+      <h3>Vertical phases</h3>
       {scaled && <p>Amounts for scale {scale ?? "1"}.</p>}
       {stages.map((column) => (
         <section
           key={column}
-          aria-label={"Stage " + (column + 1)}
+          aria-label={"Phase " + (column + 1)}
           className="vertical-stage"
         >
-          <h4>Stage {column + 1}</h4>
+          <h4>Phase {column + 1}</h4>
           {r
             .layout!.actions.filter((s) => s.column === column)
             .flatMap((s) => s.actionIds)
