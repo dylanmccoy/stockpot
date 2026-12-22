@@ -795,3 +795,222 @@ def test_requests_hold_only_page_text(bench, tmp_path, monkeypatch):
     for private in (sealed["input_sha256"], sealed["input_path"], "Sealed Garlic Pasta", "Boil pasta"):
         assert private not in stored
     assert '"expected"' not in bench.alice.get(f"{RUNS}/{run_id}").text
+
+
+# --- Identity, timing and comparison ----------------------------------------------
+
+def reported(alias="Qwen", **times):
+    return {"resolved_model": alias, "provenance": {"model_alias": alias, "artifact_fingerprint": "sha256:abc"},
+            **times}
+
+
+def test_reported_identity_is_not_execution(bench):
+    run_id = bench.start(repetitions=1)
+    view = bench.drive(run_id, lambda number: bench.answer(number, **reported()))
+
+    identity = view["queued"]["identity"]
+    assert identity["requested"] == {"model_policy": "default", "priority": 0}
+    assert identity["reported_models"] == ["Qwen"] and identity["fingerprints"] == ["sha256:abc"]
+    assert identity["executed_model"] is None and identity["exact"]["supported"] is False
+    assert [r["code"] for r in identity["exact"]["reasons"]] == ["selection_not_enforced", "fingerprint_unverified"]
+    assert view["queued"]["attempts"][0]["identity"] == {
+        "requested": {"model_policy": "default", "priority": 0}, "reported_model": "Qwen",
+        "fingerprint": "sha256:abc", "executed_model": None}
+
+    def substituted(number):
+        bench.answer(number, **{**reported(), "resolved_model": "Llama"})
+
+    swapped = bench.drive(bench.start(repetitions=1), substituted)
+    assert swapped["state"] == "failed"
+    assert {a["error"]["code"] for a in swapped["queued"]["attempts"]} == {"model_substituted"}
+    assert all(a["outcome"] is None for a in swapped["queued"]["attempts"])
+    assert "model_substituted" in [r["code"] for r in swapped["queued"]["identity"]["exact"]["reasons"]]
+
+    # `auto` permits another model, and two reported ones are called out.
+    names = iter(["Qwen", "Llama", "Llama"])
+    mixed = bench.drive(bench.start(repetitions=1, model_policy="auto"),
+                        lambda number: bench.answer(number, **reported(next(names))))
+    assert mixed["state"] == "complete"
+    assert "mixed_models" in [r["code"] for r in mixed["queued"]["identity"]["exact"]["reasons"]]
+    assert bench.queue.submissions[-1]["model_policy"] == {"mode": "auto"}
+
+
+def timed_run(bench, wait_factor):
+    """Six jobs that wait 1,000 to 6,000 seconds (times a factor) and compute 10 to 60 seconds."""
+    run_id = bench.start()
+    count = iter(range(1, 7))
+
+    def answer(number):
+        step = next(count)
+        start = step * 1000 * wait_factor
+        bench.answer(number, created_at=0, started_at=start, finished_at=start + step * 10)
+
+    return bench.drive(run_id, answer)["queued"]["measurements"]
+
+
+def test_timing_calls_and_failures_are_separate(bench):
+    first, slower = timed_run(bench, 1), timed_run(bench, 10)
+    assert first["active"] == slower["active"] == {"known": 6, "unknown": 0, "median": 35.0, "p95": 60.0}
+    assert first["queue"] == {"known": 6, "unknown": 0, "median": 3500.0, "p95": 6000.0}
+    assert slower["queue"]["median"] == 35000.0
+    assert (first["calls"], first["failures"]) == (6, 0)
+
+    run_id = bench.start(repetitions=1)
+    bench.queue.lose_acknowledgement = True
+    bench.tick()
+    bench.queue.lose_acknowledgement = False
+    bench.resolve(run_id, bench.queued(run_id)["attention"]["attempt_id"], "resubmit")
+    failing = iter([False, True, False])
+
+    def answer(number):
+        if next(failing):
+            bench.queue.job(number).update(status="failed")
+        else:
+            bench.answer(number)
+
+    worker = bench.worker()
+    bench.tick(worker)
+    bench.queue.job(-2)["status"] = "lost"  # The first, unacknowledged copy never answers.
+    for _ in range(10):
+        for number in bench.waiting():
+            answer(number)
+        bench.tick(worker)
+    measurements = bench.queued(run_id)["measurements"]
+    assert (measurements["calls"], measurements["failures"], measurements["independent"]) == (4, 1, 2)
+    # No times were reported, so none is known.
+    assert measurements["active"] == {"known": 0, "unknown": 2, "median": None, "p95": None}
+
+
+@pytest.mark.parametrize("extra, seconds", [
+    ({"attempts": 2, "started_at": 0, "finished_at": 1020, "attempt_history": [
+        {"started_at": 0, "ended_at": 300}, {"started_at": 900, "ended_at": 1020}]}, 420.0),
+    ({"attempts": 2, "started_at": 0, "finished_at": 1020}, None),
+    ({"attempts": 1, "started_at": 0, "finished_at": 1020}, 1020.0),
+    ({"started_at": 0, "finished_at": 1020, "attempt_history": [{"started_at": 0, "ended_at": None}]}, None),
+    ({"started_at": 0, "finished_at": 1020, "attempt_history": [{"started_at": 300, "ended_at": 0}]}, None),
+    ({"started_at": 0, "finished_at": 1020, "attempt_history": ["bad"]}, None),
+])
+def test_active_time_uses_intervals(bench, extra, seconds):
+    run_id = bench.start(repetitions=1)
+    bench.tick()
+    bench.answer(0, created_at=0, **extra)
+    bench.tick()
+
+    queued = bench.queued(run_id)
+    attempt = queued["attempts"][0]
+    assert (attempt["state"], attempt["active_seconds"]) == ("complete", seconds)
+    assert attempt["queue_seconds"] == 0.0
+
+
+def test_preempted_job_seen_returning_to_the_queue_is_unknown(bench):
+    run_id = bench.start(repetitions=1)
+    bench.tick()
+    bench.queue.job(0)["status"] = "running"
+    bench.tick()
+    bench.queue.job(0)["status"] = "queued"
+    bench.tick()
+    bench.answer(0, created_at=0, started_at=0, finished_at=900)
+    bench.tick()
+
+    assert bench.attempts(run_id)[0]["active_seconds"] is None
+
+
+def test_changed_pass_marks_one_case(bench):
+    number_of = iter(range(6))
+
+    def answer(number):
+        # The first case loses an ingredient on the second pass only.
+        content = answer_to(bench.queue.job(number)["body"], without=(4,) if next(number_of) == 3 else ())
+        bench.answer(number, content)
+
+    view = bench.drive(bench.start(), answer)
+
+    assert [case["consistency"] for case in view["queued"]["cases"]] == ["changed", "same", "same"]
+    assert [case["independent"] for case in view["queued"]["cases"]] == [2, 2, 2]
+
+
+def test_compares_runs_pass_by_pass(bench):
+    first = bench.drive(bench.start())["run_id"]
+    bench.clock.advance(1)
+    number_of = iter(range(6))
+
+    def answer(number):
+        content = answer_to(bench.queue.job(number)["body"], without=(4,) if next(number_of) == 3 else ())
+        bench.answer(number, content, **reported())
+
+    second = bench.drive(bench.start(), answer)["run_id"]
+
+    comparison = bench.read(second, compare_to=first)["comparison"]
+
+    assert (comparison["status"], comparison["passes_compared"]) == ("compared", 2)
+    assert comparison["result"]["changed_cases"] == ["rep_jsonld_soup"]
+    soup, squash, toast = comparison["cases"]
+    assert (soup["id"], soup["changed"], soup["repetition"]) == ("rep_jsonld_soup", True, 2)
+    assert soup["current"]["ingredient_recall"] == {"hits": 2, "total": 3, "value": 0.6667}
+    assert [(case["changed"], case["repetition"]) for case in (squash, toast)] == [(False, 1)] * 2
+    prior, current = (comparison["provenance"][side] for side in ("prior", "current"))
+    assert prior["workflow"] == current["workflow"] == CONSTRAINED
+    assert prior["versions"] == current["versions"] and prior["kind"] == "queued"
+    assert prior["identity"]["requested"] == current["identity"]["requested"]
+    assert (prior["identity"]["reported_models"], current["identity"]["reported_models"]) == ([], ["Qwen"])
+
+    # An offline run is one pass, and an unfinished run has nothing to compare.
+    offline = bench.alice.post(RUNS, json={"operation_id": "offline", "manifest_id": "three",
+                                           "baseline": "platform_cards"}).json()["run_id"]
+    mixed = bench.read(offline, compare_to=second)["comparison"]
+    assert (mixed["status"], mixed["passes_compared"]) == ("compared", 1)
+    assert mixed["provenance"]["current"] == {
+        "kind": "offline", "workflow": "platform_cards", "identity": None,
+        "versions": bench.read(offline)["manifest"]["versions"]}
+    waiting = bench.start()
+    assert bench.read(waiting, compare_to=second)["comparison"]["reason"] == "current_not_complete"
+
+    failed_one = iter([True] + [False] * 5)
+    partial = bench.drive(waiting, lambda number: (
+        bench.queue.job(number).update(status="failed") if next(failed_one) else bench.answer(number)))["run_id"]
+    unanswered = bench.read(partial, compare_to=first)["comparison"]["cases"][0]
+    assert (unanswered["current"]["passed"], unanswered["current"]["ingredient_recall"]) == (
+        None, {"hits": 0, "total": 0, "value": None})
+
+
+# --- Restart and restore ----------------------------------------------------------
+
+def test_restart_and_restore_keep_runs(tmp_path, queue, clock, monkeypatch):
+    monkeypatch.setattr(evaluation_queue, "now", clock)
+    manifest(tmp_path, monkeypatch, "three", CASES)
+    path = tmp_path / "platform.sqlite"
+    tables = ("evaluation_runs", "evaluation_cases", "evaluation_attempts", "owned_jobs")
+    with fixtures.installation(path, inference=Provider(queue.url)) as platform:
+        bench = Bench(platform, queue, clock)
+        complete = bench.drive(bench.start(repetitions=1))["run_id"]
+        failed = bench.drive(bench.start(repetitions=1),
+                             lambda number: bench.queue.job(number).update(status="failed"))["run_id"]
+        cancelled = bench.start(repetitions=1)
+        bench.cancel(cancelled)
+        running = bench.start(repetitions=1)
+        bench.tick()
+        pending = bench.start(repetitions=1)
+        kept = [bench.rows(f"SELECT * FROM {table} ORDER BY rowid") for table in tables]
+        views = {run_id: bench.read(run_id) for run_id in (complete, failed, cancelled, running, pending)}
+    assert [view["state"] for view in views.values()] == ["complete", "failed", "cancelled", "running", "pending"]
+
+    def reopened(where):
+        with fixtures.installation(where, inference=Provider(queue.url)) as platform:
+            alice = platform.login("alice")
+            engine = platform.app.state.engine
+            with read_transaction(engine) as connection:
+                assert kept == [[dict(row) for row in connection.execute(
+                    text(f"SELECT * FROM {table} ORDER BY rowid")).mappings()] for table in tables]
+            for run_id, view in views.items():
+                assert alice.get(f"{RUNS}/{run_id}").json() == view
+
+    reopened(path)
+    _, restored = fixtures.restore_backup(path, tmp_path / "restored.sqlite")
+    reopened(tmp_path / "restored.sqlite")
+
+    queue.requests.clear()
+    with fixtures.installation(tmp_path / "restored.sqlite", inference=Provider(queue.url)) as platform:
+        worker = Worker(platform.app.state.engine, Provider(queue.url), clock=clock)
+        clock.advance(120)
+        worker.tick()
+    assert queue.requests == [("GET", "/queue/jobs/job-7")]
