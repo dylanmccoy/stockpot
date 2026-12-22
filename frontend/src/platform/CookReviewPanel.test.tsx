@@ -1,14 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
+import { RequestError } from "./api";
 import { CookReviewPanel } from "./CookReviewPanel";
-import { request } from "./api";
-import type * as Api from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 
-vi.mock("./api", async (original) => ({
-  ...(await original<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 const review = {
   id: "review",
   revision_id: "revision",
@@ -46,18 +43,17 @@ const result = {
   retained: "",
 };
 beforeEach(() => {
-  vi.resetAllMocks();
   sessionStorage.setItem("platform-token", "token");
 });
 test("review records feedback and resets fields for the next cook", async () => {
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce(review)
     .mockResolvedValueOnce(result)
     .mockResolvedValueOnce(review);
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <CookReviewPanel
       recipeId="recipe"
       revision="revision"
@@ -66,7 +62,6 @@ test("review records feedback and resets fields for the next cook", async () => 
       choices={{ flour: ["choice", "food:flour"] }}
       disabled={false}
       onPropose={vi.fn()}
-      onUnauthorized={vi.fn()}
     />,
   );
   await user.click(screen.getByRole("button", { name: "Mark as cooked" }));
@@ -92,9 +87,9 @@ test("review records feedback and resets fields for the next cook", async () => 
 });
 
 test("an archived recipe can resume its pinned review without starting a new cook", async () => {
-  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce([review]);
+  request.mockResolvedValueOnce([]).mockResolvedValueOnce([review]);
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <CookReviewPanel
       recipeId="recipe"
       revision="revision"
@@ -103,7 +98,6 @@ test("an archived recipe can resume its pinned review without starting a new coo
       choices={{ flour: ["choice", "food:flour"] }}
       disabled
       onPropose={vi.fn()}
-      onUnauthorized={vi.fn()}
     />,
   );
   const resume = await screen.findByRole("button", {
@@ -142,12 +136,12 @@ test("clears send empty string, results show before/after balances, and archived
     unresolved: [],
     rows: [{ ...review.rows[0], default_skip: true }],
   };
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([skippedReview])
     .mockResolvedValueOnce(resultWithChanges);
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <CookReviewPanel
       recipeId="recipe"
       revision="revision"
@@ -156,7 +150,6 @@ test("clears send empty string, results show before/after balances, and archived
       choices={{ flour: ["choice", "food:flour"] }}
       disabled
       onPropose={vi.fn()}
-      onUnauthorized={vi.fn()}
     />,
   );
   await user.click(
@@ -180,13 +173,10 @@ test("clears send empty string, results show before/after balances, and archived
 });
 
 test("surfaces load error and 401 unauthorized", async () => {
-  const onUnauthorized = vi.fn();
-  vi.mocked(request)
-    .mockRejectedValueOnce(
-      Object.assign(new Error("Unauthorized"), { status: 401 }),
-    )
+  request
+    .mockRejectedValueOnce(new RequestError("Unauthorized", 401))
     .mockResolvedValueOnce([]);
-  render(
+  const { signOut } = renderPanel(
     <CookReviewPanel
       recipeId="recipe"
       revision="revision"
@@ -195,17 +185,16 @@ test("surfaces load error and 401 unauthorized", async () => {
       choices={{ flour: ["choice", "food:flour"] }}
       disabled={false}
       onPropose={vi.fn()}
-      onUnauthorized={onUnauthorized}
     />,
   );
-  await waitFor(() => expect(onUnauthorized).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
 });
 
 test("surfaces non-401 history load error", async () => {
-  vi.mocked(request)
+  request
     .mockRejectedValueOnce(new Error("Network down"))
     .mockResolvedValueOnce([]);
-  render(
+  renderPanel(
     <CookReviewPanel
       recipeId="recipe"
       revision="revision"
@@ -214,7 +203,6 @@ test("surfaces non-401 history load error", async () => {
       choices={{ flour: ["choice", "food:flour"] }}
       disabled={false}
       onPropose={vi.fn()}
-      onUnauthorized={vi.fn()}
     />,
   );
   expect(await screen.findByRole("alert")).toHaveTextContent("Network down");
@@ -223,7 +211,7 @@ test("surfaces non-401 history load error", async () => {
 test("a rounded amount left alone records the exact one", async () => {
   const cups = "473176473/1000000";
   const row = { ...review.rows[0], unit: "ml", requested: cups };
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce({ ...review, rows: [row] })
@@ -234,7 +222,7 @@ test("a rounded amount left alone records the exact one", async () => {
       ],
     });
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <CookReviewPanel
       recipeId="recipe"
       revision="revision"
@@ -242,7 +230,6 @@ test("a rounded amount left alone records the exact one", async () => {
       version={0}
       choices={{}}
       disabled={false}
-      onUnauthorized={vi.fn()}
     />,
   );
   await user.click(screen.getByRole("button", { name: "Mark as cooked" }));

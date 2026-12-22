@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   readPrivateDraft,
   removePrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
-import { request, RequestError } from "./api";
+import { RequestError } from "./api";
 import { mergeValue, type DraftConflict } from "./draftMerge";
 import { exact, readable } from "./readableAmount";
+import { usePanelRequest } from "./usePanelRequest";
 
 export type GroceryLine = {
   id: string;
@@ -84,11 +85,9 @@ function editsFor(draft: GroceryDraft): Record<string, Edit> {
 export function GroceryDraftPanel({
   initial,
   onClose,
-  onUnauthorized,
 }: {
   initial: GroceryDraft;
   onClose: () => void;
-  onUnauthorized: () => void;
 }) {
   const [token] = useState(() => sessionStorage.getItem("platform-token"));
   const scope = "grocery:" + initial.id;
@@ -108,8 +107,14 @@ export function GroceryDraftPanel({
     restored && restored.revision !== String(initial.version) ? initial : null,
   );
   const [stale, setStale] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const {
+    read,
+    write,
+    run: runOnce,
+    busy,
+    error,
+    setError,
+  } = usePanelRequest();
   const [notice, setNotice] = useState("");
   const [conflicts, setConflicts] = useState<DraftConflict[]>(
     () => restored?.value.conflicts ?? [],
@@ -118,7 +123,6 @@ export function GroceryDraftPanel({
   const [received, setReceived] = useState<Record<string, string>>(
     () => restored?.value.received ?? {},
   );
-  const pending = useRef<{ signature: string; id: string } | null>(null);
   useEffect(() => {
     if (!token || token !== sessionStorage.getItem("platform-token")) return;
     const revision = String(draft.version);
@@ -141,32 +145,18 @@ export function GroceryDraftPanel({
     setEdits((old) => ({ ...old, [id]: { ...old[id], ...patch } }));
     setNotice("");
   }
-  function operation(body: unknown) {
-    const signature = JSON.stringify(body);
-    if (!pending.current || pending.current.signature !== signature)
-      pending.current = { signature, id: crypto.randomUUID() };
-    return pending.current.id;
-  }
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      await action();
-    } catch (e) {
-      if (
-        e instanceof RequestError &&
-        e.status === 401 &&
-        token === sessionStorage.getItem("platform-token")
-      )
-        onUnauthorized();
-      if (e instanceof RequestError && e.status === 409) setStale(true);
-      setError(e instanceof Error ? e.message : "Grocery draft failed");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const run = (action: () => Promise<void>) =>
+    runOnce(async () => {
+      setNotice("");
+      try {
+        await action();
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 409) setStale(true);
+        throw e;
+      }
+    });
+  /** Forgets this tab's draft once a save has replaced it. */
+  const forget = () => removePrivateDraft(scope, String(draft.version));
   async function save() {
     const lines = draft.lines.map((line) => {
       const e = edits[line.id];
@@ -193,14 +183,13 @@ export function GroceryDraftPanel({
             : null,
       };
     });
-    const body = { version: draft.version, lines };
-    const next = await request<GroceryDraft>("/groceries/" + draft.id, "PUT", {
-      ...body,
-      operation_id: operation(["save", body]),
-    });
-    if (token !== sessionStorage.getItem("platform-token")) return;
-    removePrivateDraft(scope, String(draft.version));
-    pending.current = null;
+    const next = await write<GroceryDraft>(
+      "/groceries/" + draft.id,
+      "PUT",
+      { version: draft.version, lines },
+      forget,
+    );
+    if (!next) return;
     setDraft(next);
     setEdits(editsFor(next));
     setReceived({});
@@ -266,17 +255,16 @@ export function GroceryDraftPanel({
             amount: exact(value, outstandingAmount(line), line.unit),
           };
     });
-    const body = { version: draft.version, lines };
-    const next = await request<
+    const next = await write<
       GroceryDraft & { skipped?: Array<{ food: string; reason: string }> }
-    >("/groceries/" + draft.id + "/receive", "POST", {
-      ...body,
-      operation_id: operation(["receive", body]),
-    });
-    if (token !== sessionStorage.getItem("platform-token")) return;
+    >(
+      "/groceries/" + draft.id + "/receive",
+      "POST",
+      { version: draft.version, lines },
+      forget,
+    );
+    if (!next) return;
     const skipped = next.skipped ?? [];
-    removePrivateDraft(scope, String(draft.version));
-    pending.current = null;
     setDraft(next);
     setEdits(editsFor(next));
     setReceived({});
@@ -290,20 +278,19 @@ export function GroceryDraftPanel({
     );
   }
   async function remove() {
-    const body = { version: draft.version };
-    await request("/groceries/" + draft.id, "DELETE", {
-      ...body,
-      operation_id: operation(["delete", body]),
-    });
-    if (token !== sessionStorage.getItem("platform-token")) return;
-    removePrivateDraft(scope, String(draft.version));
-    pending.current = null;
+    const done = await write(
+      "/groceries/" + draft.id,
+      "DELETE",
+      { version: draft.version },
+      forget,
+    );
+    if (!done) return;
     onClose();
   }
   async function reload() {
-    const next = await request<GroceryDraft>("/groceries/" + draft.id);
-    if (token !== sessionStorage.getItem("platform-token")) return;
-    removePrivateDraft(scope, String(draft.version));
+    const next = await read<GroceryDraft>("/groceries/" + draft.id);
+    if (!next) return;
+    forget();
     setDraft(next);
     setEdits(editsFor(next));
     setReceived({});
@@ -395,7 +382,6 @@ export function GroceryDraftPanel({
               setEdits(merged);
               setConflicts(found);
               setReceived({});
-              pending.current = null;
               setDraft(latest);
               setLatest(null);
               setStale(false);
@@ -428,11 +414,8 @@ export function GroceryDraftPanel({
             type="button"
             onClick={() =>
               void run(async () => {
-                const next = await request<GroceryDraft>(
-                  "/groceries/" + draft.id,
-                );
-                if (token === sessionStorage.getItem("platform-token"))
-                  setLatest(next);
+                const next = await read<GroceryDraft>("/groceries/" + draft.id);
+                if (next) setLatest(next);
               })
             }
           >

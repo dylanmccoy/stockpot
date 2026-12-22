@@ -165,3 +165,28 @@ it("keeps a key the caller stored", async () => {
   await result.current.write("/a", "PUT", { operation_id: "stored" });
   expect(calls[0].body).toEqual({ operation_id: "stored" });
 });
+
+it("reports an acknowledged save to a panel that has closed", async () => {
+  const wait = deferred<unknown>();
+  serve({ "PUT /a": () => wait.promise });
+  const { result, unmount } = panel();
+  const onSaved = vi.fn();
+  const answer = result.current.write("/a", "PUT", {}, onSaved);
+  unmount();
+  wait.resolve({ version: 2 });
+  expect(await answer).toBeNull();
+  expect(onSaved).toHaveBeenCalledWith({ version: 2 });
+});
+
+it("reports no save after a refusal or a changed sign-in", async () => {
+  const wait = deferred<unknown>();
+  serve({ "PUT /a": inTurn(refuse(409), () => wait.promise) });
+  const { result } = panel();
+  const onSaved = vi.fn();
+  await result.current.write("/a", "PUT", {}, onSaved).catch(() => undefined);
+  const answer = result.current.write("/a", "PUT", {}, onSaved);
+  sessionStorage.setItem("platform-token", "bob");
+  wait.resolve({});
+  await answer;
+  expect(onSaved).not.toHaveBeenCalled();
+});

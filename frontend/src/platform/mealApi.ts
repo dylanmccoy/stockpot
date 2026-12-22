@@ -1,5 +1,3 @@
-import { request } from "./api";
-
 export type MealSelection = {
   choice_id: string;
   explicit?: boolean;
@@ -62,6 +60,3 @@ export const planOf = ({ name, multiplier, dishes }: MealPlan): MealPlan => ({
     }),
   ),
 });
-
-export const reviewPlan = (multiplier: string, dishes: MealDish[]) =>
-  request<Review>("/meals/review", "POST", { multiplier, dishes });

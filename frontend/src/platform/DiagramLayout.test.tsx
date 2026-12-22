@@ -1,20 +1,15 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import { request, RequestError, type Recipe } from "./api";
-import type * as Api from "./api";
+import { RequestError, type Recipe } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 import { LayoutDiscards } from "./DiagramLayout";
 import { alice, pancakes, withAction, without } from "./placements.fixture";
 import { RecipeFormat } from "./RecipeFormat";
 import type { StoredLayout } from "./useDiagramLayout";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const request = scripted();
+beforeEach(() => {});
 
 const recipe = (
   id = "r1",
@@ -52,7 +47,7 @@ function server(initial: Partial<StoredLayout> = {}) {
     saveFailures: [] as unknown[],
     loadFailures: [] as unknown[],
   };
-  vi.mocked(request).mockImplementation(async (path, method, body) => {
+  request.mockImplementation(async (path, method, body) => {
     if (path.startsWith("/preferences/recipe-view"))
       return { version: 1, format: "engineering", effective: "engineering" };
     if (path.endsWith("/cook-plan")) return { revision_id: "rev1" };
@@ -83,14 +78,14 @@ function server(initial: Partial<StoredLayout> = {}) {
 }
 
 const view = (props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) => (
-  <RecipeFormat recipe={recipe()} onUnauthorized={() => {}} {...props}>
+  <RecipeFormat recipe={recipe()} {...props}>
     {() => <p>Prose</p>}
   </RecipeFormat>
 );
 
 async function open(props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) {
   const user = userEvent.setup();
-  const rendered = render(view(props));
+  const rendered = renderPanel(view(props));
   await user.click(
     await screen.findByRole("button", { name: "Adjust layout" }),
   );
@@ -194,7 +189,7 @@ test("a typed width applies on Enter and a narrow one is refused", async () => {
 test("the saved layout survives switching format and layout", async () => {
   server({ version: 1, source_revision: "rev1", ...alice() });
   const user = userEvent.setup();
-  render(view());
+  renderPanel(view());
   await waitFor(() => expect(rowText()[0]).toBe("lane"));
   await user.click(button("Vertical"));
   await user.click(button("Traditional"));
@@ -217,7 +212,7 @@ test("the saved layout survives switching format and layout", async () => {
 
 test("kitchen view draws the saved layout without its controls", async () => {
   server({ version: 1, source_revision: "rev1", ...alice() });
-  render(view({ kitchen: true }));
+  renderPanel(view({ kitchen: true }));
   await waitFor(() => expect(rowText()[0]).toBe("lane"));
   expect(screen.queryByRole("button", { name: "Adjust layout" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Arrange diagram" })).toBeNull();
@@ -350,7 +345,7 @@ test("a layout that cannot load shows the automatic diagram and a retry", async 
   const state = server();
   state.loadFailures.push(new RequestError("Down", 500));
   const user = userEvent.setup();
-  const { rerender } = render(view());
+  const { rerender } = renderPanel(view());
   // Said with the panel closed, and in kitchen view, where the diagram is read.
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Your saved layout could not load, so the automatic layout is shown.",
@@ -384,8 +379,8 @@ test("an unsaved arrangement and a late reply stay with their recipe", async () 
   const { user, rerender } = await open();
   await user.click(button("Move branch Whisk dry up"));
   let finish!: (value: unknown) => void;
-  const real = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementation((path, method, body) =>
+  const real = request.getMockImplementation()!;
+  request.mockImplementation((path, method, body) =>
     method === "PUT"
       ? new Promise((resolve) => (finish = resolve))
       : real(path, method, body),
@@ -405,22 +400,12 @@ test("the editor previews the placements a draft leaves out", async () => {
     ...alice(),
     labels: { heat: "Heat pan" },
   });
-  const { rerender } = render(
-    <LayoutDiscards
-      recipeId="r1"
-      document={pancakes()}
-      onUnauthorized={() => {}}
-    />,
+  const { rerender } = renderPanel(
+    <LayoutDiscards recipeId="r1" document={pancakes()} />,
   );
   await act(async () => {});
   expect(screen.queryByRole("status")).toBeNull();
-  rerender(
-    <LayoutDiscards
-      recipeId="r1"
-      document={without("heat")}
-      onUnauthorized={() => {}}
-    />,
-  );
+  rerender(<LayoutDiscards recipeId="r1" document={without("heat")} />);
   expect(screen.getByRole("status")).toHaveTextContent(
     "Saving this recipe leaves out these diagram placements: Heat pan · row position and stage width.",
   );
@@ -429,8 +414,8 @@ test("the editor previews the placements a draft leaves out", async () => {
 /** Hold the next save open, so the test chooses when and how it ends. */
 function holdSaves() {
   const held: { fail: (error: unknown) => void } = { fail: () => {} };
-  const real = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementationOnce(
+  const real = request.getMockImplementation()!;
+  request.mockImplementationOnce(
     (path, method, body) =>
       new Promise((_, reject) => {
         void real(path, method, body);
@@ -551,9 +536,9 @@ test("a move refused twice does not take focus back later", async () => {
 /** Hold the next request of one method open until the test answers it. */
 function holdReply(method: "GET" | "PUT", pathStart: string) {
   const held: { answer: (value: unknown) => void } = { answer: () => {} };
-  const real = vi.mocked(request).getMockImplementation()!;
+  const real = request.getMockImplementation()!;
   let waiting = true;
-  vi.mocked(request).mockImplementation((path, sent = "GET", body) => {
+  request.mockImplementation((path, sent = "GET", body) => {
     if (!waiting || sent !== method || !path.startsWith(pathStart))
       return real(path, sent, body);
     waiting = false;
@@ -566,7 +551,7 @@ test("a layout reply for another account changes nothing", async () => {
   server();
   sessionStorage.setItem("platform-token", "alice");
   const held = holdReply("GET", "/preferences/diagram-layout");
-  render(view());
+  renderPanel(view());
   await screen.findByRole("table");
   sessionStorage.setItem("platform-token", "bob");
   await act(async () => held.answer(stored({ version: 1, ...alice() })));
@@ -596,15 +581,10 @@ test("a save reply that arrives after a new revision is drawn for that revision"
 test("the editor preview signs out when the session has ended", async () => {
   const state = server();
   state.loadFailures.push(new RequestError("Signed out", 401));
-  const onUnauthorized = vi.fn();
-  render(
-    <LayoutDiscards
-      recipeId="r1"
-      document={pancakes()}
-      onUnauthorized={onUnauthorized}
-    />,
+  const { signOut } = renderPanel(
+    <LayoutDiscards recipeId="r1" document={pancakes()} />,
   );
-  await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+  await waitFor(() => expect(signOut).toHaveBeenCalled());
 });
 
 test("moving back to what was saved is not an unsaved change", async () => {

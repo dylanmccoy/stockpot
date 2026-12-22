@@ -3,7 +3,7 @@
  * unsaved arrangement, and the writes that move one into the other.
  */
 import { useEffect, useRef, useState } from "react";
-import { request, RequestError, type Recipe } from "./api";
+import { RequestError, type Recipe } from "./api";
 import {
   automaticRows,
   fitLayout,
@@ -14,6 +14,7 @@ import {
   type Move,
   type SavedLayout,
 } from "./placements";
+import { usePanelRequest } from "./usePanelRequest";
 
 export type StoredLayout = SavedLayout & {
   recipe_id: string;
@@ -29,7 +30,6 @@ type Write = {
 
 export const layoutPath = (recipeId: string) =>
   "/preferences/diagram-layout?recipe_id=" + encodeURIComponent(recipeId);
-const token = () => sessionStorage.getItem("platform-token");
 const NONE: SavedLayout = { rows: [], widths: {} };
 
 const sameLayout = (a: SavedLayout, b: SavedLayout, automatic: string[]) =>
@@ -39,7 +39,7 @@ const sameLayout = (a: SavedLayout, b: SavedLayout, automatic: string[]) =>
   Object.keys(a.widths).length === Object.keys(b.widths).length &&
   Object.entries(a.widths).every(([id, width]) => b.widths[id] === width);
 
-export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
+export function useDiagramLayout(recipe: Recipe) {
   const document = recipe.document;
   const complete = !!document.engineering?.complete;
   const [loaded, setStored] = useState<StoredLayout | null>(null);
@@ -50,8 +50,8 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
   const [refusal, setRefusal] = useState("");
   const [conflict, setConflict] = useState<"layout" | "recipe" | null>(null);
   const [pending, setPending] = useState<Write | null>(null);
-  const unauthorized = useRef(onUnauthorized);
-  unauthorized.current = onUnauthorized;
+  // Each write keeps its own key, so a retry can be offered as a button.
+  const { read, write: put } = usePanelRequest();
   const revision = useRef(recipe.revision_id);
   revision.current = recipe.revision_id;
   // Counts the reader's changes, so a save knows whether more arrived behind it.
@@ -60,24 +60,21 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
   const generation = useRef(0);
   const guard = () => {
     const mine = generation.current;
-    const session = token();
-    return () => mine === generation.current && session === token();
+    return () => mine === generation.current;
   };
 
   function load() {
     const live = guard();
     setLoadFailed(false);
     /** Resolves true once the newest stored layout is on screen. */
-    return request<StoredLayout>(layoutPath(recipe.id)).then(
+    return read<StoredLayout>(layoutPath(recipe.id)).then(
       (next) => {
-        if (live()) setStored(next);
-        return live();
+        if (!next || !live()) return false;
+        setStored(next);
+        return true;
       },
-      (e: unknown) => {
-        if (!live()) return false;
-        if (e instanceof RequestError && e.status === 401)
-          unauthorized.current();
-        else setLoadFailed(true);
+      () => {
+        if (live()) setLoadFailed(true);
         return false;
       },
     );
@@ -94,13 +91,6 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
     setConflict(null);
     setPending(null);
   }, [recipe.id]);
-
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [],
-  );
 
   useEffect(() => {
     if (complete) void load();
@@ -160,20 +150,19 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
     setConflict(null);
     setPending(null);
     try {
-      const next = await request<StoredLayout>(
+      const next = await put<StoredLayout>(
         "/preferences/diagram-layout",
         "PUT",
         { ...write.body, operation_id: write.operation_id },
       );
-      if (!live()) return;
+      if (!next || !live()) return;
       setStored(next);
       // A change made while saving stays unsaved.
       if (edits.current === sentEdits) setArrangement(null);
       setMessage("Layout saved.");
     } catch (e) {
       if (!live()) return;
-      if (e instanceof RequestError && e.status === 401) unauthorized.current();
-      else if (e instanceof RequestError && e.status === 409) {
+      if (e instanceof RequestError && e.status === 409) {
         // Whatever the reader had arranged outranks what was sent, even a reset.
         setArrangement((now) => now ?? write.layout);
         const detail = e.detail as { message?: string } | undefined;

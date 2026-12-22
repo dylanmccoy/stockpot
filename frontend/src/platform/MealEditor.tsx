@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { request, RequestError, SessionChangedError, type Recipe } from "./api";
+import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { RequestError, type Recipe } from "./api";
 import {
   newDishId,
-  reviewPlan,
   type MealDish,
   type MealPlan,
   type MealSelection,
@@ -12,6 +17,7 @@ import {
   type ReviewedDish,
 } from "./mealApi";
 import * as drafts from "./mealDrafts";
+import { errorText, SignOutContext, usePanelRequest } from "./usePanelRequest";
 import "./MealEditor.css";
 
 type Change = {
@@ -31,11 +37,9 @@ const wording = (value: unknown) => {
 export function MealEditor({
   onClose,
   onOpenRecipe,
-  onUnauthorized,
 }: {
   onClose: () => void;
   onOpenRecipe: (id: string) => void;
-  onUnauthorized: () => void;
 }) {
   const [meals, setMeals] = useState<MealSummary[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -64,44 +68,29 @@ export function MealEditor({
   } | null>(null);
   const [replacing, setReplacing] = useState<string | null>(null);
   const [reviewRound, setReviewRound] = useState(0);
-  const [error, setError] = useState("");
+  const { read, write, run, busy, error, setError } = usePanelRequest();
+  const signOut = useContext(SignOutContext);
   // Kept apart from a refused save, which a later review must not erase.
   const [reviewError, setReviewError] = useState("");
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const restoreKeys = useRef<Record<string, string>>({});
-  const running = useRef(false);
   const mounted = useRef(true);
   const token = sessionStorage.getItem("platform-token");
 
   const current = () =>
     mounted.current && token === sessionStorage.getItem("platform-token");
-  function fail(e: unknown, report = setError) {
-    if (e instanceof SessionChangedError || !current()) return;
-    if (e instanceof RequestError && e.status === 401) onUnauthorized();
-    report(e instanceof Error ? e.message : "Request failed");
-  }
-  async function perform(action: () => Promise<void>) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
+  const perform = (action: () => Promise<void>) =>
+    run(async () => {
+      setMessage("");
       await action();
-    } catch (e) {
-      fail(e);
-    } finally {
-      running.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
+    });
+  const reviewPlan = (multiplier: string, dishes: MealDish[]) =>
+    read<Review>("/meals/review", { multiplier, dishes });
   async function load() {
     const [list, library] = await Promise.all([
-      request<MealSummary[]>("/meals"),
-      request<Recipe[]>("/recipes"),
+      read<MealSummary[]>("/meals"),
+      read<Recipe[]>("/recipes"),
     ]);
-    if (!current()) return;
+    if (!list || !library) return;
     setMeals(list);
     setRecipes(library);
   }
@@ -117,11 +106,10 @@ export function MealEditor({
     const after = saves !== seen.current;
     seen.current = saves;
     void load().catch((e) =>
-      fail(
-        e,
+      setError(
         after
-          ? () => setError("The meal was saved, but the list could not reload.")
-          : setError,
+          ? "The meal was saved, but the list could not reload."
+          : errorText(e),
       ),
     );
   }, [saves]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -150,7 +138,7 @@ export function MealEditor({
     let active = true;
     reviewPlan(draft.multiplier, draft.dishes)
       .then((result) => {
-        if (!active || !current()) return;
+        if (!active || !result) return;
         setReview({ plan, result });
         setKnown((before) => ({
           ...before,
@@ -159,7 +147,7 @@ export function MealEditor({
         setReviewError("");
       })
       .catch((e) => {
-        if (active) fail(e, setReviewError);
+        if (active) setReviewError(errorText(e));
       });
     return () => {
       active = false;
@@ -234,16 +222,16 @@ export function MealEditor({
   }
 
   async function compare(dish: ReviewedDish) {
-    const items = await request<Change[]>(
+    const items = await read<Change[]>(
       `/recipes/${dish.recipe_id}/compare?before=` +
         `${encodeURIComponent(dish.revision_id)}&after=${encodeURIComponent(dish.current!.revision_id)}`,
     );
-    if (current()) setChanges({ dish: dish.id, items });
+    if (items) setChanges({ dish: dish.id, items });
   }
   async function accept(dish: MealDish, state: ReviewedDish) {
     const moved = { ...dish, revision_id: state.current!.revision_id };
     const result = await reviewPlan("1", [{ ...moved, factor: "1" }]);
-    if (!current()) return;
+    if (!result) return;
     const gone = result.dishes[0].incompatible;
     updateDish(dish.id, {
       revision_id: moved.revision_id,
@@ -264,18 +252,14 @@ export function MealEditor({
       );
   }
   async function restore(state: ReviewedDish) {
-    const revision = state.current!.revision_id;
-    const key = (restoreKeys.current[state.recipe_id + revision] ??=
-      crypto.randomUUID());
-    await request(`/recipes/${state.recipe_id}/unarchive`, "POST", {
-      operation_id: key,
-      base_revision: revision,
-    });
-    delete restoreKeys.current[state.recipe_id + revision];
-    if (current()) {
-      setReviewRound((n) => n + 1);
-      await load();
-    }
+    const restored = await write(
+      `/recipes/${state.recipe_id}/unarchive`,
+      "POST",
+      { base_revision: state.current!.revision_id },
+    );
+    if (!restored) return;
+    setReviewRound((n) => n + 1);
+    await load();
   }
 
   async function save(asCopy: boolean) {
@@ -285,7 +269,9 @@ export function MealEditor({
     try {
       await drafts.save(openKey, asCopy);
     } catch (e) {
-      return fail(e, () => {});
+      // The draft holds the reason. Meals save apart, so this takes no lock.
+      if (e instanceof RequestError && e.status === 401 && current()) signOut();
+      return;
     }
     if (!current()) return;
     // The meal reaches the list even when another screen is showing.
@@ -368,7 +354,7 @@ export function MealEditor({
           disabled={busy}
           onClick={() => {
             show();
-            void load().catch((e) => fail(e));
+            void load().catch((e) => setError(errorText(e)));
           }}
         >
           All meals

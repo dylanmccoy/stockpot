@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -7,14 +7,10 @@ import {
   ComponentSummary,
   type LinkState,
 } from "./ComponentLinks";
-import { request, type Document, type Recipe } from "./api";
-import type * as Api from "./api";
+import { RequestError, type Document, type Recipe } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 
-// Keep RequestError real: a failed request is told apart from a lost sign-in with it.
-vi.mock("./api", async (original) => ({
-  ...(await original<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 
 const output = {
   id: "o",
@@ -95,8 +91,7 @@ beforeEach(() => {
   sessionStorage.setItem("platform-token", "alice");
   states = [unchanged];
   parents = [];
-  vi.mocked(request).mockReset();
-  vi.mocked(request).mockImplementation((async (path: string) => {
+  request.mockImplementation(async (path) => {
     if (path === "/recipes")
       return [
         sauce,
@@ -118,7 +113,7 @@ beforeEach(() => {
     if (path.startsWith("/catalog/search"))
       return [{ id: "food:tomato", name: "Tomato paste", form: "" }];
     throw new Error("Unexpected request " + path);
-  }) as typeof request);
+  });
 });
 
 let saved: Document;
@@ -143,7 +138,7 @@ function Editor({ initial }: { initial: Document }) {
 
 test("sets an output with its yield and household food", async () => {
   const user = userEvent.setup();
-  render(<Editor initial={parentDocument} />);
+  renderPanel(<Editor initial={parentDocument} />);
   await user.click(screen.getByRole("button", { name: "Add output" }));
   await user.type(screen.getByLabelText("Output label"), "Lasagna tray");
   expect(saved.outputs).toEqual([
@@ -172,7 +167,7 @@ test("sets an output with its yield and household food", async () => {
 
 test("links a saved output, offering neither this recipe nor an archived one", async () => {
   const user = userEvent.setup();
-  render(<Editor initial={parentDocument} />);
+  renderPanel(<Editor initial={parentDocument} />);
   await user.click(screen.getByRole("button", { name: "Link a saved recipe" }));
   const picker = await screen.findByLabelText("Recipe to link");
   expect(
@@ -200,7 +195,7 @@ test("links a saved output, offering neither this recipe nor an archived one", a
 test("compares revisions side by side and accepts the current one only when asked", async () => {
   states = [changed];
   const user = userEvent.setup();
-  render(<Editor initial={{ ...parentDocument, components: [use] }} />);
+  renderPanel(<Editor initial={{ ...parentDocument, components: [use] }} />);
   const before = await screen.findByRole("region", {
     name: "Last reviewed revision",
   });
@@ -221,7 +216,7 @@ test("compares revisions side by side and accepts the current one only when aske
 test("relinks an imported use without giving it a new identity", async () => {
   states = [{ id: "u", flags: ["unlinked"], reviewed: null, current: null }];
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <Editor
       initial={{
         ...parentDocument,
@@ -244,14 +239,14 @@ test("relinks an imported use without giving it a new identity", async () => {
 
 test("ignores a review that arrives after a newer one", async () => {
   let finish!: (value: LinkState[]) => void;
-  vi.mocked(request).mockImplementationOnce(
+  request.mockImplementationOnce(
     (() =>
       new Promise<LinkState[]>((resolve) => {
         finish = resolve;
       })) as unknown as typeof request,
   );
   const user = userEvent.setup();
-  render(<Editor initial={{ ...parentDocument, components: [use] }} />);
+  renderPanel(<Editor initial={{ ...parentDocument, components: [use] }} />);
   states = [{ ...unchanged, flags: ["incompatible"] }];
   await user.type(screen.getByLabelText("Required unit"), "x");
   expect(
@@ -267,7 +262,7 @@ test("shows the linked method and opens the child without editing", async () => 
   states = [changed];
   const open = vi.fn();
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <ComponentSummary
       document={{
         ...parentDocument,
@@ -301,7 +296,7 @@ test("names the recipes that rely on this one before an output changes", async (
     { id: "a", title: "Sunday lasagna", current: true },
     { id: "b", title: "Dropped", current: false },
   ];
-  render(<Editor initial={{ ...parentDocument, outputs: [output] }} />);
+  renderPanel(<Editor initial={{ ...parentDocument, outputs: [output] }} />);
   expect(
     (await screen.findByText(/Linked by Sunday lasagna\./)).closest("p"),
   ).toHaveTextContent("Changing or removing an output asks them to review.");
@@ -309,21 +304,21 @@ test("names the recipes that rely on this one before an output changes", async (
 });
 
 test("says so when it cannot check which recipes rely on this one", async () => {
-  vi.mocked(request).mockImplementationOnce((async () => {
+  request.mockImplementationOnce(async () => {
     throw new Error("Offline");
-  }) as typeof request);
-  render(<Editor initial={{ ...parentDocument, outputs: [output] }} />);
+  });
+  renderPanel(<Editor initial={{ ...parentDocument, outputs: [output] }} />);
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Could not check which recipes link here: Offline",
   );
 });
 
 test("asks only what decides a flag and clears a failure once a check succeeds", async () => {
-  vi.mocked(request).mockImplementationOnce((async () => {
+  request.mockImplementationOnce(async () => {
     throw new Error("Offline");
-  }) as typeof request);
+  });
   const user = userEvent.setup();
-  render(<Editor initial={{ ...parentDocument, components: [use] }} />);
+  renderPanel(<Editor initial={{ ...parentDocument, components: [use] }} />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
   await user.type(screen.getByLabelText("Required unit"), "x");
   await vi.waitFor(() =>
@@ -344,7 +339,7 @@ test("asks only what decides a flag and clears a failure once a check succeeds",
 
 test("refuses a zero amount in the field before saving", async () => {
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <Editor
       initial={{ ...parentDocument, components: [{ ...use, amount: "" }] }}
     />,
@@ -367,14 +362,14 @@ test("refuses a zero amount in the field before saving", async () => {
 
 test("drops a food search that answers after a newer one", async () => {
   const answers: Array<(foods: unknown) => void> = [];
-  vi.mocked(request).mockImplementation(
+  request.mockImplementation(
     (() =>
       new Promise((resolve) =>
         answers.push(resolve),
       )) as unknown as typeof request,
   );
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <Editor
       initial={{
         ...parentDocument,
@@ -400,14 +395,14 @@ test.each([
   "ignores review, picker, dependency and food answers that arrive after %s",
   async (_, leave) => {
     const answers: Record<string, (value: unknown) => void> = {};
-    vi.mocked(request).mockImplementation(
+    request.mockImplementation(
       ((path: string) =>
         new Promise((resolve) => {
           answers[path.split("?")[0]] = resolve;
         })) as unknown as typeof request,
     );
     const user = userEvent.setup();
-    render(
+    renderPanel(
       <Editor
         initial={{
           ...parentDocument,
@@ -454,13 +449,13 @@ test.each([
 
 test("ignores a review of a link or reviewed revision that has since changed", async () => {
   const answers: Array<(states: LinkState[]) => void> = [];
-  vi.mocked(request).mockImplementation(
+  request.mockImplementation(
     (() =>
       new Promise<LinkState[]>((resolve) =>
         answers.push(resolve),
       )) as unknown as typeof request,
   );
-  const view = render(
+  const view = renderPanel(
     <ComponentSummary
       document={{ ...parentDocument, components: [use] }}
       onOpen={vi.fn()}
@@ -494,7 +489,7 @@ test("reads every flag as text", async () => {
   states = [
     { id: "u", flags: Object.keys(flags), reviewed: null, current: null },
   ];
-  render(
+  renderPanel(
     <ComponentSummary
       document={{ ...parentDocument, components: [use] }}
       onOpen={vi.fn()}
@@ -505,9 +500,9 @@ test("reads every flag as text", async () => {
 });
 
 test("explains why there is nothing to link yet", async () => {
-  vi.mocked(request).mockImplementation((async () => []) as typeof request);
+  request.mockImplementation(async () => []);
   const user = userEvent.setup();
-  render(<Editor initial={parentDocument} />);
+  renderPanel(<Editor initial={parentDocument} />);
   await user.click(screen.getByRole("button", { name: "Link a saved recipe" }));
   expect(
     await screen.findByText(
@@ -520,7 +515,7 @@ test("explains why there is nothing to link yet", async () => {
 test("names every control", async () => {
   states = [changed];
   const user = userEvent.setup();
-  const { container } = render(
+  const { container } = renderPanel(
     <Editor
       initial={{
         ...parentDocument,
@@ -580,7 +575,7 @@ test.each([
         }
       : use;
     states = [shown];
-    const view = render(
+    const view = renderPanel(
       <ComponentSummary
         document={{ ...parentDocument, components: [first] }}
         onOpen={vi.fn()}
@@ -590,9 +585,9 @@ test.each([
       ? "Needs relinking"
       : "Changed since last review";
     expect(await screen.findByText(label)).toBeVisible();
-    vi.mocked(request).mockImplementation((async () => {
+    request.mockImplementation(async () => {
       throw new Error("Offline");
-    }) as typeof request);
+    });
     view.rerender(
       <ComponentSummary
         document={{ ...parentDocument, components: [{ ...use, ...next }] }}
@@ -605,7 +600,7 @@ test.each([
 );
 
 test("offers promoting a group beside linking a saved recipe", () => {
-  render(
+  renderPanel(
     <ComponentLinks
       document={parentDocument}
       onChange={() => {}}
@@ -621,7 +616,7 @@ test("offers promoting a group beside linking a saved recipe", () => {
 test("keeps an archived child's reviewed method readable from its parent", async () => {
   const user = userEvent.setup();
   states = [{ ...unchanged, flags: ["archived"] }];
-  render(
+  renderPanel(
     <ComponentSummary
       document={{ ...parentDocument, components: [use] }}
       onOpen={vi.fn()}
@@ -634,4 +629,12 @@ test("keeps an archived child's reviewed method readable from its parent", async
   await user.click(screen.getByText("Linked method"));
   expect(screen.getByText("Simmer briefly.")).toBeInTheDocument();
   expect(screen.getByText("Red sauce — 400 g")).toBeInTheDocument();
+});
+
+test("an ended session signs out", async () => {
+  request.mockRejectedValue(new RequestError("Sign in required", 401));
+  const { signOut } = renderPanel(
+    <Editor initial={{ ...parentDocument, outputs: [output] }} />,
+  );
+  await waitFor(() => expect(signOut).toHaveBeenCalled());
 });

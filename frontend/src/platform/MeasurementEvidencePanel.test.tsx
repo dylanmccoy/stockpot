@@ -1,16 +1,12 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
-import { request, RequestError } from "./api";
-import type * as Api from "./api";
+import { beforeEach, expect, test } from "vitest";
+import { RequestError } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 beforeEach(() => {
-  vi.resetAllMocks();
   sessionStorage.setItem("platform-token", "test");
 });
 
@@ -39,13 +35,13 @@ test("records an estimate with provenance and permits an explicit correction", a
     certainty: "estimated",
     provenance: "derived",
   };
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce([row])
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce(row)
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([]);
-  render(<MeasurementEvidencePanel onUnauthorized={vi.fn()} />);
+  renderPanel(<MeasurementEvidencePanel />);
   await user.click(
     screen.getByRole("button", { name: "Food measurement evidence" }),
   );
@@ -71,11 +67,11 @@ test("records an estimate with provenance and permits an explicit correction", a
 
 test("accounting preferences are saved only after an explicit action", async () => {
   const user = userEvent.setup();
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce({});
-  render(<MeasurementEvidencePanel onUnauthorized={vi.fn()} />);
+  renderPanel(<MeasurementEvidencePanel />);
   await user.click(
     screen.getByRole("button", { name: "Food measurement evidence" }),
   );
@@ -94,10 +90,10 @@ test("accounting preferences are saved only after an explicit action", async () 
 
 test("changes the household estimate policy only on explicit save", async () => {
   const user = userEvent.setup();
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce({ enabled: false })
     .mockResolvedValueOnce({ enabled: true });
-  render(<MeasurementEvidencePanel onUnauthorized={vi.fn()} />);
+  renderPanel(<MeasurementEvidencePanel />);
   await user.click(
     screen.getByRole("button", { name: "Household estimate policy" }),
   );
@@ -117,11 +113,8 @@ test("changes the household estimate policy only on explicit save", async () => 
 
 async function openForms() {
   const user = userEvent.setup();
-  vi.mocked(request).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
-  const unauthorized = vi.fn();
-  const view = render(
-    <MeasurementEvidencePanel onUnauthorized={unauthorized} />,
-  );
+  request.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+  const view = renderPanel(<MeasurementEvidencePanel />);
   await user.click(
     screen.getByRole("button", { name: "Food measurement evidence" }),
   );
@@ -139,22 +132,21 @@ async function openForms() {
   }
   await user.type(screen.getByLabelText("Accounting food"), "Flour");
   await user.type(screen.getByLabelText("Accounting unit"), "g");
-  expect(
-    vi.mocked(request).mock.calls.filter(([, method]) => method === "POST"),
-  ).toEqual([]);
+  expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual(
+    [],
+  );
   return {
     user,
     view,
-    unauthorized,
+    signOut: view.signOut,
     evidence: form.getByRole("button", { name: "Save evidence" }),
     accounting: screen.getByRole("button", { name: "Save accounting unit" }),
   };
 }
 
 function submissions(action: string) {
-  return vi
-    .mocked(request)
-    .mock.calls.filter(
+  return request.mock.calls
+    .filter(
       ([path, method]) =>
         path === "/measurements/" + action && method === "POST",
     )
@@ -163,7 +155,7 @@ function submissions(action: string) {
 
 test("measurement saves reuse their own operation ID after a lost response", async () => {
   const { user, evidence, accounting } = await openForms();
-  vi.mocked(request)
+  request
     .mockRejectedValueOnce(new Error("Evidence reply lost"))
     .mockRejectedValueOnce(new Error("Accounting reply lost"))
     .mockResolvedValueOnce({})
@@ -194,7 +186,7 @@ test("editing a failed submission uses a new operation ID and preserves fields o
     ["evidence", evidence, screen.getByLabelText("Source"), "new scale"],
     ["accounting", accounting, screen.getByLabelText("Accounting unit"), "oz"],
   ] as const) {
-    vi.mocked(request)
+    request
       .mockRejectedValueOnce(new Error("Offline"))
       .mockRejectedValueOnce(
         new RequestError("Operation key was used for different input", 409),
@@ -217,7 +209,7 @@ test("editing a failed submission uses a new operation ID and preserves fields o
 
 test("a successful evidence save survives failed refresh", async () => {
   const { user, evidence } = await openForms();
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce({})
     .mockRejectedValueOnce(new Error("Offline"))
     .mockResolvedValueOnce([]);
@@ -232,9 +224,9 @@ test("a successful evidence save survives failed refresh", async () => {
 test.each(["session", "revision"])(
   "ignores a late 401 after a %s change",
   async (change) => {
-    const { user, view, accounting, unauthorized } = await openForms();
+    const { user, view, accounting, signOut } = await openForms();
     let reject!: (error: Error) => void;
-    vi.mocked(request).mockReturnValueOnce(
+    request.mockReturnValueOnce(
       new Promise((_, fail) => {
         reject = fail;
       }),
@@ -242,33 +234,25 @@ test.each(["session", "revision"])(
     await user.click(accounting);
     if (change === "session")
       sessionStorage.setItem("platform-token", "another user");
-    else
-      view.rerender(
-        <MeasurementEvidencePanel
-          key="new revision"
-          onUnauthorized={unauthorized}
-        />,
-      );
+    else view.rerender(<MeasurementEvidencePanel key="new revision" />);
     await act(async () => reject(new RequestError("Sign in required", 401)));
-    expect(unauthorized).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
     expect(screen.queryByText("Sign in required")).not.toBeInTheDocument();
   },
 );
 
 test("measurement forms clear drafts and pending keys on sign-out", async () => {
-  const { user, view, accounting, unauthorized } = await openForms();
-  vi.mocked(request).mockRejectedValueOnce(
-    new RequestError("Sign in required", 401),
-  );
+  const { user, view, accounting, signOut } = await openForms();
+  request.mockRejectedValueOnce(new RequestError("Sign in required", 401));
   await user.click(accounting);
-  expect(unauthorized).toHaveBeenCalledOnce();
+  expect(signOut).toHaveBeenCalledOnce();
   view.unmount();
   sessionStorage.setItem("platform-token", "new session");
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([])
     .mockResolvedValue({});
-  render(<MeasurementEvidencePanel onUnauthorized={vi.fn()} />);
+  renderPanel(<MeasurementEvidencePanel />);
   await user.click(
     screen.getByRole("button", { name: "Food measurement evidence" }),
   );

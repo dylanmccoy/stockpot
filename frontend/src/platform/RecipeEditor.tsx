@@ -24,7 +24,6 @@ type Props = {
   onKeepDraft: () => void;
   onSave: () => void;
   onCancel: () => void;
-  onUnauthorized: () => void;
 };
 
 export function RecipeEditor({
@@ -41,7 +40,6 @@ export function RecipeEditor({
   onKeepDraft,
   onSave,
   onCancel,
-  onUnauthorized,
 }: Props) {
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [lines, setLines] = useState("");
@@ -324,7 +322,6 @@ export function RecipeEditor({
           key={recipe.id}
           recipeId={recipe.id}
           document={document}
-          onUnauthorized={onUnauthorized}
         />
       )}
       <ComponentLinks
@@ -332,7 +329,6 @@ export function RecipeEditor({
         document={document}
         recipeId={recipe?.id}
         onChange={onChange}
-        onUnauthorized={onUnauthorized}
         promote={promote}
       />
       <label>

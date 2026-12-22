@@ -1,17 +1,12 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
-import { request, type Recipe } from "./api";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, test } from "vitest";
+import { type Recipe } from "./api";
 import { alice, pancakes } from "./placements.fixture";
-import type * as Api from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const request = scripted();
+beforeEach(() => {});
 
 const noPlan: CookPlanView = {
   revision_id: "rev1",
@@ -33,7 +28,7 @@ function mockServer(
     widths: {},
   },
 ) {
-  vi.mocked(request).mockImplementation(async (path) => {
+  request.mockImplementation(async (path) => {
     if (path.startsWith("/preferences/diagram-layout"))
       return {
         recipe_id: "r1",
@@ -162,8 +157,8 @@ function carbonara(): Recipe {
 
 /** Render the recipe page's format area and print it the way the browser does. */
 async function printed(recipe: Recipe, plan?: CookPlanView) {
-  const view = render(
-    <RecipeFormat recipe={recipe} plan={plan} onUnauthorized={() => {}}>
+  const view = renderPanel(
+    <RecipeFormat recipe={recipe} plan={plan}>
       {() => <p>Prose</p>}
     </RecipeFormat>,
   );
@@ -440,9 +435,7 @@ test("an unresolved line prints the label with no number beside it", async () =>
   expect(
     within(sheet).getByText("black pepper").closest("li"),
   ).toHaveTextContent(/^black pepperAmount unresolved · Whisk yolks$/);
-  expect(
-    vi.mocked(request).mock.calls.every((c) => !c[1] || c[1] === "GET"),
-  ).toBe(true);
+  expect(request.mock.calls.every((c) => !c[1] || c[1] === "GET")).toBe(true);
 });
 
 test("an omitted ingredient is not called unresolved", async () => {
@@ -459,11 +452,9 @@ test("an omitted ingredient is not called unresolved", async () => {
 });
 
 test("printing before the plan arrives does not claim it failed", async () => {
-  vi.mocked(request).mockImplementation(() => new Promise(() => {}));
-  render(
-    <RecipeFormat recipe={plain()} onUnauthorized={() => {}}>
-      {() => <p>Prose</p>}
-    </RecipeFormat>,
+  request.mockImplementation(() => new Promise(() => {}));
+  renderPanel(
+    <RecipeFormat recipe={plain()}>{() => <p>Prose</p>}</RecipeFormat>,
   );
   act(() => void window.dispatchEvent(new Event("beforeprint")));
   const sheet = document.querySelector("[data-print-sheet]");
@@ -501,7 +492,5 @@ test("engineering print follows the saved row order and ignores saved widths", a
   expect(sheet.querySelector("[data-sized]")).toBeNull();
   // The page behind the sheet does use the widths.
   expect(document.querySelector("[data-sized]")).not.toBeNull();
-  expect(
-    vi.mocked(request).mock.calls.filter((c) => c[1] === "PUT"),
-  ).toHaveLength(0);
+  expect(request.mock.calls.filter((c) => c[1] === "PUT")).toHaveLength(0);
 });

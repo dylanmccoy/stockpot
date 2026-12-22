@@ -34,7 +34,6 @@ type Props = {
   onImport: (importId: string | null) => void;
   onImage: (imageId: string | null) => void;
   onLibrary: () => void;
-  onUnauthorized: () => void;
 };
 
 export function RecipePage({
@@ -52,7 +51,6 @@ export function RecipePage({
   onImport,
   onImage,
   onLibrary,
-  onUnauthorized,
 }: Props) {
   return (
     <article>
@@ -60,7 +58,6 @@ export function RecipePage({
       <p>Revision {recipe.number}</p>
       <RecipeFormat
         recipe={recipe}
-        onUnauthorized={onUnauthorized}
         onRecipeRefresh={onReload}
         kitchen={kitchen}
         plan={plan}
@@ -89,7 +86,6 @@ export function RecipePage({
                           (item) => item.id === l.id,
                         )}
                         recipe={recipe}
-                        onUnauthorized={onUnauthorized}
                         onRefresh={onReload}
                       />
                     )}
@@ -248,7 +244,6 @@ export function RecipePage({
         <ComponentSummary
           key={"links:" + recipe.id + ":" + recipe.revision_id}
           document={recipe.document}
-          onUnauthorized={onUnauthorized}
           onOpen={onOpen}
         />
       </div>
@@ -256,14 +251,12 @@ export function RecipePage({
         <CookPlanPanel
           key={"plan:" + recipe.id + ":" + recipe.revision_id}
           recipe={recipe}
-          onUnauthorized={onUnauthorized}
           onPlan={onPlan}
           onPropose={(draft, reason) => onEdit({ draft, reason })}
         />
         <MeasurementPanel
           key={"measure:" + recipe.id + ":" + recipe.revision_id}
           recipe={recipe}
-          onUnauthorized={onUnauthorized}
           onRefresh={onReload}
         />
         {!recipe.source_import_id && (

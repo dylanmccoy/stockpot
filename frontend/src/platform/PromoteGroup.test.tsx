@@ -1,20 +1,11 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { PromoteGroup } from "./PromoteGroup";
-import {
-  request,
-  RequestError,
-  SessionChangedError,
-  type Document,
-  type Recipe,
-} from "./api";
-import type * as Api from "./api";
+import { RequestError, type Document, type Recipe } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 
-vi.mock("./api", async (original) => ({
-  ...(await original<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 
 const sauce = {
   ingredient_groups: [{ id: "g-sauce", title: "Sauce" }],
@@ -111,8 +102,7 @@ const sent: Array<{ path: string; body: Body & Record<string, unknown> }> = [];
 beforeEach(() => {
   sessionStorage.setItem("platform-token", "alice");
   sent.length = 0;
-  vi.mocked(request).mockReset();
-  vi.mocked(request).mockImplementation((async (
+  request.mockImplementation((async (
     path: string,
     _method: string,
     body: Body & Record<string, unknown>,
@@ -141,7 +131,7 @@ function panel(props: Partial<Parameters<typeof PromoteGroup>[0]> = {}) {
       />
     </form>
   );
-  const rendered = render(view(props));
+  const rendered = renderPanel(view(props));
   return {
     ...calls,
     update: (extra: typeof props) => rendered.rerender(view(extra)),
@@ -220,7 +210,7 @@ test("an answer to an earlier selection or sign-in is ignored", async () => {
   panel();
   await choose(user);
   const late: Array<() => void> = [];
-  vi.mocked(request).mockImplementation(
+  request.mockImplementation(
     ((_path: string, _m: string, body: Body) =>
       new Promise<unknown>((resolve) =>
         late.push(() => resolve(answer(body))),
@@ -250,11 +240,13 @@ test("a conflict keeps every entry and offers the latest revision", async () => 
     }),
   );
   await screen.findByRole("region", { name: "Proposed recipe" });
-  vi.mocked(request).mockRejectedValue(new RequestError("Recipe changed", 409));
+  request.mockRejectedValue(new RequestError("Recipe changed", 409));
 
   await user.click(button("Promote group"));
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("Recipe changed");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This recipe changed.",
+  );
   expect(screen.getByLabelText("Steps: Make the sauce")).toBeChecked();
   expect(screen.getByLabelText("New recipe title")).toHaveValue(
     "Make the sauce base",
@@ -270,13 +262,7 @@ test("a conflict keeps every entry and offers the latest revision", async () => 
 
 test("a save answered after the sign-in changed updates nothing", async () => {
   const user = userEvent.setup();
-  const { onRun, onPromoted } = panel();
-  // As `run` in the app does, drop an outcome that belongs to nobody on screen.
-  onRun.mockImplementation(async (action) =>
-    action().catch((e) => {
-      if (!(e instanceof SessionChangedError)) throw e;
-    }),
-  );
+  const { onPromoted } = panel();
   await choose(user);
   await user.click(button("Preview promotion"));
   await user.click(
@@ -285,7 +271,10 @@ test("a save answered after the sign-in changed updates nothing", async () => {
     }),
   );
   await screen.findByRole("region", { name: "Proposed recipe" });
-  vi.mocked(request).mockRejectedValue(new SessionChangedError());
+  request.mockImplementation(async () => {
+    sessionStorage.setItem("platform-token", "bob");
+    return { id: "lasagna" };
+  });
 
   await user.click(button("Promote group"));
 
@@ -397,9 +386,11 @@ test("a preview conflict offers the latest revision", async () => {
   const user = userEvent.setup();
   const { onReload } = panel();
   await choose(user);
-  vi.mocked(request).mockRejectedValue(new RequestError("Recipe changed", 409));
+  request.mockRejectedValue(new RequestError("Recipe changed", 409));
   await user.click(button("Preview promotion"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Recipe changed");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This recipe changed.",
+  );
   await user.click(button("Load the latest revision"));
   expect(onReload).toHaveBeenCalled();
 });

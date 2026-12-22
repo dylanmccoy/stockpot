@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { RequestError } from "./api";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 
 export type InterchangeFormat = "yaml" | "json";
 export type InterchangeErrorItem = {
@@ -48,7 +50,6 @@ export type InterchangePanelProps<TRecipe> = {
   recipeId?: string;
   baseRevision?: string;
   recipeTitle?: string;
-  requestFn: <T>(path: string, method?: string, body?: unknown) => Promise<T>;
   onSaved: (recipe: TRecipe) => Promise<void>;
   onCancel: () => void;
 };
@@ -66,7 +67,6 @@ export function InterchangePanel<TRecipe>({
   recipeId,
   baseRevision,
   recipeTitle,
-  requestFn,
   onSaved,
   onCancel,
 }: InterchangePanelProps<TRecipe>) {
@@ -76,8 +76,7 @@ export function InterchangePanel<TRecipe>({
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const [conflictMessage, setConflictMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const pending = useRef<{ signature: string; id: string } | null>(null);
+  const { read, write, run, busy } = usePanelRequest();
 
   function resetPreview() {
     setPreview(null);
@@ -86,23 +85,19 @@ export function InterchangePanel<TRecipe>({
     setStatusMessage("");
   }
 
-  async function handleValidate() {
-    setBusy(true);
+  async function validate() {
     setErrors([]);
     setConflictMessage("");
     setStatusMessage("");
     try {
-      const result = await requestFn<PreviewResponse>(
-        "/interchange/preview",
-        "POST",
-        {
-          format,
-          content,
-          mode,
-          recipe_id: mode === "edit" ? (recipeId ?? null) : null,
-          base_revision: mode === "edit" ? (baseRevision ?? null) : null,
-        },
-      );
+      const result = await read<PreviewResponse>("/interchange/preview", {
+        format,
+        content,
+        mode,
+        recipe_id: mode === "edit" ? (recipeId ?? null) : null,
+        base_revision: mode === "edit" ? (baseRevision ?? null) : null,
+      });
+      if (!result) return;
       setPreview(result);
       setErrors(result.errors ?? []);
       if (result.conflict) {
@@ -115,35 +110,21 @@ export function InterchangePanel<TRecipe>({
       setErrors([
         {
           path: "$",
-          message: err instanceof Error ? err.message : "Validation failed",
+          message: errorText(err),
           hint: "Check your input and try again.",
         },
       ]);
-    } finally {
-      setBusy(false);
     }
   }
 
-  async function handleApprove() {
-    setBusy(true);
+  async function approve() {
     setErrors([]);
     setConflictMessage("");
     setStatusMessage("");
-    const signature = JSON.stringify([
-      mode,
-      recipeId,
-      baseRevision,
-      format,
-      content,
-    ]);
-    if (pending.current?.signature !== signature) {
-      pending.current = { signature, id: crypto.randomUUID() };
-    }
     try {
-      let saved: TRecipe;
+      let saved: TRecipe | null;
       if (mode === "import") {
-        saved = await requestFn<TRecipe>("/interchange/import", "POST", {
-          operation_id: pending.current.id,
+        saved = await write<TRecipe>("/interchange/import", "POST", {
           format,
           content,
         });
@@ -158,28 +139,20 @@ export function InterchangePanel<TRecipe>({
           ]);
           return;
         }
-        saved = await requestFn<TRecipe>(
+        saved = await write<TRecipe>(
           `/recipes/${recipeId}/interchange`,
           "PUT",
           {
-            operation_id: pending.current.id,
             format,
             content,
             base_revision: baseRevision,
           },
         );
       }
-      pending.current = null;
-      await onSaved(saved);
+      if (saved) await onSaved(saved);
     } catch (err: unknown) {
-      const status =
-        typeof err === "object" && err !== null && "status" in err
-          ? (err as { status?: number }).status
-          : undefined;
-      const detail =
-        typeof err === "object" && err !== null && "detail" in err
-          ? (err as { detail?: unknown }).detail
-          : undefined;
+      const status = err instanceof RequestError ? err.status : undefined;
+      const detail = err instanceof RequestError ? err.detail : undefined;
       if (status === 409) {
         setConflictMessage(
           "This recipe changed. Your edits are preserved. Reopen the latest version to continue.",
@@ -195,13 +168,11 @@ export function InterchangePanel<TRecipe>({
         setErrors([
           {
             path: "$",
-            message: err instanceof Error ? err.message : "Save failed",
+            message: errorText(err),
             hint: "Review your input and try again.",
           },
         ]);
       }
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -422,14 +393,14 @@ export function InterchangePanel<TRecipe>({
         <button
           type="button"
           disabled={busy}
-          onClick={() => void handleValidate()}
+          onClick={() => void run(validate)}
         >
           Validate preview
         </button>
         <button
           type="button"
           disabled={busy || !canApprove}
-          onClick={() => void handleApprove()}
+          onClick={() => void run(approve)}
         >
           {mode === "import" ? "Approve import" : "Approve save"}
         </button>

@@ -77,6 +77,32 @@ module.exports = {
         ],
       },
     },
+    {
+      files: ["src/platform/**/*.{ts,tsx}"],
+      excludedFiles: [
+        // The module itself, the app that owns the session, and meal drafts,
+        // whose saves outlive the panel.
+        "src/platform/usePanelRequest.ts",
+        "src/platform/main.tsx",
+        "src/platform/mealDrafts.ts",
+        "**/*.test.{ts,tsx}",
+      ],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              {
+                name: "./api",
+                importNames: ["request"],
+                message:
+                  "Use usePanelRequest. It owns idempotency keys, the submit lock, late replies and sign-out.",
+              },
+            ],
+          },
+        ],
+      },
+    },
   ],
   ignorePatterns: [
     "dist-platform/",

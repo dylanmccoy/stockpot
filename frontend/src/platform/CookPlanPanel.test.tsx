@@ -1,15 +1,12 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { CookPlanPanel } from "./CookPlanPanel";
-import { request, RequestError, type Recipe } from "./api";
-import type * as Api from "./api";
+import { RequestError, type Recipe } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 import { clearPrivateDrafts } from "./draftStorage";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 const recipe: Recipe = {
   id: "recipe",
   revision_id: "rev",
@@ -56,17 +53,16 @@ const plan = {
   unresolved: [],
 };
 beforeEach(() => {
-  vi.resetAllMocks();
   sessionStorage.clear();
   sessionStorage.setItem("platform-token", "test");
 });
 
 test("explicit choices and scaling are submitted separately from the recipe", async () => {
   const user = userEvent.setup();
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce(plan)
     .mockResolvedValueOnce({ ...plan, version: 1 });
-  render(<CookPlanPanel recipe={recipe} onUnauthorized={vi.fn()} />);
+  renderPanel(<CookPlanPanel recipe={recipe} />);
   await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
   await screen.findByText("Provisional plan");
   await user.selectOptions(
@@ -215,14 +211,14 @@ const blocked = {
 
 async function open(first: unknown) {
   const user = userEvent.setup();
-  vi.mocked(request).mockResolvedValueOnce(first);
-  render(<CookPlanPanel recipe={recipe} onUnauthorized={vi.fn()} />);
+  request.mockResolvedValueOnce(first);
+  renderPanel(<CookPlanPanel recipe={recipe} />);
   await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
   await screen.findByRole("region", { name: "Linked recipes" });
   return user;
 }
 const lastBody = () =>
-  vi.mocked(request).mock.lastCall![2] as { component_choices: unknown[] };
+  request.mock.lastCall![2] as { component_choices: unknown[] };
 
 test.each([
   [true, "No purchases suggested for this recipe’s own lines."],
@@ -230,7 +226,7 @@ test.each([
 ])(
   "readiness says when linked ingredients are unchecked: %s",
   async (linked_unchecked, purchases) => {
-    vi.mocked(request).mockResolvedValue([]);
+    request.mockResolvedValue([]);
     await open({
       ...linked,
       stock_check: {
@@ -288,7 +284,7 @@ test("a changed child shows both revisions and approval previews without saving"
   ).toBeInTheDocument();
   expect(request).toHaveBeenCalledTimes(1);
 
-  vi.mocked(request).mockResolvedValueOnce(linked);
+  request.mockResolvedValueOnce(linked);
   await user.click(
     screen.getByRole("button", {
       name: "Use current revision for Pie › Sauce",
@@ -316,7 +312,7 @@ test("a changed child shows both revisions and approval previews without saving"
 
 test("separating a use previews at once and a batch control writes to every path that shares it", async () => {
   const user = await open(linked);
-  vi.mocked(request).mockResolvedValueOnce(linked);
+  request.mockResolvedValueOnce(linked);
   await user.click(screen.getByLabelText("Make a separate batch for Sauce"));
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   expect(lastBody().component_choices).toEqual([
@@ -327,7 +323,7 @@ test("separating a use previews at once and a batch control writes to every path
     }),
   ]);
 
-  vi.mocked(request).mockResolvedValueOnce({ ...linked, version: 1 });
+  request.mockResolvedValueOnce({ ...linked, version: 1 });
   await screen.findByText("Preview updated. Save to keep these choices.");
   await user.selectOptions(
     screen.getByLabelText("Scaling for tomatoes"),
@@ -366,7 +362,7 @@ test("a custom allocation waits until it is confirmed by name", async () => {
   };
   const user = await open(waiting);
   expect(screen.getByText("Waiting for your confirmation")).toBeInTheDocument();
-  vi.mocked(request).mockResolvedValueOnce(linked);
+  request.mockResolvedValueOnce(linked);
   await user.click(
     screen.getByRole("button", { name: "Confirm 3 unit bay leaf" }),
   );
@@ -398,12 +394,12 @@ test("a child that moved again keeps the approvals and preview stays available",
       },
     ],
   };
-  vi.mocked(request).mockResolvedValueOnce(approved);
+  request.mockResolvedValueOnce(approved);
   await user.click(
     screen.getByRole("button", { name: "Use current revision for Sauce" }),
   );
   await screen.findByText("Preview updated. Save to keep these choices.");
-  vi.mocked(request).mockRejectedValueOnce(
+  request.mockRejectedValueOnce(
     new RequestError(
       "A linked recipe changed again. Preview and review it.",
       409,
@@ -421,7 +417,7 @@ test("a child that moved again keeps the approvals and preview stays available",
   );
   expect(screen.queryByRole("region", { name: "Plan conflict" })).toBeNull();
   expect(screen.getByRole("button", { name: "Preview plan" })).toBeEnabled();
-  vi.mocked(request).mockResolvedValueOnce(approved);
+  request.mockResolvedValueOnce(approved);
   await user.click(screen.getByRole("button", { name: "Preview plan" }));
   await waitFor(() =>
     expect(lastBody().component_choices).toEqual(approved.component_choices),
@@ -508,9 +504,7 @@ test("a batch too precise to total does not claim it needs too many batches", as
 
 test("a separate-batch choice stays ticked when its preview fails", async () => {
   const user = await open(linked);
-  vi.mocked(request).mockRejectedValueOnce(
-    new RequestError("Server is busy", 500, null),
-  );
+  request.mockRejectedValueOnce(new RequestError("Server is busy", 500, null));
   await user.click(screen.getByLabelText("Make a separate batch for Sauce"));
   await screen.findByRole("alert");
   expect(
@@ -530,7 +524,7 @@ test("a plan over the path limit shows a notice and saves without replacing the 
       "This plan links too many paths to expand, so no linked batches are shown.",
     ),
   ).toBeInTheDocument();
-  vi.mocked(request).mockResolvedValueOnce(linked);
+  request.mockResolvedValueOnce(linked);
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
   await screen.findByText("Cooking plan saved.");
   expect(lastBody()).not.toHaveProperty("component_choices");
@@ -561,23 +555,16 @@ test.each(["account", "revision"])(
     const user = userEvent.setup();
     const onPlan = vi.fn();
     let answer: (value: unknown) => void = () => {};
-    vi.mocked(request)
-      .mockResolvedValueOnce(linked)
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            answer = resolve;
-          }),
-      );
-    const panel = (shown: Recipe) => (
-      <CookPlanPanel
-        key={shown.revision_id}
-        recipe={shown}
-        onUnauthorized={vi.fn()}
-        onPlan={onPlan}
-      />
+    request.mockResolvedValueOnce(linked).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
     );
-    const view = render(panel(recipe));
+    const panel = (shown: Recipe) => (
+      <CookPlanPanel key={shown.revision_id} recipe={shown} onPlan={onPlan} />
+    );
+    const view = renderPanel(panel(recipe));
     await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
     await screen.findByRole("region", { name: "Linked recipes" });
     await user.click(screen.getByRole("button", { name: "Preview plan" }));
@@ -593,3 +580,33 @@ test.each(["account", "revision"])(
     expect(screen.queryByDisplayValue("7")).toBeNull();
   },
 );
+
+test("a save acknowledged after the panel closed leaves no draft behind", async () => {
+  const user = userEvent.setup();
+  let reply!: (value: unknown) => void;
+  request
+    .mockResolvedValueOnce(plan)
+    .mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
+  const view = renderPanel(<CookPlanPanel recipe={recipe} />);
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  await user.selectOptions(
+    await screen.findByLabelText("Choice for requirement 1"),
+    "dried",
+  );
+  const kept = () =>
+    Object.keys(sessionStorage).filter((key) => key.includes("private-draft"));
+  expect(kept()).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
+  view.unmount();
+  await act(async () => reply({ ...plan, version: 1 }));
+  expect(kept()).toEqual([]);
+});
+
+test("an ended session signs out", async () => {
+  request.mockRejectedValueOnce(new RequestError("Sign in required", 401));
+  const { signOut } = renderPanel(<CookPlanPanel recipe={recipe} />);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Open cooking plan" }),
+  );
+  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+});

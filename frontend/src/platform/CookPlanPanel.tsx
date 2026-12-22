@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { request, RequestError, type Document, type Recipe } from "./api";
+import { useEffect, useState } from "react";
+import { RequestError, type Document, type Recipe } from "./api";
 import {
   readPrivateDraft,
   removePrivateDraft,
@@ -27,6 +27,7 @@ import {
   readableFraction,
   readableText,
 } from "./readableAmount";
+import { usePanelRequest } from "./usePanelRequest";
 
 function mergeSelection(
   base: Selection,
@@ -234,12 +235,10 @@ type Plan = PlanExpansion & {
 
 export function CookPlanPanel({
   recipe,
-  onUnauthorized,
   onPropose,
   onPlan,
 }: {
   recipe: Recipe;
-  onUnauthorized: () => void;
   onPropose?: (document: Document, reason: string) => void;
   onPlan?: (plan: Plan | null) => void;
 }) {
@@ -254,24 +253,20 @@ export function CookPlanPanel({
   const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
   const [scale, setScale] = useState("1");
   const [selections, setSelections] = useState<Record<string, Selection>>({});
-  const [busy, setBusy] = useState(false);
+  const { read, write, run, busy, error } = usePanelRequest();
   const [dirty, setDirty] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
   const [choices, setChoices] = useState<ComponentChoice[]>([]);
   const [stale, setStale] = useState(false);
   const [latest, setLatest] = useState<Plan | null>(null);
-  const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [draft, setDraft] = useState<GroceryDraft | null>(null);
   const [drafts, setDrafts] = useState<GrocerySummary[] | null>(null);
-  const running = useRef(false);
-  const pending = useRef<{ fingerprint: string; id: string } | null>(null);
   const token = sessionStorage.getItem("platform-token");
   const url = "/recipes/" + recipe.id + "/cook-plan";
 
   function accept(next: Plan, asBase = true) {
-    if (token !== sessionStorage.getItem("platform-token")) return;
     if (asBase) {
       setBase(next);
       setConflicts([]);
@@ -287,34 +282,22 @@ export function CookPlanPanel({
     setDraft(null);
     setDrafts(null);
   }
-  async function perform(action: () => Promise<void>) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      await action();
-    } catch (e) {
-      if (
-        e instanceof RequestError &&
-        e.status === 401 &&
-        token === sessionStorage.getItem("platform-token")
-      )
-        onUnauthorized();
-      // A 409 that names paths means a linked recipe moved. The plan itself is still current.
-      if (
-        e instanceof RequestError &&
-        e.status === 409 &&
-        !(e.detail as { paths?: unknown } | undefined)?.paths
-      )
-        setStale(true);
-      setError(e instanceof Error ? e.message : "Cooking plan failed");
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
+  const perform = (action: () => Promise<void>) =>
+    run(async () => {
+      setMessage("");
+      try {
+        await action();
+      } catch (e) {
+        // A 409 that names paths means a linked recipe moved. The plan itself is still current.
+        if (
+          e instanceof RequestError &&
+          e.status === 409 &&
+          !(e.detail as { paths?: unknown } | undefined)?.paths
+        )
+          setStale(true);
+        throw e;
+      }
+    });
   const scope = "plan:" + recipe.id;
   const revisionKey = (p: Plan) => p.revision_id + ":" + p.version;
   useEffect(() => {
@@ -341,8 +324,8 @@ export function CookPlanPanel({
     conflicts,
   ]);
   async function load() {
-    const next = await request<Plan>(url);
-    if (token !== sessionStorage.getItem("platform-token")) return;
+    const next = await read<Plan>(url);
+    if (!next) return;
     const cached = readPrivateDraft<{
       plan: Plan;
       base?: Plan | null;
@@ -398,68 +381,48 @@ export function CookPlanPanel({
     setDirty(true);
     setMessage("");
   }
-  function operation(value: unknown) {
-    const fingerprint = JSON.stringify(value);
-    if (!pending.current || pending.current.fingerprint !== fingerprint)
-      pending.current = { fingerprint, id: crypto.randomUUID() };
-    return pending.current.id;
-  }
   async function preview(linked = choices) {
-    accept(
-      await request<Plan>(url + "/preview", "POST", payload(linked)),
-      false,
-    );
+    const next = await read<Plan>(url + "/preview", payload(linked));
+    if (!next) return;
+    accept(next, false);
     // Preview is transient until explicitly saved.
     setDirty(true);
     setMessage("Preview updated. Save to keep these choices.");
   }
+  /** Forgets this tab's draft once a save has replaced it. */
+  const forget = () => removePrivateDraft(scope, revisionKey(plan!));
   async function save() {
-    const body = payload();
-    const result = await request<Plan>(url, "PUT", {
-      ...body,
-      operation_id: operation(["save", body]),
-    });
-    removePrivateDraft(scope, revisionKey(plan!));
-    pending.current = null;
+    const result = await write<Plan>(url, "PUT", payload(), forget);
+    if (!result) return;
     accept(result);
     setMessage("Cooking plan saved.");
   }
   async function createDraft() {
-    const body = { version: plan!.version };
-    const next = await request<GroceryDraft>(url + "/groceries", "POST", {
-      ...body,
-      operation_id: operation(["groceries", body]),
+    const next = await write<GroceryDraft>(url + "/groceries", "POST", {
+      version: plan!.version,
     });
-    if (token !== sessionStorage.getItem("platform-token")) return;
-    pending.current = null;
+    if (!next) return;
     setDraft(next);
     setDrafts(null);
     setMessage("Grocery draft ready.");
   }
   async function listDrafts() {
-    const list = await request<GrocerySummary[]>(
+    const list = await read<GrocerySummary[]>(
       "/groceries?recipe_id=" + encodeURIComponent(recipe.id),
     );
-    if (token === sessionStorage.getItem("platform-token")) {
-      setDrafts(list);
-      setDraft(null);
-    }
+    if (!list) return;
+    setDrafts(list);
+    setDraft(null);
   }
   async function openDraft(id: string) {
-    const next = await request<GroceryDraft>("/groceries/" + id);
-    if (token === sessionStorage.getItem("platform-token")) {
-      setDraft(next);
-      setDrafts(null);
-    }
+    const next = await read<GroceryDraft>("/groceries/" + id);
+    if (!next) return;
+    setDraft(next);
+    setDrafts(null);
   }
   async function discard() {
-    const body = { version: plan!.version };
-    await request(url, "DELETE", {
-      ...body,
-      operation_id: operation(["delete", body]),
-    });
-    removePrivateDraft(scope, revisionKey(plan!));
-    pending.current = null;
+    const done = await write(url, "DELETE", { version: plan!.version }, forget);
+    if (!done) return;
     await load();
     setMessage("Saved plan discarded. Current recipe defaults loaded.");
   }
@@ -508,7 +471,6 @@ export function CookPlanPanel({
     setLatest(null);
     setStale(false);
     setDirty(true);
-    pending.current = null;
   }
   return (
     <section aria-label="Cooking plan" className="cook-plan">
@@ -806,7 +768,7 @@ export function CookPlanPanel({
                     <button
                       onClick={() =>
                         void perform(async () => {
-                          setLatest(await request<Plan>(url));
+                          setLatest(await read<Plan>(url));
                         })
                       }
                     >
@@ -992,7 +954,6 @@ export function CookPlanPanel({
                   key={draft.id}
                   initial={draft}
                   onClose={() => setDraft(null)}
-                  onUnauthorized={onUnauthorized}
                 />
               )}
               <section
@@ -1119,7 +1080,6 @@ export function CookPlanPanel({
                   )}
                   disabled={busy || dirty || !!recipe.archived}
                   onPropose={onPropose}
-                  onUnauthorized={onUnauthorized}
                 />
               )}
               <button
@@ -1127,7 +1087,7 @@ export function CookPlanPanel({
                 onClick={() =>
                   void perform(async () => {
                     if (dirty) {
-                      setLatest(await request<Plan>(url));
+                      setLatest(await read<Plan>(url));
                       setStale(true);
                     } else await load();
                   })

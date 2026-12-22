@@ -1,21 +1,15 @@
 import { useState } from "react";
 import { typedAmount } from "./readableAmount";
-import { request, RequestError } from "./api";
 import { AmountFields, type Amount } from "./IngredientReview";
 import { FoodPicker } from "./Catalog";
 import {
-  listCandidates,
-  listEvidence,
-  useMeasurementSession,
-  useSaveAccounting,
-  useSaveEvidence,
-  useSavePolicy,
   type Basis,
   type Candidate,
   type Convention,
   type Evidence,
   type Provenance,
 } from "./measurementApi";
+import { usePanelRequest } from "./usePanelRequest";
 
 const measured = (value: string | null, unit: string | null): Amount => ({
   kind: "measured",
@@ -43,11 +37,7 @@ const initial = () => ({
   supersedes: null as string | null,
 });
 
-export function MeasurementEvidencePanel({
-  onUnauthorized,
-}: {
-  onUnauthorized: () => void;
-}) {
+export function MeasurementEvidencePanel() {
   const [open, setOpen] = useState(false);
   const [policyOpen, setPolicyOpen] = useState(false);
   const [trusted, setTrusted] = useState<boolean | null>(null);
@@ -60,35 +50,20 @@ export function MeasurementEvidencePanel({
   const [basis, setBasis] = useState<Basis>("consumption");
   const [unit, setUnit] = useState("");
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const saveEvidence = useSaveEvidence();
-  const saveAccounting = useSaveAccounting();
-  const savePolicy = useSavePolicy();
-  const alive = useMeasurementSession();
-  async function perform(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setMessage("");
-    try {
+  const { read, write, run, busy, error } = usePanelRequest();
+  const perform = (action: () => Promise<void>) =>
+    run(async () => {
+      setMessage("");
       await action();
-    } catch (e) {
-      if (e instanceof RequestError && e.status === 401 && alive())
-        onUnauthorized();
-      if (alive())
-        setMessage(e instanceof Error ? e.message : "Request failed");
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
   async function reload() {
     const [rows, candidates] = await Promise.all([
-      listEvidence(),
-      listCandidates(),
+      read<Evidence[]>("/measurements/evidence"),
+      read<Candidate[]>("/measurements/candidates"),
     ]);
-    if (alive()) {
-      setEntries(rows);
-      setCandidates(candidates ?? []);
-    }
+    if (!rows) return;
+    setEntries(rows);
+    setCandidates(candidates ?? []);
   }
   return (
     <section aria-label="Food measurement evidence">
@@ -101,10 +76,10 @@ export function MeasurementEvidencePanel({
           if (!policyOpen) {
             setTrusted(null);
             void perform(async () => {
-              const policy = await request<{ enabled: boolean }>(
+              const policy = await read<{ enabled: boolean }>(
                 "/preferences/trusted-estimates",
               );
-              if (alive()) setTrusted(policy.enabled);
+              if (policy) setTrusted(policy.enabled);
             });
           }
         }}
@@ -130,8 +105,12 @@ export function MeasurementEvidencePanel({
             type="button"
             onClick={() =>
               void perform(async () => {
-                await savePolicy({ enabled: trusted });
-                if (alive()) setMessage("Estimate policy saved.");
+                const saved = await write(
+                  "/preferences/trusted-estimates",
+                  "POST",
+                  { enabled: trusted },
+                );
+                if (saved) setMessage("Estimate policy saved.");
               })
             }
           >
@@ -160,19 +139,16 @@ export function MeasurementEvidencePanel({
             onSubmit={(e) => {
               e.preventDefault();
               void perform(async () => {
-                await saveEvidence(form);
-                if (!alive()) return;
+                if (!(await write("/measurements/evidence", "POST", form)))
+                  return;
                 setForm(initial());
                 setMessage("Evidence saved.");
                 try {
                   await reload();
-                } catch (error) {
-                  if (error instanceof RequestError && error.status === 401)
-                    throw error;
-                  if (alive())
-                    setMessage(
-                      "Evidence saved. Could not refresh the list. Reopen it to try again.",
-                    );
+                } catch {
+                  setMessage(
+                    "Evidence saved. Could not refresh the list. Reopen it to try again.",
+                  );
                 }
               });
             }}
@@ -435,9 +411,14 @@ export function MeasurementEvidencePanel({
             onSubmit={(e) => {
               e.preventDefault();
               void perform(async () => {
-                const data = { food, food_id: foodId, state, basis, unit };
-                await saveAccounting(data);
-                if (alive()) setMessage("Accounting unit saved.");
+                const saved = await write("/measurements/accounting", "POST", {
+                  food,
+                  food_id: foodId,
+                  state,
+                  basis,
+                  unit,
+                });
+                if (saved) setMessage("Accounting unit saved.");
               });
             }}
           >
@@ -497,7 +478,7 @@ export function MeasurementEvidencePanel({
           </form>
         </>
       )}
-      {message && <p role="status">{message}</p>}
+      {(error || message) && <p role="status">{error || message}</p>}
     </section>
   );
 }

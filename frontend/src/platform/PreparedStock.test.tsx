@@ -1,16 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { CookPlanPanel } from "./CookPlanPanel";
-import { request, RequestError, type Recipe } from "./api";
-import type * as Api from "./api";
+import { RequestError, type Recipe } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 beforeEach(() => {
-  vi.resetAllMocks();
   sessionStorage.clear();
   sessionStorage.setItem("platform-token", "test");
 });
@@ -102,14 +98,14 @@ const plan = (uses: unknown[], over: Record<string, unknown> = {}) => ({
 
 async function open(first: unknown) {
   const user = userEvent.setup();
-  vi.mocked(request).mockResolvedValueOnce(first);
-  render(<CookPlanPanel recipe={recipe} onUnauthorized={vi.fn()} />);
+  request.mockResolvedValueOnce(first);
+  renderPanel(<CookPlanPanel recipe={recipe} />);
   await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
   await screen.findByRole("region", { name: "Linked recipes" });
   return user;
 }
 const sent = () =>
-  (vi.mocked(request).mock.lastCall![2] as { component_choices: unknown[] })
+  (request.mock.lastCall![2] as { component_choices: unknown[] })
     .component_choices;
 const pin = { path: ["Left"], revision_id: "r1", output_id: "red" };
 const untouched = { separate: false, selections: {}, measurement_context: "" };
@@ -150,7 +146,7 @@ test("choosing a source previews at once and names its use", async () => {
   const user = await open(plan([linked("Left")]));
   const source = screen.getByRole("combobox", { name: "Source for Left" });
   expect(source).toHaveValue("make");
-  vi.mocked(request).mockResolvedValueOnce(
+  request.mockResolvedValueOnce(
     plan([linked("Left")], {
       component_choices: [{ ...pin, ...untouched, sourcing: "buy" }],
     }),
@@ -173,7 +169,7 @@ test("a typed amount waits for preview and clearing it returns to automatic", as
   expect(amount).toHaveValue("");
   await user.type(amount, "80");
   expect(request).toHaveBeenCalledTimes(1);
-  vi.mocked(request).mockResolvedValueOnce(
+  request.mockResolvedValueOnce(
     plan([linked("Left")], {
       component_choices: [{ ...pin, ...untouched, stock_amount: "80" }],
     }),
@@ -185,7 +181,7 @@ test("a typed amount waits for preview and clearing it returns to automatic", as
   await user.clear(
     screen.getByRole("textbox", { name: "From stock for Left (g)" }),
   );
-  vi.mocked(request).mockResolvedValueOnce(plan([linked("Left")]));
+  request.mockResolvedValueOnce(plan([linked("Left")]));
   await user.click(screen.getByRole("button", { name: "Preview plan" }));
   expect(sent()).toEqual([{ ...pin, ...untouched }]);
 });
@@ -196,7 +192,7 @@ test("make all takes no explicit amount", async () => {
       component_choices: [{ ...pin, ...untouched, stock_amount: "80" }],
     }),
   );
-  vi.mocked(request).mockResolvedValueOnce(
+  request.mockResolvedValueOnce(
     plan([linked("Left", { supply: supply({ sourcing: "make_all" }) })]),
   );
   await user.selectOptions(
@@ -303,7 +299,7 @@ test("an unused explicit amount is shown and can be released", async () => {
   expect(
     screen.getByText("70 g is held for this use but not needed."),
   ).toBeInTheDocument();
-  vi.mocked(request).mockResolvedValueOnce(plan([linked("Left")]));
+  request.mockResolvedValueOnce(plan([linked("Left")]));
   await user.click(
     screen.getByRole("button", { name: "Allocate automatically for Left" }),
   );
@@ -323,7 +319,7 @@ test("planned extra is off by default and can name a food to keep it as", async 
   });
   await user.type(extra, "150");
   await user.click(keep());
-  vi.mocked(request).mockResolvedValueOnce(
+  request.mockResolvedValueOnce(
     plan([linked("Left")], {
       component_choices: [
         {
@@ -399,7 +395,7 @@ test("approving a changed child keeps the source and drops what no longer applie
       { component_choices: [stored] },
     );
   const user = await open(changed(food.id));
-  vi.mocked(request).mockResolvedValueOnce(plan([linked("Left")]));
+  request.mockResolvedValueOnce(plan([linked("Left")]));
   await user.click(
     screen.getByRole("button", { name: "Use current revision for Left" }),
   );
@@ -427,7 +423,7 @@ test("approving an output without a food stops buying it", async () => {
       { component_choices: [{ ...pin, ...untouched, sourcing: "buy" }] },
     ),
   );
-  vi.mocked(request).mockResolvedValueOnce(plan([linked("Left")]));
+  request.mockResolvedValueOnce(plan([linked("Left")]));
   await user.click(
     screen.getByRole("button", { name: "Use current revision for Left" }),
   );
@@ -436,12 +432,12 @@ test("approving an output without a food stops buying it", async () => {
 
 test("a merge conflict says which source each side chose and keeps mine", async () => {
   const user = await open(plan([linked("Left")]));
-  vi.mocked(request).mockResolvedValueOnce(plan([linked("Left")]));
+  request.mockResolvedValueOnce(plan([linked("Left")]));
   await user.type(
     screen.getByRole("textbox", { name: "From stock for Left (g)" }),
     "80",
   );
-  vi.mocked(request)
+  request
     .mockReset()
     .mockRejectedValueOnce(new RequestError("Plan changed.", 409))
     .mockResolvedValueOnce(

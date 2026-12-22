@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { readableText } from "./readableAmount";
-import { request, RequestError, type Line, type Recipe } from "./api";
+import { RequestError, type Line, type Recipe } from "./api";
 import type { Amount } from "./IngredientReview";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 
 type UnitMode = "original" | "metric" | "us";
 type EvidenceAmount = {
@@ -65,13 +66,11 @@ export function QuickQuantity({
   index,
   recipe,
   onRefresh,
-  onUnauthorized,
 }: {
   line: Line;
   index: number;
   recipe: Recipe;
   onRefresh: () => void;
-  onUnauthorized: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<UnitMode>("original");
@@ -79,25 +78,18 @@ export function QuickQuantity({
   const [units, setUnits] = useState<Record<string, string>>({});
   const [basis, setBasis] = useState({ convention: "", source: "" });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { read, error, setError } = usePanelRequest();
   const [stale, setStale] = useState(false);
   const sequence = useRef(0);
   const controls = useRef<HTMLElement>(null);
   const controlButton = useRef<HTMLButtonElement>(null);
   const focusOnOpen = useRef(false);
-  useEffect(
-    () => () => {
-      sequence.current++;
-    },
-    [],
-  );
   useEffect(() => {
     if (open && !busy && focusOnOpen.current) {
       controls.current?.querySelector("select")?.focus();
       focusOnOpen.current = false;
     }
   }, [open, busy]);
-  const token = sessionStorage.getItem("platform-token");
   const amount = line.interpretation?.requirements[0]?.choices[0]?.amount;
   async function convert(next: UnitMode, nextUnits: Record<string, string>) {
     if (!line.id) return;
@@ -108,9 +100,8 @@ export function QuickQuantity({
     setError("");
     setStale(false);
     try {
-      const result = await request<Presentation>(
+      const result = await read<Presentation>(
         "/recipes/" + recipe.id + "/measurements",
-        "POST",
         {
           mode: next,
           personal: "original",
@@ -124,25 +115,16 @@ export function QuickQuantity({
           revision_id: recipe.revision_id,
         },
       );
-      if (
-        id !== sequence.current ||
-        token !== sessionStorage.getItem("platform-token")
-      )
-        return;
+      if (!result || id !== sequence.current) return;
       setBasis({ convention: result.convention, source: result.basis });
       setValues(result.lines[line.id] ?? []);
     } catch (e) {
-      if (
-        id !== sequence.current ||
-        token !== sessionStorage.getItem("platform-token")
-      )
-        return;
-      if (e instanceof RequestError && e.status === 401) onUnauthorized();
+      if (id !== sequence.current) return;
       if (e instanceof RequestError && e.status === 409) {
         setStale(true);
         setValues([]);
       }
-      setError(e instanceof Error ? e.message : "Conversion failed");
+      setError(errorText(e));
     } finally {
       if (id === sequence.current) setBusy(false);
     }

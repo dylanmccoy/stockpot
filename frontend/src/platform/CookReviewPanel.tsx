@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { request, type Document } from "./api";
+import { type Document } from "./api";
 import { exact, readable } from "./readableAmount";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 
 type Row = {
   requirement_id: string;
@@ -63,7 +64,6 @@ export function CookReviewPanel({
   choices,
   disabled,
   onPropose,
-  onUnauthorized,
 }: {
   recipeId: string;
   revision: string;
@@ -72,7 +72,6 @@ export function CookReviewPanel({
   choices: Record<string, Array<string | null>>;
   disabled: boolean;
   onPropose?: (document: Document, reason: string) => void;
-  onUnauthorized: () => void;
 }) {
   const [review, setReview] = useState<Review | null>(null);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
@@ -84,105 +83,44 @@ export function CookReviewPanel({
   const [result, setResult] = useState<Result | null>(null);
   const [history, setHistory] = useState<Result[]>([]);
   const [pending, setPending] = useState<Review[]>([]);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const operation = useRef<{ signature: string; id: string } | null>(null);
-  const running = useRef(false);
+  const { read, write, run, busy, error, setError } = usePanelRequest();
   const changes = useRef(0);
-  const mounted = useRef(true);
-  const onUnauthorizedRef = useRef(onUnauthorized);
-  useEffect(() => {
-    onUnauthorizedRef.current = onUnauthorized;
-  }, [onUnauthorized]);
-  const token = sessionStorage.getItem("platform-token");
-  const isCurrent = () =>
-    mounted.current && token === sessionStorage.getItem("platform-token");
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   useEffect(() => {
     let active = true;
     const version = changes.current;
-    const handleLoadError = (e: unknown) => {
-      if (
-        !active ||
-        version !== changes.current ||
-        token !== sessionStorage.getItem("platform-token")
-      )
-        return;
-      if (e && typeof e === "object" && "status" in e && e.status === 401) {
-        onUnauthorizedRef.current();
-        return;
-      }
-      setError(e instanceof Error ? e.message : "Could not load cook history");
-    };
-    void request<Result[]>("/recipes/" + recipeId + "/cooks")
-      .then((data) => {
-        if (
-          active &&
-          version === changes.current &&
-          token === sessionStorage.getItem("platform-token")
-        )
-          setHistory(data);
-      })
-      .catch(handleLoadError);
-    void request<Review[]>("/recipes/" + recipeId + "/cook-reviews")
-      .then((data) => {
-        if (
-          active &&
-          version === changes.current &&
-          token === sessionStorage.getItem("platform-token")
-        )
-          setPending(data);
-      })
-      .catch(handleLoadError);
+    // A cook recorded since the panel opened is newer than either list.
+    const latest = () => active && version === changes.current;
+    const load = <T,>(path: string, show: (data: T) => void) =>
+      read<T>("/recipes/" + recipeId + path).then(
+        (data) => {
+          if (data && latest()) show(data);
+        },
+        (e) => {
+          if (latest()) setError(errorText(e));
+        },
+      );
+    void load("/cooks", setHistory);
+    void load("/cook-reviews", setPending);
     return () => {
       active = false;
     };
-  }, [recipeId, token]);
-  function key(body: unknown) {
-    const signature = JSON.stringify(body);
-    if (operation.current?.signature !== signature)
-      operation.current = { signature, id: crypto.randomUUID() };
-    return operation.current.id;
-  }
-  async function run(action: () => Promise<void>) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (e) {
-      if (!isCurrent()) return;
-      if (e && typeof e === "object" && "status" in e && e.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      setError(e instanceof Error ? e.message : "Cook recording failed");
-    } finally {
-      running.current = false;
-      if (isCurrent()) setBusy(false);
-    }
-  }
+  }, [recipeId, read, setError]);
+  // This route takes no key. Discarding twice is the same as once.
+  const discard = (id: string) =>
+    write("/cook-reviews/" + id, "DELETE", { operation_id: undefined });
   async function open() {
-    const body = { revision_id: revision, version, choices };
     setDeduct(true);
     setRating("");
     setFeedback("");
     setDiscrepancies("");
     setRetained("");
-    const data = await request<Review>(
+    const data = await write<Review>(
       "/recipes/" + recipeId + "/cook-reviews",
       "POST",
-      { ...body, operation_id: key(["review", body]) },
+      { revision_id: revision, version, choices },
     );
-    if (!isCurrent()) return;
+    if (!data) return;
     changes.current++;
-    operation.current = null;
     activate(data);
     setPending((old) => [...old, data]);
   }
@@ -237,13 +175,9 @@ export function CookReviewPanel({
       discrepancies,
       retained,
     };
-    const data = await request<Result>("/cooks", "POST", {
-      ...body,
-      operation_id: key(["complete", body]),
-    });
-    if (!isCurrent()) return;
+    const data = await write<Result>("/cooks", "POST", body);
+    if (!data) return;
     changes.current++;
-    operation.current = null;
     setResult(data);
     setReview(null);
     setHistory((old) => [data, ...old]);
@@ -251,12 +185,12 @@ export function CookReviewPanel({
   }
   async function propose(id: string) {
     if (!onPropose) return;
-    const draft = await request<{
+    const draft = await read<{
       document: Document;
       reason: string;
       base_revision: string;
     }>("/cooks/" + id + "/proposal");
-    if (!isCurrent()) return;
+    if (!draft) return;
     if (draft.base_revision !== currentRevision)
       throw new Error("Recipe changed. Reload before proposing a revision.");
     onPropose(draft.document, draft.reason);
@@ -280,8 +214,7 @@ export function CookReviewPanel({
               disabled={busy}
               onClick={() =>
                 void run(async () => {
-                  await request("/cook-reviews/" + r.id, "DELETE");
-                  if (!isCurrent()) return;
+                  if (!(await discard(r.id))) return;
                   changes.current++;
                   setPending((old) => old.filter((item) => item.id !== r.id));
                 })
@@ -407,11 +340,9 @@ export function CookReviewPanel({
           <button
             onClick={() =>
               void run(async () => {
-                await request("/cook-reviews/" + review.id, "DELETE");
-                if (!isCurrent()) return;
+                if (!(await discard(review.id))) return;
                 changes.current++;
                 setReview(null);
-                operation.current = null;
                 setPending((old) => old.filter((r) => r.id !== review.id));
               })
             }

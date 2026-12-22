@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -8,13 +7,12 @@ import {
 } from "react";
 import { typedAmount } from "./readableAmount";
 import {
-  request,
-  RequestError,
   type ComponentUse,
   type Document,
   type Recipe,
   type RecipeOutput,
 } from "./api";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 import "./ComponentLinks.css";
 
 type Snapshot = {
@@ -52,12 +50,6 @@ export const yieldText = (output: Pick<RecipeOutput, "yield">) =>
     : "yield unknown";
 const temp = () => "temp:" + crypto.randomUUID();
 
-/** True while the sign-in that asked is still the current one. */
-export function sessionGuard() {
-  const token = sessionStorage.getItem("platform-token");
-  return () => token === sessionStorage.getItem("platform-token");
-}
-
 export function AmountInput(props: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
@@ -69,23 +61,8 @@ export function AmountInput(props: InputHTMLAttributes<HTMLInputElement>) {
   );
 }
 
-type Fail = (error: unknown) => void;
-export function useFailure(
-  onUnauthorized?: () => void,
-): [string, Fail, () => void] {
-  const [error, setError] = useState("");
-  const signOut = useRef(onUnauthorized);
-  signOut.current = onUnauthorized;
-  const fail = useCallback((e: unknown) => {
-    if (e instanceof RequestError && e.status === 401) signOut.current?.();
-    else setError(e instanceof Error ? e.message : "Request failed");
-  }, []);
-  const clear = useCallback(() => setError(""), []);
-  return [error, fail, clear];
-}
-
 /** The server's view of each link. Only the answer to the latest question is kept. */
-function useLinkStates(uses: ComponentUse[], onUnauthorized?: () => void) {
+function useLinkStates(uses: ComponentUse[]) {
   // Only what decides a flag is sent, so typing an amount asks nothing new.
   const question = JSON.stringify(
     uses.map((use) => ({
@@ -100,26 +77,25 @@ function useLinkStates(uses: ComponentUse[], onUnauthorized?: () => void) {
     asked: ComponentUse[];
     states: LinkState[];
   }>({ asked: [], states: [] });
-  const [error, fail, clear] = useFailure(onUnauthorized);
+  const { read, error, setError } = usePanelRequest();
   useEffect(() => {
     if (question === "[]") return;
     let active = true;
-    const same = sessionGuard();
     const asked = JSON.parse(question) as ComponentUse[];
-    request<LinkState[]>("/components/review", "POST", { components: asked })
-      .then((states) => {
-        if (active && same()) {
-          setAnswer({ asked, states });
-          clear();
-        }
-      })
-      .catch((e) => {
-        if (active && same()) fail(e);
-      });
+    read<LinkState[]>("/components/review", { components: asked }).then(
+      (states) => {
+        if (!active || !states) return;
+        setAnswer({ asked, states });
+        setError("");
+      },
+      (e) => {
+        if (active) setError(errorText(e));
+      },
+    );
     return () => {
       active = false;
     };
-  }, [question, fail, clear]);
+  }, [question, read, setError]);
   // An answer describes the link it was asked about, not whatever the use points at now.
   return {
     error,
@@ -212,31 +188,29 @@ function LinkPicker({
   recipeId,
   submit,
   onPick,
-  onUnauthorized,
 }: {
   recipeId?: string;
   submit: string;
   onPick: (child: Recipe, output: RecipeOutput) => void;
-  onUnauthorized?: () => void;
 }) {
   const [recipes, setRecipes] = useState<Recipe[] | null>(null);
   const [childId, setChildId] = useState("");
   const [outputId, setOutputId] = useState("");
-  const [error, fail] = useFailure(onUnauthorized);
+  const { read, error, setError } = usePanelRequest();
   useEffect(() => {
     let active = true;
-    const same = sessionGuard();
-    request<Recipe[]>("/recipes")
-      .then((result) => {
-        if (active && same()) setRecipes(result);
-      })
-      .catch((e) => {
-        if (active && same()) fail(e);
-      });
+    read<Recipe[]>("/recipes").then(
+      (result) => {
+        if (active) setRecipes(result);
+      },
+      (e) => {
+        if (active) setError(errorText(e));
+      },
+    );
     return () => {
       active = false;
     };
-  }, [fail]);
+  }, [read, setError]);
   const offered = (recipes ?? []).filter(
     (r) => r.id !== recipeId && !r.archived && r.document.outputs?.length,
   );
@@ -292,47 +266,42 @@ function LinkPicker({
 function FoodPicker({
   foodId,
   onChange,
-  onUnauthorized,
 }: {
   foodId?: string;
   onChange: (id: string | undefined) => void;
-  onUnauthorized?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Food[] | null>(null);
   const [known, setKnown] = useState<Food | null>(null);
-  const [error, fail, clear] = useFailure(onUnauthorized);
+  const { read, error, setError } = usePanelRequest();
   const searches = useRef(0);
   useEffect(() => {
     if (!foodId || known?.id === foodId) return;
     let active = true;
-    const same = sessionGuard();
-    request<Food>("/catalog/foods/" + encodeURIComponent(foodId))
-      .then((food) => {
-        if (active && same()) setKnown(food);
-      })
-      .catch((e) => {
-        if (active && same()) fail(e);
-      });
+    read<Food>("/catalog/foods/" + encodeURIComponent(foodId)).then(
+      (food) => {
+        if (active) setKnown(food);
+      },
+      (e) => {
+        if (active) setError(errorText(e));
+      },
+    );
     return () => {
       active = false;
     };
-  }, [foodId, known?.id, fail]);
+  }, [foodId, known?.id, read, setError]);
   async function search() {
     if (!query.trim()) return;
     const asked = ++searches.current;
-    const same = sessionGuard();
-    const latest = () => asked === searches.current && same();
     try {
-      const found = await request<Food[]>(
+      const found = await read<Food[]>(
         "/catalog/search?q=" + encodeURIComponent(query),
       );
-      if (latest()) {
-        setResults(found);
-        clear();
-      }
+      if (!found || asked !== searches.current) return;
+      setResults(found);
+      setError("");
     } catch (e) {
-      if (latest()) fail(e);
+      if (asked === searches.current) setError(errorText(e));
     }
   }
   if (foodId)
@@ -390,31 +359,31 @@ function FoodPicker({
 }
 
 /** Recipes whose current links would notice a change to this recipe's outputs. */
-function useParents(recipeId: string | undefined, onUnauthorized?: () => void) {
+function useParents(recipeId: string | undefined) {
   const [titles, setTitles] = useState<string[]>([]);
-  const [error, fail] = useFailure(onUnauthorized);
+  const { read, error, setError } = usePanelRequest();
   useEffect(() => {
     if (!recipeId) return;
     let active = true;
-    const same = sessionGuard();
-    request<{ dependent_recipes?: Array<{ title: string; current: boolean }> }>(
+    read<{ dependent_recipes?: Array<{ title: string; current: boolean }> }>(
       "/recipes/" + recipeId + "/dependencies",
-    )
-      .then((found) => {
-        if (active && same())
+    ).then(
+      (found) => {
+        if (active && found)
           setTitles(
             (found.dependent_recipes ?? [])
               .filter((p) => p.current)
               .map((p) => p.title),
           );
-      })
-      .catch((e) => {
-        if (active && same()) fail(e);
-      });
+      },
+      (e) => {
+        if (active) setError(errorText(e));
+      },
+    );
     return () => {
       active = false;
     };
-  }, [recipeId, fail]);
+  }, [recipeId, read, setError]);
   return { titles, error };
 }
 
@@ -422,13 +391,11 @@ export function ComponentLinks({
   document: doc,
   recipeId,
   onChange,
-  onUnauthorized,
   promote,
 }: {
   document: Document;
   recipeId?: string;
   onChange: (doc: Document) => void;
-  onUnauthorized?: () => void;
   /** The other way to get a linked recipe, offered beside linking a saved one. */
   promote?: ReactNode;
 }) {
@@ -436,14 +403,13 @@ export function ComponentLinks({
   const uses = doc.components ?? [];
   const actions = doc.engineering?.actions ?? [];
   const [picking, setPicking] = useState("");
-  const { error, stateOf } = useLinkStates(uses, onUnauthorized);
+  const { error, stateOf } = useLinkStates(uses);
   // Only an output that was already saved when editing began can have recipes relying on it.
   const [published] = useState(() =>
     outputs.some((o) => !o.id.startsWith("temp:")),
   );
   const { titles: parents, error: parentsError } = useParents(
     published ? recipeId : undefined,
-    onUnauthorized,
   );
   function setEntries<K extends "outputs" | "components">(
     field: K,
@@ -539,7 +505,6 @@ export function ComponentLinks({
           </label>
           <FoodPicker
             foodId={output.food_id}
-            onUnauthorized={onUnauthorized}
             onChange={(food) =>
               editOutput(output.id, ({ food_id: _, ...o }) =>
                 food ? { ...o, food_id: food } : o,
@@ -628,7 +593,6 @@ export function ComponentLinks({
               <LinkPicker
                 recipeId={recipeId}
                 submit="Replace link"
-                onUnauthorized={onUnauthorized}
                 onPick={(child, output) => {
                   editUse(use.id, linkTo(child, output, use));
                   setPicking("");
@@ -660,7 +624,6 @@ export function ComponentLinks({
         <LinkPicker
           recipeId={recipeId}
           submit="Add link"
-          onUnauthorized={onUnauthorized}
           onPick={(child, output) => {
             setEntries("components", [...uses, linkTo(child, output)]);
             setPicking("");
@@ -674,15 +637,13 @@ export function ComponentLinks({
 export function ComponentSummary({
   document: doc,
   onOpen,
-  onUnauthorized,
 }: {
   document: Document;
   onOpen: (id: string) => void;
-  onUnauthorized?: () => void;
 }) {
   const outputs = doc.outputs ?? [];
   const uses = doc.components ?? [];
-  const { error, stateOf } = useLinkStates(uses, onUnauthorized);
+  const { error, stateOf } = useLinkStates(uses);
   if (!outputs.length && !uses.length) return null;
   return (
     <section aria-label="Outputs and linked recipes">
