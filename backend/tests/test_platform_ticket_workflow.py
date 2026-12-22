@@ -119,7 +119,7 @@ def repo(tmp_path, capsys, monkeypatch):
         for path in FIXTURE.rglob("*")
         if path.is_file()
     }
-    files[".gitignore"] = ".claude/worktrees/\nnode_modules/\n*.db\n"
+    files[".gitignore"] = ".claude/worktrees/\nnode_modules/\n__pycache__/\n*.db\n"
     files["docs/platform/acceptance.md"] = (
         f"# Acceptance\n\n## Shared criteria\n\n| ID | Applies to | Result |\n| --- | --- | --- |\n{rules}"
     )
