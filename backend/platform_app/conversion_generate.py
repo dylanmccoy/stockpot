@@ -45,6 +45,9 @@ DIFFERS = "You changed this and the new answer differs."
 # The transfer merge words its reasons for two revisions. Here the other side is a new answer.
 REASONS = {"Both versions changed this action.": DIFFERS,
            "Both versions changed this total or its shares.": DIFFERS,
+           "Its step changed or was removed.": DIFFERS,
+           "The result it uses or makes differs in the latest version.":
+               "The result it uses or makes differs between your draft and the new answer.",
            "Together the two versions would make an action depend on itself.":
                "Together your draft and the new answer would make an action depend on itself."}
 
@@ -236,22 +239,22 @@ def availability(engine, actor, conversion_id, provider):
 
 # --- The answer ---------------------------------------------------------------
 
-# Accepted wording proves an exact time. Everything else stays unknown.
-_UNIT = r"(?:minutes?|mins?|hours?|hrs?)"
-_ANY_UNIT = re.compile(r"\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b|(?<![A-Za-z])\d+\s*[hm]\b", re.I)
-_VERBS = ("bake|roast|simmer|boil|cook|fry|saute|sauté|steam|braise|poach|grill|broil|toast|rest|chill|cool|"
-          "stand|proof|prove|rise|knead|whisk|beat|stir|mix|marinate|soak|steep|freeze|refrigerate|reduce|sweat|"
-          "brown|sear|microwave|blend|process|leave")
+# The whole step has to be one plain timed instruction. Anything more could hedge, repeat or add a time,
+# so it stays unknown and goes to the reviewer.
+_VERB = ("(?:bake|roast|simmer|boil|cook|fry|saute|sauté|steam|braise|poach|grill|broil|toast|rest|chill|cool|"
+         "stand|proof|prove|rise|knead|whisk|beat|stir|mix|marinate|soak|steep|freeze|refrigerate|reduce|sweat|"
+         "brown|sear|microwave|blend|process|leave)")
 _EXACT = re.compile(
-    rf"\b(?:for|(?:{_VERBS})(?: (?:it|them|the [a-z-]+))?) (?P<number>\d+(?:\.\d+)?) ?(?P<unit>{_UNIT})"
-    r"(?= *(?:$|[.;!)]|, (?:then\b|[a-z]+ing\b)| then\b))", re.I)
+    rf"(?:then |cover and )?{_VERB}(?: (?:it|them|the [a-z-]+))?(?: at \d{{2,3}} ?(?:°[cf]|[cf]|degrees(?: [cf])?))?"
+    r"(?: for)? (?P<number>\d+(?:\.\d+)?) ?(?P<unit>minutes?|mins?|hours?|hrs?)"
+    r"(?:, (?:then (?:cool|serve|drain)|(?:stirring|turning|whisking) (?:often|occasionally|frequently|constantly)))?"
+    r" ?\.?", re.I)
 
 
 def stated_minutes(step):
-    """The one time a step states, in minutes, or None when it states none, several or a loose one."""
-    prose = " ".join(MARKER.sub("", step).split())
-    found = _EXACT.search(prose)
-    if not found or len(_ANY_UNIT.findall(prose)) != 1:
+    """The one time a step states, in minutes, or None unless the wording proves it."""
+    found = _EXACT.fullmatch(" ".join(MARKER.sub("", step).split()))
+    if not found:
         return None
     return Fraction(found["number"]) * (60 if found["unit"].lower().startswith("h") else 1)
 
@@ -424,6 +427,28 @@ def _without_links(action, actions, outputs):
                        if item["source"] != "output" or item["source_id"] not in outputs]}
 
 
+def _keep_shares(document, held, ingredient):
+    """A disputed amount stays as the draft has it, also in the actions the answer changed or dropped."""
+    def uses(item):
+        return item["source"] == "ingredient" and item["source_id"] == ingredient
+
+    actions = document["engineering"]["actions"]
+    mine = {action["id"]: action for action in held}
+    for action in actions:
+        if action["id"] in mine:
+            own = iter([item for item in mine[action["id"]]["inputs"] if uses(item)])
+            inputs = [next(own, None) if uses(item) else item for item in action["inputs"]]
+            action["inputs"] = [item for item in inputs if item] + list(own)
+    found = {action["id"] for action in actions}
+    dropped = [action for action in held if action["id"] not in found and any(map(uses, action["inputs"]))]
+    found |= {action["id"] for action in dropped}
+    results = {output["id"] for action in [*actions, *dropped] for output in action["outputs"]}
+    actions.extend(_without_links(action, {prior for prior in action["prerequisites"] if prior not in found},
+                                  {item["source_id"] for item in action["inputs"]
+                                   if item["source"] == "output" and item["source_id"] not in results})
+                   for action in dropped)
+
+
 def regenerate(source, draft, previous, answer):
     """The draft after one more answer, the graph to merge the next one from, and what to settle.
 
@@ -447,6 +472,9 @@ def regenerate(source, draft, previous, answer):
 
     base = {**source, "engineering": previous} if previous else _without(source)
     document, _, _, conflicts = merge(base, {**source, "engineering": offered}, [], draft)
+    for item in conflicts:
+        if item["kind"] == "allocation":
+            _keep_shares(document, held, item["id"].partition(":")[2])
     _keep_order(document, held)
     for item in conflicts:
         item["reason"] = REASONS.get(item["reason"], item["reason"])
@@ -503,16 +531,15 @@ def apply(connection, job, result):
     generated = json.loads(row["generated"]) if row["generated"] else None
     answer = result["engineering"]
     merged, offered, found = regenerate(source, draft, generated and generated["graph"], answer)
-    record = {"graph": offered, "job_id": job["id"], "attempt": job["attempt"],
-              "input_version": job["input_version"], "source_digest": frozen["source_digest"],
-              "versions": frozen["versions"], "requested": json.loads(job["requested"])}
     try:
         document = conversion._proposal(Document.model_validate(merged), source)
     except (HTTPException, ValueError):
-        # Nothing of it entered the draft, so the next merge still starts from the last answer that did.
-        document, record = draft, generated
-        found = [{**_flag(action, "The new answer could not be combined with your draft.", None),
-                  "id": "generated:action:" + action["id"], "beside": True} for action in answer["actions"]]
+        raise owner_work.Refused("The new answer could not be combined with your draft.") from None
+    # The record this one replaces, kept so that declining this answer can put it back.
+    before = generated and {key: value for key, value in generated.items() if key != "before"}
+    record = {"graph": offered, "before": before, "job_id": job["id"], "attempt": job["attempt"],
+              "input_version": job["input_version"], "source_digest": frozen["source_digest"],
+              "versions": frozen["versions"], "requested": json.loads(job["requested"])}
     replaced = {item["id"].partition("#")[0] for item in found}
     conflicts = [item for item in json.loads(row["conflicts"])
                  if not item["resolution"] and item["id"].partition("#")[0] not in replaced] + found
@@ -520,7 +547,7 @@ def apply(connection, job, result):
     execute(connection, """UPDATE conversions SET document = :document, warnings = :warnings,
         conflicts = :conflicts, generated = :generated, version = version + 1, updated_at = :now WHERE id = :id""",
         document=encode(document), warnings=encode(conversion.field_warnings(source, document, passages)),
-        conflicts=encode(conflicts), generated=encode(record) if record else None, now=datetime.now(timezone.utc).isoformat(),
+        conflicts=encode(conflicts), generated=encode(record), now=datetime.now(timezone.utc).isoformat(),
         id=row["id"])
 
 

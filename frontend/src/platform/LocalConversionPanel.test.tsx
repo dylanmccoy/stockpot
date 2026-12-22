@@ -306,6 +306,82 @@ test.each([
   expect(sent.document.engineering!.actions.map(action => action.label)).toEqual([label]);
 });
 
+const labelValues = () => screen.queryAllByLabelText("label").map(field => (field as HTMLInputElement).value);
+
+test("keeping mine after trying the generated value gives the correction back", async () => {
+  serve(opening(conflicted));
+  const user = userEvent.setup();
+  show();
+  const conflicts = await screen.findByRole("region", { name: "Conflicts" });
+  await user.click(within(conflicts).getByRole("button", { name: "Use generated for Melt slowly" }));
+  await user.click(within(conflicts).getByRole("button", { name: "Use generated for Melt slowly" }));
+  expect(labelValues()).toEqual(["Melt slowly"]);
+  await user.click(within(conflicts).getByRole("button", { name: "Keep mine for Melt slowly" }));
+  expect(labelValues()).toEqual(["Brown"]);
+  expect(conflicts).toHaveTextContent("Marked discarded.");
+});
+
+test("keeping mine after adding a withheld action takes it out again", async () => {
+  serve(opening({ ...conflicted, conflicts: [{ id: "generated:action:n#2222cccc", kind: "action", label: "Melt",
+    reason: "This step already has your own action or correction, so the new one was not added.", resolution: null,
+    previous: { ...melt, id: "n" }, current: "\u201cBrown\u201d", beside: true }] }));
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Add Melt as well" }));
+  await user.click(screen.getByRole("button", { name: "Keep mine for Melt" }));
+  expect(labelValues()).toEqual(["Brown"]);
+});
+
+test("keeping mine after trying generated amounts gives the draft's amounts back", async () => {
+  const graph = { complete: false, totals: [{ ingredient_id: "butter", quantity: "110", unit: "g" }], actions: [melt] };
+  const view: Conversion = { ...applied, document: { ...saved, engineering: graph },
+    conflicts: [{ id: "generated:allocation:butter#3333dddd", kind: "allocation", label: "100 g butter",
+      reason: "You changed this and the new answer differs.", resolution: null, current: "100 g butter",
+      previous: { total: { ingredient_id: "butter", quantity: "120", unit: "g" },
+        shares: [{ action_id: "a", label: "Melt", quantity: "50" }] } }] };
+  serve({ ...opening(view), "PATCH /conversions/c": () => ({ ...view, version: 3 }) });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Use generated for 100 g butter" }));
+  await user.click(screen.getByRole("button", { name: "Keep mine for 100 g butter" }));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
+  expect((calls("PATCH")[0][2] as { document: Document }).document.engineering).toEqual(graph);
+});
+
+test("a saved generated value is not called discarded", async () => {
+  serve(opening({ ...conflicted, conflicts: [{ ...conflicted.conflicts![0], resolution: "repaired" }] }));
+  show();
+  expect(await screen.findByRole("button", { name: "Keep mine for Melt slowly" })).toBeDisabled();
+});
+
+test.each([true, false])("saving my own draft over an answer says the answer was set aside: %s", async generated => {
+  const running = { ...conversion, generation: generation({ state: "submitted" }) };
+  const next: Conversion = { ...applied, generation: generated ? applied.generation : null,
+    generated: generated ? applied.generated : null };
+  serve({ ...opening(running), "GET /conversions/c": () => next, "PATCH /conversions/c": () => ({ ...next, version: 3 }) });
+  const user = fakeClock();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Add action" }));
+  await poll();
+  await user.click(await screen.findByRole("button", { name: "Keep my edits" }));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
+  expect((calls("PATCH")[0][2] as { declined_job?: string }).declined_job).toBe(generated ? "j" : undefined);
+});
+
+test("unsaved edits stay when the review is closed on another device", async () => {
+  const running = { ...conversion, generation: generation({ state: "submitted" }) };
+  serve({ ...opening(running), "GET /conversions/c": () => ({ ...conversion, state: "rejected",
+    generation: generation({ state: "cancelled" }) }) });
+  const user = fakeClock();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Add action" }));
+  await poll();
+  expect(await screen.findByRole("alert")).toHaveTextContent("This review was rejected elsewhere.");
+  expect(labelValues()).toHaveLength(1);
+});
+
 test("a choice does not carry to a newer disagreement", async () => {
   const newer: Conversion = { ...conflicted, version: 3, generation: generation({ state: "complete", outcome: "applied" }),
     conflicts: [{ ...conflicted.conflicts![0], id: "generated:action:a#1111bbbb",

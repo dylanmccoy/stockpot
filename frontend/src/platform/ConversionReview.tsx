@@ -54,8 +54,8 @@ export type Conversion = {
 const GENERATED = /^generated:/;
 /** A conflict's subject. A generated one also names its value, so a choice cannot settle a different value. */
 const subjectOf = (id: string) => GENERATED.test(id) ? id.replace(GENERATED, "").replace(/#.*$/, "") : id;
-/** The choices that still name one of these conflicts. */
-const stillOpen = (chosen: Resolutions, review: Conversion) => Object.fromEntries(Object.entries(chosen)
+/** What was chosen for the conflicts this review still has. */
+const stillOpen = <T,>(chosen: Record<string, T>, review: Conversion) => Object.fromEntries(Object.entries(chosen)
   .filter(([id]) => review.conflicts?.some(conflict => conflict.id === id)));
 
 const MARKER = /\s*\[([A-Za-z0-9_-]{1,12})\]/g;
@@ -247,6 +247,43 @@ function conflictText(conflict: Conflict, source: Document, document: Document) 
     current: typeof conflict.current === "string" ? conflict.current : "removed" };
 }
 
+/** What the draft holds for a generated disagreement's subject, so taking the generated value can be undone. */
+type Held = { action: EngineeringAction | null }
+  | { total: NonNullable<Document["engineering"]>["totals"][number] | null; inputs: Record<string, EngineeringInput[]> };
+
+function heldBy(conflict: Conflict, document: Document): Held {
+  const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
+  const subject = subjectOf(conflict.id);
+  if (conflict.kind === "action")
+    return { action: graph.actions.find(action => action.id === subject.slice("action:".length)) ?? null };
+  const ingredient = subject.slice("allocation:".length);
+  return { total: graph.totals.find(total => total.ingredient_id === ingredient) ?? null,
+    inputs: Object.fromEntries(graph.actions.map(action => [action.id,
+      action.inputs.filter(input => input.source === "ingredient" && input.source_id === ingredient)])) };
+}
+
+function giveBack(conflict: Conflict, held: Held, document: Document): Document {
+  const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
+  const subject = subjectOf(conflict.id);
+  if ("action" in held) {
+    const id = subject.slice("action:".length);
+    const { action } = held;
+    const actions = !action ? graph.actions.filter(item => item.id !== id)
+      : graph.actions.some(item => item.id === id) ? graph.actions.map(item => item.id === id ? action : item)
+        : [...graph.actions, action];
+    return { ...document, engineering: { ...graph, actions } };
+  }
+  const ingredient = subject.slice("allocation:".length);
+  const totals = [...graph.totals.filter(total => total.ingredient_id !== ingredient),
+    ...(held.total ? [held.total] : [])];
+  const actions = graph.actions.map(action => {
+    const own = [...(held.inputs[action.id] ?? [])];
+    return { ...action, inputs: action.inputs.map(input =>
+      input.source === "ingredient" && input.source_id === ingredient ? own.shift() ?? input : input) };
+  });
+  return { ...document, engineering: { ...graph, totals, actions } };
+}
+
 export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }: {
   recipe: Recipe; onClose: () => void; onApproved: (recipe: Recipe) => void; onUnauthorized: () => void;
 }) {
@@ -254,6 +291,9 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   const [document, setDocument] = useState<Document | null>(null);
   const [passages, setPassages] = useState<Passage[]>([]);
   const [resolutions, setResolutions] = useState<Resolutions>({});
+  const [taken, setTaken] = useState<Record<string, Held>>({});
+  // The job whose answer the cook kept their own draft over.
+  const [declined, setDeclined] = useState<string | null>(null);
   const [reviews, setReviews] = useState<Conversion[]>([]);
   const [comparing, setComparing] = useState(false);
   const [ended, setEnded] = useState("");
@@ -299,6 +339,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   function open(next: Conversion | null) {
     const cached = next?.state === "review" ? readPrivateDraft<{
       document: Document; passages?: Passage[]; resolutions?: Resolutions; version: number;
+      taken?: Record<string, Held>; declined?: string | null;
     }>("conversion:" + next.id, "draft", token) : null;
     const behind = !!cached && cached.value.version !== next!.version;
     // Edits keep the version they started from until the cook chooses, so a reload asks again.
@@ -306,6 +347,8 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     setDocument(cached?.value.document ?? next?.document ?? null);
     setPassages(cached?.value.passages ?? next?.passages ?? []);
     setResolutions(next ? stillOpen(cached?.value.resolutions ?? {}, next) : {});
+    setTaken(next ? stillOpen(cached?.value.taken ?? {}, next) : {});
+    setDeclined(cached?.value.declined ?? null);
     setElsewhere(behind ? next : null);
     setComparing(false);
     if (next) setReviews(items => items.some(item => item.id === next.id)
@@ -315,6 +358,13 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   /** A newer copy of the open review. Unsaved edits are never replaced without a choice. */
   function receive(next: Conversion) {
     if (next.id !== review?.id || next.version < review.version) return;
+    if (next.state !== review.state && dirty) {
+      // A closed review shows its saved draft, which would hide what was typed here.
+      setReview({ ...review, generation: next.generation, local: next.local });
+      setError(`This review was ${next.state} elsewhere. Your unsaved edits are still shown. Copy what you need, `
+        + "then open the recipe again.");
+      return;
+    }
     const reported = { generation: next.generation, local: next.local, stale: next.stale,
       current_revision: next.current_revision, state: next.state };
     if (next.version === review.version) { setReview({ ...review, ...reported }); return; }
@@ -345,9 +395,9 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   useEffect(() => {
     if (!review || closed || !document) return;
     if (dirty) writePrivateDraft("conversion:" + review.id, "draft", token,
-      { document, passages, resolutions, version: review.version });
+      { document, passages, resolutions, taken, declined, version: review.version });
     else removePrivateDraft("conversion:" + review.id, "draft");
-  }, [review, closed, document, passages, resolutions, dirty, token]);
+  }, [review, closed, document, passages, resolutions, taken, declined, dirty, token]);
 
   async function start() {
     const next = await write<Conversion>("/recipes/" + recipe.id + "/conversions", "POST", {
@@ -359,7 +409,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
 
   async function save() {
     const next = await write<Conversion>("/conversions/" + review!.id, "PATCH", { version: review!.version, document, passages,
-      ...(Object.keys(resolutions).length ? { resolutions } : {}) });
+      ...(Object.keys(resolutions).length ? { resolutions } : {}), ...(declined ? { declined_job: declined } : {}) });
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");
     open(next);
@@ -408,7 +458,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     + (item.origin_conversion_id ? ` · carried from revision ${originOf(item)?.provenance.revision_number ?? "?"}` : "");
   const conflicts = review?.conflicts ?? [];
   const generatedElsewhere = !!elsewhere?.generated
-    && elsewhere.generated.input_version === review?.version;
+    && elsewhere.generated.input_version >= (review?.version ?? 0);
   const whyNotApproved = !review ? "" : elsewhere ? "Choose which saved draft to keep first."
     : review.stale ? "The recipe changed after this draft was pinned."
       : dirty ? "Save the draft first." : review.blockers.length ? "Fix what is listed before approval." : "";
@@ -440,11 +490,15 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         <p>{generatedElsewhere ? "The local answer updated the saved draft." : "This draft was saved elsewhere."} Your
           edits are still here.</p>
         <button type="button" onClick={() => {
-          setReview(elsewhere); setResolutions(stillOpen(resolutions, elsewhere)); setElsewhere(null); setError("");
+          setReview(elsewhere); setResolutions(stillOpen(resolutions, elsewhere));
+          setTaken(stillOpen(taken, elsewhere)); setElsewhere(null); setError("");
+          // Saving over an answer that was never shown sets it aside, so it can be asked for again.
+          if (generatedElsewhere) setDeclined(elsewhere.generated!.job_id);
         }}>Keep my edits</button>
         <button type="button" onClick={() => {
           removePrivateDraft("conversion:" + elsewhere.id, "draft");
           setReview(elsewhere); setDocument(elsewhere.document); setPassages(elsewhere.passages);
+          setTaken({}); setDeclined(null);
           setResolutions({}); setElsewhere(null); setError("");
         }}>Use the saved draft</button>
       </div>}
@@ -529,11 +583,23 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
               : (conflict.beside ? "Also generated: " : "Generated version: ") + words.previous}</p>
             {resolution && <p>Marked {resolution}.</p>}
             {!closed && generated && <>
-              <button type="button" aria-label={"Keep mine for " + conflict.label}
-                onClick={() => settle("discarded")}>Keep mine</button>
+              {/* Once the generated value is saved, only an edit by hand can take it out. */}
+              <button type="button" disabled={resolution === "repaired" && !taken[conflict.id]}
+                aria-label={"Keep mine for " + conflict.label}
+                onClick={() => {
+                  const held = taken[conflict.id];
+                  if (held) {
+                    setDocument(giveBack(conflict, held, document));
+                    setTaken(Object.fromEntries(Object.entries(taken).filter(([id]) => id !== conflict.id)));
+                  }
+                  settle("discarded");
+                }}>Keep mine</button>
               <button type="button" disabled={!repaired} aria-label={conflict.beside
                 ? "Add " + conflict.label + " as well" : "Use generated for " + conflict.label}
-                onClick={() => { setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired"); }}>
+                onClick={() => {
+                  if (!taken[conflict.id]) setTaken({ ...taken, [conflict.id]: heldBy(conflict, document) });
+                  setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired");
+                }}>
                 {conflict.beside ? "Add as well" : "Use generated"}</button>
               {!repaired && <p>The generated value cannot be put into this draft as it stands. Keep yours, or change
                 the draft by hand first.</p>}

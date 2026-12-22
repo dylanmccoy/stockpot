@@ -55,6 +55,8 @@ class Change(StrictModel):
     document: Document
     passages: list[Passage] | None = Field(default=None, max_length=200)
     resolutions: dict[str, Literal["repaired", "discarded"]] | None = Field(default=None, max_length=2000)
+    # The job whose applied answer the reviewer set aside by saving their own draft over it.
+    declined_job: str | None = Field(default=None, max_length=128)
 
 
 class TransferPreview(StrictModel):
@@ -349,6 +351,11 @@ def _open_conflicts(conflicts):
             for item in conflicts if not item["resolution"]]
 
 
+def _generated(row):
+    record = json.loads(row["generated"]) if row["generated"] else None
+    return record and {key: value for key, value in record.items() if key != "before"}
+
+
 def read(connection, actor, conversion_id):
     row = _row(connection, actor, conversion_id)
     current = read_recipe(connection, actor, row["recipe_id"])
@@ -365,7 +372,7 @@ def read(connection, actor, conversion_id):
             "allocations": allocations(source, document, passages), "applied_revision": row["applied_revision"],
             "exchange_id": row["exchange_id"], "origin_conversion_id": row["origin_conversion_id"],
             "conflicts": conflicts, "unlinked_components": unlinked_uses(document),
-            "generated": json.loads(row["generated"]) if row["generated"] else None,
+            "generated": _generated(row),
             "generation": conversion_jobs.view(connection, actor["household_id"], conversion_id)}
 
 
@@ -509,11 +516,17 @@ def change(engine, actor, conversion_id, payload):
         if resolutions.keys() - {item["id"] for item in conflicts}:
             raise HTTPException(422, "That conflict is not part of this draft")
         conflicts = [{**item, "resolution": resolutions.get(item["id"], item["resolution"])} for item in conflicts]
-        if (document != json.loads(row["document"]) or passages != json.loads(row["passages"])
+        generated = json.loads(row["generated"]) if row["generated"] else None
+        declined = False
+        if generated and generated["job_id"] == payload.declined_job:
+            # The next answer merges from the last one the reviewer did not set aside.
+            declined, generated = True, generated["before"]
+        if (declined or document != json.loads(row["document"]) or passages != json.loads(row["passages"])
                 or conflicts != json.loads(row["conflicts"])):
             execute(connection, """UPDATE conversions SET document = :document, passages = :passages,
-                warnings = :warnings, conflicts = :conflicts, version = version + 1, updated_at = :now
-                WHERE id = :id""",
+                warnings = :warnings, conflicts = :conflicts, generated = :generated, version = version + 1,
+                updated_at = :now WHERE id = :id""",
+                generated=encode(generated) if generated else None,
                 document=encode(document), passages=encode(passages),
                 warnings=encode(field_warnings(source, document, passages)), conflicts=encode(conflicts),
                 now=datetime.now(timezone.utc).isoformat(), id=conversion_id)

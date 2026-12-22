@@ -469,6 +469,20 @@ def test_missing_amounts_stay_null(bench):
     ("Simmer for 1 hour 30 minutes.", "60", None),
     ("Sear for 2 minutes, then simmer for 20 minutes.", "20", None),
     ("Simmer gently.", "5", None),
+    ("Sear for 3 minutes, then 2 on the other side.", "3", None),
+    ("Cook for 10 minutes then 5 more on the other side.", "10", None),
+    ("Bake for 10 minutes, then another 5.", "10", None),
+    ("Refrigerate overnight or for 2 hours.", "120", None),
+    ("Marinate overnight, or for 2 hours.", "120", None),
+    ("Chill for 2 hours. Or leave overnight.", "120", None),
+    ("Prove for 1 hour, then leave for 2 days.", "60", None),
+    ("Simmer for 1 hour, then chill overnight.", "60", None),
+    ("Roughly simmer for 5 minutes.", "5", None),
+    ("Bake at least for 20 minutes.", "20", None),
+    ("Fry each side for 2 minutes.", "2", None),
+    # Exact wording with an oven temperature or an opening "Cover and".
+    ("Bake at 200 C for 20 minutes.", "20", "20"),
+    ("Cover and simmer for 10 minutes.", "10", "10"),
     # A value the step does not state.
     ("Simmer for 5 minutes.", "10", None),
     ("Proof for 1 hour.", "1", None),
@@ -690,6 +704,81 @@ def test_a_withheld_action_is_offered_again(bench):
     document["engineering"]["actions"] = [a for a in document["engineering"]["actions"] if a["label"] != "My melt"]
     bench.edit(first, document, resolutions={item["id"]: "discarded" for item in first["conflicts"]})
     assert labels(bench.proposed(review, answer)) == ["Melt", "Stir"]
+
+
+def shares(review):
+    return {action["label"]: [(item.get("quantity"), item["remainder"]) for item in action["inputs"]]
+            for action in review["document"]["engineering"]["actions"]}
+
+
+@pytest.mark.parametrize("later", ["50", "60"])
+def test_an_amount_disagreement_keeps_the_draft_shares(bench, later):
+    review = bench.open()
+    bench.proposed(review, graph(review))
+    correct(bench, review, lambda _, engineering: engineering["totals"][0].update(quantity="110"))
+    changed = graph(review, first=later)
+    changed["engineering"]["totals"][0]["quantity"] = "120"
+    after = bench.proposed(review, changed)
+    assert after["document"]["engineering"]["totals"][0]["quantity"] == "110"
+    assert shares(after) == {"Melt": [("60", False)], "Stir": [(None, True)], "Rest": []}
+    conflict, = after["conflicts"]
+    assert conflict["kind"] == "allocation" and conflict["previous"]["total"]["quantity"] == "120"
+
+
+def test_an_amount_disagreement_keeps_an_action_that_holds_a_share(bench):
+    review = bench.open()
+    bench.proposed(review, graph(review))
+    correct(bench, review, lambda _, engineering: engineering["totals"][0].update(quantity="110"))
+    changed = graph(review, first="50")
+    changed["engineering"]["totals"][0]["quantity"] = "120"
+    del changed["engineering"]["actions"][1]
+    changed["engineering"]["actions"][1]["prerequisites"] = ["a"]
+    after = bench.proposed(review, changed)
+    assert shares(after) == {"Melt": [("60", False)], "Stir": [(None, True)], "Rest": []}
+
+
+def declined(bench, review, before):
+    """The reviewer kept their own unsaved draft instead of the answer that just landed."""
+    current = bench.view(review)
+    response = bench.alice.patch(f"/api/conversions/{review['id']}", json={
+        "operation_id": bench.key(), "version": current["version"], "document": before,
+        "declined_job": current["generated"]["job_id"]})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_declined_answer_can_be_asked_for_again(bench):
+    review = bench.open()
+    mine = review["document"]
+    bench.proposed(review, graph(review))
+    kept = declined(bench, review, mine)
+    assert kept["document"] == mine and kept["generated"] is None
+    again = bench.proposed(review, graph(review))
+    assert set(actions(again)) == {"Melt", "Stir", "Rest"} and again["conflicts"] == []
+
+
+def test_declining_keeps_the_earlier_answer_as_the_base(bench):
+    review = bench.open()
+    first = bench.proposed(review, graph(review))
+    renamed = graph(review)
+    renamed["engineering"]["actions"][0]["label"] = "Melt gently"
+    bench.proposed(review, renamed)
+    kept = declined(bench, review, first["document"])
+    assert kept["generated"]["job_id"] == first["generated"]["job_id"] and "before" not in kept["generated"]
+    again = bench.proposed(review, renamed)
+    assert set(actions(again)) == {"Melt gently", "Stir", "Rest"} and again["conflicts"] == []
+
+
+def test_an_answer_that_cannot_be_combined_fails_and_changes_nothing(bench, monkeypatch):
+    review = bench.open()
+    first = bench.proposed(review, graph(review))
+    monkeypatch.setattr(conversion_generate, "regenerate", lambda source, *_: (
+        {**source, "engineering": {"actions": [{}]}}, {}, []))
+    after = bench.proposed(review, graph(review))
+    assert (after["generation"]["state"], after["generation"]["outcome"], after["generation"]["reason"]) == (
+        "failed", None, "The new answer could not be combined with your draft.")
+    assert [after[key] for key in ("version", "document", "conflicts", "generated")] == [
+        first[key] for key in ("version", "document", "conflicts", "generated")]
 
 
 def test_disagreement_blocks_approval(bench):
