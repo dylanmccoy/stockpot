@@ -185,10 +185,7 @@ export function RefreshPanel({
     );
   }
 
-  const load = useCallback(
-    () => request<Loaded>(base + "/refresh"),
-    [base],
-  );
+  const load = useCallback(() => request<Loaded>(base + "/refresh"), [base]);
 
   // Uses only refs and state setters, so it never changes.
   const adoptBoth = useCallback((data: Loaded) => {
