@@ -73,7 +73,12 @@ const sauceDocument = {
   },
 };
 
-const use = (child: Seeded, label: string, amount: string, unit: string) => ({
+const linkTo = (
+  child: Seeded,
+  label: string,
+  amount: string,
+  unit: string,
+) => ({
   label,
   recipe_id: child.id,
   revision_id: child.revision_id,
@@ -89,11 +94,14 @@ async function dinner(page: Page) {
     title: "Pie",
     ingredients: [line("250", "g", "flour")],
     outputs: [{ label: "Pie", yield: { amount: "1", unit: "unit" } }],
-    components: [use(sauce, "Filling", "0.08", "kg")],
+    components: [linkTo(sauce, "Filling", "0.08", "kg")],
   });
   await seed(page, {
     title: "Dinner",
-    components: [use(sauce, "Left", "120", "g"), use(pie, "Pie", "1", "unit")],
+    components: [
+      linkTo(sauce, "Left", "120", "g"),
+      linkTo(pie, "Pie", "1", "unit"),
+    ],
   });
   return sauce;
 }
