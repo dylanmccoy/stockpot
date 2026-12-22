@@ -2,8 +2,14 @@
 import type { Document, EngineeringAction, EngineeringInput } from "./api";
 import type { SavedLayout } from "./placements";
 
-const ing = (id: string): EngineeringInput => ({ source: "ingredient", source_id: id });
-const out = (id: string): EngineeringInput => ({ source: "output", source_id: id });
+const ing = (id: string): EngineeringInput => ({
+  source: "ingredient",
+  source_id: id,
+});
+const out = (id: string): EngineeringInput => ({
+  source: "output",
+  source_id: id,
+});
 const act = (
   id: string,
   label: string,
@@ -53,14 +59,20 @@ export const alice = (): SavedLayout => ({
 /** The recipe with one action removed. */
 export function without(actionId: string): Document {
   const doc = pancakes();
-  doc.engineering!.actions = doc.engineering!.actions
-    .filter((a) => a.id !== actionId)
-    .map((a) => ({ ...a, prerequisites: a.prerequisites.filter((p) => p !== actionId) }));
+  doc.engineering!.actions = doc
+    .engineering!.actions.filter((a) => a.id !== actionId)
+    .map((a) => ({
+      ...a,
+      prerequisites: a.prerequisites.filter((p) => p !== actionId),
+    }));
   return doc;
 }
 
 /** The recipe with one action changed. */
-export function withAction(actionId: string, extra: Partial<EngineeringAction>): Document {
+export function withAction(
+  actionId: string,
+  extra: Partial<EngineeringAction>,
+): Document {
   const doc = pancakes();
   doc.engineering!.actions = doc.engineering!.actions.map((a) =>
     a.id === actionId ? { ...a, ...extra } : a,

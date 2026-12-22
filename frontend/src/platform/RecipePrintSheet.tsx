@@ -35,12 +35,15 @@ export function RecipePrint({
   plan,
   planFailed,
   shown,
+  rowOrder,
 }: {
   recipe: Recipe;
   plan: CookPlanView | null;
   planFailed: boolean;
   /** The format on screen, offered until the reader picks another. */
   shown: Format;
+  /** The reader's row order on screen, which the engineering sheet follows. */
+  rowOrder?: string[];
 }) {
   const [choice, setChoice] = useState<Format | null>(null);
   const [printing, setPrinting] = useState(false);
@@ -93,6 +96,7 @@ export function RecipePrint({
           plan={plan}
           planFailed={planFailed}
           format={format}
+          rowOrder={rowOrder}
         />
       )}
     </div>
@@ -104,11 +108,13 @@ function PrintSheet({
   plan,
   planFailed,
   format,
+  rowOrder,
 }: {
   recipe: Recipe;
   plan: CookPlanView | null;
   planFailed: boolean;
   format: Format;
+  rowOrder?: string[];
 }) {
   const doc = recipe.document;
   const applies = plan?.revision_id === recipe.revision_id;
@@ -165,6 +171,7 @@ function PrintSheet({
               key={columns[0]}
               {...props}
               columns={columns}
+              rowOrder={rowOrder}
               print
             />
           ))}

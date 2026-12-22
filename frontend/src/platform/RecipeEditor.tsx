@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { groupTitle, updateLineGroup, type Document, type Recipe } from "./api";
 import { ComponentLinks } from "./ComponentLinks";
 import { DiagramConnections } from "./DiagramConnections";
+import { LayoutDiscards } from "./DiagramLayout";
 import { EngineeringEditor } from "./EngineeringEditor";
 import { IngredientReview } from "./IngredientReview";
 
@@ -259,6 +260,7 @@ export function RecipeEditor({ recipe, document, latest, reason, busy, stored, p
       )}
       <DiagramConnections document={document} saved={recipe?.document} onChange={onChange} />
       <EngineeringEditor document={document} onChange={onChange} />
+      {recipe && <LayoutDiscards key={recipe.id} recipeId={recipe.id} document={document} />}
       <ComponentLinks key={recipe?.id ?? "new"} document={document} recipeId={recipe?.id}
         onChange={onChange} onUnauthorized={onUnauthorized}
         promote={promote} />

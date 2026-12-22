@@ -13,7 +13,7 @@ export const MAX_WIDTH = 40;
 export type SavedLayout = { rows: string[]; widths: Record<string, number> };
 export type Dropped = {
   id: string;
-  kinds: ("row" | "width")[];
+  kinds: Array<"row" | "width">;
   /** Null when the item is no longer in the recipe. */
   reason: string | null;
 };
@@ -87,7 +87,11 @@ function worse(m: Model, before: string[], order: string[]): Break | null {
   const now = places(order);
   const at = (rows: string[], place: Map<string, number>) =>
     rows.flatMap((id) => place.get(id) ?? []).sort((a, b) => a - b);
-  const above = (action: string, needed: string, place: Map<string, number>) => {
+  const above = (
+    action: string,
+    needed: string,
+    place: Map<string, number>,
+  ) => {
     const mine = m.byId.get(action)!.rows;
     const theirs = m.byId.get(needed)!.rows;
     if (mine.some((id) => theirs.includes(id))) return false;
@@ -186,19 +190,28 @@ export function moveBranch(
   // Step over the whole neighbouring branch, not into the middle of it.
   const neighbour = m.actions
     .map((a) => a.rows)
-    .filter((set) => set.includes(next) && !set.some((id) => block.includes(id)))
-    .reduce((widest, set) => (set.length > widest.length ? set : widest), [next]);
+    .filter(
+      (set) => set.includes(next) && !set.some((id) => block.includes(id)),
+    )
+    .reduce(
+      (widest, set) => (set.length > widest.length ? set : widest),
+      [next],
+    );
   const rest = before.filter((id) => !block.includes(id));
   const places = rest.flatMap((id, n) => (neighbour.includes(id) ? [n] : []));
   const at = direction === "up" ? places[0] : places[places.length - 1] + 1;
-  return checked(m, before, [...rest.slice(0, at), ...block, ...rest.slice(at)]);
+  return checked(m, before, [
+    ...rest.slice(0, at),
+    ...block,
+    ...rest.slice(at),
+  ]);
 }
 
 /** Automatic stage widths stay undefined; a stage takes its widest action's. */
 export function stageWidths(
   document: Document,
   widths: Record<string, number>,
-): (number | undefined)[] {
+): Array<number | undefined> {
   const m = model(document);
   const stages = Math.max(0, ...m.actions.map((a) => a.stage + 1));
   return Array.from({ length: stages }, (_, stage) => {
