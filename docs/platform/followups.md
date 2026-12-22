@@ -6,11 +6,20 @@ One register for choices that may change later and for problems outside the tick
 
 - Use the finding ticket's ID plus `D` or `G` and a number, such as `E03A1-D1` or `P22A1a-G1`. Never reuse an ID.
 - Link the ID from the ticket instead of repeating the text.
-- Give every entry an owning ticket or a revisit trigger.
+- Give every entry an owning ticket or a revisit trigger. A gap a cook can see [needs the ticket](#owners-and-sweeps).
 - Never log an unmet acceptance criterion here. It [blocks its own PR](testing.md#finish-the-ticket).
 - A row never blocks a PR by itself. If an open PR must fix a gap, add a criterion to its ticket and link that from the row.
 - Add entries in the PR that finds them. Git keeps both sides when parallel branches add rows. If both edit one row, the roadmap check reports the repeated ID. Combine the copies.
 - Keep closed rows. Set a gap's status to the fixing PR. Point a replaced decision to its successor.
+
+## Owners and sweeps
+
+- **Seen by a cook** · A wrong amount, status or message, or something that stops them finishing. It needs an open owning ticket. A revisit trigger alone is not enough.
+- **No open ticket fits** · Propose one to Dylan in the PR that finds the gap. Write `Unowned. Proposed in #<PR>` until he answers.
+- **The owner merges without fixing it** · Name the next open ticket in that PR.
+- **Sweep** · Due after every 10 merged tickets. Reproduce each open gap, close what is fixed, combine duplicates and give each one a cook can see an owner. Then update the line below with the merged count from `platform_tickets`.
+
+**Last sweep** · None yet, so one is due.
 
 ## Decisions
 

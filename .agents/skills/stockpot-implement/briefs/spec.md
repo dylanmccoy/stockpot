@@ -12,3 +12,13 @@ the output is missing or from another commit, compare both by hand.
 - A requirement on main that the criteria dropped or weakened is blocking.
 - Trace each criterion to the changed code and the test that proves it. A test
   that would still pass with the behavior broken is not proof.
+
+Then ask the **outcome question** of every screen, message, export and saved value
+the diff changes: what would a cook wrongly believe or do? Try cases the criteria
+leave out, such as an empty kitchen, a linked recipe or an odd unit.
+
+- Blocking: the diff shows or saves something false, such as "ready" with nothing
+  in stock, or "2 glugs milk" saved as 2 milk.
+- It blocks even when every criterion passes or the register logs it as a decision.
+- A note beside a false status does not fix it. A status that says "unchecked" does.
+- Put the cases you tried in `notes`, even when you found nothing.
