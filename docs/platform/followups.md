@@ -131,6 +131,7 @@ One register for choices that may change later and for problems outside the tick
 | E05A-D6 | A conflict shows both versions. The user keeps the draft, takes the saved meal or saves a copy. | Merge per dish, as the cook plan does | A meal is short, and merged order and replacements are hard to check. | [E05A](tickets/E05A.md) | Two people often edit one meal. |
 | E05A-D7 | The editor offers alternatives and optional ingredients. Substitutes, stock foods and scale modes work through the API only. | Repeat the full cook plan form for every dish | No criterion needs them on screen, and stock is not checked until E05B. | [E05A](tickets/E05A.md), [E05B](tickets/E05B.md) | E05B shows needs per dish. |
 | E05A-D8 | Each tab keeps one unsaved new meal, and one draft per saved meal. | Keep several named drafts | Several drafts would need a list that looks like saved meals. | [E05A](tickets/E05A.md) | Cooks plan several one-offs at once. |
+| E05A-D9 | A meal cannot be edited while its save is in flight, on any screen. Leaving and returning finds it locked until the reply. | Let edits race the reply and reconcile them | Reconciling a reply with later edits caused repeated duplicate and lost-draft faults in review. No criterion needs it. | [E05A](tickets/E05A.md), [E05B](tickets/E05B.md) | A slow connection makes the lock a nuisance. |
 
 ## Bugs and gaps
 

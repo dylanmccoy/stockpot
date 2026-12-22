@@ -1,40 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { request, RequestError, SessionChangedError, type Recipe } from "./api";
-import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
-import { newDishId, planOf, reviewPlan, type MealDish, type MealPlan, type MealSelection, type MealSummary,
-  type Requirement, type Review, type ReviewedDish, type SavedMeal, type StoredMeal } from "./mealApi";
+import { newDishId, reviewPlan, type MealDish, type MealPlan, type MealSelection, type MealSummary,
+  type Requirement, type Review, type ReviewedDish } from "./mealApi";
+import * as drafts from "./mealDrafts";
 import "./MealEditor.css";
 
-/** A save that was sent and not yet acknowledged. Its key replays it. */
-type Pending = { signature: string; method: "POST" | "PUT"; path: string;
-  body: MealPlan & { operation_id: string; version?: number };
-  /** The draft's dish IDs, by position, when this was sent. Save as sends new ones. */
-  from: string[] };
-type Working = MealPlan & { id: string | null; version: number };
-type Stored = { draft: Working; saved: SavedMeal | null; pending: Pending | null };
 type Change = { kind: string; field?: string; before?: unknown; after?: unknown };
 
-const blank = (): Working => ({ id: null, version: 0, name: "", multiplier: "1", dishes: [] });
-const scopeOf = (id: string | null) => "meal:" + (id ?? "new");
-/** The server stores every field of a choice, in its own order, so fill both sides before comparing. */
-const unchosen = { included: true, inclusion_explicit: false, explicit: false, stock_food_id: null, substitute: null,
-  substitution_factor: "1", scale_mode: "normal", custom_factor: "1", measurement_context: "" };
-const comparable = (plan: MealPlan) => JSON.stringify({ ...planOf(plan), dishes: planOf(plan).dishes.map(dish => ({
-  ...dish, selections: Object.keys(dish.selections).sort()
-    .map(id => [id, { ...unchosen, ...dish.selections[id] }]) })) });
-const samePlan = (a: MealPlan, b: MealPlan) => comparable(a) === comparable(b);
-/** Whether `stored` is what the unacknowledged replacement `sent` would have written. */
-function wrote(sent: Pending, stored: StoredMeal) {
-  if (sent.method !== "PUT" || stored.version !== sent.body.version! + 1) return false;
-  return samePlan(stored, { ...sent.body, name: sent.body.name.trim(), dishes: sent.body.dishes.map((dish, i) =>
-    dish.id.startsWith("temp:") ? { ...dish, id: stored.dishes[i]?.id } : dish) });
-}
-/** The draft, now standing on an acknowledged save of `sent`. */
-function adopt(working: Working, sent: Pending, result: SavedMeal): Working {
-  const names = new Map(sent.from.map((id, i) => [id, result.dishes[i].id]));
-  return { ...working, id: result.id, version: result.version,
-    dishes: working.dishes.map(d => ({ ...d, id: names.get(d.id) ?? d.id })) };
-}
 const wording = (value: unknown) => {
   if (!value || typeof value !== "object") return value === undefined ? "" : String(value);
   const item = value as { text?: string; title?: string; label?: string };
@@ -46,22 +18,25 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
 }) {
   const [meals, setMeals] = useState<MealSummary[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [draft, setDraft] = useState<Working | null>(null);
-  const [saved, setSaved] = useState<SavedMeal | null>(null);
-  const [conflict, setConflict] = useState<StoredMeal | null>(null);
+  const { works, stored } = useSyncExternalStore(drafts.subscribe, drafts.mealDrafts);
+  const [openKey, setOpenKey] = useState(() => {
+    const kept = drafts.oneOff();
+    return kept && (kept.saving || drafts.isUnsaved(kept)) ? kept.key : undefined;
+  });
+  const shown = useRef(openKey);
+  const work = works.find(w => w.key === openKey);
+  const draft = work?.draft, conflict = work?.newer;
   const [review, setReview] = useState<{ plan: string; result: Review } | null>(null);
   // The last known state of each dish, so its controls stay while a newer review is on its way.
   const [known, setKnown] = useState<Record<string, ReviewedDish>>({});
   const [changes, setChanges] = useState<{ dish: string; items: Change[] } | null>(null);
   const [replacing, setReplacing] = useState<string | null>(null);
   const [reviewRound, setReviewRound] = useState(0);
-  const [unstored, setUnstored] = useState(false);
   const [error, setError] = useState("");
   // Kept apart from a refused save, which a later review must not erase.
   const [reviewError, setReviewError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const pending = useRef<Pending | null>(null);
   const restoreKeys = useRef<Record<string, string>>({});
   const running = useRef(false);
   const mounted = useRef(true);
@@ -87,32 +62,18 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
   useEffect(() => {
     mounted.current = true;
     void load().catch(e => fail(e));
-    const kept = readPrivateDraft<Stored>(scopeOf(null), "0", token);
-    if (kept) show(kept.value);
     return () => { mounted.current = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function show(next: Stored, latest: StoredMeal | null = null) {
-    pending.current = next.pending;
-    setDraft(next.draft); setSaved(next.saved); setConflict(latest);
-    setReview(null); setKnown({}); setChanges(null); setReplacing(null); setUnstored(false); setReviewError("");
+  /** Shows a meal from the start, or the list. */
+  function show(key?: string) {
+    shown.current = key;
+    setOpenKey(key);
+    setReview(null); setKnown({}); setChanges(null); setReplacing(null); setReviewError(""); setError("");
     // The plan may read the same as the last one reviewed.
     setReviewRound(n => n + 1);
   }
-
-  const dirty = !!draft && !samePlan(draft, saved ?? blank());
-  // Keep unsaved work in this tab, and say so when the tab cannot.
-  useEffect(() => {
-    if (!draft) return;
-    const scope = scopeOf(draft.id);
-    if (!dirty && !pending.current) {
-      removePrivateDraft(scope, String(draft.version));
-      setUnstored(false);
-      return;
-    }
-    setUnstored(!writePrivateDraft<Stored>(scope, String(draft.version), token,
-      { draft, saved, pending: pending.current }));
-  }, [draft, saved, dirty, token]);
+  const dirty = !!work && drafts.isDirty(work);
 
   const plan = draft ? JSON.stringify([draft.multiplier, draft.dishes]) : "";
   useEffect(() => {
@@ -127,33 +88,13 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     return () => { active = false; };
   }, [plan, reviewRound]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function forget(meal: Working) {
-    removePrivateDraft(scopeOf(meal.id), String(meal.version));
-  }
-
-  async function open(id: string) {
-    const stored = await request<StoredMeal>("/meals/" + id);
-    if (!current()) return;
-    const meal: SavedMeal = { id: stored.id, version: stored.version, ...planOf(stored) };
-    const kept = readPrivateDraft<Stored>(scopeOf(id), String(stored.version), token);
-    if (!kept) return show({ draft: meal, saved: meal, pending: null });
-    const lost = kept.value.pending;
-    // Our own save, whose reply never arrived. Later edits stay on top of it.
-    if (lost && wrote(lost, stored)) {
-      removePrivateDraft(scopeOf(id), kept.revision);
-      return show({ draft: adopt(kept.value.draft, lost, meal), saved: meal, pending: null });
-    }
-    // A draft of an older version stays as it is until the user chooses.
-    show(kept.value, kept.revision === String(stored.version) ? null : stored);
-  }
-
   function update(fields: Partial<MealPlan>) {
     setMessage("");
-    setDraft(before => before && { ...before, ...fields });
+    if (openKey) drafts.edit(openKey, before => ({ ...before, ...fields }));
   }
   function updateDish(id: string, fields: Partial<MealDish>) {
     setMessage("");
-    setDraft(before => before && { ...before, dishes: before.dishes.map(d => d.id === id ? { ...d, ...fields } : d) });
+    if (openKey) drafts.edit(openKey, before => ({ ...before, dishes: before.dishes.map(d => d.id === id ? { ...d, ...fields } : d) }));
   }
   function move(index: number, step: number) {
     if (!draft) return;
@@ -207,109 +148,25 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     if (current()) { setReviewRound(n => n + 1); await load(); }
   }
 
-  /**
-   * Updates the draft this tab holds after `sending` is answered. This screen may have closed
-   * and another taken over, so anything it did not send stays as it is.
-   */
-  function settle(sending: Pending, working: Working, drop: boolean) {
-    const scope = scopeOf(working.id), version = String(working.version);
-    const held = readPrivateDraft<Stored>(scope, version, token);
-    if (held?.revision !== version || held.value.pending?.body.operation_id !== sending.body.operation_id) return;
-    if (!drop) writePrivateDraft<Stored>(scope, version, token, { ...held.value, pending: null });
-    // Later edits stay, with the request, so the next save replays it and then sends them.
-    else if (samePlan(held.value.draft, working)) removePrivateDraft(scope, version);
-  }
-
-  /** `keep` leaves the draft in the tab, for edits this request did not carry. */
-  async function send(sending: Pending, working: Working, keep = false) {
-    pending.current = sending;
-    writePrivateDraft<Stored>(scopeOf(working.id), String(working.version), token,
-      { draft: working, saved, pending: sending });
-    let result: SavedMeal;
-    try {
-      result = await request<SavedMeal>(sending.path, sending.method, sending.body);
-    } catch (e) {
-      if (e instanceof RequestError && e.status >= 400 && e.status < 500) {
-        pending.current = null;
-        settle(sending, working, false);
-        const moved = (e.detail as { version?: number } | undefined)?.version;
-        if (e.status === 409 && moved && working.id) {
-          const latest = await request<StoredMeal>("/meals/" + working.id);
-          if (current()) setConflict(latest);
-        }
-      }
-      throw e;
-    }
-    pending.current = null;
-    settle(sending, working, !keep);
-    return current() ? result : null;
-  }
-
-  async function save(asNew: boolean) {
-    if (!draft) return;
-    let working = draft;
-    if (!working.name.trim()) throw new Error("Name the meal before saving.");
-    const build = (from: Working, copy: boolean): Pending => {
-      const create = copy || !from.id;
-      const sent = planOf(from);
-      if (copy) sent.dishes = sent.dishes.map(d => ({ ...d, id: newDishId() }));
-      return { signature: JSON.stringify([create, from.id, from.version, planOf(from)]),
-        method: create ? "POST" : "PUT", path: create ? "/meals" : "/meals/" + from.id,
-        from: from.dishes.map(d => d.id),
-        body: { operation_id: crypto.randomUUID(), ...sent, ...(create ? {} : { version: from.version }) } };
-    };
-    let copy = asNew && !!working.id;
-    const lost = pending.current;
-    if (lost && lost.signature !== build(working, copy).signature) {
-      // A lost Save as leaves the open meal as it was. Only another Save as moves on to the copy.
-      const aside = lost.method === "POST" && !!working.id && !asNew;
-      const result = await send(lost, working, true);
-      if (!result) return;
-      if (!aside) {
-        forget(working);
-        working = adopt(working, lost, result);
-        setSaved(result); setDraft(working);
-        // A lost create already made the meal these edits were meant for.
-        if (lost.method === "POST") copy = false;
-        if (!copy && samePlan(working, result)) { forget(working); return finish(result); }
-      }
-    }
-    const next = pending.current ?? build(working, copy);
-    const result = await send(next, working);
-    if (result) await finish(result);
-  }
-  async function finish(result: SavedMeal) {
-    show({ draft: result, saved: result, pending: null });
+  async function save(asCopy: boolean) {
+    if (!openKey) return;
+    setError(""); setMessage("");
+    try { await drafts.save(openKey, asCopy); } catch (e) { return fail(e, () => {}); }
+    if (!current() || shown.current !== openKey) return;
+    show(openKey);
     setMessage("Meal saved.");
     await load().catch(e => fail(e, () => setError("The meal was saved, but the list could not reload.")));
   }
-
-  function keepDraft() {
-    if (!draft || !conflict) return;
-    forget(draft);
-    // The request that met the conflict was refused. A recovered one is out of date too.
-    pending.current = null;
-    const held = new Set(conflict.dishes.map(d => d.id));
-    setDraft({ ...draft, version: conflict.version,
-      dishes: draft.dishes.map(d => held.has(d.id) || d.id.startsWith("temp:") ? d : { ...d, id: newDishId() }) });
-    setSaved({ id: conflict.id, version: conflict.version, ...planOf(conflict) });
-    setConflict(null); setError("");
+  async function open(id: string) {
+    const key = await drafts.open(id);
+    if (current()) show(key);
   }
-  function takeSaved() {
-    if (!draft || !conflict) return;
-    forget(draft);
-    const meal = { id: conflict.id, version: conflict.version, ...planOf(conflict) };
-    show({ draft: meal, saved: meal, pending: null });
-    setError("");
-  }
-  function discard() {
-    if (!draft) return;
-    // The saved meal to go back to is the newer one.
-    if (conflict) return takeSaved();
-    forget(draft);
-    pending.current = null;
-    if (saved) show({ draft: saved, saved, pending: null });
-    else setDraft(null);
+  /** Drops the draft and shows what the household has now. */
+  async function discard() {
+    if (!work) return;
+    drafts.drop(work.key);
+    show();
+    if (work.base) await open(work.base.id);
   }
 
   const title = (dish: MealDish) => {
@@ -335,13 +192,13 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
   return <section aria-label="Meals" className="meal-editor">
     <h2>Meals</h2>
     <button type="button" onClick={onClose}>Back to library</button>
-    {error && <p role="alert">{error}</p>}
+    {(error || work?.problem) && <p role="alert">{error || work?.problem}</p>}
     {reviewError && <p role="alert">{reviewError}</p>}
     {message && <p role="status">{message}</p>}
-    <fieldset disabled={busy} className="session">
+    {draft && <button type="button" disabled={busy} onClick={() => { show(); void load().catch(e => fail(e)); }}>All meals</button>}
+    <fieldset disabled={busy || !!work?.saving} className="session">
       {!draft ? <>
-        <button type="button" onClick={() => show(readPrivateDraft<Stored>(scopeOf(null), "0", token)?.value
-          ?? { draft: blank(), saved: null, pending: null })}>New meal</button>
+        <button type="button" onClick={() => show(drafts.startOneOff())}>New meal</button>
         <h3>Saved meals</h3>
         {meals.length ? <ul>{meals.map(m => <li key={m.id}>
           <button type="button" onClick={() => void perform(() => open(m.id))}>
@@ -349,18 +206,17 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
           </button>
         </li>)}</ul> : <p>No saved meals.</p>}
       </> : <>
-        <button type="button" onClick={() => { setDraft(null); setError(""); setReviewError(""); void load().catch(e => fail(e)); }}>All meals</button>
-        <h3>{saved ? "Saved meal" : "One-off meal"}</h3>
-        {(dirty || !saved) && <p>Not saved to the household{dirty ? " · unsaved changes" : ""}.</p>}
-        {unstored && <p role="alert">This tab cannot keep a copy. The plan is unsaved and will be lost if you leave.</p>}
+        <h3>{work?.base ? "Saved meal" : "One-off meal"}</h3>
+        {(dirty || !work?.base) && <p>Not saved to the household{dirty ? " · unsaved changes" : ""}.</p>}
+        {!stored && work && drafts.isUnsaved(work) && <p role="alert">This tab cannot keep a copy. The plan is unsaved and will be lost if you leave.</p>}
         {conflict && <section aria-label="Saved version" className="meal-conflict">
           <p>This meal was saved elsewhere. Your draft is unchanged. The saved version is:</p>
           <p>{conflict.name} · meal × {conflict.multiplier}</p>
           <ol>{conflict.dishes.map(d => <li key={d.id}>
             {(d.current ?? d.reviewed)?.title ?? "Missing recipe"} × {d.factor}{d.included ? "" : " (omitted)"}
           </li>)}</ol>
-          <button type="button" onClick={keepDraft}>Keep my draft</button>
-          <button type="button" onClick={takeSaved}>Use the saved meal</button>
+          <button type="button" onClick={() => drafts.keepDraft(openKey!)}>Keep my draft</button>
+          <button type="button" onClick={() => void perform(discard)}>Use the saved meal</button>
         </section>}
         <label>Meal name<input value={draft.name} maxLength={300}
           onChange={e => update({ name: e.target.value })} /></label>
@@ -428,9 +284,9 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
         })}</ol>
         {picker("Add a dish", add)}
         {fresh && <p role="status">{fresh.ready ? "Ready to use." : "Not ready: " + problems.join("; ") + "."}</p>}
-        <button type="button" onClick={() => void perform(() => save(false))}>Save meal</button>
-        {draft.id && <button type="button" onClick={() => void perform(() => save(true))}>Save as new meal</button>}
-        {dirty && <button type="button" onClick={discard}>Discard changes</button>}
+        <button type="button" onClick={() => void save(false)}>Save meal</button>
+        {work?.base && <button type="button" onClick={() => void save(true)}>Save as new meal</button>}
+        {dirty && <button type="button" onClick={() => void perform(discard)}>Discard changes</button>}
       </>}
     </fieldset>
   </section>;

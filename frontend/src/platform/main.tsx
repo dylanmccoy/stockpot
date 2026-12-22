@@ -22,6 +22,7 @@ import { ImportWorkspace } from "./ImportWorkspace";
 import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import { KitchenControls } from "./KitchenControls";
 import { MealEditor } from "./MealEditor";
+import { forgetMealDrafts } from "./mealDrafts";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { PromoteGroup } from "./PromoteGroup";
 import { RecipeEditor } from "./RecipeEditor";
@@ -133,6 +134,7 @@ export function App() {
 
   function clearSession() {
     clearPrivateDrafts();
+    forgetMealDrafts();
     sessionStorage.removeItem("platform-token");
     clearDraft();
     setSignedIn(false);
