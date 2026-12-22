@@ -102,7 +102,8 @@ same IDs. Change the title under that key and expect 409 with no second recipe.
 - Paths in **Files** start at the repository root. Linked files exist on the
   planning baseline. A ticket ID beside a filename names the prerequisite
   that introduces it. **New** names are proposed destinations.
-- Route names in tickets are relative to `/api`. Use the
+- Route names in tickets are relative to `/api`. Follow the
+  [API conventions](api-conventions.md) for new routes. Use the
   [authenticated write pattern](#authenticated-reads-and-writes). Derive
   household and actor on the server. Return 401 signed out, 404 for foreign
   references, 422 for invalid input and 409 for stale state or key reuse with
