@@ -412,7 +412,7 @@ export function LocalCheckPanel({
             <p>
               {guards.exhausted.length > 1
                 ? "Nothing is sent while another limit is reached."
-                : `Confirming also queues the ${LABELS[task]} again, which sends ${current?.card != null ? "saved text of this recipe card, and the text around it if needed," : "this source text"} to the local AI queue on this computer.`}
+                : `Confirming also queues the ${LABELS[task]} again, which sends ${typeof current?.card === "number" ? "saved text of this recipe card, and the text around it if needed," : "this source text"} to the local AI queue on this computer.`}
             </p>
             <button
               type="button"
