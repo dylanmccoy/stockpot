@@ -134,6 +134,8 @@ async function openPlan(page: Page, press: (target: Locator) => Promise<void>) {
   await page.reload();
   await press(page.getByRole("button", { name: "Load library" }));
   await press(page.getByRole("button", { name: "Dinner", exact: true }));
+  // The linked methods load late and push the button down, under a tap aimed at it.
+  await expect(page.getByText("Linked method").first()).toBeVisible();
   await press(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(links(page)).toBeVisible();
 }
