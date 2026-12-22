@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `9eb4e6b`, **47 of 90 tickets merged**. None is in progress, 37 tickets are planned and six are deferred. **[P07B](P07B.md), [P22B](P22B.md), [P23A2](P23A2.md), [E02B1](E02B1.md), [E03A3](E03A3.md), [E04C](E04C.md) and [E05A](E05A.md) are ready.**
+At `origin/main` `5c513cd`, **48 of 90 tickets merged**. None is in progress, 36 tickets are planned and six are deferred. **[P07B](P07B.md), [P22B](P22B.md), [P23A2](P23A2.md), [E02B2](E02B2.md), [E03A3](E03A3.md), [E04C](E04C.md) and [E05A](E05A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -127,7 +127,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E02A2 — Trace ingredients and switch layouts](E02A2.md) | E02A1, F04, F05 | Merged · #207 · `ff7481e` |
 | [E02A3 — Use kitchen display controls](E02A3.md) | E02A2 | Merged · #214 · `1f0c747` |
 | [E02A4 — Print both recipe formats](E02A4.md) | E02A2 | Merged · #232 · `9eb4e6b` |
-| [E02B1 — Edit diagram connections](E02B1.md) | E02A2 | Planned |
+| [E02B1 — Edit diagram connections](E02B1.md) | E02A2 | Merged · #236 · `5c513cd` |
 | [E02B2 — Save manual diagram layout](E02B2.md) | E02B1 | Planned |
 | [E03A1 — Review an engineering proposal](E03A1.md) | E01, P08 | Merged · #197 · `a47bfdb` |
 | [E03A2 — Exchange engineering prompts manually](E03A2.md) | E03A1, P28, F04, F05 | Merged · #221 · `d432b49` |
