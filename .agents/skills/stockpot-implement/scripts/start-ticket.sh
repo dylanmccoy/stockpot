@@ -45,11 +45,11 @@ if [[ -n "$dry" ]]; then
   echo "would start $ticket (${lead:-no audit row}) in $worktree on pi/$name"
   exit 0
 fi
-if [[ ! -d "$worktree" ]]; then
-  git -C "$root" fetch origin
-  git -C "$root" worktree add -b "pi/$name" "$worktree" origin/main
-fi
-cd "$worktree"
+# Checks prerequisites, then creates or resumes the worktree.
+cd "$skill/../../../backend"
+started="$(python3 -m scripts.ticket_workflow start "$ticket" --agent pi)" || { echo "$started" >&2; exit 1; }
+echo "$started"
+cd "$(sed -n 's/^Worktree · //p' <<<"$started")"
 # The audit may not be committed yet, so pass its row along.
 exec pi --model idlellm/muse-glimmer-1.5 --name "$ticket" --skill "$skill" \
   "/skill:stockpot-implement $ticket${row:+ Audit row: $row}"

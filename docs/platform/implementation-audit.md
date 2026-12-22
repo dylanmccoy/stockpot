@@ -112,7 +112,7 @@ Follow the [Pi workflow](../../.agents/skills/stockpot-implement/SKILL.md#in-pi)
 .agents/skills/stockpot-implement/scripts/start-ticket.sh P23A1
 ```
 
-The [launcher](../../.agents/skills/stockpot-implement/scripts/start-ticket.sh) reads the lead from column two of each ticket table. Keep that column and the ticket link format intact. A dry run checks the local coding mode, context setting and ticket routing. Check prerequisites in the roadmap before implementation.
+The [launcher](../../.agents/skills/stockpot-implement/scripts/start-ticket.sh) reads the lead from column two of each ticket table. Keep that column and the ticket link format intact. A dry run checks the local coding mode, context setting and ticket routing. The real run also checks prerequisites through [`start`](testing.md#ticket-workflow-commands).
 
 - **Criteria.** For the six Guided tickets under First assignments, include the existing Guided implementation plan in the criteria review. Check it against the latest main and resolve any drift in place. For later Guided tickets, ask the reviewer to supply the plan during the Ready check.
 - **Verification.** Glimmer runs the [applicable checks](testing.md#finish-the-ticket) and prepares one packet per revision with commands, results, evidence paths and gaps. Use [platform Playwright](../../frontend/playwright.platform.config.ts) for signed-in journeys. Keep separate ports per worktree and inspect visual evidence.

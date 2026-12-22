@@ -36,8 +36,9 @@ compare later edits with that commit. Add this line under the ticket's
 
 If a criterion proves wrong or impossible after the criteria commit, stop and
 ask Dylan. Change it only with his explicit approval, in a commit that contains
-nothing else and records the date, old wording and reason. That commit becomes
-the baseline for review. An amendment is not a waiver. The new criterion must
+nothing else and records the date, old wording and reason. End its message with
+an `Amends: P07B-A3` line for each criterion. That commit becomes the baseline
+for review. An amendment is not a waiver. The new criterion must
 still be met.
 
 ## Using the foundation
@@ -50,10 +51,8 @@ Use F04 to check dependencies and evidence. Reviewers still judge the results.
 
 ## Before editing
 
-1. Run `git fetch origin`. Create the ticket worktree from `origin/main`.
-   In it, check `git merge-base --is-ancestor origin/main HEAD` exits 0.
-   Verify direct prerequisites against merged changes and tests when status
-   labels are stale. A split parent indexes its slices. Implement only the assigned row.
+1. Run [`start`](testing.md#ticket-workflow-commands). It checks prerequisites
+   against merged PRs and creates the worktree from `origin/main`. A split parent indexes its slices. Implement only the assigned row.
 2. Read the ticket’s **Handoff** and the matching row below. Follow the
    linked prerequisites for original evidence and limitations. Check the
    [register](followups.md) for entries this ticket owns. For
