@@ -302,6 +302,17 @@ def test_cited_register_entry_must_exist(tracker):
     assert not lines_with(output, "F04-D1")
 
 
+def test_register_id_appears_once(tracker):
+    """Git keeps both sides of the register, so two edits to one row leave two rows."""
+    register = tracker.path("F05").parent.parent / "followups.md"
+    text = register.read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| F04-D1 |"))
+    register.write_text(text.replace(row, f"{row}\n{row} edited"), encoding="utf-8")
+    code, output = tracker.run("--check")
+    assert code == 1
+    assert lines_with(output, "followups.md", "F04-D1", "2 rows")
+
+
 def test_unreadable_row_is_reported(tracker):
     tracker.replace(
         tracker.roadmap,

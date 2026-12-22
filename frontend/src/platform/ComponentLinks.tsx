@@ -32,7 +32,7 @@ export type LinkState = {
 };
 type Food = { id: string; name: string; form: string };
 
-const FLAGS: Record<string, string> = {
+export const FLAGS: Record<string, string> = {
   unlinked: "Needs relinking",
   missing: "Linked recipe is unavailable",
   changed: "Changed since last review",
@@ -40,6 +40,7 @@ const FLAGS: Record<string, string> = {
   missing_output: "Output was removed",
   unknown_yield: "Yield unknown",
   incompatible: "Unit does not match the yield",
+  cycle: "Links back to a recipe above it",
 };
 // Above zero: a whole or decimal number, or a fraction of two of them.
 export const AMOUNT =

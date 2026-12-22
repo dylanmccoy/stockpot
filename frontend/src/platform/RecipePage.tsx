@@ -2,6 +2,7 @@ import type { Document, Line, Recipe } from "./api";
 import { ComponentSummary } from "./ComponentLinks";
 import { CookPlanPanel } from "./CookPlanPanel";
 import { EngineeringSummary } from "./EngineeringEditor";
+import { FoodResolutionPanel } from "./FoodResolutionPanel";
 import { ImageOrigin } from "./ImageReview";
 import type { InterchangeFormat } from "./InterchangePanel";
 import { MeasurementPanel } from "./MeasurementPanel";
@@ -67,6 +68,9 @@ export function RecipePage({ recipe, kitchen, plan, onPlan, onChange, onReload, 
                 (unresolved — excluded from calculations)
               </span>
             )}
+            {l.id && <FoodResolutionPanel key={"food:" + recipe.id + ":" + recipe.revision_id + ":" + l.id}
+              recipe={recipe} line={l} hideActions={kitchen} onChange={onChange} onUnauthorized={onUnauthorized}
+              onEdit={() => onEdit({ focus: recipe.document.ingredients.findIndex(item => item.id === l.id) })} />}
           </li>
         );
         if (groups.length === 0) {

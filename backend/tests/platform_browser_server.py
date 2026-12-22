@@ -39,16 +39,26 @@ def fixture_fetch(url):
     raise FetchError("The page is blocked. Paste it instead.")
 
 
+def complete(queue, job, content):
+    queue.complete(content, number=list(queue.jobs).index(job["id"]))
+
+
 def answer(queue, job):
-    """Select the lines between the fixture headings. A source saying HOLD stays queued."""
+    """Answer by task. A source or ingredient line saying HOLD stays queued."""
+    if job["body"]["task"] == "food-rank":
+        question = json.loads(job["body"]["payload"]["messages"][1]["content"])
+        if "HOLD" not in question["line"]:
+            ranked = [food["id"] for food in reversed(question["candidates"])]
+            complete(queue, job, {"decision": "ranked", "food_ids": ranked})
+        return
+    # Import selection takes the lines between the fixture headings.
     spans = json.loads(job["body"]["payload"]["messages"][1]["content"])
     text = [span["text"] for span in spans]
     if any("HOLD" in line for line in text) or "Ingredients" not in text or "Steps" not in text:
         return
     start, middle = text.index("Ingredients"), text.index("Steps")
-    queue.complete({"recipes": [{"title": 0, "ingredients": list(range(start + 1, middle)),
-                                 "steps": list(range(middle + 1, len(text)))}]},
-                   number=list(queue.jobs).index(job["id"]))
+    complete(queue, job, {"recipes": [{"title": 0, "ingredients": list(range(start + 1, middle)),
+                                       "steps": list(range(middle + 1, len(text)))}]})
 
 
 def main():

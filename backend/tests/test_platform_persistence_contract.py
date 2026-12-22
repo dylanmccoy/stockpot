@@ -16,7 +16,6 @@ from tests.test_platform_write_contract import PROVIDER, SAMPLES, Kitchen
 # Tables these writes leave empty, with the reason or the suite that proves them.
 UNFILLED = {
     "purge_authorizations": "holds a row only inside the purge transaction",
-    "owned_jobs": "filled by the worker's owners, covered by P22A1a",
     "owned_job_grants": "filled by the worker's owners, covered by P22A1a",
     "learning_invalidations": "filled when learning evidence is deleted, covered by P25",
 }
