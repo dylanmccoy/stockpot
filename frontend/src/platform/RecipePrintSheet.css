@@ -1,0 +1,152 @@
+.print-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+  margin: 0.75rem 0;
+}
+
+.print-controls label {
+  margin: 0;
+}
+
+.print-controls button {
+  margin: 0;
+}
+
+/* Kitchen view is for reading hands-free; it hides the page's controls. */
+html[data-kitchen] .print-controls {
+  display: none;
+}
+
+.print-sheet {
+  display: none;
+}
+
+@page {
+  margin: 12mm;
+}
+
+@page recipe-landscape {
+  size: landscape;
+  margin: 12mm;
+}
+
+@media print {
+  html:has(.print-sheet) {
+    color-scheme: light !important;
+    font-size: 100% !important;
+    background: #fff !important;
+  }
+
+  html:has(.print-sheet) body {
+    margin: 0 !important;
+    color: #000 !important;
+    background: #fff !important;
+    filter: none !important;
+  }
+
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
+
+  .print-sheet {
+    display: block;
+    font:
+      11pt/1.35 Arial,
+      sans-serif;
+    overflow-wrap: anywhere;
+  }
+
+  .print-landscape {
+    page: recipe-landscape;
+  }
+
+  /* Monochrome: meaning is carried by words, borders and strike-through. */
+  .print-sheet,
+  .print-sheet * {
+    color: #000 !important;
+    background: transparent !important;
+    border-color: #444 !important;
+  }
+
+  .print-sheet h1 {
+    font-size: 18pt;
+    margin: 0 0 8pt;
+  }
+
+  .print-sheet :is(h2, h3, h4) {
+    font-size: 12pt;
+    margin: 8pt 0 4pt;
+    break-after: avoid;
+  }
+
+  .print-sheet li {
+    break-inside: avoid;
+    white-space: pre-wrap;
+    margin-bottom: 3pt;
+  }
+
+  .print-sheet [data-omitted="true"] {
+    text-decoration: line-through;
+  }
+
+  .print-sheet .plan-note {
+    display: block;
+  }
+
+  .print-sheet .engineering-table-scroll {
+    overflow: visible;
+    max-height: none;
+    border: 0;
+  }
+
+  .print-sheet .engineering-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 9.5pt;
+  }
+
+  .print-sheet .engineering-table thead {
+    display: table-header-group;
+  }
+
+  /* Not on rows: a merged cell would tie all its rows together and push the
+     whole table off the first page. */
+  .print-sheet .engineering-table th {
+    break-inside: avoid;
+  }
+
+  .print-sheet .engineering-table-section + .engineering-table-section {
+    break-before: page;
+  }
+
+  .print-sheet .engineering-table :is(th, td) {
+    position: static;
+    padding: 4pt;
+    border: 0.6pt solid #444;
+  }
+
+  .print-sheet .engineering-table .sticky-ingredients {
+    width: 25%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .print-sheet .engineering-cell {
+    min-width: 0;
+    max-width: none;
+    break-inside: avoid;
+  }
+
+  .print-sheet .engineering-cell p {
+    margin: 2pt 0;
+  }
+
+  /* Reference and tag spans sit against the text before them. */
+  .print-sheet :is(.engineering-cell p, .engineering-table li) > span {
+    margin-inline-start: 0.3em;
+  }
+}
