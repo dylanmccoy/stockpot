@@ -11,7 +11,7 @@ import json
 
 from fastapi import HTTPException
 
-from platform_app import components
+from platform_app import components, prepared_stock
 from platform_app.catalog import visible
 from platform_app.database import one
 from platform_app.measurement_evidence import choice_conversion, list_evidence
@@ -56,6 +56,10 @@ class _Use:
     share: Fraction | None = None
     demand: Fraction | None = None
     batch_id: str | None = None
+    # The document holding this use, the labels down to it and where its portion comes from.
+    parent: dict = field(default_factory=dict)
+    name: str = ""
+    supply: prepared_stock.Supply | None = None
 
     @property
     def blocked(self):
@@ -95,25 +99,29 @@ class _Household:
 
     def demand(self, parent, entry, child, output, context):
         """The use's amount in the output's yield unit, or None without exact evidence."""
-        amount = Fraction(entry["amount"])
-        convention = child.get("convention") or "us_customary"
-        unit = output["yield"]["unit"]
-        source = unit_info(entry["unit"], parent.get("convention") or "us_customary")
-        target = unit_info(unit, convention)
+        return self.convert(Fraction(entry["amount"]), entry["unit"], parent.get("convention") or "us_customary",
+                            output["yield"]["unit"], child.get("convention") or "us_customary",
+                            output.get("food_id"), context)
+
+    def convert(self, amount, unit, convention, target_unit, target_convention, food_id, context):
+        """`amount` of `unit` in `target_unit`, or None without exact evidence."""
+        source = unit_info(unit, convention)
+        target = unit_info(target_unit, target_convention)
         if source and target and source[1] == target[1]:
             return amount * source[2] / target[2]
-        if not source and not target and components._kind(entry["unit"]) == components._kind(unit):
+        if not source and not target and components._kind(unit) == components._kind(target_unit):
             return amount
         # Only the output's linked food carries evidence. A label never does.
-        if not output.get("food_id"):
+        if not food_id:
             return None
-        food = visible(self.connection, "foods", output["food_id"], self.actor["household_id"])
+        food = visible(self.connection, "foods", food_id, self.actor["household_id"])
         if self._records is None:
             self._records = list_evidence(self.connection, self.actor)
         measured = ({"value": str(amount * source[2]), "unit": BASE_UNITS[source[1]]} if source
-                    else {"value": str(amount), "unit": entry["unit"]})
+                    else {"value": str(amount), "unit": unit})
         result = choice_conversion({"food": food["name"], "food_id": food["id"], "form_constraint": food["form"],
-                                    "amount": measured}, unit, convention, self._records, context=context)
+                                    "amount": measured}, target_unit, target_convention, self._records,
+                                   context=context)
         if result["status"] != "exact" or not result["amount"].get("value"):
             return None
         return Fraction(result["amount"]["value"])
@@ -173,7 +181,7 @@ def _selections(document, chosen):
     return planned, factors, pending, sorted(key)
 
 
-def _walk(household, ancestors, document, prefix, choices, found):
+def _walk(household, ancestors, document, prefix, choices, found, above=()):
     """Every use under this revision. A blocked use is listed and not followed."""
     uses = []
     for entry in document.get("components", []):
@@ -184,7 +192,8 @@ def _walk(household, ancestors, document, prefix, choices, found):
         choice = choices.get(path, {})
         use = _Use(path=path, entry=entry, choice=choice,
                    revision_id=choice.get("revision_id") or entry.get("revision_id"),
-                   output_id=choice.get("output_id") or entry.get("output_id"))
+                   output_id=choice.get("output_id") or entry.get("output_id"),
+                   parent=document, name=" › ".join((*above, entry["label"])))
         uses.append(use)
         child = entry.get("recipe_id")
         if not child:
@@ -195,7 +204,8 @@ def _walk(household, ancestors, document, prefix, choices, found):
         if use.blocked:
             use.key = _digest([path[-1], child, use.revision_id, use.output_id, separate])
             continue
-        use.children = _walk(household, [*ancestors, child], use.document, path, choices, found)
+        use.children = _walk(household, [*ancestors, child], use.document, path, choices, found,
+                             (*above, entry["label"]))
         use.selections, use.factors, use.pending, selected = _selections(use.document, choice.get("selections") or {})
         use.height = 1 + max((below.height for below in use.children), default=0)
         # Each child key is a digest, so the text does not double at every level.
@@ -237,27 +247,53 @@ def _flatten(uses):
         yield from _flatten(use.children)
 
 
-def _batch(recipe_id, members):
-    """One batch of one child, for every live use that shares it, in the recipe's own order."""
+def _rank(use):
+    """Who is supplied first within a level: the shorter path, then the use IDs."""
+    return len(use.path), use.path
+
+
+def _writable(*values):
+    return all(part.bit_length() <= MAX_BITS for value in values
+               for part in (value.numerator, value.denominator))
+
+
+def _batch(recipe_id, members, shelf):
+    """One batch of one child, for every live use that shares it, in the recipe's own order.
+
+    Returns None when stock and purchases leave nothing to make.
+    """
     from platform_app.cook_plan import resolve_plan
     first = members[0]
     batch_id = _digest(["batch-1", recipe_id, first.key, sorted(list(use.path) for use in members)])
     measure = first.output["yield"]
     amount = Fraction(measure["amount"])
+    needed = extra = total = scale = problem = None
+    inputs, unresolved, retained = [], [], []
+    # Each use's own part of the batch: what it still needs made, and its planned extra, in the yield unit.
+    fresh, extras = {}, {}
     for use in members:
-        use.batch_id = batch_id
-        use.demand = None if use.need is None else use.need * use.share
-    total = scale = problem = None
-    inputs, unresolved = [], []
-    if any(use.demand is None for use in members):
+        supply = use.supply
+        if not supply.fresh:
+            fresh[use.path] = Fraction()
+        elif use.demand is not None:
+            fresh[use.path] = use.demand * supply.fresh / supply.needed
+        extras[use.path] = Fraction(use.choice.get("extra_amount") or 0) if supply.needed else Fraction()
+    if len(fresh) < len(members):
         problem = "incompatible"
     else:
-        total = sum((use.demand for use in members), Fraction())
+        needed = sum(fresh.values(), Fraction())
+        extra = sum(extras.values(), Fraction())
+        total = needed + extra
+        if not total:
+            # A batch nobody makes adds no ingredients, not even fixed ones.
+            for use in members:
+                for below in use.children:
+                    below.share = Fraction()
+            return None
         scale = total / amount
         # Size first: a batch over the limit is still written out, so it must be writable.
-        if any(part.bit_length() > MAX_BITS for exact in (total, scale)
-               for part in (exact.numerator, exact.denominator)):
-            problem, total, scale = "scale_limit", None, None
+        if not _writable(needed, extra, total, scale):
+            problem, needed, extra, total, scale = "scale_limit", None, None, None, None
         elif scale > MAX_SCALE:
             problem = "scale_limit"
         else:
@@ -288,12 +324,25 @@ def _batch(recipe_id, members):
                 "proposed": shown if pending else None,
                 **({name: None for name in shown} if pending else shown)})
         for use in members:
+            use.supply.made = use.supply.fresh
             for below in use.children:
-                below.share = use.demand / amount
+                below.share = (fresh[use.path] + extras[use.path]) / amount
+            food_id = use.choice.get("retained_food_id")
+            if food_id and extras[use.path]:
+                retained.append({"path": list(use.path), "amount": str(extras[use.path]), "food_id": food_id,
+                                 "food": shelf.foods[food_id]["name"]})
+    for use in members:
+        use.batch_id = batch_id
+        if problem:
+            # Nothing below is reached, so nothing stays set aside for it.
+            for below in _flatten(use.children):
+                shelf.release(below.supply)
     return {"batch_id": batch_id, "recipe_id": first.entry["recipe_id"], "revision_id": first.revision_id,
             "output_id": first.output_id, "title": first.reviewed["title"], "output_label": first.output["label"],
             "paths": [list(use.path) for use in members], "use_ids": [use.path[-1] for use in members],
+            "needed": None if needed is None else str(needed), "extra": None if extra is None else str(extra),
             "total": None if total is None else str(total), "unit": measure["unit"], "yield": measure,
+            "retained": retained,
             "scale": None if scale is None else str(scale), "problem": problem,
             "inputs": inputs, "unresolved": unresolved}
 
@@ -307,44 +356,79 @@ def _view(use):
             "demand": str(use.demand) if known else None,
             "demand_unit": use.output["yield"]["unit"] if known else None,
             "separate": bool(use.choice.get("separate")), "flags": use.flags,
-            "reviewed": use.reviewed, "current": use.current, "batch_id": use.batch_id}
+            "reviewed": use.reviewed, "current": use.current, "batch_id": use.batch_id,
+            "supply": use.supply.view()}
 
 
 def expand(connection, actor, recipe_id, document, scale, choices):
-    """The plan's linked uses and batches for `choices`, as a response fragment.
+    """The plan's linked uses and batches for `choices`, with what they draw and buy.
 
     `choices` are stored or checked component choices. `scale` is the plan's scale.
+    Returns a response fragment, the balance amounts the uses take and their shopping rows.
     """
     ordered = sorted(choices, key=lambda choice: choice["path"])
-    result = {"component_choices": ordered, "uses": [], "batches": [],
+    result = {"component_choices": ordered, "uses": [], "batches": [], "prepared_stock": [],
               "expansion": {"complete": True, "problem": None}}
     household = _Household(connection, actor)
     try:
         roots = _walk(household, [recipe_id], document, (), {tuple(c["path"]): c for c in ordered}, [])
     except _TooManyPaths:
         result["expansion"] = {"complete": False, "problem": "too_many_paths"}
-        return result
+        return result, {}, []
+    if not roots:
+        return result, {}, []
     everything = list(_flatten(roots))
+    shelf = prepared_stock.Shelf(connection, actor["household_id"], household.convert, _writable)
     groups = {}
     for use in everything:
+        output = use.reviewed["output"] if use.reviewed else None
+        use.supply = shelf.offer(use.entry, use.parent.get("convention") or "us_customary", output,
+                                 use.choice, use.flags)
         if not use.blocked:
             alone = list(use.path) if use.choice.get("separate") else None
             groups.setdefault(encode([use.key, alone]), []).append(use)
+    for use in sorted(everything, key=_rank):
+        shelf.hold(use.supply)
     for use in roots:
         use.share = Fraction(scale)
     batches = []
-    # A parent is always taller than what it links, so its batches settle first.
-    for group in sorted(groups.values(), key=lambda g: -g[0].height):
-        members = [use for use in group if use.share is not None]
-        if members:
-            batches.append(_batch(recipe_id, members))
+    # A parent is always taller than what it links, so each level is supplied before its parts.
+    for height in sorted({use.height for use in everything}, reverse=True):
+        for use in sorted((u for u in everything if u.height == height and u.share is not None), key=_rank):
+            use.demand = None if use.need is None else use.need * use.share
+            shelf.supply(use.supply, use.share)
+        for group in groups.values():
+            members = [use for use in group if use.height == height and use.share is not None]
+            batch = _batch(recipe_id, members, shelf) if members else None
+            if batch:
+                batches.append(batch)
     order = {use.path: index for index, use in enumerate(everything)}
     result["batches"] = sorted(batches, key=lambda b: min(order[tuple(path)] for path in b["paths"]))
-    result["uses"] = [_view(use) for use in everything if use.share is not None]
+    listed = [use for use in everything if use.share is not None]
+    result["uses"] = [_view(use) for use in listed]
+    result["prepared_stock"] = shelf.balances()
     result["expansion"]["complete"] = not (
-        any(use["flags"] for use in result["uses"])
+        any(use.supply.fresh != use.supply.made for use in listed)
         or any(b["problem"] or b["unresolved"] or any(i["pending"] for i in b["inputs"]) for b in batches))
-    return result
+    return result, shelf.reserved(), _purchases(listed)
+
+
+def _purchases(uses):
+    """One shopping row per use that buys. A sum too precise to write is left uncounted."""
+    rows, sums = [], {}
+    for use in uses:
+        if not use.supply.bought:
+            continue
+        row = use.supply.purchase(use.path, use.name)
+        if row["unit"]:
+            key = (row["food_id"], row["unit"])
+            total = sums.get(key, Fraction()) + use.supply.bought
+            if _writable(total):
+                sums[key] = total
+            else:
+                row.update(unit=None, shortfall=None)
+        rows.append(row)
+    return rows
 
 
 def _target(household, document, path, choices):
@@ -376,11 +460,18 @@ def check_choices(connection, actor, document, choices, confirmed=None):
     if len(by_path) != len(choices):
         raise HTTPException(422, "Choose each component path once")
     stored = {tuple(choice["path"]): choice["revision_id"] for choice in confirmed or []}
-    moved = []
+    moved, unbuyable = [], []
     for path, choice in sorted(by_path.items()):
         entry, child = _target(household, document, path, by_path)
-        if not any(o["id"] == choice["output_id"] for o in child.get("outputs", [])):
+        output = next((o for o in child.get("outputs", []) if o["id"] == choice["output_id"]), None)
+        if not output:
             raise HTTPException(422, "The chosen output is not part of that revision")
+        if choice.get("sourcing") == "buy" and not output.get("food_id"):
+            unbuyable.append(list(path))
+        if choice.get("extra_amount") is not None and not output.get("yield"):
+            raise HTTPException(422, "Extra yield needs an output with a yield")
+        if choice.get("retained_food_id"):
+            visible(connection, "foods", choice["retained_food_id"], actor["household_id"])
         # The graph only moves amounts. Selections are valid or not without it.
         resolve_plan({**child, "engineering": None}, "1", choice["selections"])
         for selection in choice["selections"].values():
@@ -389,6 +480,8 @@ def check_choices(connection, actor, document, choices, confirmed=None):
         if confirmed is not None and choice["revision_id"] not in (
                 stored.get(path), entry["revision_id"], household.head(entry["recipe_id"])):
             moved.append(list(path))
+    if unbuyable:
+        raise HTTPException(422, {"message": "Link a food to this output before buying it", "paths": unbuyable})
     if moved:
         raise HTTPException(409, {"message": "A linked recipe changed again. Preview and review it.",
                                   "paths": moved})
@@ -402,6 +495,7 @@ def deliberate_choices(connection, actor, document, choices):
     for path, choice in by_path.items():
         entry, _ = _target(household, document, path, by_path)
         if (choice["revision_id"], choice["output_id"]) != (entry["revision_id"], entry["output_id"]) or (
-                choice["separate"] or choice["selections"] or choice["measurement_context"]):
+                choice["separate"] or choice["selections"] or choice["measurement_context"]
+                or any(name in choice for name in prepared_stock.CHOICE_FIELDS)):
             changed[path] = choice
     return changed
