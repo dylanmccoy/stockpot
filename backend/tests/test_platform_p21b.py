@@ -169,14 +169,20 @@ def test_attempt_limit_stops_task_retries(client, auth, queue, clock, worker):
     assert len(check(client, auth, draft)["attempts"]) == 4
 
 
+def ran(start, end, number=1):
+    """One attempt the broker reports. Active time is read from these intervals only."""
+    return {"id": number, "attempt_number": number, "started_at": start, "ended_at": end}
+
+
 def test_active_time_limit_excludes_queue_wait(client, auth, queue, clock, worker):
     draft = capture(client, auth)
     drain(worker, clock)
-    queue.complete("not json", created_at=0, started_at=5000, finished_at=5100)
+    queue.complete("not json", created_at=0, started_at=5000, finished_at=5100,
+                   attempt_history=[ran(5000, 5100)])
     drain(worker, clock)
     assert ask(client, auth, draft, stage_of(client, auth, draft)["id"], "retry").status_code == 200
     drain(worker, clock)
-    queue.complete("not json", created_at=0, started_at=0, finished_at=3600)
+    queue.complete("not json", created_at=0, started_at=0, finished_at=3600, attempt_history=[ran(0, 3600)])
     drain(worker, clock)
     assert check(client, auth, draft)["guards"]["active_seconds"] == 3700.0
     response = ask(client, auth, draft, stage_of(client, auth, draft)["id"], "r3")

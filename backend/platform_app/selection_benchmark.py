@@ -10,13 +10,30 @@ import argparse
 import json
 from pathlib import Path
 
-from platform_app import selection
+from platform_app import import_decisions, selection
 
 
 def score(chosen, expected):
     """None when there is no denominator."""
     hit = len(set(chosen) & set(expected))
     return (hit / len(chosen) if chosen else None), (hit / len(expected) if expected else None)
+
+
+def answered(case, spans):
+    """A card case names the fields it asks for, so a retry keeps what it already validated."""
+    response = json.dumps(case["response"])
+    if "fields" not in case:
+        answer = selection.parse(response, spans)
+        return ("abstained" if answer["abstained"] else "selected"), {
+            field: [s["locator"] for r in answer["recipes"] for s in r[field]] for field in ("ingredients", "steps")}
+    kept = case.get("kept", {})
+    states = import_decisions.judge(response, spans, case["fields"], kept)
+    held = {**kept, **{f: s["locators"] for f, s in states.items() if s["state"] == "selected"}}
+    if any(s["state"] == "invalid" for s in states.values()):
+        outcome = "rejected"
+    else:
+        outcome = "selected" if held else "abstained"
+    return outcome, {field: held.get(field, []) for field in ("ingredients", "steps")}
 
 
 def replay(corpus):
@@ -26,10 +43,7 @@ def replay(corpus):
         expected = case["expected"]
         chosen = {"ingredients": [], "steps": []}
         try:
-            answer = selection.parse(json.dumps(case["response"]), spans)
-            outcome = "abstained" if answer["abstained"] else "selected"
-            for field in chosen:
-                chosen[field] = [s["locator"] for r in answer["recipes"] for s in r[field]]
+            outcome, chosen = answered(case, spans)
         except selection.Invalid:
             outcome = "rejected"
         ingredient_precision, ingredient_recall = score(chosen["ingredients"], expected["ingredients"])
