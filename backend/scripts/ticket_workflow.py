@@ -630,6 +630,9 @@ def code_gates(root: Path, changed: list[str]) -> dict[str, str | None]:
     steps: dict[str, tuple[str, list[str]]] = {}
     if python:
         steps["Python lint"] = ("backend", [sys.executable, "-m", "ruff", "check", "--quiet", "--output-format", "concise", "."])
+    if any(f.startswith(("app/", "platform_app/", "scripts/")) for f in python):
+        # Locked, so a fixed error asks for the smaller baseline instead of leaving it uncommitted.
+        steps["Python types"] = ("backend", [sys.executable, "-m", "basedpyright", "--baselinemode=lock"])
     if pytests:
         steps["Changed backend tests"] = ("backend", [sys.executable, "-m", "pytest", "-q", "--no-header", *pytests])
     if script:
@@ -719,13 +722,14 @@ def unsettled(pr: dict) -> bool:
 def settle(root: Path, branch: str, pr: dict) -> dict | None:
     """Ask GitHub again until the checks finish, one fails or the time runs out."""
     print(f"Waiting for checks · {pr['url']}", flush=True)
+    latest: dict | None = pr
     stop = time.monotonic() + WAIT_SECONDS
-    while pr and unsettled(pr) and time.monotonic() < stop:
+    while latest and unsettled(latest) and time.monotonic() < stop:
         time.sleep(POLL_SECONDS)
         # One failed request must not end a long wait.
         with contextlib.suppress(UnusableInput):
-            pr = open_pull(root, branch)
-    return pr
+            latest = open_pull(root, branch)
+    return latest
 
 
 def record_gates(root: Path, ticket: str, found: Guard) -> dict[str, str | None]:

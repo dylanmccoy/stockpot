@@ -25,7 +25,8 @@ test-backend: ## Run backend tests (pytest, 4 workers)
 test-frontend: ## Run frontend tests (vitest, one-shot)
 	cd frontend && npm run test:run
 
-typecheck: ## Type-check the frontend
+typecheck: ## Type-check backend + frontend
+	cd backend && uv run basedpyright
 	cd frontend && npm run typecheck
 
 build: ## Production build of the frontend (also type-checks)
