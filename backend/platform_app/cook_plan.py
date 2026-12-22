@@ -129,8 +129,15 @@ def package_details(package, convention):
     return " × ".join(parts)
 
 
-def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False):
+def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, recipe_factors=None):
     multiplier = factor(scale)
+    recipe_factors = recipe_factors or {}
+
+    def scaling(identity, selection):
+        if identity in recipe_factors:
+            return recipe_factors[identity]
+        return (multiplier if selection.scale_mode == "normal" else Fraction(1)
+                if selection.scale_mode == "fixed" else factor(selection.custom_factor))
     selections = selections or {}
     graph = document.get("engineering")
     source_factors = {}
@@ -143,8 +150,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False)
                 selected = Selection.model_validate(selected) if isinstance(selected, dict) else selected
                 if not selected.included:
                     omitted_sources.add(line["id"])
-                source_factors[line["id"]] = (Fraction(1) if selected.scale_mode == "fixed" else
-                    factor(selected.custom_factor) if selected.scale_mode == "custom" else multiplier)
+                source_factors[line["id"]] = scaling(reqs[0]["id"], selected)
     try:
         graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources) if graph else []
     except ValueError as exc:
@@ -182,8 +188,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False)
         subfactor = factor(selection.substitution_factor)
         if not selection.substitute and subfactor != 1:
             raise HTTPException(422, "A substitution factor requires a substitute")
-        effective = (multiplier if selection.scale_mode == "normal" else Fraction(1)
-                     if selection.scale_mode == "fixed" else factor(selection.custom_factor))
+        effective = scaling(identity, selection)
         normalized[identity] = selection.model_dump()
         food = selection.substitute or choice_label(choice)
         if graph and graph["complete"]:

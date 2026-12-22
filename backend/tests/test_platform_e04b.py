@@ -303,42 +303,78 @@ def test_a_fixed_choice_on_one_path_splits_the_batch(platform):
                                   (filling,): ("80", "g", "1/5", {"tomatoes": "40", "bay leaf": "1/5"})}
 
 
-@pytest.mark.parametrize("quantity, complete", [("1", True), (None, True), ("1", False), (None, False)])
-def test_custom_scale_waits_for_review(platform, quantity, complete):
-    client = platform.register()
-    document = sauce({"scale_mode": "custom", "custom_factor": "3", **({"quantity": quantity} if quantity else {})})
+def custom_dinner(client, factor, quantity, complete):
+    """A sauce whose bay leaf is scaled by the recipe's own factor, used directly and in a pie."""
+    document = sauce({"scale_mode": "custom", "custom_factor": factor, **({"quantity": quantity} if quantity else {})})
     document["engineering"]["complete"] = complete
     red = recipe(client, "sauce", document)
     tart = pie(client, red)
     meal = recipe(client, "dinner", {"title": "Dinner", "components": [
         use(red, "120", identity="temp:left"), use(tart, "1", "unit", identity="temp:pie")]})
     left, _, filling = paths(meal, tart)
+    return red, meal, (left, filling)
+
+
+# A recipe may hold a factor that a cook could not type: 0, above 1000 or over 20 characters.
+@pytest.mark.parametrize("factor, counted", [("3", "3"), ("0", "0"), ("1001", "1001"),
+                                             ("1.000000001", "1000000001/1000000000")])
+@pytest.mark.parametrize("quantity, complete", [("1", True), (None, True), ("1", False), (None, False)])
+def test_custom_scale_waits_for_review(platform, quantity, complete, factor, counted):
+    client = platform.register()
+    red, meal, both = custom_dinner(client, factor, quantity, complete)
 
     waiting = view(client, meal)
     leaf = next(i for b in waiting["batches"] for i in b["inputs"] if i["food"] == "bay leaf")
     assert leaf["pending"] == "custom_scale" and leaf["amount"] is None and leaf["display"] is None
-    # Only a complete graph sets the line. A draft proposes the factor and leaves it editable.
-    assert leaf["proposed"]["amount"]["value"] == "3" and leaf["set_by_recipe"] == complete
+    assert leaf["proposed"]["amount"]["value"] == counted and leaf["set_by_recipe"]
     assert waiting["expansion"] == {"complete": False, "problem": None}
 
     # The panel confirms the selection it was shown.
     selection = {leaf["requirement_id"]: leaf["selection"]}
-    plan = saved(client, meal, 0, [choice(p, red, selections=selection) for p in (left, filling)])
-    together = tuple(sorted([left, filling]))
-    assert batches(plan, red)[together][3] == {"tomatoes": "100", "bay leaf": "3"}
+    plan = saved(client, meal, 0, [choice(p, red, selections=selection) for p in both])
+    together = tuple(sorted(both))
+    assert batches(plan, red)[together][3] == {"tomatoes": "100", "bay leaf": counted}
     assert plan["expansion"]["complete"]
-    assert batches(view(client, meal), red)[together][3]["bay leaf"] == "3"
+    assert batches(view(client, meal), red)[together][3]["bay leaf"] == counted
 
 
-def test_naming_a_custom_line_keeps_the_factor_of_a_complete_graph(platform):
+@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("mode, changes", [("normal", {}), ("fixed", {}), ("custom", {"custom_factor": "5"})])
+def test_naming_a_custom_line_keeps_the_recipes_factor(platform, complete, mode, changes):
     client = platform.register()
-    red, tart, meal = dinner(client, {"scale_mode": "custom", "custom_factor": "3"})
-    left, _, filling = paths(meal, tart)
+    red, meal, both = custom_dinner(client, "3", None, complete)
 
     plan = preview(client, meal, component_choices=[
-        choice(p, red, selections=scaled(red, "1 bay leaf", "normal")) for p in (left, filling)])
+        choice(p, red, selections=scaled(red, "1 bay leaf", mode, **changes)) for p in both])
 
-    assert batches(plan, red)[tuple(sorted([left, filling]))][3]["bay leaf"] == "3"
+    assert batches(plan, red)[tuple(sorted(both))][3]["bay leaf"] == "3"
+
+
+def primes_below(limit):
+    for n in range(limit, 1, -1):
+        if all(n % d for d in range(2, int(n ** 0.5) + 1)):
+            yield n
+
+
+def test_a_total_too_precise_to_write_is_a_batch_problem(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", sauce())
+    primes = primes_below(999_999_999)
+    parts = []
+    for n in range(5):
+        tart = recipe(client, f"pie-{n}", {"title": "Pie",
+            "outputs": [{"label": "Pie", "yield": {"amount": "1", "unit": "unit"}}],
+            "components": [use(red, f"1/{next(primes)}", identity=f"temp:{i}") for i in range(100)]})
+        parts.append(use(tart, "1", "unit", identity=f"temp:{n}"))
+    meal = recipe(client, "dinner", {"title": "Dinner", "ingredients": [line("250 g flour", "temp:flour")],
+                                     "components": parts})
+
+    plan = view(client, meal)
+
+    batch = next(b for b in plan["batches"] if b["recipe_id"] == red["id"])
+    assert (batch["problem"], batch["total"], batch["scale"], batch["inputs"]) == ("scale_limit", None, None, [])
+    assert [item["food"] for item in plan["requirements"]] == ["flour"]
+    assert saved(client, meal, 0, [])["expansion"] == {"complete": False, "problem": None}
 
 
 def two_pies(client):

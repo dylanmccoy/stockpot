@@ -87,6 +87,12 @@ const PROBLEMS = {
   scale_limit: "This needs more than 1000 batches.",
 };
 
+/** Why a batch with a problem is not expanded. A limit without a scale had no number to show. */
+const reason = (batch: PlanBatch) =>
+  batch.problem === "scale_limit" && !batch.scale
+    ? "This batch's amount is too precise to calculate."
+    : PROBLEMS[batch.problem!];
+
 const key = (path: string[]) => JSON.stringify(path);
 const within = (path: string[], root: string[]) =>
   root.every((id, i) => path[i] === id);
@@ -234,7 +240,7 @@ export function PlanBatches({
                   Not expanded ·{" "}
                   {batch.problem === "incompatible"
                     ? "Another use in its batch is blocked."
-                    : PROBLEMS[batch.problem]}
+                    : reason(batch)}
                 </p>
               )}
               {changedHead && use.reviewed && use.current ? (
@@ -329,7 +335,7 @@ export function PlanBatches({
               {batch.title} batch for {used}
             </legend>
             {batch.problem ? (
-              <p>Not expanded · {PROBLEMS[batch.problem]}</p>
+              <p>Not expanded · {reason(batch)}</p>
             ) : (
               <p>
                 {batch.output_label} made here, not something to get ·{" "}

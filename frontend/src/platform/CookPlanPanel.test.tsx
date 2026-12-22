@@ -155,12 +155,19 @@ test("batches and plans that cannot expand say why", async () => {
 });
 
 test.each([
-  ["scale_limit", "This needs more than 1000 batches."],
-  ["scale_conflict", "The recipe's fixed amounts exceed this batch size."],
-])("a use in a %s batch says that reason, not that another use is blocked", async (problem, reason) => {
-  await open({ ...linked, batches: [{ ...batch, problem, inputs: [] }] });
+  ["scale_limit", "This needs more than 1000 batches.", "2500"],
+  ["scale_conflict", "The recipe's fixed amounts exceed this batch size.", "1/2"],
+])("a use in a %s batch says that reason, not that another use is blocked", async (problem, reason, scale) => {
+  await open({ ...linked, batches: [{ ...batch, problem, scale, inputs: [] }] });
   expect(screen.getAllByText("Not expanded · " + reason).length).toBeGreaterThan(1);
   expect(screen.queryByText("Not expanded · Another use in its batch is blocked.")).toBeNull();
+});
+
+test("a batch too precise to total does not claim it needs too many batches", async () => {
+  await open({ ...linked, batches: [{ ...batch, problem: "scale_limit", total: null, scale: null, inputs: [] }] });
+  expect(screen.getAllByText("Not expanded · This batch's amount is too precise to calculate.").length)
+    .toBeGreaterThan(1);
+  expect(screen.queryByText(/more than 1000 batches/)).toBeNull();
 });
 
 test("a separate-batch choice stays ticked when its preview fails", async () => {

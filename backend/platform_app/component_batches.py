@@ -21,6 +21,8 @@ from platform_app.persistence import encode
 MAX_PATHS = 1000
 MAX_DEPTH = 20
 MAX_SCALE = 1000
+# Python refuses to write an integer past 4300 digits. This keeps a summed fraction well inside that.
+MAX_BITS = 4000
 BASE_UNITS = {"mass": "g", "volume": "ml", "count": "unit"}
 
 
@@ -45,6 +47,7 @@ class _Use:
     # Demand on the child, in its yield unit, for one whole parent batch.
     need: Fraction | None = None
     selections: dict = field(default_factory=dict)
+    factors: dict = field(default_factory=dict)
     pending: set = field(default_factory=set)
     children: list = field(default_factory=list)
     key: str = ""
@@ -133,13 +136,11 @@ def _fixed_without_amount(inputs):
 
 
 def _held(inputs):
-    """The scaling every graph input of a line shares, as selection fields. Empty when they differ."""
+    """The scaling every graph input of a line shares: "fixed", the recipe's own factor, or None."""
     modes = {(item.get("scale_mode"), item.get("custom_factor") if item.get("scale_mode") == "custom" else None)
              for item in inputs}
     mode, value = modes.pop() if len(modes) == 1 else (None, None)
-    if mode == "fixed":
-        return {"scale_mode": "fixed"}
-    return {"scale_mode": "custom", "custom_factor": value} if mode == "custom" else {}
+    return Fraction(value) if mode == "custom" else "fixed" if mode == "fixed" else None
 
 
 def _digest(value):
@@ -147,32 +148,29 @@ def _digest(value):
 
 
 def _selections(document, chosen):
-    """The selections to plan a batch with, the custom lines still awaiting review and a grouping key."""
+    """The selections to plan a batch with, the factors its recipe sets, the lines awaiting review and a key."""
     from platform_app.cook_plan import Selection, factor, requirements
     inputs = _recipe_inputs(document)
-    complete = bool((document.get("engineering") or {}).get("complete"))
-    planned, pending, key = dict(chosen), set(), []
+    planned, factors, pending, key = dict(chosen), {}, set(), []
     for line, requirement in requirements(document):
         identity, used = requirement["id"], inputs.get(line["id"], [])
-        held = _held(used)
-        if identity in chosen:
-            selection = Selection.model_validate(chosen[identity])
-            # Confirming a line never replaces the factor a complete graph gives it.
-            if complete and held.get("scale_mode") == "custom":
-                selection = selection.model_copy(update=held)
-                planned[identity] = selection.model_dump()
-        else:
-            selection = Selection(choice_id=requirement["choices"][0]["id"])
-            if held:
-                selection = selection.model_copy(update=held)
-                planned[identity] = selection.model_dump()
-            if any(item.get("scale_mode") == "custom" for item in used):
-                pending.add(identity)
+        held, named = _held(used), identity in chosen
+        selection = (Selection.model_validate(chosen[identity]) if named
+                     else Selection(choice_id=requirement["choices"][0]["id"]))
+        if isinstance(held, Fraction):
+            factors[identity] = held
+            selection = selection.model_copy(update={"scale_mode": "normal", "custom_factor": "1"})
+        elif held == "fixed" and not named:
+            selection = selection.model_copy(update={"scale_mode": "fixed"})
+        if held is not None:
+            planned[identity] = selection.model_dump()
+        if not named and any(item.get("scale_mode") == "custom" for item in used):
+            pending.add(identity)
         key.append([identity, selection.choice_id, selection.included, selection.stock_food_id,
                     selection.substitute, str(factor(selection.substitution_factor)), selection.scale_mode,
                     str(factor(selection.custom_factor)) if selection.scale_mode == "custom" else None,
                     selection.measurement_context, identity in pending])
-    return planned, pending, sorted(key)
+    return planned, factors, pending, sorted(key)
 
 
 def _walk(household, ancestors, document, prefix, choices, found):
@@ -198,7 +196,7 @@ def _walk(household, ancestors, document, prefix, choices, found):
             use.key = _digest([path[-1], child, use.revision_id, use.output_id, separate])
             continue
         use.children = _walk(household, [*ancestors, child], use.document, path, choices, found)
-        use.selections, use.pending, selected = _selections(use.document, choice.get("selections") or {})
+        use.selections, use.factors, use.pending, selected = _selections(use.document, choice.get("selections") or {})
         use.height = 1 + max((below.height for below in use.children), default=0)
         # Each child key is a digest, so the text does not double at every level.
         use.key = _digest([child, use.revision_id, use.output_id, selected,
@@ -258,9 +256,13 @@ def _batch(recipe_id, members):
         scale = total / amount
         if scale > MAX_SCALE:
             problem = "scale_limit"
+        elif any(part.bit_length() > MAX_BITS for exact in (total, scale)
+                 for part in (exact.numerator, exact.denominator)):
+            problem, total, scale = "scale_limit", None, None
         else:
             try:
-                planned = resolve_plan(first.document, str(scale), first.selections)
+                planned = resolve_plan(first.document, str(scale), first.selections,
+                                       recipe_factors=first.factors)
             except HTTPException:
                 problem = "scale_conflict"
     if not problem:
@@ -276,9 +278,11 @@ def _batch(recipe_id, members):
                 "original": requirement["original"], "food": requirement["food"],
                 "food_id": requirement["choice"].get("food_id"), "included": requirement["included"],
                 "optional": requirement["optional"], "selection": requirement["selection"],
-                # An incomplete graph only changes the amount through a fixed line without one.
-                "set_by_recipe": bool(used) and all(i.get("scale_mode") in ("fixed", "custom") for i in used)
-                                 and bool(graph.get("complete") or _fixed_without_amount(used)),
+                # A custom factor of the whole line always applies. Otherwise an incomplete graph only
+                # changes the amount through a fixed line without one.
+                "set_by_recipe": requirement["id"] in first.factors or (
+                    bool(used) and all(i.get("scale_mode") in ("fixed", "custom") for i in used)
+                    and bool(graph.get("complete") or _fixed_without_amount(used))),
                 "pending": "custom_scale" if pending else None,
                 "proposed": shown if pending else None,
                 **({name: None for name in shown} if pending else shown)})
