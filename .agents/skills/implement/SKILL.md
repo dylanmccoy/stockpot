@@ -135,7 +135,8 @@ the ticket as **not finished** with the exact blocker.
   if needed and reverify affected behavior. Return conflict resolutions that
   change behavior to the reviewers. Use --force-with-lease only for a
   rewritten ticket branch.
-- Push and use the pr skill to update the draft PR. While it is a draft, list
+- Push and use the pr skill to update the draft PR. Start its title with the
+  ticket ID and no other, so the merge is recorded on main. While it is a draft, list
   its unmet criteria and open blocking findings first in the body and keep
   working. Mark it ready only when every [gate](#gates) holds. Return it to
   draft and resume work if one stops holding. Never merge or bypass checks.
