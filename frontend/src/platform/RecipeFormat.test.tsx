@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { request, RequestError, type Recipe } from "./api";
@@ -1007,4 +1007,116 @@ test("opening a different recipe returns layout to Auto", async () => {
     "true",
   );
   expect(screen.getByRole("table")).toBeInTheDocument();
+});
+
+const printEvent = (name: "beforeprint" | "afterprint") =>
+  act(() => void window.dispatchEvent(new Event(name)));
+const sheet = () => document.querySelector<HTMLElement>("[data-print-sheet]");
+const printButton = () => screen.getByRole("button", { name: "Print" });
+
+function grouped(): Recipe {
+  const r = recipe();
+  r.document.ingredient_groups = [{ id: "dry", title: "Dry" }];
+  r.document.ingredients[0].group = "dry";
+  return r;
+}
+
+test("printing the other format and cancelling keeps format, layout, trace and collapse", async () => {
+  mockServer({ view: { format: "engineering" } });
+  const user = userEvent.setup();
+  show({ recipe: grouped() });
+  const group = await screen.findByRole("button", { name: "Dry (1)" });
+  await user.click(screen.getByRole("button", { name: "Table" }));
+  await user.click(screen.getByRole("button", { name: /^Trace 125 g flour/ }));
+  await user.click(group);
+  await waitFor(() => expect(printButton()).toBeEnabled());
+  await user.selectOptions(screen.getByLabelText("Print format"), "traditional");
+  printEvent("beforeprint");
+  expect(within(sheet()!).queryByRole("table")).toBeNull();
+  printEvent("afterprint");
+  expect(sheet()).toBeNull();
+  expect(pressed("Engineering")).toBe("true");
+  expect(pressed("Table")).toBe("true");
+  expect(screen.getByRole("button", { name: "Dry (1)" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Tracing 125 g flour");
+  expect(screen.getByText("Amounts for scale 2.")).toBeInTheDocument();
+  expect(puts()).toEqual([]);
+  expect(vi.mocked(request).mock.calls.filter((c) => c[1] && c[1] !== "GET")).toEqual([]);
+});
+
+test("print expands collapsed groups and leaves out the trace highlight", async () => {
+  mockServer({ view: { format: "engineering" } });
+  const user = userEvent.setup();
+  show({ recipe: grouped() });
+  await user.click(await screen.findByRole("button", { name: "Table" }));
+  await user.click(screen.getByRole("button", { name: /^Trace 125 g flour/ }));
+  await user.click(screen.getByRole("button", { name: "Dry (1)" }));
+  await waitFor(() => expect(printButton()).toBeEnabled());
+  printEvent("beforeprint");
+  expect(sheet()).toHaveTextContent("125 g flour");
+  expect(sheet()).not.toHaveTextContent("Collapsed");
+  expect(sheet()!.querySelector(".in-trace, [data-traced], [aria-pressed]")).toBeNull();
+});
+
+test("a plan that cannot load is explained on the sheet", async () => {
+  mockServer();
+  const served = vi.mocked(request).getMockImplementation()!;
+  vi.mocked(request).mockImplementation(async (path, ...rest) => {
+    if (path.endsWith("/cook-plan")) throw new Error("offline");
+    return served(path, ...rest);
+  });
+  const plain = recipe();
+  plain.document.engineering = null;
+  show({ recipe: plain });
+  await waitFor(() => expect(printButton()).toBeEnabled());
+  printEvent("beforeprint");
+  expect(sheet()).toHaveTextContent("plan is not applied");
+});
+
+test("a plain recipe explains why engineering print is unavailable", async () => {
+  mockServer();
+  const plain = recipe();
+  plain.document.engineering = null;
+  show({ recipe: plain });
+  expect(screen.getByRole("option", { name: "Engineering" })).toBeDisabled();
+  expect(screen.getByText(/needs a complete engineering graph/)).toBeInTheDocument();
+  await waitFor(() => expect(printButton()).toBeEnabled());
+});
+
+test("a late plan for an earlier revision never reaches the printed sheet", async () => {
+  mockServer();
+  const served = vi.mocked(request).getMockImplementation()!;
+  let late!: (value: CookPlanView) => void;
+  let calls = 0;
+  vi.mocked(request).mockImplementation(async (path, ...rest) => {
+    if (!path.endsWith("/cook-plan")) return served(path, ...rest);
+    if (calls++ === 0) return new Promise((resolve) => (late = resolve));
+    return { revision_id: "rev2", scale: "1", requirements: [] };
+  });
+  const { rerender } = show();
+  rerender(
+    <RecipeFormat recipe={{ ...recipe(), revision_id: "rev2" }} onUnauthorized={() => {}}>
+      {prose}
+    </RecipeFormat>,
+  );
+  await waitFor(() => expect(printButton()).toBeEnabled());
+  await act(async () => late(plan("rev2")));
+  printEvent("beforeprint");
+  expect(sheet()).not.toHaveTextContent("250");
+});
+
+test("a late plan for another account never reaches the printed sheet", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  mockServer();
+  const served = vi.mocked(request).getMockImplementation()!;
+  let late!: (value: CookPlanView) => void;
+  vi.mocked(request).mockImplementation(async (path, ...rest) =>
+    path.endsWith("/cook-plan") ? new Promise((resolve) => (late = resolve)) : served(path, ...rest),
+  );
+  show();
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => late(plan()));
+  printEvent("beforeprint");
+  expect(sheet()).not.toHaveTextContent("250");
+  sessionStorage.clear();
 });

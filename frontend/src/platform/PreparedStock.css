@@ -1,0 +1,22 @@
+/* Each linked use's source and amounts. Targets stay large enough to tap. */
+.prepared-use p {
+  margin: 0.25rem 0;
+}
+
+.prepared-use select,
+.prepared-use input:not([type="checkbox"]) {
+  min-height: 2.75rem;
+}
+
+.prepared-keep {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+
+.prepared-keep input {
+  display: inline;
+  width: auto;
+  margin: 0;
+}
