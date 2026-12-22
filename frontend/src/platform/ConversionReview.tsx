@@ -15,7 +15,11 @@ export type Conversion = {
   current_revision: string;
   stale: boolean;
   source: Document;
-  provenance: { method: string; revision_number: number; import_method?: string; origin?: string | null };
+  provenance: {
+    method: string; revision_number: number; import_method?: string; origin?: string | null;
+    source_image_id?: string; attribution?: string | null; captured_at?: string;
+    transcript_version?: number; approved_revision?: string;
+  };
   document: Document;
   passages: Passage[];
   warnings: FieldWarning[];
@@ -278,6 +282,13 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         <h3>Source · revision {review.provenance.revision_number}</h3>
         {review.provenance.import_method && <p>Imported by {review.provenance.import_method}
           {review.provenance.origin && <> from <span className="source-digest">{review.provenance.origin}</span></>}</p>}
+        {review.provenance.source_image_id && <dl aria-label="Image provenance" className="source-digest">
+          <dt>Attribution</dt><dd>{review.provenance.attribution ?? "None recorded"}</dd>
+          <dt>Captured</dt><dd>{new Date(review.provenance.captured_at!).toLocaleString()}</dd>
+          <dt>Image</dt><dd>{review.provenance.source_image_id}</dd>
+          <dt>Transcript version</dt><dd>{review.provenance.transcript_version}</dd>
+          <dt>Approved revision</dt><dd>{review.provenance.approved_revision}</dd>
+        </dl>}
         <h4>Ingredients</h4>
         <ul>{source.ingredients.map(line => <li key={line.id}>{highlighted(line)}
           {flagged("ingredients." + line.id).map(w => <p className="conversion-flag" key={w.message}>Check: {w.message}</p>)}

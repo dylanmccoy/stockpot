@@ -79,7 +79,8 @@ class FakeQueue:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        Thread(target=self.server.serve_forever, daemon=True).start()
+        # shutdown() waits for the next poll, so the default 0.5 s would slow every test's teardown.
+        Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
 
     def accept(self, body):
         with self._lock:
