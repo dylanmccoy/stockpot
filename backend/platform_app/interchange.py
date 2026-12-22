@@ -460,6 +460,7 @@ class InterchangeIngredient(StrictInterchangeModel):
     original: str | None = Field(default=None, min_length=1, max_length=MAX_TEXT_LENGTH)
     text: str | None = Field(default=None, min_length=1, max_length=MAX_TEXT_LENGTH)
     unresolved: bool = Field(default=False, strict=True)
+    optional: bool = Field(default=False, strict=True)
     interpretation: Interpretation | None = None
     requirements: list[Requirement] | None = Field(default=None, max_length=30)
 
@@ -701,6 +702,7 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
             "text": i.text,
             "group": id_map[i.group] if i.group is not None else None,
             "unresolved": i.unresolved,
+            **({"optional": True} if i.optional else {}),
             **remap_interpretation(i),
         }
         for i in doc.ingredients
@@ -852,6 +854,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
                 "text": item.text,
                 "group": group_id,
                 extra_key: getattr(item, extra_key),
+                **({"optional": True} if field == "ingredients" and item.optional else {}),
                 **({"interpretation": interpretation} if interpretation else {}),
             }
             out_items.append(entry)
@@ -1013,6 +1016,8 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
             entry["interpretation"] = {k: v for k, v in interpretation.items() if k != "requirements"}
         if item.get("unresolved"):
             entry["unresolved"] = True
+        if item.get("optional"):
+            entry["optional"] = True
         ingredients.append(entry)
     payload["ingredients"] = ingredients
 

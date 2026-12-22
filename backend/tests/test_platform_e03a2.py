@@ -118,6 +118,20 @@ def test_redacted_recipe_binds_without_wording_change(client):
     assert opened.json()["exchange_id"] == exchange["id"]
 
 
+def test_optional_ingredient_keeps_its_mark_through_a_response(client):
+    """Interchange must carry the mark, or the answer reads as a changed source line."""
+    auth = register(client)
+    document = butter_document()
+    document["ingredients"].append({"text": "1 pinch salt", "optional": True})
+    recipe = save(client, auth, document)
+    exchange = export(client, auth, recipe)
+    checked = validate(client, auth, exchange, exported_answer(exchange)).json()
+    assert checked["valid"] is True, checked["errors"]
+    opened = open_review(client, auth, recipe, exchange["id"], checked["exchange"]["response_digest"])
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["document"]["ingredients"][1]["optional"] is True
+
+
 def test_identity_survives_redaction():
     document = {"version": 1, "title": "Bread", "ingredient_groups": [], "instruction_groups": [],
                 "ingredients": [{"id": LINE_ID, "text": "100 g butter", "group": None}],
