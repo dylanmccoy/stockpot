@@ -39,7 +39,7 @@ All backend commands run from `backend/`; all frontend commands from `frontend/`
 | Type-check + build frontend | `npm run build` |
 | Type-check only | `npm run typecheck` |
 | Lint frontend | `npm run lint` (ESLint; `.eslintrc.cjs`) |
-| Format frontend | `npm run format` / check with `npm run format:check` (Prettier) |
+| Format frontend | `npm run format` / check with `npm run format:check` (Prettier; CI blocks on it, older files are exempt in `frontend/.prettierignore`) |
 | Run frontend tests | `npm run test:run` (Vitest + MSW) |
 | Run browser E2E / visual tests | `npm run test:e2e` (Playwright; boots the dev server itself — Vite only, no backend) |
 | Run auth integration E2E vs real backend | `npm run test:integration` (needs `uv` on PATH; `playwright.integration.config.ts` boots an isolated throwaway-DB backend + Vite on dedicated ports) |

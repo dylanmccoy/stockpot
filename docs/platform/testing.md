@@ -151,7 +151,7 @@ the web proxy and edits through `apiUrl`, checking that both reach the same API.
 | Scope | Working directory | Checks |
 | --- | --- | --- |
 | Backend code | `backend/` | `uv run pytest` |
-| Frontend code | `frontend/` | `npm run typecheck`, `npm run lint`, `npm run test:run`, `npm run build` |
+| Frontend code | `frontend/` | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:run`, `npm run build` |
 | Platform UI or a changed journey | `frontend/` | `npx vite build --config vite.platform.config.ts` and `npx playwright test --config playwright.platform.config.ts` |
 | Shared API contract | Both | Run the affected client and server checks above, including the signed-in journey |
 
