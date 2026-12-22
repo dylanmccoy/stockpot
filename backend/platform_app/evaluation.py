@@ -33,6 +33,13 @@ from platform_app.cards import VERSION as CARDS_VERSION, extract_cards
 ALLOWED_SPLITS = ("representative", "challenge", "regression", "held_out")
 ALLOWED_REVIEW_LEVELS = ("unreviewed", "accepted", "verified")
 ALLOWED_CORRECTION_ORIGINS = ("source_correction", "household_preference")
+# Names the rules of `score_case`. A change to them needs a new name.
+SCORER = "recipe-lines/1"
+# What the scorer cannot say. It compares numbers only, and nothing reports page locations.
+CHECKS = {
+    "units": {"status": "unscorable", "reason": "units_not_compared"},
+    "dom_location": {"status": "missing", "reason": "not_reported"},
+}
 
 _UNICODE_FRACTIONS = {
     "¼": " 1/4 ",
@@ -208,6 +215,11 @@ def _safe_fixture_path(base_dir: pathlib.Path, rel_path: str) -> pathlib.Path:
     if not target.is_file():
         raise ValueError(f"Fixture file not found: {rel_path!r}")
     return target
+
+
+def case_input(manifest_path: pathlib.Path, case: dict[str, Any]) -> bytes:
+    """The saved page of one case in a loaded manifest."""
+    return _safe_fixture_path(manifest_path.parent, case["input_path"]).read_bytes()
 
 
 def load_manifest(
@@ -685,12 +697,7 @@ def replay_manifest(
                     "elapsed_ms": elapsed_ms,
                     "error": actual.get("error"),
                     "score": score,
-                    # What the score above cannot say. The scorer compares numbers only,
-                    # and no baseline returns page locations.
-                    "checks": {
-                        "units": {"status": "unscorable", "reason": "units_not_compared"},
-                        "dom_location": {"status": "missing", "reason": "not_reported"},
-                    },
+                    "checks": CHECKS,
                 }
             )
 
