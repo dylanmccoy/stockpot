@@ -41,9 +41,13 @@ CONVERSIONS = ("equivalent", "yield")
 REPEATABLE = ("preparation", "other")
 
 _GLYPHS = "".join(GLYPHS)
-_PART = rf"(?:\d+\s*[{_GLYPHS}]|[{_GLYPHS}]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)*)"
+# The last form is a decimal written without its zero, so “5” is never read out of “.5”.
+_PART = (rf"(?:\d+\s*[{_GLYPHS}]|[{_GLYPHS}]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)*"
+         r"|(?<![\w.,])[.,]\d+(?:[.,]\d+)*)")
 _NUMBERS = re.compile(rf"{_PART}(?:\s*[–—-]\s*{_PART})?")
 _JOINS = "/–—-×" + _GLYPHS
+# Only these may separate a food from words an approval leaves unread.
+_BREAKS = ",;:.([–—-*"
 
 PROMPT = (
     "You mark the parts of one recipe ingredient line. Reply with one JSON object and nothing else: "
@@ -343,6 +347,11 @@ def _knowledge(text, terms, document, saved, foods):
               and term["state"] == "unresolved"]
     if not (quantity and unit and food) or len(stated) != 1:
         return None
+    # Only an equivalent that closes the line, right after the food, describes the whole amount.
+    # Anything else may be “400 g each” or the size of one package.
+    if (food["end"] > stated[0]["start"] or text[food["end"]:stated[0]["start"]].strip() not in ("", "(", ",", ";")
+            or text[stated[0]["end"]:].strip(" ).")):
+        return None
     measured = _amount(f"{text[quantity['start']:quantity['end']]} {text[unit['start']:unit['end']]}")
     equivalent = _amount(text[stated[0]["start"]:stated[0]["end"]])
     if not measured or not measured.value or not equivalent or not equivalent.value:
@@ -353,6 +362,18 @@ def _knowledge(text, terms, document, saved, foods):
             "state": "", "basis": "consumption", "convention": document.get("convention"),
             "context": text[:300], "source": ("Recipe: " + document["title"])[:300],
             "from_amount": _scalar(measured), "to_amount": _scalar(equivalent)}
+
+
+def _saved_estimate(connection, household, offered):
+    """Whether this estimate was already accepted, so a reload does not offer it twice."""
+    def claim(entry):
+        return (entry["context"], *((entry[side]["value"], entry[side]["unit"])
+                                    for side in ("from_amount", "to_amount")))
+
+    rows = execute(connection, "SELECT payload FROM measurement_evidence WHERE household_id = :h",
+                   h=household).mappings()
+    return any(saved["provenance"] == "accepted_estimate" and claim(saved) == claim(offered)
+               for saved in (json.loads(row["payload"]) for row in rows))
 
 
 def _tracking(connection, household, text, terms, saved, foods, names):
@@ -379,7 +400,10 @@ def _tracking(connection, household, text, terms, saved, foods, names):
 def suggestions(connection, household, text, terms, document, line, foods, names):
     """Separate actions the person may take. Nothing here is stored or applied by approval."""
     saved = _saved_choice(line) if line else None
-    return {"knowledge": _knowledge(text, terms, document, saved, foods),
+    knowledge = _knowledge(text, terms, document, saved, foods)
+    if knowledge and _saved_estimate(connection, household, knowledge):
+        knowledge = None
+    return {"knowledge": knowledge,
             "tracking": _tracking(connection, household, text, terms, saved, foods, names)}
 
 
@@ -429,6 +453,11 @@ def approval(line, terms, selected):
             missing = _stretch(text[left:right])
             if missing:
                 _refuse(f"Resolve “{missing}” before saving the amount.")
+        # “2 garlic cloves”: an unread word straight after the food may be its unit.
+        following = min((left for left, _ in spans if left >= food["end"]), default=len(text))
+        tail = text[food["end"]:following].strip()
+        if tail and tail[0] not in _BREAKS:
+            _refuse(f"Resolve “{_stretch(tail)}” before saving the amount.")
 
     def words(term):
         return text[term["start"]:term["end"]]

@@ -270,3 +270,16 @@ test("a line with a complete reading offers nothing", () => {
   const { container } = show({ line: read });
   expect(container.textContent).toBe("");
 });
+
+test("ticks do not carry into another review", async () => {
+  const { user } = await open(review());
+  await tick(user, "Food “flour”");
+  const toggle = screen.getByRole("button", { name: "Review measurement: " + LEMON });
+  await user.click(toggle);
+  // Another device cancelled that review and asked for a new one.
+  serve({ [LIST]: listed([review(lemonTerms, { id: "q" })]) });
+  await user.click(toggle);
+  await waitFor(() => expect((screen.getByRole("checkbox", { name: "Food “flour”" }) as HTMLInputElement).checked)
+    .toBe(false));
+  expect(screen.queryByRole("button", { name: APPROVE_BUTTON })).toBeNull();
+});

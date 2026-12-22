@@ -7,11 +7,13 @@ The term rules are also driven straight through `span_resolution`, which is pure
 from contextlib import closing
 import hashlib
 import json
+import re
 from pathlib import Path
 import sqlite3
 import time
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import event
 
 from platform_app import owner_work, span_resolution, span_resolution_benchmark
@@ -969,3 +971,64 @@ def test_replay(monkeypatch):
     assert cases["cumin"]["false_abstentions"] == 1
     assert cases["altered"]["invented_numbers"] == 1 and "invented_number" in cases["altered"]["critical_failures"]
     assert first["live_seconds"] == "unavailable"
+
+
+# --- Wording that must stay unclear ------------------------------------------
+
+@pytest.mark.parametrize("line, span, value, verdict", [
+    (".5 cup milk", (1, 2), "5", ("rejected", "cut")),
+    ("about .5 cup milk", (7, 8), "5", ("rejected", "cut")),
+    (",5 cup milk", (1, 2), "5", ("rejected", "cut")),
+    ("0.5 cup milk", (2, 3), "5", ("rejected", "cut")),
+    ("1.5 cups milk", (0, 3), "3/2", ("accepted", None)),
+])
+def test_part_of_a_decimal_is_not_an_amount(line, span, value, verdict):
+    assert verdicts(judged(line, quantity(*span, value))) == [verdict]
+
+
+@pytest.mark.parametrize("line, food, missing", [
+    ("2 garlic cloves", (2, 8), "cloves"),
+    ("2 milk glugs", (2, 6), "glugs"),
+    ("1 cup milk plus 2 tbsp", (6, 10), "plus 2 tbsp"),
+    ("1 cup flour sifted", (6, 11), "sifted"),
+    ("1 cup flour, sifted", (6, 11), None),
+    ("1 cup milk (cold)", (6, 10), None),
+])
+def test_amount_needs_punctuation_before_unread_words(line, food, missing):
+    terms = [quantity(0, 1, line[0]), words("food", *food)]
+    if " cup " in line:
+        terms.append(unit(2, 5, "cup"))
+    found = judged(line, *terms)
+    ids = [x["id"] for x in found]
+    if missing is None:
+        assert span_resolution.approval({"text": line}, found, ids)[0]["unresolved"]
+        return
+    with pytest.raises(HTTPException) as refused:
+        span_resolution.approval({"text": line}, found, ids)
+    assert refused.value.detail == f"Resolve “{missing}” before saving the amount."
+
+
+@pytest.mark.parametrize("line, stated, offered", [
+    ("2 cups stock (about 150 ml)", "about 150 ml", True),
+    ("2 cups stock, 150 ml.", "150 ml", True),
+    ("2 cups stock, about 400 g each", "about 400 g", False),
+    ("2 cups stock (400 g each)", "400 g", False),
+    ("2 cups stock, 400 g per cup", "400 g", False),
+    ("2 cups stock, each about 400 g", "about 400 g", False),
+])
+def test_only_a_closing_equivalent_is_suggested(bench, line, stated, offered):
+    start = line.index(stated)
+    measured = re.search(r"[\d.]+ (?:ml|g)", stated)[0]
+    _, view = bench.reviewed(line, [quantity(0, 1, "2"), unit(2, 6, "cup"), words("food", 7, 12),
+                                    term("equivalent", start, start + len(stated), "conversion", measured)])
+    assert bool(view["suggestions"]["knowledge"]) is offered, view["review"]["terms"]
+
+
+def test_saved_estimate_is_not_offered_again(bench):
+    _, view = bench.reviewed(VESSEL, VESSEL_TERMS)
+    knowledge = view["suggestions"]["knowledge"]
+    saved = bench.alice.post("/api/measurements/evidence", json={
+        **knowledge, "operation_id": bench.key(), "convention": "metric", "certainty": "estimated",
+        "provenance": "accepted_estimate"})
+    assert saved.status_code == 200, saved.text
+    assert bench.view(view)["suggestions"]["knowledge"] is None

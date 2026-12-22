@@ -246,6 +246,11 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
 
   const live = open && !!view && LIVE.includes(view.ranking.state);
   const viewId = view?.id;
+  // What was ticked belongs to one review. Another one numbers its own terms.
+  useEffect(() => {
+    setTicked([]);
+    setReviewed(false);
+  }, [viewId]);
   useEffect(() => {
     if (!live || !viewId) return;
     let active = true;
