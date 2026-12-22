@@ -1,4 +1,4 @@
-"""Household runs of the registered offline replay.
+"""Household evaluation runs: the registered offline replay, and queued runs from `evaluation_queue`.
 
 The evaluator patches sockets for its whole process, so it only ever runs in a child
 process. No write transaction is open while that child runs.
@@ -16,9 +16,11 @@ from tempfile import TemporaryDirectory
 import time
 
 from fastapi import Depends, HTTPException, Query
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import evaluation
+from platform_app import evaluation, evaluation_queue, evaluation_workflows as workflows, owned_jobs
 from platform_app.database import read_transaction, write_transaction
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import one, run_operation
@@ -51,6 +53,29 @@ class RunRequest(BaseModel):
     baseline: str = Field(min_length=1, max_length=128)
 
 
+class LiveRequest(BaseModel):
+    """One explicit live run. Names are checked after the receipt, as for an offline one."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    operation_id: str = Field(min_length=1, max_length=128)
+    manifest_id: str = Field(min_length=1, max_length=128)
+    workflow: str = Field(min_length=1, max_length=128)
+    repetitions: int = Field(ge=1, le=10)
+    uncached: bool = True
+    model_policy: Literal["default", "auto", "exact"] = "default"
+
+
+class CancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    operation_id: str = Field(min_length=1, max_length=128)
+
+
+class ResolveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    operation_id: str = Field(min_length=1, max_length=128)
+    attempt_id: str = Field(min_length=1, max_length=128)
+    action: Literal["resubmit", "fail"]
+
+
 def now():
     return time.time()
 
@@ -59,15 +84,16 @@ def _timestamp():
     return datetime.fromtimestamp(now(), timezone.utc).isoformat()
 
 
-def _freeze(manifest_id, baseline):
-    """What a run is measured against. Held-out recipes, paths and hashes stay out."""
+def _freeze(manifest_id, versions):
+    """What a run is measured against, and its eligible cases. Held-out recipes, paths and hashes stay out."""
     manifest = evaluation.load_manifest(MANIFESTS[manifest_id])
-    inputs, exclusions = [], []
+    inputs, exclusions, cases = [], [], []
     for case in manifest["cases"]:
         reason = evaluation.exclusion_reason(case)
         if reason:
             exclusions.append({"id": case["id"], "split": case["split"], "reason": reason})
         else:
+            cases.append(case)
             inputs.append({"id": case["id"], "split": case["split"], "source_family": case["source_family"],
                            "media_type": case.get("media_type", "text/html"),
                            "input_sha256": case["input_sha256"]})
@@ -75,9 +101,8 @@ def _freeze(manifest_id, baseline):
         "manifest_id": manifest_id, "synthetic": True, "schema_version": manifest["schema_version"],
         "dataset_version": manifest["dataset_version"], "frozen_at": manifest.get("frozen_at"),
         "manifest_sha256": manifest["manifest_sha256"], "inputs": inputs, "exclusions": exclusions,
-        "versions": {"baseline": evaluation.BASELINES[baseline][0], "python": platform.python_version(),
-                     "recipe_scrapers": importlib.metadata.version("recipe-scrapers")},
-    }
+        "versions": versions,
+    }, cases
 
 
 def command(manifest, baseline, run_id, output):
@@ -169,7 +194,9 @@ def start(engine, actor, payload):
     frozen = None
     if registered:
         try:
-            frozen = _freeze(payload.manifest_id, payload.baseline)
+            frozen, _ = _freeze(payload.manifest_id, {
+                "baseline": evaluation.BASELINES[payload.baseline][0], "python": platform.python_version(),
+                "recipe_scrapers": importlib.metadata.version("recipe-scrapers")})
         except (OSError, ValueError):
             pass  # Reported only for a new run. A retry still gets its saved answer.
     reserved = []
@@ -180,13 +207,13 @@ def start(engine, actor, payload):
         if frozen is None:
             raise HTTPException(503, "The registered manifest cannot be read")
         _expire(connection, actor["household_id"])
-        if one(connection, "SELECT id FROM evaluation_runs WHERE household_id = :household AND state = 'running'",
-               household=actor["household_id"]):
+        if one(connection, """SELECT id FROM evaluation_runs WHERE household_id = :household AND kind = 'offline'
+               AND state = 'running'""", household=actor["household_id"]):
             raise HTTPException(409, "An evaluation is already running")
         run_id = uid()
-        execute(connection, """INSERT INTO evaluation_runs (id, household_id, actor_id, manifest_id, baseline,
-            manifest, started_at, deadline_at, state) VALUES (:id, :household, :actor, :manifest_id, :baseline,
-            :manifest, :started, :deadline, 'running')""", id=run_id, household=actor["household_id"],
+        execute(connection, """INSERT INTO evaluation_runs (id, household_id, actor_id, kind, manifest_id, baseline,
+            manifest, started_at, deadline_at, state) VALUES (:id, :household, :actor, 'offline', :manifest_id,
+            :baseline, :manifest, :started, :deadline, 'running')""", id=run_id, household=actor["household_id"],
             actor=actor["id"], manifest=encode(frozen), started=_timestamp(),
             deadline=now() + TIME_LIMIT + GRACE, **selection)
         reserved.append(run_id)
@@ -198,16 +225,68 @@ def start(engine, actor, payload):
     return result
 
 
+def unavailable_reason(provider):
+    """Why no live workflow can start on this installation, or None."""
+    if provider is None:
+        return "Local AI is not configured"
+    if provider.verification == "disabled":
+        return "Local AI checks are disabled"
+    return None
+
+
+def start_live(engine, actor, payload, provider):
+    """Store a pending run with every case and attempt. The worker sends them one at a time."""
+    selection = payload.model_dump(exclude={"operation_id"})
+    registered = payload.manifest_id in MANIFESTS and payload.workflow in workflows.WORKFLOWS
+    prepared = None
+    if registered:
+        try:
+            path = MANIFESTS[payload.manifest_id]
+            manifest, eligible = _freeze(payload.manifest_id, {})
+            cases = [(case, workflows.prepare(payload.workflow, case, evaluation.case_input(path, case)))
+                     for case in eligible]
+            if cases:
+                manifest["versions"] = cases[0][1]["versions"]
+                prepared = manifest, cases
+        except (OSError, ValueError):
+            pass  # Reported only for a new run. A retry still gets its saved answer.
+
+    def mutate(connection):
+        if not registered:
+            raise HTTPException(422, "Choose a registered manifest and workflow")
+        if prepared is None:
+            raise HTTPException(503, "The registered manifest cannot be read")
+        refusals = evaluation_queue.refusals()
+        if payload.model_policy == "exact" and refusals:
+            raise HTTPException(409, {"message": "An exact model run cannot be promised", "reasons": refusals})
+        reason = unavailable_reason(provider)
+        if reason:
+            raise HTTPException(409, reason)
+        manifest, cases = prepared
+        if len(cases) * payload.repetitions > owned_jobs.CALL_LIMIT:
+            raise HTTPException(422, f"A live run can send at most {owned_jobs.CALL_LIMIT} requests. "
+                                     "Choose fewer passes.")
+        settings = {name: selection[name] for name in ("workflow", "repetitions", "uncached", "model_policy")}
+        return {"run_id": evaluation_queue.create(
+            connection, actor, manifest=manifest, cases=cases,
+            settings={**settings, "priority": provider.priority})}
+
+    return run_operation(engine, actor, payload.operation_id, "evaluation.live", selection, mutate)
+
+
 def _summary(row):
     return {"run_id": row["id"], **{name: row[name] for name in
-            ("manifest_id", "baseline", "state", "started_at", "finished_at")}}
+            ("kind", "manifest_id", "baseline", "state", "started_at", "finished_at")}}
 
 
-def _run(row):
+def _run(connection, row):
     code = row["error_code"]
-    return {**_summary(row), "manifest": json.loads(row["manifest"]),
-            "report": None if row["report"] is None else json.loads(row["report"]),
-            "error": None if code is None else {"code": code, "message": ERRORS[code]}}
+    queued = row["kind"] == "queued"
+    run = {**_summary(row), "manifest": json.loads(row["manifest"]),
+           "report": None if row["report"] is None else json.loads(row["report"]),
+           "error": evaluation_queue.run_error(connection, row) if queued
+           else None if code is None else {"code": code, "message": ERRORS[code]}}
+    return {**run, "queued": evaluation_queue.view(connection, row)} if queued else run
 
 
 def read_run(connection, actor, run_id):
@@ -215,7 +294,7 @@ def read_run(connection, actor, run_id):
               id=run_id, household=actor["household_id"])
     if not row:
         raise HTTPException(404, "Evaluation run not found")
-    return _run(row)
+    return _run(connection, row)
 
 
 def _metric(value, total, hits=None):
@@ -228,9 +307,10 @@ def _case_side(case):
     if case is None:
         return None
     score = case["score"]
-    return {"passed": score["passed"], "error": case["error"], "elapsed_ms": case["elapsed_ms"],
+    return {"passed": score and score["passed"], "error": case["error"], "elapsed_ms": case["elapsed_ms"],
             "checks": case["checks"],
-            **{name: _metric(score[name], score["denominators"][total]) for name, total in METRICS.items()}}
+            **{name: _metric(score[name], score["denominators"][total]) if score else _metric(None, 0)
+               for name, total in METRICS.items()}}
 
 
 def _split_side(report, split):
@@ -241,30 +321,80 @@ def _split_side(report, split):
             for name in METRICS}
 
 
-def compare(prior, current):
-    """Per-case changes from the prior run. Changed manifests are never interpreted."""
+def _passes(connection, run):
+    """One report for each pass. An offline run is one pass, and is its own report."""
+    if run["kind"] == "offline":
+        return [run["report"]]
+    versions = run["manifest"]["versions"]
+    shared = {"baseline": run["baseline"], "baseline_version": versions["workflow"],
+              "dataset_version": run["manifest"]["dataset_version"],
+              "manifest_sha256": run["manifest"]["manifest_sha256"], "sealed_mode": False,
+              "excluded": run["manifest"]["exclusions"]}
+    return [{**shared, "cases": cases,
+             "splits": {split: evaluation.aggregate_split([c for c in cases if c["split"] == split])
+                        for split in evaluation.ALLOWED_SPLITS}}
+            for cases in evaluation_queue.passes(connection, run["run_id"], run["queued"]["settings"]["repetitions"])]
+
+
+def _provenance(run):
+    queued = run.get("queued")
+    return {"kind": run["kind"], "workflow": run["baseline"], "versions": run["manifest"]["versions"],
+            "identity": queued and queued["identity"]}
+
+
+def compare(connection, prior, current):
+    """Per-case changes from the prior run, pass by pass. Changed manifests are never interpreted."""
     outcome = {"prior_run_id": prior["run_id"], "status": "compared", "reason": None,
                "result": None, "cases": [], "splits": {}}
     if prior["manifest"]["manifest_sha256"] != current["manifest"]["manifest_sha256"]:
         return {**outcome, "status": "manifest_mismatch", "reason": "manifest_changed"}
     for side, run in (("prior", prior), ("current", current)):
-        if run["report"] is None:
+        if run["state"] != "complete":
             return {**outcome, "status": "unavailable", "reason": f"{side}_not_complete"}
-    before, after = ({case["id"]: case for case in run["report"]["cases"]} for run in (prior, current))
-    result = evaluation.compare_runs(prior["report"], current["report"])
+    before_passes, after_passes = _passes(connection, prior), _passes(connection, current)
+    pairs = list(zip(before_passes, after_passes))
+    results = [evaluation.compare_runs(before, after) for before, after in pairs]
+    changed = sorted({case_id for result in results for case_id in result["changed_cases"]})
+
+    def case_change(case_id):
+        # The first pass that differs, or the first pass of a case that never did.
+        index = next((i for i, result in enumerate(results) if case_id in result["changed_cases"]), 0)
+        before, after = ({case["id"]: case for case in report["cases"]} for report in pairs[index])
+        return {"id": case_id, "split": (after.get(case_id) or before[case_id])["split"],
+                "changed": case_id in changed, "repetition": index + 1,
+                "prior": _case_side(before.get(case_id)), "current": _case_side(after.get(case_id))}
+
+    details = {}
+    for result in results:
+        for detail in result["details"]:
+            details.setdefault(detail["id"], detail)
     return {
-        **outcome, "result": result,
-        "cases": [{"id": case_id, "split": (after.get(case_id) or before[case_id])["split"],
-                   "changed": case_id in result["changed_cases"],
-                   "prior": _case_side(before.get(case_id)), "current": _case_side(after.get(case_id))}
-                  for case_id in {**after, **before}],
-        "splits": {split: {"prior": _split_side(prior["report"], split),
-                           "current": _split_side(current["report"], split)}
+        **outcome,
+        "result": {**results[0], "changed_cases": changed, "details": [details[case_id] for case_id in changed],
+                   "deterministic": all(result["deterministic"] for result in results)},
+        "cases": [case_change(case_id) for case_id in
+                  dict.fromkeys(case["id"] for report in (pairs[0][1], pairs[0][0]) for case in report["cases"])],
+        "splits": {split: {"prior": _split_side(pairs[0][0], split), "current": _split_side(pairs[0][1], split)}
                    for split in evaluation.ALLOWED_SPLITS},
+        "passes_compared": len(pairs),
+        "provenance": {"prior": _provenance(prior), "current": _provenance(current)},
     }
 
 
-def install(app, authenticate, engine):
+def _eligible_cases():
+    """How many requests one pass of each manifest can send."""
+    counts = {}
+    for manifest_id in sorted(MANIFESTS):
+        try:
+            counts[manifest_id] = len(_freeze(manifest_id, {})[1])
+        except (OSError, ValueError):
+            counts[manifest_id] = None
+    return counts
+
+
+def install(app, authenticate, engine, provider, worker_status):
+    """`worker_status()` is passed in because the worker imports the queued runs to register their handler."""
+
     # Plain functions run in the thread pool, so a waiting replay never blocks the event loop.
     @app.get("/api/evaluation-runs")
     def evaluation_runs(actor=Depends(authenticate)):
@@ -272,12 +402,36 @@ def install(app, authenticate, engine):
         with read_transaction(engine) as connection:
             rows = execute(connection, """SELECT * FROM evaluation_runs WHERE household_id = :household
                 ORDER BY started_at DESC, id DESC LIMIT 50""", household=actor["household_id"]).mappings()
-            return {"manifest_ids": sorted(MANIFESTS), "baselines": sorted(evaluation.BASELINES),
-                    "runs": [_summary(row) for row in rows]}
+            runs = [_summary(row) for row in rows]
+        reason = unavailable_reason(provider)
+        refusals = evaluation_queue.refusals()
+        return {"manifest_ids": sorted(MANIFESTS), "baselines": sorted(evaluation.BASELINES), "runs": runs,
+                "workflows": [{"id": name, "label": label, "available": reason is None, "reason": reason}
+                              for name, label in workflows.WORKFLOWS.items()],
+                "model_policies": [{"id": name, "available": name != "exact" or not refusals,
+                                    "reasons": refusals if name == "exact" else []}
+                                   for name in ("default", "auto", "exact")],
+                "eligible_cases": _eligible_cases(), "configured": reason is None, "worker": worker_status()}
 
     @app.post("/api/evaluation-runs", status_code=201)
     def start_evaluation_run(payload: RunRequest, actor=Depends(authenticate)):
         return start(engine, actor, payload)
+
+    @app.post("/api/evaluation-runs/live", status_code=201)
+    def start_live_evaluation_run(payload: LiveRequest, actor=Depends(authenticate)):
+        return start_live(engine, actor, payload, provider)
+
+    @app.post("/api/evaluation-runs/{run_id}/cancel")
+    def cancel_evaluation_run(run_id: str, payload: CancelRequest, actor=Depends(authenticate)):
+        return run_operation(engine, actor, payload.operation_id, "evaluation.cancel", {"run_id": run_id},
+                             lambda connection: evaluation_queue.cancel(connection, actor, run_id))
+
+    @app.post("/api/evaluation-runs/{run_id}/resolve")
+    def resolve_evaluation_attempt(run_id: str, payload: ResolveRequest, actor=Depends(authenticate)):
+        decision = {"run_id": run_id, "attempt_id": payload.attempt_id, "action": payload.action}
+        return run_operation(engine, actor, payload.operation_id, "evaluation.resolve", decision,
+                             lambda connection: evaluation_queue.resolve(
+                                 connection, actor, run_id, payload.attempt_id, payload.action))
 
     @app.get("/api/evaluation-runs/{run_id}")
     def evaluation_run(run_id: str, compare_to: str | None = Query(default=None, max_length=128),
@@ -285,5 +439,6 @@ def install(app, authenticate, engine):
         reconcile(engine, actor["household_id"])
         with read_transaction(engine) as connection:
             run = read_run(connection, actor, run_id)
-            prior = None if compare_to is None else read_run(connection, actor, compare_to)
-        return run if prior is None else {**run, "comparison": compare(prior, run)}
+            if compare_to is None:
+                return run
+            return {**run, "comparison": compare(connection, read_run(connection, actor, compare_to), run)}

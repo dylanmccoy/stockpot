@@ -543,11 +543,13 @@ def score_case(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, An
     }
 
 
-def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
+def aggregate_split(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """Means and error counts over the scored cases. A case with no answer has no score and is only counted."""
+    split_cases = [case for case in cases if case["score"] is not None]
     if not split_cases:
         return {
             "scorable_cases": 0,
-            "unscorable_cases": 0,
+            "unscorable_cases": len(cases),
             "passed_cases": 0,
             "ingredient_precision": None,
             "ingredient_recall": None,
@@ -577,7 +579,7 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
             return None
         return round(sum(values) / len(values), 4)
 
-    timings = [c["elapsed_ms"] for c in split_cases]
+    timings = [c["elapsed_ms"] for c in split_cases if c["elapsed_ms"] is not None]
     per_family: dict[str, dict[str, int]] = {}
     for c in split_cases:
         fam = c["source_family"]
@@ -588,7 +590,7 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "scorable_cases": len(split_cases),
-        "unscorable_cases": 0,
+        "unscorable_cases": len(cases) - len(split_cases),
         "passed_cases": sum(1 for c in split_cases if c["score"]["passed"]),
         "ingredient_precision": mean_defined("ingredient_precision"),
         "ingredient_recall": mean_defined("ingredient_recall"),
@@ -602,8 +604,8 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
         "step_order_violations_count": sum(c["score"]["step_order_violations"]["count"] for c in split_cases),
         "missing_ingredients_count": sum(c["score"]["missing_ingredients"]["count"] for c in split_cases),
         "missing_steps_count": sum(c["score"]["missing_steps"]["count"] for c in split_cases),
-        "median_elapsed_ms": round(statistics.median(timings), 3),
-        "max_elapsed_ms": round(max(timings), 3),
+        "median_elapsed_ms": round(statistics.median(timings), 3) if timings else None,
+        "max_elapsed_ms": round(max(timings), 3) if timings else None,
         "per_source_family": per_family,
         "denominators": {
             key: sum(c["score"]["denominators"][key] for c in split_cases)
@@ -702,7 +704,7 @@ def replay_manifest(
             )
 
     splits_summary = {
-        split: _aggregate_split([c for c in cases_out if c["split"] == split])
+        split: aggregate_split([c for c in cases_out if c["split"] == split])
         for split in ALLOWED_SPLITS
     }
     return {
@@ -742,8 +744,8 @@ def compare_runs(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any
             details.append(
                 {
                     "id": case_id,
-                    "before_passed": None if b is None else b["score"]["passed"],
-                    "after_passed": None if a is None else a["score"]["passed"],
+                    "before_passed": b["score"]["passed"] if b and b["score"] else None,
+                    "after_passed": a["score"]["passed"] if a and a["score"] else None,
                     "before_error": None if b is None else b["error"],
                     "after_error": None if a is None else a["error"],
                 }

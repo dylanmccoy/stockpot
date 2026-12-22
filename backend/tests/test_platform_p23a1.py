@@ -417,15 +417,27 @@ def test_runs_stay_in_their_household(platform):
 def test_selectors_list_registered_names(platform):
     alice = platform.register("alice")
     empty = alice.get(RUNS).json()
-    assert empty == {"manifest_ids": ["p09"], "runs": [],
-                     "baselines": ["existing_website_import", "library_recipe_scrapers", "platform_cards"]}
+    reason = "Local AI is not configured"
+    exact = [{"code": "selection_not_enforced", "message": "The local queue cannot be made to run one chosen model."},
+             {"code": "fingerprint_unverified", "message": "No model fingerprint can be verified."}]
+    assert empty == {
+        "manifest_ids": ["p09"], "runs": [],
+        "baselines": ["existing_website_import", "library_recipe_scrapers", "platform_cards"],
+        "workflows": [{"id": name, "label": label, "available": False, "reason": reason} for name, label in (
+            ("constrained-selection", "Constrained selection"), ("structured-generation", "Validated generation"),
+            ("hybrid-verification", "Hybrid verification"))],
+        "model_policies": [{"id": "default", "available": True, "reasons": []},
+                           {"id": "auto", "available": True, "reasons": []},
+                           {"id": "exact", "available": False, "reasons": exact}],
+        "eligible_cases": {"p09": 5}, "configured": False, "worker": {"alive": False}}
 
     run_id = submit(alice).json()["run_id"]
 
     [summary] = alice.get(RUNS).json()["runs"]
     run = opened(alice, run_id)
     assert summary == {name: run[name] for name in
-                       ("run_id", "manifest_id", "baseline", "state", "started_at", "finished_at")}
+                       ("run_id", "kind", "manifest_id", "baseline", "state", "started_at", "finished_at")}
+    assert summary["kind"] == "offline"
     assert summary["state"] == "complete" and summary["finished_at"] >= summary["started_at"]
 
 

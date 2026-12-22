@@ -9,11 +9,15 @@ from copy import deepcopy
 import io
 import json
 import shutil
+import time
 
 from fastapi.testclient import TestClient
 from PIL import Image
 import pytest
+from sqlalchemy import text
 
+from platform_app import evaluation_queue
+from platform_app.database import write_transaction
 from platform_app.main import create_app
 from platform_app.queue_client import Provider
 from tests import platform_fixtures as fixtures
@@ -578,6 +582,31 @@ def _(k):
 @sample("POST /api/evaluation-runs")
 def _(k):
     return {}, {"manifest_id": "p09", "baseline": "platform_cards"}, {}
+
+
+LIVE = {"manifest_id": "p09", "workflow": "constrained-selection", "repetitions": 1}
+
+
+@sample("POST /api/evaluation-runs/live")
+def _(k):
+    return {}, LIVE, {}
+
+
+@sample("POST /api/evaluation-runs/{run_id}/cancel")
+def _(k):
+    return {"run_id": k.send("POST", "/api/evaluation-runs/live", LIVE)["run_id"]}, {}, {}
+
+
+@sample("POST /api/evaluation-runs/{run_id}/resolve")
+def _(k):
+    """Only an uncertain request can be resolved. Nothing listens here, so the job is made uncertain."""
+    run_id = k.send("POST", "/api/evaluation-runs/live", LIVE)["run_id"]
+    engine = k.client.app.state.engine
+    evaluation_queue.advance(engine, time.time())
+    with write_transaction(engine) as connection:
+        connection.execute(text("UPDATE owned_jobs SET state = 'uncertain' WHERE owner_id = :run"), {"run": run_id})
+    attempt = k.client.get(f"/api/evaluation-runs/{run_id}").json()["queued"]["attention"]["attempt_id"]
+    return {"run_id": run_id}, {"attempt_id": attempt, "action": "resubmit"}, {}
 
 
 @pytest.fixture(scope="module")
