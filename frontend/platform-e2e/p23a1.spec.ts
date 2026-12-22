@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { register, test } from "./fixtures";
+import { pressEnter } from "./keyboard";
 
 const panel = (page: Page) =>
   page.getByRole("region", { name: "Evaluation runs" });
@@ -149,11 +150,10 @@ test("works on a phone by touch and by keyboard", async ({
   expect(
     await start.evaluate((node) => getComputedStyle(node).outlineStyle),
   ).toBe("solid");
-  await page.keyboard.press("Enter");
+  await pressEnter(start);
   await expect(heading).toContainText("library_recipe_scrapers on p09");
   const second = (await heading.textContent()) ?? "";
-  await page.getByRole("button", { name: "Open " + first }).focus();
-  await page.keyboard.press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Open " + first }));
   await expect(heading).toHaveText(first);
   await page.getByRole("button", { name: "Open " + second }).tap();
   await expect(heading).toHaveText(second);
@@ -163,8 +163,7 @@ test("works on a phone by touch and by keyboard", async ({
   await expect(comparison.getByText(/of 5 cases changed/)).toBeVisible();
 
   // The same comparison by keyboard, after reopening the run.
-  await page.getByRole("button", { name: "Open " + second }).focus();
-  await page.keyboard.press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Open " + second }));
   await expect(comparison).toBeHidden();
   await page.getByLabel("Compare with").focus();
   await page.keyboard.press("ArrowDown");
@@ -174,7 +173,7 @@ test("works on a phone by touch and by keyboard", async ({
   expect(
     await compare.evaluate((node) => getComputedStyle(node).outlineStyle),
   ).toBe("solid");
-  await page.keyboard.press("Enter");
+  await pressEnter(compare);
   await expect(comparison.getByText(/of 5 cases changed/)).toBeVisible();
   await comparison.getByText("Compare rep_jsonld_soup").tap();
 
