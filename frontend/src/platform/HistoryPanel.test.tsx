@@ -1,15 +1,8 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import type { Recipe } from "./api";
+import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 import { HistoryPanel } from "./HistoryPanel";
-import { request, type Recipe } from "./api";
-
-vi.mock("./api", () => ({ request: vi.fn() }));
 
 const recipe: Recipe = {
   id: "r",
@@ -33,29 +26,25 @@ const history = {
   related: [],
 };
 
-beforeEach(() => {
-  vi.mocked(request).mockReset();
-  sessionStorage.setItem("platform-token", "alice");
+const nothing = {
+  variants: [],
+  preserved_imports: [],
+  dependent_prompt_exchanges: [],
+  confirmation: "c",
+};
+const routes = (dependencies: object = {}) => ({
+  "GET /recipes/r/history": history,
+  "GET /recipes/r/dependencies": { ...nothing, ...dependencies },
 });
 
 it("ignores a delayed lifecycle response after sign-out", async () => {
   let resolve!: (r: Recipe) => void;
-  const delayed = new Promise<Recipe>((r) => {
-    resolve = r;
+  const calls = serve({
+    ...routes(),
+    "POST /recipes/r/archive": () => new Promise((r) => (resolve = r)),
   });
-  vi.mocked(request).mockImplementation((async (path: string) => {
-    if (path.endsWith("/history")) return history;
-    if (path.endsWith("/dependencies"))
-      return {
-        variants: [],
-        preserved_imports: [],
-        dependent_prompt_exchanges: [],
-        confirmation: "c",
-      };
-    return delayed;
-  }) as typeof request);
   const onChange = vi.fn();
-  const view = render(
+  const view = renderPanel(
     <HistoryPanel
       recipe={recipe}
       onChange={onChange}
@@ -70,11 +59,7 @@ it("ignores a delayed lifecycle response after sign-out", async () => {
     await screen.findByRole("button", { name: "Confirm archive" }),
   );
   await waitFor(() =>
-    expect(request).toHaveBeenCalledWith(
-      "/recipes/r/archive",
-      "POST",
-      expect.anything(),
-    ),
+    expect(sent(calls, "POST /recipes/r/archive")).toHaveLength(1),
   );
   sessionStorage.setItem("platform-token", "bob");
   view.unmount();
@@ -83,18 +68,12 @@ it("ignores a delayed lifecycle response after sign-out", async () => {
 });
 
 it("explains linked prompt exchanges and blocks permanent removal", async () => {
-  vi.mocked(request).mockImplementation((async (path: string) => {
-    if (path.endsWith("/history")) return history;
-    if (path.endsWith("/dependencies"))
-      return {
-        variants: [],
-        preserved_imports: [],
-        dependent_prompt_exchanges: [{ id: "exchange", state: "validated" }],
-        confirmation: "c",
-      };
-    throw new Error("Unexpected request");
-  }) as typeof request);
-  render(
+  serve(
+    routes({
+      dependent_prompt_exchanges: [{ id: "exchange", state: "validated" }],
+    }),
+  );
+  renderPanel(
     <HistoryPanel
       recipe={{ ...recipe, archived: true }}
       onChange={vi.fn()}
@@ -114,19 +93,8 @@ it("explains linked prompt exchanges and blocks permanent removal", async () => 
 });
 
 it("explains an open conversion review and blocks permanent removal", async () => {
-  vi.mocked(request).mockImplementation((async (path: string) => {
-    if (path.endsWith("/history")) return history;
-    if (path.endsWith("/dependencies"))
-      return {
-        variants: [],
-        preserved_imports: [],
-        dependent_prompt_exchanges: [],
-        dependent_conversions: 1,
-        confirmation: "c",
-      };
-    throw new Error("Unexpected request");
-  }) as typeof request);
-  render(
+  serve(routes({ dependent_conversions: 1 }));
+  renderPanel(
     <HistoryPanel
       recipe={{ ...recipe, archived: true }}
       onChange={vi.fn()}
@@ -148,19 +116,8 @@ it("explains an open conversion review and blocks permanent removal", async () =
 });
 
 it("says that a source image is kept", async () => {
-  vi.mocked(request).mockImplementation((async (path: string) => {
-    if (path.endsWith("/history")) return history;
-    if (path.endsWith("/dependencies"))
-      return {
-        variants: [],
-        preserved_imports: [],
-        preserved_images: ["i"],
-        dependent_prompt_exchanges: [],
-        confirmation: "c",
-      };
-    throw new Error("Unexpected request");
-  }) as typeof request);
-  render(
+  serve(routes({ preserved_images: ["i"] }));
+  renderPanel(
     <HistoryPanel
       recipe={{ ...recipe, archived: true }}
       onChange={vi.fn()}
@@ -178,23 +135,16 @@ it("says that a source image is kept", async () => {
 });
 
 it("names the recipes that link this one and blocks permanent removal", async () => {
-  vi.mocked(request).mockImplementation((async (path: string) => {
-    if (path.endsWith("/history")) return history;
-    if (path.endsWith("/dependencies"))
-      return {
-        variants: [],
-        preserved_imports: [],
-        dependent_prompt_exchanges: [],
-        dependent_recipes: [
-          { id: "a", title: "Lasagna", current: true },
-          { id: "b", title: "Pasta", current: false },
-        ],
-        confirmation: "c",
-      };
-    throw new Error("Unexpected request");
-  }) as typeof request);
+  serve(
+    routes({
+      dependent_recipes: [
+        { id: "a", title: "Lasagna", current: true },
+        { id: "b", title: "Pasta", current: false },
+      ],
+    }),
+  );
   const onOpen = vi.fn();
-  render(
+  renderPanel(
     <HistoryPanel
       recipe={{ ...recipe, archived: true }}
       onChange={vi.fn()}
@@ -230,37 +180,39 @@ it("reads link and output changes as sentences, without household identifiers", 
     amount: "100",
     unit: "g",
   };
-  vi.mocked(request).mockResolvedValue({
-    ...history,
-    revisions: [
-      {
-        ...history.revisions[0],
-        summary: [
-          {
-            kind: "replaced",
-            field: "components",
-            before: link,
-            after: { ...link, revision_id: "secret-2" },
-          },
-          {
-            kind: "added",
-            field: "outputs",
-            after: {
-              id: "o",
-              label: "Tray",
-              yield: { amount: "2", unit: "kg" },
+  serve({
+    "GET /recipes/r/history": {
+      ...history,
+      revisions: [
+        {
+          ...history.revisions[0],
+          summary: [
+            {
+              kind: "replaced",
+              field: "components",
+              before: link,
+              after: { ...link, revision_id: "secret-2" },
             },
-          },
-          {
-            kind: "removed",
-            field: "outputs",
-            before: { id: "p", label: "Crumbs" },
-          },
-        ],
-      },
-    ],
+            {
+              kind: "added",
+              field: "outputs",
+              after: {
+                id: "o",
+                label: "Tray",
+                yield: { amount: "2", unit: "kg" },
+              },
+            },
+            {
+              kind: "removed",
+              field: "outputs",
+              before: { id: "p", label: "Crumbs" },
+            },
+          ],
+        },
+      ],
+    },
   });
-  render(
+  renderPanel(
     <HistoryPanel
       recipe={recipe}
       onChange={vi.fn()}
@@ -280,29 +232,22 @@ it("reads link and output changes as sentences, without household identifiers", 
 });
 
 it("names the meals that use a recipe in both previews and blocks its removal", async () => {
-  vi.mocked(request).mockImplementation((async (path: string) => {
-    if (path.endsWith("/history")) return history;
-    return {
-      variants: [],
-      preserved_imports: [],
-      dependent_prompt_exchanges: [],
-      dependent_meals: [{ id: "m", name: "Steak dinner" }],
-      confirmation: "c",
-    };
-  }) as typeof request);
+  serve(routes({ dependent_meals: [{ id: "m", name: "Steak dinner" }] }));
   const props = {
     onChange: vi.fn(),
     onRemoved: vi.fn(),
     onOpen: vi.fn(),
     onClose: vi.fn(),
   };
-  const view = render(<HistoryPanel recipe={recipe} {...props} />);
+  const view = renderPanel(<HistoryPanel recipe={recipe} {...props} />);
   fireEvent.click(
     await screen.findByRole("button", { name: "Archive recipe" }),
   );
   await screen.findByText("Steak dinner");
   view.unmount();
-  render(<HistoryPanel recipe={{ ...recipe, archived: true }} {...props} />);
+  renderPanel(
+    <HistoryPanel recipe={{ ...recipe, archived: true }} {...props} />,
+  );
   fireEvent.click(
     await screen.findByRole("button", { name: "Preview permanent removal" }),
   );
@@ -311,4 +256,36 @@ it("names the meals that use a recipe in both previews and blocks its removal", 
   expect(
     screen.getByRole("button", { name: "Remove permanently" }),
   ).toBeDisabled();
+});
+
+it("repeats an unanswered change and signs out when the session has ended", async () => {
+  const onChange = vi.fn();
+  const calls = serve({
+    ...routes(),
+    "POST /recipes/r/archive": inTurn(lost, refuse(401, "Sign in again")),
+  });
+  const { signOut } = renderPanel(
+    <HistoryPanel
+      recipe={recipe}
+      onChange={onChange}
+      onRemoved={vi.fn()}
+      onOpen={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Archive recipe" }),
+  );
+  const confirm = await screen.findByRole("button", {
+    name: "Confirm archive",
+  });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+  await screen.findByRole("alert");
+  expect(signOut).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+  const [first, second] = sent(calls, "POST /recipes/r/archive");
+  expect(second.body).toEqual(first.body);
+  expect(onChange).not.toHaveBeenCalled();
 });

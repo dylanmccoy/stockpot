@@ -1,14 +1,15 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
+import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 import { StockPanel } from "./StockPanel";
-import * as Api from "./api";
-import { request } from "./api";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
+const AVAILABLE = "GET /stock?q=&view=available";
+const ALL = "GET /stock?q=&view=all";
+const HISTORY = "GET /stock/history/food%3Abutter";
+const CATEGORIES = "GET /catalog/categories";
+const CHANGE = "POST /stock/change";
+const PACKAGE = "POST /stock/recalibrate-package";
 const butter = {
   id: "food:butter",
   name: "Butter",
@@ -27,21 +28,16 @@ const butter = {
     },
   ],
 };
-beforeEach(() => {
-  vi.resetAllMocks();
-});
-
 test("physical check uses the current balance version and refreshes history", async () => {
   const user = userEvent.setup();
-  vi.mocked(request).mockImplementation(async (path, method) => {
-    if (path === "/stock?include_empty=true") return [butter];
-    if (path === "/catalog/categories") return [];
-    if (path.startsWith("/stock/history")) return [];
-    if (path === "/stock/change" && method === "POST") return { id: "change" };
-    if (path.startsWith("/stock?")) return [butter];
-    throw new Error(path);
+  const calls = serve({
+    [AVAILABLE]: [butter],
+    [ALL]: [butter],
+    [CATEGORIES]: [],
+    [HISTORY]: [],
+    [CHANGE]: { id: "change" },
   });
-  render(<StockPanel onClose={vi.fn()} />);
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     screen.getByRole("button", { name: "Browse tracking settings" }),
   );
@@ -57,36 +53,29 @@ test("physical check uses the current balance version and refreshes history", as
   await user.type(screen.getByLabelText("Reason"), "Checked package");
   await user.click(screen.getByRole("button", { name: "Save stock change" }));
   await screen.findByText("Stock change saved.");
-  expect(request).toHaveBeenCalledWith(
-    "/stock/change",
-    "POST",
-    expect.objectContaining({
-      food_id: "food:butter",
-      action: "recalibrate",
-      expected_version: 3,
-      amount: "400",
-      estimated: true,
-    }),
-  );
+  expect(sent(calls, CHANGE)[0].body).toMatchObject({
+    food_id: "food:butter",
+    action: "recalibrate",
+    expected_version: 3,
+    amount: "400",
+    estimated: true,
+  });
 });
 
 test("category changes require a preview and explicit confirmation", async () => {
   const user = userEvent.setup();
-  vi.mocked(request).mockImplementation(async (path) => {
-    if (path === "/catalog/categories")
-      return [{ id: "category:dairy", name: "Dairy" }];
-    if (path === "/stock/settings/preview")
-      return {
-        token: "snapshot",
-        affected: [
-          { id: "food:butter", name: "Butter", mode: "quantity", balances: 1 },
-        ],
-      };
-    if (path === "/stock/settings") return {};
-    if (path.startsWith("/stock?")) return [butter];
-    throw new Error(path);
+  const calls = serve({
+    [AVAILABLE]: [butter],
+    [CATEGORIES]: [{ id: "category:dairy", name: "Dairy" }],
+    "POST /stock/settings/preview": {
+      token: "snapshot",
+      affected: [
+        { id: "food:butter", name: "Butter", mode: "quantity", balances: 1 },
+      ],
+    },
+    "POST /stock/settings": {},
   });
-  render(<StockPanel onClose={vi.fn()} />);
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.selectOptions(screen.getByLabelText("Override scope"), "category");
   await user.click(screen.getByRole("button", { name: "Load categories" }));
   await user.selectOptions(
@@ -101,16 +90,12 @@ test("category changes require a preview and explicit confirmation", async () =>
     await screen.findByRole("button", { name: "Confirm tracking change" }),
   );
   await screen.findByText(/Tracking settings saved/);
-  expect(request).toHaveBeenCalledWith(
-    "/stock/settings",
-    "POST",
-    expect.objectContaining({
-      scope: "category",
-      target: "category:dairy",
-      mode: "untracked",
-      preview_token: "snapshot",
-    }),
-  );
+  expect(sent(calls, "POST /stock/settings")[0].body).toMatchObject({
+    scope: "category",
+    target: "category:dairy",
+    mode: "untracked",
+    preview_token: "snapshot",
+  });
 });
 
 test("switching foods clears the draft and ignores delayed history", async () => {
@@ -120,14 +105,12 @@ test("switching foods clears the draft and ignores delayed history", async () =>
   const delayed = new Promise((resolve) => {
     resolveButter = resolve;
   });
-  vi.mocked(request).mockImplementation(async (path) => {
-    if (path.startsWith("/stock?")) return [butter, milk];
-    if (path.includes("/history/") && path.includes("butter")) return delayed;
-    if (path.includes("/history/")) return [];
-    if (path === "/catalog/categories") return [];
-    throw new Error(path);
+  serve({
+    [AVAILABLE]: [butter, milk],
+    [HISTORY]: () => delayed,
+    "GET /stock/history/food%3Amilk": [],
   });
-  render(<StockPanel onClose={vi.fn()} />);
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
   );
@@ -144,12 +127,8 @@ test("switching foods clears the draft and ignores delayed history", async () =>
 
 test("fractional package checks retain exact decimal quantities", async () => {
   const user = userEvent.setup();
-  vi.mocked(request).mockImplementation(async (path) => {
-    if (path.startsWith("/stock?")) return [butter];
-    if (path.includes("/history/")) return [];
-    throw new Error(path);
-  });
-  render(<StockPanel onClose={vi.fn()} />);
+  serve({ [AVAILABLE]: [butter], [HISTORY]: [] });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
   );
@@ -171,32 +150,26 @@ test("remembered package sizes offer fraction checks through the recalibration e
       { unit: "g", state: "", basis: "", size: "500", version: 1 },
     ],
   };
-  vi.mocked(request).mockImplementation(async (path, method) => {
-    if (path.startsWith("/stock?")) return [remembered];
-    if (path.includes("/history/")) return [];
-    if (path === "/stock/recalibrate-package" && method === "POST")
-      return { id: "change", fraction: "1/2" };
-    throw new Error(path);
+  const calls = serve({
+    [AVAILABLE]: [remembered],
+    [HISTORY]: [],
+    [PACKAGE]: { id: "change", fraction: "1/2" },
   });
-  render(<StockPanel onClose={vi.fn()} />);
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
   );
   await user.click(screen.getByRole("button", { name: "Half package" }));
   await screen.findByText("Half package check saved.");
-  expect(request).toHaveBeenCalledWith(
-    "/stock/recalibrate-package",
-    "POST",
-    expect.objectContaining({
-      food_id: "food:butter",
-      unit: "g",
-      state: "",
-      basis: "",
-      fraction: "1/2",
-      expected_version: 3,
-      expected_default_version: 1,
-    }),
-  );
+  expect(sent(calls, PACKAGE)[0].body).toMatchObject({
+    food_id: "food:butter",
+    unit: "g",
+    state: "",
+    basis: "",
+    fraction: "1/2",
+    expected_version: 3,
+    expected_default_version: 1,
+  });
 });
 
 test("a confirmed package check stays confirmed when history refresh fails", async () => {
@@ -207,31 +180,19 @@ test("a confirmed package check stays confirmed when history refresh fails", asy
       { unit: "g", state: "", basis: "", size: "500", version: 1 },
     ],
   };
-  let saved = false;
-  vi.mocked(request).mockImplementation(async (path) => {
-    if (path.startsWith("/stock?")) return [remembered];
-    if (path.includes("/history/")) {
-      if (saved) throw new Error("History unavailable");
-      return [];
-    }
-    if (path === "/stock/recalibrate-package") {
-      saved = true;
-      return { id: "change" };
-    }
-    throw new Error(path);
+  const calls = serve({
+    [AVAILABLE]: [remembered],
+    [HISTORY]: inTurn([], refuse(500, "History unavailable")),
+    [PACKAGE]: { id: "change" },
   });
-  render(<StockPanel onClose={vi.fn()} />);
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
   );
   await user.click(screen.getByRole("button", { name: "Half package" }));
   await screen.findByText("Half package check saved.");
   await screen.findByText(/History unavailable/);
-  expect(
-    vi
-      .mocked(request)
-      .mock.calls.filter(([path]) => path === "/stock/recalibrate-package"),
-  ).toHaveLength(1);
+  expect(sent(calls, PACKAGE)).toHaveLength(1);
 });
 
 test("a changed remembered package requires refresh before retrying", async () => {
@@ -246,20 +207,14 @@ test("a changed remembered package requires refresh before retrying", async () =
     ...old,
     package_sizes: [{ ...old.package_sizes[0], size: "1000", version: 2 }],
   };
-  let refreshed = false;
-  vi.mocked(request).mockImplementation(async (path) => {
-    if (path.startsWith("/stock?")) return refreshed ? [next] : [old];
-    if (path.includes("/history/")) return [];
-    if (path === "/stock/recalibrate-package") {
-      if (!refreshed) {
-        refreshed = true;
-        throw new Api.RequestError("Remembered package size changed.", 409);
-      }
-      return { id: "change" };
-    }
-    throw new Error(path);
+  const calls = serve({
+    [AVAILABLE]: inTurn([old], [next]),
+    [HISTORY]: [],
+    [PACKAGE]: inTurn(refuse(409, "Remembered package size changed."), {
+      id: "change",
+    }),
   });
-  render(<StockPanel onClose={vi.fn()} />);
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
   );
@@ -272,25 +227,17 @@ test("a changed remembered package requires refresh before retrying", async () =
   await screen.findByText("Remembered package · 1000 g");
   await user.click(screen.getByRole("button", { name: "Half package" }));
   await screen.findByText("Half package check saved.");
-  expect(request).toHaveBeenLastCalledWith("/stock/history/food%3Abutter");
-  expect(request).toHaveBeenCalledWith(
-    "/stock/recalibrate-package",
-    "POST",
-    expect.objectContaining({
-      expected_version: 3,
-      expected_default_version: 2,
-    }),
-  );
+  expect(calls[calls.length - 1].path).toBe("/stock/history/food%3Abutter");
+  expect(sent(calls, PACKAGE)[1].body).toMatchObject({
+    expected_version: 3,
+    expected_default_version: 2,
+  });
 });
 
 test("fraction checks are unavailable without a remembered size", async () => {
   const user = userEvent.setup();
-  vi.mocked(request).mockImplementation(async (path) => {
-    if (path.startsWith("/stock?")) return [butter];
-    if (path.includes("/history/")) return [];
-    throw new Error(path);
-  });
-  render(<StockPanel onClose={vi.fn()} />);
+  serve({ [AVAILABLE]: [butter], [HISTORY]: [] });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
   );
@@ -299,16 +246,71 @@ test("fraction checks are unavailable without a remembered size", async () => {
   ).not.toBeInTheDocument();
 });
 
+test("looking at another food still works while a change is being saved", async () => {
+  const user = userEvent.setup();
+  const milk = { ...butter, id: "food:milk", name: "Milk" };
+  let finish: (value: unknown) => void = () => undefined;
+  const calls = serve({
+    [AVAILABLE]: [butter, milk],
+    [HISTORY]: [],
+    "GET /stock/history/food%3Amilk": [],
+    [CHANGE]: () => new Promise((resolve) => (finish = resolve)),
+  });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
+  await user.click(
+    await screen.findByRole("button", { name: /Butter.*quantity/ }),
+  );
+  await user.type(screen.getByLabelText("Quantity", { exact: true }), "500");
+  await user.type(screen.getByLabelText("Reason"), "Count");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  expect(
+    screen.getByRole("button", { name: "Save stock change" }),
+  ).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /Milk.*quantity/ }));
+  expect(screen.getByRole("heading", { name: "Milk" })).toBeVisible();
+  await act(async () => finish({ id: "change" }));
+  // The reply belongs to the food that was saved, not the one now open.
+  expect(screen.queryByText("Stock change saved.")).toBeNull();
+  expect(sent(calls, CHANGE)).toHaveLength(1);
+});
+
+test("an unanswered change repeats and an ended session signs out", async () => {
+  const user = userEvent.setup();
+  const calls = serve({
+    [AVAILABLE]: [butter],
+    [HISTORY]: [],
+    [CHANGE]: inTurn(lost, refuse(401, "Sign in again")),
+  });
+  const { signOut } = renderPanel(<StockPanel onClose={vi.fn()} />);
+  await user.click(
+    await screen.findByRole("button", { name: /Butter.*quantity/ }),
+  );
+  await user.type(screen.getByLabelText("Quantity", { exact: true }), "500");
+  await user.type(screen.getByLabelText("Reason"), "Count");
+  const save = screen.getByRole("button", { name: "Save stock change" });
+  await user.click(save);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Stock change unconfirmed. Retry safely after reconnecting.",
+  );
+  expect(signOut).not.toHaveBeenCalled();
+  await user.click(save);
+  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+  const [first, second] = sent(calls, CHANGE);
+  expect(second.body).toEqual(first.body);
+});
+
 test("removing the amount shown removes the exact balance", async () => {
   const user = userEvent.setup();
   const pound = {
     ...butter,
     balances: [{ ...butter.balances[0], value: "45359237/100000" }],
   };
-  vi.mocked(request).mockImplementation(async (path) =>
-    path.startsWith("/stock?") ? [pound] : [],
-  );
-  render(<StockPanel onClose={vi.fn()} />);
+  const calls = serve({
+    [AVAILABLE]: [pound],
+    [HISTORY]: [],
+    [CHANGE]: { id: "change" },
+  });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(await screen.findByRole("button", { name: /^Butter/ }));
   await user.click(await screen.findByRole("button", { name: /^Edit 454 g/ }));
   const remove = async (amount: string) => {
@@ -317,10 +319,7 @@ test("removing the amount shown removes the exact balance", async () => {
     await user.type(screen.getByLabelText("Reason"), "Used");
     await user.click(screen.getByRole("button", { name: "Save stock change" }));
     await screen.findByText("Stock change saved.");
-    return vi
-      .mocked(request)
-      .mock.calls.filter(([path]) => path === "/stock/change")
-      .pop()![2];
+    return sent(calls, CHANGE).pop()!.body;
   };
   expect(await remove("454")).toMatchObject({ amount: "45359237/100000" });
   expect(await remove("400")).toMatchObject({ amount: "400" });

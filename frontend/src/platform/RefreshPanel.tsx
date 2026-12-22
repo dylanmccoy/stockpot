@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { request, RequestError, type Recipe } from "./api";
+import { RequestError, type Recipe } from "./api";
 import { RegenerateStage, type Regenerated } from "./RegenerateStage";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 import "./RefreshPanel.css";
 
 type Status = "unchanged" | "household" | "same" | "incoming" | "conflict";
@@ -163,9 +164,7 @@ export function RefreshPanel({
   const [choices, setChoices] = useState<Choices>({});
   const [regeneratedChoices, setRegeneratedChoices] = useState<Choices>({});
   const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const pending = useRef<{ signature: string; id: string } | null>(null);
+  const { read, write, run, busy, error, setError } = usePanelRequest();
   const shown = useRef<{ refresh?: string; regenerated?: string }>({});
   const base = "/recipes/" + recipe.id;
 
@@ -185,10 +184,11 @@ export function RefreshPanel({
     );
   }
 
-  const load = useCallback(() => request<Loaded>(base + "/refresh"), [base]);
+  const load = useCallback(() => read<Loaded>(base + "/refresh"), [read, base]);
 
   // Uses only refs and state setters, so it never changes.
-  const adoptBoth = useCallback((data: Loaded) => {
+  const adoptBoth = useCallback((data: Loaded | null) => {
+    if (!data) return;
     adopt(data.proposal);
     adoptRegenerated(data.regenerated ?? null);
   }, []);
@@ -200,34 +200,18 @@ export function RefreshPanel({
         if (active) adoptBoth(data);
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) setError(errorText(e));
       });
     return () => {
       active = false;
     };
-  }, [load, adoptBoth, recipe.revision_id]);
+  }, [load, adoptBoth, setError, recipe.revision_id]);
 
-  function keyFor(action: string, fields: object) {
-    const signature = JSON.stringify([
-      recipe.id,
-      action,
-      recipe.revision_id,
-      fields,
-    ]);
-    if (pending.current?.signature !== signature)
-      pending.current = { signature, id: crypto.randomUUID() };
-    return pending.current.id;
-  }
-
-  async function check() {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const result = await request<Outcome>(base + "/refresh", "POST", {
-        operation_id: keyFor("refresh", {}),
-      });
-      pending.current = null;
+  const check = () =>
+    run(async () => {
+      setMessage("");
+      const result = await write<Outcome>(base + "/refresh", "POST", {});
+      if (!result) return;
       if (result.outcome === "proposed") {
         adopt({ import: result.import!, preview: result.preview! });
         setMessage("Source changed. Review the proposal.");
@@ -239,12 +223,7 @@ export function RefreshPanel({
             : "Source text changed, recipe content did not.",
         );
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
 
   async function regeneratedResult(result: Regenerated) {
     setError("");
@@ -256,76 +235,55 @@ export function RefreshPanel({
     try {
       adoptBoth(await load());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
+      setError(errorText(e));
     }
   }
 
-  async function applyChoices(
+  const applyChoices = (
     proposal: Proposal,
     choices: Choices,
     done: (next: Proposal | null) => void,
-  ) {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const body = {
-        revision: proposal.import.revision,
-        base_revision: proposal.preview.base_revision,
-        choices,
-      };
-      const result = await request<{ recipe: Recipe; outcome: string }>(
-        "/imports/" + proposal.import.id + "/merge",
-        "POST",
-        { operation_id: keyFor("merge", body), ...body },
-      );
-      pending.current = null;
-      done(null);
-      setMessage(
-        result.outcome === "merged"
-          ? "Applied source changes as a new revision."
-          : "No recipe change needed.",
-      );
-      onChange(result.recipe);
-    } catch (e) {
-      // Only a final answer ends this merge. Otherwise it may be saved, and a retry must replay it.
-      if (
-        e instanceof RequestError &&
-        e.status >= 400 &&
-        e.status < 500 &&
-        ![401, 408, 429].includes(e.status)
-      )
-        pending.current = null;
-      setError(e instanceof Error ? e.message : "Request failed");
-      if (e instanceof RequestError && e.status === 409)
-        load()
-          .then(adoptBoth)
-          .catch(() => undefined);
-    } finally {
-      setBusy(false);
-    }
-  }
+  ) =>
+    run(async () => {
+      setMessage("");
+      try {
+        const result = await write<{ recipe: Recipe; outcome: string }>(
+          "/imports/" + proposal.import.id + "/merge",
+          "POST",
+          {
+            revision: proposal.import.revision,
+            base_revision: proposal.preview.base_revision,
+            choices,
+          },
+        );
+        if (!result) return;
+        done(null);
+        setMessage(
+          result.outcome === "merged"
+            ? "Applied source changes as a new revision."
+            : "No recipe change needed.",
+        );
+        onChange(result.recipe);
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 409)
+          await load()
+            .then(adoptBoth)
+            .catch(() => undefined);
+        throw e;
+      }
+    });
 
-  async function cancel(
-    proposal: Proposal,
-    done: (next: Proposal | null) => void,
-  ) {
-    setBusy(true);
-    setError("");
-    try {
-      await request("/imports/" + proposal.import.id + "/reject", "POST", {
-        operation_id: keyFor("cancel", { id: proposal.import.id }),
-        revision: proposal.import.revision,
-      });
-      pending.current = null;
+  const cancel = (proposal: Proposal, done: (next: Proposal | null) => void) =>
+    run(async () => {
+      const rejected = await write(
+        "/imports/" + proposal.import.id + "/reject",
+        "POST",
+        { revision: proposal.import.revision },
+      );
+      if (!rejected) return;
       done(null);
       setMessage("Proposal cancelled. Saved recipe unchanged.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
 
   return (
     <section aria-labelledby="refresh-heading">

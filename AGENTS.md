@@ -74,9 +74,9 @@ Read only the one you need, before opening spec files.
   Follow the [fresh schema policy](docs/platform/implementation.md#schema-changes)
   while fixtures are disposable. Never delete a database on model edits.
 - **Frontend** (`frontend/src/`) — Vite + React 18 + TS strict, `react-router-dom`
-  v6, TanStack Query for all server state, CSS Modules + a token layer, MSW for
-  tests. Built mock-first against MSW, wired to real endpoints as each backend
-  phase lands.
+  v6, CSS Modules + a token layer. V1 uses TanStack Query for all server state and
+  MSW for tests. It was built mock-first against MSW, then wired to real endpoints.
+  The platform uses its own [request module](frontend/src/platform/usePanelRequest.ts).
 
 **Platform work** follows [the platform plan](docs/platform/README.md) and
 [ticket order](docs/platform/tickets/README.md). Use the

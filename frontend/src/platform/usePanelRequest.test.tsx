@@ -1,0 +1,144 @@
+import { act, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { expect, it, vi } from "vitest";
+import { inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import { SignOutContext, usePanelRequest } from "./usePanelRequest";
+
+function panel() {
+  const signOut = vi.fn();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <SignOutContext.Provider value={signOut}>
+      {children}
+    </SignOutContext.Provider>
+  );
+  return { signOut, ...renderHook(() => usePanelRequest(), { wrapper }) };
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+/** The keys of two identical writes, the first answered by `first`. */
+async function keysAfter(first: unknown) {
+  const calls = serve({ "POST /a": inTurn(first, {}) });
+  const { result } = panel();
+  for (let i = 0; i < 2; i++)
+    await result.current.write("/a", "POST", { n: 1 }).catch(() => undefined);
+  return calls.map((call) => call.body.operation_id);
+}
+
+it("repeats the key after a lost reply", async () => {
+  const [first, second] = await keysAfter(lost);
+  expect(first).toEqual(expect.any(String));
+  expect(second).toBe(first);
+});
+
+it.each([401, 408, 429, 500, 503])("repeats the key after %i", async (code) => {
+  const [first, second] = await keysAfter(() => refuse(code));
+  expect(second).toBe(first);
+});
+
+it.each([400, 404, 409, 410, 422])("ends the key after %i", async (code) => {
+  const [first, second] = await keysAfter(() => refuse(code));
+  expect(second).not.toBe(first);
+});
+
+it("ends the key after a success", async () => {
+  const [first, second] = await keysAfter({});
+  expect(second).not.toBe(first);
+});
+
+it("keeps an unanswered key while other writes are sent", async () => {
+  const calls = serve({
+    "POST /a": inTurn(lost, {}),
+    "POST /b": {},
+  });
+  const { result } = panel();
+  await result.current.write("/a", "POST", { n: 1 }).catch(() => undefined);
+  await result.current.write("/b", "POST", {});
+  await result.current.write("/a", "POST", { n: 2 });
+  await result.current.write("/a", "POST", { n: 1 });
+  const keys = sent(calls, "POST /a").map((call) => call.body.operation_id);
+  expect(keys[2]).toBe(keys[0]);
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
+it("sends a preview without a key", async () => {
+  const calls = serve({ "POST /preview": { token: "t" } });
+  const { result } = panel();
+  expect(await result.current.read("/preview", { n: 1 })).toEqual({
+    token: "t",
+  });
+  expect(calls[0].body).toEqual({ n: 1 });
+});
+
+it("ignores a second action while one is running", async () => {
+  serve({});
+  const { result } = panel();
+  const wait = deferred<void>();
+  const second = vi.fn();
+  let first!: Promise<void>;
+  act(() => {
+    first = result.current.run(() => wait.promise);
+    void result.current.run(second);
+  });
+  expect(result.current.busy).toBe(true);
+  await act(async () => {
+    wait.resolve();
+    await first;
+  });
+  expect(second).not.toHaveBeenCalled();
+  expect(result.current.busy).toBe(false);
+  await act(() => result.current.run(second));
+  expect(second).toHaveBeenCalledOnce();
+});
+
+it("shows what an action throws and clears it on the next one", async () => {
+  serve({ "POST /a": refuse(409, { message: "Changed" }) });
+  const { result } = panel();
+  await act(() =>
+    result.current.run(async () => {
+      await result.current.write("/a", "POST", {});
+    }),
+  );
+  expect(result.current.error).toBe("Changed");
+  await act(() => result.current.run(async () => undefined));
+  expect(result.current.error).toBe("");
+});
+
+it("signs out on a 401, even when the panel catches it", async () => {
+  serve({ "GET /a": refuse(401, "Sign in") });
+  const { result, signOut } = panel();
+  await result.current.read("/a").catch(() => undefined);
+  expect(signOut).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["a reply", {}],
+  ["a refusal", refuse(409)],
+  ["a 401", refuse(401)],
+])("drops %s for a closed panel", async (_, reply) => {
+  const wait = deferred<unknown>();
+  serve({ "GET /a": () => wait.promise });
+  const { result, signOut, unmount } = panel();
+  const answer = result.current.read("/a");
+  unmount();
+  wait.resolve(reply);
+  expect(await answer).toBeNull();
+  expect(signOut).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["a reply", {}],
+  ["a 401", refuse(401)],
+])("drops %s from an earlier sign-in", async (_, reply) => {
+  const wait = deferred<unknown>();
+  serve({ "GET /a": () => wait.promise });
+  const { result, signOut } = panel();
+  const answer = result.current.read("/a");
+  sessionStorage.setItem("platform-token", "bob");
+  wait.resolve(reply);
+  expect(await answer).toBeNull();
+  expect(signOut).not.toHaveBeenCalled();
+});

@@ -496,7 +496,6 @@ export function LocalCheckPanel({
           importId={importId}
           revision={revision}
           stage="source-selection"
-          requestFn={requestFn}
           onRegenerated={() => setTick((value) => value + 1)}
         />
       )}
@@ -563,7 +562,6 @@ export function LocalCheckPanel({
               importId={importId}
               revision={revision}
               stage="supplemental-notes"
-              requestFn={requestFn}
               onRegenerated={() => setTick((value) => value + 1)}
             />
           )}

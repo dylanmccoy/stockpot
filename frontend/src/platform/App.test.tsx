@@ -437,6 +437,22 @@ test("an output saved by a request whose reply was lost keeps its identity on th
   expect(sent[2].document.outputs.map((o) => o.id)).toEqual(["stored"]);
 });
 
+test("an ended session leaves the stock panel for sign-in", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  sessionStorage.setItem("stockpot.private-draft.recipe%3Anew/new", "private");
+  stubFetch(async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({ detail: "Sign in again" }),
+  }));
+  render(<App />);
+  await userEvent.click(screen.getByRole("button", { name: "Food stock" }));
+  expect(await screen.findByLabelText("Username")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Food stock" })).toBeNull();
+  // The sign-in and every private draft are gone.
+  expect(sessionStorage).toHaveLength(0);
+});
+
 test("a late 401 from an earlier session neither signs out nor alarms the next person", async () => {
   sessionStorage.setItem("platform-token", "alice");
   let refuseLate: (value: unknown) => void = () => {};

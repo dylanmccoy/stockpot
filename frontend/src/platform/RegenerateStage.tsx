@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { request, RequestError } from "./api";
+import { useState } from "react";
+import { RequestError } from "./api";
+import { usePanelRequest } from "./usePanelRequest";
 import "./RegenerateStage.css";
 
 export type Stage = "extraction" | "source-selection" | "supplemental-notes";
@@ -69,101 +70,71 @@ function resultLines(result: Result | null): string[] {
   );
 }
 
-/**
- * Preview, then confirm, a rerun of one stage from retained evidence. Nothing is
- * started by the preview, and cancelling it sends nothing.
- */
-export function RegenerateStage({
-  importId,
-  revision,
-  stage,
-  onRegenerated,
-  requestFn = request,
-}: {
+type Props = {
   importId: string;
   /** The import's draft head. Read on preview when the caller does not hold it. */
   revision?: string;
   stage: Stage;
   onRegenerated: (result: Regenerated) => void;
-  requestFn?: typeof request;
-}) {
+};
+
+/**
+ * Preview, then confirm, a rerun of one stage from retained evidence. Nothing is
+ * started by the preview, and cancelling it sends nothing.
+ */
+export function RegenerateStage(props: Props) {
+  // A new import, revision or stage starts over, and drops replies for the old one.
+  const { importId, revision, stage } = props;
+  return (
+    <StageRerun key={JSON.stringify([importId, revision, stage])} {...props} />
+  );
+}
+
+function StageRerun({ importId, revision, stage, onRegenerated }: Props) {
   const [shown, setShown] = useState<{
     revision: string;
     preview: Preview;
   } | null>(null);
-  const [error, setError] = useState("");
   const [removed, setRemoved] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const operation = useRef<{ signature: string; id: string } | null>(null);
-  // A reply for an import, revision or account that is no longer open changes nothing.
-  const generation = useRef(0);
+  const panel = usePanelRequest();
+  const { read, write, busy, error } = panel;
   const name = NAMES[stage];
   const base = `/imports/${importId}`;
 
-  useEffect(() => {
-    generation.current += 1;
-    setShown(null);
-    setError("");
-    setRemoved(false);
-    setBusy(false);
-    return () => {
-      generation.current += 1;
-    };
-  }, [importId, revision, stage]);
-
-  async function run(work: (current: () => boolean) => Promise<void>) {
-    const owner = sessionStorage.getItem("platform-token");
-    const mine = generation.current;
-    const current = () =>
-      mine === generation.current &&
-      owner === sessionStorage.getItem("platform-token");
-    setBusy(true);
-    setError("");
-    try {
-      await work(current);
-    } catch (e) {
-      if (!current()) return;
-      if (e instanceof RequestError && e.status === 404) {
+  const run = (action: () => Promise<void>) =>
+    panel.run(async () => {
+      try {
+        await action();
+      } catch (e) {
+        if (!(e instanceof RequestError && e.status === 404)) throw e;
         setShown(null);
         setRemoved(true);
-      } else setError(e instanceof Error ? e.message : "Request failed");
-    } finally {
-      if (current()) setBusy(false);
-    }
-  }
+      }
+    });
 
   const preview = () =>
-    run(async (current) => {
+    run(async () => {
       const head =
-        revision ?? (await requestFn<{ revision: string }>(base)).revision;
-      const value = await requestFn<Preview>(
-        `${base}/regenerate/preview`,
-        "POST",
-        { revision: head, stage },
-      );
-      if (current()) setShown({ revision: head, preview: value });
+        revision ?? (await read<{ revision: string }>(base))?.revision;
+      if (!head) return;
+      const value = await read<Preview>(`${base}/regenerate/preview`, {
+        revision: head,
+        stage,
+      });
+      if (value) setShown({ revision: head, preview: value });
     });
 
   const confirm = () =>
-    run(async (current) => {
+    run(async () => {
       if (!shown) return;
-      const body = {
+      const result = await write<Regenerated>(`${base}/regenerate`, "POST", {
         revision: shown.revision,
         stage,
         input_digest: shown.preview.input_digest,
         previous_id: shown.preview.previous_id,
         base_revision: shown.preview.base_revision,
-      };
-      const signature = JSON.stringify([importId, body]);
-      if (operation.current?.signature !== signature)
-        operation.current = { signature, id: crypto.randomUUID() };
-      const result = await requestFn<Regenerated>(
-        `${base}/regenerate`,
-        "POST",
-        { operation_id: operation.current.id, ...body },
-      );
-      if (!current()) return;
-      operation.current = null;
+      });
+      if (!result) return;
       setShown(null);
       onRegenerated(result);
     });
