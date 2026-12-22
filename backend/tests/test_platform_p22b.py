@@ -998,6 +998,14 @@ def test_replay(monkeypatch):
     ("~2 cups flour", "2", "2", "cups", "flour", "~"),
     ("one and 1/2 cups flour", "1/2", "1/2", "cups", "flour", "one and"),
     ("Two 6 oz salmon fillets", "6", "6", "oz", "salmon fillets", "Two"),
+    ("milk, 2 glugs", "2", "2", None, "milk", "glugs"),
+    ("garlic, 2 cloves", "2", "2", None, "garlic", "cloves"),
+    ("milk, 2 cups plus 2 tbsp", "2", "2", "cups", "milk", "plus 2 tbsp"),
+    ("Salmon fillets, 6 oz each", "6", "6", "oz", "Salmon fillets", "each"),
+    ("1 cup milk, plus 2 tbsp", "1", "1", "cup", "milk", "plus 2 tbsp"),
+    ("1 cup milk (plus 2 tbsp)", "1", "1", "cup", "milk", "(plus 2 tbsp)"),
+    ("milk, 2 cups", "2", "2", "cups", "milk", None),
+    ("1 cup stock (about 150 ml)", "1", "1", "cup", "stock", None),
     ("1.5 cups milk", "1.5", "3/2", "cups", "milk", None),
     ("1 cup all-purpose flour", "1", "1", "cup", "all-purpose flour", None),
     ("1 cup flour, sifted", "1", "1", "cup", "flour", None),
@@ -1025,6 +1033,18 @@ def test_wording_is_saved_only_when_it_proves_the_reading(line, amount, value, m
     with pytest.raises(HTTPException) as refused:
         span_resolution.approval({"text": line}, found, selected)
     assert refused.value.detail == f"Resolve “{expected}” before saving the amount."
+
+
+def test_words_past_a_selected_preparation_are_still_read():
+    line = "1 cup chicken (diced) stock"
+    found = judged(line, quantity(0, 1, "1"), unit(2, 5, "cup"), words("food", 6, 13), words("preparation", 15, 20))
+    with pytest.raises(HTTPException) as refused:
+        span_resolution.approval({"text": line}, found, [0, 1, 2, 3])
+    assert refused.value.detail == "Resolve “(diced) stock” before saving the amount."
+    line = "garlic, 2 cloves, minced"
+    found = judged(line, words("food", 0, 6), quantity(8, 9, "2"), unit(10, 16, "clove"),
+                   words("preparation", 18, 24))
+    assert span_resolution.approval({"text": line}, found, [0, 1, 2, 3])[0]
 
 
 @pytest.mark.parametrize("line, stated, offered", [

@@ -446,18 +446,31 @@ def _decoration(lead):
                for char in lead)
 
 
-def _unbroken(tail, before_a_part):
-    """The unread words joined to the food, as in “2 garlic cloves”. Empty when punctuation sets them off."""
-    tail = tail.strip()
-    if before_a_part:
-        tail = tail.rstrip("([ ")
-    rest = tail
-    while rest.startswith(("(", "[")):
-        close = rest.find(")" if rest[0] == "(" else "]")
-        if close < 0:
-            break
-        rest = rest[close + 1:].lstrip()
-    return _stretch(tail) if rest and rest[0] not in _BREAKS else ""
+def _unread_after(text, measured, food, spans):
+    """The unread words after the measured parts that may change the amount. Empty when none can.
+
+    The whole rest of the line is judged, past selected preparations, wherever the food stands.
+    """
+    end = max(term["end"] for term in measured)
+    rest = "".join(" " if any(left <= at < right for left, right in spans) else char
+                   for at, char in enumerate(text))[end:]
+    if not rest.strip(" ,;:.()[]"):
+        return ""
+    named = _stretch(text[end:])
+    # After an amount or unit, any word describes it, as in “milk, 2 glugs”.
+    if food["end"] < end:
+        return named
+    # After the food, punctuation or brackets must set the words off, unlike “2 garlic cloves”.
+    outside = re.sub(r"\([^()]*\)|\[[^\[\]]*\]", " ", rest).strip()
+    if outside and outside[0] not in _BREAKS:
+        return named
+    # A number there must be an amount of its own, as in “about 200 g each”, not “plus 2 tbsp”.
+    for piece in re.split(r"[,;()\[\]]", rest):
+        if any(char.isnumeric() for char in piece):
+            amount = _amount(re.sub(r"\s+each$", "", piece.strip(" .:–—-*"), flags=re.I))
+            if not amount or not amount.unit:
+                return named
+    return ""
 
 
 def approval(line, terms, selected):
@@ -488,8 +501,7 @@ def approval(line, terms, selected):
         for left, right in _gaps(0, min(t["start"] for t in measured), spans):
             if not _decoration(text[left:right]):
                 _refuse(f"Resolve “{_stretch(text[left:right])}” before saving the amount.")
-        following = min((left for left, _ in spans if left >= food["end"]), default=len(text))
-        unread = _unbroken(text[food["end"]:following], following < len(text))
+        unread = _unread_after(text, measured, food, spans)
         if unread:
             _refuse(f"Resolve “{unread}” before saving the amount.")
 
