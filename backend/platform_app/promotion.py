@@ -217,7 +217,7 @@ def _normalized(document, previous):
 def _head(connection, actor, recipe_id, base_revision):
     current = read_recipe(connection, actor, recipe_id)
     if current.get("archived"):
-        raise HTTPException(409, "Restore the archived recipe before editing")
+        raise HTTPException(409, "Unarchive the recipe before editing")
     if base_revision != current["revision_id"]:
         raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})
     return current

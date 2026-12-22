@@ -23,7 +23,7 @@ PREF = {**FLOUR, "operation_id": "pref", "unit": "g"}
 GRAMS = {**FLOUR, "food_id": None, "unit": "g"}
 SAVED = {"food_key": "name:flour", "state": "sifted", "basis": "consumption", "unit": "g"}
 WRITES = [(EVIDENCE, MEASURE), (ACCOUNTING, PREF)]
-CONFLICT = {"detail": "Operation key was used for different input"}
+CONFLICT = {"detail": "Idempotency key was used for different input"}
 
 
 def evidence(identity):

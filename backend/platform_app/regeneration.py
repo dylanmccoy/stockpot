@@ -52,7 +52,7 @@ def _extraction_block(connection, actor, imported, recipe):
     if recipe is None:
         return "The recipe was removed."
     if recipe.get("archived"):
-        return "The recipe is archived. Restore it first."
+        return "The recipe is archived. Unarchive it first."
     if recipe.get("source_import_id") != imported["id"]:
         return "A newer source was applied to this recipe."
     return None

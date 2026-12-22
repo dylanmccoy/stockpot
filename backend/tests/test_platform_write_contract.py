@@ -815,7 +815,7 @@ def test_retryable_write_contract(installed, spec, route):
     assert installed.dump() == start
 
     reserved = installed.alice.request(method, url, json={**body, "operation_id": "internal:key"})
-    assert (reserved.status_code, reserved.json()) == (422, {"detail": "Reserved operation key"})
+    assert (reserved.status_code, reserved.json()) == (422, {"detail": "Reserved idempotency key"})
     assert installed.dump() == start
 
     first = installed.alice.request(method, url, json=body)

@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from platform_app.database import one, write_transaction
 from platform_app.persistence import encode, execute
 
-REUSED = "Operation key was used for different input"
+REUSED = "Idempotency key was used for different input"
 
 
 def sent(payload, **target):
@@ -21,7 +21,7 @@ def sent(payload, **target):
 def client_key(key):
     """Refuse a key the server keeps for its own work."""
     if key.startswith("internal:"):
-        raise HTTPException(422, "Reserved operation key")
+        raise HTTPException(422, "Reserved idempotency key")
 
 
 def _hash(action, data):

@@ -440,7 +440,7 @@ def _holder(connection, exchange_id: str) -> str | None:
 
 def _require_unheld(connection, exchange_id: str) -> None:
     if holder := _holder(connection, exchange_id):
-        raise HTTPException(409, {"message": "A conversion review holds this response. Finish it there.",
+        raise HTTPException(409, {"message": "A conversion draft holds this response. Finish it there.",
                                   "conversion_id": holder})
 
 
@@ -476,7 +476,7 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
     def action(connection):
         current = read_recipe(connection, actor, recipe_id)
         if current.get("archived"):
-            raise HTTPException(409, "Restore the archived recipe before exporting an edit prompt")
+            raise HTTPException(409, "Unarchive the recipe before exporting an edit prompt")
         if payload.purpose == "engineering" and not (payload.base_revision and payload.prompt_sha256):
             raise HTTPException(422, "Preview the prompt, then export what you read")
         if payload.base_revision not in (None, current["revision_id"]):
@@ -575,7 +575,7 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
         current = read_recipe(connection, actor, row["recipe_id"])
         _require_unheld(connection, exchange_id)
         if current.get("archived"):
-            raise HTTPException(409, {"message": "Restore the archived recipe before editing a prompt exchange."})
+            raise HTTPException(409, {"message": "Unarchive the recipe before editing a prompt exchange."})
         if row["state"] == "cancelled":
             raise HTTPException(409, {"message": "Prompt exchange was cancelled.", "exchange": _format_exchange(connection, row, current["revision_id"])})
         if row["state"] == "approved":
@@ -670,9 +670,9 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRe
         current = read_recipe(connection, actor, row["recipe_id"])
         _require_unheld(connection, exchange_id)
         if row["prompt_version"] == ENGINEERING_VERSION:
-            raise HTTPException(409, {"message": "Approve an engineering response in its conversion review."})
+            raise HTTPException(409, {"message": "Approve an engineering response in its conversion draft."})
         if current.get("archived"):
-            raise HTTPException(409, {"message": "Restore the archived recipe before editing a prompt exchange."})
+            raise HTTPException(409, {"message": "Unarchive the recipe before editing a prompt exchange."})
         if row["state"] == "cancelled":
             raise HTTPException(409, {"message": "Prompt exchange was cancelled."})
         if row["state"] == "approved":

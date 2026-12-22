@@ -47,7 +47,7 @@ class Complete(Strict):
 def review(engine, actor, recipe_id, payload):
     def change(c):
         if cook_plan.read_recipe(c, actor, recipe_id).get("archived"):
-            raise HTTPException(409, "Restore the recipe before reviewing a new cook")
+            raise HTTPException(409, "Unarchive the recipe before starting a new cook review")
         plan = cook_plan.read_plan(c, actor, recipe_id)
         if plan["version"] != payload.version or plan["revision_id"] != payload.revision_id:
             raise HTTPException(409, "Plan changed. Reload before reviewing.")
@@ -94,7 +94,7 @@ def complete(engine, actor, payload):
         if not review:
             raise HTTPException(404, "Cook review not found")
         if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=payload.review_id):
-            raise HTTPException(409, "This cook has already been recorded")
+            raise HTTPException(409, "This cook review has already been recorded")
         snapshot = json.loads(review["snapshot"])
         rows = snapshot["review"]["rows"]
         edits = {e.requirement_id: e for e in payload.edits}
@@ -216,10 +216,10 @@ def proposal(c, actor, cook_id):
         JOIN revisions v ON v.id=r.revision_id WHERE r.id=:id AND r.household_id=:h""",
         id=cook_id, h=actor["household_id"])
     if not row:
-        raise HTTPException(404, "Cook not found")
+        raise HTTPException(404, "Cook record not found")
     current = cook_plan.read_recipe(c, actor, row["recipe_id"])
     if current.get("archived"):
-        raise HTTPException(409, "Restore the recipe before proposing a revision")
+        raise HTTPException(409, "Unarchive the recipe before proposing a revision")
     document = current["document"]
     original = json.loads(row["original"])
     review = one(c, "SELECT snapshot FROM cook_reviews WHERE id=:id", id=row["review_id"])
@@ -246,7 +246,7 @@ def cancel(engine, actor, review_id):
         if not review:
             return {"cancelled": True}
         if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=review_id):
-            raise HTTPException(409, "This cook has already been recorded")
+            raise HTTPException(409, "This cook review has already been recorded")
         operations.forget(c, review_id, "This cook review was cancelled")
         execute(c, "DELETE FROM cook_reviews WHERE id=:id", id=review_id)
         return {"cancelled": True}

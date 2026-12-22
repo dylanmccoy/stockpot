@@ -1075,7 +1075,7 @@ def test_three_retries_per_review(bench):
         bench.answer("nonsense")
     spent = bench.view(review)
     assert spent["generation"]["retries_left"] == 0
-    assert spent["local"]["reason"] == "This review has used its 3 retries."
+    assert spent["local"]["reason"] == "This draft has used its 3 retries."
     assert bench.generate(spent).status_code == 409
     # A new draft version starts a fresh attempt. Its retries stay spent.
     document = spent["document"]
@@ -1218,7 +1218,7 @@ def test_stale_versions(bench):
         "operation_id": bench.key(), "base_revision": recipe["revision_id"]})
     assert archived.status_code == 200, archived.text
     refused = bench.generate(edited)
-    assert refused.status_code == 409 and "archived" in refused.json()["detail"]["message"]
+    assert refused.status_code == 409 and "Unarchive the recipe" in refused.json()["detail"]["message"]
     assert bench.jobs() == []
 
 

@@ -75,8 +75,8 @@ def install(app, authenticate, engine):
             current = read_recipe(connection, actor, payload.recipe_id)
         if current.get("archived"):
             return {"valid": False, "mode": "edit", "errors": [{
-                "path": "recipe_id", "message": "Restore the archived recipe before editing.",
-                "hint": "Restore it to the library and reopen the editor."
+                "path": "recipe_id", "message": "Unarchive the recipe before editing.",
+                "hint": "Return it to the library and reopen the editor."
             }]}
         conflict = payload.base_revision is not None and payload.base_revision != current["revision_id"]
         broken = broken_links(doc, current["document"])
@@ -122,7 +122,7 @@ def install(app, authenticate, engine):
         def change(connection):
             current = read_recipe(connection, actor, recipe_id)
             if current.get("archived"):
-                raise HTTPException(409, "Restore the archived recipe before editing")
+                raise HTTPException(409, "Unarchive the recipe before editing")
             if payload.base_revision != current["revision_id"]:
                 raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})
             try:

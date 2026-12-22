@@ -153,14 +153,14 @@ test("late replies are dropped", async () => {
 
 test("states, reasons and names are text", async () => {
   stage(
-    { [PREVIEW]: preview({ blocked_reason: "Restore it first." }) },
+    { [PREVIEW]: preview({ blocked_reason: "Unarchive it first." }) },
     "supplemental-notes",
   );
   await open("notes");
   expect(
     screen.getAllByRole("button").map((button) => button.textContent),
   ).toEqual(["Regenerate notes", "Cancel notes regeneration"]);
-  expect(screen.getByRole("status")).toHaveTextContent("Restore it first.");
+  expect(screen.getByRole("status")).toHaveTextContent("Unarchive it first.");
 });
 
 test("a late confirmation reply changes nothing", async () => {

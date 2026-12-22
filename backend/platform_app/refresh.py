@@ -217,7 +217,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     with read_transaction(engine) as connection:
         recipe = read_recipe(connection, actor, recipe_id)
         if recipe.get("archived"):
-            raise HTTPException(409, "Restore the archived recipe before refreshing")
+            raise HTTPException(409, "Unarchive the recipe before refreshing")
         baseline = _baseline(connection, actor, recipe_id)
     if baseline is None or baseline["source"]["method"] != "url":
         raise HTTPException(422, "Only a recipe saved from a public URL can be refreshed")

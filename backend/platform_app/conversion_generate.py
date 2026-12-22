@@ -31,12 +31,12 @@ PROBE_JOB = "stockpot-availability-check"
 
 NOT_CONFIGURED = "Local AI is not configured"
 DISABLED = "Local AI checks are turned off"
-CLOSED = "This review is already {state}."
-ARCHIVED = "Restore the archived recipe before asking for a conversion"
+CLOSED = "This draft is already {state}."
+ARCHIVED = "Unarchive the recipe before asking for an engineering conversion"
 MOVED = "The recipe changed. Transfer your corrections to the latest version first."
 ALREADY = "A request is already running."
 STOPPING = "The last request is still stopping."
-SPENT = f"This review has used its {owned_jobs.RETRY_LIMIT} retries."
+SPENT = f"This draft has used its {owned_jobs.RETRY_LIMIT} retries."
 NOTHING = "There is no running request to cancel."
 TOO_LONG = "This recipe is too long for one local request"
 SHAPE = "The answer is not the expected shape."
@@ -498,13 +498,13 @@ def _owned(connection, job):
     row = one(connection, "SELECT * FROM conversions WHERE id = :id AND household_id = :h",
               id=job["owner_id"], h=job["household_id"])
     if not row or _digest(job["frozen_input"]) != job["input_digest"]:
-        raise owner_work.Refused("This conversion is not available.")
+        raise owner_work.Refused("This conversion draft is not available.")
     frozen = json.loads(job["frozen_input"])
     if not one(connection, "SELECT id FROM users WHERE id = :id AND household_id = :h",
                id=frozen["actor"], h=job["household_id"]):
-        raise owner_work.Refused("This conversion is not available.")
+        raise owner_work.Refused("This conversion draft is not available.")
     if row["state"] != "review":
-        raise owner_work.Superseded("This review is closed.")
+        raise owner_work.Superseded("This draft is closed.")
     if not one(connection, "SELECT id FROM recipes WHERE id = :id AND head_id = :head",
                id=row["recipe_id"], head=row["base_revision"]):
         raise owner_work.Superseded("The recipe changed.")
@@ -522,7 +522,7 @@ def load(connection, job):
 
 def validate(job, answer):
     if not job["frozen_input"]:  # Forgotten by permanent removal.
-        raise owner_work.Invalid("This conversion is not available.")
+        raise owner_work.Invalid("This conversion draft is not available.")
     frozen = json.loads(job["frozen_input"])
     return check(frozen["source"], frozen["conversion_id"], answer)
 
