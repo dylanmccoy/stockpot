@@ -254,11 +254,12 @@ def _batch(recipe_id, members):
     else:
         total = sum((use.demand for use in members), Fraction())
         scale = total / amount
-        if scale > MAX_SCALE:
-            problem = "scale_limit"
-        elif any(part.bit_length() > MAX_BITS for exact in (total, scale)
-                 for part in (exact.numerator, exact.denominator)):
+        # Size first: a batch over the limit is still written out, so it must be writable.
+        if any(part.bit_length() > MAX_BITS for exact in (total, scale)
+               for part in (exact.numerator, exact.denominator)):
             problem, total, scale = "scale_limit", None, None
+        elif scale > MAX_SCALE:
+            problem = "scale_limit"
         else:
             try:
                 planned = resolve_plan(first.document, str(scale), first.selections,

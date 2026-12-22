@@ -356,7 +356,9 @@ def primes_below(limit):
             yield n
 
 
-def test_a_total_too_precise_to_write_is_a_batch_problem(platform):
+# The second case is also far over 1000 batches, which must not be checked first.
+@pytest.mark.parametrize("numerator, extra", [("1", []), ("999999999", ["500000"])])
+def test_a_total_too_precise_to_write_is_a_batch_problem(platform, numerator, extra):
     client = platform.register()
     red = recipe(client, "sauce", sauce())
     primes = primes_below(999_999_999)
@@ -364,8 +366,9 @@ def test_a_total_too_precise_to_write_is_a_batch_problem(platform):
     for n in range(5):
         tart = recipe(client, f"pie-{n}", {"title": "Pie",
             "outputs": [{"label": "Pie", "yield": {"amount": "1", "unit": "unit"}}],
-            "components": [use(red, f"1/{next(primes)}", identity=f"temp:{i}") for i in range(100)]})
+            "components": [use(red, f"{numerator}/{next(primes)}", identity=f"temp:{i}") for i in range(100)]})
         parts.append(use(tart, "1", "unit", identity=f"temp:{n}"))
+    parts += [use(red, amount, identity=f"temp:extra-{n}") for n, amount in enumerate(extra)]
     meal = recipe(client, "dinner", {"title": "Dinner", "ingredients": [line("250 g flour", "temp:flour")],
                                      "components": parts})
 
