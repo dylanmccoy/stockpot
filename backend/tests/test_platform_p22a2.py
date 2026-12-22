@@ -178,7 +178,7 @@ def test_request_freezes_comparison(bench):
     assert offered(view) == {ONION: "exact", RED_ONION: "satisfies", YELLOW_ONION: "satisfies"}
     assert refused(view) == {GREEN_ONION: "different"}
     assert view["versions"] == {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator": "1",
-                                "shortlist": "1", "parser": "ingredient-rules-3"}
+                                "shortlist": "1", "parser": "ingredient-rules-4"}
     assert view["ranking"]["state"] == "queued" and view["ranking"]["attempt"] == 1
 
     added = bench.food("Onion flakes")
@@ -615,11 +615,11 @@ def test_manual_choice_without_provider(tmp_path, queue, clock):
 
 
 @pytest.mark.parametrize("line,food,left", [
-    ("1 head garlic", "food:garlic", "1 head"),
+    ("1 string garlic", "food:garlic", "1 string"),
     ("2 glugs milk", "food:milk", "2 glugs"),
-    ("1-2 sticks butter", "food:butter", "1–2 sticks"),
-    ("1 bunch green onions", GREEN_ONION, "1 bunch"),
-    ("2 sticks onion", YELLOW_ONION, "2 sticks"),
+    ("1-2 dabs butter", "food:butter", "1–2 dabs"),
+    ("1 clump green onions", GREEN_ONION, "1 clump"),
+    ("2 rings onion", YELLOW_ONION, "2 rings"),
     ("1 garlic head", "food:garlic", "1 head"),
     ("2 splashes", "food:milk", "2 splashes"),
 ])
