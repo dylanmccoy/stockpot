@@ -47,7 +47,7 @@ class Worker:
             engine, provider, clock, owner_work.HANDLERS if handlers is None else handlers).tick]
 
     def tick(self) -> bool:
-        """Advance at most one job, import stages and owner jobs in turn. False when nothing is due."""
+        """Make at most one queue call, for import stages and owner jobs in turn. False when nothing is due."""
         for path in tuple(self._paths):
             self._paths.append(self._paths.pop(0))  # Before the work, so a path that fails still yields.
             if path():

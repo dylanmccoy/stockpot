@@ -36,7 +36,8 @@ class Handler:
 
     load(connection, job)            In the claim transaction. Check the actor's access, the owner version and
                                      the input digest, then return the chat messages to send. Writes nothing.
-    validate(job, answer)            No transaction. Return a JSON result, or raise Invalid.
+    validate(job, answer)            No transaction. Return a JSON result, or raise Invalid. Finish well within
+                                     the 120 second lease, or the answer is dropped and polled again.
     apply(connection, job, result)   In the publishing transaction. Check access and version again, then write.
 
     load and apply raise Refused or Superseded. Any other error ends the job as an internal error, and
@@ -83,7 +84,7 @@ class OwnerWork:
     def _claim_of(self, job):
         return {"household_id": job["household_id"], "token": job["claim_token"], "now": self.clock()}
 
-    def _next(self, job):
+    def _retry_at(self, job):
         return self.clock() + queue_client.retry_delay(job["backoff"])
 
     def _record(self, job, write):
@@ -138,7 +139,7 @@ class OwnerWork:
                 owned_jobs.acknowledge(connection, **claim, remote_id=remote_id,
                                        next_due=self.clock() + queue_client.retry_delay(0))
             elif isinstance(failure, queue_client.NotSent):
-                owned_jobs.not_sent(connection, **claim, next_due=self._next(current))
+                owned_jobs.not_sent(connection, **claim, next_due=self._retry_at(current))
             elif not isinstance(failure, queue_client.Rejected):
                 owned_jobs.uncertain(connection, **claim)
             elif current["cancel_requested"]:
@@ -164,7 +165,7 @@ class OwnerWork:
                     problem = "unknown_job" if isinstance(failure, queue_client.UnknownJob) else "response_too_large"
                     owned_jobs.record_failed(connection, **claim, problem=problem, detail=str(failure))
                 else:
-                    owned_jobs.release(connection, **claim, next_due=self._next(current), problem="poll_failed",
+                    owned_jobs.release(connection, **claim, next_due=self._retry_at(current), problem="poll_failed",
                                        detail=str(failure))
                 return
             status = view["status"]
@@ -173,7 +174,7 @@ class OwnerWork:
             if status not in owned_jobs.ENDED:
                 # Queued, running or back to queued after preemption. None of these is a failure.
                 owned_jobs.release(connection, **claim, next_due=(
-                    self.clock() if current["cancel_requested"] else self._next(current)))
+                    self.clock() if current["cancel_requested"] else self._retry_at(current)))
             elif current["cancel_requested"]:
                 owned_jobs.record_cancelled(connection, **claim, problem=(
                     "remote_cancelled" if status == "cancelled" else "finished_after_cancel"))
@@ -219,7 +220,7 @@ class OwnerWork:
 
         def write(connection, current, claim):
             if confirmed is None:
-                owned_jobs.release(connection, **claim, next_due=self._next(current))
+                owned_jobs.release(connection, **claim, next_due=self._retry_at(current))
             else:
                 owned_jobs.record_cancelled(connection, **claim, problem=(
                     "remote_cancelled" if confirmed else "remote_unconfirmed"))
@@ -228,4 +229,5 @@ class OwnerWork:
 
 
 def _short(error):
-    return str(error)[:DETAIL_LIMIT]
+    """A bounded message that can be stored. A handler may echo a lone surrogate from the answer."""
+    return str(error).encode("utf-8", "replace").decode()[:DETAIL_LIMIT]

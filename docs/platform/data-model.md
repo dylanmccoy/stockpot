@@ -38,7 +38,7 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `import_stages` | `import_stages_due`, `import_stages_import` | `stage_schema.py` | Selection and notes attempts, lease and external_id |
 | `prompt_exchanges` | — | `prompt_exchange.py` | Actor, base, prompt digest, draft and applied revision |
 | `owned_jobs` | `owned_jobs_due`, `owned_jobs_owner` | `owned_jobs.py` | Owner attempts and provider acknowledgement |
-| `owned_job_grants` | — | `owned_jobs.py` | One keyed extension of one limit per household, owner and task |
+| `owned_job_grants` | — | `owned_jobs.py` | One row per continuation, keyed by household and operation. Raises one limit for one owner and task |
 | `conversions` | — | `conversion.py` | Pinned engineering review and disposition |
 | `personal_display_preferences` | — | `measurements.py` | User's measurement display mode |
 | `household_measurement_settings` | — | `measurements.py` | Household estimate trust |
@@ -154,8 +154,9 @@ Per owner, allow 100 submissions and 3600 measured active seconds across its tas
 Per task, allow three retries. Each `owned_job_grants` row records one continuation
 by `operation_id`. It raises `calls` or `active_time` for one task, never retries.
 Resubmission costs a call, polling costs none. A connection that fails before
-sending returns its call. Active time is unknown after a preemption, a lost
-acknowledgement or missing times, and unknown time stops nothing. Check household, live claim, cancellation and
+sending returns its call. Active time is unknown after a preemption that a poll
+saw, a lost acknowledgement or an end without start and finish times. Unknown time
+stops nothing. Check household, live claim, cancellation and
 owner version on return. Superseded work cannot publish.
 
 ## Proposed relationships

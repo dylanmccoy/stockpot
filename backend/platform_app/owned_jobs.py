@@ -407,8 +407,9 @@ def cancel(conn, *, household_id, job_id, now):
     if row is None:
         raise NotFound("No such job.")
     if row["state"] in ("queued", "uncertain", "needs_attention"):
+        # A call counted here had a lost acknowledgement, even after a retry was asked for. It may still run.
         conn.execute(text("""UPDATE owned_jobs SET state = 'cancelled', cancel_requested = 1,
-            problem = CASE WHEN state = 'uncertain' THEN 'remote_unconfirmed' ELSE problem END,
+            problem = CASE WHEN calls > 0 THEN 'remote_unconfirmed' ELSE problem END,
             claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
                      {"now": now, "id": job_id})
     elif row["state"] in ("sending", "submitted"):
@@ -437,8 +438,8 @@ def continue_budget(conn, *, household_id, owner_kind, owner_id, task, limit, op
     usage = budget(conn, household_id=household_id, owner_kind=owner_kind, owner_id=owner_id, task=task)
     if limit not in usage["reached"]:
         raise Conflict("Nothing to continue: this limit has not been reached.")
-    allowance = (usage["calls"] + CALL_LIMIT if limit == "calls"
-                 else usage["measured_seconds"] + ACTIVE_LIMIT_SECONDS)
+    allowance = float(usage["calls"] + CALL_LIMIT if limit == "calls"
+                      else usage["measured_seconds"] + ACTIVE_LIMIT_SECONDS)
     grant = {"household_id": household_id, "operation_id": operation_id, **asked, "allowance": allowance,
              "created_at": now}
     conn.execute(text("""INSERT INTO owned_job_grants (household_id, operation_id, owner_kind, owner_id, task,
@@ -448,8 +449,7 @@ def continue_budget(conn, *, household_id, owner_kind, owner_id, task, limit, op
         updated_at = :now WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND task = :t
         AND state = 'needs_attention' AND problem = 'budget_exhausted'"""),
                  {"now": now, "h": household_id, "k": owner_kind, "o": owner_id, "t": task})
-    return dict(_one(conn, "SELECT * FROM owned_job_grants WHERE household_id = :h AND operation_id = :op",
-                     h=household_id, op=operation_id))
+    return grant
 
 
 def get(conn, *, household_id, job_id):
