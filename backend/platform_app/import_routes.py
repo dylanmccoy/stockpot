@@ -1,0 +1,136 @@
+"""Import, source refresh and queued check routes."""
+from typing import Literal
+
+from fastapi import Depends, Header, HTTPException, Request, Response
+from pydantic import Field
+from starlette.concurrency import run_in_threadpool
+
+from platform_app import refresh, stages
+from platform_app.capture import MAX_BYTES
+from platform_app.database import read_transaction
+from platform_app.imports import (
+    Approval, Candidate, Correction, Review, capture, delete_import, existing_url_matches, list_imports,
+    read_import, record_url_failure, review, select_candidate, source_bytes, url_receipt,
+)
+from platform_app.public_url import FetchError, destination, fetch_public
+from platform_app.recipes import StrictModel
+from platform_app.worker import worker_status
+
+
+class URLImport(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
+    url: str = Field(min_length=1, max_length=2048)
+    decision: Literal["recheck", "copy"] | None = None
+
+
+def install(app, authenticate, engine, path, inference):
+    @app.post("/api/recipes/{recipe_id}/refresh")
+    def refresh_recipe(recipe_id: str, payload: refresh.Request, actor=Depends(authenticate)):
+        return refresh.refresh(engine, actor, recipe_id, payload, fetch=fetch_public, inference=inference)
+
+    @app.get("/api/recipes/{recipe_id}/refresh")
+    def read_refresh(recipe_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return refresh.read_proposal(connection, actor, recipe_id)
+
+    @app.post("/api/imports/{import_id}/merge")
+    def merge_refresh(import_id: str, payload: refresh.Merge, actor=Depends(authenticate)):
+        return refresh.merge(engine, actor, import_id, payload)
+
+    @app.post("/api/imports", status_code=201)
+    async def start_import(request: Request, x_import_key: str = Header(),
+                           x_source_origin: str | None = Header(default=None),
+                           x_source_method: str = Header(default="paste"), actor=Depends(authenticate)):
+        if x_source_method not in ("paste", "upload"):
+            raise HTTPException(422, "Invalid acquisition method")
+        media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_BYTES:
+                raise HTTPException(413, "Source exceeds 20 MB")
+            data.extend(chunk)
+        return await run_in_threadpool(capture, engine, actor, x_import_key, bytes(data),
+                                       media_type, x_source_method, x_source_origin, inference=inference)
+
+    @app.post("/api/imports/url", status_code=201)
+    def import_url(payload: URLImport, actor=Depends(authenticate)):
+        url = None
+        try:
+            url, _, _ = destination(payload.url)
+            identity = ["url", url, payload.decision]
+            prior = url_receipt(engine, actor, payload.operation_id, identity)
+            if prior:
+                return prior
+            if payload.decision is None:
+                matches = existing_url_matches(engine, actor, url)
+                if matches:
+                    raise HTTPException(409, {"message": "This source was imported before.", "matches": matches})
+            raw, media, final_url = fetch_public(url)
+            return capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
+                           identity=identity, decision=payload.decision, inference=inference)
+        except FetchError as exc:
+            record_url_failure(engine, actor, payload.operation_id, url, str(exc))
+            raise HTTPException(422, {"message": str(exc), "fallback": "paste"}) from exc
+        except HTTPException as exc:
+            if exc.status_code == 422:
+                record_url_failure(engine, actor, payload.operation_id, url, "Source could not be reviewed.")
+                raise HTTPException(422, {"message": str(exc.detail), "fallback": "paste"}) from exc
+            raise
+
+    @app.get("/api/imports")
+    def imports_list(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return list_imports(connection, actor)
+
+    @app.get("/api/imports/{import_id}")
+    def import_detail(import_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return read_import(connection, actor, import_id)
+
+    @app.get("/api/imports/{import_id}/source")
+    def import_source(import_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            data = source_bytes(connection, actor, import_id)
+        return Response(data, media_type="application/octet-stream", headers={
+            "Content-Disposition": 'attachment; filename="source.bin"',
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+    @app.post("/api/imports/{import_id}/candidate")
+    def choose_candidate(import_id: str, payload: Candidate, actor=Depends(authenticate)):
+        return select_candidate(engine, actor, import_id, payload, inference=inference)
+
+    @app.put("/api/imports/{import_id}")
+    def correct_import(import_id: str, payload: Correction, actor=Depends(authenticate)):
+        return review(engine, actor, import_id, payload, "edit")
+
+    @app.post("/api/imports/{import_id}/approve")
+    def approve_import(import_id: str, payload: Approval, actor=Depends(authenticate)):
+        return review(engine, actor, import_id, payload, "approve")
+
+    @app.post("/api/imports/{import_id}/reject")
+    def reject_import(import_id: str, payload: Review, actor=Depends(authenticate)):
+        return review(engine, actor, import_id, payload, "reject")
+
+    @app.delete("/api/imports/{import_id}")
+    def remove_import(import_id: str, x_operation_key: str = Header(), actor=Depends(authenticate)):
+        return delete_import(engine, actor, import_id, x_operation_key)
+
+    def check_view(actor, import_id):
+        with read_transaction(engine) as connection:
+            view = stages.read_check(connection, actor, import_id)
+        return {**view, "configured": inference is not None and inference.verification != "disabled",
+                "verification": inference.verification if inference else None, "worker": worker_status(path)}
+
+    @app.get("/api/imports/{import_id}/check")
+    def read_import_check(import_id: str, actor=Depends(authenticate)):
+        return check_view(actor, import_id)
+
+    @app.post("/api/imports/{import_id}/check")
+    def request_import_check(import_id: str, payload: stages.Request, actor=Depends(authenticate)):
+        stages.request_check(engine, actor, import_id, payload, inference)
+        return check_view(actor, import_id)
+
+    @app.post("/api/imports/{import_id}/check/cancel")
+    def cancel_import_check(import_id: str, payload: stages.Cancel, actor=Depends(authenticate)):
+        stages.cancel_check(engine, actor, import_id, payload)
+        return check_view(actor, import_id)

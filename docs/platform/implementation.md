@@ -133,7 +133,9 @@ Apply only the sections below that the change touches.
 
 ### Authenticated reads and writes
 
-- Start at [main.py](../../backend/platform_app/main.py) `create_app`. Follow
+- Add the route to its feature's `install`, in `<feature>_routes.py` or the feature
+  module. [main.py](../../backend/platform_app/main.py) `create_app` only lists the
+  features, so a new one needs a single line there. Follow
   the neighboring route's request model and `Depends(authenticate)`. Derive
   the user and household from the actor. Scope every referenced object,
   including nested IDs and downloaded evidence. Use `read_transaction` for a

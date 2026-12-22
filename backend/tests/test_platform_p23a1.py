@@ -133,7 +133,7 @@ def loopback_page(monkeypatch):
         with urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=5) as response:
             return response.read(), "text/html", url
 
-    monkeypatch.setattr("platform_app.main.fetch_public", fetch)
+    monkeypatch.setattr("platform_app.import_routes.fetch_public", fetch)
     try:
         yield
     finally:
