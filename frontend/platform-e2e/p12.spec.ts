@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 test("resolve a food explicitly and keep unresolved ingredients savable", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -13,8 +14,7 @@ test("resolve a food explicitly and keep unresolved ingredients savable", async 
   await page.getByLabel("Ingredient 1").fill("1 onion");
   await page.getByRole("button", { name: "Review interpretation" }).click();
   await page.getByText("Resolve with catalog").click();
-  await page.getByRole("button", { name: "Find foods" }).focus();
-  await page.keyboard.press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Find foods" }));
   await page.getByRole("button", { name: "Select Yellow onion" }).click();
   await expect(page.getByLabel("Food", { exact: true })).toHaveValue("Yellow onion");
   await page.getByRole("button", { name: "Apply interpretation" }).click();

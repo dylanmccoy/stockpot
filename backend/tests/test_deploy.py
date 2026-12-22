@@ -46,6 +46,8 @@ INSTALL = REPO_ROOT / "deploy" / "install.sh"
 CONTROL = REPO_ROOT / "deploy" / "control.sh"
 SUPERVISE = REPO_ROOT / "deploy" / "supervise.sh"
 KEEPER = REPO_ROOT / "deploy" / "wsl-keeper.sh"
+# A developer may already have this file. Tests only check that none appears.
+CHECKOUT_DB = REPO_ROOT / "backend" / "recipe.db"
 
 
 def _free_port() -> str:
@@ -182,6 +184,13 @@ def _run(script: Path, *args: str, env: dict, cwd: Path | str | None = None):
     )
 
 
+def _install_fresh(env: dict):
+    """Install with no data to adopt. Without `--adopt-from`, install.sh falls back
+    to the checkout's `backend/recipe.db`, which is a developer's own database."""
+    no_source = Path(env["RECIPE_DEPLOY_DATA_DIR"]) / "no-source.db"
+    return _run(INSTALL, "--skip-build", "--adopt-from", str(no_source), env=env)
+
+
 def _wait_health(timeout: float = 30.0, port: str = PORT) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -268,6 +277,7 @@ def test_a_database_inside_the_checkout_is_refused_by_every_entrypoint(
 def test_control_lifecycle_uses_one_explicit_db_from_any_cwd(
     deploy_env, tmp_path: Path
 ):
+    had_checkout_db = CHECKOUT_DB.exists()
     dev_db = tmp_path / "dev.db"
     _seed_db(dev_db, ["PERSISTED RECORD"])
     assert (
@@ -289,7 +299,7 @@ def test_control_lifecycle_uses_one_explicit_db_from_any_cwd(
     # The explicit absolute path is the only database touched — no stray
     # recipe.db next to the caller or in the backend package.
     assert not (elsewhere / "recipe.db").exists()
-    assert not (REPO_ROOT / "backend" / "recipe.db").exists()
+    assert CHECKOUT_DB.exists() == had_checkout_db
     assert deployment_db.is_file()
 
     status = _run(CONTROL, "status", env=deploy_env, cwd=tmp_path)
@@ -345,7 +355,7 @@ def test_control_start_refuses_a_port_another_server_answers_on(
         def log_message(self, *args):  # pylint: disable=arguments-differ
             pass
 
-    assert _run(INSTALL, "--skip-build", env=deploy_env).returncode == 0
+    assert _install_fresh(deploy_env).returncode == 0
     with http.server.ThreadingHTTPServer(
         ("127.0.0.1", int(PORT)), Healthy
     ) as foreign:
@@ -401,7 +411,7 @@ def test_control_start_does_not_wait_on_a_port_that_never_answers(
 
 def test_deployment_is_stopped_when_its_test_process_is_killed(deploy_env):
     # SIGKILL runs no fixture teardown, so only the reaper can stop the app.
-    assert _run(INSTALL, "--skip-build", env=deploy_env).returncode == 0
+    assert _install_fresh(deploy_env).returncode == 0
     with subprocess.Popen(
         [
             sys.executable,
@@ -746,7 +756,7 @@ def test_net_check_passes_for_a_loopback_deployment_and_a_clean_tailnet(
 ):
     env_patch, _, _ = ts_stub
     env = {**deploy_env, **env_patch}
-    assert _run(INSTALL, "--skip-build", env=env).returncode == 0
+    assert _install_fresh(env).returncode == 0
     assert _run(CONTROL, "start", env=env).returncode == 0
     assert _wait_health()
     # Serve is configured through the script the operator runs.
@@ -769,7 +779,7 @@ def test_net_check_passes_for_a_loopback_deployment_and_a_clean_tailnet(
 def test_net_check_fails_when_funnel_is_on(deploy_env, ts_stub):
     env_patch, _, _ = ts_stub
     env = {**deploy_env, **env_patch, "TS_STUB_FUNNEL": "on"}
-    assert _run(INSTALL, "--skip-build", env=env).returncode == 0
+    assert _install_fresh(env).returncode == 0
     assert _run(CONTROL, "start", env=env).returncode == 0
     assert _wait_health()
 
@@ -786,7 +796,7 @@ def test_net_check_fails_when_funnel_state_is_unknowable(deploy_env, ts_stub):
     # report no public exposure it could not confirm.
     env_patch, _, _ = ts_stub
     env = {**deploy_env, **env_patch, "TS_STUB_FUNNEL": "err"}
-    assert _run(INSTALL, "--skip-build", env=env).returncode == 0
+    assert _install_fresh(env).returncode == 0
     assert _run(CONTROL, "start", env=env).returncode == 0
     assert _wait_health()
 
@@ -829,7 +839,7 @@ def test_net_check_local_only_skips_tailscale_and_needs_no_cli(
         **deploy_env,
         "RECIPE_DEPLOY_TAILSCALE_BIN": str(tmp_path / "no-such-tailscale"),
     }
-    assert _run(INSTALL, "--skip-build", env=env).returncode == 0
+    assert _install_fresh(env).returncode == 0
     assert _run(CONTROL, "start", env=env).returncode == 0
     assert _wait_health()
 
@@ -847,7 +857,7 @@ def test_tailscale_serve_apply_points_serve_at_the_local_origin(
 ):
     env_patch, log, _ = ts_stub
     env = {**deploy_env, **env_patch}
-    assert _run(INSTALL, "--skip-build", env=env).returncode == 0
+    assert _install_fresh(env).returncode == 0
     assert _run(CONTROL, "start", env=env).returncode == 0
     assert _wait_health()
 
@@ -872,7 +882,7 @@ def test_tailscale_serve_apply_points_serve_at_the_local_origin(
 def test_tailscale_serve_apply_refuses_when_funnel_is_on(deploy_env, ts_stub):
     env_patch, log, _ = ts_stub
     env = {**deploy_env, **env_patch, "TS_STUB_FUNNEL": "on"}
-    assert _run(INSTALL, "--skip-build", env=env).returncode == 0
+    assert _install_fresh(env).returncode == 0
     assert _run(CONTROL, "start", env=env).returncode == 0
     assert _wait_health()
 
@@ -1117,7 +1127,7 @@ def test_backup_run_applies_retention_after_a_successful_snapshot(
 
 
 def test_status_reports_the_backup_schedule_inputs(deploy_env):
-    assert _run(INSTALL, "--skip-build", env=deploy_env).returncode == 0
+    assert _install_fresh(deploy_env).returncode == 0
     status = _run(CONTROL, "status", env=deploy_env)
     assert "backup run log   :" in status.stdout
     assert "backup job limit :" in status.stdout
@@ -1235,6 +1245,7 @@ def _add_recipe_row(path: Path, title: str) -> None:
 def test_recover_deployment_from_a_scheduled_snapshot(
     deploy_env, tmp_path: Path
 ):
+    had_checkout_db = CHECKOUT_DB.exists()
     # Registration is opened only to seed household records through the API,
     # then closed for the recovery assertions.
     reg_env = {
@@ -1242,7 +1253,7 @@ def test_recover_deployment_from_a_scheduled_snapshot(
         "RECIPE_ALLOW_REGISTRATION": "1",
         "RECIPE_REGISTRATION_CODE": RECOVERY_CODE,
     }
-    assert _run(INSTALL, "--skip-build", env=reg_env).returncode == 0
+    assert _install_fresh(reg_env).returncode == 0
     assert _run(CONTROL, "start", env=reg_env).returncode == 0
     assert _wait_health()
 
@@ -1306,7 +1317,7 @@ def test_recover_deployment_from_a_scheduled_snapshot(
     # The scheduled snapshot restored from is only read; live data was never in
     # reach (the isolated deployment owns every path).
     assert scheduled.read_bytes() == scheduled_before
-    assert not (REPO_ROOT / "backend" / "recipe.db").exists()
+    assert CHECKOUT_DB.exists() == had_checkout_db
 
     assert _run(CONTROL, "stop", env=deploy_env).returncode == 0
 
@@ -1545,7 +1556,7 @@ def test_supervise_restarts_a_terminated_app_and_records_stay_usable(
 def _test_supervise_refuses_second_supervisor_and_never_duplicates_app(
     supervise_env, tmp_path: Path
 ):
-    assert _run(INSTALL, "--skip-build", env=supervise_env).returncode == 0
+    assert _install_fresh(supervise_env).returncode == 0
     assert _run(SUPERVISE, "start", env=supervise_env).returncode == 0
     assert _wait_health(port=SUPERVISE_PORT)
     app_pid = _read_pid(tmp_path.joinpath(*APP_PIDFILE))
@@ -1574,7 +1585,7 @@ globals()[
 def test_supervise_adopts_an_already_running_app_without_restarting_it(
     supervise_env, tmp_path: Path
 ):
-    assert _run(INSTALL, "--skip-build", env=supervise_env).returncode == 0
+    assert _install_fresh(supervise_env).returncode == 0
     # Operator started the app manually first (e.g. from runbook 8).
     assert _run(CONTROL, "start", env=supervise_env).returncode == 0
     assert _wait_health(port=SUPERVISE_PORT)
@@ -1599,7 +1610,7 @@ def test_supervise_adopts_an_already_running_app_without_restarting_it(
 
 
 def test_supervise_stop_is_clean_when_nothing_is_supervised(supervise_env):
-    assert _run(INSTALL, "--skip-build", env=supervise_env).returncode == 0
+    assert _install_fresh(supervise_env).returncode == 0
     result = _run(SUPERVISE, "stop", env=supervise_env)
     assert result.returncode == 0
     assert "no supervisor running" in result.stdout
@@ -1608,7 +1619,7 @@ def test_supervise_stop_is_clean_when_nothing_is_supervised(supervise_env):
 def test_supervise_run_foreground_supervises_until_signalled(
     supervise_env, tmp_path: Path
 ):
-    assert _run(INSTALL, "--skip-build", env=supervise_env).returncode == 0
+    assert _install_fresh(supervise_env).returncode == 0
     proc = subprocess.Popen(
         ["bash", str(SUPERVISE), "run"],
         env=supervise_env,
@@ -1647,7 +1658,7 @@ def test_supervise_run_foreground_supervises_until_signalled(
 def test_supervise_keeps_retrying_a_failed_restart_then_recovers(
     supervise_env, tmp_path: Path
 ):
-    assert _run(INSTALL, "--skip-build", env=supervise_env).returncode == 0
+    assert _install_fresh(supervise_env).returncode == 0
     assert _run(SUPERVISE, "start", env=supervise_env).returncode == 0
     assert _wait_health(port=SUPERVISE_PORT)
     app_pid = _read_pid(tmp_path.joinpath(*APP_PIDFILE))
@@ -1728,7 +1739,7 @@ def _keeper_run(env: dict):
 def test_keeper_run_holds_the_app_up_and_stop_takes_it_all_down(
     keeper_env, tmp_path: Path
 ):
-    assert _run(INSTALL, "--skip-build", env=keeper_env).returncode == 0
+    assert _install_fresh(keeper_env).returncode == 0
 
     with _keeper_run(keeper_env) as proc:
         assert _wait_health(30, SUPERVISE_PORT)
@@ -1769,7 +1780,7 @@ def test_keeper_run_holds_the_app_up_and_stop_takes_it_all_down(
 def test_keeper_run_refuses_a_second_keeper_and_never_duplicates(
     keeper_env, tmp_path: Path
 ):
-    assert _run(INSTALL, "--skip-build", env=keeper_env).returncode == 0
+    assert _install_fresh(keeper_env).returncode == 0
 
     with _keeper_run(keeper_env):
         assert _wait_health(30, SUPERVISE_PORT)
@@ -1799,7 +1810,7 @@ def test_keeper_run_refuses_a_second_keeper_and_never_duplicates(
 def test_keeper_relaunches_a_terminated_supervisor_without_duplicating_the_app(
     keeper_env, tmp_path: Path
 ):
-    assert _run(INSTALL, "--skip-build", env=keeper_env).returncode == 0
+    assert _install_fresh(keeper_env).returncode == 0
 
     with _keeper_run(keeper_env):
         assert _wait_health(30, SUPERVISE_PORT)
@@ -1837,7 +1848,7 @@ def test_keeper_relaunches_a_terminated_supervisor_without_duplicating_the_app(
 
 
 def test_keeper_stop_is_clean_when_nothing_is_running(keeper_env):
-    assert _run(INSTALL, "--skip-build", env=keeper_env).returncode == 0
+    assert _install_fresh(keeper_env).returncode == 0
     result = _run(KEEPER, "stop", env=keeper_env)
     assert result.returncode == 0
     assert "no keeper running" in result.stdout
@@ -1859,7 +1870,7 @@ def test_keeper_asserts_the_private_tailscale_ingress_when_enabled(
 ):
     env_patch, ts_log, ts_state = ts_stub
     env = {**keeper_env, **env_patch, "RECIPE_DEPLOY_KEEPER_SERVE": "1"}
-    assert _run(INSTALL, "--skip-build", env=env).returncode == 0
+    assert _install_fresh(env).returncode == 0
 
     with _keeper_run(env):
         assert _wait_health(30, SUPERVISE_PORT)
@@ -1889,7 +1900,7 @@ def test_keeper_leaves_the_tailscale_ingress_to_windows_by_default(
     # RECIPE_DEPLOY_KEEPER_SERVE unset: a host driving Serve from Windows must
     # not have the keeper touch the Tailscale CLI at all.
     env = {**keeper_env, **env_patch}
-    assert _run(INSTALL, "--skip-build", env=env).returncode == 0
+    assert _install_fresh(env).returncode == 0
 
     with _keeper_run(env):
         assert _wait_health(30, SUPERVISE_PORT)
@@ -1908,7 +1919,7 @@ def test_keeper_does_not_re_apply_an_ingress_that_is_already_mapped(
 
     env_patch, ts_log, _ = ts_stub
     env = {**keeper_env, **env_patch, "RECIPE_DEPLOY_KEEPER_SERVE": "1"}
-    assert _run(INSTALL, "--skip-build", env=env).returncode == 0
+    assert _install_fresh(env).returncode == 0
 
     with _keeper_run(env):
         assert _wait_health(30, SUPERVISE_PORT)
