@@ -1,9 +1,13 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { clearPrivateDrafts } from "./draftStorage";
 import { LocalCheckPanel } from "./LocalCheckPanel";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  sessionStorage.clear();
+});
 
 const stage = (over: Record<string, unknown> = {}) => ({
   id: "s1",
@@ -145,4 +149,272 @@ test("a rejected import offers no new check", async () => {
   panel(vi.fn().mockResolvedValue(view(null)), "rejected");
   expect(await screen.findByRole("region")).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+const guards = (over: Record<string, unknown> = {}) => ({
+  calls: { used: 1, limit: 100 },
+  attempts: { used: 1, limit: 4 },
+  active_seconds: 420,
+  active_limit_seconds: 3600,
+  measured_seconds: 420,
+  exhausted: [],
+  extension: { calls: 100, active_seconds: 3600 },
+  ...over,
+});
+const atLimit = (over: Record<string, unknown> = {}) =>
+  view(
+    {
+      state: "needs_attention",
+      problem: "limit_reached",
+      detail:
+        "Inference limit reached: 100 queue calls used for this import. Continue to allow more.",
+      result: {
+        abstained: false,
+        recipes: [
+          {
+            title: null,
+            ingredients: [{ locator: 2, text: "Salt" }],
+            steps: [],
+          },
+        ],
+      },
+    },
+    {
+      guards: guards({
+        calls: { used: 100, limit: 100 },
+        exhausted: ["calls"],
+      }),
+      ...over,
+    },
+  );
+
+test("shows seven active minutes", async () => {
+  panel(vi.fn().mockResolvedValue(view({}, { guards: guards() })));
+  expect(await screen.findByText(/Core check limits/)).toHaveTextContent(
+    "active time 7 of 60 minutes",
+  );
+});
+
+test("unknown active time is said, with the measured part", async () => {
+  panel(
+    vi
+      .fn()
+      .mockResolvedValue(
+        view(
+          {},
+          { guards: guards({ active_seconds: null, measured_seconds: 120 }) },
+        ),
+      ),
+  );
+  expect(await screen.findByText(/Core check limits/)).toHaveTextContent(
+    "active time unknown, at least 2 of 60 minutes measured",
+  );
+});
+
+test("a reached limit shows partial results and the extension", async () => {
+  panel(vi.fn().mockResolvedValue(atLimit()));
+  expect(await screen.findByText(/Partial result/)).toBeVisible();
+  expect(screen.getByText("Salt")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Extend core check calls" }),
+  ).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Retry local AI check" }),
+  ).toBeDisabled();
+  expect(screen.getByText(/Limit reached: calls/)).toBeVisible();
+});
+
+test("cancelling the extension sends nothing", async () => {
+  const requestFn = vi.fn().mockResolvedValue(atLimit());
+  panel(requestFn);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Extend core check calls" }),
+  );
+  expect(screen.getByText(/Adds 100 queue calls/)).toHaveTextContent(
+    "core check only",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Keep core check stopped" }),
+  );
+  expect(requestFn).toHaveBeenCalledTimes(1);
+});
+
+const sendExtension = async () => {
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Extend core check calls" }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", {
+      name: "Confirm core check calls extension",
+    }),
+  );
+};
+
+test("a lost extension reply repeats the same request after a reload", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const first = vi
+    .fn()
+    .mockImplementation((_path: string, method?: string) =>
+      method === "POST"
+        ? Promise.reject(new Error("offline"))
+        : Promise.resolve(atLimit()),
+    );
+  const shown = panel(first);
+  await sendExtension();
+  const sent = first.mock.calls.find((call) => call[1] === "POST")![2];
+  expect(sent).toMatchObject({
+    after: "s1",
+    budget: "calls",
+    continue: true,
+    task: "source-selection",
+  });
+  shown.unmount();
+
+  const second = vi.fn().mockResolvedValue(atLimit());
+  panel(second);
+  await userEvent.click(
+    await screen.findByRole("button", {
+      name: "Confirm core check calls extension",
+    }),
+  );
+  expect(second.mock.calls.find((call) => call[1] === "POST")![2]).toEqual(
+    sent,
+  );
+});
+
+test("sign-out clears the pending extension", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const requestFn = vi
+    .fn()
+    .mockImplementation((_path: string, method?: string) =>
+      method === "POST"
+        ? Promise.reject(new Error("offline"))
+        : Promise.resolve(atLimit()),
+    );
+  const shown = panel(requestFn);
+  await sendExtension();
+  shown.unmount();
+  clearPrivateDrafts();
+
+  panel(vi.fn().mockResolvedValue(atLimit()));
+  expect(
+    await screen.findByRole("button", { name: "Extend core check calls" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("region", { name: "Confirm core check extension" }),
+  ).toBeNull();
+});
+
+test("a late extension reply is dropped", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  let reply: (value: unknown) => void = () => undefined;
+  const requestFn = vi
+    .fn()
+    .mockImplementation((_path: string, method?: string) =>
+      method === "POST"
+        ? new Promise((resolve) => (reply = resolve))
+        : Promise.resolve(atLimit()),
+    );
+  panel(requestFn);
+  await sendExtension();
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => reply(view({ state: "pending" })));
+  expect(screen.queryByText("Queued to send.")).toBeNull();
+});
+
+test("shows conflicting selections side by side", async () => {
+  const sides = (agreed: number[], model: number[], baseline: number[]) => ({
+    agreed,
+    model_only: model,
+    baseline_only: baseline,
+  });
+  panel(
+    vi.fn().mockResolvedValue(
+      view({
+        state: "complete",
+        result: { abstained: false, recipes: [] },
+        comparison: {
+          ingredients: sides([2], [], [3]),
+          steps: sides([], [5], []),
+        },
+        comparison_spans: [
+          { locator: 2, text: "Water" },
+          { locator: 3, text: "Salt" },
+          { locator: 5, text: "Simmer" },
+        ],
+      }),
+    ),
+  );
+  const table = await screen.findByRole("table", {
+    name: "Conflicting selections",
+  });
+  expect(
+    screen.getByRole("columnheader", { name: "Extraction" }),
+  ).toBeVisible();
+  expect(screen.getByRole("columnheader", { name: "Local AI" })).toBeVisible();
+  expect(table).toHaveTextContent("Salt (only here)");
+  expect(table).toHaveTextContent("Simmer (only here)");
+});
+
+test("explains a policy skip", async () => {
+  panel(
+    vi.fn().mockResolvedValue(view(null, { skip_reason: "confident_draft" })),
+  );
+  expect(await screen.findByText(/No check was queued/)).toBeVisible();
+});
+
+test("warns before turning verification off", async () => {
+  panel(vi.fn().mockResolvedValue(view()));
+  expect(
+    await screen.findByText(/requests already queued stay queued/),
+  ).toHaveTextContent("Cancel them first");
+});
+
+test("turned off differs from not configured", async () => {
+  panel(
+    vi
+      .fn()
+      .mockResolvedValue(
+        view({}, { configured: false, verification: "disabled" }),
+      ),
+  );
+  expect(await screen.findByText(/turned off/)).toBeVisible();
+  expect(screen.queryByText(/not configured/)).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Cancel local AI check" }),
+  ).toBeEnabled();
+});
+
+test("an unavailable check still allows approval", async () => {
+  panel(
+    vi
+      .fn()
+      .mockResolvedValue(
+        view({ state: "failed" }, { configured: false, verification: null }),
+      ),
+  );
+  expect(
+    await screen.findByText(/review and save this draft without it/),
+  ).toBeVisible();
+});
+
+test("notes stay apart from steps", async () => {
+  const requestFn = vi.fn().mockResolvedValue(
+    view(
+      { state: "complete", result: { abstained: true, recipes: [] } },
+      {
+        notes: stage({
+          id: "n1",
+          state: "complete",
+          result: { notes: [{ locator: 9, text: "Keeps two days." }] },
+        }),
+      },
+    ),
+  );
+  panel(requestFn);
+  const notes = await screen.findByRole("region", {
+    name: "Supplemental notes",
+  });
+  expect(notes).toHaveTextContent("Keeps two days.");
+  expect(notes).toHaveTextContent("not part of the recipe steps");
 });

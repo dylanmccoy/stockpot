@@ -171,3 +171,77 @@ it("keeps competing choices exclusive and enables apply once resolved", async ()
     screen.getByRole("button", { name: "Apply selected changes" }),
   ).toBeEnabled();
 });
+
+const regenerated = {
+  import: { id: "g", revision: "gv", state: "review" },
+  preview: {
+    base_revision: "v",
+    conflicts: ["ingredients"],
+    fields: [
+      {
+        field: "ingredients",
+        status: "conflict",
+        default: null,
+        choices: ["incoming", "household"],
+        previous: ["20 g sugar"],
+        incoming: ["30 g sugar"],
+        household: ["25 g sugar"],
+      },
+    ],
+  },
+  blocked_reason: null,
+};
+
+it("compares previous, proposed and household values", async () => {
+  vi.mocked(request).mockResolvedValueOnce({
+    proposal: null,
+    regenerated,
+  } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  const form = await screen.findByRole("form", {
+    name: "Regenerated extraction",
+  });
+  for (const text of ["20 g sugar", "30 g sugar", "25 g sugar"])
+    expect(form).toHaveTextContent(text);
+  expect(
+    screen.getByRole("columnheader", { name: "Previous" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Apply regenerated fields" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("radio", { name: "Keep household Ingredients" }),
+  ).not.toBeChecked();
+});
+
+it("a conflict keeps the field choices", async () => {
+  vi.mocked(request)
+    .mockResolvedValueOnce({ proposal: null, regenerated } as never)
+    .mockRejectedValueOnce(
+      new RequestError("A newer source was applied to this recipe.", 409),
+    )
+    .mockResolvedValueOnce({
+      proposal: null,
+      regenerated: {
+        ...regenerated,
+        blocked_reason: "A newer source was applied to this recipe.",
+      },
+    } as never);
+  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  const kept = await screen.findByRole("radio", {
+    name: "Keep household Ingredients",
+  });
+  fireEvent.click(kept);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Apply regenerated fields" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Apply regenerated fields" }),
+    ).toBeDisabled(),
+  );
+  expect(kept).toBeChecked();
+  expect(
+    screen.getAllByText("A newer source was applied to this recipe.").length,
+  ).toBeGreaterThan(0);
+});

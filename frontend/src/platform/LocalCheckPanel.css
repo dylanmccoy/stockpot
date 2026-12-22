@@ -1,0 +1,22 @@
+.local-check {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.check-comparison {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.check-comparison th,
+.check-comparison td {
+  text-align: left;
+  vertical-align: top;
+  border: 1px solid currentColor;
+  padding: 0.25rem;
+}
+
+.check-comparison ul {
+  padding-left: 1rem;
+}
