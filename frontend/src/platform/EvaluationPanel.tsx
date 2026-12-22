@@ -412,6 +412,8 @@ export function EvaluationPanel({
   const stateLine = useRef<HTMLHeadingElement>(null);
   const pending = useRef(new Map<string, string>());
   const latest = useRef(0);
+  // The last thing the user chose to see. A re-read is not a choice.
+  const choice = useRef(0);
   const requested = useRef<{ runId: string; compareTo?: string }>();
   // What is on screen. A failed open goes back to it, so it keeps being polled.
   const shown = useRef<{ runId: string; compareTo?: string }>();
@@ -465,11 +467,14 @@ export function EvaluationPanel({
   // Only the reply to the latest open or comparison is shown.
   async function show(runId: string, compareTo?: string) {
     const ticket = ++latest.current;
-    requested.current = { runId, compareTo };
+    const target = { runId, compareTo };
+    requested.current = target;
     try {
       const result = await request<Run>(runPath(runId, compareTo));
       if (isCurrent() && ticket === latest.current) {
-        shown.current = { runId, compareTo };
+        // An earlier run chosen for one opened run means nothing for another.
+        if (shown.current?.runId !== runId) setPrior("");
+        shown.current = target;
         setRun(result);
       }
     } catch (e) {
@@ -485,6 +490,19 @@ export function EvaluationPanel({
     }
   }
 
+  /** A user's own open or comparison. It outranks a start that is still in flight. */
+  function choose(runId: string, compareTo?: string) {
+    choice.current++;
+    setError("");
+    void show(runId, compareTo);
+  }
+
+  /** Lists a started run, and opens it unless the user chose something else since. */
+  async function openStarted(runId: string, chosen: number) {
+    await load();
+    if (isCurrent() && chosen === choice.current) await show(runId);
+  }
+
   // Poll while the opened run can still change. A newer open or comparison wins.
   const live = run !== null && moving(run);
   const liveId = live ? run.run_id : null;
@@ -496,11 +514,11 @@ export function EvaluationPanel({
     const poll = async () => {
       const last = requested.current;
       const ticket = latest.current;
-      if (last) {
+      // An open still loading has its own reply, so only a settled screen polls.
+      if (last && last === shown.current) {
         try {
           const next = await request<Run>(runPath(last.runId, last.compareTo));
           if (active && isCurrent() && ticket === latest.current) {
-            shown.current = last;
             setRun(next);
             // The list has the worker's state, and shows the run's state too.
             void load();
@@ -547,6 +565,7 @@ export function EvaluationPanel({
   }
 
   async function startLive(selection: LiveSelection) {
+    const chosen = ++choice.current;
     setStartingLive(true);
     setError("");
     try {
@@ -555,9 +574,7 @@ export function EvaluationPanel({
         selection,
       );
       if (!isCurrent()) return;
-      setPrior("");
-      await load();
-      await show(run_id);
+      await openStarted(run_id, chosen);
     } catch (e) {
       fail(e, "The live run could not be started.");
     } finally {
@@ -588,10 +605,10 @@ export function EvaluationPanel({
     if (!isCurrent()) return;
     await load();
     const last = requested.current;
-    if (last?.runId === runId) {
+    if (isCurrent() && last?.runId === runId) {
       await show(last.runId, last.compareTo);
       // The button that was used has gone, so focus moves to the run.
-      stateLine.current?.focus();
+      if (requested.current?.runId === runId) stateLine.current?.focus();
     }
     if (isCurrent()) setDeciding(false);
   }
@@ -600,6 +617,7 @@ export function EvaluationPanel({
     const signature = JSON.stringify([manifest, baseline]);
     const operation = pending.current.get(signature) ?? crypto.randomUUID();
     pending.current.set(signature, operation);
+    const chosen = ++choice.current;
     setStarting(true);
     setError("");
     try {
@@ -610,9 +628,7 @@ export function EvaluationPanel({
       );
       if (!isCurrent()) return;
       pending.current.delete(signature);
-      setPrior("");
-      await load();
-      await show(run_id);
+      await openStarted(run_id, chosen);
     } catch (e) {
       fail(e, "The run could not be started.");
     } finally {
@@ -733,11 +749,7 @@ export function EvaluationPanel({
                 <button
                   type="button"
                   aria-current={item.run_id === run?.run_id || undefined}
-                  onClick={() => {
-                    setPrior("");
-                    setError("");
-                    void show(item.run_id);
-                  }}
+                  onClick={() => choose(item.run_id)}
                 >
                   Open {runName(item)}
                 </button>{" "}
@@ -771,10 +783,7 @@ export function EvaluationPanel({
                 type="button"
                 aria-label={"Compare runs for " + runName(run)}
                 disabled={compareBlocked !== ""}
-                onClick={() => {
-                  setError("");
-                  void show(run.run_id, prior);
-                }}
+                onClick={() => choose(run.run_id, prior)}
               >
                 Compare runs
               </button>

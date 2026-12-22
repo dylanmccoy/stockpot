@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { request, RequestError } from "./api";
 import type * as Api from "./api";
 import { EvaluationPanel } from "./EvaluationPanel";
@@ -1213,3 +1213,253 @@ test("compares provenance", async () => {
   expect(view).toHaveTextContent("Earlier: Passed · Opened: No answer");
   expect(view).toHaveTextContent("Time: Unknown");
 });
+
+// --- Late replies ------------------------------------------------------------
+type Call = {
+  path: string;
+  method?: string;
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+};
+/** Every request but the list waits for the test. */
+function hold(list: () => object, holdList = { on: false }) {
+  const calls: Call[] = [];
+  vi.mocked(request).mockImplementation((path, method) =>
+    path === "/evaluation-runs" && method !== "POST" && !holdList.on
+      ? Promise.resolve(list())
+      : new Promise((resolve, reject) =>
+          calls.push({ path, method, resolve, reject }),
+        ),
+  );
+  const find = (part: string, post = false) => {
+    const i = calls.findIndex(
+      (c) => c.path.includes(part) && (c.method === "POST") === post,
+    );
+    if (i < 0)
+      throw new Error("no call " + part + " in " + calls.map((c) => c.path));
+    return calls.splice(i, 1)[0];
+  };
+  return {
+    calls,
+    holdList,
+    find,
+    reply: (part: string, v: unknown, post = false) =>
+      act(async () => find(part, post).resolve(v)),
+    refuse: (part: string, e: unknown, post = false) =>
+      act(async () => find(part, post).reject(e)),
+  };
+}
+const heading = () =>
+  within(screen.getByRole("region", { name: "Opened run" })).getByRole(
+    "heading",
+    { level: 3 },
+  );
+const click = (
+  user: ReturnType<typeof userEvent.setup>,
+  name: string | RegExp,
+) => user.click(screen.getByRole("button", { name }));
+const all = () =>
+  listing(
+    liveSummary("live0000", "running"),
+    summary("after000"),
+    summary("before00"),
+  );
+const fake = () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+};
+afterEach(() => vi.useRealTimers());
+
+test.each([
+  ["Start run", "Start live run", "/live"],
+  ["Start live run", "Start run", "/evaluation-runs"],
+])(
+  "a late %s reply keeps the run started after it with %s",
+  async (first, second) => {
+    const user = userEvent.setup();
+    const h = hold(all);
+    mount();
+    await screen.findByRole("button", { name: first });
+    await click(user, first);
+    await click(user, second);
+    const posts = h.calls.splice(0);
+    await act(async () => posts[1].resolve({ run_id: "live0000" }));
+    await h.reply("live0000", liveRun("live0000", "running"));
+    await act(async () => posts[0].resolve({ run_id: "offl0000" }));
+    expect(h.calls.map((c) => c.path)).toEqual([]);
+    expect(heading()).toHaveTextContent("live0000");
+  },
+);
+test("replies in press order open only the last start", async () => {
+  const user = userEvent.setup();
+  const h = hold(all);
+  mount();
+  await screen.findByRole("button", { name: "Start run" });
+  await click(user, "Start run");
+  await click(user, "Start live run");
+  const posts = h.calls.splice(0);
+  await act(async () => posts[0].resolve({ run_id: "offl0000" }));
+  expect(h.calls.map((c) => c.path)).toEqual([]);
+  await act(async () => posts[1].resolve({ run_id: "live0000" }));
+  await h.reply("live0000", liveRun("live0000", "running"));
+  expect(heading()).toHaveTextContent("live0000");
+});
+test.each(["Start run", "Start live run"])(
+  "a run opened after %s stays on screen",
+  async (name) => {
+    const user = userEvent.setup();
+    const h = hold(all);
+    mount();
+    await screen.findByRole("button", { name });
+    await click(user, name);
+    await click(user, /Open .*after000/);
+    await h.reply("after000", run("after000"));
+    await h.reply("", { run_id: "new00000" }, true);
+    expect(h.calls.map((c) => c.path)).toEqual([]);
+    expect(heading()).toHaveTextContent("after000");
+  },
+);
+test("a run opened while a start reloads the list stays on screen", async () => {
+  const user = userEvent.setup();
+  const h = hold(all);
+  mount();
+  await screen.findByRole("button", { name: "Start run" });
+  await click(user, "Start run");
+  h.holdList.on = true;
+  await h.reply("", { run_id: "new00000" }, true);
+  await click(user, /Open .*after000/);
+  await h.reply("after000", run("after000"));
+  await h.reply("", all());
+  expect(h.calls.map((c) => c.path)).toEqual([]);
+  expect(heading()).toHaveTextContent("after000");
+});
+test("a comparison chosen during a start is kept", async () => {
+  const user = userEvent.setup();
+  const h = hold(all);
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: /Open .*after000/ }),
+  );
+  await h.reply("after000", run("after000"));
+  await click(user, "Start run");
+  await user.selectOptions(screen.getByLabelText(/^Compare with/), "before00");
+  await click(user, /^Compare runs/);
+  await h.reply("compare_to", run("after000", { comparison: compared }));
+  await h.reply("", { run_id: "new00000" }, true);
+  expect(h.calls.map((c) => c.path)).toEqual([]);
+  expect(screen.getByRole("region", { name: "Comparison" })).toBeVisible();
+  expect(screen.getByLabelText(/^Compare with/)).toHaveValue("before00");
+});
+test("a refresh during a start still opens the started run", async () => {
+  const user = userEvent.setup();
+  const h = hold(all);
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: /Open .*after000/ }),
+  );
+  await h.reply("after000", run("after000"));
+  await click(user, "Start run");
+  await click(user, "Refresh runs");
+  await h.reply("after000", run("after000"));
+  await h.reply("", { run_id: "new00000" }, true);
+  await h.reply("new00000", run("new00000"));
+  expect(heading()).toHaveTextContent("new00000");
+});
+test("polling waits for a refresh, so an older reply cannot follow a newer one", async () => {
+  const user = fake();
+  const h = hold(all);
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: /Open .*live0000/ }),
+  );
+  await h.reply("live0000", liveRun("live0000", "running"));
+  await click(user, "Refresh runs");
+  const old = h.find("live0000");
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(h.calls).toEqual([]);
+  await act(async () => old.resolve(liveRun("live0000", "running")));
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  await h.reply("live0000", liveRun("live0000"));
+  expect(screen.getByText("State: Complete")).toBeVisible();
+});
+test("a poll never opens a run that is still loading", async () => {
+  const user = fake();
+  const h = hold(all);
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: /Open .*live0000/ }),
+  );
+  await h.reply("live0000", liveRun("live0000", "running"));
+  await click(user, /Open .*after000/);
+  const open = h.find("after000");
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  if (h.calls.length) await h.reply("after000", run("after000"));
+  await act(async () => open.reject(new TypeError("network down")));
+  expect(screen.getByRole("alert")).toHaveTextContent("could not be opened");
+  expect(heading()).toHaveTextContent("live0000");
+});
+test("an earlier run chosen for one run is not carried to another", async () => {
+  const user = userEvent.setup();
+  const h = hold(all);
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: /Open .*after000/ }),
+  );
+  await h.reply("after000", run("after000"));
+  await click(user, /Open .*before00/);
+  await user.selectOptions(screen.getByLabelText(/^Compare with/), "before00");
+  await h.reply(
+    "before00",
+    run("before00", { started_at: "2026-12-21T11:00:00+00:00" }),
+  );
+  expect(heading()).toHaveTextContent("before00");
+  expect(screen.getByRole("button", { name: /^Compare runs/ })).toBeDisabled();
+});
+test("a failed open keeps the earlier run chosen", async () => {
+  const user = userEvent.setup();
+  const h = hold(all);
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: /Open .*after000/ }),
+  );
+  await h.reply("after000", run("after000"));
+  await user.selectOptions(screen.getByLabelText(/^Compare with/), "before00");
+  await click(user, /Open .*live0000/);
+  await h.refuse("live0000", new TypeError("network down"));
+  expect(screen.getByLabelText(/^Compare with/)).toHaveValue("before00");
+});
+test("a late cancel reply does not take focus from another run", async () => {
+  const user = userEvent.setup();
+  const h = hold(all);
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: /Open .*live0000/ }),
+  );
+  await h.reply("live0000", liveRun("live0000", "running"));
+  await click(user, /^Cancel run/);
+  await h.reply("cancel", {}, true);
+  await click(user, /Open .*after000/);
+  await h.reply("after000", run("after000"));
+  await h.reply("live0000", liveRun("live0000", "cancelled"));
+  expect(heading()).toHaveTextContent("after000");
+  expect(heading()).not.toHaveFocus();
+});
+test.each(["Start run", "cancel"])(
+  "after %s nothing is read once the account changes",
+  async (what) => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("platform-token", "alice");
+    const h = hold(all);
+    mount();
+    await user.click(
+      await screen.findByRole("button", { name: /Open .*live0000/ }),
+    );
+    await h.reply("live0000", liveRun("live0000", "running"));
+    await click(user, what === "cancel" ? /^Cancel run/ : what);
+    h.holdList.on = true;
+    await h.reply("", { run_id: "new00000" }, true);
+    sessionStorage.setItem("platform-token", "bob");
+    await h.reply("", all());
+    expect(h.calls.map((c) => c.path)).toEqual([]);
+  },
+);
