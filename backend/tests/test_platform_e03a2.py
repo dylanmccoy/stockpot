@@ -805,6 +805,8 @@ def test_transfer_conflicts_block_approval(client, app):
 
     settled = edit_review(client, auth, open_still, fixed, "settle",
                           resolutions={conflict["id"]: "repaired"}).json()
+    assert edit_review(client, auth, open_still, fixed, "settle",
+                       resolutions={conflict["id"]: "discarded"}).status_code == 409
     assert settled["version"] == open_still["version"] + 1 and settled["blockers"] == []
     assert settled["conflicts"][0]["resolution"] == "repaired"
     before = read_exchange(client, auth, exchange)
@@ -937,6 +939,7 @@ def test_transfer_rechecks_both_versions(client, app):
 
     shown, made = transferred(client, auth, edited, newest)
     assert carry(client, auth, edited, newest, shown["preview_digest"]).json() == made
+    assert carry(client, auth, edited, latest, shown["preview_digest"]).status_code == 409, "same key, other target"
     assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()) == 2
     late = copy.deepcopy(edited["document"])
     action(late, "melt")["label"] = "Late result"
@@ -1031,6 +1034,11 @@ def test_refused_writes_store_nothing(client, app):
     edited = edit_review(client, auth, review, review["document"] | {
         "engineering": {**review["document"]["engineering"], "complete": False}}).json()
     before = stored(app)
+    # One operation key answers only the input it was first used with.
+    export_body = {"operation_id": "export", "instructions": ""}
+    assert client.post(f"/api/recipes/{recipe['id']}/prompt-exchanges", headers=auth, json=export_body).status_code == 409
+    assert client.post(opening, headers=auth, json={
+        **linked, "operation_id": "open", "exchange_id": "another"}).status_code == 409
     for reply in (edit_review(client, auth, review, review["document"], "stale"),
                   decide(client, auth, review, key="stale-decision")):
         assert reply.status_code == 409 and reply.json()["detail"]["version"] == edited["version"]

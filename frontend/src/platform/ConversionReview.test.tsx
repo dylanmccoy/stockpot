@@ -401,6 +401,7 @@ test("unsaved edits are saved before comparing, and a newer revision asks for a 
   await user.click(await screen.findByRole("button", { name: "Compare with latest revision" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("The recipe changed again");
   expect(screen.getByRole("button", { name: "Transfer to a new draft" })).toBeDisabled();
+  expect(screen.getByText("Transfer needs a comparison of the newest versions first.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Compare again" }));
   await screen.findByRole("region", { name: "Pinned source" });
   expect(calls("POST")[1][2]).toMatchObject({ target_revision: "x" });

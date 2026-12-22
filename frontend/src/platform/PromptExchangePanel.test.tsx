@@ -159,6 +159,33 @@ test("a reply that arrives after an account switch or an expired session changes
   expect(screen.queryByRole("group", { name: "Prompt preview" })).not.toBeInTheDocument();
 });
 
+test("late validation and opening replies change nothing once the account or panel has gone", async () => {
+  let finish: (value: unknown) => void = () => {};
+  const later = () => new Promise(resolve => { finish = resolve; });
+  serve({ ...list([exported]), "POST /prompt-exchanges/e/validate": later });
+  const user = userEvent.setup();
+  const view = show();
+  await user.type(await screen.findByLabelText("Pasted response"), "a");
+  await user.click(button("Check response"));
+  sessionStorage.setItem("platform-token", "bob");
+  finish({ valid: true, errors: [], exchange: validated });
+  await waitFor(() => expect(button("Check response")).toBeEnabled());
+  expect(screen.queryByText(/The response is valid/)).not.toBeInTheDocument();
+  view.unmount();
+  sessionStorage.clear();
+  sessionStorage.setItem("platform-token", "alice");
+
+  serve({ ...list([validated]), "POST /recipes/r/conversions": later });
+  const onOpened = vi.fn();
+  const second = show({ onOpened });
+  await waitFor(() => expect(button("Open review")).toBeEnabled());
+  await user.click(button("Open review"));
+  second.unmount();
+  finish({ id: "c" });
+  await Promise.resolve();
+  expect(onOpened).not.toHaveBeenCalled();
+});
+
 test("an expired session signs out, and every control is named", async () => {
   serve({ ...list([exported]), "POST /recipes/r/prompt-exchanges/preview": () => preview });
   const user = userEvent.setup();
