@@ -564,6 +564,15 @@ def test_cancel_before_submit_sends_nothing(bench, queue):
     assert (bench.state(job)[0], queue.requests) == ("cancelled", [])
 
 
+def test_cancel_after_a_retry_keeps_the_doubt_visible(bench, queue):
+    job, worker = bench.start(), bench.worker()
+    queue.lose_acknowledgement = True
+    bench.drain(worker)
+    bench.retry(job)
+    bench.cancel(job)  # nothing new was sent, but the first submission may still run
+    assert bench.state(job) == ("cancelled", "remote_unconfirmed")
+
+
 def test_cancel_during_submit_uses_the_returned_id(bench, queue):
     job, worker = bench.start(), bench.worker()
     queue.on_submit = lambda _: bench.cancel(job)
@@ -781,8 +790,22 @@ def test_load_refusals(bench, queue, case, state, problem):
     assert {body["task"] for body in queue.submissions} == {"source-selection"}
 
 
+@pytest.mark.parametrize("error, state", [(Refused, "failed"), (Superseded, "superseded")])
+def test_unstorable_refusal_blocks_nobody(bench, queue, error, state):
+    def refuse(connection, job):
+        if job["owner_id"] == "o1":
+            raise error("\ud800" + "x" * 1000)
+        return load(connection, job)
+
+    first, second, worker = bench.start("o1"), bench.start("o2"), bench.worker(load=refuse)
+    bench.drain(worker, 2)
+    assert (bench.state(first)[0], bench.job(first)["detail"]) == (state, "?" + "x" * 499)
+    assert bench.state(second) == ("submitted", None)
+
+
 @pytest.mark.parametrize("answer, detail", [
-    ({"pick": "z"}, "z is not one of the choices."), ("not json", "The answer is not a pick."),
+    ({"pick": "z"}, "z is not one of the choices."), ('{"pick": "\\ud800"}', "? is not one of the choices."),
+    ("not json", "The answer is not a pick."),
     (None, "The queue result has no answer text.")])
 def test_invalid_answers(bench, queue, answer, detail):
     job, worker = bench.start(), bench.worker()
@@ -993,15 +1016,20 @@ def test_acknowledged_job_still_polls_at_the_cap(bench, queue, monkeypatch):
     assert (bench.state(job), bench.result()) == (("complete", None), "b")
 
 
-def test_retry_cap(bench, queue):
-    worker = bench.worker()
+def fail_every_attempt(bench, worker):
+    """Use the first attempt and all three retries of one task."""
     bench.owner()
     for attempt in (1, 2, 3, 4):
         job = bench.enqueue(attempt=attempt)
         bench.drain(worker)
-        queue.job().update(status="failed", error="boom")
+        bench.queue.job().update(status="failed", error="boom")
         bench.drain(worker, 2)
         assert bench.state(job) == ("failed", "remote_failed")
+
+
+def test_retry_cap(bench, queue):
+    worker = bench.worker()
+    fail_every_attempt(bench, worker)
     assert bench.budget()["retries"] == 3
     with pytest.raises(jobs.RetryLimitReached):
         bench.enqueue(attempt=5)
@@ -1012,7 +1040,7 @@ def test_retry_cap(bench, queue):
 
 def test_continuation_preserves_spent_retries(bench, queue, monkeypatch):
     monkeypatch.setattr(jobs, "CALL_LIMIT", 4)
-    test_retry_cap(bench, queue)
+    fail_every_attempt(bench, bench.worker())
     bench.extend("calls", "more")
     assert bench.budget()["retries"] == 3
     with pytest.raises(jobs.RetryLimitReached):
