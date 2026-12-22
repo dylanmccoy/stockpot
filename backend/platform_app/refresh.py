@@ -18,7 +18,7 @@ from platform_app.imports import (capture, extract_document, fresh_copy, now, op
                                   read_import, record_url_failure)
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.recipes import Document, Save, StrictModel, read_recipe, save_recipe
+from platform_app.recipes import Document, Save, StrictModel, latest_source, read_recipe, save_recipe
 from platform_app.stages import stop_import
 
 FIELDS = {
@@ -97,7 +97,7 @@ def compare(baseline, incoming, household):
     for field in FIELDS:
         status = classify(canonical(baseline, field), canonical(incoming, field), canonical(household, field))
         fields.append({"field": field, "status": status, "default": DEFAULTS[status],
-                       "choices": allowed_choices(status),
+                       "choices": allowed_choices(status), "previous": display(baseline, field),
                        "incoming": display(incoming, field), "household": display(household, field)})
     return {"fields": fields, "conflicts": [item["field"] for item in fields if item["status"] == "conflict"]}
 
@@ -117,35 +117,77 @@ def apply_fields(household, incoming, taken):
 
 def _baseline(connection, actor, recipe_id):
     """The latest reviewed source for the recipe: its most recent approved import."""
-    row = one(connection, """SELECT id FROM imports WHERE recipe_id = :recipe AND household_id = :household
-        AND state = 'approved' ORDER BY rowid DESC LIMIT 1""", recipe=recipe_id, household=actor["household_id"])
+    row = latest_source(connection, actor, recipe_id)
     return read_import(connection, actor, row["id"]) if row else None
 
 
-def _open_proposals(connection, actor, recipe_id):
+def _baseline_document(connection, actor, recipe_id):
+    baseline = _baseline(connection, actor, recipe_id)
+    if baseline is None:
+        raise HTTPException(409, "The saved source was removed")
+    return baseline["document"]
+
+
+def _open_proposals(connection, actor, recipe_id, *, regenerated=False):
+    """Open refresh proposals, or open regenerations. The two never close each other."""
     rows = execute(connection, """SELECT i.id FROM imports i JOIN import_runs r ON r.import_id = i.id
         WHERE i.household_id = :household AND i.state = 'review' AND i.recipe_id IS NULL
-        AND json_extract(r.evidence, '$.refresh_of') = :recipe ORDER BY i.rowid DESC""",
-        household=actor["household_id"], recipe=recipe_id).mappings().all()
+        AND json_extract(r.evidence, '$.refresh_of') = :recipe
+        AND (json_extract(r.evidence, '$.regeneration') IS NOT NULL) = :regenerated ORDER BY i.rowid DESC""",
+        household=actor["household_id"], recipe=recipe_id, regenerated=regenerated).mappings().all()
     return [row["id"] for row in rows]
+
+
+def close_regenerations(connection, actor, recipe_id, *, keep):
+    for import_id in _open_proposals(connection, actor, recipe_id, regenerated=True):
+        if import_id != keep:
+            execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
+            stop_import(connection, actor, import_id)
+
+
+def _regeneration_base(connection, actor, recipe_id, link):
+    """A regeneration compares with the retained extraction, so a correction made in review stays visible.
+
+    Returns that document, or None once removed, and why the proposal can no longer merge.
+    """
+    baseline_id = link["baseline_import_id"]
+    present = one(connection, "SELECT id FROM imports WHERE id = :id AND household_id = :household",
+                  id=baseline_id, household=actor["household_id"])
+    document = read_import(connection, actor, baseline_id)["original_document"] if present else None
+    latest = latest_source(connection, actor, recipe_id)
+    if document is None:
+        return None, "The saved source was removed."
+    if not latest or latest["id"] != baseline_id:
+        return document, "A newer source was applied to this recipe."
+    return document, None
 
 
 def _proposal_view(connection, actor, recipe_id, import_id):
     proposal = read_import(connection, actor, import_id)
     recipe = read_recipe(connection, actor, recipe_id)
-    baseline = _baseline(connection, actor, recipe_id)
+    link, extra = proposal["evidence"].get("regeneration"), {}
+    if link:
+        baseline, blocked = _regeneration_base(connection, actor, recipe_id, link)
+        baseline, extra = baseline or recipe["document"], {"blocked_reason": blocked}
+    else:
+        baseline = _baseline_document(connection, actor, recipe_id)
     return {
         "import": {"id": proposal["id"], "revision": proposal["revision"], "state": proposal["state"]},
         "preview": {"base_revision": recipe["revision_id"],
-                    **compare(baseline["document"], proposal["document"], recipe["document"])},
+                    **compare(baseline, proposal["document"], recipe["document"])},
+        **extra,
     }
 
 
 def read_proposal(connection, actor, recipe_id):
     """The newest open proposal for reload, or none. Other households get 404 from read_recipe."""
     read_recipe(connection, actor, recipe_id)
-    open_ids = _open_proposals(connection, actor, recipe_id)
-    return {"proposal": _proposal_view(connection, actor, recipe_id, open_ids[0]) if open_ids else None}
+    def newest(regenerated):
+        ids = _open_proposals(connection, actor, recipe_id, regenerated=regenerated)
+        return _proposal_view(connection, actor, recipe_id, ids[0]) if ids else None
+
+    regenerated = newest(True)
+    return {"proposal": newest(False), **({"regenerated": regenerated} if regenerated else {})}
 
 
 def _record_check(engine, actor, key, recipe_id, outcome):
@@ -219,8 +261,14 @@ def merge(engine, actor, import_id, payload):
         recipe = read_recipe(connection, actor, recipe_id)
         if recipe["revision_id"] != payload.base_revision:
             raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
-        baseline = _baseline(connection, actor, recipe_id)
-        view = compare(baseline["document"], proposal["document"], recipe["document"])
+        link = proposal["evidence"].get("regeneration")
+        if link:
+            baseline, blocked = _regeneration_base(connection, actor, recipe_id, link)
+            if blocked:
+                raise HTTPException(409, blocked)
+        else:
+            baseline = _baseline_document(connection, actor, recipe_id)
+        view = compare(baseline, proposal["document"], recipe["document"])
         statuses = {item["field"]: item for item in view["fields"]}
         for field, choice in payload.choices.items():
             if choice not in statuses[field]["choices"]:
