@@ -51,7 +51,7 @@ const COVERAGE = {
   always: "Always available",
   covered: "Covered from stock",
   unknown: "Stock unknown",
-  short: "Not enough stock",
+  short: "Not fully covered by stock",
 };
 const REVIEW: Record<string, string> = {
   unmapped: "No food is linked to this output",
@@ -168,7 +168,7 @@ export function UseSupply({
             </select>
           </label>
           {!food && <p>Link a food to this output in {recipe} to buy it.</p>}
-          {food && sourcing !== "make_all" && (
+          {food && sourcing !== "make_all" && supply.coverage !== "always" && (
             <label>
               From stock for {name} ({supply.unit})
               <input

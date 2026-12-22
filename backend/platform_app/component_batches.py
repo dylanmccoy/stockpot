@@ -257,7 +257,7 @@ def _writable(*values):
                for part in (value.numerator, value.denominator))
 
 
-def _batch(recipe_id, members, foods):
+def _batch(recipe_id, members, shelf):
     """One batch of one child, for every live use that shares it, in the recipe's own order.
 
     Returns None when stock and purchases leave nothing to make.
@@ -330,9 +330,13 @@ def _batch(recipe_id, members, foods):
             food_id = use.choice.get("retained_food_id")
             if food_id and extras[use.path]:
                 retained.append({"path": list(use.path), "amount": str(extras[use.path]), "food_id": food_id,
-                                 "food": foods[food_id]["name"]})
+                                 "food": shelf.foods[food_id]["name"]})
     for use in members:
         use.batch_id = batch_id
+        if problem:
+            # Nothing below is reached, so nothing stays set aside for it.
+            for below in _flatten(use.children):
+                shelf.release(below.supply)
     return {"batch_id": batch_id, "recipe_id": first.entry["recipe_id"], "revision_id": first.revision_id,
             "output_id": first.output_id, "title": first.reviewed["title"], "output_label": first.output["label"],
             "paths": [list(use.path) for use in members], "use_ids": [use.path[-1] for use in members],
@@ -395,7 +399,7 @@ def expand(connection, actor, recipe_id, document, scale, choices):
             shelf.supply(use.supply, use.share)
         for group in groups.values():
             members = [use for use in group if use.height == height and use.share is not None]
-            batch = _batch(recipe_id, members, shelf.foods) if members else None
+            batch = _batch(recipe_id, members, shelf) if members else None
             if batch:
                 batches.append(batch)
     order = {use.path: index for index, use in enumerate(everything)}

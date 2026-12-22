@@ -270,7 +270,7 @@ export function PlanBatches({
                 use.flags.map((flag) => (
                   <p key={flag}>Not expanded · {FLAGS[flag] ?? flag}</p>
                 ))}
-              {batch?.problem && !use.flags.length && (
+              {batch?.problem && !use.flags.length && !settled && (
                 <p>
                   Not expanded ·{" "}
                   {batch.problem === "incompatible"

@@ -133,7 +133,7 @@ test("each use shows what is stored, bought and made and what is left of the bal
   const section = screen.getByRole("region", { name: "Linked recipes" });
   expect(section).toHaveTextContent("Stored 100 g · Buy 0 g · Make 20 g");
   expect(section).toHaveTextContent("Stored 50 g · Buy 30 g · Make 0 g");
-  expect(section).toHaveTextContent("Not enough stock");
+  expect(section).toHaveTextContent("Not fully covered by stock");
   const stock = screen.getByRole("region", { name: "Prepared stock" });
   expect(stock).toHaveTextContent(
     "Red sauce · 150 g recorded · 100 g planned here · 50 g left",
@@ -468,4 +468,53 @@ test("a merge conflict says which source each side chose and keeps mine", async 
   expect(
     screen.getByRole("textbox", { name: "From stock for Left (g)" }),
   ).toHaveValue("80");
+});
+
+test("a use with nothing left to make is not reported as blocked by its batch", async () => {
+  await open(
+    plan(
+      [
+        linked("Left", {
+          batch_id: "shared",
+          supply: supply({ stored: "120", made: "0", coverage: "covered" }),
+        }),
+      ],
+      {
+        batches: [
+          {
+            batch_id: "shared",
+            revision_id: "r1",
+            output_id: "red",
+            title: "Sauce",
+            output_label: "Sauce",
+            paths: [["Left"]],
+            total: null,
+            unit: "g",
+            yield: { amount: "400", unit: "g" },
+            scale: null,
+            problem: "incompatible",
+            inputs: [],
+            unresolved: [],
+          },
+        ],
+      },
+    ),
+  );
+  const [entry] = within(
+    screen.getByRole("region", { name: "Linked recipes" }),
+  ).getAllByRole("listitem");
+  expect(entry).not.toHaveTextContent("Not expanded");
+});
+
+test("an always available food takes no amount from stock", async () => {
+  await open(
+    plan([
+      linked("Left", {
+        supply: supply({ stored: "120", made: "0", coverage: "always" }),
+      }),
+    ]),
+  );
+  expect(
+    screen.queryByRole("textbox", { name: "From stock for Left (g)" }),
+  ).toBeNull();
 });

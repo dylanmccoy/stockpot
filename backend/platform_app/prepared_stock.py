@@ -201,13 +201,19 @@ class Shelf:
                 supply.held.append([balance, covers, amount])
                 wanted -= amount * covers
 
+    def release(self, supply):
+        """Return what was set aside for a use that no batch turns out to reach."""
+        for balance, _, amount in supply.held:
+            balance.free += amount
+        supply.held = []
+
     def supply(self, supply, share):
         """Supply one use for `share` of its parent batch."""
         supply.needed = supply.per_parent * share
         if not supply.needed or supply.sourcing == "make_all":
             return
         if supply.mode == "always":
-            supply.stored = supply.needed if supply.stock_amount is None else min(supply.stock_amount, supply.needed)
+            supply.stored = supply.needed
         elif supply.stock_amount is None:
             for balance, covers in supply.usable:
                 self._draw(supply, balance, covers, self._take(supply, balance, covers, supply.needed - supply.stored))
@@ -231,4 +237,6 @@ class Shelf:
         return [balance.view() for _, balance in sorted(self._balances.items(), key=lambda i: (i[1].food, i[0]))]
 
     def reserved(self):
-        return {key: balance.allocated for key, balance in self._balances.items() if balance.allocated}
+        """What no ingredient line may use: what linked uses take and what is held for them."""
+        return {key: balance.recorded - balance.free for key, balance in self._balances.items()
+                if balance.recorded != balance.free}

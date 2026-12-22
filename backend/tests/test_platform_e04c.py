@@ -791,3 +791,54 @@ def test_sourcing_is_observed_once_per_path(platform):
     assert len(choice_events(platform)) == 2
     saved(client, dinner, second["version"], choices, "same")
     assert len(choice_events(platform)) == 2
+
+
+def test_a_hold_for_a_use_that_is_never_reached_is_released(platform):
+    client = platform.register()
+    pie_food = prepared_food(client, "Baked pie", operation="pie-food")
+    count(client, pie_food, "100", "g")
+    food_id = stocked(client)
+    red = recipe(client, "sauce", sauce_of(food_id))
+    pie = wrapper(client, red, "Pie", "250 g flour", "120", food_id=pie_food)
+    dinner = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(pie, "100", identity="temp:pie", label="Pie"), use(red, "80", identity="temp:direct", label="Direct")]})
+    baked, direct_use = [(entry["id"],) for entry in dinner["document"]["components"]]
+    filling = (baked[0], pie["document"]["components"][0]["id"])
+    saved(client, dinner, 0, [chosen(filling, red, stock_amount="120"), chosen(direct_use, red, sourcing="buy")])
+    # The pie's yield is one unit, so its own batch can no longer be worked out from grams.
+    count(client, pie_food, "0", "g", operation="eaten", version=1)
+
+    plan = view(client, dinner)
+
+    assert [tuple(entry["path"]) for entry in plan["uses"]] == [baked, direct_use]
+    assert shares(plan, direct_use) == [("80", "0", "0")]
+    assert bought(plan) == []
+    assert [(b["held"], b["remaining"]) for b in plan["prepared_stock"] if b["food_id"] == food_id] == [("0", "70")]
+
+
+@pytest.mark.parametrize("amount", ["0", "50"])
+def test_an_always_available_food_is_never_bought_or_made(platform, amount):
+    client = platform.register()
+    food_id = prepared_food(client)
+    track(client, food_id, "always")
+    red, dinner, uses = direct(client, food_id, ("120",))
+
+    plan = preview(client, dinner, component_choices=[
+        chosen(uses[0], red, stock_amount=amount, sourcing="buy")])
+
+    assert shares(plan, uses[0]) == [("120", "0", "0")]
+    assert bought(plan) == [] and plan["batches"] == []
+
+
+def test_held_stock_is_not_given_to_an_ingredient_line(platform):
+    client = platform.register()
+    food_id = stocked(client)
+    reading = line("100 g red sauce", "temp:line")
+    reading["interpretation"]["requirements"][0]["choices"][0]["food_id"] = food_id
+    red, dinner, uses = direct(client, food_id, ("80",), ingredients=[reading])
+
+    plan = preview(client, dinner, component_choices=[chosen(uses[0], red, stock_amount="200")])
+
+    assert used(plan, uses[0])["supply"]["held"] == "70"
+    row, = plan["stock_check"]["rows"]
+    assert (row["allocated"], row["shortfall"]) == ("0", "100")

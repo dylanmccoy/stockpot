@@ -223,7 +223,9 @@ test("stored sauce is shared, then bought, saved and listed by keyboard on a pho
   const { lines } = await call<{
     lines: Array<{ food: string; shortfall: string }>;
   }>(page, "GET", "/groceries/" + draft[0].id);
-  expect(lines.map((l) => [l.food, l.shortfall])).toEqual([["Red sauce", "50"]]);
+  expect(lines.map((l) => [l.food, l.shortfall])).toEqual([
+    ["Red sauce", "50"],
+  ]);
 
   await openPlan(page, press);
   await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
@@ -274,7 +276,9 @@ test.describe("on a touch phone", () => {
       })
       .tap();
     await page.getByRole("button", { name: "Preview plan" }).tap();
-    await expect(sauceBatch(page)).toContainText("Includes 120 g planned extra");
+    await expect(sauceBatch(page)).toContainText(
+      "Includes 120 g planned extra",
+    );
     await expect(sauceBatch(page)).toContainText(
       "Plan to keep 120 g as Red sauce",
     );

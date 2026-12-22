@@ -97,3 +97,13 @@ test("conflict recovery takes an output food the draft never changed from the la
     { id: "cleared", label: "Cup" },
   ]);
 });
+
+test("the order of an object's keys is not an edit", () => {
+  const conflicts: DraftConflict[] = [];
+  // A stored plan returns sorted keys and a preview returns the model's order.
+  const base = { path: ["a"], output_id: "o", sourcing: "make" };
+  const local = { sourcing: "make", output_id: "o", path: ["a"] };
+  const remote = { output_id: "o", path: ["a"], sourcing: "buy" };
+  expect(mergeValue(base, local, remote, "Linked recipe", conflicts)).toBe(remote);
+  expect(conflicts).toEqual([]);
+});
