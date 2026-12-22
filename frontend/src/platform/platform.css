@@ -6,15 +6,18 @@ body {
   color: #202b24;
   background: #f9faf6;
 }
+
 main {
   max-width: 46rem;
   margin: auto;
   padding: 1rem;
 }
+
 label {
   display: block;
   margin: 0.75rem 0;
 }
+
 input,
 textarea {
   display: block;
@@ -23,19 +26,23 @@ textarea {
   font: inherit;
   padding: 0.5rem;
 }
+
 button {
   font: inherit;
   margin: 0.25rem;
   padding: 0.45rem 0.75rem;
   cursor: pointer;
 }
+
 fieldset {
   margin: 1rem 0;
 }
+
 :focus-visible {
   outline: 3px solid #285b9e;
   outline-offset: 2px;
 }
+
 [role="alert"] {
   color: #9b1c1c;
 }
@@ -50,6 +57,7 @@ fieldset {
 fieldset {
   min-width: 0;
 }
+
 .source-digest {
   overflow-wrap: anywhere;
 }
@@ -108,31 +116,33 @@ select {
   margin: 0.25rem 0;
   font-size: 0.9rem;
 }
-.conversion-review input, .conversion-review select {
-  box-sizing: border-box;
-}
 
 /* Contextual controls remain usable with touch, keyboard and browser zoom. */
 main, section, article, fieldset, .quick-quantity {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
 button, select, summary {
   min-height: 2.75rem;
   max-width: 100%;
 }
+
 button, summary {
   white-space: normal;
   text-align: start;
 }
+
 summary {
   cursor: pointer;
   padding: 0.6rem 0.75rem;
   box-sizing: border-box;
 }
+
 input, textarea, select {
   max-width: 100%;
 }
+
 input[type="checkbox"], input[type="radio"] {
   display: inline-block;
   width: 1.25rem;
@@ -140,6 +150,7 @@ input[type="checkbox"], input[type="radio"] {
   margin: 0 0.4rem 0 0;
   vertical-align: middle;
 }
+
 label:has(input[type="checkbox"]), label:has(input[type="radio"]) {
   min-height: 2.75rem;
   display: flex;
@@ -147,206 +158,37 @@ label:has(input[type="checkbox"]), label:has(input[type="radio"]) {
   gap: 0.25rem;
   cursor: pointer;
 }
+
 :focus-visible {
   outline: 3px solid #285b9e;
   outline-offset: 3px;
 }
+
 .quick-quantity section, .secondary-actions, .cooking-checklist {
   margin-block: 0.5rem;
 }
+
 .quick-quantity section {
   border-inline-start: 3px solid #285b9e;
   padding-inline-start: 0.75rem;
 }
+
 @media (max-width: 30rem) {
   main { padding: 0.5rem; }
   fieldset { padding: 0.5rem; }
   ul, ol { padding-inline-start: 1.5rem; }
 }
 
-.format-switch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  margin: 0.75rem 0;
-}
-
-.format-switch button {
-  min-height: 2.75rem;
-}
-
-.format-switch button[aria-pressed="true"] {
-  font-weight: 700;
-  text-decoration: underline;
-}
-
-.engineering-table-scroll {
-  overflow: auto;
-  max-width: 100%;
-  max-height: 70vh;
-  border: 1px solid #8884;
-}
-
-.engineering-table-scroll:focus-visible {
-  outline: 3px solid currentColor;
-  outline-offset: 2px;
-}
-
-.engineering-table {
-  border-collapse: separate;
-  border-spacing: 0;
-  min-width: 100%;
-}
-
-.engineering-table th,
-.engineering-table td {
-  border: 1px solid #8884;
-  padding: 0.5rem;
-  vertical-align: top;
-  text-align: left;
-}
-
-.engineering-table .sticky-ingredients {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  box-sizing: border-box;
-  width: 12rem;
-  min-width: 12rem;
-  max-width: 12rem;
-  overflow-wrap: break-word;
-  background: Canvas;
-}
-
-.engineering-table tbody th ul {
-  margin: 0.25rem 0 0;
-  padding-inline-start: 1rem;
-  font-weight: 400;
-}
-
-.engineering-table thead th {
-  position: sticky;
-  top: 0;
-  background: Canvas;
-}
-
-.engineering-table thead th.sticky-ingredients {
-  z-index: 2;
-}
-
-.engineering-cell {
-  min-width: 11rem;
-  max-width: 16rem;
-  overflow-wrap: anywhere;
-  border-left: 4px solid #8886;
-  padding-left: 0.5rem;
-}
-
-.engineering-cell h4 {
-  margin: 0 0 0.25rem;
-  font-size: 1rem;
-}
-
-.engineering-cell + .engineering-cell {
-  margin-top: 0.75rem;
-}
-
-/* Solid tints name the stage; only waiting is hatched. */
-.engineering-cell[data-kind="prep"] { border-left-color: #2b6cb0; background: #2b6cb014; }
-.engineering-cell[data-kind="combine"] { border-left-color: #6b46c1; background: #6b46c114; }
-.engineering-cell[data-kind="heat"] { border-left-color: #c05621; background: #c0562114; }
-.engineering-cell[data-kind="rest"] { border-left-color: #2f855a; background: #2f855a1f; }
-.engineering-cell[data-kind="finish"] { border-left-color: #b7791f; background: #b7791f14; }
-
-.engineering-cell[data-wait="true"],
-.engineering-table td.engineering-idle {
-  background: repeating-linear-gradient(45deg, #7774 0 4px, transparent 4px 10px);
-}
-
-.engineering-idle,
-.engineering-connector {
-  position: relative; /* keeps the hidden label inside the scroll region */
-  min-width: 6rem;
-  font-size: 0.85rem;
-}
-
-.plan-note {
-  display: block;
-  font-weight: 600;
-}
-
-strong[data-omitted="true"] {
-  text-decoration: line-through;
-}
-
-/* Sticky column stays inside the scroll region; wrap words, never mid-word. */
-.engineering-table .sticky-ingredients {
-  width: min(12rem, 60vw);
-  min-width: min(12rem, 60vw);
-  max-width: min(12rem, 60vw);
-  overflow-wrap: break-word;
-  word-break: normal;
-}
-
-.vertical-stages .engineering-cell {
-  min-width: 0;
-  max-width: none;
-}
-.layout-switch button[aria-pressed="true"],
-.engineering-cell button[aria-pressed="true"],
-.engineering-table .sticky-ingredients button[aria-pressed="true"],
-.vertical-stages button[aria-pressed="true"] {
-  background: #285b9e;
-  color: #fff;
-  font-weight: 700;
-}
 .layout-switch button[aria-expanded="false"] {
   font-weight: 700;
   text-decoration: underline;
 }
 
-/* Trace emphasis is text and outline, never colour alone. */
-.engineering-cell.in-trace {
-  outline: 3px solid #285b9e;
-  outline-offset: 2px;
-  font-weight: 600;
-}
-.in-trace-tag {
-  margin-inline-start: 0.35rem;
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-decoration: underline;
-}
-button.reference-current {
-  background: #285b9e;
-  color: #fff;
-  font-weight: 700;
-  text-decoration: underline;
-}
 .layout-switch {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
   margin: 0.5rem 0;
-}
-.vertical-stages .vertical-stage {
-  margin: 1rem 0;
-  max-width: 46rem;
-}
-.collapsed-note {
-  display: block;
-  font-size: 0.85rem;
-}
-
-.kind-tag {
-  margin-inline-start: 0.35rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 0 0.3rem;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  white-space: nowrap;
 }
 
 .visually-hidden {
@@ -358,163 +200,6 @@ button.reference-current {
   white-space: nowrap;
 }
 
-/* Reviewed and current linked revisions sit side by side, stacked on a phone. */
-.component-revisions {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-}
-
-/* At extreme text sizes the rem breakpoint grows: drop stickiness and let
-   columns compress to the region width instead of leaving a stage sliver. */
-@media (max-width: 20rem) {
-  .engineering-table-scroll { max-height: none; }
-  .engineering-table { min-width: 0; }
-  .engineering-table .sticky-ingredients {
-    position: static;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-  }
-  .engineering-table thead th { position: static; }
-}
-
-/* Kitchen view (E02A3). Settings are attributes on the root, removed on exit.
-   The media queries at the end repeat the 20rem rules for each larger text size. */
 [hidden] {
   display: none !important;
-}
-.kitchen-bar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: Canvas;
-}
-html[data-kitchen] :is(.linked-recipes button, .repair-link) {
-  display: none;
-}
-html[data-kitchen-density="compact"] body {
-  line-height: 1.25;
-}
-html[data-kitchen-density="compact"] :is(li, p, h3, h4) {
-  margin-block: 0.15rem;
-}
-html[data-kitchen-density="compact"] .engineering-table :is(th, td) {
-  padding: 0.2rem;
-}
-html[data-kitchen-density="compact"] .vertical-stages .vertical-stage {
-  margin-block: 0.35rem;
-}
-html[data-kitchen-density="comfortable"] li {
-  margin-block: 0.5rem;
-}
-html[data-kitchen-theme="dark"] {
-  color-scheme: dark;
-}
-html[data-kitchen-theme="dark"] body {
-  color: #e8ece8;
-  background: #121612;
-}
-html[data-kitchen-theme="dark"] :focus-visible {
-  outline-color: #9cc4ff;
-}
-html[data-kitchen-theme="dark"] .engineering-cell.in-trace {
-  outline-color: #9cc4ff;
-}
-html[data-kitchen-theme="dark"] :is(.unresolved-tag, .optional-tag) {
-  color: #c3ccd6;
-}
-html[data-kitchen-theme="dark"] [role="alert"] {
-  color: #ffb4b4;
-}
-html[data-kitchen-monochrome="true"] body {
-  filter: grayscale(1);
-}
-html[data-kitchen] {
-  scroll-padding-top: 7rem; /* keeps scrolled and focused content below the bar */
-}
-@media (max-width: 25rem) {
-  html[data-kitchen-text="125"] .engineering-table-scroll { max-height: none; }
-  html[data-kitchen-text="125"] .engineering-table { min-width: 0; }
-  html[data-kitchen-text="125"] .engineering-table .sticky-ingredients {
-    position: static;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-  }
-  html[data-kitchen-text="125"] .engineering-table thead th { position: static; }
-}
-@media (max-width: 30rem) {
-  html[data-kitchen-text="150"] .engineering-table-scroll { max-height: none; }
-  html[data-kitchen-text="150"] .engineering-table { min-width: 0; }
-  html[data-kitchen-text="150"] .engineering-table .sticky-ingredients {
-    position: static;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-  }
-  html[data-kitchen-text="150"] .engineering-table thead th { position: static; }
-}
-@media (max-width: 40rem) {
-  html[data-kitchen-text="200"] .engineering-table-scroll { max-height: none; }
-  html[data-kitchen-text="200"] .engineering-table { min-width: 0; }
-  html[data-kitchen-text="200"] .engineering-table .sticky-ingredients {
-    position: static;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-  }
-  html[data-kitchen-text="200"] .engineering-table thead th { position: static; }
-}
-/* The picture scrolls inside its own region, so an enlarged page never widens the screen. */
-.image-view {
-  max-height: 70vh;
-  overflow: auto;
-  border: 1px solid #6b7280;
-}
-.image-view img {
-  display: block;
-  max-width: 100%;
-}
-.image-view.enlarged img {
-  max-width: none;
-}
-.image-review pre {
-  max-height: 40vh;
-  overflow: auto;
-  white-space: pre-wrap;
-  border-inline-start: 4px solid #8a5a00;
-  padding-inline-start: 0.5rem;
-}
-@media (min-width: 48rem) {
-  .image-review-pair {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-    align-items: start;
-  }
-}
-
-.prompt-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 20rem;
-  overflow: auto;
-  border: 1px solid #8884;
-  padding: 0.5rem;
-}
-.transfer-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 0.75rem;
-}
-.transfer-columns > section {
-  border-inline-start: 3px solid #285b9e;
-  padding-inline-start: 0.5rem;
-}
-
-/* A changed case also says so in words. */
-.evaluation-changed {
-  border-inline-start: 4px solid #8a5a00;
-  padding-inline-start: 0.5rem;
 }

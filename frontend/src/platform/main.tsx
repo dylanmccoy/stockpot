@@ -1,39 +1,34 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { IngredientReview } from "./IngredientReview";
-import { CatalogPanel } from "./Catalog";
-import { StockPanel } from "./StockPanel";
-import { PreferencesPanel } from "./PreferencesPanel";
-import { EvaluationPanel } from "./EvaluationPanel";
-import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
+// First, so each component's own styles come after the shared ones.
 import "./platform.css";
 import {
-  canonicalizeDraftGroups,
-  groupTitle,
-  reconcileDraftWithLatest,
   adoptIdentities,
+  canonicalizeDraftGroups,
+  reconcileDraftWithLatest,
   request,
   RequestError,
   SessionChangedError,
-  updateLineGroup,
   type Document,
   type Recipe,
-  type Line,
 } from "./api";
-import { ImportWorkspace } from "./ImportWorkspace";
-import { ImageOrigin, ImageReview } from "./ImageReview";
-import { HistoryPanel } from "./HistoryPanel";
-import { RefreshPanel } from "./RefreshPanel";
-import { MeasurementPanel } from "./MeasurementPanel";
-import { QuickQuantity } from "./QuickQuantity";
-import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
-import { CookPlanPanel } from "./CookPlanPanel";
-import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
-import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
+import { CatalogPanel } from "./Catalog";
 import { ConversionReview } from "./ConversionReview";
-import { ComponentLinks, ComponentSummary } from "./ComponentLinks";
+import { clearPrivateDrafts, readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
+import { EvaluationPanel } from "./EvaluationPanel";
+import { HistoryPanel } from "./HistoryPanel";
+import { ImageReview } from "./ImageReview";
+import { ImportWorkspace } from "./ImportWorkspace";
+import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import { KitchenControls } from "./KitchenControls";
+import { PreferencesPanel } from "./PreferencesPanel";
 import { PromoteGroup } from "./PromoteGroup";
+import { RecipeEditor } from "./RecipeEditor";
+import type { CookPlanView } from "./RecipeFormat";
+import { RecipeLibrary, type LibraryPanel } from "./RecipeLibrary";
+import { RecipePage } from "./RecipePage";
+import { SignIn, type SignInInput } from "./SignIn";
+import { StockPanel } from "./StockPanel";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
 type PendingSave = { signature: string; id: string; payload?: RecipeSavePayload };
@@ -51,17 +46,6 @@ const empty = (): Document => ({
   steps: [],
 });
 
-function groupRecipes(recipes: Recipe[]) {
-  const groups = new Map<string, { title: string; recipes: Recipe[] }>();
-  for (const recipe of recipes) {
-    const id = recipe.family_id ?? recipe.id;
-    const group = groups.get(id) ?? { title: recipe.family_title ?? recipe.document.title, recipes: [] };
-    group.recipes.push(recipe);
-    groups.set(id, group);
-  }
-  return [...groups.entries()];
-}
-
 /** The sign-in that started a request is over, so its outcome is not this page's to report. */
 const sessionEnded = (e: unknown) =>
   e instanceof SessionChangedError || (e instanceof RequestError && e.status === 401);
@@ -71,9 +55,6 @@ export function App() {
     !!sessionStorage.getItem("platform-token"),
   );
   const [livePlan, setLivePlan] = useState<{ key: string; plan: CookPlanView } | null>(null);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [current, setCurrent] = useState<Recipe | null>(null);
@@ -122,9 +103,7 @@ export function App() {
   const [importId, setImportId] = useState<string | null>(null);
   // An image source to open, or null for the list.
   const [images, setImages] = useState<{ id: string | null } | null>(null);
-  const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [kitchenView, setKitchenView] = useState(false);
-  const [lines, setLines] = useState("");
   const [interchange, setInterchange] = useState<InterchangeView | null>(null);
 
   function clearDraft() {
@@ -141,8 +120,6 @@ export function App() {
     setImportId(null);
     setImages(null);
     setLatest(null);
-    setPaste(null);
-    setLines("");
     setInterchange(null);
     setError("");
     setNotice("");
@@ -158,9 +135,6 @@ export function App() {
     setCurrent(null);
     setLivePlan(null);
     setRecipes([]);
-    setUsername("");
-    setPassword("");
-    setCode("");
     setLoaded(false);
     setIncludeArchived(false);
   }
@@ -219,16 +193,16 @@ export function App() {
     setRecipes(await request<Recipe[]>("/recipes" + (includeArchived ? "?include_archived=true" : "")));
     setLoaded(true);
   }
-  async function login(register: boolean) {
+  async function login({ username, password, code }: SignInInput) {
+    const register = code !== undefined;
     const result = await request<{ token: string }>(
       register ? "/register" : "/login",
       "POST",
       { username, password },
-      register ? code : undefined,
+      code,
     );
     clearPrivateDrafts();
     sessionStorage.setItem("platform-token", result.token);
-    setPassword("");
     setSignedIn(true);
     await list();
   }
@@ -350,34 +324,31 @@ export function App() {
     setDocument(saved.document);
     setCacheRevision(saved.revision_id);
   }
-  function changeLine(
-    field: "ingredients" | "steps",
-    index: number,
-    value: string,
-  ) {
-    if (!document) return;
-    setDocument({
-      ...document,
-      [field]: document[field].map((line, i) =>
-        i === index ? { ...line, text: value } : line,
-      ),
+  function keepDraft() {
+    if (!document || !latest || latest.id !== current?.id) return;
+    setDocument(reconcileDraftWithLatest(document, latest.document, draftBase.current));
+    draftBase.current = latest.document;
+    if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
+    setCacheRevision(latest.revision_id);
+    setCurrent(latest);
+    setLatest(null);
+    setError("");
+  }
+  function openRecipe(id: string) {
+    void run(async () => { setCurrent(await request<Recipe>("/recipes/" + id)); });
+  }
+  function showArchived(include: boolean) {
+    setIncludeArchived(include);
+    void run(async () => {
+      setRecipes(await request<Recipe[]>("/recipes" + (include ? "?include_archived=true" : "")));
     });
   }
-  function reviewBlocksChange() {
-    if (!window.document.querySelector("[data-ingredient-review-open]")) return false;
-    setError("Apply or cancel the open ingredient review before moving or removing lines.");
-    return true;
+  function openPanel(panel: LibraryPanel) {
+    ({ catalog: setCatalogOpen, stock: setStockOpen, preferences: setPreferencesOpen,
+      evaluations: setEvaluationsOpen })[panel](true);
   }
-  function move(field: "ingredients" | "steps", index: number, offset: number) {
-    if (!document) return;
-    if (reviewBlocksChange()) return;
-    const lines = [...document[field]];
-    [lines[index], lines[index + offset]] = [
-      lines[index + offset],
-      lines[index],
-    ];
-    setDocument({ ...document, [field]: lines });
-  }
+  // A plan belongs to the revision it was made for.
+  const planKey = current ? current.id + ":" + current.revision_id : "";
   // The recipe itself is on screen, not an editor or another panel.
   const reading = signedIn && !!current && !evaluationsOpen && !preferencesOpen && !stockOpen && !catalogOpen
     && !images && !importing && !interchange && !document && !converting && !historyOpen;
@@ -394,47 +365,7 @@ export function App() {
       {signedIn && (offline || connectionFailed) && <p role="status">Connection interrupted. Loaded content remains available. Unsaved changes are unsynced.{" "}
         <button type="button" onClick={() => void run(list)}>Retry connection</button></p>}
       {!signedIn ? (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(() => login(false));
-          }}
-        >
-          <h2>Sign in</h2>
-          <label>
-            Username
-            <input
-              required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-            />
-          </label>
-          <label>
-            Password
-            <input
-              required
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          <label>
-            Registration code
-            <input
-              type="password"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-            />
-          </label>
-          <button disabled={busy}>Sign in</button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void run(() => login(true))}
-          >
-            Register
-          </button>
-        </form>
+        <SignIn busy={busy} onSignIn={input => void run(() => login(input))} />
       ) : (
         <>
         {/* Outside the fieldset, so exit works while a request is pending. */}
@@ -497,228 +428,24 @@ export function App() {
               onCancel={() => setInterchange(null)}
             />
           ) : document ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void run(async () => { await save(); });
-              }}
-            >
-              <h2>{current ? "Edit recipe" : "New recipe"}</h2>
-              <label>
-                Title
-                <input
-                  required
-                  maxLength={300}
-                  value={document.title}
-                  onChange={(e) =>
-                    setDocument({ ...document, title: e.target.value })
-                  }
-                />
-              </label>
-              <label>Source measurement convention<select value={document.convention ?? ""}
-                onChange={e => setDocument({ ...document, convention: (e.target.value || null) as Document["convention"] })}>
-                <option value="">Unknown</option><option value="us_customary">US customary</option>
-                <option value="metric">Metric</option><option value="uk">UK imperial</option>
-              </select></label>
-              {(["ingredients", "steps"] as const).map((field) => (
-                <fieldset key={field}>
-                  <legend>
-                    {field === "ingredients" ? "Ingredients" : "Steps"}
-                  </legend>
-                  {document[field].map((line, index) => (
-                    <div key={line.id ?? "new-" + index}>
-                      <label>
-                        {field === "ingredients" ? "Ingredient" : "Step"}{" "}
-                        {index + 1}
-                        <textarea
-                          id={field === "ingredients" ? "ingredient-edit-" + index : undefined}
-                          required
-                          value={line.text}
-                          onChange={(e) =>
-                            changeLine(field, index, e.target.value)
-                          }
-                        />
-                      </label>
-                      <label>
-                        Group (optional)
-                        <input
-                          value={groupTitle(document, field, line)}
-                          maxLength={300}
-                          onChange={(e) =>
-                            setDocument(
-                              updateLineGroup(
-                                document,
-                                field,
-                                index,
-                                e.target.value,
-                              ),
-                            )
-                          }
-                        />
-                      </label>
-                      {field === "ingredients" && <IngredientReview line={line} onApply={interpretation =>
-                        setDocument({ ...document, ingredients: document.ingredients.map((item, i) => i === index ? { ...item, interpretation } : item) })
-                      } />}
-                      <button
-                        type="button"
-                        disabled={index === 0}
-                        onClick={() => move(field, index, -1)}
-                      >
-                        Move up
-                      </button>
-                      <button
-                        type="button"
-                        disabled={index === document[field].length - 1}
-                        onClick={() => move(field, index, 1)}
-                      >
-                        Move down
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (reviewBlocksChange()) return;
-                          const removed = document[field][index].id;
-                          const graph = document.engineering;
-                          const affected = graph?.actions.filter(a => field === "steps" ? a.step_id === removed
-                            : a.inputs.some(i => i.source === "ingredient" && i.source_id === removed)) ?? [];
-                          const allocations = affected.flatMap(a => a.inputs
-                            .filter(i => i.source === "ingredient" && (field === "steps" || i.source_id === removed))
-                            .map(i => a.label + " · " + (document.ingredients.find(l => l.id === i.source_id)?.text ?? "missing ingredient")));
-                          if (affected.length && !window.confirm("Affected actions: " + affected.map(a => a.label).join(", ")
-                            + (allocations.length ? "; allocations: " + allocations.join(", ") : "") + ". Keep as draft for repair?")) return;
-                          setDocument({
-                            ...document,
-                            ...(graph && affected.length ? { engineering: { ...graph, complete: false } } : {}),
-                            [field]: document[field].filter(
-                              (_, i) => i !== index,
-                            ),
-                          });
-                        }}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                  {paste === field ? (
-                    <div>
-                      <label>
-                        One item per line
-                        <textarea
-                          value={lines}
-                          onChange={(e) => setLines(e.target.value)}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDocument({
-                            ...document,
-                            [field]: [
-                              ...document[field],
-                              ...lines
-                                .split(/\r?\n/)
-                                .filter((l) => l.trim())
-                                .map((text) => ({ id: null, text })),
-                            ],
-                          });
-                          setLines("");
-                          setPaste(null);
-                        }}
-                      >
-                        Insert lines
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLines("");
-                          setPaste(null);
-                        }}
-                      >
-                        Cancel paste
-                      </button>
-                    </div>
-                  ) : (
-                    <button type="button" onClick={() => setPaste(field)}>
-                      Paste {field}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDocument({
-                        ...document,
-                        [field]: [...document[field], { id: null, text: "" }],
-                      })
-                    }
-                  >
-                    Add {field === "ingredients" ? "ingredient" : "step"}
-                  </button>
-                </fieldset>
-              ))}
-              {latest && (
-                <section aria-label="Latest saved revision">
-                  <h3>Latest saved revision {latest.number}</h3>
-                  <p>{latest.document.title}</p>
-                  <h4>Ingredients</h4>
-                  <ul>
-                    {latest.document.ingredients.map((line) => {
-                      const label = groupTitle(
-                        latest.document,
-                        "ingredients",
-                        line,
-                      );
-                      return (
-                        <li key={line.id}>
-                          {label && <strong>{label} · </strong>}
-                          {line.text}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <h4>Steps</h4>
-                  <ol>
-                    {latest.document.steps.map((line) => {
-                      const label = groupTitle(latest.document, "steps", line);
-                      return (
-                        <li key={line.id}>
-                          {label && <strong>{label} · </strong>}
-                          {line.text}
-                        </li>
-                      );
-                    })}
-                  </ol>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!document || latest.id !== current?.id) return;
-                      setDocument(
-                        reconcileDraftWithLatest(document, latest.document, draftBase.current),
-                      );
-                      draftBase.current = latest.document;
-                      if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
-                      setCacheRevision(latest.revision_id);
-                      setCurrent(latest);
-                      setLatest(null);
-                      setError("");
-                    }}
-                  >
-                    Keep my draft against this revision
-                  </button>
-                </section>
-              )}
-              <EngineeringEditor document={document} onChange={setDocument} />
-              <ComponentLinks key={current?.id ?? "new"} document={document} recipeId={current?.id}
-                onChange={setDocument} onUnauthorized={clearSession}
-                promote={<PromoteGroup document={document} recipe={current} dirty={unsaved} awaitingReview={!!latest}
-                  onSave={saveAndStay} onRun={run} onPromoted={promoted} onReload={() => void run(reloadParent)}
-                  onUnauthorized={clearSession} />} />
-              <label>Revision reason (optional)<input value={saveReason} onChange={e => setSaveReason(e.target.value)} /></label>
-              {cacheRevision && <p role="status">{latest ? "Unsynced draft needs revision review." : "Draft changes are stored in this tab until saved."}</p>}
-              <button disabled={busy || !!latest}>Save recipe</button>
-              <button type="button" onClick={discardEditor}>
-                Cancel
-              </button>
-            </form>
+            <RecipeEditor
+              recipe={current}
+              document={document}
+              latest={latest}
+              reason={saveReason}
+              busy={busy}
+              stored={!!cacheRevision}
+              promote={<PromoteGroup document={document} recipe={current} dirty={unsaved} awaitingReview={!!latest}
+                onSave={saveAndStay} onRun={run} onPromoted={promoted} onReload={() => void run(reloadParent)}
+                onUnauthorized={clearSession} />}
+              onChange={setDocument}
+              onReason={setSaveReason}
+              onError={setError}
+              onKeepDraft={keepDraft}
+              onSave={() => void run(async () => { await save(); })}
+              onCancel={discardEditor}
+              onUnauthorized={clearSession}
+            />
           ) : current && converting ? (
             <ConversionReview key={current.id} recipe={current} onUnauthorized={clearSession}
               onClose={() => void run(async () => {
@@ -736,262 +463,46 @@ export function App() {
                 setHistoryOpen(false);
               })} />
           ) : current ? (
-            <article>
-              <h2>{current.document.title}</h2>
-              <p>Revision {current.number}</p>
-              <RecipeFormat recipe={current} onUnauthorized={clearSession} onRecipeRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })}
-                plan={livePlan?.key === current.id + ":" + current.revision_id ? livePlan.plan : null}
-                onRepair={current.archived ? undefined : () => openEditor(current)}>
-              {planNote => <>
-              <h3>Ingredients</h3>
-              {(() => {
-                const groups = current.document.ingredient_groups ?? [];
-                const groupMap = new Map(groups.map((g) => [g.id, g.title]));
-                const renderItem = (l: Line) => (
-                  <li key={l.id}>
-                    {l.text}
-                    {l.id && planNote(l.id)}
-                    {l.id && !l.unresolved && !l.interpretation?.needs_review &&
-                      (!l.interpretation?.source_text || l.interpretation.source_text === l.text) && !!l.interpretation?.requirements.length &&
-                      <QuickQuantity key={current.revision_id + ":" + l.id} line={l} index={current.document.ingredients.findIndex(item => item.id === l.id)} recipe={current}
-                        onUnauthorized={clearSession} onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />}
-                    {(l.interpretation?.needs_review || (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
-                      <span className="unresolved-tag"> (interpretation needs review)</span>}
-                    {!!l.interpretation?.unresolved.length && <span className="unresolved-tag"> (partial interpretation)</span>}
-                    {(l.unresolved || l.interpretation?.needs_review || !!l.interpretation?.unresolved.length ||
-                      (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
-                      <button type="button" hidden={kitchen} disabled={!!current.archived} onClick={() => {
-                        openEditor(current); setEditFocus(current.document.ingredients.findIndex(item => item.id === l.id));
-                      }}>Review ingredient</button>}
-                    {l.unresolved && (
-                      <span className="unresolved-tag">
-                        {" "}
-                        (unresolved — excluded from calculations)
-                      </span>
-                    )}
-                  </li>
-                );
-                if (groups.length === 0) {
-                  return <ul>{current.document.ingredients.map(renderItem)}</ul>;
-                }
-                const ungrouped = current.document.ingredients.filter(
-                  (l) => !l.group || !groupMap.has(l.group),
-                );
-                return (
-                  <>
-                    {groups.map((g) => (
-                      <div key={g.id}>
-                        <h4>{g.title}</h4>
-                        <ul>
-                          {current.document.ingredients
-                            .filter((l) => l.group === g.id)
-                            .map(renderItem)}
-                        </ul>
-                      </div>
-                    ))}
-                    {ungrouped.length > 0 && (
-                      <ul>{ungrouped.map(renderItem)}</ul>
-                    )}
-                  </>
-                );
-              })()}
-              <h3>Steps</h3>
-              {!current.document.steps.length && (
-                <p role="status">Incomplete recipe · Steps are missing.</p>
-              )}
-              {(() => {
-                const groups = current.document.instruction_groups ?? [];
-                const groupMap = new Map(groups.map((g) => [g.id, g.title]));
-                const renderStep = (l: Line) => (
-                  <li key={l.id}>
-                    {l.text}
-                    {l.optional && (
-                      <span className="optional-tag"> (optional)</span>
-                    )}
-                  </li>
-                );
-                if (groups.length === 0) {
-                  return <ol>{current.document.steps.map(renderStep)}</ol>;
-                }
-                const ungrouped = current.document.steps.filter(
-                  (l) => !l.group || !groupMap.has(l.group),
-                );
-                return (
-                  <>
-                    {groups.map((g) => (
-                      <div key={g.id}>
-                        <h4>{g.title}</h4>
-                        <ol>
-                          {current.document.steps
-                            .filter((l) => l.group === g.id)
-                            .map(renderStep)}
-                        </ol>
-                      </div>
-                    ))}
-                    {ungrouped.length > 0 && (
-                      <ol>{ungrouped.map(renderStep)}</ol>
-                    )}
-                  </>
-                );
-              })()}
-              </>}
-              </RecipeFormat>
-              <EngineeringSummary document={current.document} />
-              <div className="linked-recipes">
-              <ComponentSummary key={"links:" + current.id + ":" + current.revision_id} document={current.document}
-                onUnauthorized={clearSession}
-                onOpen={id => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + id)); })} />
-              </div>
-              <div hidden={kitchen}>
-              <CookPlanPanel key={"plan:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession} onPlan={plan => setLivePlan(plan && { key: current.id + ":" + current.revision_id, plan })}
-                onPropose={(draft, reason) => openEditor(current, draft, reason)} />
-              <MeasurementPanel key={"measure:" + current.id + ":" + current.revision_id} recipe={current} onUnauthorized={clearSession}
-                onRefresh={() => void run(async () => { setCurrent(await request<Recipe>("/recipes/" + current.id)); })} />
-              {current.source_import_id && !current.archived && (
-                <RefreshPanel key={"refresh:" + current.id} recipe={current}
-                  onChange={r => setCurrent(r)} />
-              )}
-              {current.source_import_id && (
-                <button
-                  onClick={() => {
-                    const id = current.source_import_id ?? null;
-                    clearDraft();
-                    setCurrent(null);
-                    setImportId(id);
-                    setImporting(true);
-                  }}
-                >
-                  View import evidence
-                </button>
-              )}
-              {current.source_image_id && <ImageOrigin key={current.source_image_id} id={current.source_image_id}
-                onUnauthorized={clearSession} onOpen={() => {
-                  const id = current.source_image_id ?? null;
-                  clearDraft();
-                  setCurrent(null);
-                  setImages({ id });
-                }} />}
-              <button disabled={!!current.archived} onClick={() => setConverting(true)}>Convert to engineering</button>
-              <button onClick={() => setHistoryOpen(true)}>History and lifecycle</button>
-              <button
-                disabled={!!current.archived}
-                onClick={() => {
-                  openEditor(current);
-                }}
-              >
-                <span aria-hidden="true">✎ </span>Edit recipe
-              </button>
-              <details className="secondary-actions"><summary>⋯ More recipe actions</summary>
-              <button
-                disabled={!!current.archived}
-                onClick={() =>
-                  void run(async () => {
-                    const exported = await request<{
-                      format: InterchangeFormat;
-                      content: string;
-                    }>(`/recipes/${current.id}/export?format=yaml`);
-                    setInterchange({
-                      mode: "edit",
-                      format: exported.format,
-                      content: exported.content,
-                    });
-                  })
-                }
-              >
-                Edit YAML / JSON
-              </button>
-              <button
-                onClick={() =>
-                  void run(async () => {
-                    const exported = await request<{
-                      format: InterchangeFormat;
-                      content: string;
-                    }>(`/recipes/${current.id}/export?format=yaml`);
-                    setInterchange({
-                      mode: "export",
-                      format: exported.format,
-                      content: exported.content,
-                    });
-                  })
-                }
-              >
-                Export YAML
-              </button>
-              <button
-                onClick={() =>
-                  void run(async () => {
-                    const exported = await request<{
-                      format: InterchangeFormat;
-                      content: string;
-                    }>(`/recipes/${current.id}/export?format=json`);
-                    setInterchange({
-                      mode: "export",
-                      format: exported.format,
-                      content: exported.content,
-                    });
-                  })
-                }
-              >
-                Export JSON
-              </button>
-              </details>
-              <button
-                onClick={() => {
-                  clearDraft();
-                  setCurrent(null);
-                  void run(list);
-                }}
-              >
-                Library
-              </button>
-              </div>
-            </article>
+            <RecipePage
+              recipe={current}
+              kitchen={kitchen}
+              plan={livePlan?.key === planKey ? livePlan.plan : null}
+              onPlan={plan => setLivePlan(plan && { key: planKey, plan })}
+              onChange={setCurrent}
+              onReload={() => openRecipe(current.id)}
+              onOpen={openRecipe}
+              onEdit={({ draft, reason, focus } = {}) => {
+                openEditor(current, draft, reason);
+                if (focus !== undefined) setEditFocus(focus);
+              }}
+              onConvert={() => setConverting(true)}
+              onHistory={() => setHistoryOpen(true)}
+              onInterchange={(mode, format) => void run(async () => {
+                const exported = await request<{ format: InterchangeFormat; content: string }>(
+                  `/recipes/${current.id}/export?format=${format}`);
+                setInterchange({ mode, format: exported.format, content: exported.content });
+              })}
+              onImport={id => { clearDraft(); setCurrent(null); setImportId(id); setImporting(true); }}
+              onImage={id => { clearDraft(); setCurrent(null); setImages({ id }); }}
+              onLibrary={() => { clearDraft(); setCurrent(null); void run(list); }}
+              onUnauthorized={clearSession}
+            />
           ) : (
-            <section>
-              <h2>Recipe library</h2>
-              <button type="button" onClick={() => setCatalogOpen(true)}>Food catalog</button>
-              <button type="button" onClick={() => setStockOpen(true)}>Food stock</button>
-              <button type="button" onClick={() => setPreferencesOpen(true)}>Learning preferences</button>
-              <button type="button" onClick={() => setEvaluationsOpen(true)}>Evaluation runs</button>
-              <label><input type="checkbox" checked={includeArchived} onChange={e => {
-                const checked = e.target.checked;
-                setIncludeArchived(checked);
-                void run(async () => {
-                  setRecipes(await request<Recipe[]>("/recipes" + (checked ? "?include_archived=true" : "")));
-                });
-              }} /> Show archived recipes</label>
-              <button
-                onClick={() => {
-                  openEditor(null);
-                }}
-              >
-                New recipe
-              </button>
-              <button
-                onClick={() => {
-                  clearDraft();
-                  setImporting(true);
-                }}
-              >
-                Import recipe
-              </button>
-              <button type="button" onClick={() => { clearDraft(); setImages({ id: null }); }}>Recipe from an image</button>
-              <details className="secondary-actions"><summary>⋯ Advanced import</summary>
-              <button onClick={() => {
+            <RecipeLibrary
+              recipes={recipes}
+              includeArchived={includeArchived}
+              onArchived={showArchived}
+              onPanel={openPanel}
+              onOpen={openRecipe}
+              onNew={() => openEditor(null)}
+              onImport={() => { clearDraft(); setImporting(true); }}
+              onImage={() => { clearDraft(); setImages({ id: null }); }}
+              onInterchange={() => {
                 clearDraft();
                 setCurrent(null);
                 setInterchange({ mode: "import", format: "yaml", content: "" });
-              }}>Import YAML / JSON</button>
-              </details>
-              {groupRecipes(recipes).map(([id, group]) => <section key={id}>
-                {(group.recipes.length > 1 || group.recipes[0].source_revision_id) && <h3>{group.title} family</h3>}
-                <ul>{group.recipes.map(r => <li key={r.id}>
-                  <button onClick={() => void run(async () =>
-                    setCurrent(await request<Recipe>("/recipes/" + r.id))
-                  )}>{r.document.title}{r.archived ? " (archived)" : ""}</button>
-                </li>)}</ul>
-              </section>)}
-            </section>
+              }}
+            />
           )}
         </fieldset>
         </>

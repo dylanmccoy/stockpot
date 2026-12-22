@@ -3,6 +3,7 @@ import type { Document } from "./api";
 import type { Conflict, Conversion } from "./ConversionReview";
 import { actionText } from "./conversionText";
 import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
+import "./ConversionTransfer.css";
 
 type Comparison = {
   source: Document; corrected: Document; latest: Document;

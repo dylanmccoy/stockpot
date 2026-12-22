@@ -1,0 +1,195 @@
+import type { Document, Line, Recipe } from "./api";
+import { ComponentSummary } from "./ComponentLinks";
+import { CookPlanPanel } from "./CookPlanPanel";
+import { EngineeringSummary } from "./EngineeringEditor";
+import { ImageOrigin } from "./ImageReview";
+import type { InterchangeFormat } from "./InterchangePanel";
+import { MeasurementPanel } from "./MeasurementPanel";
+import { QuickQuantity } from "./QuickQuantity";
+import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
+import { RefreshPanel } from "./RefreshPanel";
+
+export type EditRequest = { draft?: Document; reason?: string; /** Ingredient position to focus. */ focus?: number };
+
+type Props = {
+  recipe: Recipe;
+  /** Kitchen view hides everything but reading. The panels stay mounted. */
+  kitchen: boolean;
+  /** The plan the cook panel last showed for this revision. */
+  plan: CookPlanView | null;
+  onPlan: (plan: CookPlanView | null) => void;
+  onChange: (recipe: Recipe) => void;
+  onReload: () => void;
+  onOpen: (recipeId: string) => void;
+  onEdit: (request?: EditRequest) => void;
+  onConvert: () => void;
+  onHistory: () => void;
+  onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
+  onImport: (importId: string | null) => void;
+  onImage: (imageId: string | null) => void;
+  onLibrary: () => void;
+  onUnauthorized: () => void;
+};
+
+export function RecipePage({ recipe, kitchen, plan, onPlan, onChange, onReload, onOpen, onEdit, onConvert,
+  onHistory, onInterchange, onImport, onImage, onLibrary, onUnauthorized }: Props) {
+  return (
+    <article>
+      <h2>{recipe.document.title}</h2>
+      <p>Revision {recipe.number}</p>
+      <RecipeFormat recipe={recipe} onUnauthorized={onUnauthorized} onRecipeRefresh={onReload}
+        plan={plan}
+        onRepair={recipe.archived ? undefined : () => onEdit()}>
+      {planNote => <>
+      <h3>Ingredients</h3>
+      {(() => {
+        const groups = recipe.document.ingredient_groups ?? [];
+        const groupMap = new Map(groups.map((g) => [g.id, g.title]));
+        const renderItem = (l: Line) => (
+          <li key={l.id}>
+            {l.text}
+            {l.id && planNote(l.id)}
+            {l.id && !l.unresolved && !l.interpretation?.needs_review &&
+              (!l.interpretation?.source_text || l.interpretation.source_text === l.text) && !!l.interpretation?.requirements.length &&
+              <QuickQuantity key={recipe.revision_id + ":" + l.id} line={l} index={recipe.document.ingredients.findIndex(item => item.id === l.id)} recipe={recipe}
+                onUnauthorized={onUnauthorized} onRefresh={onReload} />}
+            {(l.interpretation?.needs_review || (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
+              <span className="unresolved-tag"> (interpretation needs review)</span>}
+            {!!l.interpretation?.unresolved.length && <span className="unresolved-tag"> (partial interpretation)</span>}
+            {(l.unresolved || l.interpretation?.needs_review || !!l.interpretation?.unresolved.length ||
+              (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
+              <button type="button" hidden={kitchen} disabled={!!recipe.archived} onClick={() => {
+                onEdit({ focus: recipe.document.ingredients.findIndex(item => item.id === l.id) });
+              }}>Review ingredient</button>}
+            {l.unresolved && (
+              <span className="unresolved-tag">
+                {" "}
+                (unresolved — excluded from calculations)
+              </span>
+            )}
+          </li>
+        );
+        if (groups.length === 0) {
+          return <ul>{recipe.document.ingredients.map(renderItem)}</ul>;
+        }
+        const ungrouped = recipe.document.ingredients.filter(
+          (l) => !l.group || !groupMap.has(l.group),
+        );
+        return (
+          <>
+            {groups.map((g) => (
+              <div key={g.id}>
+                <h4>{g.title}</h4>
+                <ul>
+                  {recipe.document.ingredients
+                    .filter((l) => l.group === g.id)
+                    .map(renderItem)}
+                </ul>
+              </div>
+            ))}
+            {ungrouped.length > 0 && (
+              <ul>{ungrouped.map(renderItem)}</ul>
+            )}
+          </>
+        );
+      })()}
+      <h3>Steps</h3>
+      {!recipe.document.steps.length && (
+        <p role="status">Incomplete recipe · Steps are missing.</p>
+      )}
+      {(() => {
+        const groups = recipe.document.instruction_groups ?? [];
+        const groupMap = new Map(groups.map((g) => [g.id, g.title]));
+        const renderStep = (l: Line) => (
+          <li key={l.id}>
+            {l.text}
+            {l.optional && (
+              <span className="optional-tag"> (optional)</span>
+            )}
+          </li>
+        );
+        if (groups.length === 0) {
+          return <ol>{recipe.document.steps.map(renderStep)}</ol>;
+        }
+        const ungrouped = recipe.document.steps.filter(
+          (l) => !l.group || !groupMap.has(l.group),
+        );
+        return (
+          <>
+            {groups.map((g) => (
+              <div key={g.id}>
+                <h4>{g.title}</h4>
+                <ol>
+                  {recipe.document.steps
+                    .filter((l) => l.group === g.id)
+                    .map(renderStep)}
+                </ol>
+              </div>
+            ))}
+            {ungrouped.length > 0 && (
+              <ol>{ungrouped.map(renderStep)}</ol>
+            )}
+          </>
+        );
+      })()}
+      </>}
+      </RecipeFormat>
+      <EngineeringSummary document={recipe.document} />
+      <div className="linked-recipes">
+      <ComponentSummary key={"links:" + recipe.id + ":" + recipe.revision_id} document={recipe.document}
+        onUnauthorized={onUnauthorized}
+        onOpen={onOpen} />
+      </div>
+      <div hidden={kitchen}>
+      <CookPlanPanel key={"plan:" + recipe.id + ":" + recipe.revision_id} recipe={recipe} onUnauthorized={onUnauthorized} onPlan={onPlan}
+        onPropose={(draft, reason) => onEdit({ draft, reason })} />
+      <MeasurementPanel key={"measure:" + recipe.id + ":" + recipe.revision_id} recipe={recipe} onUnauthorized={onUnauthorized}
+        onRefresh={onReload} />
+      {recipe.source_import_id && !recipe.archived && (
+        <RefreshPanel key={"refresh:" + recipe.id} recipe={recipe}
+          onChange={onChange} />
+      )}
+      {recipe.source_import_id && (
+        <button
+          onClick={() => onImport(recipe.source_import_id ?? null)}
+        >
+          View import evidence
+        </button>
+      )}
+      {recipe.source_image_id && <ImageOrigin key={recipe.source_image_id} id={recipe.source_image_id}
+        onUnauthorized={onUnauthorized} onOpen={() => onImage(recipe.source_image_id ?? null)} />}
+      <button disabled={!!recipe.archived} onClick={onConvert}>Convert to engineering</button>
+      <button onClick={onHistory}>History and lifecycle</button>
+      <button
+        disabled={!!recipe.archived}
+        onClick={() => onEdit()}
+      >
+        <span aria-hidden="true">✎ </span>Edit recipe
+      </button>
+      <details className="secondary-actions"><summary>⋯ More recipe actions</summary>
+      <button
+        disabled={!!recipe.archived}
+        onClick={() => onInterchange("edit", "yaml")}
+      >
+        Edit YAML / JSON
+      </button>
+      <button
+        onClick={() => onInterchange("export", "yaml")}
+      >
+        Export YAML
+      </button>
+      <button
+        onClick={() => onInterchange("export", "json")}
+      >
+        Export JSON
+      </button>
+      </details>
+      <button
+        onClick={onLibrary}
+      >
+        Library
+      </button>
+      </div>
+    </article>
+  );
+}

@@ -188,7 +188,7 @@ To add another action in the same feature, keep both entry points unchanged.
    Check ownership and mutable state there, write the change, record the
    deliberate observation and return the result. The helper stores that
    result on the same connection. Only `write_transaction` commits.
-3. **Browser** · [main.tsx](../../frontend/src/platform/main.tsx) mounts
+3. **Browser** · [RecipePage](../../frontend/src/platform/RecipePage.tsx) mounts
    [MeasurementPanel](../../frontend/src/platform/MeasurementPanel.tsx) once
    per recipe and revision. Add a sibling form in
    [MeasurementEvidencePanel](../../frontend/src/platform/MeasurementEvidencePanel.tsx)
@@ -267,11 +267,13 @@ on a table that stays empty and on a recipe reference that purge does not handle
 
 ### Browser changes
 
-Start in [main.tsx](../../frontend/src/platform/main.tsx). Use
+Start in the screen that shows the feature, such as
+[RecipePage](../../frontend/src/platform/RecipePage.tsx).
+[main.tsx](../../frontend/src/platform/main.tsx) owns shared state and picks the screen. Use
 [api.ts](../../frontend/src/platform/api.ts) `request<T>("/recipes")` for
 JSON. It adds `/api` and the session token. Match the route's wire types,
 handle `RequestError`, and use the existing sign-out path on 401.
-Keep styles in `platform.css` and follow the [interaction contract](spec.md#interaction-contract).
+Keep a component's styles in a `.css` file beside it, shared ones in `platform.css`, and follow the [interaction contract](spec.md#interaction-contract).
 
 Retain the payload and operation ID across a lost response. Give a changed
 submission a new ID. Preserve edits on conflict, distinguish failed refresh
