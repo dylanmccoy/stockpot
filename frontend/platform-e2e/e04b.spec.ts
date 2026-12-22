@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { register, test } from "./fixtures";
+import { pressEnter } from "./keyboard";
 
 type Seeded = {
   id: string;
@@ -126,7 +127,7 @@ async function tabTo(page: Page, target: Locator) {
 
 async function enter(page: Page, target: Locator) {
   await tabTo(page, target);
-  await page.keyboard.press("Enter");
+  await pressEnter(target);
 }
 
 async function openPlan(page: Page, press: (target: Locator) => Promise<void>) {
