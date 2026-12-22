@@ -5,10 +5,12 @@ retry returns the first response and writes nothing, that reusing the key with a
 input is refused, and that signed-out and other-household callers change nothing. Any other
 write route is listed in `UNKEYED` with the reason it needs no key.
 """
+from contextlib import closing
 from copy import deepcopy
 import io
 import json
 import shutil
+import time
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -16,7 +18,9 @@ import pytest
 
 from platform_app.main import create_app
 from platform_app.queue_client import Provider
+from platform_app.worker import Worker
 from tests import platform_fixtures as fixtures
+from tests.fake_queue import FakeQueue
 from tests.test_platform_p07 import URL, Remote, page
 
 UNKEYED = {
@@ -29,6 +33,7 @@ UNKEYED = {
     "POST /api/recipes/{recipe_id}/measurements": "read only",
     "POST /api/recipes/{recipe_id}/cook-plan/preview": "read only",
     "POST /api/components/review": "read only",
+    "POST /api/meals/review": "read only",
     "POST /api/recipes/{recipe_id}/promote-group/preview": "read only",
     "POST /api/interchange/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
@@ -292,6 +297,25 @@ def _(k):
     return {"source_id": k.image()["id"]}, {"version": 1}, {}
 
 
+# Meals
+
+
+@sample("POST /api/meals")
+def _(k):
+    recipe = k.recipe()
+    return {}, {"name": "Dinner", "multiplier": "1", "dishes": [fixtures.dish_of(recipe)]}, {
+        "multiplier": "2", "dishes": [fixtures.dish_of(recipe, "2")]}
+
+
+@sample("PUT /api/meals/{meal_id}")
+def _(k):
+    recipe = k.recipe()
+    saved = fixtures.meal(k.client, [(recipe,)], "setup-meal")
+    return ({"meal_id": saved["id"]},
+            {"version": 1, "name": "Dinner", "multiplier": "1", "dishes": saved["dishes"]},
+            {"multiplier": "2", "dishes": [fixtures.dish_of(recipe, "2")]})
+
+
 # Plans, shopping and cooking
 
 
@@ -529,6 +553,44 @@ def _(k):
     return comparison(k, True)[0], {}, {}
 
 
+def measured(k):
+    """One measurement review, answered by the worker. It leaves a rejected part and an unfamiliar one."""
+    recipe = k.send("POST", "/api/recipes", {"document": {"title": "Porridge",
+                                                        "ingredients": [{"text": "2 glugs milk"}]}})
+    url = f"/api/recipes/{recipe['id']}/food-proposals"
+    view = k.send("POST", url, {"revision_id": recipe["revision_id"], "task": "measurement-spans",
+                                "occurrence_id": recipe["document"]["ingredients"][0]["id"], "choice": None,
+                                "rank": True})
+    terms = [{"field": "quantity", "start": 0, "end": 1, "kind": "number", "value": "3", "reason": None},
+             {"field": "unit", "start": 2, "end": 7, "kind": "unknown", "value": None, "reason": "unfamiliar"},
+             {"field": "food", "start": 8, "end": 12, "kind": "words", "value": None, "reason": None}]
+    clock = fixtures.Clock()
+    clock.value = time.time()
+    with closing(FakeQueue()) as queue:
+        worker = Worker(k.client.app.state.engine, Provider(queue.url), clock=clock)
+        for _ in range(40):
+            if k.client.get(f"/api/food-proposals/{view['id']}").json()["review"]:
+                return {"proposal_id": view["id"]}, recipe
+            clock.advance(120)
+            worker.tick()
+            for number, job in enumerate(queue.jobs.values()):
+                if job["status"] == "queued":
+                    queue.complete({"terms": terms}, number)
+    raise AssertionError("The review never completed")
+
+
+@sample("POST /api/food-proposals/{proposal_id}/retry-term")
+def _(k):
+    return measured(k)[0], {"after_attempt": 1, "term": 0}, {}
+
+
+@sample("POST /api/food-proposals/{proposal_id}/approve-terms")
+def _(k):
+    values, recipe = measured(k)
+    body = {"base_revision": recipe["revision_id"], "terms": [2], "reviewed_conflict": False}
+    return values, body, {"terms": [0]}
+
+
 # Preferences and learning
 
 
@@ -543,6 +605,15 @@ def _(k):
 def _(k):
     return ({}, {"version": 0, "density": "compact", "text_size": 150, "theme": "dark", "monochrome": True},
             {"density": "comfortable", "theme": "light", "text_size": 200})
+
+
+@sample("PUT /api/preferences/diagram-layout")
+def _(k):
+    first, second = k.recipe(), k.recipe("Stew")
+    lines = [line["id"] for line in first["document"]["ingredients"]]
+    body = {"recipe_id": first["id"], "version": 0, "revision_id": first["revision_id"], "rows": lines,
+            "widths": {}}
+    return {}, body, {"recipe_id": second["id"], "revision_id": second["revision_id"], "rows": [], "widths": {"a": 14}}
 
 
 @sample("POST /api/preferences/display")

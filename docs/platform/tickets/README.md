@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `8b3514f`, **46 of 90 tickets merged**. None is in progress, 38 tickets are planned and six are deferred. **[P07B](P07B.md), [P22B](P22B.md), [P23A2](P23A2.md), [E02A4](E02A4.md), [E02B1](E02B1.md), [E03A3](E03A3.md), [E04C](E04C.md) and [E05A](E05A.md) are ready.**
+At `origin/main` `d6f2462`, **52 of 90 tickets merged**. None is in progress, 32 tickets are planned and six are deferred. **[P07B](P07B.md), [P23A2](P23A2.md), [E03A3](E03A3.md) and [E05B](E05B.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -100,7 +100,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P22A1a — Persist and claim owned jobs](P22A1a.md) | P21B | Merged · #195 · `3bedcb0` |
 | [P22A1b — Run owned jobs alongside imports](P22A1b.md) | P22A1a, F04, F05 | Merged · #208 · `61befe9` |
 | [P22A2 — Review ranked food candidates](P22A2.md) | P22A1b, P14 | Merged · #224 · `ca70598` |
-| [P22B — Review measurement spans and unknowns](P22B.md) | P22A2, P16 | Planned |
+| [P22B — Review measurement spans and unknowns](P22B.md) | P22A2, P16 | Merged · #234 · `e2afa45` |
 | [P23A1 — Compare frozen offline runs](P23A1.md) | P21B, P05, F04, F05 | Merged · #216 · `eae961f` |
 | [P23A2 — Replay sequential queued evaluations](P23A2.md) | P23A1, P22A1b | Planned |
 | [P28 — Review portable manual prompt exchanges](P28.md) | P09 | Merged · #169 · `95f460e` |
@@ -126,9 +126,9 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E02A1 — Read a scaled engineering table](E02A1.md) | E01, P29 | Merged · #194 · `9a28252` |
 | [E02A2 — Trace ingredients and switch layouts](E02A2.md) | E02A1, F04, F05 | Merged · #207 · `ff7481e` |
 | [E02A3 — Use kitchen display controls](E02A3.md) | E02A2 | Merged · #214 · `1f0c747` |
-| [E02A4 — Print both recipe formats](E02A4.md) | E02A2 | Planned |
-| [E02B1 — Edit diagram connections](E02B1.md) | E02A2 | Planned |
-| [E02B2 — Save manual diagram layout](E02B2.md) | E02B1 | Planned |
+| [E02A4 — Print both recipe formats](E02A4.md) | E02A2 | Merged · #232 · `9eb4e6b` |
+| [E02B1 — Edit diagram connections](E02B1.md) | E02A2 | Merged · #236 · `5c513cd` |
+| [E02B2 — Save manual diagram layout](E02B2.md) | E02B1 | Merged · #240 · `265ca80` |
 | [E03A1 — Review an engineering proposal](E03A1.md) | E01, P08 | Merged · #197 · `a47bfdb` |
 | [E03A2 — Exchange engineering prompts manually](E03A2.md) | E03A1, P28, F04, F05 | Merged · #221 · `d432b49` |
 | [E03A3 — Request a local graph conversion](E03A3.md) | E03A1, P22A1b | Planned |
@@ -137,8 +137,8 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E04A1 — Link existing recipe outputs](E04A1.md) | E01, P19 | Merged · #196 · `640456c` |
 | [E04A2 — Promote a group into a linked child](E04A2.md) | E04A1, F04, F05 | Merged · #219 · `beb668c` |
 | [E04B — Scale linked batches by yield](E04B.md) | E04A1, F04, F05 | Merged · #223 · `941db2f` |
-| [E04C — Allocate prepared stock before expansion](E04C.md) | E04B | Planned |
-| [E05A — Save named and temporary meals](E05A.md) | E04A1, P18, F04, F05 | Planned |
+| [E04C — Allocate prepared stock before expansion](E04C.md) | E04B | Merged · #233 · `2544b3a` |
+| [E05A — Save named and temporary meals](E05A.md) | E04A1, P18, F04, F05 | Merged · #235 · `d6f2462` |
 | [E05B — Resolve meal quantities and choices](E05B.md) | E05A, E04C | Planned |
 | [E05C — Shop from a resolved meal](E05C.md) | E05B | Planned |
 | [E06A — Read grouped dishes and meal availability](E06A.md) | E02A2, E05B | Planned |

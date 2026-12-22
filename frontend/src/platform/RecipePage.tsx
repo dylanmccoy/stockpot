@@ -9,6 +9,7 @@ import { MeasurementPanel } from "./MeasurementPanel";
 import { QuickQuantity } from "./QuickQuantity";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 import { RefreshPanel } from "./RefreshPanel";
+import { SpanReviewPanel } from "./SpanReviewPanel";
 
 export type EditRequest = { draft?: Document; reason?: string; /** Ingredient position to focus. */ focus?: number };
 
@@ -38,7 +39,7 @@ export function RecipePage({ recipe, kitchen, plan, onPlan, onChange, onReload, 
     <article>
       <h2>{recipe.document.title}</h2>
       <p>Revision {recipe.number}</p>
-      <RecipeFormat recipe={recipe} onUnauthorized={onUnauthorized} onRecipeRefresh={onReload}
+      <RecipeFormat recipe={recipe} onUnauthorized={onUnauthorized} onRecipeRefresh={onReload} kitchen={kitchen}
         plan={plan}
         onRepair={recipe.archived ? undefined : () => onEdit()}>
       {planNote => <>
@@ -69,6 +70,9 @@ export function RecipePage({ recipe, kitchen, plan, onPlan, onChange, onReload, 
               </span>
             )}
             {l.id && <FoodResolutionPanel key={"food:" + recipe.id + ":" + recipe.revision_id + ":" + l.id}
+              recipe={recipe} line={l} hideActions={kitchen} onChange={onChange} onUnauthorized={onUnauthorized}
+              onEdit={() => onEdit({ focus: recipe.document.ingredients.findIndex(item => item.id === l.id) })} />}
+            {l.id && <SpanReviewPanel key={"spans:" + recipe.id + ":" + recipe.revision_id + ":" + l.id}
               recipe={recipe} line={l} hideActions={kitchen} onChange={onChange} onUnauthorized={onUnauthorized}
               onEdit={() => onEdit({ focus: recipe.document.ingredients.findIndex(item => item.id === l.id) })} />}
           </li>

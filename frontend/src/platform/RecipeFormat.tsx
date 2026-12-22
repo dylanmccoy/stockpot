@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { request, RequestError, type Line, type Recipe } from "./api";
-import {
-  EngineeringTable,
-  formatAmount,
-  sumAmounts,
-  toNumber,
-  type PlanNote,
-  type ScaledInput,
-} from "./EngineeringTable";
+import { EngineeringTable, type ScaledInput } from "./EngineeringTable";
+import { planNotes } from "./planNotes";
+import { RecipePrint } from "./RecipePrintSheet";
 import { VerticalStages } from "./VerticalStages";
 import { QuickQuantity } from "./QuickQuantity";
+import { DiagramLayout, LayoutNotice } from "./DiagramLayout";
+import { useDiagramLayout } from "./useDiagramLayout";
 import { traceIngredient, type Selection } from "./diagram";
 import "./RecipeFormat.css";
 
@@ -69,75 +66,6 @@ const session = () => sessionStorage.getItem("platform-token");
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
 
-/** What the reader's plan changes, by ingredient line. Unchanged lines have no entry. */
-function planNotes(recipe: Recipe, plan: CookPlanView) {
-  const notes = new Map<string, PlanNote[]>();
-  const add = (line: string, note: PlanNote) =>
-    notes.set(line, [...(notes.get(line) ?? []), note]);
-  const requirements = plan.requirements ?? [];
-  const count = (line: string) =>
-    requirements.filter((r) => r.line_id === line).length;
-  for (const req of requirements) {
-    const original = req.choices[0];
-    const { substitute, choice_id, substitution_factor } = req.selection;
-    if (!req.included)
-      add(req.line_id, {
-        text: count(req.line_id) > 1 ? "Omitted " + req.food : "Omitted",
-        omitted: true,
-        factor: "1",
-      });
-    else if (
-      substitute ||
-      choice_id !== original?.id ||
-      (original?.food && req.food !== original.food) ||
-      toNumber(req.scale_factor) !== 1
-    )
-      add(req.line_id, {
-        text:
-          (req.estimated ? "Approximately " : "") +
-          req.display +
-          " " +
-          req.food +
-          (substitute ? " (substitute)" : ""),
-        factor: substitute ? substitution_factor : "1",
-      });
-  }
-  const scale = plan.scale ?? "1";
-  const totals = recipe.document.engineering?.totals ?? [];
-  for (const line of recipe.document.ingredients) {
-    if (!line.id || count(line.id)) continue;
-    const total = totals.find((t) => t.ingredient_id === line.id);
-    const parts = (plan.engineering_inputs ?? []).filter(
-      (i) => i.source === "ingredient" && i.source_id === line.id,
-    );
-    if (
-      total &&
-      parts.length &&
-      parts.every((i) => i.resolved_quantity !== null)
-    ) {
-      const amount = formatAmount(
-        sumAmounts(parts.map((i) => i.resolved_quantity!)),
-        total.unit,
-      );
-      if (
-        toNumber(scale) !== 1 ||
-        amount !== formatAmount(total.quantity, total.unit)
-      ) {
-        add(line.id, { text: amount, factor: "1" });
-      }
-    } else if (toNumber(scale) !== 1) {
-      add(line.id, {
-        text:
-          total && !parts.length
-            ? formatAmount(total.quantity, total.unit, scale)
-            : "Not scaled, amount not recognised",
-        factor: "1",
-      });
-    }
-  }
-  return notes;
-}
-
 /**
  * Chooses the recipe presentation. Switching is temporary; only the save buttons
  * write a preference. The cooking plan is read, never changed.
@@ -148,6 +76,7 @@ export function RecipeFormat({
   onUnauthorized,
   onRepair,
   onRecipeRefresh,
+  kitchen,
   children,
 }: {
   recipe: Recipe;
@@ -156,6 +85,8 @@ export function RecipeFormat({
   onUnauthorized: () => void;
   onRepair?: () => void;
   onRecipeRefresh?: () => void;
+  /** Kitchen view shows the saved layout without its controls. */
+  kitchen?: boolean;
   children: (planNote: (lineId: string) => ReactNode) => ReactNode;
 }) {
   const graph = recipe.document.engineering;
@@ -166,12 +97,15 @@ export function RecipeFormat({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const narrow = useNarrowLayout();
+  const arrangement = useDiagramLayout(recipe, onUnauthorized);
+  const [adjusting, setAdjusting] = useState(false);
   useEffect(() => {
     setSelection(null);
     setCollapsed(new Set());
   }, [recipe.revision_id]);
   const [savedPlan, setSavedPlan] = useState<CookPlanView | null>(null);
   const [message, setMessage] = useState("");
+  const [planFailed, setPlanFailed] = useState(false);
   const [pending, setPending] = useState<PendingWrite | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -216,6 +150,7 @@ export function RecipeFormat({
     setView(null);
     setTemporary(null);
     setLayoutChoice("auto");
+    setAdjusting(false);
     setSelection(null);
     setCollapsed(new Set());
     setMessage("");
@@ -227,8 +162,9 @@ export function RecipeFormat({
   }, [recipe.id]);
 
   useEffect(() => {
+    // Loaded for every recipe: print needs the plan even where the page shows none.
     setSavedPlan(null);
-    if (!graph) return;
+    setPlanFailed(false);
     let current = true;
     const signedIn = guard();
     const live = () => current && signedIn();
@@ -242,7 +178,10 @@ export function RecipeFormat({
         if (!live()) return;
         if (e instanceof RequestError && e.status === 401)
           unauthorized.current();
-        else setMessage("Your cooking plan could not load.");
+        else {
+          setPlanFailed(true);
+          if (graph) setMessage("Your cooking plan could not load.");
+        }
       },
     );
     return () => {
@@ -260,9 +199,25 @@ export function RecipeFormat({
     return () => document.removeEventListener("keydown", onKey);
   }, [shown]);
 
-  if (!graph) return <>{children(() => null)}</>;
-
   const current = plan ?? savedPlan;
+  const print = (
+    <RecipePrint
+      key={recipe.id}
+      recipe={recipe}
+      plan={current}
+      planFailed={planFailed}
+      shown={shown}
+      rowOrder={arrangement.rows}
+    />
+  );
+  if (!graph)
+    return (
+      <>
+        {print}
+        {children(() => null)}
+      </>
+    );
+
   const applies = current?.revision_id === recipe.revision_id;
   const notes = current && applies ? planNotes(recipe, current) : undefined;
   const planNote = (lineId: string) =>
@@ -300,6 +255,7 @@ export function RecipeFormat({
         </p>
         {message && <p role="status">{message}</p>}
         {stale}
+        {print}
         {children(planNote)}
       </>
     );
@@ -509,6 +465,7 @@ export function RecipeFormat({
         </p>
       )}
       {stale}
+      {print}
       {shown === "engineering"
         ? (() => {
             const quantityControl = onRecipeRefresh
@@ -547,7 +504,24 @@ export function RecipeFormat({
                       </button>
                     ),
                   )}
+                  {!kitchen && (
+                    <button
+                      type="button"
+                      aria-expanded={adjusting}
+                      onClick={() => setAdjusting((open) => !open)}
+                    >
+                      Adjust layout
+                    </button>
+                  )}
                 </div>
+                <LayoutNotice layout={arrangement} />
+                {adjusting && !kitchen && (
+                  <DiagramLayout
+                    document={recipe.document}
+                    layout={arrangement}
+                    onRecipeRefresh={onRecipeRefresh}
+                  />
+                )}
                 {(recipe.document.ingredient_groups?.length ?? 0) > 0 && (
                   <div
                     role="group"
@@ -594,6 +568,8 @@ export function RecipeFormat({
                     collapsed={collapsed}
                     onToggleGroup={toggleGroup}
                     quantityControl={quantityControl}
+                    rowOrder={arrangement.rows}
+                    widths={arrangement.stageWidths}
                   />
                 ) : (
                   <VerticalStages
@@ -606,6 +582,7 @@ export function RecipeFormat({
                     collapsed={collapsed}
                     onToggleGroup={toggleGroup}
                     quantityControl={quantityControl}
+                    rowOrder={arrangement.rows}
                   />
                 )}
               </>
