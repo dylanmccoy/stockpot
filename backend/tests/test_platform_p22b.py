@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import event
 
 from platform_app import owner_work, span_resolution, span_resolution_benchmark
+from platform_app.learning import ACTIONS
 from platform_app.queue_client import Provider
 from platform_app.worker import Worker
 from tests import platform_fixtures as fixtures
@@ -611,9 +612,10 @@ def test_discovery_teaches_nothing(bench):
     after = bench.view(view)
     assert after["challenge"]
     assert {name: bench.table(name) for name in learning} == {name: before[name] for name in learning}
-    preferences = bench.alice.get("/api/preferences")
-    if preferences.status_code == 200:
-        assert "food_proposal" not in preferences.text
+    # Learning reads only the actions each capability lists, and none of these is listed.
+    recorded = {json.loads(row["envelope"])["action"] for row in bench.rows("SELECT envelope FROM observations")}
+    assert "food_proposal.requested" in recorded
+    assert not set().union(*ACTIONS.values()) & {action for action in recorded if action.startswith("food_proposal.")}
 
 
 # --- Refusals and ownership --------------------------------------------------
@@ -943,7 +945,7 @@ def test_purge(bench):
 
 # --- Replay ------------------------------------------------------------------
 
-def test_replay(monkeypatch, capsys):
+def test_replay(monkeypatch):
     def refuse(*args, **kwargs):
         raise AssertionError("Replay must not open a database")
 
@@ -954,7 +956,6 @@ def test_replay(monkeypatch, capsys):
     first = span_resolution_benchmark.replay(corpus)
     assert span_resolution_benchmark.replay(corpus) == first
     print(json.dumps(first, indent=2, sort_keys=True, ensure_ascii=False))
-    capsys.readouterr()
     assert first["dataset"] == "measurement-spans-v1" and first["scorer_version"] == "measurement-spans-score/1"
     ratio = lambda correct, total: {"correct": correct, "total": total}
     assert first["groups"] == {

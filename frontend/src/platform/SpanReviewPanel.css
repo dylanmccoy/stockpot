@@ -1,0 +1,30 @@
+.span-review {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.span-review-line {
+  white-space: pre-wrap;
+}
+
+.span-review-line mark {
+  padding: 0;
+}
+
+.span-review-line mark[data-state="unresolved"] {
+  background: transparent;
+  color: inherit;
+  text-decoration: underline dashed;
+}
+
+.span-review-line mark[data-state="rejected"] {
+  background: transparent;
+  color: inherit;
+  text-decoration: underline wavy #9b1c1c;
+}
+
+.span-review-part input {
+  display: inline;
+  width: auto;
+  margin-right: 0.5rem;
+}
