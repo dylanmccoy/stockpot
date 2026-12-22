@@ -201,6 +201,8 @@ def dependencies(connection, actor, recipe_id):
                       id=recipe_id)["count"]
     proposals = one(connection, "SELECT COUNT(*) AS count FROM food_proposals WHERE recipe_id=:id",
                     id=recipe_id)["count"]
+    examples = one(connection, """SELECT COUNT(*) AS count FROM challenge_candidates c
+        JOIN food_proposals p ON p.id = c.proposal_id WHERE p.recipe_id=:id""", id=recipe_id)["count"]
     parents = components.dependents(connection, actor["household_id"], recipe_id)
     used_in = meals.uses(connection, actor["household_id"], recipe_id)
     data = {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
@@ -212,6 +214,7 @@ def dependencies(connection, actor, recipe_id):
             **({"dependent_grocery_drafts": drafts} if drafts else {}),
             **({"preserved_images": images} if images else {}),
             **({"food_proposals": proposals} if proposals else {}),
+            **({"challenge_candidates": examples} if examples else {}),
             "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
     data["confirmation"] = hashlib.sha256(encode(data).encode()).hexdigest()
     return data

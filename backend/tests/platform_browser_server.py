@@ -43,8 +43,37 @@ def complete(queue, job, content):
     queue.complete(content, number=list(queue.jobs).index(job["id"]))
 
 
+def term(field, start, end, kind, value=None, reason=None):
+    return {"field": field, "start": start, "end": end, "kind": kind, "value": value, "reason": reason}
+
+
+# Measurement reviews by line. "2 cups flour" first claims the wrong number, so it can be retried.
+SPANS = {
+    "🍋 2 cups flour, sifted twice": [
+        term("quantity", 2, 3, "number", "2"), term("unit", 4, 8, "unit", "cup"), term("food", 9, 14, "words"),
+        term("other", 0, 1, "unknown", reason="unfamiliar"), term("other", 16, 28, "unknown", reason="unfamiliar")],
+    "2 glugs milk": [
+        term("quantity", 0, 1, "number", "2"), term("unit", 2, 7, "unknown", reason="unfamiliar"),
+        term("food", 8, 12, "words")],
+    "2 cups flour": [
+        term("quantity", 0, 1, "number", "3"), term("unit", 2, 6, "unit", "cup"), term("food", 7, 12, "words")],
+}
+
+
+def measurement_spans(question):
+    """A term retry is answered correctly. An unlisted line is left unanswered."""
+    if "term" in question:
+        return [term("quantity", 0, 1, "number", "2")]
+    return SPANS.get(question["line"])
+
+
 def answer(queue, job):
     """Answer by task. A source or ingredient line saying HOLD stays queued."""
+    if job["body"]["task"] == "measurement-spans":
+        terms = measurement_spans(json.loads(job["body"]["payload"]["messages"][1]["content"]))
+        if terms:
+            complete(queue, job, {"terms": terms})
+        return
     if job["body"]["task"] == "food-rank":
         question = json.loads(job["body"]["payload"]["messages"][1]["content"])
         if "HOLD" not in question["line"]:

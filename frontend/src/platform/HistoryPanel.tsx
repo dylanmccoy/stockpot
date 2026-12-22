@@ -8,7 +8,7 @@ type Change = { kind: string; field?: string; before?: unknown; after?: unknown;
 type Family = { id: string; title: string; archived: boolean };
 type History = { current: string; revisions: Revision[]; related: Family[] };
 type Parent = { id: string; title: string; current: boolean };
-type Dependencies = { food_proposals?: number; dependent_conversions?: number; dependent_recipes?: Parent[]; dependent_meals?: Array<{ id: string; name: string }>; dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; preserved_images?: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
+type Dependencies = { food_proposals?: number; challenge_candidates?: number; dependent_conversions?: number; dependent_recipes?: Parent[]; dependent_meals?: Array<{ id: string; name: string }>; dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; preserved_images?: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
 
 export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
   recipe: Recipe; onChange: (recipe: Recipe) => void; onRemoved: () => void;
@@ -174,7 +174,10 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
         {deps && <section>
           <p>{deps.variants.length} dependent variants. {deps.preserved_imports.length} source imports will be preserved.</p>
           {!!deps.preserved_images?.length && <p>Its source image and transcription stay until you remove them.</p>}
-          {!!deps.food_proposals && <p>Its food comparisons are removed with it ({deps.food_proposals}).</p>}
+          {!!deps.food_proposals &&
+            <p>Its food and measurement reviews are removed with it ({deps.food_proposals}).</p>}
+          {!!deps.challenge_candidates &&
+            <p>Its saved examples of unknown wording are removed with it ({deps.challenge_candidates}).</p>}
           {!!deps.dependent_recipes && <>
             <p>Removal is blocked while other recipes link to this one.</p>
             {parentList(deps.dependent_recipes)}
