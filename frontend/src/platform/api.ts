@@ -19,10 +19,24 @@ export type EngineeringInput = {
   fraction?: string;
 };
 export type EngineeringAction = {
-  id: string; step_id: string; label: string; prerequisites: string[];
-  inputs: EngineeringInput[]; outputs: Array<{ id: string; label: string; quantity?: string; unit?: string; reference?: string }>;
-  equipment?: string; temperature?: string; active_minutes?: string; passive_minutes?: string;
-  cue?: string; optional?: boolean;
+  id: string;
+  step_id: string;
+  label: string;
+  prerequisites: string[];
+  inputs: EngineeringInput[];
+  outputs: Array<{
+    id: string;
+    label: string;
+    quantity?: string;
+    unit?: string;
+    reference?: string;
+  }>;
+  equipment?: string;
+  temperature?: string;
+  active_minutes?: string;
+  passive_minutes?: string;
+  cue?: string;
+  optional?: boolean;
 };
 export type Engineering = {
   complete: boolean;
@@ -30,7 +44,12 @@ export type Engineering = {
   actions: EngineeringAction[];
 };
 export type Measure = { amount: string; unit: string };
-export type RecipeOutput = { id: string; label: string; food_id?: string; yield?: Measure };
+export type RecipeOutput = {
+  id: string;
+  label: string;
+  food_id?: string;
+  yield?: Measure;
+};
 /** A use without `recipe_id` came from an import and needs relinking. */
 export type ComponentUse = Measure & {
   id: string;
@@ -141,9 +160,7 @@ export function reconcileDraftWithLatest(
     groupField: "ingredient_groups" | "instruction_groups",
   ) => {
     const ids = new Set(latest[field].map((line) => line.id));
-    const latestGroupIds = new Set(
-      (latest[groupField] ?? []).map((g) => g.id),
-    );
+    const latestGroupIds = new Set((latest[groupField] ?? []).map((g) => g.id));
     const usedTempIds = new Set(
       draft[field]
         .map((line) => line.group)
@@ -155,7 +172,8 @@ export function reconcileDraftWithLatest(
         ),
     );
     const keptTempGroups = (draft[groupField] ?? []).filter(
-      (g) => g.id !== null && usedTempIds.has(g.id) && !latestGroupIds.has(g.id),
+      (g) =>
+        g.id !== null && usedTempIds.has(g.id) && !latestGroupIds.has(g.id),
     );
     const allowedGroupIds = new Set([
       ...latestGroupIds,
@@ -165,12 +183,25 @@ export function reconcileDraftWithLatest(
       groups: [...(latest[groupField] ?? []), ...keptTempGroups],
       lines: draft[field].map((line) => ({
         ...line,
-        ...(draft.engineering && !ids.has(line.id) && line.interpretation ? {
-          interpretation: { ...line.interpretation, requirements: line.interpretation.requirements.map(r => ({
-            ...r, id: undefined, choices: r.choices.map(c => ({ ...c, id: undefined }))
-          })) }
-        } : {}),
-        id: ids.has(line.id) ? line.id : draft.engineering && line.id ? (line.id.startsWith("temp:") ? line.id : "temp:" + line.id) : null,
+        ...(draft.engineering && !ids.has(line.id) && line.interpretation
+          ? {
+              interpretation: {
+                ...line.interpretation,
+                requirements: line.interpretation.requirements.map((r) => ({
+                  ...r,
+                  id: undefined,
+                  choices: r.choices.map((c) => ({ ...c, id: undefined })),
+                })),
+              },
+            }
+          : {}),
+        id: ids.has(line.id)
+          ? line.id
+          : draft.engineering && line.id
+            ? line.id.startsWith("temp:")
+              ? line.id
+              : "temp:" + line.id
+            : null,
         group:
           line.group && allowedGroupIds.has(line.group) ? line.group : null,
       })),
@@ -179,30 +210,59 @@ export function reconcileDraftWithLatest(
   const ingredients = preserve("ingredients", "ingredient_groups");
   const steps = preserve("steps", "instruction_groups");
   const remap = new Map<string, string>();
-  for (const [before, after] of [[draft.ingredients, ingredients.lines], [draft.steps, steps.lines]]) {
-    before.forEach((line, i) => { if (line.id && after[i].id) remap.set(line.id, after[i].id!); });
+  for (const [before, after] of [
+    [draft.ingredients, ingredients.lines],
+    [draft.steps, steps.lines],
+  ]) {
+    before.forEach((line, i) => {
+      if (line.id && after[i].id) remap.set(line.id, after[i].id!);
+    });
   }
   const graph = draft.engineering;
   // A food the draft never changed follows the latest revision, so saving chooses nothing.
-  const outputs = draft.outputs?.map(output => {
-    const before = base?.outputs?.find(o => o.id === output.id);
-    const now = latest.outputs?.find(o => o.id === output.id);
+  const outputs = draft.outputs?.map((output) => {
+    const before = base?.outputs?.find((o) => o.id === output.id);
+    const now = latest.outputs?.find((o) => o.id === output.id);
     if (!before || !now || output.food_id !== before.food_id) return output;
     const { food_id: _stale, ...rest } = output;
     return now.food_id ? { ...rest, food_id: now.food_id } : rest;
   });
   // An identity the latest revision does not hold must be offered as a new one.
-  const identities = <T extends { id: string }>(entries: T[], saved: T[] | undefined) => entries.map(entry =>
-    entry.id.startsWith("temp:") || saved?.some(s => s.id === entry.id) ? entry : { ...entry, id: "temp:" + entry.id });
+  const identities = <T extends { id: string }>(
+    entries: T[],
+    saved: T[] | undefined,
+  ) =>
+    entries.map((entry) =>
+      entry.id.startsWith("temp:") || saved?.some((s) => s.id === entry.id)
+        ? entry
+        : { ...entry, id: "temp:" + entry.id },
+    );
   return canonicalizeDraftGroups({
     ...draft,
     ...(outputs ? { outputs: identities(outputs, latest.outputs) } : {}),
-    ...(draft.components ? { components: identities(draft.components, latest.components) } : {}),
-    ...(graph ? { engineering: { ...graph,
-      totals: graph.totals.map(t => ({ ...t, ingredient_id: remap.get(t.ingredient_id) ?? t.ingredient_id })),
-      actions: graph.actions.map(a => ({ ...a, step_id: remap.get(a.step_id) ?? a.step_id,
-        inputs: a.inputs.map(i => i.source === "ingredient" ? { ...i, source_id: remap.get(i.source_id) ?? i.source_id } : i) })),
-    } } : {}),
+    ...(draft.components
+      ? { components: identities(draft.components, latest.components) }
+      : {}),
+    ...(graph
+      ? {
+          engineering: {
+            ...graph,
+            totals: graph.totals.map((t) => ({
+              ...t,
+              ingredient_id: remap.get(t.ingredient_id) ?? t.ingredient_id,
+            })),
+            actions: graph.actions.map((a) => ({
+              ...a,
+              step_id: remap.get(a.step_id) ?? a.step_id,
+              inputs: a.inputs.map((i) =>
+                i.source === "ingredient"
+                  ? { ...i, source_id: remap.get(i.source_id) ?? i.source_id }
+                  : i,
+              ),
+            })),
+          },
+        }
+      : {}),
     ingredient_groups: ingredients.groups,
     instruction_groups: steps.groups,
     ingredients: ingredients.lines,
@@ -210,15 +270,36 @@ export function reconcileDraftWithLatest(
   });
 }
 /** Gives a draft's new outputs and uses the identities an earlier send of it was saved under. */
-export function adoptIdentities(draft: Document, sent: Document, saved: Document): Document {
-  const adopt = <T extends { id: string }>(entries: T[], asked: T[] = [], stored: T[] = []) => {
+export function adoptIdentities(
+  draft: Document,
+  sent: Document,
+  saved: Document,
+): Document {
+  const adopt = <T extends { id: string }>(
+    entries: T[],
+    asked: T[] = [],
+    stored: T[] = [],
+  ) => {
     const names = new Map(asked.map((entry, i) => [entry.id, stored[i]?.id]));
-    return entries.map(entry => ({ ...entry, id: names.get(entry.id) ?? entry.id }));
+    return entries.map((entry) => ({
+      ...entry,
+      id: names.get(entry.id) ?? entry.id,
+    }));
   };
   return {
     ...draft,
-    ...(draft.outputs ? { outputs: adopt(draft.outputs, sent.outputs, saved.outputs) } : {}),
-    ...(draft.components ? { components: adopt(draft.components, sent.components, saved.components) } : {}),
+    ...(draft.outputs
+      ? { outputs: adopt(draft.outputs, sent.outputs, saved.outputs) }
+      : {}),
+    ...(draft.components
+      ? {
+          components: adopt(
+            draft.components,
+            sent.components,
+            saved.components,
+          ),
+        }
+      : {}),
   };
 }
 
@@ -259,17 +340,23 @@ export class SessionChangedError extends Error {
  */
 export async function sessionFetch(
   path: string,
-  init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {},
+  init: Omit<RequestInit, "headers"> & {
+    headers?: Record<string, string>;
+  } = {},
   read = (response: Response) => response.json(),
 ) {
   const token = sessionStorage.getItem("platform-token");
   const requireSameSession = () => {
-    if (token !== sessionStorage.getItem("platform-token")) throw new SessionChangedError();
+    if (token !== sessionStorage.getItem("platform-token"))
+      throw new SessionChangedError();
   };
   try {
     const response = await fetch("/api" + path, {
       ...init,
-      headers: { ...init.headers, ...(token ? { Authorization: "Bearer " + token } : {}) },
+      headers: {
+        ...init.headers,
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+      },
     });
     const data = await read(response);
     requireSameSession();
@@ -300,7 +387,9 @@ export async function request<T>(
 
 /** A stored image. `<img src>` cannot send the session token. */
 export async function requestImage(path: string): Promise<Blob> {
-  const { response, data } = await sessionFetch(path, {}, response => response.ok ? response.blob() : response.json());
+  const { response, data } = await sessionFetch(path, {}, (response) =>
+    response.ok ? response.blob() : response.json(),
+  );
   if (!response.ok) throw refusal(response, data);
   return data as Blob;
 }
@@ -311,7 +400,9 @@ export function refusal(response: Response, data: { detail?: unknown }) {
   return new RequestError(
     message === "Recipe changed"
       ? "This recipe changed. Your edits are preserved. Reopen the latest version to continue."
-      : typeof message === "string" ? message : "Request failed",
+      : typeof message === "string"
+        ? message
+        : "Request failed",
     response.status,
     detail,
   );

@@ -218,8 +218,7 @@ export function InterchangePanel<TRecipe>({
 
   function handleDownload() {
     const ext = format === "yaml" ? "yaml" : "json";
-    const mime =
-      format === "yaml" ? "application/x-yaml" : "application/json";
+    const mime = format === "yaml" ? "application/x-yaml" : "application/json";
     const slug = (recipeTitle || "recipe")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
@@ -336,7 +335,10 @@ export function InterchangePanel<TRecipe>({
       )}
 
       {!!preview?.broken_links?.length && (
-        <section aria-label="Links this edit breaks" className="interchange-conflict">
+        <section
+          aria-label="Links this edit breaks"
+          className="interchange-conflict"
+        >
           <strong>Links this edit breaks</strong>
           <ul>
             {preview.broken_links.map((link, index) => (
@@ -349,8 +351,12 @@ export function InterchangePanel<TRecipe>({
       {preview?.valid && preview.summary && (
         <div role="status" className="interchange-preview">
           <strong>Preview ready: {preview.summary.title}</strong>
-          {!!preview.summary.unlinked_components_count &&
-            <p>Linked recipes to relink after saving: {preview.summary.unlinked_components_count}</p>}
+          {!!preview.summary.unlinked_components_count && (
+            <p>
+              Linked recipes to relink after saving:{" "}
+              {preview.summary.unlinked_components_count}
+            </p>
+          )}
           {isEditSummary(preview.summary) ? (
             <ul>
               <li>

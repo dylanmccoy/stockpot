@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
+import {
+  readPrivateDraft,
+  removePrivateDraft,
+  writePrivateDraft,
+} from "./draftStorage";
 import { IngredientReview } from "./IngredientReview";
 import { LocalCheckPanel } from "./LocalCheckPanel";
 import {
@@ -16,7 +20,11 @@ import {
 type PendingCorrection = { id: string; revision: string; document: Document };
 type CachedImport = { document: Document; pending: PendingCorrection | null };
 
-type ImportItem = { id: string; title?: string; state: "review" | "approved" | "rejected" };
+type ImportItem = {
+  id: string;
+  title?: string;
+  state: "review" | "approved" | "rejected";
+};
 type ImportDraft = ImportItem & {
   revision: string;
   recipe_id: string | null;
@@ -34,7 +42,14 @@ type ImportDraft = ImportItem & {
     warnings: string[];
     selected?: number;
     recheck_of?: string;
-    candidates?: Array<{ title: string; conflicts?: Array<{ field: string; visible: string[]; structured: string[] }> }>;
+    candidates?: Array<{
+      title: string;
+      conflicts?: Array<{
+        field: string;
+        visible: string[];
+        structured: string[];
+      }>;
+    }>;
   };
 };
 
@@ -66,39 +81,75 @@ export function ImportWorkspace({
   const [latest, setLatest] = useState<ImportDraft | null>(null);
   const [token] = useState(() => sessionStorage.getItem("platform-token"));
   function requireCurrentSession() {
-    if (token !== sessionStorage.getItem("platform-token")) throw new Error("Sign-in changed.");
+    if (token !== sessionStorage.getItem("platform-token"))
+      throw new Error("Sign-in changed.");
   }
-  const adopt = useCallback(async (value: ImportDraft) => {
-    const scope = "import:" + value.id;
-    const cached = value.state === "review" ? readPrivateDraft<CachedImport>(scope, value.revision, token) : null;
-    pending.current = cached?.value.pending ?? null;
-    if (cached && cached.revision !== value.revision && pending.current) {
-      const sent = pending.current;
-      try {
-        const receipt = await request<ImportDraft>("/imports/" + value.id, "PUT", {
-          operation_id: sent.id, revision: sent.revision, document: sent.document,
-        });
-        if (token !== sessionStorage.getItem("platform-token")) return;
-        if (receipt.revision === value.revision &&
-            JSON.stringify(canonicalizeDraftGroups(cached.value.document)) === JSON.stringify(sent.document)) {
-          removePrivateDraft(scope, cached.revision);
-          pending.current = null;
-          setDraft(value); setDocument(value.document); setLatest(null);
-          return;
+  const adopt = useCallback(
+    async (value: ImportDraft) => {
+      const scope = "import:" + value.id;
+      const cached =
+        value.state === "review"
+          ? readPrivateDraft<CachedImport>(scope, value.revision, token)
+          : null;
+      pending.current = cached?.value.pending ?? null;
+      if (cached && cached.revision !== value.revision && pending.current) {
+        const sent = pending.current;
+        try {
+          const receipt = await request<ImportDraft>(
+            "/imports/" + value.id,
+            "PUT",
+            {
+              operation_id: sent.id,
+              revision: sent.revision,
+              document: sent.document,
+            },
+          );
+          if (token !== sessionStorage.getItem("platform-token")) return;
+          if (
+            receipt.revision === value.revision &&
+            JSON.stringify(canonicalizeDraftGroups(cached.value.document)) ===
+              JSON.stringify(sent.document)
+          ) {
+            removePrivateDraft(scope, cached.revision);
+            pending.current = null;
+            setDraft(value);
+            setDocument(value.document);
+            setLatest(null);
+            return;
+          }
+        } catch {
+          /* The latest review still needs an explicit comparison. */
         }
-      } catch { /* The latest review still needs an explicit comparison. */ }
-      pending.current = null;
-    }
-    if (token !== sessionStorage.getItem("platform-token")) return;
-    setDraft(cached ? { ...value, revision: cached.revision } : value);
-    setDocument(cached?.value.document ?? value.document);
-    setLatest(cached && cached.revision !== value.revision ? value : null);
-  }, [token]);
+        pending.current = null;
+      }
+      if (token !== sessionStorage.getItem("platform-token")) return;
+      setDraft(cached ? { ...value, revision: cached.revision } : value);
+      setDocument(cached?.value.document ?? value.document);
+      setLatest(cached && cached.revision !== value.revision ? value : null);
+    },
+    [token],
+  );
   useEffect(() => {
-    if (!token || token !== sessionStorage.getItem("platform-token") || !draft || !document || draft.state !== "review") return;
+    if (
+      !token ||
+      token !== sessionStorage.getItem("platform-token") ||
+      !draft ||
+      !document ||
+      draft.state !== "review"
+    )
+      return;
     const scope = "import:" + draft.id;
-    if (JSON.stringify(document) === JSON.stringify(draft.document) && !latest && !pending.current) removePrivateDraft(scope, draft.revision);
-    else writePrivateDraft(scope, draft.revision, token, { document, pending: pending.current });
+    if (
+      JSON.stringify(document) === JSON.stringify(draft.document) &&
+      !latest &&
+      !pending.current
+    )
+      removePrivateDraft(scope, draft.revision);
+    else
+      writePrivateDraft(scope, draft.revision, token, {
+        document,
+        pending: pending.current,
+      });
   }, [draft, document, latest, token]);
 
   function key(signature: string) {
@@ -158,10 +209,15 @@ export function ImportWorkspace({
     let active = true;
     const id = draft?.evidence.recheck_of;
     setPrevious(null);
-    if (id) request<ImportDraft>("/imports/" + id).then((value) => {
-      if (active) setPrevious(value);
-    }).catch(() => {});
-    return () => { active = false; };
+    if (id)
+      request<ImportDraft>("/imports/" + id)
+        .then((value) => {
+          if (active) setPrevious(value);
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [draft?.evidence.recheck_of]);
   async function capture() {
     const body = file ?? new Blob([source], { type: format });
@@ -210,7 +266,11 @@ export function ImportWorkspace({
     const { response, data: result } = await sessionFetch("/imports/url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: url.trim(), operation_id: key(signature), decision }),
+      body: JSON.stringify({
+        url: url.trim(),
+        operation_id: key(signature),
+        decision,
+      }),
     });
     if (response.status === 409 && Array.isArray(result.detail?.matches)) {
       setMatches(result.detail.matches);
@@ -218,8 +278,12 @@ export function ImportWorkspace({
     }
     if (!response.ok) {
       setMatches([]);
-      throw new Error(typeof result.detail === "string" ? result.detail :
-        result.detail?.message ?? "URL import failed. Paste the page instead.");
+      throw new Error(
+        typeof result.detail === "string"
+          ? result.detail
+          : (result.detail?.message ??
+              "URL import failed. Paste the page instead."),
+      );
     }
     keys.current.delete(signature);
     setMatches([]);
@@ -231,39 +295,73 @@ export function ImportWorkspace({
   }
   async function persist() {
     if (window.document.querySelector("[data-ingredient-review-open]")) {
-      throw new Error("Apply or cancel the open ingredient review before saving.");
+      throw new Error(
+        "Apply or cancel the open ingredient review before saving.",
+      );
     }
     if (!draft || !document) throw new Error("No draft");
-    if (latest) throw new Error("Review the latest revision before saving your edits.");
+    if (latest)
+      throw new Error("Review the latest revision before saving your edits.");
     const normalizedDocument = canonicalizeDraftGroups(document);
-    if (!pending.current && JSON.stringify(normalizedDocument) === JSON.stringify(draft.document))
+    if (
+      !pending.current &&
+      JSON.stringify(normalizedDocument) === JSON.stringify(draft.document)
+    )
       return draft;
     if (!pending.current || pending.current.revision !== draft.revision) {
-      const signature = JSON.stringify(["edit", draft.id, draft.revision, normalizedDocument]);
-      pending.current = { id: key(signature), revision: draft.revision, document: normalizedDocument };
+      const signature = JSON.stringify([
+        "edit",
+        draft.id,
+        draft.revision,
+        normalizedDocument,
+      ]);
+      pending.current = {
+        id: key(signature),
+        revision: draft.revision,
+        document: normalizedDocument,
+      };
     }
     const sent = pending.current;
-    writePrivateDraft("import:" + draft.id, draft.revision, token, { document, pending: sent });
+    writePrivateDraft("import:" + draft.id, draft.revision, token, {
+      document,
+      pending: sent,
+    });
     try {
       const result = await request<ImportDraft>("/imports/" + draft.id, "PUT", {
-        operation_id: sent.id, revision: sent.revision, document: sent.document,
+        operation_id: sent.id,
+        revision: sent.revision,
+        document: sent.document,
       });
       requireCurrentSession();
       removePrivateDraft("import:" + draft.id, draft.revision);
       pending.current = null;
       setDraft(result);
-      if (JSON.stringify(normalizedDocument) !== JSON.stringify(sent.document)) {
+      if (
+        JSON.stringify(normalizedDocument) !== JSON.stringify(sent.document)
+      ) {
         setLatest(result);
-        throw new Error("The previous correction was saved. Review the latest revision before saving further edits.");
+        throw new Error(
+          "The previous correction was saved. Review the latest revision before saving further edits.",
+        );
       }
       setDocument(result.document);
       return result;
     } catch (e) {
       requireCurrentSession();
-      if (e instanceof RequestError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
+      if (
+        e instanceof RequestError &&
+        e.status >= 400 &&
+        e.status < 500 &&
+        e.status !== 408 &&
+        e.status !== 429
+      ) {
         pending.current = null;
-        writePrivateDraft("import:" + draft.id, draft.revision, token, { document, pending: null });
-        if (e.status === 409) setLatest(await request<ImportDraft>("/imports/" + draft.id));
+        writePrivateDraft("import:" + draft.id, draft.revision, token, {
+          document,
+          pending: null,
+        });
+        if (e.status === 409)
+          setLatest(await request<ImportDraft>("/imports/" + draft.id));
       }
       throw e;
     }
@@ -281,7 +379,9 @@ export function ImportWorkspace({
             JSON.stringify([kind, current.id, current.revision]),
           ),
           revision: current.revision,
-          ...(kind === "approve" ? { reviewed_conflicts: reviewedConflicts } : {}),
+          ...(kind === "approve"
+            ? { reviewed_conflicts: reviewedConflicts }
+            : {}),
         },
       );
     } catch (e) {
@@ -312,36 +412,63 @@ export function ImportWorkspace({
     <fieldset disabled={busy}>
       <legend>Import recipe</legend>
       {error && <p role="alert">{error}</p>}
-      <p role="status">{matches.length ? "Previously imported source found." : ""}</p>
+      <p role="status">
+        {matches.length ? "Previously imported source found." : ""}
+      </p>
       <button type="button" onClick={onClose}>
         Back to library
       </button>
       {!draft ? (
         <>
-          <form onSubmit={(e) => {
-            e.preventDefault();
-            void run(() => captureUrl());
-          }}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(() => captureUrl());
+            }}
+          >
             <label>
               Public recipe URL
-              <input type="url" required value={url} onChange={(e) => {
-                setUrl(e.target.value);
-                setMatches([]);
-              }} />
+              <input
+                type="url"
+                required
+                value={url}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  setMatches([]);
+                }}
+              />
             </label>
             <button>Fetch URL for review</button>
           </form>
           {!!matches.length && (
             <section aria-label="Previously imported source">
               <h3>This source was imported before</h3>
-              <p>Open an existing import, fetch a fresh review, or intentionally create a copy. Existing recipes stay unchanged.</p>
+              <p>
+                Open an existing import, fetch a fresh review, or intentionally
+                create a copy. Existing recipes stay unchanged.
+              </p>
               {matches.map((item) => (
-                <button key={item.id} type="button" onClick={() => void run(() => open(item.id))}>
-                  Open existing import {item.title ?? item.id.slice(0, 8)} · {item.state}
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => void run(() => open(item.id))}
+                >
+                  Open existing import {item.title ?? item.id.slice(0, 8)} ·{" "}
+                  {item.state}
                 </button>
               ))}
-              <button type="button" onClick={() => void run(() => captureUrl("recheck"))}>Recheck source</button>
-              <button type="button" onClick={() => void run(() => captureUrl("copy"))}>Import intentional copy</button>
+              <button
+                type="button"
+                onClick={() => void run(() => captureUrl("recheck"))}
+              >
+                Recheck source
+              </button>
+              <button
+                type="button"
+                onClick={() => void run(() => captureUrl("copy"))}
+              >
+                Import intentional copy
+              </button>
             </section>
           )}
           <form
@@ -414,9 +541,20 @@ export function ImportWorkspace({
           {previous && (
             <section aria-label="Previous source review">
               <h3>Previous review · {previous.document.title}</h3>
-              <ul>{previous.document.ingredients.map((line, i) => <li key={i}>{line.text}</li>)}</ul>
-              <ol>{previous.document.steps.map((line, i) => <li key={i}>{line.text}</li>)}</ol>
-              <p>This fresh review leaves the previous recipe unchanged. Saving creates a separate recipe.</p>
+              <ul>
+                {previous.document.ingredients.map((line, i) => (
+                  <li key={i}>{line.text}</li>
+                ))}
+              </ul>
+              <ol>
+                {previous.document.steps.map((line, i) => (
+                  <li key={i}>{line.text}</li>
+                ))}
+              </ol>
+              <p>
+                This fresh review leaves the previous recipe unchanged. Saving
+                creates a separate recipe.
+              </p>
             </section>
           )}
           <p className="source-digest">Source digest · {draft.source.digest}</p>
@@ -425,37 +563,72 @@ export function ImportWorkspace({
             <section aria-label="Recipe candidates">
               <h3>Recipes in this source</h3>
               {draft.evidence.candidates?.map((candidate, index) => (
-                <button key={index} type="button" disabled={index === draft.evidence.selected}
-                  onClick={() => void run(async () => {
-                    const current = await persist();
-                    const selected = await request<ImportDraft>("/imports/" + current.id + "/candidate", "POST", {
-                      operation_id: crypto.randomUUID(), revision: current.revision, index,
-                    }).catch(async (e: unknown) => {
-                      if (e instanceof RequestError && e.status === 409)
-                        setLatest(await request<ImportDraft>("/imports/" + current.id));
-                      throw e;
-                    });
-                    pending.current = null;
-                    setDraft(selected);
-                    setDocument(selected.document);
-                    setReviewedConflicts(false);
-                    setLatest(null);
-                  })}>{candidate.title}</button>
+                <button
+                  key={index}
+                  type="button"
+                  disabled={index === draft.evidence.selected}
+                  onClick={() =>
+                    void run(async () => {
+                      const current = await persist();
+                      const selected = await request<ImportDraft>(
+                        "/imports/" + current.id + "/candidate",
+                        "POST",
+                        {
+                          operation_id: crypto.randomUUID(),
+                          revision: current.revision,
+                          index,
+                        },
+                      ).catch(async (e: unknown) => {
+                        if (e instanceof RequestError && e.status === 409)
+                          setLatest(
+                            await request<ImportDraft>(
+                              "/imports/" + current.id,
+                            ),
+                          );
+                        throw e;
+                      });
+                      pending.current = null;
+                      setDraft(selected);
+                      setDocument(selected.document);
+                      setReviewedConflicts(false);
+                      setLatest(null);
+                    })
+                  }
+                >
+                  {candidate.title}
+                </button>
               ))}
             </section>
           )}
-          {!!draft.evidence.candidates?.[draft.evidence.selected ?? 0]?.conflicts?.length && (
+          {!!draft.evidence.candidates?.[draft.evidence.selected ?? 0]
+            ?.conflicts?.length && (
             <section aria-label="Conflicting source evidence">
               <h3>Conflicting source evidence</h3>
-              {draft.evidence.candidates[draft.evidence.selected ?? 0].conflicts?.map((conflict) => (
+              {draft.evidence.candidates[
+                draft.evidence.selected ?? 0
+              ].conflicts?.map((conflict) => (
                 <div key={conflict.field}>
                   <h4>{conflict.field}</h4>
-                  <p>Visible source</p><ol>{conflict.visible.map((line, i) => <li key={i}>{line}</li>)}</ol>
-                  <p>Structured source</p><ol>{conflict.structured.map((line, i) => <li key={i}>{line}</li>)}</ol>
+                  <p>Visible source</p>
+                  <ol>
+                    {conflict.visible.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ol>
+                  <p>Structured source</p>
+                  <ol>
+                    {conflict.structured.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ol>
                 </div>
               ))}
-              <label><input type="checkbox" checked={reviewedConflicts}
-                onChange={(e) => setReviewedConflicts(e.target.checked)} />
+              <label>
+                <input
+                  type="checkbox"
+                  checked={reviewedConflicts}
+                  onChange={(e) => setReviewedConflicts(e.target.checked)}
+                />
                 I reviewed the conflicting source evidence
               </label>
             </section>
@@ -498,12 +671,21 @@ export function ImportWorkspace({
               })}
             </ol>
           </details>
-          <LocalCheckPanel key={draft.id} importId={draft.id}
-            revision={draft.revision} importState={draft.state} />
+          <LocalCheckPanel
+            key={draft.id}
+            importId={draft.id}
+            revision={draft.revision}
+            importState={draft.state}
+          />
           {draft.state !== "review" && (
             <section aria-label="Reviewed interpretation">
               <h3>Reviewed interpretation</h3>
-              {draft.recipe_removed && <p role="status">The saved recipe was permanently removed. Source evidence remains available.</p>}
+              {draft.recipe_removed && (
+                <p role="status">
+                  The saved recipe was permanently removed. Source evidence
+                  remains available.
+                </p>
+              )}
               {!draft.document.steps.length && (
                 <p role="status">Incomplete recipe · Steps are missing.</p>
               )}
@@ -515,9 +697,20 @@ export function ImportWorkspace({
                     <li key={l.id}>
                       {label && <strong>{label} · </strong>}
                       {l.text}
-                      {(l.interpretation?.needs_review || (l.interpretation?.source_text && l.interpretation.source_text !== l.text)) &&
-                        <span className="unresolved-tag"> (interpretation needs review)</span>}
-                      {!!l.interpretation?.unresolved.length && <span className="unresolved-tag"> (partial interpretation)</span>}
+                      {(l.interpretation?.needs_review ||
+                        (l.interpretation?.source_text &&
+                          l.interpretation.source_text !== l.text)) && (
+                        <span className="unresolved-tag">
+                          {" "}
+                          (interpretation needs review)
+                        </span>
+                      )}
+                      {!!l.interpretation?.unresolved.length && (
+                        <span className="unresolved-tag">
+                          {" "}
+                          (partial interpretation)
+                        </span>
+                      )}
                     </li>
                   );
                 })}
@@ -595,14 +788,33 @@ export function ImportWorkspace({
                           }
                         />
                       </label>
-                      {field === "ingredients" && <IngredientReview line={line} onApply={interpretation =>
-                        setDocument({ ...document, ingredients: document.ingredients.map((item, i) => i === index ? { ...item, interpretation } : item) })
-                      } />}
+                      {field === "ingredients" && (
+                        <IngredientReview
+                          line={line}
+                          onApply={(interpretation) =>
+                            setDocument({
+                              ...document,
+                              ingredients: document.ingredients.map(
+                                (item, i) =>
+                                  i === index
+                                    ? { ...item, interpretation }
+                                    : item,
+                              ),
+                            })
+                          }
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => {
-                          if (window.document.querySelector("[data-ingredient-review-open]")) {
-                            setError("Apply or cancel the open ingredient review before removing lines.");
+                          if (
+                            window.document.querySelector(
+                              "[data-ingredient-review-open]",
+                            )
+                          ) {
+                            setError(
+                              "Apply or cancel the open ingredient review before removing lines.",
+                            );
                             return;
                           }
                           setDocument({
@@ -687,7 +899,10 @@ export function ImportWorkspace({
                       <button
                         type="button"
                         onClick={() => {
-                          removePrivateDraft("import:" + draft.id, draft.revision);
+                          removePrivateDraft(
+                            "import:" + draft.id,
+                            draft.revision,
+                          );
                           pending.current = null;
                           setDraft(latest);
                           setDocument(

@@ -1,27 +1,46 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { type Recipe } from "./api";
 import type { Conversion } from "./ConversionReview";
-import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
+import {
+  readPrivateDraft,
+  removePrivateDraft,
+  writePrivateDraft,
+} from "./draftStorage";
 import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
 import "./PromptExchangePanel.css";
 
 /** The server's own size limit reports no path, so a larger paste is refused here. */
 const MAX_BYTES = 256_000;
 const REMOVED: Record<string, string> = {
-  email: "email address", phone: "phone number", secret_assignment: "password or key",
-  bearer_token: "access token", credential_url: "password in a link", secret_query: "key in a link",
+  email: "email address",
+  phone: "phone number",
+  secret_assignment: "password or key",
+  bearer_token: "access token",
+  credential_url: "password in a link",
+  secret_query: "key in a link",
   private_key: "private key",
 };
 
 type Format = "yaml" | "json";
 type Preview = {
-  base_revision: string; redacted_prompt: string; prompt_sha256: string; prompt_version: string;
+  base_revision: string;
+  redacted_prompt: string;
+  prompt_sha256: string;
+  prompt_version: string;
   redactions: Array<{ path: string; categories: string[]; count: number }>;
 };
 type Exchange = {
-  id: string; purpose: "engineering" | null; base_revision: string; stale: boolean; state: string;
-  draft_response: string | null; draft_format: Format | null; response_digest: string | null;
-  conversion_id: string | null; prompt_sha256: string; created_at: string;
+  id: string;
+  purpose: "engineering" | null;
+  base_revision: string;
+  stale: boolean;
+  state: string;
+  draft_response: string | null;
+  draft_format: Format | null;
+  response_digest: string | null;
+  conversion_id: string | null;
+  prompt_sha256: string;
+  created_at: string;
 };
 type Checked = {
   valid: boolean;
@@ -34,25 +53,46 @@ type Checked = {
 /** "steps[0].text" reads as "Step 1". */
 function place(path: string) {
   const line = path.match(/^(steps|ingredients)\[(\d+)\]/);
-  if (line) return (line[1] === "steps" ? "Step " : "Ingredient ") + (Number(line[2]) + 1);
+  if (line)
+    return (
+      (line[1] === "steps" ? "Step " : "Ingredient ") + (Number(line[2]) + 1)
+    );
   if (path === "instructions") return "Your instructions";
   return path === "title" ? "Title" : path;
 }
 
-const unfinished = (item: Exchange) => item.purpose === "engineering" && !item.conversion_id
-  && (item.state === "exported" || item.state === "validated");
+const unfinished = (item: Exchange) =>
+  item.purpose === "engineering" &&
+  !item.conversion_id &&
+  (item.state === "exported" || item.state === "validated");
 
-export function RelinkWarnings({ uses }: { uses?: Array<{ id: string; label: string }> }) {
+export function RelinkWarnings({
+  uses,
+}: {
+  uses?: Array<{ id: string; label: string }>;
+}) {
   if (!uses?.length) return null;
-  return <section aria-label="Links to repair">
-    <h4>Warning: links to repair</h4>
-    <ul>{uses.map(use => <li key={use.id}>{use.label} needs relinking.</li>)}</ul>
-  </section>;
+  return (
+    <section aria-label="Links to repair">
+      <h4>Warning: links to repair</h4>
+      <ul>
+        {uses.map((use) => (
+          <li key={use.id}>{use.label} needs relinking.</li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 /** Carry a prompt to an outside tool by hand and bring its answer back. Nothing is sent for you. */
-export function PromptExchangePanel({ recipe, onOpened, onUnauthorized }: {
-  recipe: Recipe; onOpened: (review: Conversion) => void; onUnauthorized: () => void;
+export function PromptExchangePanel({
+  recipe,
+  onOpened,
+  onUnauthorized,
+}: {
+  recipe: Recipe;
+  onOpened: (review: Conversion) => void;
+  onUnauthorized: () => void;
 }) {
   const { send, write, mounted } = useGuardedRequest(onUnauthorized);
   const token = sessionStorage.getItem("platform-token");
@@ -61,14 +101,21 @@ export function PromptExchangePanel({ recipe, onOpened, onUnauthorized }: {
     const found = readPrivateDraft<T>(scope, name, token);
     return found?.revision === name ? found.value : null;
   };
-  const [instructions, setInstructions] = useState(() => cached<string>("instructions") ?? "");
+  const [instructions, setInstructions] = useState(
+    () => cached<string>("instructions") ?? "",
+  );
   const [preview, setPreview] = useState<Preview | null>(null);
   const [read, setRead] = useState(false);
   const [released, setReleased] = useState<string | null>(null);
   const [manualCopy, setManualCopy] = useState(false);
   const [exchange, setExchange] = useState<Exchange | null>(null);
-  const [response, setResponse] = useState(() => cached<{ text: string; format: Format }>("response")
-    ?? { text: "", format: "yaml" as Format });
+  const [response, setResponse] = useState(
+    () =>
+      cached<{ text: string; format: Format }>("response") ?? {
+        text: "",
+        format: "yaml" as Format,
+      },
+  );
   const [checked, setChecked] = useState<Checked | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -78,28 +125,40 @@ export function PromptExchangePanel({ recipe, onOpened, onUnauthorized }: {
   async function run(action: () => Promise<void>) {
     if (running.current) return;
     running.current = true;
-    setBusy(true); setError(""); setStatus("");
-    try { await action(); }
-    catch (e) {
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      await action();
+    } catch (e) {
       if (!mounted.current) return;
       setError(e instanceof Error ? e.message : "Request failed");
       // The recipe moved on: reload so the exchange is shown as stale with its response kept.
-      if (refusedDetail(e)?.current_revision) await load().catch(() => undefined);
-    }
-    finally {
+      if (refusedDetail(e)?.current_revision)
+        await load().catch(() => undefined);
+    } finally {
       running.current = false;
       if (mounted.current) setBusy(false);
     }
   }
 
   async function load() {
-    const items = await send<Exchange[]>(`/recipes/${recipe.id}/prompt-exchanges`);
+    const items = await send<Exchange[]>(
+      `/recipes/${recipe.id}/prompt-exchanges`,
+    );
     if (!items) return;
     const found = items.find(unfinished) ?? null;
     setExchange(found);
     if (found?.draft_response) {
       // Text typed here and not yet checked wins over the saved answer.
-      setResponse(current => current.text ? current : { text: found.draft_response!, format: found.draft_format ?? "yaml" });
+      setResponse((current) =>
+        current.text
+          ? current
+          : {
+              text: found.draft_response!,
+              format: found.draft_format ?? "yaml",
+            },
+      );
     }
   }
 
@@ -110,7 +169,8 @@ export function PromptExchangePanel({ recipe, onOpened, onUnauthorized }: {
   }, [recipe.id]);
 
   useEffect(() => {
-    if (instructions) writePrivateDraft(scope, "instructions", token, instructions);
+    if (instructions)
+      writePrivateDraft(scope, "instructions", token, instructions);
     else removePrivateDraft(scope, "instructions");
   }, [instructions, scope, token]);
 
@@ -120,21 +180,33 @@ export function PromptExchangePanel({ recipe, onOpened, onUnauthorized }: {
   }, [response, scope, token]);
 
   function forgetPreview() {
-    setPreview(null); setRead(false); setReleased(null); setManualCopy(false);
+    setPreview(null);
+    setRead(false);
+    setReleased(null);
+    setManualCopy(false);
   }
 
   async function show() {
     forgetPreview();
-    const next = await send<Preview>(`/recipes/${recipe.id}/prompt-exchanges/preview`, "POST",
-      { purpose: "engineering", instructions });
+    const next = await send<Preview>(
+      `/recipes/${recipe.id}/prompt-exchanges/preview`,
+      "POST",
+      { purpose: "engineering", instructions },
+    );
     if (next) setPreview(next);
   }
 
   async function release() {
-    const next = await write<Exchange & { redacted_prompt: string }>(`/recipes/${recipe.id}/prompt-exchanges`, "POST", {
-      purpose: "engineering", instructions,
-      base_revision: preview!.base_revision, prompt_sha256: preview!.prompt_sha256,
-    });
+    const next = await write<Exchange & { redacted_prompt: string }>(
+      `/recipes/${recipe.id}/prompt-exchanges`,
+      "POST",
+      {
+        purpose: "engineering",
+        instructions,
+        base_revision: preview!.base_revision,
+        prompt_sha256: preview!.prompt_sha256,
+      },
+    );
     if (!next) return;
     setReleased(next.redacted_prompt);
     setExchange(next);
@@ -144,15 +216,27 @@ export function PromptExchangePanel({ recipe, onOpened, onUnauthorized }: {
 
   /** Called straight from the click, which keeps the browser's clipboard permission. */
   function copy() {
-    setStatus(""); setError("");
-    const refused = () => { setManualCopy(true); setError("The browser refused the clipboard. Copy the text below by hand."); };
+    setStatus("");
+    setError("");
+    const refused = () => {
+      setManualCopy(true);
+      setError(
+        "The browser refused the clipboard. Copy the text below by hand.",
+      );
+    };
     try {
-      void navigator.clipboard.writeText(released!).then(() => setStatus("Prompt copied."), refused);
-    } catch { refused(); }
+      void navigator.clipboard
+        .writeText(released!)
+        .then(() => setStatus("Prompt copied."), refused);
+    } catch {
+      refused();
+    }
   }
 
   function download() {
-    const url = URL.createObjectURL(new Blob([released!], { type: "text/plain" }));
+    const url = URL.createObjectURL(
+      new Blob([released!], { type: "text/plain" }),
+    );
     const link = document.createElement("a");
     link.href = url;
     link.download = "stockpot-prompt.txt";
@@ -165,104 +249,257 @@ export function PromptExchangePanel({ recipe, onOpened, onUnauthorized }: {
     event.target.value = "";
     if (!file) return;
     setError("");
-    if (file.size > MAX_BYTES) return setError("That file is larger than 256,000 bytes.");
+    if (file.size > MAX_BYTES)
+      return setError("That file is larger than 256,000 bytes.");
     const text = await file.text();
-    if (mounted.current) setResponse({ text, format: /\.json$/i.test(file.name) ? "json" : "yaml" });
+    if (mounted.current)
+      setResponse({
+        text,
+        format: /\.json$/i.test(file.name) ? "json" : "yaml",
+      });
     setChecked(null);
   }
 
   async function check() {
     if (new TextEncoder().encode(response.text).length > MAX_BYTES) {
-      setError("The response is larger than 256,000 bytes. Shorten it before checking.");
+      setError(
+        "The response is larger than 256,000 bytes. Shorten it before checking.",
+      );
       return;
     }
-    const result = await send<Checked>(`/prompt-exchanges/${exchange!.id}/validate`, "POST",
-      { format: response.format, response: response.text, prompt_sha256: exchange!.prompt_sha256 });
+    const result = await send<Checked>(
+      `/prompt-exchanges/${exchange!.id}/validate`,
+      "POST",
+      {
+        format: response.format,
+        response: response.text,
+        prompt_sha256: exchange!.prompt_sha256,
+      },
+    );
     if (!result) return;
     setChecked(result);
     setExchange(result.exchange);
   }
 
   async function openReview() {
-    const review = await write<Conversion>(`/recipes/${recipe.id}/conversions`, "POST", {
-      base_revision: exchange!.base_revision, exchange_id: exchange!.id,
-      response_digest: exchange!.response_digest, passages: [],
-    });
+    const review = await write<Conversion>(
+      `/recipes/${recipe.id}/conversions`,
+      "POST",
+      {
+        base_revision: exchange!.base_revision,
+        exchange_id: exchange!.id,
+        response_digest: exchange!.response_digest,
+        passages: [],
+      },
+    );
     if (!review) return;
     removePrivateDraft(scope, "response");
     removePrivateDraft(scope, "instructions");
     onOpened(review);
   }
 
-  const answered = !!exchange && exchange.draft_response === response.text && exchange.draft_format === response.format;
-  const whyNot = !exchange ? "" : exchange.stale
-    ? "The recipe changed after this prompt was exported. Your response is kept. Export a new prompt to use it."
-    : exchange.state !== "validated" || !answered ? "Check this response before opening its review." : "";
+  const answered =
+    !!exchange &&
+    exchange.draft_response === response.text &&
+    exchange.draft_format === response.format;
+  const whyNot = !exchange
+    ? ""
+    : exchange.stale
+      ? "The recipe changed after this prompt was exported. Your response is kept. Export a new prompt to use it."
+      : exchange.state !== "validated" || !answered
+        ? "Check this response before opening its review."
+        : "";
 
-  return <section aria-label="Prompt exchange" className="prompt-exchange">
-    <h3>Use an outside tool by hand</h3>
-    <p>Destination: manual. You copy the prompt into a tool you choose and paste its answer back. Stockpot sends nothing.</p>
-    <p>Expected answer: an Interchange v1 recipe in YAML or JSON with an engineering graph.</p>
-    <p>An exported prompt keeps this recipe from being permanently removed.</p>
-    {error && <p role="alert">{error}</p>}
-    {status && <p role="status">{status}</p>}
-    <fieldset disabled={busy} className="session">
-      <label>Instructions for the tool (optional)
-        <textarea maxLength={2000} value={instructions}
-          onChange={e => { setInstructions(e.target.value); forgetPreview(); }} />
-      </label>
-      <button type="button" onClick={() => void run(show)}>Preview prompt</button>
-      {preview && <div role="group" aria-label="Prompt preview">
-        <h4>Removed before export</h4>
-        {preview.redactions.length
-          ? <ul>{preview.redactions.map(item => <li key={item.path}>
-            {place(item.path)}: {item.categories.map(name => REMOVED[name] ?? name).join(", ")} ({item.count})
-          </li>)}</ul>
-          : <p>Nothing matched the removal patterns. Names and private notes are not detected.</p>}
-        <h4>Exact prompt</h4>
-        <pre className="prompt-text" tabIndex={0} aria-label="Exact prompt">{preview.redacted_prompt}</pre>
-        {released === null ? <>
-          <label><input type="checkbox" checked={read} onChange={e => setRead(e.target.checked)} />
-            I read the free text and it holds nothing private</label>
-          <button type="button" disabled={!read} onClick={() => void run(release)}>Export prompt</button>
-          <button type="button" onClick={forgetPreview}>Cancel export</button>
-          {!read && <p>Copy and download become available after you confirm and export.</p>}
-        </> : <>
-          <button type="button" onClick={copy}>Copy prompt</button>
-          <button type="button" onClick={download}>Download prompt</button>
-          {manualCopy && <label>Prompt to copy
-            <textarea readOnly rows={8} value={released} onFocus={e => e.target.select()} /></label>}
-        </>}
-      </div>}
-      {exchange && <div role="group" aria-label="Response">
-        <h4>Response</h4>
-        <label>Format
-          <select value={response.format} onChange={e => { setResponse({ ...response, format: e.target.value as Format }); setChecked(null); }}>
-            <option value="yaml">YAML</option>
-            <option value="json">JSON</option>
-          </select>
+  return (
+    <section aria-label="Prompt exchange" className="prompt-exchange">
+      <h3>Use an outside tool by hand</h3>
+      <p>
+        Destination: manual. You copy the prompt into a tool you choose and
+        paste its answer back. Stockpot sends nothing.
+      </p>
+      <p>
+        Expected answer: an Interchange v1 recipe in YAML or JSON with an
+        engineering graph.
+      </p>
+      <p>
+        An exported prompt keeps this recipe from being permanently removed.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      {status && <p role="status">{status}</p>}
+      <fieldset disabled={busy} className="session">
+        <label>
+          Instructions for the tool (optional)
+          <textarea
+            maxLength={2000}
+            value={instructions}
+            onChange={(e) => {
+              setInstructions(e.target.value);
+              forgetPreview();
+            }}
+          />
         </label>
-        <label>Pasted response
-          <textarea rows={10} className="interchange-editor" value={response.text}
-            onChange={e => { setResponse({ ...response, text: e.target.value }); setChecked(null); }} />
-        </label>
-        <label>Or upload a response file
-          <input type="file" accept=".yaml,.yml,.json,.txt" onChange={e => void upload(e)} />
-        </label>
-        <button type="button" disabled={!response.text.trim() || exchange.stale} onClick={() => void run(check)}>Check response</button>
-        <button type="button" disabled={!!whyNot} onClick={() => void run(openReview)}>Open review</button>
-        {whyNot && <p>{whyNot}</p>}
-        {!!checked?.errors.length && <div role="alert" className="interchange-errors">
-          <p>Error: the response was not accepted. Your text is kept.</p>
-          <ul>{checked.errors.map((item, i) => <li key={i}>
-            <code>{item.path}</code>: {item.message}
-            {item.hint && <span className="interchange-hint">{item.hint}</span>}
-          </li>)}</ul>
-        </div>}
-        {checked?.valid && <p role="status">The response is valid. Open its review to check the amounts.</p>}
-        {!!checked?.restored?.length && <p>Original wording put back in: {checked.restored.map(place).join(", ")}.</p>}
-        <RelinkWarnings uses={checked?.summary?.unlinked_components} />
-      </div>}
-    </fieldset>
-  </section>;
+        <button type="button" onClick={() => void run(show)}>
+          Preview prompt
+        </button>
+        {preview && (
+          <div role="group" aria-label="Prompt preview">
+            <h4>Removed before export</h4>
+            {preview.redactions.length ? (
+              <ul>
+                {preview.redactions.map((item) => (
+                  <li key={item.path}>
+                    {place(item.path)}:{" "}
+                    {item.categories
+                      .map((name) => REMOVED[name] ?? name)
+                      .join(", ")}{" "}
+                    ({item.count})
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>
+                Nothing matched the removal patterns. Names and private notes
+                are not detected.
+              </p>
+            )}
+            <h4>Exact prompt</h4>
+            <pre className="prompt-text" tabIndex={0} aria-label="Exact prompt">
+              {preview.redacted_prompt}
+            </pre>
+            {released === null ? (
+              <>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={read}
+                    onChange={(e) => setRead(e.target.checked)}
+                  />
+                  I read the free text and it holds nothing private
+                </label>
+                <button
+                  type="button"
+                  disabled={!read}
+                  onClick={() => void run(release)}
+                >
+                  Export prompt
+                </button>
+                <button type="button" onClick={forgetPreview}>
+                  Cancel export
+                </button>
+                {!read && (
+                  <p>
+                    Copy and download become available after you confirm and
+                    export.
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={copy}>
+                  Copy prompt
+                </button>
+                <button type="button" onClick={download}>
+                  Download prompt
+                </button>
+                {manualCopy && (
+                  <label>
+                    Prompt to copy
+                    <textarea
+                      readOnly
+                      rows={8}
+                      value={released}
+                      onFocus={(e) => e.target.select()}
+                    />
+                  </label>
+                )}
+              </>
+            )}
+          </div>
+        )}
+        {exchange && (
+          <div role="group" aria-label="Response">
+            <h4>Response</h4>
+            <label>
+              Format
+              <select
+                value={response.format}
+                onChange={(e) => {
+                  setResponse({
+                    ...response,
+                    format: e.target.value as Format,
+                  });
+                  setChecked(null);
+                }}
+              >
+                <option value="yaml">YAML</option>
+                <option value="json">JSON</option>
+              </select>
+            </label>
+            <label>
+              Pasted response
+              <textarea
+                rows={10}
+                className="interchange-editor"
+                value={response.text}
+                onChange={(e) => {
+                  setResponse({ ...response, text: e.target.value });
+                  setChecked(null);
+                }}
+              />
+            </label>
+            <label>
+              Or upload a response file
+              <input
+                type="file"
+                accept=".yaml,.yml,.json,.txt"
+                onChange={(e) => void upload(e)}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={!response.text.trim() || exchange.stale}
+              onClick={() => void run(check)}
+            >
+              Check response
+            </button>
+            <button
+              type="button"
+              disabled={!!whyNot}
+              onClick={() => void run(openReview)}
+            >
+              Open review
+            </button>
+            {whyNot && <p>{whyNot}</p>}
+            {!!checked?.errors.length && (
+              <div role="alert" className="interchange-errors">
+                <p>Error: the response was not accepted. Your text is kept.</p>
+                <ul>
+                  {checked.errors.map((item, i) => (
+                    <li key={i}>
+                      <code>{item.path}</code>: {item.message}
+                      {item.hint && (
+                        <span className="interchange-hint">{item.hint}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {checked?.valid && (
+              <p role="status">
+                The response is valid. Open its review to check the amounts.
+              </p>
+            )}
+            {!!checked?.restored?.length && (
+              <p>
+                Original wording put back in:{" "}
+                {checked.restored.map(place).join(", ")}.
+              </p>
+            )}
+            <RelinkWarnings uses={checked?.summary?.unlinked_components} />
+          </div>
+        )}
+      </fieldset>
+    </section>
+  );
 }

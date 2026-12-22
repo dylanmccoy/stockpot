@@ -9,7 +9,11 @@ import { pressEnter } from "./keyboard";
 const STEPS = ["Melt 60 g butter.", "Stir in the rest."];
 const PASSWORD = "password123";
 
-type Recipe = { id: string; revision_id: string; document: { ingredients: Array<{ id: string; text: string }> } };
+type Recipe = {
+  id: string;
+  revision_id: string;
+  document: { ingredients: Array<{ id: string; text: string }> };
+};
 
 async function register(page: Page) {
   const username = "e03a2_" + randomUUID();
@@ -30,18 +34,33 @@ async function signIn(page: Page, username: string) {
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
 }
 
-async function api<T>(page: Page, path: string, method = "GET", data?: unknown): Promise<T> {
-  const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
-  const response = await page.request.fetch(apiUrl + "/api" + path,
-    { method, data, headers: { Authorization: "Bearer " + token } });
+async function api<T>(
+  page: Page,
+  path: string,
+  method = "GET",
+  data?: unknown,
+): Promise<T> {
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
+  const response = await page.request.fetch(apiUrl + "/api" + path, {
+    method,
+    data,
+    headers: { Authorization: "Bearer " + token },
+  });
   expect(response.ok(), await response.text()).toBe(true);
   return response.json() as Promise<T>;
 }
 
-const seed = (page: Page, title: string) => api<Recipe>(page, "/recipes", "POST", {
-  operation_id: randomUUID(),
-  document: { title, ingredients: [{ text: "100 g butter" }], steps: STEPS.map(text => ({ text })) },
-});
+const seed = (page: Page, title: string) =>
+  api<Recipe>(page, "/recipes", "POST", {
+    operation_id: randomUUID(),
+    document: {
+      title,
+      ingredients: [{ text: "100 g butter" }],
+      steps: STEPS.map((text) => ({ text })),
+    },
+  });
 
 async function openRecipe(page: Page, title: string) {
   await page.reload();
@@ -51,20 +70,38 @@ async function openRecipe(page: Page, title: string) {
 
 /** What a well-behaved outside tool returns: the exported recipe with a 60 g and remainder split. */
 async function answer(page: Page, recipeId: string) {
-  const exported = await api<{ content: string }>(page, `/recipes/${recipeId}/export?format=json`);
+  const exported = await api<{ content: string }>(
+    page,
+    `/recipes/${recipeId}/export?format=json`,
+  );
   const document = JSON.parse(exported.content) as {
-    ingredients: Array<{ id: string }>; steps: Array<{ id: string }>; engineering?: unknown;
+    ingredients: Array<{ id: string }>;
+    steps: Array<{ id: string }>;
+    engineering?: unknown;
   };
   const butter = document.ingredients[0].id;
-  const [melt, stir] = document.steps.map(step => step.id);
-  document.engineering = { complete: true,
+  const [melt, stir] = document.steps.map((step) => step.id);
+  document.engineering = {
+    complete: true,
     totals: [{ ingredient_id: butter, quantity: "100", unit: "g" }],
     actions: [
-      { id: "melt", step_id: melt, label: "Melt", outputs: [],
-        inputs: [{ source: "ingredient", source_id: butter, quantity: "60" }] },
-      { id: "stir", step_id: stir, label: "Stir", prerequisites: ["melt"], outputs: [],
-        inputs: [{ source: "ingredient", source_id: butter, remainder: true }] },
-    ] };
+      {
+        id: "melt",
+        step_id: melt,
+        label: "Melt",
+        outputs: [],
+        inputs: [{ source: "ingredient", source_id: butter, quantity: "60" }],
+      },
+      {
+        id: "stir",
+        step_id: stir,
+        label: "Stir",
+        prerequisites: ["melt"],
+        outputs: [],
+        inputs: [{ source: "ingredient", source_id: butter, remainder: true }],
+      },
+    ],
+  };
   return JSON.stringify(document);
 }
 
@@ -72,14 +109,20 @@ async function answer(page: Page, recipeId: string) {
 async function tabTo(page: Page, target: Locator) {
   await expect(target).toBeEnabled();
   for (let i = 0; i < 300; i++) {
-    if (await target.evaluate(element => element === document.activeElement)) break;
+    if (await target.evaluate((element) => element === document.activeElement))
+      break;
     await page.keyboard.press("Tab");
   }
   await expect(target).toBeFocused();
-  expect(await target.evaluate(element => {
-    const style = getComputedStyle(element);
-    return element.matches(":focus-visible") && (style.outlineStyle !== "none" || style.boxShadow !== "none");
-  })).toBe(true);
+  expect(
+    await target.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return (
+        element.matches(":focus-visible") &&
+        (style.outlineStyle !== "none" || style.boxShadow !== "none")
+      );
+    }),
+  ).toBe(true);
 }
 
 /** One way of working the page: with the keyboard alone, or by tapping. */
@@ -112,25 +155,41 @@ function hands(page: Page, input: "keyboard" | "touch") {
 
 async function everyControlIsNamed(region: Locator) {
   for (const role of ["button", "textbox", "combobox", "checkbox"] as const) {
-    for (const control of await region.getByRole(role).all()) await expect(control).toHaveAccessibleName(/\S/);
+    for (const control of await region.getByRole(role).all())
+      await expect(control).toHaveAccessibleName(/\S/);
   }
 }
 
-const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-const stored = (page: Page) => page.evaluate(() => Object.values({ ...sessionStorage }).join());
+const fits = (page: Page) =>
+  page.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth,
+  );
+const stored = (page: Page) =>
+  page.evaluate(() => Object.values({ ...sessionStorage }).join());
 
-test("prompt to recipe: paste, review, export, answer and approve", async ({ page, context }) => {
+test("prompt to recipe: paste, review, export, answer and approve", async ({
+  page,
+  context,
+}) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const exports: string[] = [];
-  page.on("request", request => {
-    if (request.method() === "POST" && /\/prompt-exchanges$/.test(request.url())) exports.push(request.url());
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      /\/prompt-exchanges$/.test(request.url())
+    )
+      exports.push(request.url());
   });
   await register(page);
   // Pasted recipe text goes through the normal review and save first.
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Source format").selectOption("text/html");
-  await page.getByLabel("Paste source").fill("<h1>Pasted butter</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>"
-    + "<h2>Directions</h2><ol><li>Melt 60 g butter.</li><li>Stir in the rest.</li></ol>");
+  await page
+    .getByLabel("Paste source")
+    .fill(
+      "<h1>Pasted butter</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>" +
+        "<h2>Directions</h2><ol><li>Melt 60 g butter.</li><li>Stir in the rest.</li></ol>",
+    );
   await page.getByRole("button", { name: "Capture for review" }).click();
   await page.getByRole("button", { name: "Approve and save recipe" }).click();
   await expect(page.getByText("Status · approved")).toBeVisible();
@@ -144,21 +203,33 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({ pag
   await page.evaluate(() => navigator.clipboard.writeText("untouched"));
   await panel.getByRole("button", { name: "Preview prompt" }).click();
   await expect(panel.getByLabel("Exact prompt")).toContainText("100 g butter");
-  await expect(panel.getByRole("button", { name: "Copy prompt" })).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Download prompt" })).toHaveCount(0);
-  await expect(panel).toContainText("Copy and download become available after you confirm and export.");
+  await expect(panel.getByRole("button", { name: "Copy prompt" })).toHaveCount(
+    0,
+  );
+  await expect(
+    panel.getByRole("button", { name: "Download prompt" }),
+  ).toHaveCount(0);
+  await expect(panel).toContainText(
+    "Copy and download become available after you confirm and export.",
+  );
   await panel.getByRole("button", { name: "Cancel export" }).click();
   await expect(panel.getByLabel("Exact prompt")).toHaveCount(0);
   expect(exports).toEqual([]);
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("untouched");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "untouched",
+  );
 
   await panel.getByRole("button", { name: "Preview prompt" }).click();
   const prompt = (await panel.getByLabel("Exact prompt").textContent())!;
-  await panel.getByLabel("I read the free text and it holds nothing private").check();
+  await panel
+    .getByLabel("I read the free text and it holds nothing private")
+    .check();
   await panel.getByRole("button", { name: "Export prompt" }).click();
   await panel.getByRole("button", { name: "Copy prompt" }).click();
   await expect(panel.getByRole("status")).toContainText("Prompt copied.");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(prompt);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    prompt,
+  );
   const download = page.waitForEvent("download");
   await panel.getByRole("button", { name: "Download prompt" }).click();
   expect(await readFile(await (await download).path(), "utf8")).toBe(prompt);
@@ -172,38 +243,62 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({ pag
   await pasted.fill(response.replace('"complete":true', '"complete":"maybe"'));
   await panel.getByRole("button", { name: "Check response" }).click();
   await expect(panel.getByRole("alert")).toContainText("engineering.complete");
-  await expect(panel).toContainText("Check this response before opening its review.");
+  await expect(panel).toContainText(
+    "Check this response before opening its review.",
+  );
   await openRecipe(page, "Pasted butter");
   await page.getByRole("button", { name: "Convert to engineering" }).click();
   await expect(pasted).toHaveValue(/"complete":"maybe"/);
 
-  await panel.getByLabel("Or upload a response file").setInputFiles(
-    { name: "answer.json", mimeType: "application/json", buffer: Buffer.from(response) });
+  await panel.getByLabel("Or upload a response file").setInputFiles({
+    name: "answer.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(response),
+  });
   await panel.getByRole("button", { name: "Check response" }).click();
   await expect(panel).toContainText("The response is valid.");
   await panel.getByRole("button", { name: "Open review" }).click();
-  await expect(page.getByRole("region", { name: "Source" })).toContainText("Melt 60 g butter.");
-  await expect(page.getByRole("region", { name: "Resolved amounts" })).toContainText("remainder 40 g");
-  await expect(page.getByLabel("Response provenance")).toContainText("engineering-exchange/1");
+  await expect(page.getByRole("region", { name: "Source" })).toContainText(
+    "Melt 60 g butter.",
+  );
+  await expect(
+    page.getByRole("region", { name: "Resolved amounts" }),
+  ).toContainText("remainder 40 g");
+  await expect(page.getByLabel("Response provenance")).toContainText(
+    "engineering-exchange/1",
+  );
   await page.getByRole("button", { name: "Approve and save recipe" }).click();
   await expect(page.getByText("Revision 2")).toBeVisible();
 
   await openRecipe(page, "Pasted butter");
   await page.getByRole("button", { name: "Convert to engineering" }).click();
-  await page.getByRole("button", { name: /Revision 1 · approved · from a pasted response/ }).click();
+  await page
+    .getByRole("button", {
+      name: /Revision 1 · approved · from a pasted response/,
+    })
+    .click();
   await expect(page.getByText("Review approved · read only")).toBeVisible();
-  await expect(page.getByLabel("Response provenance")).toContainText("engineering-exchange/1");
+  await expect(page.getByLabel("Response provenance")).toContainText(
+    "engineering-exchange/1",
+  );
 });
 
-test("two devices share the saved response and keep unsaved corrections", async ({ page, browser }) => {
+test("two devices share the saved response and keep unsaved corrections", async ({
+  page,
+  browser,
+}) => {
   const username = await register(page);
   const recipe = await seed(page, "Shared butter");
   await openRecipe(page, "Shared butter");
   await page.getByRole("button", { name: "Convert to engineering" }).click();
-  await page.getByLabel("Instructions for the tool (optional)").fill("Private device note");
+  await page
+    .getByLabel("Instructions for the tool (optional)")
+    .fill("Private device note");
   await expect.poll(() => stored(page)).toContain("Private device note");
   await page.getByRole("button", { name: "Preview prompt" }).click();
-  await page.getByLabel("I read the free text and it holds nothing private").check();
+  await page
+    .getByLabel("I read the free text and it holds nothing private")
+    .check();
   await page.getByRole("button", { name: "Export prompt" }).click();
   await page.getByLabel("Format").selectOption("json");
   await page.getByLabel("Pasted response").fill(await answer(page, recipe.id));
@@ -215,25 +310,39 @@ test("two devices share the saved response and keep unsaved corrections", async 
   await signIn(other, username);
   await pressEnter(other.getByRole("button", { name: "Shared butter" }));
   await other.getByRole("button", { name: "Convert to engineering" }).click();
-  await expect(other.getByLabel("Pasted response")).toHaveValue(/"engineering"/);
+  await expect(other.getByLabel("Pasted response")).toHaveValue(
+    /"engineering"/,
+  );
   await other.getByRole("button", { name: "Open review" }).click();
   await expect(other.getByRole("region", { name: "Source" })).toBeVisible();
 
   // The first device can no longer open a second review of the same exchange.
   await page.getByRole("button", { name: "Open review" }).click();
-  await expect(page.getByRole("region", { name: "Prompt exchange" }).getByRole("alert")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Prompt exchange" }).getByRole("alert"),
+  ).toBeVisible();
   await openRecipe(page, "Shared butter");
   await page.getByRole("button", { name: "Convert to engineering" }).click();
-  await page.getByLabel("label", { exact: true }).first().fill("Melt on the first device");
+  await page
+    .getByLabel("label", { exact: true })
+    .first()
+    .fill("Melt on the first device");
 
-  await other.getByLabel("label", { exact: true }).nth(1).fill("Stir on the second device");
+  await other
+    .getByLabel("label", { exact: true })
+    .nth(1)
+    .fill("Stir on the second device");
   await other.getByRole("button", { name: "Save draft" }).click();
   await expect(other.getByText("Draft saved.")).toBeVisible();
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.getByRole("group", { name: "Draft changed elsewhere" })).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Draft changed elsewhere" }),
+  ).toBeVisible();
   await openRecipe(page, "Shared butter");
   await page.getByRole("button", { name: "Convert to engineering" }).click();
-  await expect(page.getByLabel("label", { exact: true }).first()).toHaveValue("Melt on the first device");
+  await expect(page.getByLabel("label", { exact: true }).first()).toHaveValue(
+    "Melt on the first device",
+  );
   await expect.poll(() => stored(page)).toContain("Melt on the first device");
 
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -243,18 +352,36 @@ test("two devices share the saved response and keep unsaved corrections", async 
   await context.close();
 });
 
-test("relink warnings name both uses before approval and after reload", async ({ page }) => {
+test("relink warnings name both uses before approval and after reload", async ({
+  page,
+}) => {
   await register(page);
-  const content = JSON.stringify({ version: 1, title: "Linked pie", steps: [{ text: "Bake." }],
-    components: ["Sauce", "Dough"].map(label => ({ label, amount: "100", unit: "g" })) });
-  const recipe = await api<Recipe>(page, "/interchange/import", "POST",
-    { operation_id: randomUUID(), format: "json", content });
+  const content = JSON.stringify({
+    version: 1,
+    title: "Linked pie",
+    steps: [{ text: "Bake." }],
+    components: ["Sauce", "Dough"].map((label) => ({
+      label,
+      amount: "100",
+      unit: "g",
+    })),
+  });
+  const recipe = await api<Recipe>(page, "/interchange/import", "POST", {
+    operation_id: randomUUID(),
+    format: "json",
+    content,
+  });
   await openRecipe(page, "Linked pie");
   await page.getByRole("button", { name: "Convert to engineering" }).click();
   await page.getByRole("button", { name: "Preview prompt" }).click();
-  await page.getByLabel("I read the free text and it holds nothing private").check();
+  await page
+    .getByLabel("I read the free text and it holds nothing private")
+    .check();
   await page.getByRole("button", { name: "Export prompt" }).click();
-  const exported = await api<{ content: string }>(page, `/recipes/${recipe.id}/export?format=json`);
+  const exported = await api<{ content: string }>(
+    page,
+    `/recipes/${recipe.id}/export?format=json`,
+  );
   await page.getByLabel("Format").selectOption("json");
   await page.getByLabel("Pasted response").fill(exported.content);
   await page.getByRole("button", { name: "Check response" }).click();
@@ -271,10 +398,16 @@ test("relink warnings name both uses before approval and after reload", async ({
 
 for (const input of ["keyboard", "touch"] as const) {
   test.describe(input, () => {
-    test.use({ viewport: { width: 390, height: 844 }, hasTouch: input === "touch" });
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: input === "touch",
+    });
     const name = input === "keyboard" ? "by keyboard" : "by touch at 390 px";
 
-    test(`${name}: copy a prompt, paste an answer, resolve a conflict and approve`, async ({ page, context }, testInfo) => {
+    test(`${name}: copy a prompt, paste an answer, resolve a conflict and approve`, async ({
+      page,
+      context,
+    }, testInfo) => {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       const { press, enter, choose } = hands(page, input);
       await register(page);
@@ -285,52 +418,106 @@ for (const input of ["keyboard", "touch"] as const) {
       const panel = page.getByRole("region", { name: "Prompt exchange" });
       await press(panel.getByRole("button", { name: "Preview prompt" }));
       const prompt = (await panel.getByLabel("Exact prompt").textContent())!;
-      await expect(panel.getByRole("button", { name: "Export prompt" })).toBeDisabled();
-      await press(panel.getByLabel("I read the free text and it holds nothing private"), "Space");
+      await expect(
+        panel.getByRole("button", { name: "Export prompt" }),
+      ).toBeDisabled();
+      await press(
+        panel.getByLabel("I read the free text and it holds nothing private"),
+        "Space",
+      );
       await press(panel.getByRole("button", { name: "Export prompt" }));
       await press(panel.getByRole("button", { name: "Copy prompt" }));
       await expect(panel.getByRole("status")).toContainText("Prompt copied.");
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(prompt);
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        prompt,
+      );
       await choose(panel.getByLabel("Format"), 1);
-      await enter(panel.getByLabel("Pasted response"), await answer(page, recipe.id));
+      await enter(
+        panel.getByLabel("Pasted response"),
+        await answer(page, recipe.id),
+      );
       await press(panel.getByRole("button", { name: "Check response" }));
       await expect(panel).toContainText("The response is valid.");
       await everyControlIsNamed(panel);
       expect(await fits(page)).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath(`exchange-${input}.png`), fullPage: true });
+      await page.screenshot({
+        path: testInfo.outputPath(`exchange-${input}.png`),
+        fullPage: true,
+      });
       await press(panel.getByRole("button", { name: "Open review" }));
-      await expect(page.getByRole("region", { name: "Resolved amounts" })).toContainText("remainder 40 g");
+      await expect(
+        page.getByRole("region", { name: "Resolved amounts" }),
+      ).toContainText("remainder 40 g");
 
       // Someone else changes the butter while this review is open.
       const butter = recipe.document.ingredients[0];
-      await api(page, "/recipes/" + recipe.id, "PUT", { operation_id: randomUUID(), base_revision: recipe.revision_id,
-        document: { ...recipe.document, ingredients: [{ ...butter, text: "80 g butter" }] } });
-      await press(page.getByRole("button", { name: "Approve and save recipe" }));
+      await api(page, "/recipes/" + recipe.id, "PUT", {
+        operation_id: randomUUID(),
+        base_revision: recipe.revision_id,
+        document: {
+          ...recipe.document,
+          ingredients: [{ ...butter, text: "80 g butter" }],
+        },
+      });
+      await press(
+        page.getByRole("button", { name: "Approve and save recipe" }),
+      );
       await expect(page.getByText(/so it cannot be approved/)).toBeVisible();
-      await expect(page.getByRole("button", { name: "Approve and save recipe" })).toBeDisabled();
-      await expect(page.getByText("Approval unavailable: The recipe changed")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Approve and save recipe" }),
+      ).toBeDisabled();
+      await expect(
+        page.getByText("Approval unavailable: The recipe changed"),
+      ).toBeVisible();
 
-      await press(page.getByRole("button", { name: "Compare with latest revision" }));
-      const transfer = page.getByRole("region", { name: "Carry corrections to the latest revision" });
-      await expect(transfer.getByRole("region", { name: "Pinned source" })).toContainText("100 g butter");
-      await expect(transfer.getByRole("region", { name: "Latest revision" })).toContainText("80 g butter");
+      await press(
+        page.getByRole("button", { name: "Compare with latest revision" }),
+      );
+      const transfer = page.getByRole("region", {
+        name: "Carry corrections to the latest revision",
+      });
+      await expect(
+        transfer.getByRole("region", { name: "Pinned source" }),
+      ).toContainText("100 g butter");
+      await expect(
+        transfer.getByRole("region", { name: "Latest revision" }),
+      ).toContainText("80 g butter");
       await expect(transfer).toContainText("Conflict · ");
       await everyControlIsNamed(transfer);
       expect(await fits(page)).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath(`compare-${input}.png`), fullPage: true });
+      await page.screenshot({
+        path: testInfo.outputPath(`compare-${input}.png`),
+        fullPage: true,
+      });
       await press(transfer.getByRole("button", { name: "Keep this draft" }));
       await expect(transfer).toHaveCount(0);
-      await press(page.getByRole("button", { name: "Compare with latest revision" }));
-      await press(transfer.getByRole("button", { name: "Transfer to a new draft" }));
-      await expect(page.getByText("Draft in review · saved version 1")).toBeVisible();
+      await press(
+        page.getByRole("button", { name: "Compare with latest revision" }),
+      );
+      await press(
+        transfer.getByRole("button", { name: "Transfer to a new draft" }),
+      );
+      await expect(
+        page.getByText("Draft in review · saved version 1"),
+      ).toBeVisible();
 
       // The original review stays readable beside the transferred draft.
-      const reviews = page.getByRole("navigation", { name: "Reviews of this recipe" });
+      const reviews = page.getByRole("navigation", {
+        name: "Reviews of this recipe",
+      });
       await everyControlIsNamed(reviews);
-      await press(page.getByRole("button", { name: "Open the original review" }));
-      await expect(page.getByRole("region", { name: "Source" })).toContainText("100 g butter");
-      await press(reviews.getByRole("button", { name: /carried from revision 1/ }));
-      await expect(page.getByRole("region", { name: "Source" })).toContainText("80 g butter");
+      await press(
+        page.getByRole("button", { name: "Open the original review" }),
+      );
+      await expect(page.getByRole("region", { name: "Source" })).toContainText(
+        "100 g butter",
+      );
+      await press(
+        reviews.getByRole("button", { name: /carried from revision 1/ }),
+      );
+      await expect(page.getByRole("region", { name: "Source" })).toContainText(
+        "80 g butter",
+      );
 
       const conflicts = page.getByRole("region", { name: "Conflicts" });
       await expect(conflicts).toContainText("Conflict · ");
@@ -339,10 +526,17 @@ for (const input of ["keyboard", "touch"] as const) {
       await enter(page.getByLabel("quantity", { exact: true }), "80");
       await press(page.getByLabel("Complete graph"), "Space");
       await press(page.getByRole("button", { name: "Save draft" }));
-      await expect(page.getByRole("region", { name: "Resolved amounts" })).toContainText("remainder 20 g");
+      await expect(
+        page.getByRole("region", { name: "Resolved amounts" }),
+      ).toContainText("remainder 20 g");
       expect(await fits(page)).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath(`conflict-${input}.png`), fullPage: true });
-      await press(page.getByRole("button", { name: "Approve and save recipe" }));
+      await page.screenshot({
+        path: testInfo.outputPath(`conflict-${input}.png`),
+        fullPage: true,
+      });
+      await press(
+        page.getByRole("button", { name: "Approve and save recipe" }),
+      );
       await expect(page.getByText("Revision 3")).toBeVisible();
     });
   });

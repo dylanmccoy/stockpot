@@ -3,7 +3,10 @@ import { E2E_REGISTRATION_CODE } from "./integration.env";
 
 test.use({ hasTouch: true });
 
-test("kitchen reference displays both formats without recording cooking", async ({ page, request }) => {
+test("kitchen reference displays both formats without recording cooking", async ({
+  page,
+  request,
+}) => {
   const registered = await request.post("/api/auth/register", {
     data: {
       username: `kitchen_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
@@ -15,34 +18,58 @@ test("kitchen reference displays both formats without recording cooking", async 
   const token = ((await registered.json()) as { token: string }).token;
   const headers = { authorization: `Bearer ${token}` };
   const flour = "flour " + Math.random().toString(36).slice(2, 10);
-  expect((await request.post("/api/inventory", { headers, data: {
-    item: flour, quantity: 500, unit: "g",
-  } })).status()).toBe(201);
+  expect(
+    (
+      await request.post("/api/inventory", {
+        headers,
+        data: {
+          item: flour,
+          quantity: 500,
+          unit: "g",
+        },
+      })
+    ).status(),
+  ).toBe(201);
   const created = await request.post("/api/recipes", {
     headers,
     data: {
       title: "Kitchen pancakes",
       ingredients: [{ item: flour, quantity: 100, unit: "g" }],
-      steps: [{ text: "Whisk the flour thoroughly.", action: { label: "Whisk", ingredient_positions: [0] } }],
+      steps: [
+        {
+          text: "Whisk the flour thoroughly.",
+          action: { label: "Whisk", ingredient_positions: [0] },
+        },
+      ],
       notes: "Serve warm.",
     },
   });
   expect(created.status()).toBe(201);
   const recipe = (await created.json()) as { id: number };
-  const history = async () => (await request.get(`/api/recipes/${recipe.id}/cook-logs`, { headers })).json();
+  const history = async () =>
+    (
+      await request.get(`/api/recipes/${recipe.id}/cook-logs`, { headers })
+    ).json();
   const inventory = async () => {
-    const rows = await (await request.get("/api/inventory", { headers })).json();
+    const rows = await (
+      await request.get("/api/inventory", { headers })
+    ).json();
     return rows.filter((row: { item: string }) => row.item === flour);
   };
   const beforeHistory = await history();
   const beforeInventory = await inventory();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login");
-  await page.evaluate(value => localStorage.setItem("recipe.token", value), token);
+  await page.evaluate(
+    (value) => localStorage.setItem("recipe.token", value),
+    token,
+  );
   await page.goto(`/recipes/${recipe.id}`);
   await page.getByRole("button", { name: "Kitchen reference" }).tap();
   const kitchen = page.getByRole("dialog", { name: "Kitchen pancakes" });
-  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => Boolean(document.fullscreenElement)))
+    .toBe(true);
   await expect(kitchen.getByText("Whisk the flour thoroughly.")).toBeVisible();
   await expect(kitchen.getByText(/100 g.*flour/i)).toBeVisible();
   await kitchen.getByLabel("Appearance").selectOption("dark");
@@ -60,7 +87,9 @@ test("kitchen reference displays both formats without recording cooking", async 
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.getByRole("button", { name: "Engineering" }).click();
   await page.getByRole("button", { name: "Kitchen reference" }).tap();
-  await expect(kitchen.getByRole("table", { name: /engineering table/i })).toBeVisible();
+  await expect(
+    kitchen.getByRole("table", { name: /engineering table/i }),
+  ).toBeVisible();
   await kitchen.getByLabel("Show inventory availability").check();
   await expect(kitchen.getByText(/compatible on hand/i)).toBeVisible();
   await expect(kitchen.getByText("Whisk the flour thoroughly.")).toBeVisible();
@@ -68,7 +97,11 @@ test("kitchen reference displays both formats without recording cooking", async 
   const colours = await kitchen
     .getByRole("table", { name: /engineering table/i })
     .evaluate((table) => {
-      const channels = (value: string) => value.match(/\d+(\.\d+)?/g)?.slice(0, 3).map(Number) ?? [];
+      const channels = (value: string) =>
+        value
+          .match(/\d+(\.\d+)?/g)
+          ?.slice(0, 3)
+          .map(Number) ?? [];
       const found: string[] = [];
       for (const element of [table, ...table.querySelectorAll("*")]) {
         const style = getComputedStyle(element);
@@ -89,10 +122,14 @@ test("kitchen reference displays both formats without recording cooking", async 
   await expect(kitchen).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Kitchen reference" }).click();
-  await expect(kitchen.getByRole("table", { name: /engineering table/i })).toBeVisible();
+  await expect(
+    kitchen.getByRole("table", { name: /engineering table/i }),
+  ).toBeVisible();
   await expect(kitchen.getByLabel("Show inventory availability")).toBeChecked();
   await expect(kitchen.getByText(/compatible on hand/i)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => Boolean(document.fullscreenElement)))
+    .toBe(true);
   await page.evaluate(() => document.exitFullscreen());
   await expect(kitchen).toBeHidden();
   expect(await history()).toEqual(beforeHistory);

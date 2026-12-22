@@ -27,7 +27,8 @@ export default defineConfig({
     },
     {
       command:
-        "node node_modules/vite/bin/vite.js --config vite.platform.config.ts --port " + webPort,
+        "node node_modules/vite/bin/vite.js --config vite.platform.config.ts --port " +
+        webPort,
       url: webUrl + "/platform.html",
       env: { PLATFORM_API_TARGET: apiUrl },
       reuseExistingServer: false,

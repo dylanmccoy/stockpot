@@ -1,18 +1,53 @@
 import { randomUUID } from "node:crypto";
-import { expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import {
+  expect,
+  type APIRequestContext,
+  type Browser,
+  type Page,
+} from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
-const LINES = { egg: "1 egg", milk: "250 ml milk", flour: "125 g flour", sugar: "20 g sugar", lemon: "1 lemon" };
-const AUTOMATIC = ["1 egg", "250 ml milk", "125 g flour", "20 g sugar", "1 lemon", "No ingredients"];
-const SWAPPED = ["125 g flour", "20 g sugar", "1 egg", "250 ml milk", "1 lemon", "No ingredients"];
+const LINES = {
+  egg: "1 egg",
+  milk: "250 ml milk",
+  flour: "125 g flour",
+  sugar: "20 g sugar",
+  lemon: "1 lemon",
+};
+const AUTOMATIC = [
+  "1 egg",
+  "250 ml milk",
+  "125 g flour",
+  "20 g sugar",
+  "1 lemon",
+  "No ingredients",
+];
+const SWAPPED = [
+  "125 g flour",
+  "20 g sugar",
+  "1 egg",
+  "250 ml milk",
+  "1 lemon",
+  "No ingredients",
+];
 
 function pancakes(lines: Record<string, string>, heat = true) {
   const ing = (id: string) => ({ source: "ingredient", source_id: lines[id] });
   const out = (id: string) => ({ source: "output", source_id: id + "-out" });
-  const act = (id: string, label: string, inputs: object[], prerequisites: string[] = []) => ({
-    id, label, step_id: "temp:" + id, prerequisites, inputs, outputs: [{ id: id + "-out", label: label + " result" }],
+  const act = (
+    id: string,
+    label: string,
+    inputs: object[],
+    prerequisites: string[] = [],
+  ) => ({
+    id,
+    label,
+    step_id: "temp:" + id,
+    prerequisites,
+    inputs,
+    outputs: [{ id: id + "-out", label: label + " result" }],
   });
   const actions = [
     act("wet", "Whisk wet", [ing("egg"), ing("milk")]),
@@ -24,15 +59,23 @@ function pancakes(lines: Record<string, string>, heat = true) {
   ];
   return {
     title: "Pancakes",
-    ingredients: Object.entries(LINES).map(([key, text]) => ({ id: lines[key], text })),
-    steps: actions.map(a => ({ id: a.step_id, text: a.label + "." })),
+    ingredients: Object.entries(LINES).map(([key, text]) => ({
+      id: lines[key],
+      text,
+    })),
+    steps: actions.map((a) => ({ id: a.step_id, text: a.label + "." })),
     engineering: { complete: true, totals: [], actions },
   };
 }
 
 type Saved = {
-  id: string; revision_id: string;
-  document: { ingredients: Array<{ id: string }>; steps: Array<{ id: string; text: string }>; engineering: unknown };
+  id: string;
+  revision_id: string;
+  document: {
+    ingredients: Array<{ id: string }>;
+    steps: Array<{ id: string; text: string }>;
+    engineering: unknown;
+  };
 };
 
 async function seed(page: Page, request: APIRequestContext, heat = true) {
@@ -43,25 +86,43 @@ async function seed(page: Page, request: APIRequestContext, heat = true) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByRole("button", { name: "New recipe" }).waitFor();
-  const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const headers = { Authorization: "Bearer " + token };
-  const temporary = Object.fromEntries(Object.keys(LINES).map(key => [key, "temp:" + key]));
+  const temporary = Object.fromEntries(
+    Object.keys(LINES).map((key) => [key, "temp:" + key]),
+  );
   const created = await request.post(apiUrl + "/api/recipes", {
-    headers, data: { operation_id: "create", document: pancakes(temporary, heat) },
+    headers,
+    data: { operation_id: "create", document: pancakes(temporary, heat) },
   });
   expect(created.status()).toBe(201);
   const recipe: Saved = await created.json();
-  const lines = Object.fromEntries(Object.keys(LINES).map((key, i) => [key, recipe.document.ingredients[i].id]));
+  const lines = Object.fromEntries(
+    Object.keys(LINES).map((key, i) => [
+      key,
+      recipe.document.ingredients[i].id,
+    ]),
+  );
   const format = await request.put(apiUrl + "/api/preferences/recipe-view", {
-    headers, data: { operation_id: "format", version: 0, format: "engineering" },
+    headers,
+    data: { operation_id: "format", version: 0, format: "engineering" },
   });
   expect(format.status()).toBe(200);
   const url = apiUrl + "/api/recipes/" + recipe.id;
-  const read = async (): Promise<Saved> => (await request.get(url, { headers })).json();
+  const read = async (): Promise<Saved> =>
+    (await request.get(url, { headers })).json();
   const revisions = async () =>
-    (await (await request.get(url + "/history", { headers })).json()).revisions.length;
+    (await (await request.get(url + "/history", { headers })).json()).revisions
+      .length;
   const layout = async () =>
-    (await request.get(apiUrl + "/api/preferences/diagram-layout?recipe_id=" + recipe.id, { headers })).json();
+    (
+      await request.get(
+        apiUrl + "/api/preferences/diagram-layout?recipe_id=" + recipe.id,
+        { headers },
+      )
+    ).json();
   return { username, recipe, lines, headers, read, revisions, layout };
 }
 
@@ -83,13 +144,19 @@ async function secondDevice(browser: Browser, username: string) {
   return { context, page };
 }
 
-const panel = (page: Page) => page.getByRole("region", { name: "Arrange diagram" });
-const press = (page: Page, name: string) => pressEnter(page.getByRole("button", { name, exact: true }));
+const panel = (page: Page) =>
+  page.getByRole("region", { name: "Arrange diagram" });
+const press = (page: Page, name: string) =>
+  pressEnter(page.getByRole("button", { name, exact: true }));
 const table = (page: Page) => page.getByRole("table");
-const rows = (page: Page) => table(page).getByRole("rowheader").locator("strong");
-const header = (page: Page, stage: number) => page.getByRole("columnheader", { name: "Stage " + stage });
-const width = async (page: Page, stage: number) => (await header(page, stage).boundingBox())!.width;
-const field = (page: Page, stage: number) => page.getByRole("spinbutton", { name: `Stage ${stage} width` });
+const rows = (page: Page) =>
+  table(page).getByRole("rowheader").locator("strong");
+const header = (page: Page, stage: number) =>
+  page.getByRole("columnheader", { name: "Stage " + stage });
+const width = async (page: Page, stage: number) =>
+  (await header(page, stage).boundingBox())!.width;
+const field = (page: Page, stage: number) =>
+  page.getByRole("spinbutton", { name: `Stage ${stage} width` });
 
 async function size(page: Page, stage: number, value: string) {
   await field(page, stage).fill(value);
@@ -97,12 +164,23 @@ async function size(page: Page, stage: number, value: string) {
 }
 
 /** Nothing inside a table cell runs past the cell's own box. */
-const clipped = (page: Page) => table(page).evaluate(el =>
-  [...el.querySelectorAll("td, td *")].filter(node =>
-    !node.closest(".visually-hidden") && node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1)
-    .map(node => node.textContent));
+const clipped = (page: Page) =>
+  table(page).evaluate((el) =>
+    [...el.querySelectorAll("td, td *")]
+      .filter(
+        (node) =>
+          !node.closest(".visually-hidden") &&
+          node.clientWidth > 0 &&
+          node.scrollWidth > node.clientWidth + 1,
+      )
+      .map((node) => node.textContent),
+  );
 
-test("a keyboard reader arranges, saves, resolves a conflict and resets", async ({ page, request, browser }) => {
+test("a keyboard reader arranges, saves, resolves a conflict and resets", async ({
+  page,
+  request,
+  browser,
+}) => {
   const { username, read, revisions, layout } = await seed(page, request);
   const before = await read();
   await open(page);
@@ -111,16 +189,23 @@ test("a keyboard reader arranges, saves, resolves a conflict and resets", async 
 
   await press(page, "Move branch Slice lemon up");
   await expect(panel(page).getByRole("alert")).toHaveText(
-    "Slice lemon needs Mix batter first, so it must stay below it.");
+    "Slice lemon needs Mix batter first, so it must stay below it.",
+  );
   await press(page, "Move 125 g flour (ingredient 3) up");
-  await expect(panel(page).getByRole("alert")).toHaveText("Whisk wet must keep its ingredients together.");
+  await expect(panel(page).getByRole("alert")).toHaveText(
+    "Whisk wet must keep its ingredients together.",
+  );
   await expect(rows(page)).toHaveText(AUTOMATIC);
 
   await press(page, "Move branch Whisk dry up");
   await expect(rows(page)).toHaveText(SWAPPED);
-  const pressed = page.getByRole("button", { name: "Move branch Whisk dry up" });
+  const pressed = page.getByRole("button", {
+    name: "Move branch Whisk dry up",
+  });
   await expect(pressed).toBeFocused();
-  expect(await pressed.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe("none");
+  expect(
+    await pressed.evaluate((el) => getComputedStyle(el).outlineStyle),
+  ).not.toBe("none");
 
   await size(page, 1, "14");
   await size(page, 3, "20");
@@ -128,7 +213,8 @@ test("a keyboard reader arranges, saves, resolves a conflict and resets", async 
   await expect.poll(() => width(page, 1)).toBeCloseTo(224, 0);
   await size(page, 1, "5");
   await expect(panel(page).getByRole("alert")).toHaveText(
-    "Stage 1 stays at 14. Enter a whole number from 12 to 40.");
+    "Stage 1 stays at 14. Enter a whole number from 12 to 40.",
+  );
   await expect(field(page, 1)).toHaveValue("14");
   expect(await width(page, 1)).toBeCloseTo(224, 0);
 
@@ -143,7 +229,10 @@ test("a keyboard reader arranges, saves, resolves a conflict and resets", async 
   await size(page, 3, "20");
   await press(page, "Save layout");
   await expect(panel(page).getByText("Layout saved.")).toBeVisible();
-  await page.screenshot({ path: "shots/e02b2-desktop-saved.png", fullPage: true });
+  await page.screenshot({
+    path: "shots/e02b2-desktop-saved.png",
+    fullPage: true,
+  });
 
   const other = await secondDevice(browser, username);
   await open(other.page);
@@ -158,9 +247,14 @@ test("a keyboard reader arranges, saves, resolves a conflict and resets", async 
   // This device still holds the older version.
   await press(page, "Move 1 lemon (ingredient 5) down");
   await press(page, "Save layout");
-  await expect(panel(page).getByRole("alert")).toContainText("Your layout was saved elsewhere.");
+  await expect(panel(page).getByRole("alert")).toContainText(
+    "Your layout was saved elsewhere.",
+  );
   await expect(rows(page).nth(4)).toHaveText("No ingredients");
-  await page.screenshot({ path: "shots/e02b2-desktop-conflict.png", fullPage: true });
+  await page.screenshot({
+    path: "shots/e02b2-desktop-conflict.png",
+    fullPage: true,
+  });
   await press(page, "Load the saved layout");
   await expect(rows(page)).toHaveText(SWAPPED);
   await expect(field(page, 1)).toHaveValue("16");
@@ -173,37 +267,68 @@ test("a keyboard reader arranges, saves, resolves a conflict and resets", async 
 
   await press(page, "Reset to automatic");
   await expect(rows(page)).toHaveText(AUTOMATIC);
-  await expect(panel(page).getByText("This layout is already automatic.")).toBeVisible();
+  await expect(
+    panel(page).getByText("This layout is already automatic."),
+  ).toBeVisible();
   await open(page);
   await expect(rows(page)).toHaveText(AUTOMATIC);
   expect(await read()).toEqual(before);
   expect(await revisions()).toBe(1);
 });
 
-test("surviving placements stay when an action is removed or a revision restored", async ({ page, request }) => {
-  const { recipe, lines, headers, read, revisions, layout } = await seed(page, request, false);
+test("surviving placements stay when an action is removed or a revision restored", async ({
+  page,
+  request,
+}) => {
+  const { recipe, lines, headers, read, revisions, layout } = await seed(
+    page,
+    request,
+    false,
+  );
   const url = apiUrl + "/api/recipes/" + recipe.id;
   const added = await request.put(url, {
-    headers, data: { operation_id: "add", base_revision: recipe.revision_id, document: pancakes(lines) },
+    headers,
+    data: {
+      operation_id: "add",
+      base_revision: recipe.revision_id,
+      document: pancakes(lines),
+    },
   });
   expect(added.status()).toBe(200);
   const saved = await request.put(apiUrl + "/api/preferences/diagram-layout", {
     headers,
     data: {
-      operation_id: "layout", recipe_id: recipe.id, version: 0, revision_id: (await read()).revision_id,
-      rows: ["heat", lines.flour, lines.sugar, lines.egg, lines.milk, lines.lemon],
+      operation_id: "layout",
+      recipe_id: recipe.id,
+      version: 0,
+      revision_id: (await read()).revision_id,
+      rows: [
+        "heat",
+        lines.flour,
+        lines.sugar,
+        lines.egg,
+        lines.milk,
+        lines.lemon,
+      ],
       widths: { wet: 14, dry: 14, heat: 14, zest: 20, cook: 20 },
     },
   });
   expect(saved.status()).toBe(200);
   await open(page);
-  await expect(rows(page)).toHaveText(["No ingredients", ...SWAPPED.slice(0, 5)]);
+  await expect(rows(page)).toHaveText([
+    "No ingredients",
+    ...SWAPPED.slice(0, 5),
+  ]);
 
   await press(page, "Edit recipe");
-  page.once("dialog", dialog => void dialog.accept());
-  await pressEnter(page.locator("fieldset:has(> legend:text-is('Heat pan'))")
-    .getByRole("button", { name: "Remove action" }));
-  const preview = "Saving this recipe leaves out these diagram placements: Heat pan · row position and stage width.";
+  page.once("dialog", (dialog) => void dialog.accept());
+  await pressEnter(
+    page
+      .locator("fieldset:has(> legend:text-is('Heat pan'))")
+      .getByRole("button", { name: "Remove action" }),
+  );
+  const preview =
+    "Saving this recipe leaves out these diagram placements: Heat pan · row position and stage width.";
   await expect(page.getByText(preview)).toBeVisible();
   await page.getByText(preview).scrollIntoViewIfNeeded();
   await page.screenshot({ path: "shots/e02b2-editor-discards.png" });
@@ -212,12 +337,15 @@ test("surviving placements stay when an action is removed or a revision restored
   await press(page, "History and lifecycle");
   const history = page.getByRole("region", { name: "Recipe history" });
   await history.getByLabel("Revision to use").selectOption(recipe.revision_id);
-  await pressEnter(history.getByRole("button", { name: "Restore selected revision" }));
+  await pressEnter(
+    history.getByRole("button", { name: "Restore selected revision" }),
+  );
   await expect.poll(revisions).toBe(3);
   await open(page);
   await expect(rows(page)).toHaveText(SWAPPED.slice(0, 5));
   await expect.poll(() => width(page, 3)).toBeCloseTo(320, 0);
-  const notice = "Not used in this version: Heat pan · row position and stage width.";
+  const notice =
+    "Not used in this version: Heat pan · row position and stage width.";
   await expect(page.getByText(notice)).toBeVisible();
   expect((await layout()).rows[0]).toBe("heat");
 
@@ -226,19 +354,42 @@ test("surviving placements stay when an action is removed or a revision restored
   await expect(panel(page).getByText("Layout saved.")).toBeVisible();
   await expect(page.getByText(notice)).toHaveCount(0);
   const kept = await layout();
-  expect(kept.rows).toEqual([lines.flour, lines.sugar, lines.egg, lines.milk, lines.lemon]);
+  expect(kept.rows).toEqual([
+    lines.flour,
+    lines.sugar,
+    lines.egg,
+    lines.milk,
+    lines.lemon,
+  ]);
   expect(kept.widths).toEqual({ wet: 14, dry: 14, zest: 20, cook: 20 });
   expect(await revisions()).toBe(3);
 });
 
-test("sizing one stage leaves the others wrapped", async ({ page, request }) => {
+test("sizing one stage leaves the others wrapped", async ({
+  page,
+  request,
+}) => {
   const { headers } = await seed(page, request);
-  const long = "until completely smooth with no lumps left anywhere in the bowl or on the whisk";
-  const line = (id: string) => ({ source: "ingredient", source_id: "temp:" + id });
-  const from = (...ids: string[]) => ids.map(id => ({ source: "output", source_id: id }));
-  const act = (id: string, label: string, inputs: object[], outputs = [id + "-out"]) => ({
-    id, label, step_id: "temp:s", prerequisites: [], inputs,
-    outputs: outputs.map(output => ({ id: output, label: output })),
+  const long =
+    "until completely smooth with no lumps left anywhere in the bowl or on the whisk";
+  const line = (id: string) => ({
+    source: "ingredient",
+    source_id: "temp:" + id,
+  });
+  const from = (...ids: string[]) =>
+    ids.map((id) => ({ source: "output", source_id: id }));
+  const act = (
+    id: string,
+    label: string,
+    inputs: object[],
+    outputs = [id + "-out"],
+  ) => ({
+    id,
+    label,
+    step_id: "temp:s",
+    prerequisites: [],
+    inputs,
+    outputs: outputs.map((output) => ({ id: output, label: output })),
   });
   // Whisk's second row is not beside its first, and Coat's sugar already feeds Dust.
   const created = await request.post(apiUrl + "/api/recipes", {
@@ -249,7 +400,12 @@ test("sizing one stage leaves the others wrapped", async ({ page, request }) => 
         title: "Shortbread",
         ingredients: [
           { id: "temp:flour", text: "125 g flour" },
-          { id: "temp:sugar", text: "20 g golden caster sugar, plus a little more for the top, " + long },
+          {
+            id: "temp:sugar",
+            text:
+              "20 g golden caster sugar, plus a little more for the top, " +
+              long,
+          },
           { id: "temp:milk", text: "250 ml milk" },
           { id: "temp:egg", text: "1 egg" },
         ],
@@ -278,30 +434,50 @@ test("sizing one stage leaves the others wrapped", async ({ page, request }) => 
   await size(page, 3, "14");
   await expect.poll(() => width(page, 3)).toBeCloseTo(224, 0);
   // An automatic cell holds at most 16rem of text, plus its card's and cell's padding and borders.
-  for (const stage of [1, 2]) expect(await width(page, stage)).toBeLessThanOrEqual(16 * 16 + 32);
+  for (const stage of [1, 2])
+    expect(await width(page, stage)).toBeLessThanOrEqual(16 * 16 + 32);
 });
 
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("moves a branch and saves by touch, with readable widths", async ({ page, request }) => {
+  test("moves a branch and saves by touch, with readable widths", async ({
+    page,
+    request,
+  }) => {
     const { layout, revisions } = await seed(page, request);
     await open(page);
     await page.getByRole("button", { name: "Adjust layout" }).tap();
-    await page.getByRole("button", { name: "Move branch Slice lemon up" }).tap();
-    await expect(panel(page).getByRole("alert")).toContainText("needs Mix batter first");
-    await page.screenshot({ path: "shots/e02b2-phone-refused.png", fullPage: true });
+    await page
+      .getByRole("button", { name: "Move branch Slice lemon up" })
+      .tap();
+    await expect(panel(page).getByRole("alert")).toContainText(
+      "needs Mix batter first",
+    );
+    await page.screenshot({
+      path: "shots/e02b2-phone-refused.png",
+      fullPage: true,
+    });
     await page.getByRole("button", { name: "Move branch Whisk dry up" }).tap();
     await expect(page.getByText("Layout changes are not saved.")).toBeVisible();
 
     // Auto shows vertical stages on a phone, in the same order.
     const stage = page.getByRole("region", { name: "Stage 1" });
-    await expect(stage.getByRole("article").first()).toHaveAttribute("aria-label", "Whisk dry");
-    await expect(page.getByRole("region", { name: "Ingredients", exact: true }).locator("strong"))
-      .toHaveText(SWAPPED.slice(0, 5));
+    await expect(stage.getByRole("article").first()).toHaveAttribute(
+      "aria-label",
+      "Whisk dry",
+    );
+    await expect(
+      page
+        .getByRole("region", { name: "Ingredients", exact: true })
+        .locator("strong"),
+    ).toHaveText(SWAPPED.slice(0, 5));
     await page.getByRole("button", { name: "Save layout" }).tap();
     await expect(panel(page).getByText("Layout saved.")).toBeVisible();
-    await page.screenshot({ path: "shots/e02b2-phone-vertical.png", fullPage: true });
+    await page.screenshot({
+      path: "shots/e02b2-phone-vertical.png",
+      fullPage: true,
+    });
 
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     await size(page, 1, "12");
@@ -311,19 +487,32 @@ test.describe("phone", () => {
     expect(await clipped(page)).toEqual([]);
     await page.getByRole("button", { name: "Save layout" }).tap();
     await expect(panel(page).getByText("Layout saved.")).toBeVisible();
-    expect((await layout()).widths).toEqual({ wet: 12, dry: 12, heat: 12, zest: 20, cook: 20 });
-    await page.screenshot({ path: "shots/e02b2-phone-widths.png", fullPage: true });
+    expect((await layout()).widths).toEqual({
+      wet: 12,
+      dry: 12,
+      heat: 12,
+      zest: 20,
+      cook: 20,
+    });
+    await page.screenshot({
+      path: "shots/e02b2-phone-widths.png",
+      fullPage: true,
+    });
     await table(page).screenshot({ path: "shots/e02b2-phone-table.png" });
 
     // Kitchen view keeps the order without controls. Large text ignores the saved widths.
     await page.getByRole("button", { name: "Kitchen view" }).tap();
-    await expect(page.getByRole("button", { name: "Adjust layout" })).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Adjust layout" }),
+    ).toHaveCount(0);
     await expect(panel(page)).toHaveCount(0);
     await page.getByText("Kitchen settings").tap();
     await page.getByRole("button", { name: "200%" }).tap();
     await expect.poll(() => width(page, 3)).toBeLessThan(390);
     await expect(rows(page)).toHaveText(SWAPPED);
-    await page.getByRole("region", { name: "Scrollable engineering table" }).scrollIntoViewIfNeeded();
+    await page
+      .getByRole("region", { name: "Scrollable engineering table" })
+      .scrollIntoViewIfNeeded();
     await page.screenshot({ path: "shots/e02b2-phone-kitchen-200.png" });
     expect(await revisions()).toBe(1);
   });

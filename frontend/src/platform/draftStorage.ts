@@ -2,10 +2,16 @@
 const prefix = "stockpot.private-draft.";
 
 function key(scope: string, revision: string) {
-  return prefix + encodeURIComponent(scope) + "/" + encodeURIComponent(revision);
+  return (
+    prefix + encodeURIComponent(scope) + "/" + encodeURIComponent(revision)
+  );
 }
 
-export function readPrivateDraft<T>(scope: string, revision: string, owner: string | null): { revision: string; value: T } | null {
+export function readPrivateDraft<T>(
+  scope: string,
+  revision: string,
+  owner: string | null,
+): { revision: string; value: T } | null {
   if (!owner || owner !== sessionStorage.getItem("platform-token")) return null;
   try {
     const exact = key(scope, revision);
@@ -14,32 +20,62 @@ export function readPrivateDraft<T>(scope: string, revision: string, owner: stri
     for (let i = 0; i < sessionStorage.length; i++) {
       const item = sessionStorage.key(i);
       if (!item?.startsWith(start)) continue;
-      const entry = JSON.parse(sessionStorage.getItem(item) ?? "null") as { owner: string; value: T; time: number } | null;
+      const entry = JSON.parse(sessionStorage.getItem(item) ?? "null") as {
+        owner: string;
+        value: T;
+        time: number;
+      } | null;
       if (!entry || entry.owner !== owner) continue;
-      const candidate = { revision: decodeURIComponent(item.slice(start.length)), value: entry.value, time: entry.time };
+      const candidate = {
+        revision: decodeURIComponent(item.slice(start.length)),
+        value: entry.value,
+        time: entry.time,
+      };
       if (item === exact) return candidate;
       if (!found || candidate.time > found.time) found = candidate;
     }
     return found;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 /** Returns whether this tab now holds the draft. */
-export function writePrivateDraft<T>(scope: string, revision: string, owner: string | null, value: T) {
-  if (!owner || owner !== sessionStorage.getItem("platform-token")) return false;
+export function writePrivateDraft<T>(
+  scope: string,
+  revision: string,
+  owner: string | null,
+  value: T,
+) {
+  if (!owner || owner !== sessionStorage.getItem("platform-token"))
+    return false;
   try {
-    sessionStorage.setItem(key(scope, revision), JSON.stringify({ owner, value, time: Date.now() }));
+    sessionStorage.setItem(
+      key(scope, revision),
+      JSON.stringify({ owner, value, time: Date.now() }),
+    );
     return true;
-  } catch { return false; /* Storage may be unavailable or full. */ }
+  } catch {
+    return false; /* Storage may be unavailable or full. */
+  }
 }
 
 export function removePrivateDraft(scope: string, revision: string) {
-  try { sessionStorage.removeItem(key(scope, revision)); } catch { /* Storage may be unavailable. */ }
+  try {
+    sessionStorage.removeItem(key(scope, revision));
+  } catch {
+    /* Storage may be unavailable. */
+  }
 }
 
 export function clearPrivateDrafts() {
   try {
-    const keys = Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i));
-    for (const item of keys) if (item?.startsWith(prefix)) sessionStorage.removeItem(item);
-  } catch { /* Storage may be unavailable. */ }
+    const keys = Array.from({ length: sessionStorage.length }, (_, i) =>
+      sessionStorage.key(i),
+    );
+    for (const item of keys)
+      if (item?.startsWith(prefix)) sessionStorage.removeItem(item);
+  } catch {
+    /* Storage may be unavailable. */
+  }
 }

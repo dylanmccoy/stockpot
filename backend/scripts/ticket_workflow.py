@@ -638,6 +638,8 @@ def code_gates(root: Path, changed: list[str]) -> dict[str, str | None]:
     if script:
         steps["Types"] = ("frontend", ["npm", "run", "--silent", "typecheck"])
         steps["Frontend lint"] = ("frontend", ["npx", "--no-install", "eslint", "--max-warnings", "0", *script])
+    if styled := [f[9:] for f in changed if f.startswith("frontend/")]:
+        steps["Frontend format"] = ("frontend", ["npx", "--no-install", "prettier", "--check", "--ignore-unknown", *styled])
     if vitests:
         steps["Changed frontend tests"] = ("frontend", ["npx", "--no-install", "vitest", "run", *vitests])
     with ThreadPoolExecutor() as pool:

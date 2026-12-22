@@ -8,7 +8,11 @@ import {
 } from "./diagramLayout";
 import { KitchenReference } from "./KitchenReference";
 import { MealDishPresentation } from "./MealPresentationViews";
-import { RecipePrintSheet, printResolvedRecipe, type PrintSheet } from "./RecipePrintSheet";
+import {
+  RecipePrintSheet,
+  printResolvedRecipe,
+  type PrintSheet,
+} from "./RecipePrintSheet";
 import { useMealComponentPrintSheets } from "./ComponentPrintSheets";
 import { Link } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
@@ -75,14 +79,21 @@ type ColumnWidth = "compact" | "normal" | "wide";
 type DishLayout = {
   recipe: RecipeRead;
   refinements: ReturnType<typeof readDiagramLayout>;
-  actions: Array<ReturnType<typeof buildStages>[number][number] & { stage: number }>;
-  rows: Array<{ id: number; ingredient: RecipeRead["ingredients"][number] | null }>;
+  actions: Array<
+    ReturnType<typeof buildStages>[number][number] & { stage: number }
+  >;
+  rows: Array<{
+    id: number;
+    ingredient: RecipeRead["ingredients"][number] | null;
+  }>;
 };
 
 function buildDishLayout(dish: DisplayDish): DishLayout | null {
   if (!dish.resolved || !dish.recipe.structure_complete) return null;
   const recipe = { ...dish.recipe, ...dish.resolved };
-  const refinements = readDiagramLayout("recipe.diagram-layout." + dish.recipe.id);
+  const refinements = readDiagramLayout(
+    "recipe.diagram-layout." + dish.recipe.id,
+  );
   const stages = arrangeBranches(
     buildStages(recipe, new Set(recipe.ingredients.map((row) => row.id))),
     refinements,
@@ -121,9 +132,12 @@ function DishRows({
   const scope = useId();
   const selected = selection[dish.key] ?? null;
   const setSelected = (id: number | null) => select(dish.key, id);
-  const title = dish.labelKind === "assembly" ? "Final assembly · " + dish.title :
-    dish.labelKind === "component" ? "C" + dish.number + " · " + dish.title :
-    `D${dish.number} · ${dish.title} · ${formatQuantity(dish.portions, null)} portions`;
+  const title =
+    dish.labelKind === "assembly"
+      ? "Final assembly · " + dish.title
+      : dish.labelKind === "component"
+        ? "C" + dish.number + " · " + dish.title
+        : `D${dish.number} · ${dish.title} · ${formatQuantity(dish.portions, null)} portions`;
   const heading = (
     <tr>
       <th scope="rowgroup" className={styles.dishHeading} colSpan={width}>
@@ -192,7 +206,15 @@ function DishRows({
       : new Set<number>();
   const reference = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
-    return index < 0 ? "" : dish.labelKind ? "[" + (dish.labelKind === "assembly" ? "A" : "C" + dish.number) + "-" + (index + 1) + "]" : mealStepReference(dish.number, index);
+    return index < 0
+      ? ""
+      : dish.labelKind
+        ? "[" +
+          (dish.labelKind === "assembly" ? "A" : "C" + dish.number) +
+          "-" +
+          (index + 1) +
+          "]"
+        : mealStepReference(dish.number, index);
   };
   const actionName = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
@@ -215,7 +237,9 @@ function DishRows({
     target?.scrollIntoView?.({ block: "nearest", inline: "center" });
     target?.focus({ preventScroll: true });
   };
-  const formatAllocation = (allocation: RecipeActionRead["allocations"][number]) => {
+  const formatAllocation = (
+    allocation: RecipeActionRead["allocations"][number],
+  ) => {
     switch (allocation.mode) {
       case "amount":
         return amountLabel(allocation.amount, allocation.unit);
@@ -251,13 +275,26 @@ function DishRows({
             {row.ingredient ? (
               <>
                 {dish.labelKind ? (
-                  <button type="button" className={tableStyles.traceButton}
-                    aria-label={"Trace " + row.ingredient.item} aria-pressed={selected === -row.id}
-                    onClick={() => setSelected(selected === -row.id ? null : -row.id)}>
+                  <button
+                    type="button"
+                    className={tableStyles.traceButton}
+                    aria-label={"Trace " + row.ingredient.item}
+                    aria-pressed={selected === -row.id}
+                    onClick={() =>
+                      setSelected(selected === -row.id ? null : -row.id)
+                    }
+                  >
                     {row.ingredient.item}
                   </button>
-                ) : row.ingredient.item}
-                {dish.inventoryLines && <InventoryOverlay ingredientId={row.id} lines={dish.inventoryLines} />}
+                ) : (
+                  row.ingredient.item
+                )}
+                {dish.inventoryLines && (
+                  <InventoryOverlay
+                    ingredientId={row.id}
+                    lines={dish.inventoryLines}
+                  />
+                )}
                 <small>
                   {amountLabel(row.ingredient.quantity, row.ingredient.unit)}
                 </small>
@@ -282,7 +319,8 @@ function DishRows({
             const { span, continued } = placement;
             const sources = resultSources(action.action);
             const traced =
-              tracedActions.has(action.id) || selected === action.id ||
+              tracedActions.has(action.id) ||
+              selected === action.id ||
               (selected !== null &&
                 (sources.includes(selected) ||
                   selectedSources.includes(action.id)));
@@ -641,20 +679,25 @@ export function MealEngineeringTable({
         <RecipePrintSheet
           title={name || "Meal"}
           componentSources={componentSources}
-          sheets={[...componentSheets.map((sheet) => ({ ...sheet, format: printFormat ?? format })),
+          sheets={[
+            ...componentSheets.map((sheet) => ({
+              ...sheet,
+              format: printFormat ?? format,
+            })),
             ...numbered.flatMap((dish) =>
-            dish.resolved
-              ? [
-                  {
-                    recipe: printResolvedRecipe(dish.recipe, dish.resolved),
-                    multiplier: 1,
-                    servings: dish.portions,
-                    dishNumber: dish.number,
-                    format: printFormat ?? format,
-                  },
-                ]
-              : [],
-          )]}
+              dish.resolved
+                ? [
+                    {
+                      recipe: printResolvedRecipe(dish.recipe, dish.resolved),
+                      multiplier: 1,
+                      servings: dish.portions,
+                      dishNumber: dish.number,
+                      format: printFormat ?? format,
+                    },
+                  ]
+                : [],
+            ),
+          ]}
         />
       )}
       <div className={styles.controls}>
@@ -742,25 +785,45 @@ export function MealEngineeringReference({
   );
   return (
     <>
-    {!!components.length && <section aria-label="Component sourcing for this run">
-      <h4>Component sourcing</h4>
-      <ul>{components.map((line) => <li key={line.key}>
-        {line.title} · Use {line.used} {line.unit} · Make {line.make} · Buy {line.purchase}
-        {!!line.make && !!line.steps?.length && <ol>{line.steps.map((step, index) =>
-          <li key={index}>{step}</li>)}</ol>}
-      </li>)}</ul>
-    </section>}
-    {!componentPrint.ready && !componentPrint.failed && <p role="status">Preparing linked methods for printing…</p>}
-    {componentPrint.failed && <p role="alert">Could not load linked methods for printing.{" "}
-      <button type="button" onClick={componentPrint.retry}>Retry</button></p>}
-    <MealEngineeringTable
-      name={name}
-      dishes={resolved}
-      servingTime={servingTime}
-      printAvailable={printAvailable && componentPrint.ready}
-      componentSheets={componentPrint.sheets}
-      componentSources={components}
-    />
+      {!!components.length && (
+        <section aria-label="Component sourcing for this run">
+          <h4>Component sourcing</h4>
+          <ul>
+            {components.map((line) => (
+              <li key={line.key}>
+                {line.title} · Use {line.used} {line.unit} · Make {line.make} ·
+                Buy {line.purchase}
+                {!!line.make && !!line.steps?.length && (
+                  <ol>
+                    {line.steps.map((step, index) => (
+                      <li key={index}>{step}</li>
+                    ))}
+                  </ol>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!componentPrint.ready && !componentPrint.failed && (
+        <p role="status">Preparing linked methods for printing…</p>
+      )}
+      {componentPrint.failed && (
+        <p role="alert">
+          Could not load linked methods for printing.{" "}
+          <button type="button" onClick={componentPrint.retry}>
+            Retry
+          </button>
+        </p>
+      )}
+      <MealEngineeringTable
+        name={name}
+        dishes={resolved}
+        servingTime={servingTime}
+        printAvailable={printAvailable && componentPrint.ready}
+        componentSheets={componentPrint.sheets}
+        componentSources={components}
+      />
     </>
   );
 }

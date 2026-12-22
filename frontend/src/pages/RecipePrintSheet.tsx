@@ -33,9 +33,12 @@ export function printResolvedRecipe(
     id: number,
     data: RecipeRead | ResolvedRecipe,
   ) => {
-    if (source === "ingredient") return data.ingredients.find((row) => row.id === id);
+    if (source === "ingredient")
+      return data.ingredients.find((row) => row.id === id);
     const action = data.step_actions[data.step_ids.indexOf(id)];
-    return action && { quantity: action.output_quantity, unit: action.output_unit };
+    return (
+      action && { quantity: action.output_quantity, unit: action.output_unit }
+    );
   };
   return {
     ...recipe,
@@ -43,8 +46,16 @@ export function printResolvedRecipe(
     allocation_balances: (recipe.allocation_balances ?? []).flatMap(
       (balance) => {
         if (!resolved.step_ids.includes(balance.step_id)) return [];
-        const original = sourceAmount(balance.source, balance.source_id, recipe);
-        const scaled = sourceAmount(balance.source, balance.source_id, resolved);
+        const original = sourceAmount(
+          balance.source,
+          balance.source_id,
+          recipe,
+        );
+        const scaled = sourceAmount(
+          balance.source,
+          balance.source_id,
+          resolved,
+        );
         if (
           !original ||
           !scaled ||
@@ -55,7 +66,9 @@ export function printResolvedRecipe(
         return [
           {
             ...balance,
-            remaining: original.quantity ? (balance.remaining * scaled.quantity) / original.quantity : 0,
+            remaining: original.quantity
+              ? (balance.remaining * scaled.quantity) / original.quantity
+              : 0,
             unit: scaled.unit,
           },
         ];
@@ -100,7 +113,11 @@ function PrintRecipe({
     if (index < 0) return "";
     return dishNumber !== undefined
       ? mealStepReference(dishNumber, index)
-      : (refs.get(id) ?? "[" + (referenceScope ? referenceScope + "-" : "") + (index + 1) + "]");
+      : (refs.get(id) ??
+          "[" +
+            (referenceScope ? referenceScope + "-" : "") +
+            (index + 1) +
+            "]");
   };
   const stepName = (id: number) => {
     const index = recipe.step_ids.indexOf(id);
@@ -353,18 +370,32 @@ export function RecipePrintSheet({
       className={styles.root + (wide ? " " + styles.landscape : "")}
     >
       {title && <h1>{title}</h1>}
-      {componentSources.length > 0 && <section>
-        <h2>Component sourcing</h2>
-        <ul>{componentSources.map((line) => <li key={line.key}>
-          {line.title} · Required {formatAmount(line.required, line.unit)} · Use {formatAmount(line.used, line.unit)}
-          {" · Make "}{formatAmount(line.make, line.unit)}{" · Buy "}{formatAmount(line.purchase, line.unit)}
-        </li>)}</ul>
-      </section>}
+      {componentSources.length > 0 && (
+        <section>
+          <h2>Component sourcing</h2>
+          <ul>
+            {componentSources.map((line) => (
+              <li key={line.key}>
+                {line.title} · Required {formatAmount(line.required, line.unit)}{" "}
+                · Use {formatAmount(line.used, line.unit)}
+                {" · Make "}
+                {formatAmount(line.make, line.unit)}
+                {" · Buy "}
+                {formatAmount(line.purchase, line.unit)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {sheets.map((sheet, index) => (
         <PrintRecipe
           key={sheet.recipe.id + ":" + index}
           {...sheet}
-          dishNumber={sheet.referenceScope ? undefined : sheet.dishNumber ?? (title ? index + 1 : undefined)}
+          dishNumber={
+            sheet.referenceScope
+              ? undefined
+              : (sheet.dishNumber ?? (title ? index + 1 : undefined))
+          }
         />
       ))}
     </div>,

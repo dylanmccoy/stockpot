@@ -57,9 +57,7 @@ test("unsafe website import offers manual review without saving or contacting a 
   ).json()) as Array<{ title: string }>;
   expect(saved.filter((recipe) => recipe.title === title)).toHaveLength(1);
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: title }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await page.getByRole("link", { name: "Conversion provenance" }).click();
   await expect(page.getByText("Attribution · A cook")).toBeVisible();
   expect(providerRequests).toEqual([]);

@@ -7,3 +7,6 @@ package-lock.json
 test-results
 playwright-report
 blob-report
+
+# Aligned tables would change every row when one row is added
+*.md

@@ -95,19 +95,38 @@
 }
 
 /* Solid tints name the stage; only waiting is hatched. */
-.engineering-cell[data-kind="prep"] { border-left-color: #2b6cb0; background: #2b6cb014; }
+.engineering-cell[data-kind="prep"] {
+  border-left-color: #2b6cb0;
+  background: #2b6cb014;
+}
 
-.engineering-cell[data-kind="combine"] { border-left-color: #6b46c1; background: #6b46c114; }
+.engineering-cell[data-kind="combine"] {
+  border-left-color: #6b46c1;
+  background: #6b46c114;
+}
 
-.engineering-cell[data-kind="heat"] { border-left-color: #c05621; background: #c0562114; }
+.engineering-cell[data-kind="heat"] {
+  border-left-color: #c05621;
+  background: #c0562114;
+}
 
-.engineering-cell[data-kind="rest"] { border-left-color: #2f855a; background: #2f855a1f; }
+.engineering-cell[data-kind="rest"] {
+  border-left-color: #2f855a;
+  background: #2f855a1f;
+}
 
-.engineering-cell[data-kind="finish"] { border-left-color: #b7791f; background: #b7791f14; }
+.engineering-cell[data-kind="finish"] {
+  border-left-color: #b7791f;
+  background: #b7791f14;
+}
 
 .engineering-cell[data-wait="true"],
 .engineering-table td.engineering-idle {
-  background: repeating-linear-gradient(45deg, #7774 0 4px, transparent 4px 10px);
+  background: repeating-linear-gradient(
+    45deg,
+    #7774 0 4px,
+    transparent 4px 10px
+  );
 }
 
 .engineering-idle,
@@ -193,9 +212,15 @@ button.reference-current {
 /* At extreme text sizes the rem breakpoint grows: drop stickiness and let
    columns compress to the region width instead of leaving a stage sliver. */
 @media (max-width: 20rem) {
-  .engineering-table-scroll { max-height: none; }
-  .engineering-table { min-width: 0; }
-  .engineering-table[data-sized] { width: auto; }
+  .engineering-table-scroll {
+    max-height: none;
+  }
+  .engineering-table {
+    min-width: 0;
+  }
+  .engineering-table[data-sized] {
+    width: auto;
+  }
   .engineering-table .sized-stage {
     width: auto;
     min-width: 0;
@@ -207,5 +232,7 @@ button.reference-current {
     min-width: 0;
     max-width: none;
   }
-  .engineering-table thead th { position: static; }
+  .engineering-table thead th {
+    position: static;
+  }
 }

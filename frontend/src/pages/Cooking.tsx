@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cookingSessionsApi } from "../api/cookingSessions";
-import type { CookingDish, CookingSession, SessionChange, SessionStart, IngredientSelections } from "../types";
+import type {
+  CookingDish,
+  CookingSession,
+  SessionChange,
+  SessionStart,
+  IngredientSelections,
+} from "../types";
 import { formatAmount, formatQuantity } from "../lib/format";
 import { Dialog } from "../components";
 import { type TraceSelection } from "./EngineeringTable";
@@ -49,7 +60,11 @@ function useWakeLock(active: boolean) {
 }
 
 function SessionList() {
-  const pending = useSyncExternalStore(subscribeRecording, () => pendingRecordingIds().join(","), () => "");
+  const pending = useSyncExternalStore(
+    subscribeRecording,
+    () => pendingRecordingIds().join(","),
+    () => "",
+  );
   const query = useQuery({
     queryKey: ["cooking-sessions"],
     queryFn: ({ signal }) => cookingSessionsApi.list(signal),
@@ -57,18 +72,45 @@ function SessionList() {
   return (
     <section className={styles.page}>
       <h1>Cooking sessions</h1>
-      {pending && <section><h2>Pending recordings</h2><ul>{pending.split(",").map((id) =>
-        <li key={id}><Link to={`/cooking/${id}`}>Recover recording for session {id}</Link></li>)}</ul></section>}
+      {pending && (
+        <section>
+          <h2>Pending recordings</h2>
+          <ul>
+            {pending.split(",").map((id) => (
+              <li key={id}>
+                <Link to={`/cooking/${id}`}>
+                  Recover recording for session {id}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {query.isPending && <p role="status">Loading sessions…</p>}
-      {query.isError && <p role="alert">Could not load sessions. <button onClick={() => void query.refetch()}>Retry</button></p>}
-      {query.data && (query.data.length ? (
-        <ul>{query.data.map((session) => (
-          <li key={session.id}>
-            <Link to={`/cooking/${session.id}`}>{session.snapshot.title}</Link>
-            {" · "}{session.progress.status}
-          </li>
-        ))}</ul>
-      ) : <p>No active or paused sessions. Start cooking from a recipe or meal.</p>)}
+      {query.isError && (
+        <p role="alert">
+          Could not load sessions.{" "}
+          <button onClick={() => void query.refetch()}>Retry</button>
+        </p>
+      )}
+      {query.data &&
+        (query.data.length ? (
+          <ul>
+            {query.data.map((session) => (
+              <li key={session.id}>
+                <Link to={`/cooking/${session.id}`}>
+                  {session.snapshot.title}
+                </Link>
+                {" · "}
+                {session.progress.status}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>
+            No active or paused sessions. Start cooking from a recipe or meal.
+          </p>
+        ))}
       <Link to="/">Browse recipes</Link>
     </section>
   );
@@ -84,33 +126,49 @@ function StartSession() {
   let valid = Number.isFinite(multiplier) && multiplier > 0;
   try {
     const value: unknown = JSON.parse(params.get("selections") ?? "{}");
-    if (!value || typeof value !== "object" || Array.isArray(value)) valid = false;
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      valid = false;
     else selections = value as IngredientSelections;
   } catch {
     valid = false;
   }
   const source: SessionStart | null =
-    Number.isInteger(recipe) && recipe > 0 && !meal ? { recipe_id: recipe, multiplier, selections } :
-    Number.isInteger(meal) && meal > 0 && !recipe ? { meal_id: meal, multiplier } : null;
+    Number.isInteger(recipe) && recipe > 0 && !meal
+      ? { recipe_id: recipe, multiplier, selections }
+      : Number.isInteger(meal) && meal > 0 && !recipe
+        ? { meal_id: meal, multiplier }
+        : null;
   const start = useMutation({
     mutationFn: () => cookingSessionsApi.start(source!),
-    onSuccess: (session) => navigate(`/cooking/${session.id}`, { replace: true }),
+    onSuccess: (session) =>
+      navigate(`/cooking/${session.id}`, { replace: true }),
   });
   return (
     <section className={styles.page}>
       <h1>Start self-paced cooking</h1>
-      <p>A snapshot of your selections will be saved. You can resume it on another signed-in device.</p>
-      {!source || !valid ? <p role="alert">Choose a valid recipe or meal first.</p> : (
-        <button disabled={start.isPending} onClick={() => start.mutate()}>Start cooking</button>
+      <p>
+        A snapshot of your selections will be saved. You can resume it on
+        another signed-in device.
+      </p>
+      {!source || !valid ? (
+        <p role="alert">Choose a valid recipe or meal first.</p>
+      ) : (
+        <button disabled={start.isPending} onClick={() => start.mutate()}>
+          Start cooking
+        </button>
       )}
       {start.isError && <p role="alert">{start.error.message}</p>}
-      <p><Link to="/cooking">View cooking sessions</Link></p>
+      <p>
+        <Link to="/cooking">View cooking sessions</Link>
+      </p>
     </section>
   );
 }
 
 function remaining(deadline: string | null, now: number) {
-  return deadline ? Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000)) : 0;
+  return deadline
+    ? Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000))
+    : 0;
 }
 
 function clockLabel(seconds: number) {
@@ -118,51 +176,120 @@ function clockLabel(seconds: number) {
   return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function ActionDetails({ dish, step }: { dish: CookingDish; step: CookingDish["steps"][number] }) {
+function ActionDetails({
+  dish,
+  step,
+}: {
+  dish: CookingDish;
+  step: CookingDish["steps"][number];
+}) {
   const action = step.action;
   if (!action) return null;
   const sourceName = (source: "ingredient" | "result", id: number) =>
     source === "ingredient"
-      ? dish.ingredients.find((row) => row.id === id)?.item ?? `Ingredient ${id}`
-      : dish.steps.find((row) => row.id === id)?.action?.output_name ?? `Step ${id}`;
+      ? (dish.ingredients.find((row) => row.id === id)?.item ??
+        `Ingredient ${id}`)
+      : (dish.steps.find((row) => row.id === id)?.action?.output_name ??
+        `Step ${id}`);
   return (
     <div className={styles.meta}>
-      <p>{[action.label, ...action.equipment, action.temperature,
-        action.active_minutes === null ? null : `${action.active_minutes} min active`,
-        action.passive_minutes === null ? null : `${action.passive_minutes} min passive`]
-        .filter(Boolean).join(" · ")}</p>
-      {action.output_name && <p>Produces {action.output_name}{action.output_quantity !== null &&
-        ` · ${formatQuantity(action.output_quantity, action.output_unit)} ${action.output_unit ?? ""}`}</p>}
-      {action.allocations.length > 0 && <ul>{action.allocations.map((allocation) => (
-        <li key={`${allocation.source}:${allocation.source_id}`}>
-          {sourceName(allocation.source, allocation.source_id)} · {allocation.mode === "amount"
-            ? `${formatQuantity(allocation.amount, allocation.unit)} ${allocation.unit ?? ""}`
-            : allocation.mode === "proportion" ? `${formatQuantity(allocation.amount, null)} proportion` : allocation.mode.replace("_", " ")}
-        </li>
-      ))}</ul>}
-      {action.input_step_ids.length > 0 && <p>Uses {action.input_step_ids.map((id) => sourceName("result", id)).join(", ")}</p>}
-      {action.prerequisite_step_ids.length > 0 && <p>After {action.prerequisite_step_ids.map((id) =>
-        dish.steps.findIndex((row) => row.id === id) + 1).join(", ")}</p>}
+      <p>
+        {[
+          action.label,
+          ...action.equipment,
+          action.temperature,
+          action.active_minutes === null
+            ? null
+            : `${action.active_minutes} min active`,
+          action.passive_minutes === null
+            ? null
+            : `${action.passive_minutes} min passive`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      {action.output_name && (
+        <p>
+          Produces {action.output_name}
+          {action.output_quantity !== null &&
+            ` · ${formatQuantity(action.output_quantity, action.output_unit)} ${action.output_unit ?? ""}`}
+        </p>
+      )}
+      {action.allocations.length > 0 && (
+        <ul>
+          {action.allocations.map((allocation) => (
+            <li key={`${allocation.source}:${allocation.source_id}`}>
+              {sourceName(allocation.source, allocation.source_id)} ·{" "}
+              {allocation.mode === "amount"
+                ? `${formatQuantity(allocation.amount, allocation.unit)} ${allocation.unit ?? ""}`
+                : allocation.mode === "proportion"
+                  ? `${formatQuantity(allocation.amount, null)} proportion`
+                  : allocation.mode.replace("_", " ")}
+            </li>
+          ))}
+        </ul>
+      )}
+      {action.input_step_ids.length > 0 && (
+        <p>
+          Uses{" "}
+          {action.input_step_ids
+            .map((id) => sourceName("result", id))
+            .join(", ")}
+        </p>
+      )}
+      {action.prerequisite_step_ids.length > 0 && (
+        <p>
+          After{" "}
+          {action.prerequisite_step_ids
+            .map((id) => dish.steps.findIndex((row) => row.id === id) + 1)
+            .join(", ")}
+        </p>
+      )}
     </div>
   );
 }
 
 function snapshotTableRecipe(dish: CookingDish) {
   const ids = dish.steps.map((step) => step.id);
-  const balances = (dish.source.allocation_balances ?? []).flatMap((balance) => {
-    if (!ids.includes(balance.step_id)) return [];
-    if (balance.source === "result") {
-      const original = dish.source.step_actions[dish.source.step_ids.indexOf(balance.source_id)]?.output_quantity;
-      const chosen = dish.steps.find((step) => step.id === balance.source_id)?.action?.output_quantity;
-      return ids.includes(balance.source_id)
-        ? [{ ...balance, remaining: balance.remaining * (original && chosen !== null && chosen !== undefined ? chosen / original : dish.multiplier) }]
-        : [];
-    }
-    const original = dish.source.ingredients.find((row) => row.id === balance.source_id);
-    const chosen = dish.ingredients.find((row) => row.id === balance.source_id);
-    if (!original?.quantity || !chosen || chosen.quantity === null) return [];
-    return [{ ...balance, remaining: balance.remaining * chosen.quantity / original.quantity, unit: chosen.unit }];
-  });
+  const balances = (dish.source.allocation_balances ?? []).flatMap(
+    (balance) => {
+      if (!ids.includes(balance.step_id)) return [];
+      if (balance.source === "result") {
+        const original =
+          dish.source.step_actions[
+            dish.source.step_ids.indexOf(balance.source_id)
+          ]?.output_quantity;
+        const chosen = dish.steps.find((step) => step.id === balance.source_id)
+          ?.action?.output_quantity;
+        return ids.includes(balance.source_id)
+          ? [
+              {
+                ...balance,
+                remaining:
+                  balance.remaining *
+                  (original && chosen !== null && chosen !== undefined
+                    ? chosen / original
+                    : dish.multiplier),
+              },
+            ]
+          : [];
+      }
+      const original = dish.source.ingredients.find(
+        (row) => row.id === balance.source_id,
+      );
+      const chosen = dish.ingredients.find(
+        (row) => row.id === balance.source_id,
+      );
+      if (!original?.quantity || !chosen || chosen.quantity === null) return [];
+      return [
+        {
+          ...balance,
+          remaining: (balance.remaining * chosen.quantity) / original.quantity,
+          unit: chosen.unit,
+        },
+      ];
+    },
+  );
   return {
     ...dish.source,
     ingredients: dish.ingredients,
@@ -289,7 +416,7 @@ function TimersSection({
         {timers.map((timer) => {
           const seconds =
             timer.status === "paused"
-              ? timer.remaining_seconds ?? 0
+              ? (timer.remaining_seconds ?? 0)
               : remaining(timer.deadline, now);
           return (
             <li key={timer.id}>
@@ -347,13 +474,22 @@ function SessionView({ id }: { id: number }) {
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [confirmPartial, setConfirmPartial] = useState(false);
   const [showEngineering, setShowEngineering] = useState(false);
-  const [traceSelections, setTraceSelections] = useState<Record<number, TraceSelection | null>>({});
-  const [pendingControl, setPendingControl] = useState<Omit<SessionChange, "revision"> | null>(null);
+  const [traceSelections, setTraceSelections] = useState<
+    Record<number, TraceSelection | null>
+  >({});
+  const [pendingControl, setPendingControl] = useState<Omit<
+    SessionChange,
+    "revision"
+  > | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusAfterClose = useRef(false);
   useEffect(() => {
     setPendingControl(null);
-    if (focusAfterClose.current && (query.data?.progress.status === "abandoned" || query.data?.progress.status === "completed")) {
+    if (
+      focusAfterClose.current &&
+      (query.data?.progress.status === "abandoned" ||
+        query.data?.progress.status === "completed")
+    ) {
       heading.current?.focus();
       focusAfterClose.current = false;
     }
@@ -366,31 +502,45 @@ function SessionView({ id }: { id: number }) {
   }, []);
   const change = useMutation({
     mutationFn: (body: Omit<SessionChange, "revision">) =>
-      cookingSessionsApi.change(id, { ...body, revision: query.data!.revision }),
+      cookingSessionsApi.change(id, {
+        ...body,
+        revision: query.data!.revision,
+      }),
     onError: () => setPendingControl(null),
     onSuccess: (session: CookingSession) => {
-      if (session.progress.status === "abandoned") focusAfterClose.current = true;
+      if (session.progress.status === "abandoned")
+        focusAfterClose.current = true;
       cache.setQueryData(["cooking-session", id], session);
       void cache.invalidateQueries({ queryKey: ["cooking-sessions"] });
       setConfirmAbandon(false);
     },
   });
   const act = (body: Omit<SessionChange, "revision">) => {
-    if (["check", "uncheck", "guidance"].includes(body.action)) setPendingControl(body);
+    if (["check", "uncheck", "guidance"].includes(body.action))
+      setPendingControl(body);
     change.mutate(body);
   };
   if (query.isPending) return <p role="status">Loading session…</p>;
-  if (query.isError || !query.data) return <p role="alert">Could not load session. <button onClick={() => void query.refetch()}>Retry</button></p>;
+  if (query.isError || !query.data)
+    return (
+      <p role="alert">
+        Could not load session.{" "}
+        <button onClick={() => void query.refetch()}>Retry</button>
+      </p>
+    );
   const { snapshot } = query.data;
   const progress = { ...query.data.progress };
-  if (pendingControl?.action === "guidance") progress.guidance = pendingControl.enabled ?? false;
+  if (pendingControl?.action === "guidance")
+    progress.guidance = pendingControl.enabled ?? false;
   else if (pendingControl?.item) {
     const item = pendingControl.item;
-    progress.checks = pendingControl.action === "check"
-      ? [...progress.checks, item]
-      : progress.checks.filter((entry) => entry !== item);
+    progress.checks =
+      pendingControl.action === "check"
+        ? [...progress.checks, item]
+        : progress.checks.filter((entry) => entry !== item);
   }
-  const closed = progress.status === "abandoned" || progress.status === "completed";
+  const closed =
+    progress.status === "abandoned" || progress.status === "completed";
   const disabled = change.isPending || closed;
   const completionDialogProps = (close: () => void, focusHeading = false) => ({
     id,
@@ -409,28 +559,78 @@ function SessionView({ id }: { id: number }) {
   });
   return (
     <section className={styles.page}>
-      <p><Link to="/cooking">All cooking sessions</Link></p>
-      <h1 ref={heading} tabIndex={-1}>{snapshot.title}</h1>
+      <p>
+        <Link to="/cooking">All cooking sessions</Link>
+      </p>
+      <h1 ref={heading} tabIndex={-1}>
+        {snapshot.title}
+      </h1>
       <p role="status">Session {progress.status}</p>
       {recordingNotice && <p role="status">{recordingNotice}</p>}
-      <RecordingRecovery id={id} onRecovered={() => { setRecordingNotice("Recording recovered."); heading.current?.focus(); void query.refetch(); }} />
-      {wakeUnavailable && active && <p>Screen wake lock is unavailable on this device.</p>}
+      <RecordingRecovery
+        id={id}
+        onRecovered={() => {
+          setRecordingNotice("Recording recovered.");
+          heading.current?.focus();
+          void query.refetch();
+        }}
+      />
+      {wakeUnavailable && active && (
+        <p>Screen wake lock is unavailable on this device.</p>
+      )}
       {change.isError && (
         <div role="alert">
           <p>{change.error.message}</p>
-          <button onClick={() => { change.reset(); void query.refetch(); }}>Reload session</button>
+          <button
+            onClick={() => {
+              change.reset();
+              void query.refetch();
+            }}
+          >
+            Reload session
+          </button>
         </div>
       )}
       {!closed && (
         <div className={styles.controls}>
-          <button disabled={disabled} onClick={() => act({ action: active ? "pause" : "resume" })}>
+          <button
+            disabled={disabled}
+            onClick={() => act({ action: active ? "pause" : "resume" })}
+          >
             {active ? "Pause session" : "Resume session"}
           </button>
-          <label><input type="checkbox" checked={progress.guidance} disabled={disabled}
-            onChange={(event) => act({ action: "guidance", enabled: event.target.checked })} /> Track optional checks</label>
-          <button disabled={disabled} onClick={() => setConfirmAbandon(true)}>Abandon session</button>
-          <button disabled={disabled} onClick={() => { setRecordingNotice(""); setConfirmPartial(true); }}>Record finished components</button>
-          <button disabled={disabled} onClick={() => { setRecordingNotice(""); setConfirmComplete(true); }}>Mark as cooked</button>
+          <label>
+            <input
+              type="checkbox"
+              checked={progress.guidance}
+              disabled={disabled}
+              onChange={(event) =>
+                act({ action: "guidance", enabled: event.target.checked })
+              }
+            />{" "}
+            Track optional checks
+          </label>
+          <button disabled={disabled} onClick={() => setConfirmAbandon(true)}>
+            Abandon session
+          </button>
+          <button
+            disabled={disabled}
+            onClick={() => {
+              setRecordingNotice("");
+              setConfirmPartial(true);
+            }}
+          >
+            Record finished components
+          </button>
+          <button
+            disabled={disabled}
+            onClick={() => {
+              setRecordingNotice("");
+              setConfirmComplete(true);
+            }}
+          >
+            Mark as cooked
+          </button>
         </div>
       )}
       {confirmPartial && (
@@ -443,10 +643,22 @@ function SessionView({ id }: { id: number }) {
           {...completionDialogProps(() => setConfirmComplete(false), true)}
         />
       )}
-      <Dialog open={confirmAbandon} onClose={() => setConfirmAbandon(false)} title="Abandon cooking session">
+      <Dialog
+        open={confirmAbandon}
+        onClose={() => setConfirmAbandon(false)}
+        title="Abandon cooking session"
+      >
         <div className={styles.controls}>
-          <p>Abandon this session? Recorded inventory use will remain recorded. Cooking history will stay unchanged.</p>
-          <button disabled={disabled} onClick={() => act({ action: "abandon" })}>Confirm abandonment</button>
+          <p>
+            Abandon this session? Recorded inventory use will remain recorded.
+            Cooking history will stay unchanged.
+          </p>
+          <button
+            disabled={disabled}
+            onClick={() => act({ action: "abandon" })}
+          >
+            Confirm abandonment
+          </button>
           <button onClick={() => setConfirmAbandon(false)}>Cancel</button>
         </div>
       </Dialog>
@@ -457,49 +669,136 @@ function SessionView({ id }: { id: number }) {
         disabled={disabled}
         onAct={act}
       />
-      {!closed && <CookingSchedule schedule={query.data.schedule} dishes={snapshot.dishes}
-        request={progress.schedule_request} timings={progress.task_timings}
-        disabled={!active || disabled} onChange={act} />}
+      {!closed && (
+        <CookingSchedule
+          schedule={query.data.schedule}
+          dishes={snapshot.dishes}
+          request={progress.schedule_request}
+          timings={progress.task_timings}
+          disabled={!active || disabled}
+          onChange={act}
+        />
+      )}
       {snapshot.dishes.map((dish, dishIndex) => (
         <section key={dishIndex} className={styles.dish}>
           <h2>{dish.title}</h2>
-          {progress.recorded_components?.includes(`dish:${dishIndex}`) && <p role="status">Component recorded</p>}
-          {dish.component_parent_index !== null && dish.component_parent_index !== undefined && snapshot.dishes[dish.component_parent_index] &&
-            <p>Linked preparation{dish.component_path ? " · " + dish.component_path : ""} for {snapshot.dishes[dish.component_parent_index].title}</p>}
+          {progress.recorded_components?.includes(`dish:${dishIndex}`) && (
+            <p role="status">Component recorded</p>
+          )}
+          {dish.component_parent_index !== null &&
+            dish.component_parent_index !== undefined &&
+            snapshot.dishes[dish.component_parent_index] && (
+              <p>
+                Linked preparation
+                {dish.component_path
+                  ? " · " + dish.component_path
+                  : ""} for {snapshot.dishes[dish.component_parent_index].title}
+              </p>
+            )}
           <Link to={`/recipes/${dish.recipe_id}`}>Open current recipe</Link>
           {dish.steps.some((step) => step.action) && (
             <div>
-              <label><input type="checkbox" checked={showEngineering}
-                onChange={(event) => setShowEngineering(event.target.checked)} /> Show engineering view</label>
-              {showEngineering && <RecipeLayout recipe={snapshotTableRecipe(dish)} multiplier={1}
-                selection={traceSelections[dishIndex] ?? null}
-                onSelectionChange={(selection) => setTraceSelections((current) => ({ ...current, [dishIndex]: selection }))}
-                referenceScope={snapshot.dishes.length > 1 ? String(dishIndex + 1) : undefined}
-                quantityLabel={(row, multiplier) => row.quantity === null ? "" : formatAmount(row.quantity * multiplier, row.unit)} />}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={showEngineering}
+                  onChange={(event) => setShowEngineering(event.target.checked)}
+                />{" "}
+                Show engineering view
+              </label>
+              {showEngineering && (
+                <RecipeLayout
+                  recipe={snapshotTableRecipe(dish)}
+                  multiplier={1}
+                  selection={traceSelections[dishIndex] ?? null}
+                  onSelectionChange={(selection) =>
+                    setTraceSelections((current) => ({
+                      ...current,
+                      [dishIndex]: selection,
+                    }))
+                  }
+                  referenceScope={
+                    snapshot.dishes.length > 1
+                      ? String(dishIndex + 1)
+                      : undefined
+                  }
+                  quantityLabel={(row, multiplier) =>
+                    row.quantity === null
+                      ? ""
+                      : formatAmount(row.quantity * multiplier, row.unit)
+                  }
+                />
+              )}
             </div>
           )}
           <h3>Ingredients</h3>
-          <ul>{dish.ingredients.map((ingredient, index) => {
-            const key = `${dishIndex}:ingredient:${index}`;
-            const checked = progress.checks.includes(key);
-            const text = [ingredient.quantity === null ? "to taste" : formatAmount(ingredient.quantity, ingredient.unit),
-              ingredient.item, ingredient.note].filter(Boolean).join(" ");
-            return <li key={key}>{progress.guidance ? (
-              <label><input type="checkbox" checked={checked} disabled={!active || disabled}
-                onChange={() => act({ action: checked ? "uncheck" : "check", item: key })} /> {text}</label>
-            ) : text}</li>;
-          })}</ul>
+          <ul>
+            {dish.ingredients.map((ingredient, index) => {
+              const key = `${dishIndex}:ingredient:${index}`;
+              const checked = progress.checks.includes(key);
+              const text = [
+                ingredient.quantity === null
+                  ? "to taste"
+                  : formatAmount(ingredient.quantity, ingredient.unit),
+                ingredient.item,
+                ingredient.note,
+              ]
+                .filter(Boolean)
+                .join(" ");
+              return (
+                <li key={key}>
+                  {progress.guidance ? (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!active || disabled}
+                        onChange={() =>
+                          act({
+                            action: checked ? "uncheck" : "check",
+                            item: key,
+                          })
+                        }
+                      />{" "}
+                      {text}
+                    </label>
+                  ) : (
+                    text
+                  )}
+                </li>
+              );
+            })}
+          </ul>
           <h3>Instructions</h3>
-          <ol>{dish.steps.map((step, index) => {
-            const key = `${dishIndex}:step:${index}`;
-            const checked = progress.checks.includes(key);
-            return <li key={key}>{progress.guidance ? (
-              <label><input type="checkbox" checked={checked} disabled={!active || disabled}
-                onChange={() => act({ action: checked ? "uncheck" : "check", item: key })} /> {step.text}</label>
-            ) : step.text}
-              <ActionDetails dish={dish} step={step} />
-            </li>;
-          })}</ol>
+          <ol>
+            {dish.steps.map((step, index) => {
+              const key = `${dishIndex}:step:${index}`;
+              const checked = progress.checks.includes(key);
+              return (
+                <li key={key}>
+                  {progress.guidance ? (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!active || disabled}
+                        onChange={() =>
+                          act({
+                            action: checked ? "uncheck" : "check",
+                            item: key,
+                          })
+                        }
+                      />{" "}
+                      {step.text}
+                    </label>
+                  ) : (
+                    step.text
+                  )}
+                  <ActionDetails dish={dish} step={step} />
+                </li>
+              );
+            })}
+          </ol>
         </section>
       ))}
       <TimersSection
@@ -520,7 +819,8 @@ export default function Cooking() {
   if (sessionId === "new") return <StartSession key={params.toString()} />;
   if (sessionId) {
     const id = Number(sessionId);
-    if (!Number.isInteger(id) || id <= 0) return <p role="alert">Invalid session.</p>;
+    if (!Number.isInteger(id) || id <= 0)
+      return <p role="alert">Invalid session.</p>;
     return <SessionView key={id} id={id} />;
   }
   return <SessionList />;

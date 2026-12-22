@@ -69,12 +69,20 @@ module.exports = {
         "no-restricted-syntax": [
           "error",
           {
-            selector: ":matches(CallExpression[callee.name='fetch'], CallExpression[callee.property.name='fetch'])",
-            message: "Use request or sessionFetch from ./api. They drop responses from an earlier sign-in.",
+            selector:
+              ":matches(CallExpression[callee.name='fetch'], CallExpression[callee.property.name='fetch'])",
+            message:
+              "Use request or sessionFetch from ./api. They drop responses from an earlier sign-in.",
           },
         ],
       },
     },
   ],
-  ignorePatterns: ["dist-platform/", "dist/", "node_modules/", "coverage/", "*.cjs"],
+  ignorePatterns: [
+    "dist-platform/",
+    "dist/",
+    "node_modules/",
+    "coverage/",
+    "*.cjs",
+  ],
 };

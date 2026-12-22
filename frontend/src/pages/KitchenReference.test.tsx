@@ -10,7 +10,8 @@ function setWakeLock(value: unknown) {
 }
 
 afterEach(() => {
-  if (originalWakeLock) Object.defineProperty(navigator, "wakeLock", originalWakeLock);
+  if (originalWakeLock)
+    Object.defineProperty(navigator, "wakeLock", originalWakeLock);
   else Reflect.deleteProperty(navigator, "wakeLock");
   vi.restoreAllMocks();
 });
@@ -18,7 +19,11 @@ afterEach(() => {
 describe("Kitchen reference", () => {
   it("keeps the complete content available with a fullscreen fallback and display controls", async () => {
     const user = userEvent.setup();
-    render(<KitchenReference title="Pancakes">{mono => <p>{mono ? "Monochrome steps" : "All steps"}</p>}</KitchenReference>);
+    render(
+      <KitchenReference title="Pancakes">
+        {(mono) => <p>{mono ? "Monochrome steps" : "All steps"}</p>}
+      </KitchenReference>,
+    );
     await user.click(screen.getByRole("button", { name: "Kitchen reference" }));
     expect(screen.getByRole("dialog", { name: "Pancakes" })).toBeVisible();
     expect(screen.getByText("All steps")).toBeVisible();
@@ -29,13 +34,19 @@ describe("Kitchen reference", () => {
     expect(screen.getByText("Monochrome steps")).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Kitchen reference" })).toHaveFocus());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Kitchen reference" }),
+      ).toHaveFocus(),
+    );
   });
 
   it("handles denied and unsupported wake locks while retaining the recipe", async () => {
     const user = userEvent.setup();
     setWakeLock(undefined);
-    render(<KitchenReference title="Soup">{() => <p>Simmer</p>}</KitchenReference>);
+    render(
+      <KitchenReference title="Soup">{() => <p>Simmer</p>}</KitchenReference>,
+    );
     await user.click(screen.getByRole("button", { name: "Kitchen reference" }));
     await user.click(screen.getByLabelText("Keep screen awake"));
     expect(screen.getByText(/wake lock is unavailable/i)).toBeVisible();
@@ -49,21 +60,33 @@ describe("Kitchen reference", () => {
   it("releases the wake lock on exit and reacquires it when visible", async () => {
     const user = userEvent.setup();
     const release = vi.fn().mockResolvedValue(undefined);
-    const request = vi.fn().mockImplementation(async () => Object.assign(new EventTarget(), { release }));
+    const request = vi
+      .fn()
+      .mockImplementation(async () =>
+        Object.assign(new EventTarget(), { release }),
+      );
     setWakeLock({ request });
     const visibility = vi.spyOn(document, "visibilityState", "get");
     visibility.mockReturnValue("visible");
-    render(<KitchenReference title="Soup">{() => <p>Simmer</p>}</KitchenReference>);
+    render(
+      <KitchenReference title="Soup">{() => <p>Simmer</p>}</KitchenReference>,
+    );
     await user.click(screen.getByRole("button", { name: "Kitchen reference" }));
     await user.click(screen.getByLabelText("Keep screen awake"));
     await screen.findByText(/stay awake/i);
     visibility.mockReturnValue("hidden");
-    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
     expect(release).toHaveBeenCalledTimes(1);
     visibility.mockReturnValue("visible");
-    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-    await user.click(screen.getByRole("button", { name: "Exit kitchen reference" }));
+    await user.click(
+      screen.getByRole("button", { name: "Exit kitchen reference" }),
+    );
     expect(release).toHaveBeenCalledTimes(2);
   });
 });

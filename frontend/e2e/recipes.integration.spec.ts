@@ -813,7 +813,9 @@ test("pancake results connect branches and survive a rejected cyclic edit", asyn
   await page.goto(`/recipes/${id}/edit`);
   // The editor prevents this cycle before a save is attempted. The API
   // rejection above independently verifies the server's cycle protection.
-  await expect(page.getByLabel("Use result Batter from step 3 in step 1")).toBeDisabled();
+  await expect(
+    page.getByLabel("Use result Batter from step 3 in step 1"),
+  ).toBeDisabled();
   await page.reload();
   await expect(page.getByLabel("Result name for step 3")).toHaveValue("Batter");
   await expect(
@@ -1160,7 +1162,9 @@ test("engineering table keeps ingredients pinned across a long recipe", async ({
   const ingredient = scroll.getByRole("rowheader", { name: /Flour/ });
   // Position the table vertically before testing horizontal scrolling. Page
   // controls above it can leave the final action below the browser viewport.
-  await scroll.evaluate((element) => element.scrollIntoView({ block: "center", inline: "nearest" }));
+  await scroll.evaluate((element) =>
+    element.scrollIntoView({ block: "center", inline: "nearest" }),
+  );
   await expect(ingredient).toBeVisible();
   const before = await ingredient.boundingBox();
   const overflow = await scroll.evaluate((element) => {
@@ -1245,7 +1249,10 @@ test("engineering table preserves scaled portions and balances after reload", as
   await expect(
     table.getByText("Butter: 120 g remaining", { exact: true }),
   ).toBeVisible();
-  const reserve = table.getByRole("button", { name: "Melted butter [A]", exact: true });
+  const reserve = table.getByRole("button", {
+    name: "Melted butter [A]",
+    exact: true,
+  });
   await expect(reserve).toBeVisible();
   await expect(reserve.locator("..")).toContainText("80 g");
   await expect(table.getByText("Melted butter: Remainder")).toBeVisible();
@@ -1343,7 +1350,9 @@ test("inline mentions and selectors share identities after editing", async ({
   await page.getByLabel("Step 1", { exact: true }).fill("Mix @fl");
   await page.getByLabel("Step 1", { exact: true }).press("ArrowDown");
   await page.getByLabel("Step 1", { exact: true }).press("Enter");
-  await expect(page.getByLabel("Step 1", { exact: true })).toHaveValue("Mix flour");
+  await expect(page.getByLabel("Step 1", { exact: true })).toHaveValue(
+    "Mix flour",
+  );
   await expect(
     page.getByLabel("Use flour (ingredient 2) for step 1"),
   ).toBeChecked();
@@ -1356,18 +1365,28 @@ test("inline mentions and selectors share identities after editing", async ({
     page.getByRole("heading", { name: "Mention batter" }),
   ).toBeVisible();
   const id = Number(new URL(page.url()).pathname.split("/").pop());
-  await page.getByRole("button", { name: "Engineering", exact: true }).press("Enter");
+  await page
+    .getByRole("button", { name: "Engineering", exact: true })
+    .press("Enter");
   const table = page.getByRole("table", { name: /engineering table/i });
   await expect(table.getByText("Uses batter", { exact: true })).toBeVisible();
-  await table.locator("details").filter({ hasText: "Fold batter" }).getByText("Full instruction").press("Enter");
+  await table
+    .locator("details")
+    .filter({ hasText: "Fold batter" })
+    .getByText("Full instruction")
+    .press("Enter");
   await expect(table.getByText("Fold batter", { exact: true })).toBeVisible();
   await page.goto(`/recipes/${id}/edit`);
-  await expect(page.getByLabel("Step 2", { exact: true })).toHaveValue("Fold batter");
+  await expect(page.getByLabel("Step 2", { exact: true })).toHaveValue(
+    "Fold batter",
+  );
   await expect(
     page.getByLabel("Use result batter from step 1 in step 2"),
   ).toBeChecked();
   await page.getByLabel("Item for ingredient 2").fill("rye");
-  await expect(page.getByLabel("Step 1", { exact: true })).toHaveValue("Mix rye");
+  await expect(page.getByLabel("Step 1", { exact: true })).toHaveValue(
+    "Mix rye",
+  );
   await page.getByLabel("Use flour (ingredient 1) for step 1").press("Space");
   await page.getByLabel("Use rye (ingredient 2) for step 1").press("Space");
   await page.getByRole("button", { name: "Save changes" }).press("Enter");
@@ -1388,7 +1407,9 @@ test("inline mentions and selectors share identities after editing", async ({
   ]);
   expect(saved.step_actions[0].mentions).toEqual([]);
   await page.goto(`/recipes/${id}/edit`);
-  await expect(page.getByLabel("Step 1", { exact: true })).toHaveValue("Mix rye");
+  await expect(page.getByLabel("Step 1", { exact: true })).toHaveValue(
+    "Mix rye",
+  );
   await expect(
     page.getByLabel("Use flour (ingredient 1) for step 1"),
   ).toBeChecked();

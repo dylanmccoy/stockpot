@@ -35,7 +35,9 @@ export function useRecipeSources(ids: number[]) {
   };
 }
 
-export function useResolvedScales(scales: Array<{ id: number; factor: number }>) {
+export function useResolvedScales(
+  scales: Array<{ id: number; factor: number }>,
+) {
   const uniqueScales = [
     ...new Map(
       scales.map((scale) => [`${scale.id}:${scale.factor}`, scale] as const),

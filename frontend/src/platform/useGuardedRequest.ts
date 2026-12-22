@@ -11,12 +11,19 @@ export function useGuardedRequest(onUnauthorized: () => void) {
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+    };
   }, []);
 
-  async function send<T>(path: string, method = "GET", body?: unknown): Promise<T | null> {
+  async function send<T>(
+    path: string,
+    method = "GET",
+    body?: unknown,
+  ): Promise<T | null> {
     const owner = sessionStorage.getItem("platform-token");
-    const current = () => mounted.current && owner === sessionStorage.getItem("platform-token");
+    const current = () =>
+      mounted.current && owner === sessionStorage.getItem("platform-token");
     try {
       const result = await request<T>(path, method, body);
       return current() ? result : null;
@@ -29,8 +36,12 @@ export function useGuardedRequest(onUnauthorized: () => void) {
 
   async function write<T>(path: string, method: string, body: object) {
     const signature = JSON.stringify([path, method, body]);
-    if (pending.current?.signature !== signature) pending.current = { signature, id: crypto.randomUUID() };
-    const result = await send<T>(path, method, { operation_id: pending.current.id, ...body });
+    if (pending.current?.signature !== signature)
+      pending.current = { signature, id: crypto.randomUUID() };
+    const result = await send<T>(path, method, {
+      operation_id: pending.current.id,
+      ...body,
+    });
     pending.current = null;
     return result;
   }
@@ -41,5 +52,8 @@ export function useGuardedRequest(onUnauthorized: () => void) {
 /** The body of a refused request, when the server sent one. */
 export function refusedDetail(e: unknown) {
   return e instanceof RequestError
-    ? e.detail as { message?: string; version?: number; current_revision?: string } | undefined : undefined;
+    ? (e.detail as
+        | { message?: string; version?: number; current_revision?: string }
+        | undefined)
+    : undefined;
 }

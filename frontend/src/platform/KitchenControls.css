@@ -65,9 +65,15 @@ html[data-kitchen] {
 }
 
 @media (max-width: 25rem) {
-  html[data-kitchen-text="125"] .engineering-table-scroll { max-height: none; }
-  html[data-kitchen-text="125"] .engineering-table { min-width: 0; }
-  html[data-kitchen-text="125"] .engineering-table[data-sized] { width: auto; }
+  html[data-kitchen-text="125"] .engineering-table-scroll {
+    max-height: none;
+  }
+  html[data-kitchen-text="125"] .engineering-table {
+    min-width: 0;
+  }
+  html[data-kitchen-text="125"] .engineering-table[data-sized] {
+    width: auto;
+  }
   html[data-kitchen-text="125"] .engineering-table .sized-stage {
     width: auto;
     min-width: 0;
@@ -79,13 +85,21 @@ html[data-kitchen] {
     min-width: 0;
     max-width: none;
   }
-  html[data-kitchen-text="125"] .engineering-table thead th { position: static; }
+  html[data-kitchen-text="125"] .engineering-table thead th {
+    position: static;
+  }
 }
 
 @media (max-width: 30rem) {
-  html[data-kitchen-text="150"] .engineering-table-scroll { max-height: none; }
-  html[data-kitchen-text="150"] .engineering-table { min-width: 0; }
-  html[data-kitchen-text="150"] .engineering-table[data-sized] { width: auto; }
+  html[data-kitchen-text="150"] .engineering-table-scroll {
+    max-height: none;
+  }
+  html[data-kitchen-text="150"] .engineering-table {
+    min-width: 0;
+  }
+  html[data-kitchen-text="150"] .engineering-table[data-sized] {
+    width: auto;
+  }
   html[data-kitchen-text="150"] .engineering-table .sized-stage {
     width: auto;
     min-width: 0;
@@ -97,13 +111,21 @@ html[data-kitchen] {
     min-width: 0;
     max-width: none;
   }
-  html[data-kitchen-text="150"] .engineering-table thead th { position: static; }
+  html[data-kitchen-text="150"] .engineering-table thead th {
+    position: static;
+  }
 }
 
 @media (max-width: 40rem) {
-  html[data-kitchen-text="200"] .engineering-table-scroll { max-height: none; }
-  html[data-kitchen-text="200"] .engineering-table { min-width: 0; }
-  html[data-kitchen-text="200"] .engineering-table[data-sized] { width: auto; }
+  html[data-kitchen-text="200"] .engineering-table-scroll {
+    max-height: none;
+  }
+  html[data-kitchen-text="200"] .engineering-table {
+    min-width: 0;
+  }
+  html[data-kitchen-text="200"] .engineering-table[data-sized] {
+    width: auto;
+  }
   html[data-kitchen-text="200"] .engineering-table .sized-stage {
     width: auto;
     min-width: 0;
@@ -115,5 +137,7 @@ html[data-kitchen] {
     min-width: 0;
     max-width: none;
   }
-  html[data-kitchen-text="200"] .engineering-table thead th { position: static; }
+  html[data-kitchen-text="200"] .engineering-table thead th {
+    position: static;
+  }
 }

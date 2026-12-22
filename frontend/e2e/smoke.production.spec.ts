@@ -53,10 +53,14 @@ test.describe("production smoke · built frontend + real backend", () => {
     ).not.toBeNull();
   });
 
-  test("the development component gallery is absent from the production build", async ({ page }) => {
+  test("the development component gallery is absent from the production build", async ({
+    page,
+  }) => {
     for (const path of ["/dev/components", "/dev/recipe-prototype"]) {
       await page.goto(path);
-      await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Page not found" }),
+      ).toBeVisible();
     }
   });
 

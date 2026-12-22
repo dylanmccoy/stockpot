@@ -76,15 +76,20 @@ export function MentionTextarea({
   function updateQuery(text: string, caret: number) {
     const match = /(?:^|\s)@([^@\n]*)$/.exec(text.slice(0, caret));
     const next = match
-        ? {
-            start: caret - match[1].length - 1,
-            end:
-              caret +
-              (/^[\p{L}\p{N}_-]*/u.exec(text.slice(caret))?.[0].length ?? 0),
-            text: match[1],
-          }
-        : null;
-    if (next?.start === query?.start && next?.end === query?.end && next?.text === query?.text) return;
+      ? {
+          start: caret - match[1].length - 1,
+          end:
+            caret +
+            (/^[\p{L}\p{N}_-]*/u.exec(text.slice(caret))?.[0].length ?? 0),
+          text: match[1],
+        }
+      : null;
+    if (
+      next?.start === query?.start &&
+      next?.end === query?.end &&
+      next?.text === query?.text
+    )
+      return;
     setQuery(next);
     setActive(0);
   }

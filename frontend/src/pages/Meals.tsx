@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { cookingSessionsApi } from "../api/cookingSessions";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useAuth } from "../auth/useAuth";
 import type { ComponentSource, PreparedLine } from "../types";
 import { mealsApi } from "../api/meals";
@@ -15,7 +20,10 @@ import type {
   SessionStart,
 } from "../types";
 import { IngredientChoices } from "../components/IngredientChoices";
-import { MealEngineeringReference, type MealReferenceInput } from "./MealEngineeringTable";
+import {
+  MealEngineeringReference,
+  type MealReferenceInput,
+} from "./MealEngineeringTable";
 import {
   Badge,
   Button,
@@ -144,7 +152,9 @@ function MealsEditor({ userId }: { userId: number | null }) {
   const [showReference, setShowReference] = useState(false);
   const [servingTime, setServingTime] = useState("");
   const [showGuidedStart, setShowGuidedStart] = useState(false);
-  const [scheduleMode, setScheduleMode] = useState<"start_now" | "ready_by">("start_now");
+  const [scheduleMode, setScheduleMode] = useState<"start_now" | "ready_by">(
+    "start_now",
+  );
   const [readyBy, setReadyBy] = useState("");
   const [readyByError, setReadyByError] = useState("");
   const startInFlight = useRef(false);
@@ -171,7 +181,15 @@ function MealsEditor({ userId }: { userId: number | null }) {
       storageKey,
       JSON.stringify({ mealId, name, draft, mealMultiplier, servingTime }),
     );
-  }, [draftHydrated, storageKey, mealId, name, draft, mealMultiplier, servingTime]);
+  }, [
+    draftHydrated,
+    storageKey,
+    mealId,
+    name,
+    draft,
+    mealMultiplier,
+    servingTime,
+  ]);
 
   const recipesById = useMemo(
     () => new Map((recipes.data ?? []).map((recipe) => [recipe.id, recipe])),
@@ -301,17 +319,26 @@ function MealsEditor({ userId }: { userId: number | null }) {
   };
   const signature = JSON.stringify(basePlan);
   const [sourceDraft, setSourceDraft] = useState<{
-    signature: string; choices: Record<string, ComponentSource>;
+    signature: string;
+    choices: Record<string, ComponentSource>;
   }>({ signature: "", choices: {} });
-  const choices = sourceDraft.signature === signature ? sourceDraft.choices : {};
-  const plan = Object.keys(choices).length ? { ...basePlan, component_sources: choices } : basePlan;
+  const choices =
+    sourceDraft.signature === signature ? sourceDraft.choices : {};
+  const plan = Object.keys(choices).length
+    ? { ...basePlan, component_sources: choices }
+    : basePlan;
   function changeSource(key: string, choice: ComponentSource) {
     setSourceDraft((previous) => {
-      const next = { ...(previous.signature === signature ? previous.choices : {}) };
+      const next = {
+        ...(previous.signature === signature ? previous.choices : {}),
+      };
       const parent = JSON.parse(key) as Array<string | number>;
       for (const existing of Object.keys(next)) {
         const path = JSON.parse(existing) as Array<string | number>;
-        if (path.length > parent.length && parent.every((part, index) => path[index] === part)) {
+        if (
+          path.length > parent.length &&
+          parent.every((part, index) => path[index] === part)
+        ) {
           delete next[existing];
         }
       }
@@ -319,27 +346,46 @@ function MealsEditor({ userId }: { userId: number | null }) {
       return { signature, choices: next };
     });
   }
-  const referenceDishes: MealReferenceInput[] = validScale ? draft.flatMap((dish, index) => {
-    const recipe = dish.recipeId === null ? undefined : recipesById.get(dish.recipeId);
-    if (!dish.included || !recipe || !validDish(dish)) return [];
-    const multiplier = effectiveMultiplier(dish, recipe, mealMultiplier);
-    const selections = dish.selections ?? {};
-    const query = new URLSearchParams({ multiplier: String(multiplier) });
-    if (Object.keys(selections).length) query.set("selections", JSON.stringify(selections));
-    return [{
-      key: dish.key, number: index + 1, title: recipe.title, portions: dish.portions * mealMultiplier,
-      recipe, multiplier, selections, href: `/recipes/${recipe.id}?${query}`,
-    }];
-  }) : [];
+  const referenceDishes: MealReferenceInput[] = validScale
+    ? draft.flatMap((dish, index) => {
+        const recipe =
+          dish.recipeId === null ? undefined : recipesById.get(dish.recipeId);
+        if (!dish.included || !recipe || !validDish(dish)) return [];
+        const multiplier = effectiveMultiplier(dish, recipe, mealMultiplier);
+        const selections = dish.selections ?? {};
+        const query = new URLSearchParams({ multiplier: String(multiplier) });
+        if (Object.keys(selections).length)
+          query.set("selections", JSON.stringify(selections));
+        return [
+          {
+            key: dish.key,
+            number: index + 1,
+            title: recipe.title,
+            portions: dish.portions * mealMultiplier,
+            recipe,
+            multiplier,
+            selections,
+            href: `/recipes/${recipe.id}?${query}`,
+          },
+        ];
+      })
+    : [];
   const navigate = useNavigate();
   const startCooking = useMutation({
     mutationFn: (initial_schedule?: SessionStart["initial_schedule"]) =>
-      cookingSessionsApi.start({ ...plan, title: name.trim() || "Cooking session", initial_schedule }),
+      cookingSessionsApi.start({
+        ...plan,
+        title: name.trim() || "Cooking session",
+        initial_schedule,
+      }),
     onSuccess: (session) => navigate(`/cooking/${session.id}`),
     onError: (error) => {
-      if (error.message.includes("ready-by date")) setReadyByError(error.message);
+      if (error.message.includes("ready-by date"))
+        setReadyByError(error.message);
     },
-    onSettled: () => { startInFlight.current = false; },
+    onSettled: () => {
+      startInFlight.current = false;
+    },
   });
   const beginCooking = (guided: boolean) => {
     if (!canPrepare || startInFlight.current) return;
@@ -347,7 +393,11 @@ function MealsEditor({ userId }: { userId: number | null }) {
     if (guided) {
       if (scheduleMode === "ready_by") {
         const date = new Date(readyBy);
-        if (!readyBy || !Number.isFinite(date.getTime()) || Math.abs(date.getTime() - Date.now()) > 366 * 86400000) {
+        if (
+          !readyBy ||
+          !Number.isFinite(date.getTime()) ||
+          Math.abs(date.getTime() - Date.now()) > 366 * 86400000
+        ) {
           setReadyByError("Choose a valid serving date within a year.");
           return;
         }
@@ -700,49 +750,133 @@ function MealsEditor({ userId }: { userId: number | null }) {
             className={styles.requirements}
           >
             <h3 id="meal-requirements-heading">Meal requirements</h3>
-            <Button variant="secondary" disabled={!validScale || !includedCount} onClick={() => setShowReference((shown) => !shown)}>
-              {showReference ? "Hide meal reference" : "View meal engineering table"}
+            <Button
+              variant="secondary"
+              disabled={!validScale || !includedCount}
+              onClick={() => setShowReference((shown) => !shown)}
+            >
+              {showReference
+                ? "Hide meal reference"
+                : "View meal engineering table"}
             </Button>
-            {showReference && validScale && includedCount > 0 && <>
-              {referenceDishes.length < includedCount && <p role="alert">Some dishes need repair before they can appear in the reference. Other dishes remain available.</p>}
-              <Field label="Serving time for this run">
-                <Input type="time" value={servingTime} onChange={(event) => setServingTime(event.target.value)} />
-              </Field>
-              <MealEngineeringReference name={name} dishes={referenceDishes} servingTime={servingTime}
-                components={requirements.isPlaceholderData ? [] : requirements.data?.components ?? []}
-                printAvailable={referenceDishes.length === includedCount && requirements.isSuccess &&
-                  !requirements.isPlaceholderData && !requirements.isFetching} />
-              {canPrepare && (requirements.isFetching || requirements.isPlaceholderData) &&
-                <p role="status">Preparing meal requirements for printing…</p>}
-              {requirements.isError && <p role="alert">Could not prepare meal requirements for printing.{" "}
-                <button type="button" onClick={() => void requirements.refetch()}>Retry</button></p>}
-            </>}
-            <Button disabled={!canPrepare || startCooking.isPending} onClick={() => beginCooking(false)}>
+            {showReference && validScale && includedCount > 0 && (
+              <>
+                {referenceDishes.length < includedCount && (
+                  <p role="alert">
+                    Some dishes need repair before they can appear in the
+                    reference. Other dishes remain available.
+                  </p>
+                )}
+                <Field label="Serving time for this run">
+                  <Input
+                    type="time"
+                    value={servingTime}
+                    onChange={(event) => setServingTime(event.target.value)}
+                  />
+                </Field>
+                <MealEngineeringReference
+                  name={name}
+                  dishes={referenceDishes}
+                  servingTime={servingTime}
+                  components={
+                    requirements.isPlaceholderData
+                      ? []
+                      : (requirements.data?.components ?? [])
+                  }
+                  printAvailable={
+                    referenceDishes.length === includedCount &&
+                    requirements.isSuccess &&
+                    !requirements.isPlaceholderData &&
+                    !requirements.isFetching
+                  }
+                />
+                {canPrepare &&
+                  (requirements.isFetching ||
+                    requirements.isPlaceholderData) && (
+                    <p role="status">
+                      Preparing meal requirements for printing…
+                    </p>
+                  )}
+                {requirements.isError && (
+                  <p role="alert">
+                    Could not prepare meal requirements for printing.{" "}
+                    <button
+                      type="button"
+                      onClick={() => void requirements.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </p>
+                )}
+              </>
+            )}
+            <Button
+              disabled={!canPrepare || startCooking.isPending}
+              onClick={() => beginCooking(false)}
+            >
               Start self-paced cooking
             </Button>
-            {startCooking.isError && !startCooking.error.message.includes("ready-by date") && <p role="alert">{startCooking.error.message}</p>}
-            <Button variant="secondary" disabled={!canPrepare || startCooking.isPending} aria-expanded={showGuidedStart}
-              onClick={() => setShowGuidedStart((shown) => !shown)}>
+            {startCooking.isError &&
+              !startCooking.error.message.includes("ready-by date") && (
+                <p role="alert">{startCooking.error.message}</p>
+              )}
+            <Button
+              variant="secondary"
+              disabled={!canPrepare || startCooking.isPending}
+              aria-expanded={showGuidedStart}
+              onClick={() => setShowGuidedStart((shown) => !shown)}
+            >
               {showGuidedStart ? "Hide guided meal setup" : "Plan guided meal"}
             </Button>
-            {showGuidedStart && <form className={styles.guidedStart} onSubmit={(event) => {
-              event.preventDefault();
-              beginCooking(true);
-            }}>
-              <h4>Coordinate this meal</h4>
-              <Field label="Schedule meal from">
-                <Select value={scheduleMode} onChange={(event) => setScheduleMode(event.target.value as typeof scheduleMode)}>
-                  <option value="start_now">Start now</option>
-                  <option value="ready_by">Ready by</option>
-                </Select>
-              </Field>
-              {scheduleMode === "ready_by" && <Field label="Meal ready by date and time" error={readyByError || undefined}>
-                <Input type="datetime-local" required value={readyBy} onChange={(event) => { setReadyBy(event.target.value); setReadyByError(""); startCooking.reset(); }} />
-              </Field>}
-              <Button type="submit" disabled={!canPrepare || startCooking.isPending || (scheduleMode === "ready_by" && !readyBy)}>
-                Start guided meal
-              </Button>
-            </form>}
+            {showGuidedStart && (
+              <form
+                className={styles.guidedStart}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  beginCooking(true);
+                }}
+              >
+                <h4>Coordinate this meal</h4>
+                <Field label="Schedule meal from">
+                  <Select
+                    value={scheduleMode}
+                    onChange={(event) =>
+                      setScheduleMode(event.target.value as typeof scheduleMode)
+                    }
+                  >
+                    <option value="start_now">Start now</option>
+                    <option value="ready_by">Ready by</option>
+                  </Select>
+                </Field>
+                {scheduleMode === "ready_by" && (
+                  <Field
+                    label="Meal ready by date and time"
+                    error={readyByError || undefined}
+                  >
+                    <Input
+                      type="datetime-local"
+                      required
+                      value={readyBy}
+                      onChange={(event) => {
+                        setReadyBy(event.target.value);
+                        setReadyByError("");
+                        startCooking.reset();
+                      }}
+                    />
+                  </Field>
+                )}
+                <Button
+                  type="submit"
+                  disabled={
+                    !canPrepare ||
+                    startCooking.isPending ||
+                    (scheduleMode === "ready_by" && !readyBy)
+                  }
+                >
+                  Start guided meal
+                </Button>
+              </form>
+            )}
             <Button
               variant="secondary"
               disabled={!canPrepare}
@@ -795,7 +929,6 @@ function MealsEditor({ userId }: { userId: number | null }) {
     </section>
   );
 }
-
 
 function MealAvailabilitySection({
   show,
@@ -933,42 +1066,75 @@ function MealAvailabilitySection({
   );
 }
 
-
-function PreparedSourceControl({ component, choice, onChange }: {
+function PreparedSourceControl({
+  component,
+  choice,
+  onChange,
+}: {
   component: PreparedLine;
   choice?: ComponentSource;
   onChange: (choice: ComponentSource) => void;
 }) {
-  const [amount, setAmount] = useState(String(choice?.use_amount ?? component.used));
+  const [amount, setAmount] = useState(
+    String(choice?.use_amount ?? component.used),
+  );
   const [error, setError] = useState("");
   function apply() {
     const value = Number(amount);
-    if (!amount.trim() || !Number.isFinite(value) || value < 0 ||
-        value > Math.min(component.available, component.required)) {
+    if (
+      !amount.trim() ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      value > Math.min(component.available, component.required)
+    ) {
       setError("Enter an amount between zero and the available requirement.");
       return;
     }
     setError("");
     onChange({ mode: component.mode, use_amount: value });
   }
-  return <div>
-    <strong>{component.title}</strong>
-    <p>Need {component.required} {component.unit} · Use {component.used} · Make {component.make} · Buy {component.purchase}</p>
-    {component.incompatible_stock && <p role="status">Stored yield uses an incompatible unit.</p>}
-    <Field label={`Source for ${component.title}`}>
-      <Select value={component.mode} onChange={(event) =>
-        onChange({ mode: event.target.value as ComponentSource["mode"] })}>
-        <option value="stock_first">Use prepared stock, then make</option>
-        <option value="make_all">Make all</option>
-        <option value="buy_balance">Use prepared stock, then buy</option>
-      </Select>
-    </Field>
-    {component.mode !== "make_all" && component.available > 0 && <div>
-      <Field label={`Use from stock for ${component.title} (${component.unit})`} error={error}>
-        <Input type="number" min="0" max={Math.min(component.available, component.required)}
-          step="any" value={amount} onChange={(event) => setAmount(event.target.value)} />
+  return (
+    <div>
+      <strong>{component.title}</strong>
+      <p>
+        Need {component.required} {component.unit} · Use {component.used} · Make{" "}
+        {component.make} · Buy {component.purchase}
+      </p>
+      {component.incompatible_stock && (
+        <p role="status">Stored yield uses an incompatible unit.</p>
+      )}
+      <Field label={`Source for ${component.title}`}>
+        <Select
+          value={component.mode}
+          onChange={(event) =>
+            onChange({ mode: event.target.value as ComponentSource["mode"] })
+          }
+        >
+          <option value="stock_first">Use prepared stock, then make</option>
+          <option value="make_all">Make all</option>
+          <option value="buy_balance">Use prepared stock, then buy</option>
+        </Select>
       </Field>
-      <button type="button" onClick={apply}>Apply allocation</button>
-    </div>}
-  </div>;
+      {component.mode !== "make_all" && component.available > 0 && (
+        <div>
+          <Field
+            label={`Use from stock for ${component.title} (${component.unit})`}
+            error={error}
+          >
+            <Input
+              type="number"
+              min="0"
+              max={Math.min(component.available, component.required)}
+              step="any"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+          </Field>
+          <button type="button" onClick={apply}>
+            Apply allocation
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }

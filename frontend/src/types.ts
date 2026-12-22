@@ -114,7 +114,11 @@ export interface ActionScaling {
   batch_capacity?: number | null;
   active?: ScalingRule | null;
   passive?: ScalingRule | null;
-  changes?: Array<{ from_multiplier: number; temperature?: string | null; equipment?: string[] | null }>;
+  changes?: Array<{
+    from_multiplier: number;
+    temperature?: string | null;
+    equipment?: string[] | null;
+  }>;
 }
 
 export interface RecipeIngredientIn {
@@ -269,10 +273,11 @@ export interface RecipeComposition {
   components?: RecipeComponent[];
 }
 
-export type RecipeCreate = Omit<RecipeBase, "steps"> & RecipeComposition & {
-  steps: RecipeStepElement[];
-  ingredients: RecipeIngredientElement[];
-};
+export type RecipeCreate = Omit<RecipeBase, "steps"> &
+  RecipeComposition & {
+    steps: RecipeStepElement[];
+    ingredients: RecipeIngredientElement[];
+  };
 
 /** PUT fully replaces the recipe, including its ingredient rows. */
 export type RecipeUpdate = RecipeCreate & {
@@ -287,25 +292,26 @@ export interface ResolvedRecipe {
   step_actions: Array<RecipeActionRead | null>;
 }
 
-export type RecipeRead = RecipeBase & RecipeComposition & {
-  allocation_issues: string[];
-  allocation_balances: Array<{
-    step_id: number;
-    source: "ingredient" | "result";
-    source_id: number;
-    remaining: number;
-    unit: string | null;
-  }>;
-  structure_complete: boolean;
-  step_actions: Array<RecipeActionRead | null>; // parallel to steps
-  step_ids: number[]; // positional parallel to the legacy string steps
-  id: number;
-  created_at: ISODateTime;
-  updated_at: ISODateTime;
-  photo_path: string | null; // always null in v1
-  created_by: UserMini | null;
-  ingredients: RecipeIngredientRead[]; // ordered by position
-};
+export type RecipeRead = RecipeBase &
+  RecipeComposition & {
+    allocation_issues: string[];
+    allocation_balances: Array<{
+      step_id: number;
+      source: "ingredient" | "result";
+      source_id: number;
+      remaining: number;
+      unit: string | null;
+    }>;
+    structure_complete: boolean;
+    step_actions: Array<RecipeActionRead | null>; // parallel to steps
+    step_ids: number[]; // positional parallel to the legacy string steps
+    id: number;
+    created_at: ISODateTime;
+    updated_at: ISODateTime;
+    photo_path: string | null; // always null in v1
+    created_by: UserMini | null;
+    ingredients: RecipeIngredientRead[]; // ordered by position
+  };
 
 // ── Availability — GET /api/recipes/{id}/availability?multiplier= ───────────
 
@@ -510,7 +516,6 @@ export interface MealRead {
   created_by: UserMini | null;
 }
 
-
 // Working meal requirements and grocery generation
 export interface MealRequirementsRequest {
   component_sources?: Record<string, ComponentSource>;
@@ -567,7 +572,11 @@ export interface CookingDish {
   multiplier: number;
   source: RecipeRead;
   ingredients: RecipeIngredientRead[];
-  steps: Array<{ id: number; text: string; action: RecipeRead["step_actions"][number] }>;
+  steps: Array<{
+    id: number;
+    text: string;
+    action: RecipeRead["step_actions"][number];
+  }>;
 }
 
 export interface CookingSchedule {
@@ -581,7 +590,12 @@ export interface CookingSchedule {
   delay_minutes: number;
   original_finish?: string | null;
   serve_at?: string | null;
-  serving?: Array<{ dish_index: number; dish: string; ready_at: string | null; hold_minutes: number | null }>;
+  serving?: Array<{
+    dish_index: number;
+    dish: string;
+    ready_at: string | null;
+    hold_minutes: number | null;
+  }>;
   warnings?: Array<{ equipment: string; reason: string; tasks: string[] }>;
   tasks: Array<{
     dish_index: number;
@@ -641,13 +655,30 @@ export interface CompletionReview {
   title: string;
   dishes: DishRequirements[];
   availability: AvailabilityLine[];
-  prepared: Array<{ dish_title?: string | null; key: string; title: string; unit: string; requested: number; need_base: number;
-    have_base: number; compatible: boolean; base_unit: string; stock_id: number | null }>;
+  prepared: Array<{
+    dish_title?: string | null;
+    key: string;
+    title: string;
+    unit: string;
+    requested: number;
+    need_base: number;
+    have_base: number;
+    compatible: boolean;
+    base_unit: string;
+    stock_id: number | null;
+  }>;
 }
 export interface MealCompletion {
   partial?: boolean;
-  yields?: Array<{ key: string; title: string; unit: string; actual: number; used_now: number;
-    retained: number; stock_id: number | null }>;
+  yields?: Array<{
+    key: string;
+    title: string;
+    unit: string;
+    actual: number;
+    used_now: number;
+    retained: number;
+    stock_id: number | null;
+  }>;
   id: number;
   session_id: number;
   meal_id: number | null;
@@ -657,8 +688,18 @@ export interface MealCompletion {
   dishes: DishRequirements[];
   deductions: CookDeductionRead[];
   prepared_used: string[];
-  prepared: Array<{ dish_title?: string | null; key: string; title: string; unit: string; requested: number; deducted: number;
-    before: number | null; after: number | null; event_id: number | null; reason: string }>;
+  prepared: Array<{
+    dish_title?: string | null;
+    key: string;
+    title: string;
+    unit: string;
+    requested: number;
+    deducted: number;
+    before: number | null;
+    after: number | null;
+    event_id: number | null;
+    reason: string;
+  }>;
 }
 
 export interface CookingSession {
@@ -666,16 +707,28 @@ export interface CookingSession {
   revision: number;
   created_at: string;
   updated_at: string;
-  snapshot: { title: string; meal_id: number | null; dishes: CookingDish[]; components?: PreparedLine[];
-    recordable?: Array<{ key: string; stock_keys: string[] }> };
+  snapshot: {
+    title: string;
+    meal_id: number | null;
+    dishes: CookingDish[];
+    components?: PreparedLine[];
+    recordable?: Array<{ key: string; stock_keys: string[] }>;
+  };
   schedule: CookingSchedule | null;
   progress: {
     status: "active" | "paused" | "abandoned" | "completed";
     guidance: boolean;
-    schedule_request: { mode: "start_now" | "ready_by"; anchor: string; target: string | null;
-      component_consumers: Record<string, number[]> } | null;
+    schedule_request: {
+      mode: "start_now" | "ready_by";
+      anchor: string;
+      target: string | null;
+      component_consumers: Record<string, number[]>;
+    } | null;
     checks: string[];
-    task_timings?: Record<string, { started_at: string; finished_at: string | null }>;
+    task_timings?: Record<
+      string,
+      { started_at: string; finished_at: string | null }
+    >;
     timers: CookingTimer[];
     prepared_used?: string[];
     recorded_components?: string[];
@@ -696,9 +749,22 @@ export interface SessionStart {
 
 export interface SessionChange {
   revision: number;
-  action: "prepared_use" | "check" | "uncheck" | "pause" | "resume" | "abandon" | "guidance" |
-    "timer_start" | "timer_pause" | "timer_resume" | "timer_cancel" | "schedule" |
-    "task_start" | "task_finish" | "schedule_refresh";
+  action:
+    | "prepared_use"
+    | "check"
+    | "uncheck"
+    | "pause"
+    | "resume"
+    | "abandon"
+    | "guidance"
+    | "timer_start"
+    | "timer_pause"
+    | "timer_resume"
+    | "timer_cancel"
+    | "schedule"
+    | "task_start"
+    | "task_finish"
+    | "schedule_refresh";
   item?: string;
   enabled?: boolean;
   timer_id?: string;
@@ -722,7 +788,11 @@ export interface ConversionDraft {
   source_url: string | null;
   attribution: string | null;
   source_snapshot: RecipeRead | null;
-  conversion_metadata: { method: string; imports: number; source_image?: { data: string; media_type: string; filename: string } };
+  conversion_metadata: {
+    method: string;
+    imports: number;
+    source_image?: { data: string; media_type: string; filename: string };
+  };
   proposal: Record<string, unknown>;
   flags: Array<{ kind: string; line: number; text: string; question: string }>;
   reviewed_flags: number[];

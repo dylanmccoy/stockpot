@@ -389,11 +389,17 @@ it("restores the saved dish layout after switching formats", async () => {
         dishes={[{ ...steak, recipe, resolved: recipe }]}
       />,
     );
-    const rows = screen.getAllByRole("rowheader").filter(row => row.getAttribute("scope") === "row");
+    const rows = screen
+      .getAllByRole("rowheader")
+      .filter((row) => row.getAttribute("scope") === "row");
     expect(rows[0]).toHaveTextContent("Salt");
     await userEvent.click(screen.getByRole("button", { name: "Traditional" }));
     await userEvent.click(screen.getByRole("button", { name: "Engineering" }));
-    expect(screen.getAllByRole("rowheader").filter(row => row.getAttribute("scope") === "row")[0]).toHaveTextContent("Salt");
+    expect(
+      screen
+        .getAllByRole("rowheader")
+        .filter((row) => row.getAttribute("scope") === "row")[0],
+    ).toHaveTextContent("Salt");
   } finally {
     localStorage.removeItem(key);
   }

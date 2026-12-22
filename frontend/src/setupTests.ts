@@ -7,8 +7,10 @@ import { resetFormatPreferences } from "./test/handlers";
 
 // Node fetch requires its own AbortSignal when running under jsdom.
 const nodeController = transferableAbortController();
-globalThis.AbortController = nodeController.constructor as typeof AbortController;
-globalThis.AbortSignal = nodeController.signal.constructor as typeof AbortSignal;
+globalThis.AbortController =
+  nodeController.constructor as typeof AbortController;
+globalThis.AbortSignal = nodeController.signal
+  .constructor as typeof AbortSignal;
 
 // Start the MSW server once for the whole suite. `onUnhandledRequest: "error"`
 // makes any un-mocked request a hard failure, so no test can hit the network.

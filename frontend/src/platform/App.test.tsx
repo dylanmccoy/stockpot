@@ -13,11 +13,19 @@ afterEach(() => {
 
 /** The editor loads the diagram layout; answer it apart from a test's queued replies. */
 function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
-  const layout = { recipe_id: "r1", version: 0, source_revision: null, rows: [], widths: {}, labels: {} };
+  const layout = {
+    recipe_id: "r1",
+    version: 0,
+    source_revision: null,
+    rows: [],
+    widths: {},
+    labels: {},
+  };
   vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
     url.includes("/preferences/diagram-layout")
       ? Promise.resolve({ ok: true, status: 200, json: async () => layout })
-      : answer(url, init));
+      : answer(url, init),
+  );
 }
 
 test("sign out clears private library before another account signs in", async () => {
@@ -141,9 +149,7 @@ test("post-save list refresh failure after interchange import surfaces alert", a
   await user.click(screen.getByRole("button", { name: "Approve import" }));
   await screen.findByRole("heading", { name: "Saved Soup" });
   await screen.findByRole("alert");
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "Library refresh failed",
-  );
+  expect(screen.getByRole("alert")).toHaveTextContent("Library refresh failed");
 });
 
 test("grouped ordinary-editor conflict merge clears dangling removed group refs", async () => {
@@ -199,10 +205,23 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
     url.endsWith("/preferences/display")
       ? Promise.resolve({ ok: true, json: async () => ({ mode: "original" }) })
       : url.includes("/preferences/recipe-view")
-        ? Promise.resolve({ ok: true, json: async () => ({ version: 0, format: "traditional", recipe_id: "r1", recipe_override: null, effective: "traditional" }) })
+        ? Promise.resolve({
+            ok: true,
+            json: async () => ({
+              version: 0,
+              format: "traditional",
+              recipe_id: "r1",
+              recipe_override: null,
+              effective: "traditional",
+            }),
+          })
         : url.endsWith("/cook-plan")
-          ? Promise.resolve({ ok: true, json: async () => ({ revision_id: "rev1", requirements: [] }) })
-          : fetchMock(url, init));
+          ? Promise.resolve({
+              ok: true,
+              json: async () => ({ revision_id: "rev1", requirements: [] }),
+            })
+          : fetchMock(url, init),
+  );
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
@@ -221,12 +240,29 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
 test("late interchange save cannot populate another household", async () => {
   sessionStorage.setItem("platform-token", "alice");
   let finish!: (response: object) => void;
-  const delayed = new Promise<object>(resolve => { finish = resolve; });
-  const fetchMock = vi.fn()
+  const delayed = new Promise<object>((resolve) => {
+    finish = resolve;
+  });
+  const fetchMock = vi
+    .fn()
     .mockResolvedValueOnce({ ok: true, json: async () => [] })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ valid: true, errors: [], mode: "import",
-      summary: { title: "Private soup", ingredient_groups_count: 0, ingredients_count: 0,
-        instruction_groups_count: 0, steps_count: 0, unresolved_count: 0, remapped_ids_count: 0 } }) })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        valid: true,
+        errors: [],
+        mode: "import",
+        summary: {
+          title: "Private soup",
+          ingredient_groups_count: 0,
+          ingredients_count: 0,
+          instruction_groups_count: 0,
+          steps_count: 0,
+          unresolved_count: 0,
+          remapped_ids_count: 0,
+        },
+      }),
+    })
     .mockReturnValueOnce(delayed)
     .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "bob" }) })
@@ -237,7 +273,10 @@ test("late interchange save cannot populate another household", async () => {
   await user.click(screen.getByRole("button", { name: "Load library" }));
   await user.click(screen.getByText("⋯ Advanced import"));
   await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
-  await user.type(screen.getByLabelText("Recipe YAML document"), "version: 1\ntitle: Private soup");
+  await user.type(
+    screen.getByLabelText("Recipe YAML document"),
+    "version: 1\ntitle: Private soup",
+  );
   await user.click(screen.getByRole("button", { name: "Validate preview" }));
   await user.click(screen.getByRole("button", { name: "Approve import" }));
   await user.click(screen.getByRole("button", { name: "Sign out" }));
@@ -246,25 +285,59 @@ test("late interchange save cannot populate another household", async () => {
   await user.click(screen.getByRole("button", { name: "Sign in" }));
   await screen.findByRole("button", { name: "New recipe" });
   await act(async () => {
-    finish({ ok: true, json: async () => ({ id: "private", revision_id: "r", number: 1,
-      document: { version: 1, title: "Private soup", ingredients: [], steps: [] } }) });
+    finish({
+      ok: true,
+      json: async () => ({
+        id: "private",
+        revision_id: "r",
+        number: 1,
+        document: {
+          version: 1,
+          title: "Private soup",
+          ingredients: [],
+          steps: [],
+        },
+      }),
+    });
   });
-  await waitFor(() => expect(screen.queryByRole("heading", { name: "Private soup" })).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "Private soup" })).toBeNull(),
+  );
   expect(sessionStorage.getItem("platform-token")).toBe("bob");
 });
 
 test("a draft reopened after another device changed an output food does not choose the old one back", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  const sauce = (revision: string, number: number, food: string) => ({ id: "r", revision_id: revision, number,
-    document: { version: 1, title: "Sauce", ingredients: [], steps: [],
-      outputs: [{ id: "o", label: "Jar", food_id: food }] } });
+  const sauce = (revision: string, number: number, food: string) => ({
+    id: "r",
+    revision_id: revision,
+    number,
+    document: {
+      version: 1,
+      title: "Sauce",
+      ingredients: [],
+      steps: [],
+      outputs: [{ id: "o", label: "Jar", food_id: food }],
+    },
+  });
   let head = sauce("rev1", 1, "food:garlic");
-  let sent: { base_revision: string; document: { title: string; outputs: unknown } } | undefined;
+  let sent:
+    | { base_revision: string; document: { title: string; outputs: unknown } }
+    | undefined;
   stubFetch(async (url: string, init: RequestInit) => {
     const reply = (body: unknown) => ({ ok: true, json: async () => body });
-    if (init.method === "PUT") { sent = JSON.parse(String(init.body)); return reply(head); }
-    if (url.endsWith("/preferences/display")) return reply({ mode: "original" });
-    if (url.includes("/catalog/foods/")) return reply({ id: head.document.outputs[0].food_id, name: "Food", form: "" });
+    if (init.method === "PUT") {
+      sent = JSON.parse(String(init.body));
+      return reply(head);
+    }
+    if (url.endsWith("/preferences/display"))
+      return reply({ mode: "original" });
+    if (url.includes("/catalog/foods/"))
+      return reply({
+        id: head.document.outputs[0].food_id,
+        name: "Food",
+        form: "",
+      });
     if (url.endsWith("/dependencies")) return reply({});
     if (url.endsWith("/recipes")) return reply([head]);
     if (url.endsWith("/recipes/r")) return reply(head);
@@ -274,7 +347,9 @@ test("a draft reopened after another device changed an output food does not choo
   const edit = async () => {
     await user.click(screen.getByRole("button", { name: "Load library" }));
     await user.click(await screen.findByRole("button", { name: "Sauce" }));
-    await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Edit recipe" }),
+    );
   };
   const first = render(<App />);
   await edit();
@@ -284,31 +359,57 @@ test("a draft reopened after another device changed an output food does not choo
   head = sauce("rev2", 2, "food:onion");
   render(<App />);
   await edit();
-  await user.click(await screen.findByRole("button", { name: "Keep my draft against this revision" }));
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Keep my draft against this revision",
+    }),
+  );
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
   await waitFor(() => expect(sent?.base_revision).toBe("rev2"));
   expect(sent!.document.title).toBe("Sauce verde");
-  expect(sent!.document.outputs).toEqual([{ id: "o", label: "Jar", food_id: "food:onion" }]);
+  expect(sent!.document.outputs).toEqual([
+    { id: "o", label: "Jar", food_id: "food:onion" },
+  ]);
 });
 
 test("an output saved by a request whose reply was lost keeps its identity on the next save", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  let head: { id: string; revision_id: string; number: number; document: Record<string, unknown> } = {
-    id: "r", revision_id: "rev1", number: 1, document: { version: 1, title: "Sauce", ingredients: [], steps: [] } };
-  const sent: Array<{ operation_id: string; document: { title: string; outputs: Array<{ id: string }> } }> = [];
+  let head: {
+    id: string;
+    revision_id: string;
+    number: number;
+    document: Record<string, unknown>;
+  } = {
+    id: "r",
+    revision_id: "rev1",
+    number: 1,
+    document: { version: 1, title: "Sauce", ingredients: [], steps: [] },
+  };
+  const sent: Array<{
+    operation_id: string;
+    document: { title: string; outputs: Array<{ id: string }> };
+  }> = [];
   stubFetch(async (url: string, init: RequestInit) => {
     const reply = (body: unknown) => ({ ok: true, json: async () => body });
     if (init.method === "PUT") {
       const body = JSON.parse(String(init.body));
       sent.push(body);
       if (sent.length === 1) {
-        head = { ...head, revision_id: "rev2", number: 2,
-          document: { ...body.document, outputs: [{ ...body.document.outputs[0], id: "stored" }] } };
+        head = {
+          ...head,
+          revision_id: "rev2",
+          number: 2,
+          document: {
+            ...body.document,
+            outputs: [{ ...body.document.outputs[0], id: "stored" }],
+          },
+        };
         throw new TypeError("Connection lost");
       }
       return reply(head);
     }
-    if (url.endsWith("/preferences/display")) return reply({ mode: "original" });
+    if (url.endsWith("/preferences/display"))
+      return reply({ mode: "original" });
     if (url.endsWith("/dependencies")) return reply({});
     if (url.endsWith("/recipes")) return reply([head]);
     if (url.endsWith("/recipes/r")) return reply(head);
@@ -325,40 +426,79 @@ test("an output saved by a request whose reply was lost keeps its identity on th
   await screen.findByRole("alert");
   await user.type(screen.getByLabelText("Title"), " verde");
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
-  await user.click(await screen.findByRole("button", { name: "Keep my draft against this revision" }));
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Keep my draft against this revision",
+    }),
+  );
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
   await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent[2].document.title).toBe("Sauce verde");
-  expect(sent[2].document.outputs.map(o => o.id)).toEqual(["stored"]);
+  expect(sent[2].document.outputs.map((o) => o.id)).toEqual(["stored"]);
 });
 
 test("a late 401 from an earlier session neither signs out nor alarms the next person", async () => {
   sessionStorage.setItem("platform-token", "alice");
   let refuseLate: (value: unknown) => void = () => {};
-  vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => { refuseLate = resolve; })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      () =>
+        new Promise((resolve) => {
+          refuseLate = resolve;
+        }),
+    ),
+  );
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
   sessionStorage.setItem("platform-token", "bob");
-  await act(async () => refuseLate({ ok: false, status: 401, json: async () => ({ detail: "Sign in required" }) }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Load library" })).toBeEnabled());
+  await act(async () =>
+    refuseLate({
+      ok: false,
+      status: 401,
+      json: async () => ({ detail: "Sign in required" }),
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Load library" })).toBeEnabled(),
+  );
   expect(sessionStorage.getItem("platform-token")).toBe("bob");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("kitchen view opens and closes while another request is unanswered", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  const recipe = { id: "r1", revision_id: "rev1", number: 1,
-    document: { version: 1, title: "Soup", ingredients: [], steps: [{ id: "s", text: "Simmer." }] } };
-  const json = (body: unknown) => Promise.resolve({ ok: true, json: async () => body });
-  vi.stubGlobal("fetch", vi.fn((url: string) => {
-    if (url === "/api/recipes") return json([recipe]);
-    if (url === "/api/recipes/r1") return json(recipe);
-    if (url.includes("/export")) return new Promise(() => {});
-    if (url.includes("kitchen-view"))
-      return json({ version: 0, density: "comfortable", text_size: 100, theme: "light", monochrome: false });
-    return json({ version: 0, format: "traditional" });
-  }));
+  const recipe = {
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: {
+      version: 1,
+      title: "Soup",
+      ingredients: [],
+      steps: [{ id: "s", text: "Simmer." }],
+    },
+  };
+  const json = (body: unknown) =>
+    Promise.resolve({ ok: true, json: async () => body });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => {
+      if (url === "/api/recipes") return json([recipe]);
+      if (url === "/api/recipes/r1") return json(recipe);
+      if (url.includes("/export")) return new Promise(() => {});
+      if (url.includes("kitchen-view"))
+        return json({
+          version: 0,
+          density: "comfortable",
+          text_size: 100,
+          theme: "light",
+          monochrome: false,
+        });
+      return json({ version: 0, format: "traditional" });
+    }),
+  );
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
@@ -374,19 +514,41 @@ test("kitchen view opens and closes while another request is unanswered", async 
 
 test("a panel that replaces the recipe ends kitchen view", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  const recipe = { id: "r1", revision_id: "rev1", number: 1,
-    document: { version: 1, title: "Soup", ingredients: [], steps: [{ id: "s", text: "Simmer." }] } };
+  const recipe = {
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: {
+      version: 1,
+      title: "Soup",
+      ingredients: [],
+      steps: [{ id: "s", text: "Simmer." }],
+    },
+  };
   const json = (body: unknown) => ({ ok: true, json: async () => body });
   let exported = () => {};
-  vi.stubGlobal("fetch", vi.fn((url: string) => {
-    if (url.includes("/export"))
-      return new Promise((resolve) => { exported = () => resolve(json({ format: "yaml", content: "" })); });
-    if (url === "/api/recipes") return Promise.resolve(json([recipe]));
-    if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
-    if (url.includes("kitchen-view"))
-      return Promise.resolve(json({ version: 0, density: "comfortable", text_size: 100, theme: "light", monochrome: false }));
-    return Promise.resolve(json({ version: 0, format: "traditional" }));
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => {
+      if (url.includes("/export"))
+        return new Promise((resolve) => {
+          exported = () => resolve(json({ format: "yaml", content: "" }));
+        });
+      if (url === "/api/recipes") return Promise.resolve(json([recipe]));
+      if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
+      if (url.includes("kitchen-view"))
+        return Promise.resolve(
+          json({
+            version: 0,
+            density: "comfortable",
+            text_size: 100,
+            theme: "light",
+            monochrome: false,
+          }),
+        );
+      return Promise.resolve(json({ version: 0, format: "traditional" }));
+    }),
+  );
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
@@ -411,12 +573,18 @@ test("promotion saves an unsaved draft first and previews that revision", async 
   };
   let recipe = { id: "r", revision_id: "r1", number: 1, document };
   const writes: Array<[string, Record<string, unknown>]> = [];
-  stubFetch(vi.fn(async (path: string, init: RequestInit) => {
+  stubFetch(
+    vi.fn(async (path: string, init: RequestInit) => {
       const body = init.body ? JSON.parse(init.body as string) : undefined;
       if (body) writes.push([path, body]);
       let data: unknown = [recipe];
       if (path === "/api/recipes/r" && init.method === "PUT") {
-        recipe = { ...recipe, revision_id: "r2", number: 2, document: body.document };
+        recipe = {
+          ...recipe,
+          revision_id: "r2",
+          number: 2,
+          document: body.document,
+        };
         data = recipe;
       } else if (path === "/api/recipes/r") data = recipe;
       else if (path.endsWith("/dependencies")) data = {};
@@ -441,84 +609,145 @@ test("promotion saves an unsaved draft first and previews that revision", async 
   await user.type(screen.getByLabelText("Amount this recipe takes"), "400");
   await user.type(screen.getByLabelText("Unit this recipe takes"), "g");
 
-  await user.click(screen.getByRole("button", { name: "Save changes and preview" }));
+  await user.click(
+    screen.getByRole("button", { name: "Save changes and preview" }),
+  );
 
   await screen.findByRole("region", { name: "Proposed recipe" });
   const saved = writes.find(([, body]) => body.document);
-  expect(saved?.[1]).toMatchObject({ base_revision: "r1", document: { title: "Lasagna bake" } });
-  expect(writes[writes.length - 1]?.[0]).toBe("/api/recipes/r/promote-group/preview");
+  expect(saved?.[1]).toMatchObject({
+    base_revision: "r1",
+    document: { title: "Lasagna bake" },
+  });
+  expect(writes[writes.length - 1]?.[0]).toBe(
+    "/api/recipes/r/promote-group/preview",
+  );
   expect(writes[writes.length - 1]?.[1]).toMatchObject({ base_revision: "r2" });
   expect(screen.getByRole("heading", { name: "Edit recipe" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Preview promotion" })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Preview promotion" }),
+  ).toBeEnabled();
 });
 
 test.each([
-  ["another account signs in", async () => {
-    sessionStorage.setItem("platform-token", "bob");
-    return { ok: true, json: async () => [] };
-  }],
-  ["the session is refused", async () => ({
-    ok: false, status: 401, json: async () => ({ detail: "Sign in required" }),
-  })],
-])("save-first stops before the preview when %s during the reload", async (_, reload) => {
-  sessionStorage.setItem("platform-token", "alice");
-  const document = {
-    version: 1,
-    title: "Lasagna",
-    ingredients: [],
-    instruction_groups: [{ id: "g", title: "Make the sauce" }],
-    steps: [{ id: "step", text: "Simmer.", group: "g" }],
-  };
-  let recipe = { id: "r", revision_id: "r1", number: 1, document };
-  let saved = false;
-  const paths: string[] = [];
-  stubFetch(vi.fn(async (path: string, init: RequestInit) => {
-      paths.push(path);
-      let data: unknown = [recipe];
-      if (init.method === "PUT") {
-        saved = true;
-        recipe = { ...recipe, revision_id: "r2", number: 2 };
-        data = recipe;
-      } else if (path === "/api/recipes" && saved) return reload();
-      else if (path === "/api/recipes/r") data = recipe;
-      else if (path.endsWith("/dependencies")) data = {};
-      return { ok: true, json: async () => data };
+  [
+    "another account signs in",
+    async () => {
+      sessionStorage.setItem("platform-token", "bob");
+      return { ok: true, json: async () => [] };
+    },
+  ],
+  [
+    "the session is refused",
+    async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ detail: "Sign in required" }),
     }),
-  );
-  const user = userEvent.setup();
-  render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
-  await user.click(await screen.findByRole("button", { name: "Lasagna" }));
-  await user.click(await screen.findByRole("button", { name: /Edit recipe/ }));
-  await user.type(screen.getByLabelText("Title"), " bake");
-  await user.click(screen.getByRole("button", { name: "Promote a group" }));
-  await user.click(screen.getByLabelText("Steps: Make the sauce"));
-  await user.type(screen.getByLabelText("Amount this recipe takes"), "400");
-  await user.type(screen.getByLabelText("Unit this recipe takes"), "g");
+  ],
+])(
+  "save-first stops before the preview when %s during the reload",
+  async (_, reload) => {
+    sessionStorage.setItem("platform-token", "alice");
+    const document = {
+      version: 1,
+      title: "Lasagna",
+      ingredients: [],
+      instruction_groups: [{ id: "g", title: "Make the sauce" }],
+      steps: [{ id: "step", text: "Simmer.", group: "g" }],
+    };
+    let recipe = { id: "r", revision_id: "r1", number: 1, document };
+    let saved = false;
+    const paths: string[] = [];
+    stubFetch(
+      vi.fn(async (path: string, init: RequestInit) => {
+        paths.push(path);
+        let data: unknown = [recipe];
+        if (init.method === "PUT") {
+          saved = true;
+          recipe = { ...recipe, revision_id: "r2", number: 2 };
+          data = recipe;
+        } else if (path === "/api/recipes" && saved) return reload();
+        else if (path === "/api/recipes/r") data = recipe;
+        else if (path.endsWith("/dependencies")) data = {};
+        return { ok: true, json: async () => data };
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Load library" }));
+    await user.click(await screen.findByRole("button", { name: "Lasagna" }));
+    await user.click(
+      await screen.findByRole("button", { name: /Edit recipe/ }),
+    );
+    await user.type(screen.getByLabelText("Title"), " bake");
+    await user.click(screen.getByRole("button", { name: "Promote a group" }));
+    await user.click(screen.getByLabelText("Steps: Make the sauce"));
+    await user.type(screen.getByLabelText("Amount this recipe takes"), "400");
+    await user.type(screen.getByLabelText("Unit this recipe takes"), "g");
 
-  await user.click(screen.getByRole("button", { name: "Save changes and preview" }));
-  await act(async () => {});
+    await user.click(
+      screen.getByRole("button", { name: "Save changes and preview" }),
+    );
+    await act(async () => {});
 
-  expect(paths.filter((path) => path.endsWith("/preview"))).toEqual([]);
-  expect(screen.queryByText(/library could not reload/)).toBeNull();
-});
+    expect(paths.filter((path) => path.endsWith("/preview"))).toEqual([]);
+    expect(screen.queryByText(/library could not reload/)).toBeNull();
+  },
+);
 
 test("signing out clears the transcript and the image", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  const source = { id: "s", state: "review", version: 1, attribution: null, captured_at: "2026-12-21T10:00:00Z",
-    recipe_id: null, recipe_removed: false, transcript_id: "t", origin: null, approved_version: null };
-  const reading = { document: { title: "", ingredients: [], steps: [] }, unassigned: [], warnings: [] };
-  const answers: Record<string, unknown> = { "/api/recipes": [], "/api/image-sources": [source], "/api/image-sources/s": source,
-    "/api/image-sources/s/transcript": { version: 1, text: "", reading }, "/api/logout": { ok: true } };
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
-    ok: true, status: 200, json: async () => answers[url], blob: async () => new Blob(["private"]) })));
+  const source = {
+    id: "s",
+    state: "review",
+    version: 1,
+    attribution: null,
+    captured_at: "2026-12-21T10:00:00Z",
+    recipe_id: null,
+    recipe_removed: false,
+    transcript_id: "t",
+    origin: null,
+    approved_version: null,
+  };
+  const reading = {
+    document: { title: "", ingredients: [], steps: [] },
+    unassigned: [],
+    warnings: [],
+  };
+  const answers: Record<string, unknown> = {
+    "/api/recipes": [],
+    "/api/image-sources": [source],
+    "/api/image-sources/s": source,
+    "/api/image-sources/s/transcript": { version: 1, text: "", reading },
+    "/api/logout": { ok: true },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => answers[url],
+      blob: async () => new Blob(["private"]),
+    })),
+  );
   const revoke = vi.fn();
-  Object.assign(URL, { createObjectURL: () => "blob:private", revokeObjectURL: revoke });
+  Object.assign(URL, {
+    createObjectURL: () => "blob:private",
+    revokeObjectURL: revoke,
+  });
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Recipe from an image" }));
-  await user.click(await screen.findByRole("button", { name: /No attribution/ }));
-  await user.type(await screen.findByLabelText("Transcription"), "Private soup");
+  await user.click(
+    screen.getByRole("button", { name: "Recipe from an image" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: /No attribution/ }),
+  );
+  await user.type(
+    await screen.findByLabelText("Transcription"),
+    "Private soup",
+  );
   expect(JSON.stringify({ ...sessionStorage })).toContain("Private soup");
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByLabelText("Username");
@@ -529,20 +758,53 @@ test("signing out clears the transcript and the image", async () => {
 
 test("signing out clears the pasted response", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  const recipe = { id: "r", revision_id: "v", number: 1,
-    document: { version: 1, title: "Private soup", ingredients: [], steps: [] } };
-  const exchange = { id: "e", purpose: "engineering", base_revision: "v", stale: false, state: "exported",
-    draft_response: null, draft_format: null, conversion_id: null, prompt_sha256: "d" };
-  const answers: Record<string, unknown> = { "/api/recipes": [recipe], "/api/recipes/r": recipe,
-    "/api/recipes/r/conversions": [], "/api/recipes/r/prompt-exchanges": [exchange], "/api/logout": { ok: true } };
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => answers[url] ?? [] })));
+  const recipe = {
+    id: "r",
+    revision_id: "v",
+    number: 1,
+    document: { version: 1, title: "Private soup", ingredients: [], steps: [] },
+  };
+  const exchange = {
+    id: "e",
+    purpose: "engineering",
+    base_revision: "v",
+    stale: false,
+    state: "exported",
+    draft_response: null,
+    draft_format: null,
+    conversion_id: null,
+    prompt_sha256: "d",
+  };
+  const answers: Record<string, unknown> = {
+    "/api/recipes": [recipe],
+    "/api/recipes/r": recipe,
+    "/api/recipes/r/conversions": [],
+    "/api/recipes/r/prompt-exchanges": [exchange],
+    "/api/logout": { ok: true },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => answers[url] ?? [],
+    })),
+  );
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
   await user.click(await screen.findByRole("button", { name: "Private soup" }));
-  await user.click(await screen.findByRole("button", { name: "Convert to engineering" }));
-  await user.type(await screen.findByLabelText("Pasted response"), "Private answer");
-  await user.type(screen.getByLabelText("Instructions for the tool (optional)"), "Private note");
+  await user.click(
+    await screen.findByRole("button", { name: "Convert to engineering" }),
+  );
+  await user.type(
+    await screen.findByLabelText("Pasted response"),
+    "Private answer",
+  );
+  await user.type(
+    screen.getByLabelText("Instructions for the tool (optional)"),
+    "Private note",
+  );
   expect(JSON.stringify({ ...sessionStorage })).toContain("Private answer");
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByLabelText("Username");
@@ -551,10 +813,19 @@ test("signing out clears the pasted response", async () => {
 
 test("signing out from food stock signs back in to the library", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
-    ok: true, status: 200,
-    json: async () => url === "/api/login" ? { token: "bob" } : url === "/api/logout" ? { ok: true } : [],
-  })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        url === "/api/login"
+          ? { token: "bob" }
+          : url === "/api/logout"
+            ? { ok: true }
+            : [],
+    })),
+  );
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
@@ -567,20 +838,44 @@ test("signing out from food stock signs back in to the library", async () => {
 });
 
 test("signing out discards an unsaved diagram arrangement", async () => {
-  const recipe = { id: "r1", revision_id: "rev1", number: 1, document: pancakes() };
+  const recipe = {
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: pancakes(),
+  };
   const writes: string[] = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
-    const reply = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+    const reply = (body: unknown) => ({
+      ok: true,
+      status: 200,
+      json: async () => body,
+    });
     if (init.method === "PUT") writes.push(url);
     if (url.endsWith("/api/login")) return reply({ token: "alice" });
     if (url.endsWith("/api/recipes")) return reply([recipe]);
     if (url.endsWith("/api/recipes/r1")) return reply(recipe);
-    if (url.endsWith("/preferences/display")) return reply({ mode: "original" });
+    if (url.endsWith("/preferences/display"))
+      return reply({ mode: "original" });
     if (url.includes("/preferences/recipe-view"))
-      return reply({ version: 1, format: "engineering", recipe_id: "r1", recipe_override: null, effective: "engineering" });
+      return reply({
+        version: 1,
+        format: "engineering",
+        recipe_id: "r1",
+        recipe_override: null,
+        effective: "engineering",
+      });
     if (url.includes("/preferences/diagram-layout"))
-      return reply({ recipe_id: "r1", version: 0, source_revision: null, rows: [], widths: {}, labels: {} });
-    if (url.endsWith("/cook-plan")) return reply({ revision_id: "rev1", requirements: [] });
+      return reply({
+        recipe_id: "r1",
+        version: 0,
+        source_revision: null,
+        rows: [],
+        widths: {},
+        labels: {},
+      });
+    if (url.endsWith("/cook-plan"))
+      return reply({ revision_id: "rev1", requirements: [] });
     return reply({ ok: true });
   });
   const user = userEvent.setup();
@@ -590,10 +885,14 @@ test("signing out discards an unsaved diagram arrangement", async () => {
     await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await user.click(await screen.findByRole("button", { name: "Pancakes" }));
-    await user.click(await screen.findByRole("button", { name: "Adjust layout" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Adjust layout" }),
+    );
   }
   await open();
-  await user.click(await screen.findByRole("button", { name: "Move branch Whisk dry up" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Move branch Whisk dry up" }),
+  );
   expect(screen.getByText(/Layout changes are not saved/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await open();
@@ -604,20 +903,36 @@ test("signing out discards an unsaved diagram arrangement", async () => {
 
 test("a moved connection survives a conflict and is cleared by signing out", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  const recipe = (revision_id: string, number: number) =>
-    ({ id: "r1", revision_id, number, document: carbonara() });
+  const recipe = (revision_id: string, number: number) => ({
+    id: "r1",
+    revision_id,
+    number,
+    document: carbonara(),
+  });
   const sent: Array<{ base_revision: string; document: Document }> = [];
   stubFetch(async (url: string, init: RequestInit = {}) => {
-    const reply = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
-    if (url.endsWith("/preferences/display")) return reply({ mode: "original" });
+    const reply = (body: unknown, status = 200) => ({
+      ok: status < 400,
+      status,
+      json: async () => body,
+    });
+    if (url.endsWith("/preferences/display"))
+      return reply({ mode: "original" });
     if (url.includes("/preferences/recipe-view"))
-      return reply({ version: 0, format: "traditional", recipe_id: "r1", recipe_override: null, effective: "traditional" });
+      return reply({
+        version: 0,
+        format: "traditional",
+        recipe_id: "r1",
+        recipe_override: null,
+        effective: "traditional",
+      });
     if (url.endsWith("/api/recipes")) return reply([recipe("rev1", 1)]);
     if (init.method === "PUT") {
       sent.push(JSON.parse(String(init.body)));
       return reply({ detail: { message: "Recipe changed" } }, 409);
     }
-    if (url.endsWith("/api/recipes/r1")) return reply(recipe(sent.length ? "rev2" : "rev1", sent.length ? 2 : 1));
+    if (url.endsWith("/api/recipes/r1"))
+      return reply(recipe(sent.length ? "rev2" : "rev1", sent.length ? 2 : 1));
     return reply({ ok: true });
   });
   const user = userEvent.setup();
@@ -629,16 +944,32 @@ test("a moved connection survives a conflict and is cleared by signing out", asy
   expect(screen.queryByRole("region", { name: "Edit connections" })).toBeNull();
   expect(screen.queryByLabelText("Connection source")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Edit recipe" }));
-  await user.selectOptions(screen.getByLabelText("Connection source"), "Move Pasta water from Loosen yolks");
-  await user.selectOptions(screen.getByLabelText("Connection target"), "Finish pasta");
+  await user.selectOptions(
+    screen.getByLabelText("Connection source"),
+    "Move Pasta water from Loosen yolks",
+  );
+  await user.selectOptions(
+    screen.getByLabelText("Connection target"),
+    "Finish pasta",
+  );
   await user.click(screen.getByRole("button", { name: "Apply connection" }));
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
-  await user.click(await screen.findByRole("button", { name: "Keep my draft against this revision" }));
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Keep my draft against this revision",
+    }),
+  );
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1].base_revision).toBe("rev2");
-  const finish = sent[1].document.engineering!.actions.find(a => a.id === "finish")!;
-  expect(finish.inputs).toContainEqual({ source: "output", source_id: "water", quantity: "150" });
+  const finish = sent[1].document.engineering!.actions.find(
+    (a) => a.id === "finish",
+  )!;
+  expect(finish.inputs).toContainEqual({
+    source: "output",
+    source_id: "water",
+    quantity: "150",
+  });
   expect(JSON.stringify({ ...sessionStorage })).toContain("water");
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   expect(JSON.stringify({ ...sessionStorage })).not.toContain("water");

@@ -56,18 +56,21 @@ describe("MealCompletionDialog", () => {
     );
 
     const client = makeQueryClient();
-    client.setQueryData(["prepared-stock"], [
-      {
-        id: 1,
-        recipe_id: 2,
-        recipe_created_at: "2026-12-18T10:00:00Z",
-        title: "Tomato sauce",
-        unit: "g",
-        unit_bucket: "mass",
-        quantity_base: 200,
-        quantity: 200,
-      },
-    ]);
+    client.setQueryData(
+      ["prepared-stock"],
+      [
+        {
+          id: 1,
+          recipe_id: 2,
+          recipe_created_at: "2026-12-18T10:00:00Z",
+          title: "Tomato sauce",
+          unit: "g",
+          unit_bucket: "mass",
+          quantity_base: 200,
+          quantity: 200,
+        },
+      ],
+    );
     client.setQueryData(["inventory"], []);
     client.setQueryData(["meal-history"], []);
     client.setQueryData(["cooking-sessions"], []);
@@ -84,15 +87,21 @@ describe("MealCompletionDialog", () => {
       </QueryClientProvider>,
     );
 
-    const confirm = await screen.findByRole("button", { name: "Confirm recording" });
+    const confirm = await screen.findByRole("button", {
+      name: "Confirm recording",
+    });
     await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
     await waitFor(() => expect(onRecorded).toHaveBeenCalledTimes(1));
 
     expect(client.getQueryState(["inventory"])?.isInvalidated).toBe(true);
     expect(client.getQueryState(["meal-history"])?.isInvalidated).toBe(true);
-    expect(client.getQueryState(["cooking-sessions"])?.isInvalidated).toBe(true);
-    expect(client.getQueryState(["cooking-session", 11])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["cooking-sessions"])?.isInvalidated).toBe(
+      true,
+    );
+    expect(client.getQueryState(["cooking-session", 11])?.isInvalidated).toBe(
+      true,
+    );
     expect(client.getQueryState(["prepared-stock"])?.isInvalidated).toBe(true);
     await waitFor(() => expect(reviewCalls).toBe(2));
   });
