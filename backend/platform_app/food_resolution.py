@@ -1,7 +1,8 @@
-"""Choose a household food for one ingredient choice that has none.
+"""Proposals about one ingredient line: a household food for it, or the parts of its measurement.
 
-A proposal pins one recipe revision and freezes what was compared. The local queue may rank the
-frozen candidates through the `food-rank` owner job. Only an approval changes the recipe.
+A proposal pins one recipe revision and freezes what was asked. The local queue may rank the
+frozen candidates through the `food-rank` owner job, or mark the line's terms through
+`measurement-spans` (rules in `span_resolution`). Only an approval changes the recipe.
 """
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -9,11 +10,12 @@ import hashlib
 import json
 import re
 import time
+from typing import Annotated, Literal
 
 from fastapi import Depends, HTTPException
 from pydantic import Field, field_validator
 
-from platform_app import catalog, owned_jobs, owner_work
+from platform_app import catalog, owned_jobs, owner_work, span_resolution
 from platform_app.catalog_values import key
 from platform_app.database import one, read_transaction
 from platform_app.ingredient_parser import VERSION as PARSER_VERSION, interpret
@@ -28,6 +30,7 @@ VERSIONS = {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator"
 ELIGIBLE = ("exact", "satisfies", "similar")
 ANSWER_LIMIT = 100
 LIST_LIMIT = 50
+LIVE = ("queued", "sending", "submitted")
 FORM_LIMIT = 80  # `Choice.form_constraint`
 
 UNREADABLE = "Review this ingredient’s wording first."
@@ -67,6 +70,7 @@ class Create(Write):
     occurrence_id: str = Field(min_length=1, max_length=128)
     choice: Position | None = None
     rank: bool = True
+    task: Literal["food-rank", "measurement-spans"] = TASK
 
 
 class Rank(Write):
@@ -77,6 +81,24 @@ class Approve(Write):
     base_revision: str = Field(min_length=1, max_length=128)
     food_id: str = Field(min_length=1, max_length=128)
     reviewed_conflict: bool = False
+
+
+class RetryTerm(Write):
+    after_attempt: int = Field(ge=0)
+    term: int = Field(ge=0)
+
+
+class ApproveTerms(Write):
+    base_revision: str = Field(min_length=1, max_length=128)
+    terms: list[Annotated[int, Field(ge=0)]] = Field(min_length=1, max_length=span_resolution.TERM_LIMIT)
+    reviewed_conflict: bool = False
+
+    @field_validator("terms")
+    @classmethod
+    def distinct(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("List each part once")
+        return value
 
 
 # --- Eligibility -------------------------------------------------------------
@@ -255,10 +277,18 @@ def _latest_job(connection, row):
         AND owner_id = :id ORDER BY attempt DESC LIMIT 1""", h=row["household_id"], kind=OWNER, id=row["id"])
 
 
+def _spans(row):
+    return row["task"] == span_resolution.TASK
+
+
 def _no_ranking(provider, frozen):
-    """Why this comparison cannot be ranked at all, or None."""
-    if not frozen["candidates"]:
+    """Why this comparison cannot be ranked at all, or None. A review offers no candidates."""
+    if "candidates" in frozen and not frozen["candidates"]:
         return NO_CANDIDATES
+    return _no_provider(provider)
+
+
+def _no_provider(provider):
     if provider is None:
         return NOT_CONFIGURED
     if provider.verification == "disabled":
@@ -274,7 +304,7 @@ def _rank_refusal(provider, frozen, job, after_attempt):
     attempt, state = (job["attempt"], job["state"]) if job else (0, None)
     if attempt != after_attempt:
         return "The ranking changed. Reload it."
-    if state in ("queued", "sending", "submitted"):
+    if state in LIVE:
         return "A ranking is already running."
     if state == "complete":
         return "This comparison already has a ranking."
@@ -297,21 +327,59 @@ def _ranking(connection, row, frozen, provider, open_at_head):
             "result": json.loads(job["result"]) if job["result"] else None}
 
 
+def _results(connection, row):
+    """What each completed job of this proposal found, in attempt order."""
+    return [json.loads(result) for result in execute(connection, """SELECT result FROM owned_jobs
+        WHERE household_id = :h AND owner_kind = :kind AND owner_id = :id AND state = 'complete'
+        ORDER BY attempt""", h=row["household_id"], kind=OWNER, id=row["id"]).scalars()]
+
+
+def _term_retry_refusal(provider, job, terms):
+    """Why no rejected term can be asked again, or None."""
+    reason = _no_provider(provider)
+    if reason:
+        return reason
+    if not terms or job["state"] not in ("complete", "failed"):
+        return "A review is already running." if job and job["state"] in LIVE else "There is nothing to retry."
+    if job["attempt"] > owned_jobs.RETRY_LIMIT:
+        return f"This review has used its {owned_jobs.RETRY_LIMIT} retries."
+    return None
+
+
 def _view(connection, actor, row, provider, foods=None):
     recipe = read_recipe(connection, actor, row["recipe_id"])
     frozen = json.loads(row["frozen"])
     stale = recipe["revision_id"] != row["revision_id"]
     open_at_head = row["state"] == "open" and not stale and not recipe.get("archived")
-    return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
+    spans = _spans(row)
+    foods = foods or Foods(connection, actor["household_id"])
+    ranking = _ranking(connection, row, frozen, provider, open_at_head)
+    view = {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
             "occurrence_id": row["occurrence_id"],
-            "choice": {"requirement": row["requirement"], "choice": row["choice"]}, "task": row["task"],
-            "state": row["state"], "current_revision": recipe["revision_id"], "stale": stale,
+            "choice": None if spans else {"requirement": row["requirement"], "choice": row["choice"]},
+            "task": row["task"], "state": row["state"], "current_revision": recipe["revision_id"], "stale": stale,
             "input_digest": row["digest"], "versions": frozen["versions"],
-            "frozen": {name: frozen[name] for name in SHOWN},
-            "unavailable": (foods or Foods(connection, actor["household_id"])).unavailable(frozen),
-            "ranking": _ranking(connection, row, frozen, provider, open_at_head),
+            "frozen": {name: frozen[name] for name in (span_resolution.SHOWN if spans else SHOWN)},
+            "unavailable": {} if spans else foods.unavailable(frozen),
+            "ranking": {**ranking, "result": None} if spans else ranking,
             "decision": json.loads(row["decision"]) if row["decision"] else None,
             "applied_revision": row["applied_revision"]}
+    if not spans:
+        return view
+    terms = span_resolution.fold(_results(connection, row))
+    can_retry = open_at_head and bool(terms) and _term_retry_refusal(
+        provider, _latest_job(connection, row), terms) is None
+    offered = {"knowledge": None, "tracking": None}
+    if terms and row["state"] == "open":
+        document = recipe["document"]
+        line = next((x for x in document["ingredients"] if x["id"] == row["occurrence_id"]), None)
+        offered = span_resolution.suggestions(connection, actor["household_id"], frozen["text"], terms, document,
+                                              None if stale else line, foods.foods, foods.names)
+    return {**view,
+            "review": {"terms": [span_resolution.shown(frozen["text"], term, can_retry) for term in terms]}
+            if terms else None,
+            "suggestions": offered,
+            "challenge": span_resolution.challenge(connection, actor["household_id"], row["id"])}
 
 
 def read(engine, actor, proposal_id, provider):
@@ -341,16 +409,24 @@ def _open_choices(connection, household, line, provider):
     return {"choices": listed, "problem": UNREADABLE if stuck else None}
 
 
-def listing(engine, actor, recipe_id, provider, occurrence_id=None):
-    """The recipe's comparisons, newest first, and what one of its lines could compare."""
+def _review_line(line, provider):
+    """Whether this line can be reviewed, and why its request is blocked."""
+    return {"blocked": _no_provider(provider), "problem": span_resolution.blocker(line)}
+
+
+def listing(engine, actor, recipe_id, provider, occurrence_id=None, task=TASK):
+    """The recipe's proposals of one task, newest first, and what one of its lines could ask."""
     with read_transaction(engine) as connection:
         recipe = read_recipe(connection, actor, recipe_id)
-        line = None if occurrence_id is None else _open_choices(
-            connection, actor["household_id"], _line(recipe, occurrence_id), provider)
+        line = None
+        if occurrence_id is not None:
+            found = _line(recipe, occurrence_id)
+            line = (_review_line(found, provider) if task == span_resolution.TASK
+                    else _open_choices(connection, actor["household_id"], found, provider))
         foods = Foods(connection, actor["household_id"])
         rows = execute(connection, """SELECT * FROM food_proposals WHERE recipe_id = :id AND household_id = :household
-            ORDER BY rowid DESC LIMIT :limit""", id=recipe_id, household=actor["household_id"],
-            limit=LIST_LIMIT).mappings().all()
+            AND task = :task ORDER BY rowid DESC LIMIT :limit""", id=recipe_id, household=actor["household_id"],
+            task=task, limit=LIST_LIMIT).mappings().all()
         return {"proposals": [_view(connection, actor, row, provider, foods) for row in rows], "line": line}
 
 
@@ -381,10 +457,12 @@ def _close(connection, row, state, *, decision=None, applied_revision=None):
     _cancel_jobs(connection, row)
 
 
-def _enqueue(connection, row, attempt):
+def _enqueue(connection, row, attempt, frozen_input=None, version=1):
+    """Ask with the proposal's own input, or with `frozen_input` as a new owner input version."""
     owned_jobs.enqueue(connection, household_id=row["household_id"], owner_kind=OWNER, owner_id=row["id"],
-                       input_version=1, input_digest=row["digest"], task=TASK, frozen_input=row["frozen"],
-                       attempt=attempt, now=time.time())
+                       input_version=version, task=row["task"], frozen_input=frozen_input or row["frozen"],
+                       input_digest=hashlib.sha256(frozen_input.encode()).hexdigest() if frozen_input
+                       else row["digest"], attempt=attempt, now=time.time())
 
 
 def _changed(recipe):
@@ -396,9 +474,12 @@ def _editable(recipe):
         raise HTTPException(409, "Restore the archived recipe before choosing a food")
 
 
-def _open(connection, actor, proposal_id, *, archived_too=False):
+def _open(connection, actor, proposal_id, *, archived_too=False, task=None):
     """An open proposal and its recipe, ready for a write."""
     row = _row(connection, actor, proposal_id)
+    if task and row["task"] != task:
+        raise HTTPException(409, "This action belongs to " + (
+            "a measurement review." if task == span_resolution.TASK else "a food comparison."))
     recipe = read_recipe(connection, actor, row["recipe_id"])
     if not archived_too:
         _editable(recipe)
@@ -406,6 +487,52 @@ def _open(connection, actor, proposal_id, *, archived_too=False):
         raise HTTPException(409, {"message": f"This comparison is already {row['state']}.", "state": row["state"],
                                   "applied_revision": row["applied_revision"]})
     return row, recipe
+
+
+def _insert(connection, actor, recipe, line, proposal_id, frozen, task, position=(None, None)):
+    stored = encode(frozen)
+    execute(connection, """INSERT INTO food_proposals (id, household_id, actor_id, recipe_id, revision_id,
+        occurrence_id, requirement, choice, task, state, frozen, digest, created_at, updated_at)
+        VALUES (:id, :household, :actor, :recipe, :revision, :line, :requirement, :choice, :task, 'open',
+        :frozen, :digest, :now, :now)""", id=proposal_id, household=actor["household_id"], actor=actor["id"],
+        recipe=recipe["id"], revision=recipe["revision_id"], line=line["id"], requirement=position[0],
+        choice=position[1], task=task, frozen=stored, digest=hashlib.sha256(stored.encode()).hexdigest(),
+        now=_now())
+    return _row(connection, actor, proposal_id)
+
+
+def _supersede(connection, previous, revision_id):
+    """One open proposal per subject. An older revision's gives way."""
+    if not previous:
+        return
+    if previous["revision_id"] == revision_id:
+        subject = "line already has an open review" if _spans(previous) else "choice already has an open comparison"
+        raise HTTPException(409, {"message": f"This {subject}.", "proposal_id": previous["id"]})
+    _close(connection, previous, "superseded")
+
+
+def _create_review(connection, actor, recipe, payload, provider):
+    if payload.choice is not None:
+        raise HTTPException(422, "A measurement review takes the whole line")
+    line = _line(recipe, payload.occurrence_id)
+    problem = span_resolution.blocker(line)
+    if problem:
+        raise HTTPException(422, problem)
+    _supersede(connection, one(connection, """SELECT * FROM food_proposals WHERE recipe_id = :recipe
+        AND occurrence_id = :line AND task = :task AND state = 'open'""",
+        recipe=recipe["id"], line=line["id"], task=span_resolution.TASK), recipe["revision_id"])
+    proposal_id = uid()
+    frozen = {
+        "proposal_id": proposal_id, "recipe_id": recipe["id"], "revision_id": recipe["revision_id"],
+        "occurrence_id": line["id"], "actor": actor["id"], "versions": span_resolution.VERSIONS, "text": line["text"],
+        "conflict": _conflict(connection, actor["household_id"], recipe["id"], line["text"]),
+        "source_family": span_resolution.source_family(connection, actor["household_id"], recipe["id"]),
+    }
+    row = _insert(connection, actor, recipe, line, proposal_id, frozen, span_resolution.TASK)
+    if payload.rank and not _no_provider(provider):
+        _enqueue(connection, row, 1)
+    _event(connection, actor, payload.operation_id, "requested", row)
+    return _view(connection, actor, row, provider)
 
 
 def create(engine, actor, recipe_id, payload, provider):
@@ -417,17 +544,14 @@ def create(engine, actor, recipe_id, payload, provider):
                    id=payload.revision_id, recipe=recipe_id):
                 raise _changed(recipe)
             raise HTTPException(404, "Revision not found")
+        if payload.task == span_resolution.TASK:
+            return _create_review(connection, actor, recipe, payload, provider)
         line = _line(recipe, payload.occurrence_id)
         reading, saves_reading, (requirement, position) = _target(line, payload.choice)
 
-        previous = one(connection, """SELECT * FROM food_proposals WHERE recipe_id = :recipe
+        _supersede(connection, one(connection, """SELECT * FROM food_proposals WHERE recipe_id = :recipe
             AND occurrence_id = :line AND requirement = :requirement AND choice = :choice AND state = 'open'""",
-            recipe=recipe_id, line=line["id"], requirement=requirement, choice=position)
-        if previous:
-            if previous["revision_id"] == recipe["revision_id"]:
-                raise HTTPException(409, {"message": "This choice already has an open comparison.",
-                                          "proposal_id": previous["id"]})
-            _close(connection, previous, "superseded")
+            recipe=recipe_id, line=line["id"], requirement=requirement, choice=position), recipe["revision_id"])
 
         choice = reading["requirements"][requirement]["choices"][position]
         required_form = choice.get("form_constraint")
@@ -442,21 +566,16 @@ def create(engine, actor, recipe_id, payload, provider):
             **_shortlist(connection, actor["household_id"], choice["food"], required_form),
             "conflict": _conflict(connection, actor["household_id"], recipe_id, line["text"]),
         }
-        stored = encode(frozen)
-        execute(connection, """INSERT INTO food_proposals (id, household_id, actor_id, recipe_id, revision_id,
-            occurrence_id, requirement, choice, task, state, frozen, digest, created_at, updated_at)
-            VALUES (:id, :household, :actor, :recipe, :revision, :line, :requirement, :choice, :task, 'open',
-            :frozen, :digest, :now, :now)""", id=proposal_id, household=actor["household_id"], actor=actor["id"],
-            recipe=recipe_id, revision=recipe["revision_id"], line=line["id"], requirement=requirement,
-            choice=position, task=TASK, frozen=stored, digest=hashlib.sha256(stored.encode()).hexdigest(), now=_now())
-        row = _row(connection, actor, proposal_id)
+        row = _insert(connection, actor, recipe, line, proposal_id, frozen, TASK, (requirement, position))
         if payload.rank and not _no_ranking(provider, frozen):
             _enqueue(connection, row, 1)
         _event(connection, actor, payload.operation_id, "requested", row)
         return _view(connection, actor, row, provider)
 
+    # A field added after a key was first used must not change its fingerprint.
+    unused = {"operation_id", *({"task"} if payload.task == TASK else ())}
     return run_operation(engine, actor, payload.operation_id, "food_proposal.create",
-                         {"recipe_id": recipe_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
+                         {"recipe_id": recipe_id, **payload.model_dump(exclude=unused)}, mutate)
 
 
 def rank(engine, actor, proposal_id, payload, provider):
@@ -471,6 +590,9 @@ def rank(engine, actor, proposal_id, payload, provider):
         if job and job["state"] == "uncertain":
             owned_jobs.retry_uncertain(connection, household_id=row["household_id"], job_id=job["id"],
                                        now=time.time())
+        elif job and job["input_version"] > 1:
+            # A failed term retry is asked again exactly as it was.
+            _enqueue(connection, row, payload.after_attempt + 1, job["frozen_input"], job["input_version"])
         else:
             _enqueue(connection, row, payload.after_attempt + 1)
         _event(connection, actor, payload.operation_id, "rank_requested", row)
@@ -507,7 +629,7 @@ def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
 
 def approve(engine, actor, proposal_id, payload, provider):
     def mutate(connection):
-        row, recipe = _open(connection, actor, proposal_id)
+        row, recipe = _open(connection, actor, proposal_id, task=TASK)
         if not payload.base_revision == recipe["revision_id"] == row["revision_id"]:
             raise _changed(recipe)
         frozen = json.loads(row["frozen"])
@@ -543,6 +665,57 @@ def approve(engine, actor, proposal_id, payload, provider):
                          {"proposal_id": proposal_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
 
 
+def retry_term(engine, actor, proposal_id, payload, provider):
+    def mutate(connection):
+        row, recipe = _open(connection, actor, proposal_id, task=span_resolution.TASK)
+        if recipe["revision_id"] != row["revision_id"]:
+            raise _changed(recipe)
+        job = _latest_job(connection, row)
+        if (job["attempt"] if job else 0) != payload.after_attempt:
+            raise HTTPException(409, "The review changed. Reload it.")
+        terms = span_resolution.fold(_results(connection, row))
+        refusal = _term_retry_refusal(provider, job, terms)
+        if refusal or not terms:
+            raise HTTPException(409, refusal)
+        term = next((x for x in terms if x["id"] == payload.term and x["state"] == "rejected"), None)
+        if not term:
+            raise HTTPException(409, "Only a rejected part can be retried.")
+        asked = span_resolution.retry_input(json.loads(row["frozen"]), row["digest"], terms, term)
+        _enqueue(connection, row, job["attempt"] + 1, encode(asked), job["input_version"] + 1)
+        _event(connection, actor, payload.operation_id, "term_retried", row)
+        return _view(connection, actor, row, provider)
+
+    return run_operation(engine, actor, payload.operation_id, "food_proposal.retry_term",
+                         {"proposal_id": proposal_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
+
+
+def approve_terms(engine, actor, proposal_id, payload, provider):
+    def mutate(connection):
+        row, recipe = _open(connection, actor, proposal_id, task=span_resolution.TASK)
+        if not payload.base_revision == recipe["revision_id"] == row["revision_id"]:
+            raise _changed(recipe)
+        frozen = json.loads(row["frozen"])
+        if frozen["conflict"] and not payload.reviewed_conflict:
+            raise HTTPException(422, "Review the conflicting source evidence before approval")
+        document = promote_group_labels(recipe["document"])
+        line = next(x for x in document["ingredients"] if x["id"] == row["occurrence_id"])
+        terms = span_resolution.fold(_results(connection, row)) or []
+        interpretation, decision, wording = span_resolution.approval(line, terms, payload.terms)
+        saved = recipe
+        if interpretation:
+            line["interpretation"] = interpretation
+            saved = persist_document(
+                connection, actor, recipe["id"], recipe,
+                normalize(Document.model_validate(document), recipe["document"]), payload.operation_id, "",
+                action="recipe.saved", record_operation=False, reason=f"Measurement reviewed: {wording}"[:500])
+        _close(connection, row, "approved", decision=decision, applied_revision=saved["revision_id"])
+        _event(connection, actor, payload.operation_id, "terms_approved", row)
+        return _view(connection, actor, _row(connection, actor, proposal_id), provider)
+
+    return run_operation(engine, actor, payload.operation_id, "food_proposal.approve_terms",
+                         {"proposal_id": proposal_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
+
+
 def cancel(engine, actor, proposal_id, payload, provider):
     def mutate(connection):
         row, _ = _open(connection, actor, proposal_id, archived_too=True)
@@ -555,8 +728,10 @@ def cancel(engine, actor, proposal_id, payload, provider):
 
 
 def forget_recipe(connection, household, recipe_id):
-    """Permanent removal takes the proposals and the wording their jobs carry."""
+    """Permanent removal takes the proposals, their kept examples and the wording their jobs carry."""
     ids = execute(connection, "SELECT id FROM food_proposals WHERE recipe_id = :id", id=recipe_id).scalars().all()
+    execute(connection, """DELETE FROM challenge_candidates WHERE proposal_id IN
+        (SELECT id FROM food_proposals WHERE recipe_id = :id)""", id=recipe_id)
     for proposal_id in ids:
         owned_jobs.forget(connection, household_id=household, owner_kind=OWNER, owner_id=proposal_id,
                           now=time.time())
@@ -569,12 +744,14 @@ def _owned(connection, job):
     """The proposal this job ranks, while its actor still belongs to the household."""
     row = one(connection, "SELECT * FROM food_proposals WHERE id = :id AND household_id = :h",
               id=job["owner_id"], h=job["household_id"])
-    if not row or hashlib.sha256(job["frozen_input"].encode()).hexdigest() != row["digest"]:
+    if not row or hashlib.sha256(job["frozen_input"].encode()).hexdigest() != job["input_digest"]:
         raise owner_work.Refused("This comparison is not available.")
     frozen = json.loads(job["frozen_input"])
-    if job["input_digest"] != row["digest"] or not one(
+    # A term retry carries the proposal's input and digest beside the rejected term.
+    base = frozen.get("base", frozen)
+    if frozen.get("digest", job["input_digest"]) != row["digest"] or not one(
             connection, "SELECT id FROM users WHERE id = :id AND household_id = :h",
-            id=frozen["actor"], h=job["household_id"]):
+            id=base["actor"], h=job["household_id"]):
         raise owner_work.Refused("This comparison is not available.")
     if row["state"] != "open":
         raise owner_work.Superseded("This comparison is closed.")
@@ -586,12 +763,18 @@ def load(connection, job):
     if not one(connection, "SELECT id FROM recipes WHERE id = :id AND head_id = :head",
                id=row["recipe_id"], head=row["revision_id"]):
         raise owner_work.Superseded("The recipe changed.")
+    if _spans(row):
+        return _with_feedback(connection, job, span_resolution.messages(frozen))
     question = {"line": frozen["text"], "wanted": frozen["wanted"], "form": frozen["required_form"],
                 "alternatives": [other["food"] for other in frozen["alternatives"]],
                 # Sorted by ID, so the order and the match stay hidden from the model.
                 "candidates": sorted(({"id": c["food_id"], "name": c["name"], "form": c["form"]}
                                       for c in frozen["candidates"]), key=lambda c: c["id"])}
-    messages = [{"role": "system", "content": PROMPT}, {"role": "user", "content": encode(question)}]
+    return _with_feedback(connection, job, [{"role": "system", "content": PROMPT},
+                                            {"role": "user", "content": encode(question)}])
+
+
+def _with_feedback(connection, job, messages):
     feedback = owned_jobs.feedback(connection, job)
     if feedback:
         messages.append({"role": "user", "content": "The last answer was rejected: " + feedback})
@@ -601,6 +784,8 @@ def load(connection, job):
 def validate(job, answer):
     """The frozen input decides alone: which IDs were offered, and why the others were not."""
     frozen = json.loads(job["frozen_input"])
+    if job.get("task") == span_resolution.TASK:
+        return span_resolution.validate(frozen, answer)
     try:
         value = json.loads(answer)
     except (ValueError, RecursionError):
@@ -631,12 +816,17 @@ def validate(job, answer):
 
 
 def apply(connection, job, result):
-    """The answer stays on the job. A moved recipe head is allowed: the view shows it as stale."""
-    _owned(connection, job)
+    """The answer stays on the job. A moved recipe head is allowed: the view shows it as stale.
+
+    A review may also keep its one challenge example, in the transaction that publishes the answer.
+    """
+    row, _ = _owned(connection, job)
+    if _spans(row):
+        span_resolution.record_challenge(connection, row, span_resolution.fold(_results(connection, row)) or [], OWNER)
 
 
 owner_work.HANDLERS[OWNER] = owner_work.Handler(
-    tasks=frozenset({TASK}), load=load, validate=validate, apply=apply)
+    tasks=frozenset({TASK, span_resolution.TASK}), load=load, validate=validate, apply=apply)
 
 
 # --- Routes ------------------------------------------------------------------
@@ -653,8 +843,9 @@ def install(app, authenticate, engine, provider, worker_status):
         return live(create(engine, actor, recipe_id, payload, provider))
 
     @app.get("/api/recipes/{recipe_id}/food-proposals")
-    def list_food_proposals(recipe_id: str, occurrence_id: str | None = None, actor=Depends(authenticate)):
-        listed = listing(engine, actor, recipe_id, provider, occurrence_id)
+    def list_food_proposals(recipe_id: str, occurrence_id: str | None = None,
+                            task: Literal["food-rank", "measurement-spans"] = TASK, actor=Depends(authenticate)):
+        listed = listing(engine, actor, recipe_id, provider, occurrence_id, task)
         return {**listed, "proposals": [live(view) for view in listed["proposals"]]}
 
     @app.get("/api/food-proposals/{proposal_id}")
@@ -668,6 +859,14 @@ def install(app, authenticate, engine, provider, worker_status):
     @app.post("/api/food-proposals/{proposal_id}/approve")
     def approve_food_proposal(proposal_id: str, payload: Approve, actor=Depends(authenticate)):
         return live(approve(engine, actor, proposal_id, payload, provider))
+
+    @app.post("/api/food-proposals/{proposal_id}/retry-term")
+    def retry_food_proposal_term(proposal_id: str, payload: RetryTerm, actor=Depends(authenticate)):
+        return live(retry_term(engine, actor, proposal_id, payload, provider))
+
+    @app.post("/api/food-proposals/{proposal_id}/approve-terms")
+    def approve_food_proposal_terms(proposal_id: str, payload: ApproveTerms, actor=Depends(authenticate)):
+        return live(approve_terms(engine, actor, proposal_id, payload, provider))
 
     @app.post("/api/food-proposals/{proposal_id}/cancel")
     def cancel_food_proposal(proposal_id: str, payload: Write, actor=Depends(authenticate)):
