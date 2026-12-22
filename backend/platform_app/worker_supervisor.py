@@ -2,8 +2,9 @@
 
 The supervisor restarts the worker parent (`platform_app.worker`), which restarts its own child. Each parent
 leads its own process group, so a child that outlives it is found and ended before a replacement starts.
-A process is signalled only after /proc shows that it belongs to this installation. Every file is beside the
-database, inside `--root`. Linux only.
+A worker group is signalled only after /proc shows that every member is this installation's supervised worker,
+and a supervisor only when its PID and start time match the state file. Every file is beside the database,
+inside `--root`. Linux only.
 """
 
 import argparse
@@ -18,14 +19,15 @@ import time
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from threading import Event
 
 from platform_app import queue_client, worker
 
 log = logging.getLogger("stockpot.supervisor")
 
 BACKEND = Path(__file__).resolve().parent.parent
-FAILED, REFUSED = 1, 2
+FAILED, REFUSED, NOT_RUNNING = 1, 2, 3
+# Set on every worker a supervisor launches, and inherited by its child. A hand-run worker never has it.
+SUPERVISED = "STOCKPOT_PLATFORM_SUPERVISED"
 START_SECONDS = 30
 STOP_SECONDS = 30
 TERM_SECONDS = 15  # One queue call can take 10 s.
@@ -134,7 +136,7 @@ def _members(group):
             if entry.isdigit() and (found := _process(int(entry))) and found[1] == group]
 
 
-def _arguments(pid, name="cmdline"):
+def _null_separated(pid, name):
     try:
         return Path(f"/proc/{pid}/{name}").read_bytes().split(b"\0")
     except OSError:
@@ -142,8 +144,17 @@ def _arguments(pid, name="cmdline"):
 
 
 def _owned(pid, database):
-    return (b"platform_app.worker" in _arguments(pid)
-            and b"STOCKPOT_PLATFORM_DB=" + os.fsencode(database) in _arguments(pid, "environ"))
+    """Whether this is a worker some supervisor of this database launched."""
+    if b"platform_app.worker" not in _null_separated(pid, "cmdline"):
+        return False
+    environment = _null_separated(pid, "environ")
+    return f"{SUPERVISED}=1".encode() in environment and b"STOCKPOT_PLATFORM_DB=" + os.fsencode(database) in environment
+
+
+def _worker_groups(database):
+    """The process groups holding a supervised worker of this database, whether or not one was recorded."""
+    return sorted({found[1] for entry in os.listdir("/proc")
+                   if entry.isdigit() and _owned(int(entry), database) and (found := _process(int(entry)))})
 
 
 def _foreign(group, database):
@@ -164,7 +175,10 @@ def _wait(done, seconds):
 
 
 def end_group(group, database):
-    """SIGTERM, then SIGKILL, this installation's worker group. True when something was signalled."""
+    """Stop this installation's worker group, then kill what remains. True when something was signalled.
+
+    A live parent alone gets SIGTERM and stops its child. A second SIGTERM can hang that child.
+    """
     signalled = False
     for signum, seconds in ((signal.SIGTERM, TERM_SECONDS), (signal.SIGKILL, KILL_SECONDS)):
         if not _members(group):
@@ -172,7 +186,10 @@ def end_group(group, database):
         if foreign := _foreign(group, database):
             raise Uncertain(f"process group {group} holds {foreign}, not shown to be this worker")
         try:
-            os.killpg(group, signum)
+            if signum == signal.SIGTERM and _process(group):
+                os.kill(group, signum)
+            else:
+                os.killpg(group, signum)
             signalled = True
         except ProcessLookupError:
             pass
@@ -202,6 +219,14 @@ def _recorded_group(state):
     return None
 
 
+def _reclaim(database, recorded_group):
+    """End every worker an earlier supervisor left. Call only while holding the supervisor lock."""
+    groups = set(_worker_groups(database))
+    if recorded_group and _members(recorded_group):
+        groups.add(recorded_group)  # One that is not ours raises rather than being ignored.
+    return any([end_group(group, database) for group in sorted(groups)])
+
+
 def _database_free(database):
     try:
         worker.claim_single_instance(database).close()
@@ -225,6 +250,24 @@ def _consumer(database):
 
 # Commands
 
+class _Stop:
+    """A stop request for signal handlers to set. It takes no lock: a second signal deadlocks `Event.set`."""
+
+    requested = False
+
+    def set(self, *_):
+        self.requested = True
+
+    def is_set(self):
+        return self.requested
+
+    def wait(self, seconds):
+        deadline = time.monotonic() + seconds
+        while not self.requested and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return self.requested
+
+
 class _RecordedStop:
     """The stop event `worker.supervise` sees, so that `status` can show the delay it is waiting out."""
 
@@ -242,9 +285,9 @@ class _RecordedStop:
 
 def run(target):
     """Supervise in the foreground until stopped or until the worker exits for good."""
-    stop = Event()
+    stop = _Stop()
     for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(signum, lambda *_: stop.set())
+        signal.signal(signum, stop.set)
     os.umask(0o077)  # The worker's heartbeat and lock are created by these processes too.
     lock = target.lock()
     if not lock:
@@ -260,7 +303,7 @@ def run(target):
             target.save(state)
 
         record()
-        if left and end_group(left, target.database):
+        if _reclaim(target.database, left):
             log.warning("Ended the worker an earlier supervisor left running.")
         record(worker_group=None)
 
@@ -271,7 +314,7 @@ def run(target):
                 state["restarts"] += 1
             process = subprocess.Popen(
                 [sys.executable, "-m", "platform_app.worker"], cwd=BACKEND, process_group=0,
-                env={**os.environ, "STOCKPOT_PLATFORM_DB": str(target.database)})
+                env={**os.environ, "STOCKPOT_PLATFORM_DB": str(target.database), SUPERVISED: "1"})
             record(worker_group=process.pid)
             log.info("Started worker %s.", process.pid)
             # WNOWAIT leaves an exited parent unreaped, so its group ID cannot be reused while the group is ended.
@@ -325,7 +368,11 @@ def start(target):
     code = process.poll()
     if code is None:
         process.terminate()
-        process.wait(STOP_SECONDS)
+        try:
+            process.wait(STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()  # The next start or stop ends its worker.
+            process.wait()
         reason = f"no heartbeat in {START_SECONDS} s"
     else:
         reason = FINAL.get(code, f"the supervisor exited with {code}")
@@ -341,13 +388,13 @@ def status(target):
     uncertain = bool(members) and bool(_foreign(group, target.database))
     if uncertain:
         line = f"uncertain (group {group})"
-    elif not members:
-        line = "stopped"
     elif running and group in members:
-        child = next((str(pid) for pid in members if b"--child" in _arguments(pid)), "none")
+        child = next((str(pid) for pid in members if b"--child" in _null_separated(pid, "cmdline")), "none")
         line = f"running (pid {group}, child {child})"
+    elif left := _worker_groups(target.database):
+        line = f"{'ending' if running else 'orphaned'} (group {left[0]})"
     else:
-        line = f"orphaned (group {group})"
+        line = "stopped"
     supervisor = f"running (pid {state['supervisor']['pid']})" if running else "stopped"
     last = state and state["last_exit"]
     delay = state and state["next_delay"]
@@ -359,7 +406,7 @@ def status(target):
     print(f"next delay : {f'{delay}s' if running and delay else 'none'}")
     if uncertain:
         return FAILED
-    return 0 if running else 3
+    return 0 if running else NOT_RUNNING
 
 
 def stop(target):
@@ -379,13 +426,12 @@ def stop(target):
         else:
             time.sleep(0.1)
     with lock:
-        if state := target.state():  # The supervisor was lost or could not finish.
-            group = _recorded_group(state)
-            if group and end_group(group, target.database):
-                stopped = True
-            if group and not _wait(lambda: _database_free(target.database), LOCK_SECONDS):
-                raise Uncertain("another worker has the database. The state file is kept")
-            target.state_file.unlink(missing_ok=True)
+        group = _recorded_group(target.state())  # Left when the supervisor was lost or could not finish.
+        ended = _reclaim(target.database, group)
+        stopped = stopped or ended
+        if (group or ended) and not _wait(lambda: _database_free(target.database), LOCK_SECONDS):
+            raise Uncertain("another worker has the database. The state file is kept")
+        target.state_file.unlink(missing_ok=True)
     print("stopped" if stopped else "not running")
     return 0
 

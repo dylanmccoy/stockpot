@@ -347,22 +347,27 @@ def test_start_status_and_stop(installation, queue, app, client, auth):
 
     assert installation.stop() == "stopped"
     assert installation.gone()
+    assert f"Worker {parent} and its group ended with 0." in installation.log()
     assert not installation.file(".supervisor.json").exists()
     assert installation.stop() == "not running"
     after = installation.status()
     assert (after["code"], after["supervisor"], after["worker"]) == (3, "stopped", "stopped")
 
 
-@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
-def test_foreground_run_stops_cleanly(installation, signum):
+@pytest.mark.parametrize("signals", [(signal.SIGTERM,), (signal.SIGINT,), (signal.SIGHUP,),
+                                     (signal.SIGTERM, signal.SIGHUP), (signal.SIGHUP, signal.SIGTERM)])
+def test_foreground_run_stops_cleanly(installation, signals):
     output = installation.root / "run.log"
     with output.open("w") as sink:
         process = subprocess.Popen([str(SCRIPT), "run", "--root", str(installation.root)], env=installation.env,
                                    stdout=sink, stderr=sink)
     try:
-        assert installation.running()[0] == process.pid
-        process.send_signal(signum)
-        assert process.wait(30) == 0, output.read_text()
+        supervisor, parent, _ = installation.running()
+        assert supervisor == process.pid
+        for signum in signals:
+            os.kill(process.pid, signum)
+        assert process.wait(10) == 0, output.read_text()
+        assert f"Worker {parent} and its group ended with 0." in output.read_text()
         assert installation.gone()
     finally:
         if process.poll() is None:
@@ -547,12 +552,17 @@ def test_stop_leaves_other_installation_running(installations, queue):
     assert second.status()["heartbeat"] == "ok"
 
 
+@pytest.mark.parametrize("record", ["group", "no group", "no file"])
 @pytest.mark.parametrize("reclaim", ["start", "stop"])
-def test_supervisor_loss_is_reclaimed(installation, reclaim):
+def test_supervisor_loss_is_reclaimed(installation, reclaim, record):
     installation.start()
     supervisor, parent, child = installation.running()
     os.kill(supervisor, signal.SIGKILL)
     until(lambda: not alive(supervisor))
+    if record == "no group":  # Lost between launching the worker and recording it.
+        installation.file(".supervisor.json").write_text(json.dumps({**installation.recorded(), "worker_group": None}))
+    elif record == "no file":
+        installation.file(".supervisor.json").unlink()
     status = installation.status()
     assert (status["code"], status["supervisor"], status["worker"]) == (3, "stopped", f"orphaned (group {parent})")
     assert alive(parent) and alive(child)
