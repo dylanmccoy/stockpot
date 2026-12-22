@@ -494,3 +494,27 @@ html[data-kitchen] {
     align-items: start;
   }
 }
+
+.prompt-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 20rem;
+  overflow: auto;
+  border: 1px solid #8884;
+  padding: 0.5rem;
+}
+.transfer-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.75rem;
+}
+.transfer-columns > section {
+  border-inline-start: 3px solid #285b9e;
+  padding-inline-start: 0.5rem;
+}
+
+/* A changed case also says so in words. */
+.evaluation-changed {
+  border-inline-start: 4px solid #8a5a00;
+  padding-inline-start: 0.5rem;
+}

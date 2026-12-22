@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import ticket_workflow
 from scripts.ticket_workflow import STARTER_BODY, main
 
 FIXTURE = Path(__file__).parent / "fixtures" / "platform_tickets"
@@ -269,6 +270,15 @@ def test_start_resumes_and_moves_an_untouched_branch_to_main(repo):
     assert git(tree, "branch", "--show-current") == "claude/stockpot-f05"
 
 
+def test_start_points_to_the_progress_kept_outside_commits(repo, ticket):
+    progress = Path(git(ticket, "rev-parse", "--absolute-git-dir")) / "stockpot/progress.md"
+    assert f"Progress · {progress} · not started" in repo.run("start", "F05")[1]
+    progress.parent.mkdir()
+    progress.write_text("Next: A2")
+    assert f"Progress · {progress} · read it first" in repo.run("start", "F05")[1]
+    assert not git(ticket, "status", "--porcelain")
+
+
 def test_start_keeps_work_when_resuming(repo, ticket):
     head = git(ticket, "rev-parse", "HEAD")
     (ticket / "draft.txt").write_text("unsaved")
@@ -498,6 +508,72 @@ def test_ready_stops_on_a_pr_gate(repo, finished, changes, said):
     assert not repo.calls("pr", "ready")
 
 
+RUNNING = {"statusCheckRollup": [{"name": "e2e", "status": "IN_PROGRESS", "conclusion": ""}]}
+
+
+@pytest.fixture
+def answers(repo, monkeypatch):
+    """Give GitHub's later answers, one per poll. Running out of them fails the test."""
+
+    def later(*prs):
+        left = list(prs)
+        monkeypatch.setattr(
+            ticket_workflow.time, "sleep", lambda _: repo.prs(*left.pop(0))
+        )
+        return left
+
+    return later
+
+
+def test_ready_waits_for_checks_and_then_marks(repo, finished, answers):
+    tree, reviewed = finished
+    repo.prs(pull(tree, statusCheckRollup=[]))
+    left = answers(
+        [pull(tree, **RUNNING)], [pull(tree, mergeable="UNKNOWN")], [pull(tree)]
+    )
+    code, out = repo.run("ready", "F05", "--reviewed", reviewed, "--mark", "--wait", cwd=tree)
+    assert code == 0, out
+    assert not left
+    assert repo.calls("pr", "ready") == [["pr", "ready", "5"]]
+
+
+@pytest.mark.parametrize(
+    ("changes", "said"),
+    [
+        ({"statusCheckRollup": [{"name": "e2e", "conclusion": "FAILURE"}, {"name": "unit", "conclusion": ""}]}, "failed: e2e"),
+        ({**RUNNING, "mergeable": "CONFLICTING"}, "conflicts with main"),
+    ],
+)  # fmt: skip
+def test_ready_stops_waiting_once_the_answer_is_final(repo, finished, answers, changes, said):
+    tree, reviewed = finished
+    repo.prs(pull(tree, **RUNNING))
+    left = answers([pull(tree, **changes)])
+    code, out = repo.run("ready", "F05", "--reviewed", reviewed, "--mark", "--wait", cwd=tree)
+    assert code == 1
+    assert not left
+    assert said in "\n".join(failed(out))
+    assert not repo.calls("pr", "ready")
+
+
+def test_ready_reports_other_gates_without_waiting(repo, finished, answers):
+    tree, _ = finished
+    repo.prs(pull(tree, **RUNNING))
+    answers()
+    code, out = repo.run("ready", "F05", "--mark", "--wait", cwd=tree)
+    assert code == 1
+    assert "--reviewed" in "\n".join(failed(out))
+
+
+def test_ready_stops_waiting_when_time_runs_out(repo, finished, answers, monkeypatch):
+    tree, reviewed = finished
+    repo.prs(pull(tree, **RUNNING))
+    answers()
+    monkeypatch.setattr(ticket_workflow, "WAIT_SECONDS", 0)
+    code, out = repo.run("ready", "F05", "--reviewed", reviewed, "--mark", "--wait", cwd=tree)
+    assert code == 1
+    assert "still running: e2e" in "\n".join(failed(out))
+
+
 def test_ready_needs_both_reviews(repo, finished):
     tree, _ = finished
     code, out = repo.run("ready", "F05", "--mark", cwd=tree)
@@ -633,6 +709,30 @@ def test_a_new_platform_module_needs_a_map_row(repo, finished):
     })  # fmt: skip
     _, out = repo.run("preflight", "F05", cwd=tree)
     assert "FAIL Maps · backend/platform_app/AGENTS.md does not link retry.py" in out.splitlines()
+
+
+def test_preflight_stops_on_a_committed_file_git_should_ignore(repo, finished):
+    tree, _ = finished
+    (tree / "__pycache__").mkdir()
+    (tree / "__pycache__/code.pyc").write_text("x")
+    git(tree, "add", "-f", "__pycache__/code.pyc")
+    git(tree, "commit", "-qm", "F05: Cache")
+    code, out = repo.run("preflight", "F05", cwd=tree)
+    assert code == 1
+    [line] = [line for line in failed(out) if line.startswith("FAIL Commits")]
+    assert ".gitignore" in line and "__pycache__/code.pyc" in line
+
+
+def test_a_visual_check_does_not_start_without_its_screenshots(tmp_path):
+    script = Path(__file__).parents[2] / ".agents/skills/stockpot-implement/scripts/review.py"
+    packet = tmp_path / "packet.md"
+    (tmp_path / "here.png").write_bytes(b"x")
+    command = [sys.executable, script, "ask", "visual", "--worktree", tmp_path, "--packet", packet]
+    for text, said in (("A1 shots/gone.png, A2 here.png", "shots/gone.png"), ("A1", "names no screenshot")):
+        packet.write_text(text)
+        done = subprocess.run(command, capture_output=True, text=True)
+        assert done.returncode == 2, done.stderr
+        assert said in done.stdout and "here.png" not in done.stdout
 
 
 def test_preflight_reports_broken_code_and_failing_changed_tests(repo, finished):

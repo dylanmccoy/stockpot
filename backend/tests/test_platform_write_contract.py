@@ -32,6 +32,7 @@ UNKEYED = {
     "POST /api/recipes/{recipe_id}/promote-group/preview": "read only",
     "POST /api/interchange/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
+    "POST /api/conversions/{conversion_id}/transfer/preview": "read only",
     "POST /api/stock/settings/preview": "read only, and carries the key of the write it previews",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
@@ -363,7 +364,8 @@ def _(k):
 def _(k):
     opened = k.conversion()
     return ({"conversion_id": opened["id"]}, {"version": opened["version"], "document": opened["document"]},
-            {"document": titled(opened["document"]), "passages": passage(opened["document"])})
+            {"document": titled(opened["document"]), "passages": passage(opened["document"]),
+             "resolutions": {"action:none": "discarded"}})
 
 
 @sample("POST /api/conversions/{conversion_id}/decision")
@@ -372,9 +374,20 @@ def _(k):
     return {"conversion_id": opened["id"]}, {"version": opened["version"], "decision": "reject"}, {}
 
 
+@sample("POST /api/conversions/{conversion_id}/transfer")
+def _(k):
+    opened = k.conversion()
+    recipe = k.client.get("/api/recipes/" + opened["recipe_id"]).json()
+    head = k.send("PUT", "/api/recipes/" + recipe["id"],
+                  {"document": {**recipe["document"], "title": "Stew"}, "base_revision": recipe["revision_id"]})
+    body = {"version": opened["version"], "target_revision": head["revision_id"]}
+    preview = k.send("POST", f"/api/conversions/{opened['id']}/transfer/preview", body, keyed=False)
+    return {"conversion_id": opened["id"]}, {**body, "preview_digest": preview["preview_digest"]}, {}
+
+
 @sample("POST /api/recipes/{recipe_id}/prompt-exchanges")
 def _(k):
-    return {"recipe_id": k.recipe()["id"]}, {}, {}
+    return {"recipe_id": k.recipe()["id"]}, {}, {"purpose": "engineering"}
 
 
 @sample("POST /api/prompt-exchanges/{exchange_id}/approve")
@@ -525,6 +538,11 @@ def _(k):
 
 
 # The contract
+
+
+@sample("POST /api/evaluation-runs")
+def _(k):
+    return {}, {"manifest_id": "p09", "baseline": "platform_cards"}, {}
 
 
 @pytest.fixture(scope="module")

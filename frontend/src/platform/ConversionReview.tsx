@@ -1,10 +1,22 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { request, RequestError, type Document, type Recipe } from "./api";
+import { type Document, type EngineeringAction, type EngineeringInput, type Recipe } from "./api";
+import { ConversionTransfer } from "./ConversionTransfer";
+import { actionText, amountText, type Share } from "./conversionText";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { EngineeringEditor, EngineeringSummary, type FieldWarning } from "./EngineeringEditor";
+import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
+import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
 
 /** Words in the pinned source that the cook says give one ingredient's amount. */
 export type Passage = { ingredient_id: string; line_id: string; text: string };
+
+/** Something a transfer could not carry over on its own. */
+export type Conflict = {
+  id: string; kind: "action" | "allocation" | "passage"; label: string; reason: string;
+  previous: unknown; current: unknown; resolution: "repaired" | "discarded" | null;
+};
+type Resolutions = Record<string, "repaired" | "discarded">;
+type Allocation = { total: { ingredient_id: string; quantity: string; unit: string } | null; shares: Share[] };
 
 export type Conversion = {
   id: string;
@@ -19,7 +31,12 @@ export type Conversion = {
     method: string; revision_number: number; import_method?: string; origin?: string | null;
     source_image_id?: string; attribution?: string | null; captured_at?: string;
     transcript_version?: number; approved_revision?: string;
+    exchange_id?: string; prompt_version?: string; prompt_sha256?: string; response_digest?: string;
   };
+  exchange_id?: string | null;
+  origin_conversion_id?: string | null;
+  conflicts?: Conflict[];
+  unlinked_components?: Array<{ id: string; label: string }>;
   document: Document;
   passages: Passage[];
   warnings: FieldWarning[];
@@ -108,12 +125,112 @@ function PassageMarker({ source, onMark }: { source: Document; onMark: (passage:
   </fieldset>;
 }
 
+/** Whether an unfinished draft holding this graph would still save. */
+function savable(graph: NonNullable<Document["engineering"]>, source: Document) {
+  const outputs = graph.actions.flatMap(action => action.outputs);
+  const ids = [...graph.actions, ...outputs].map(item => item.id);
+  const readings = source.ingredients.flatMap(line => line.interpretation?.requirements ?? [])
+    .flatMap(requirement => [requirement, ...requirement.choices]);
+  const taken = new Set([source.ingredients, source.steps, source.ingredient_groups ?? [],
+    source.instruction_groups ?? [], readings].flat().map(item => item.id));
+  if (new Set(ids).size !== ids.length || ids.some(id => taken.has(id))) return false;
+  // One inline name stands for one source, and one source has one name.
+  const names = graph.actions.flatMap(action => [
+    ...action.inputs.map(input => [input.reference, input.source + ":" + input.source_id]),
+    ...action.outputs.map(output => [output.reference, "output:" + output.id])]).filter(([name]) => name);
+  if (names.some(([name, key]) => names.some(([other, otherKey]) => (name === other) !== (key === otherKey)))) return false;
+  const totalled = new Set([...graph.totals.map(total => "ingredient:" + total.ingredient_id),
+    ...outputs.filter(output => output.quantity).map(output => "output:" + output.id)]);
+  if (graph.actions.some(action => action.inputs.some(input =>
+    input.fraction && !totalled.has(input.source + ":" + input.source_id)))) return false;
+  const producer = new Map(graph.actions.flatMap(action => action.outputs.map(output => [output.id, action.id])));
+  const pending = new Map(graph.actions.map(action => [action.id, [...action.prerequisites,
+    ...action.inputs.filter(input => input.source === "output").map(input => producer.get(input.source_id) ?? "")]]));
+  for (let size = -1; size !== pending.size;) {
+    size = pending.size;
+    for (const [id, priors] of pending) if (!priors.some(prior => pending.has(prior))) pending.delete(id);
+  }
+  return !pending.size;
+}
+
+/**
+ * The corrected value put back into the new draft. Null when any of it has no place
+ * there or the draft would no longer save, so nothing moves to another step or drops
+ * a use without the cook seeing it.
+ */
+export function putBack(conflict: Conflict, document: Document, passages: Passage[], source: Document) {
+  const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
+  if (conflict.kind === "passage") {
+    const passage = conflict.previous as Passage;
+    const line = [...source.steps, ...source.ingredients].find(item => item.id === passage.line_id);
+    if (!line?.text.includes(passage.text) || !source.ingredients.some(item => item.id === passage.ingredient_id)) return null;
+    const present = passages.some(item => item.ingredient_id === passage.ingredient_id
+      && item.line_id === passage.line_id && item.text === passage.text);
+    return { document, passages: present ? passages : [...passages, passage] };
+  }
+  const restored = (next: NonNullable<Document["engineering"]>) =>
+    savable(next, source) ? { document: { ...document, engineering: next }, passages } : null;
+  if (conflict.kind === "action") {
+    const previous = conflict.previous as EngineeringAction | null;
+    const id = conflict.id.slice("action:".length);
+    const others = graph.actions.filter(action => action.id !== id);
+    if (!previous) return restored({ ...graph, actions: others });
+    const known = new Set(source.ingredients.map(line => line.id));
+    if (!source.steps.some(line => line.id === previous.step_id)
+      || previous.inputs.some(input => input.source === "ingredient" && !known.has(input.source_id))) return null;
+    const at = graph.actions.findIndex(item => item.id === id);
+    return restored({ ...graph,
+      actions: at < 0 ? [...others, previous] : graph.actions.map(item => item.id === id ? previous : item) });
+  }
+  const ingredient = conflict.id.slice("allocation:".length);
+  const { total, shares } = conflict.previous as Allocation;
+  if (!source.ingredients.some(line => line.id === ingredient)) return null;
+  const uses = (input: EngineeringInput) => input.source === "ingredient" && input.source_id === ingredient;
+  // A link the draft lost cannot be rebuilt here, since its scaling and name are not in the conflict.
+  if (shares.some(share => (graph.actions.find(action => action.id === share.action_id)?.inputs.filter(uses).length ?? 0)
+    < shares.filter(item => item.action_id === share.action_id).length)) return null;
+  const totals = [...graph.totals.filter(item => item.ingredient_id !== ingredient), ...(total ? [total] : [])];
+  const actions = graph.actions.map(action => {
+    // One action can use an ingredient twice, so its shares are handed back in order.
+    const held = shares.filter(item => item.action_id === action.id);
+    let next = 0;
+    return { ...action, inputs: action.inputs.map(input => {
+      const share = uses(input) ? held[next++] : undefined;
+      // A share with no amount was only a link, so it leaves what the draft holds.
+      if (!share || !(share.quantity || share.fraction || share.remainder)) return input;
+      return { ...input, quantity: share.quantity, fraction: share.fraction, remainder: !!share.remainder };
+    }) };
+  });
+  return restored({ ...graph, totals, actions });
+}
+
+function conflictText(conflict: Conflict, source: Document, document: Document) {
+  if (conflict.kind === "action") {
+    const words = (value: unknown) => typeof value === "string" ? value
+      : value ? actionText(value as EngineeringAction, document, source) : "removed";
+    return { previous: words(conflict.previous), current: words(conflict.current) };
+  }
+  if (conflict.kind === "allocation") {
+    const { total, shares } = conflict.previous as Allocation;
+    return {
+      previous: [total && `Total ${total.quantity} ${total.unit}`,
+        ...shares.map(share => share.label + " " + amountText(share))].filter(Boolean).join(", "),
+      current: typeof conflict.current === "string" ? conflict.current : "removed",
+    };
+  }
+  return { previous: "“" + (conflict.previous as Passage).text + "”",
+    current: typeof conflict.current === "string" ? conflict.current : "removed" };
+}
+
 export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }: {
   recipe: Recipe; onClose: () => void; onApproved: (recipe: Recipe) => void; onUnauthorized: () => void;
 }) {
   const [review, setReview] = useState<Conversion | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
   const [passages, setPassages] = useState<Passage[]>([]);
+  const [resolutions, setResolutions] = useState<Resolutions>({});
+  const [reviews, setReviews] = useState<Conversion[]>([]);
+  const [comparing, setComparing] = useState(false);
   const [ended, setEnded] = useState("");
   const [elsewhere, setElsewhere] = useState<Conversion | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -121,33 +238,11 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
-  const mounted = useRef(false);
-  const pending = useRef<{ signature: string; id: string } | null>(null);
+  const { send, write, mounted } = useGuardedRequest(onUnauthorized);
   const token = sessionStorage.getItem("platform-token");
-  const dirty = !!review && !!document
-    && JSON.stringify([document, passages]) !== JSON.stringify([review.document, review.passages]);
-
-  /** Ignore responses that arrive after sign-out or after this panel closed. */
-  async function send<T>(path: string, method = "GET", body?: unknown): Promise<T | null> {
-    const owner = sessionStorage.getItem("platform-token");
-    const current = () => mounted.current && owner === sessionStorage.getItem("platform-token");
-    try {
-      const result = await request<T>(path, method, body);
-      return current() ? result : null;
-    } catch (e) {
-      if (!current()) return null;
-      if (e instanceof RequestError && e.status === 401) onUnauthorized();
-      throw e;
-    }
-  }
-
-  async function write<T>(path: string, method: string, body: object) {
-    const signature = JSON.stringify([path, method, body]);
-    if (pending.current?.signature !== signature) pending.current = { signature, id: crypto.randomUUID() };
-    const result = await send<T>(path, method, { operation_id: pending.current.id, ...body });
-    pending.current = null;
-    return result;
-  }
+  const closed = !!review && review.state !== "review";
+  const dirty = !!review && !closed && !!document && (Object.keys(resolutions).length > 0
+    || JSON.stringify([document, passages]) !== JSON.stringify([review.document, review.passages]));
 
   async function run(action: () => Promise<void>) {
     if (running.current) return;
@@ -155,9 +250,14 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     setBusy(true); setError(""); setStatus("");
     try { await action(); }
     catch (e) {
-      const detail = e instanceof RequestError ? e.detail as { message?: string; version?: number } | undefined : undefined;
+      const detail = refusedDetail(e);
       if (detail?.message === "Recipe changed") {
-        setError("The recipe changed since this draft was pinned. Your edits are preserved here. A new draft starts from the saved recipe, so copy what you need before cancelling this one.");
+        setError("The recipe changed since this draft was pinned. Your edits are preserved here. Compare them with the latest revision to carry them into a new draft.");
+        if (review) {
+          const latest = await send<Conversion>("/conversions/" + review.id).catch(() => null);
+          if (latest) setReview(current => current?.id === latest.id
+            ? { ...current, stale: true, current_revision: latest.current_revision } : current);
+        }
       } else {
         setError(e instanceof Error ? e.message : "Request failed");
         if (detail?.version && review) {
@@ -172,36 +272,42 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   }
 
   function open(next: Conversion | null) {
-    const cached = next && readPrivateDraft<{ document: Document; passages?: Passage[]; version: number }>(
-      "conversion:" + next.id, "draft", token);
+    const cached = next?.state === "review" ? readPrivateDraft<{
+      document: Document; passages?: Passage[]; resolutions?: Resolutions; version: number;
+    }>("conversion:" + next.id, "draft", token) : null;
     const behind = !!cached && cached.value.version !== next!.version;
     // Edits keep the version they started from until the cook chooses, so a reload asks again.
     setReview(next && behind ? { ...next, version: cached.value.version } : next);
     setDocument(cached?.value.document ?? next?.document ?? null);
     setPassages(cached?.value.passages ?? next?.passages ?? []);
+    setResolutions(cached?.value.resolutions ?? {});
     setElsewhere(behind ? next : null);
+    setComparing(false);
+    if (next) setReviews(items => items.some(item => item.id === next.id)
+      ? items.map(item => item.id === next.id ? next : item) : [next, ...items]);
   }
 
   useEffect(() => {
-    mounted.current = true;
     void run(async () => {
       const items = await send<Conversion[]>("/recipes/" + recipe.id + "/conversions");
       if (!items) return;
       const unfinished = items.find(item => item.state === "review") ?? null;
+      setReviews(items);
       setEnded(unfinished ? "" : items[0]?.state ?? "");
       open(unfinished);
       setLoaded(true);
     });
-    return () => { mounted.current = false; running.current = false; };
+    return () => { running.current = false; };
     // Load once per recipe. The helpers only close over refs and state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe.id]);
 
   useEffect(() => {
-    if (!review || !document) return;
-    if (dirty) writePrivateDraft("conversion:" + review.id, "draft", token, { document, passages, version: review.version });
+    if (!review || closed || !document) return;
+    if (dirty) writePrivateDraft("conversion:" + review.id, "draft", token,
+      { document, passages, resolutions, version: review.version });
     else removePrivateDraft("conversion:" + review.id, "draft");
-  }, [review, document, passages, dirty, token]);
+  }, [review, closed, document, passages, resolutions, dirty, token]);
 
   async function start() {
     const next = await write<Conversion>("/recipes/" + recipe.id + "/conversions", "POST", {
@@ -212,12 +318,11 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   }
 
   async function save() {
-    const next = await write<Conversion>("/conversions/" + review!.id, "PATCH", { version: review!.version, document, passages });
+    const next = await write<Conversion>("/conversions/" + review!.id, "PATCH", { version: review!.version, document, passages,
+      ...(Object.keys(resolutions).length ? { resolutions } : {}) });
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");
-    setReview(next);
-    setDocument(next.document);
-    setPassages(next.passages);
+    open(next);
     setStatus("Draft saved.");
   }
 
@@ -227,6 +332,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
       { version: review!.version, decision });
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");
+    setReviews(items => items.map(item => item.id === next.id ? next : item));
     open(null);
     setEnded(next.state);
     if (decision !== "approve") {
@@ -256,15 +362,36 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   const highlighted = (line: Document["steps"][number] | Document["ingredients"][number]) => <Highlighted text={line.text}
     passages={passages.filter(mark => mark.line_id === line.id).map(mark => mark.text)} />;
   const total = (id: string) => document?.engineering?.totals.find(t => t.ingredient_id === id)?.unit ?? "";
+  const originOf = (item: Conversion) => reviews.find(other => other.id === item.origin_conversion_id);
+  const reviewName = (item: Conversion) => `Revision ${item.provenance.revision_number} · ${item.state}`
+    + (item.provenance.exchange_id ? " · from a pasted response" : "")
+    + (item.origin_conversion_id ? ` · carried from revision ${originOf(item)?.provenance.revision_number ?? "?"}` : "");
+  const conflicts = review?.conflicts ?? [];
+  const whyNotApproved = !review ? "" : elsewhere ? "Choose which saved draft to keep first."
+    : review.stale ? "The recipe changed after this draft was pinned."
+      : dirty ? "Save the draft first." : review.blockers.length ? "Fix what is listed before approval." : "";
   return <section aria-label="Engineering conversion" className="conversion-review">
     <h2>Convert {recipe.document.title}</h2>
     <button type="button" onClick={onClose}>Close review</button>
     {error && <p role="alert">{error}</p>}
     {status && <p role="status">{status}</p>}
+    {(reviews.length > 1 || !review && reviews.length > 0) && <nav aria-label="Reviews of this recipe">
+      <h3>Reviews of this recipe</h3>
+      <ul>{reviews.map(item => <li key={item.id}>
+        <button type="button" disabled={busy} aria-current={item.id === review?.id ? "true" : undefined}
+          onClick={() => void run(async () => {
+            const next = await send<Conversion>("/conversions/" + item.id);
+            if (next) open(next);
+          })}>{reviewName(item)}</button>
+        {item.id === review?.id && " (open)"}
+      </li>)}</ul>
+    </nav>}
     {loaded && !review && <>
       {ended && <p>The last review was {ended}.</p>}
       <p>Draft engineering actions against revision {recipe.number}. The recipe changes only when you approve.</p>
       <button type="button" disabled={busy} onClick={() => void run(start)}>Start conversion draft</button>
+      <PromptExchangePanel key={recipe.id} recipe={recipe} onUnauthorized={onUnauthorized}
+        onOpened={next => { setError(""); open(next); }} />
     </>}
     {review && source && document && <fieldset disabled={busy} className="session">
       {elsewhere && <div role="group" aria-label="Draft changed elsewhere">
@@ -273,11 +400,30 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         <button type="button" onClick={() => {
           removePrivateDraft("conversion:" + elsewhere.id, "draft");
           setReview(elsewhere); setDocument(elsewhere.document); setPassages(elsewhere.passages);
-          setElsewhere(null); setError("");
+          setResolutions({}); setElsewhere(null); setError("");
         }}>Use the saved draft</button>
       </div>}
-      <p>Draft in review · saved version {review.version}</p>
-      {review.stale && <p role="status">The recipe changed after this draft was pinned, so it cannot be approved. Your edits stay here.</p>}
+      <p>{closed ? "Review " + review.state + " · read only" : "Draft in review · saved version " + review.version}</p>
+      {closed && <button type="button" onClick={() => open(null)}>Back to new draft</button>}
+      {review.provenance.exchange_id && <dl aria-label="Response provenance" className="source-digest">
+        <dt>Prompt version</dt><dd>{review.provenance.prompt_version}</dd>
+        <dt>Prompt digest</dt><dd>{review.provenance.prompt_sha256}</dd>
+        <dt>Response digest</dt><dd>{review.provenance.response_digest}</dd>
+      </dl>}
+      {review.origin_conversion_id && <p>Corrections carried from the review of revision {
+        originOf(review)?.provenance.revision_number ?? "unknown"}.{" "}
+        <button type="button" onClick={() => void run(async () => {
+          const next = await send<Conversion>("/conversions/" + review.origin_conversion_id);
+          if (next) open(next);
+        })}>Open the original review</button></p>}
+      {!closed && review.stale && <p role="status">Warning: the recipe changed after this draft was pinned, so it cannot be approved. Your edits stay here.</p>}
+      {!closed && review.stale && !comparing && <>
+        <button type="button" disabled={dirty || !!elsewhere} onClick={() => setComparing(true)}>Compare with latest revision</button>
+        {(dirty || !!elsewhere) && <p>Save your edits before comparing.</p>}
+      </>}
+      {comparing && <ConversionTransfer key={review.id} review={review} onUnauthorized={onUnauthorized}
+        onCancel={() => setComparing(false)}
+        onTransferred={next => { open(next); setError(""); setStatus("Opened a new draft on the latest revision. The earlier review is unchanged."); }} />}
       <section aria-label="Source">
         <h3>Source · revision {review.provenance.revision_number}</h3>
         {review.provenance.import_method && <p>Imported by {review.provenance.import_method}
@@ -300,14 +446,43 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
           {marks(line.id!)}
         </li>)}</ol>
       </section>
-      <PassageMarker key={review.id} source={source} onMark={mark => setPassages([
-        ...passages.filter(item => JSON.stringify(item) !== JSON.stringify(mark)), mark])} />
-      <section aria-label="Proposal">
+      {!!conflicts.length && <section aria-label="Conflicts">
+        <h3>Conflicts</h3>
+        <ul>{conflicts.map(conflict => {
+          const words = conflictText(conflict, source, document);
+          const repaired = putBack(conflict, document, passages, source);
+          const resolution = resolutions[conflict.id] ?? conflict.resolution;
+          const settle = (value: "repaired" | "discarded") => setResolutions({ ...resolutions, [conflict.id]: value });
+          return <li key={conflict.id}>
+            <p><strong>{resolution ? "Resolved" : "Conflict"} · {conflict.label}</strong>: {conflict.reason}</p>
+            <p>Your correction: {words.previous}</p>
+            <p>Latest version: {words.current}</p>
+            {resolution && <p>Marked {resolution}.</p>}
+            {!closed && <>
+              <button type="button" disabled={!repaired} aria-label={"Put back " + conflict.label}
+                onClick={() => { setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired"); }}>Put it back</button>
+              <button type="button" aria-label={"Mark repaired " + conflict.label} onClick={() => settle("repaired")}>Mark repaired</button>
+              <button type="button" aria-label={"Discard " + conflict.label} onClick={() => settle("discarded")}>Discard</button>
+              {!repaired && <p>It cannot be put back exactly in this draft. Put back what it relies on first, or repair it
+                by hand and mark it, or discard it.</p>}
+            </>}
+          </li>;
+        })}</ul>
+      </section>}
+      <RelinkWarnings uses={review.unlinked_components} />
+      {closed ? <section aria-label="Proposal">
         <h3>Proposal</h3>
-        <EngineeringEditor document={document} flags={dirty ? [] : review.warnings}
-          onChange={next => setDocument(dropUnlinkedReferences(next, source))} />
-        <EngineeringSummary document={document} />
-      </section>
+        <EngineeringSummary document={review.document} />
+      </section> : <>
+        <PassageMarker key={review.id} source={source} onMark={mark => setPassages([
+          ...passages.filter(item => JSON.stringify(item) !== JSON.stringify(mark)), mark])} />
+        <section aria-label="Proposal">
+          <h3>Proposal</h3>
+          <EngineeringEditor document={document} flags={dirty ? [] : review.warnings}
+            onChange={next => setDocument(dropUnlinkedReferences(next, source))} />
+          <EngineeringSummary document={document} />
+        </section>
+      </>}
       {dirty && <p>Save the draft to refresh the checks below.</p>}
       {!!review.allocations.length && <section aria-label="Resolved amounts">
         <h3>Resolved amounts</h3>
@@ -317,7 +492,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
           {": "}{a.remainder ? "remainder " : ""}{a.quantity} {total(a.source_id)}
         </li>)}</ul>
       </section>}
-      {!!review.warnings.length && <section aria-label="Uncertain fields">
+      {!closed && !!review.warnings.length && <section aria-label="Uncertain fields">
         <h3>Uncertain fields</h3>
         <ul>{review.warnings.map((w, i) => <li key={i}>{w.kind} · {w.subject}: {w.message}</li>)}</ul>
       </section>}
@@ -325,11 +500,14 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         <h3>Before approval</h3>
         <ul>{review.blockers.map(reason => <li key={reason}>{reason}</li>)}</ul>
       </section>}
-      <button type="button" disabled={!dirty || !!elsewhere} onClick={() => void run(save)}>Save draft</button>
-      <button type="button" disabled={dirty || !!elsewhere || review.stale || !!review.blockers.length}
-        onClick={() => void run(() => decide("approve"))}>Approve and save recipe</button>
-      <button type="button" onClick={() => void run(() => decide("reject"))}>Reject proposal</button>
-      <button type="button" onClick={() => void run(() => decide("cancel"))}>Cancel draft</button>
+      {!closed && <>
+        <button type="button" disabled={!dirty || !!elsewhere} onClick={() => void run(save)}>Save draft</button>
+        <button type="button" disabled={!!whyNotApproved}
+          onClick={() => void run(() => decide("approve"))}>Approve and save recipe</button>
+        <button type="button" onClick={() => void run(() => decide("reject"))}>Reject proposal</button>
+        <button type="button" onClick={() => void run(() => decide("cancel"))}>Cancel draft</button>
+        {whyNotApproved && <p>Approval unavailable: {whyNotApproved}</p>}
+      </>}
     </fieldset>}
   </section>;
 }

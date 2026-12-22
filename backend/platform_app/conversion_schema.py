@@ -15,6 +15,9 @@ SCHEMA = Feature(ddl=(
         passages TEXT NOT NULL,
         warnings TEXT NOT NULL,
         applied_revision TEXT REFERENCES revisions(id),
+        exchange_id TEXT UNIQUE REFERENCES prompt_exchanges(id),
+        origin_conversion_id TEXT REFERENCES conversions(id),
+        conflicts TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )""",

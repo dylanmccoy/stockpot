@@ -30,6 +30,8 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
   covers recovery. Both apply the startup check. Compare `platform_db_version` with
   the manifest, never with a literal.
 - A temporary failure trigger makes a file incompatible. Drop it before a backup or restart.
+- `PLATFORM_TEST_PROVIDER=off` starts the [browser server](../../backend/tests/platform_browser_server.py)
+  with no provider or worker.
 - For a test-only table, `monkeypatch.setattr(database, "FEATURES", (*database.FEATURES, Feature(…)))`.
   See [F03](../../backend/tests/test_platform_f03.py). `populate` there saves one household
   across groceries, cooks, preferences, links, proposals and jobs.
@@ -189,11 +191,11 @@ Run from `backend/`: `uv run python -m scripts.ticket_workflow <command>`. They 
 
 | Command | Does |
 | --- | --- |
-| `start <ID>` | Checks the row, prerequisites, trigger and open PRs on `origin/main`. Then creates `.claude/worktrees/stockpot-<id>`, or resumes the ticket's branch. Add `--agent codex` or `--agent pi` to name the branch, and `--trigger-met` once Dylan confirms a deferred trigger |
+| `start <ID>` | Checks the row, prerequisites, trigger and open PRs on `origin/main`. Then creates `.claude/worktrees/stockpot-<id>`, or resumes the ticket's branch. Prints where to keep `progress.md`. Add `--agent codex` or `--agent pi` to name the branch, and `--trigger-met` once Dylan confirms a deferred trigger |
 | `draft <ID>` | Checks that the criteria commit holds only docs, pushes it and opens the draft PR |
 | `criteria <ID>` | Fails on a criterion reworded, removed or cut since the criteria commit or `origin/main`, and on a shared criterion with neither a box nor a reason. Lists each [amendment](implementation.md#amend-a-criterion) and other changed text for the reviewer |
-| `preflight <ID>` | Before each review round. Checks for a clean tree, the criteria, the [record](#record-checks) and the roadmap. Then runs Ruff, types, ESLint and the test files the branch changes. Needs no PR |
-| `ready <ID> --reviewed <sha>` | Checks commits, PR title and body, CI, criteria, [record](#record-checks) and roadmap, and that nothing outside `docs/` changed since the reviewed commit. Add `--mark` to mark the PR ready |
+| `preflight <ID>` | Before each review round. Checks for a clean tree, no committed file that `.gitignore` lists, the criteria, the [record](#record-checks) and the roadmap. Then runs Ruff, types, ESLint and the test files the branch changes. Needs no PR |
+| `ready <ID> --reviewed <sha>` | Checks commits, PR title and body, CI, criteria, [record](#record-checks) and roadmap, and that nothing outside `docs/` changed since the reviewed commit. Add `--mark` to mark the PR ready. Add `--wait` to wait up to 45 minutes for CI once every other gate holds. It stops at the first failed check |
 | `cleanup` | Lists merged worktrees that can go and why others stay. Add `--apply`, with names for only some, to remove them |
 
 | Exit | Meaning |

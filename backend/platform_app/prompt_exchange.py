@@ -14,13 +14,18 @@ from typing import Any, Callable, Literal
 
 from fastapi import HTTPException
 from pydantic import Field
+import yaml
 
 from platform_app import components
-from platform_app.database import one, write_transaction
+from platform_app.amount_evidence import MARKER
+from platform_app.conversion import ENGINEERING_VERSION, response_digest, response_errors
+from platform_app.database import one, read_transaction, write_transaction
 from platform_app.interchange import (
     InterchangeError,
     export_document,
     parse_interchange,
+    parse_json,
+    parse_yaml,
     validate_for_edit,
 )
 from platform_app.observations import Observation, record
@@ -36,6 +41,83 @@ from platform_app.recipes import (
 
 PROMPT_VERSION = "manual-exchange/1"
 MAX_NOTE_LENGTH = 2000
+REDACTED = "[REDACTED]"
+# Exported strings that are codes, never redacted. A field missing here is redacted (E03A2-D6).
+_CODE_FIELDS = frozenset({
+    "id", "group", "step_id", "source_id", "ingredient_id", "action_id", "prerequisites", "reference",
+    "quantity", "fraction", "custom_factor", "active_minutes", "passive_minutes", "value", "min", "max",
+    "amount", "quantity_factor", "unit", "source_unit",
+})
+
+_MANUAL_RULES = (
+    "Respond with a single valid Interchange v1 YAML or JSON document only.",
+    "Preserve existing IDs for kept groups, ingredients, and steps; use temp:<name> only for new referenced groups.",
+    "Do not invent missing quantities or omit steps. Mark uncertain lines with unresolved: true.",
+)
+
+_ENGINEERING_EXAMPLE = """version: 1
+title: Example glaze
+ingredients:
+  - id: line-butter
+    original: 100 g butter
+steps:
+  - id: step-melt
+    text: Melt 60 g butter [A].
+  - id: step-stir
+    text: Stir in the rest.
+engineering:
+  complete: true
+  totals:
+    - ingredient_id: line-butter
+      quantity: "100"
+      unit: g
+  actions:
+    - id: melt
+      step_id: step-melt
+      label: Melt
+      active_minutes: null
+      inputs:
+        - source: ingredient
+          source_id: line-butter
+          quantity: "60"
+          reference: A
+      outputs:
+        - id: melted
+          label: Melted butter
+    - id: stir
+      step_id: step-stir
+      label: Stir
+      prerequisites: [melt]
+      inputs:
+        - source: ingredient
+          source_id: line-butter
+          remainder: true
+        - source: output
+          source_id: melted
+"""
+
+_ENGINEERING_RULES = (
+    "Respond with a single valid Interchange v1 YAML or JSON document only, without a Markdown code fence.",
+    "Return the recipe below with an added `engineering` graph.",
+    "Keep all wording and IDs. Only `[reference]` markers may be added to steps.",
+    "Copy every `[REDACTED]` back unchanged. It stands for private text that was removed.",
+    "Leave unstated amounts, times and yields out, and set `complete: false` when unsure.",
+    "",
+    "## The engineering graph",
+    "- `complete`: true only when every ingredient and step is linked and every amount is supported.",
+    "- `totals`: `ingredient_id`, `quantity` (a number or fraction as a string) and `unit` for an ingredient that is shared.",
+    "- `actions`: `id`, `step_id`, `label`, plus optional `prerequisites` (earlier action IDs), `equipment`,",
+    "  `temperature`, `active_minutes`, `passive_minutes`, `cue` and `optional`.",
+    "- `inputs`: `source` (`ingredient` or `output`) and `source_id`, then at most one of `quantity`, `fraction`",
+    "  or `remainder: true` for whatever is left of the total.",
+    "- `outputs`: `id`, `label` and, only when the source states it, `quantity` and `unit`.",
+    "- `reference`: a short token on one input or output, written as `[token]` in that action's step.",
+    "",
+    "## Example (a different recipe)",
+    "```yaml",
+    _ENGINEERING_EXAMPLE.rstrip(),
+    "```",
+)
 
 _PRIVATE_KEY_BEGIN = re.compile(r"-----BEGIN (?:[A-Z0-9 ]{0,32} )?PRIVATE KEY-----", re.I)
 _PRIVATE_KEY_END = re.compile(r"-----END (?:[A-Z0-9 ]{0,32} )?PRIVATE KEY-----", re.I)
@@ -73,11 +155,16 @@ _SECRET_LEAK_CHECK = re.compile(
 
 class ExchangePreviewRequest(StrictModel):
     instructions: str = Field(default="", max_length=MAX_NOTE_LENGTH)
+    purpose: Literal["engineering"] | None = None
 
 
 class ExchangeExportRequest(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     instructions: str = Field(default="", max_length=MAX_NOTE_LENGTH)
+    purpose: Literal["engineering"] | None = None
+    # What the preview showed. An engineering export releases only that.
+    base_revision: str | None = Field(default=None, min_length=1, max_length=128)
+    prompt_sha256: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class ExchangeValidateRequest(StrictModel):
@@ -145,38 +232,149 @@ def redact_text(value: str) -> tuple[str, int, list[str]]:
     return text, total, categories
 
 
+def _walk(value, visit, path="", field=None):
+    """Rebuild a document, passing each string with its path and field name."""
+    if isinstance(value, dict):
+        return {key: _walk(item, visit, f"{path}.{key}" if path else key, key) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_walk(item, visit, f"{path}[{index}]", field) for index, item in enumerate(value)]
+    return visit(path, field, value) if isinstance(value, str) else value
+
+
+def _redacted_export(document: dict[str, Any]):
+    """The portable document, the same with each free-text field redacted, and what was removed."""
+    exported = json.loads(export_document(document, "json"))
+    removed: list[dict[str, Any]] = []
+
+    def visit(path, field, value):
+        if field in _CODE_FIELDS:
+            return value
+        cleaned, count, categories = redact_text(value)
+        if count:
+            removed.append({"path": path, "categories": sorted(categories), "count": count})
+        return cleaned
+
+    return exported, _walk(exported, visit), removed
+
+
+def _refuse_split_keys(exported):
+    """A key block that runs over several fields would leave its middle lines in the prompt."""
+    def visit(path, field, value):
+        position = 0
+        while begin := _PRIVATE_KEY_BEGIN.search(value, position):
+            end = _PRIVATE_KEY_END.search(value, begin.end())
+            if not end:
+                raise HTTPException(422, f"A private key starts in {path} and does not end there. Remove it first.")
+            position = end.end()
+        return value
+
+    _walk(exported, visit)
+
+
+def _refill(answer: str, shown: str, source: str) -> str | None:
+    """Put the removed spans back into a step that gained inline references."""
+    parts, kept = shown.split(REDACTED), answer.split(REDACTED)
+    found = re.fullmatch("(.*?)".join(map(re.escape, parts)), source, re.S) if len(kept) == len(parts) else None
+    if not found:
+        return None
+    filled = "".join(text + span for text, span in zip(kept, [*found.groups(), ""]))
+    return filled if MARKER.sub("", filled).strip() == MARKER.sub("", source).strip() else None
+
+
+def _with_aliases(exported):
+    """Answer to either name an ingredient's wording and requirements may come back under."""
+    for entry in exported["ingredients"]:
+        entry["text"] = entry["original"]
+        if "requirements" in entry:
+            entry["interpretation"] = {**entry.get("interpretation", {}), "requirements": entry["requirements"]}
+    return exported
+
+
+def restore_redactions(answer: Any, document: dict[str, Any]):
+    """Put original wording back where an answer kept what the prompt showed.
+
+    Returns the restored answer, the restored paths and the paths that still hold
+    a redaction mark. Entries are matched by stable ID, and by position without one.
+    """
+    source, shown, _ = _redacted_export(document)
+    restored: list[str] = []
+    left: list[str] = []
+
+    def walk(value, shown, source, path):
+        if isinstance(value, str):
+            if isinstance(shown, dict):  # A compact line stands for its wording.
+                key = "original" if "original" in shown else "text"
+                shown, source = shown.get(key), source.get(key)
+            if isinstance(shown, str) and shown != source:
+                filled = source if value == shown else None
+                if filled is None and path.startswith("steps"):
+                    filled = _refill(value, shown, source)
+                if filled is not None:
+                    restored.append(path)
+                    return filled
+            if REDACTED in value and value != source:
+                left.append(path)
+            return value
+        if isinstance(value, dict):
+            if not isinstance(shown, dict):
+                shown, source = {}, {}
+            return {key: walk(item, shown.get(key), source.get(key), f"{path}.{key}" if path else key)
+                    for key, item in value.items()}
+        if isinstance(value, list):
+            if not isinstance(shown, list):
+                shown, source = [], []
+            identities = {item["id"]: index for index, item in enumerate(shown)
+                          if isinstance(item, dict) and item.get("id")}
+            result = []
+            for index, item in enumerate(value):
+                if identities:
+                    place = identities.get(item.get("id")) if isinstance(item, dict) else None
+                else:
+                    place = index if index < len(shown) else None
+                pair = (None, None) if place is None else (shown[place], source[place])
+                result.append(walk(item, *pair, f"{path}[{index}]"))
+            return result
+        return value
+
+    return walk(answer, _with_aliases(shown), _with_aliases(source), ""), restored, left
+
+
 def build_prompt_preview(
     document: dict[str, Any],
     base_revision: str,
     instructions: str = "",
+    purpose: str | None = None,
 ) -> dict[str, Any]:
     """Build a redacted, portable Interchange v1 prompt with zero household metadata or secrets."""
-    raw_yaml = export_document(document, "yaml")
-    redacted_yaml, yaml_count, yaml_cats = redact_text(raw_yaml)
-    redacted_note, note_count, note_cats = redact_text(instructions.strip()) if instructions.strip() else ("", 0, [])
+    exported, redacted, redactions = _redacted_export(document)
+    _refuse_split_keys(exported)
+    redacted_yaml = yaml.safe_dump(redacted, allow_unicode=True, sort_keys=False, default_flow_style=False)
+    note, note_count, note_categories = redact_text(instructions.strip()) if instructions.strip() else ("", 0, [])
+    if note_count:
+        redactions.append({"path": "instructions", "categories": sorted(note_categories), "count": note_count})
+    version = ENGINEERING_VERSION if purpose == "engineering" else PROMPT_VERSION
 
     parts = [
-        f"# Stockpot manual recipe exchange ({PROMPT_VERSION})",
-        "Respond with a single valid Interchange v1 YAML or JSON document only.",
-        "Preserve existing IDs for kept groups, ingredients, and steps; use temp:<name> only for new referenced groups.",
-        "Do not invent missing quantities or omit steps. Mark uncertain lines with unresolved: true.",
+        f"# Stockpot manual recipe exchange ({version})",
+        *(_ENGINEERING_RULES if purpose == "engineering" else _MANUAL_RULES),
     ]
-    if redacted_note:
-        parts.extend(["", "## User request", redacted_note])
+    if note:
+        parts.extend(["", "## User request", note])
     parts.extend(["", "## Current recipe (Interchange v1 YAML, redacted)", "```yaml", redacted_yaml.rstrip(), "```"])
     prompt_text = "\n".join(parts) + "\n"
 
     if _SECRET_LEAK_CHECK.search(prompt_text):
         raise HTTPException(422, "Exported prompt still appears to contain a secret. Remove it before exporting.")
 
-    categories = sorted(set(yaml_cats) | set(note_cats))
     return {
-        "prompt_version": PROMPT_VERSION,
+        "prompt_version": version,
+        "purpose": purpose,
         "base_revision": base_revision,
         "redacted_prompt": prompt_text,
         "prompt_sha256": hashlib.sha256(prompt_text.encode("utf-8")).hexdigest(),
-        "redaction_count": yaml_count + note_count,
-        "redaction_categories": categories,
+        "redaction_count": sum(item["count"] for item in redactions),
+        "redaction_categories": sorted({name for item in redactions for name in item["categories"]}),
+        "redactions": redactions,
         "providers_enabled": False,
         "external_calls": 0,
     }
@@ -195,10 +393,24 @@ def _read_exchange(connection, actor, exchange_id: str):
     return dict(row)
 
 
-def _format_exchange(row: dict[str, Any], current_revision: str | None = None) -> dict[str, Any]:
+def _holder(connection, exchange_id: str) -> str | None:
+    """The review this exchange opened. From then on the review is its only writer."""
+    row = one(connection, "SELECT id FROM conversions WHERE exchange_id = :id", id=exchange_id)
+    return row["id"] if row else None
+
+
+def _require_unheld(connection, exchange_id: str) -> None:
+    if holder := _holder(connection, exchange_id):
+        raise HTTPException(409, {"message": "A conversion review holds this response. Finish it there.",
+                                  "conversion_id": holder})
+
+
+def _format_exchange(connection, row: dict[str, Any], current_revision: str | None = None) -> dict[str, Any]:
+    draft = row["draft_response"]
     return {
         "id": row["id"],
         "recipe_id": row["recipe_id"],
+        "purpose": "engineering" if row["prompt_version"] == ENGINEERING_VERSION else None,
         "base_revision": row["base_revision"],
         "current_revision": current_revision,
         "stale": current_revision is not None and row["base_revision"] != current_revision,
@@ -206,9 +418,12 @@ def _format_exchange(row: dict[str, Any], current_revision: str | None = None) -
         "prompt_version": row["prompt_version"],
         "prompt_sha256": row["prompt_sha256"],
         "redaction_count": row["redaction_count"],
-        "draft_response": row["draft_response"],
+        "draft_response": draft,
         "draft_format": row["draft_format"],
+        "response_digest": None if draft is None else response_digest(row["draft_format"], draft),
+        "conversion_id": _holder(connection, row["id"]),
         "applied_revision": row["applied_revision"],
+        "created_at": row["created_at"],
         "providers_enabled": False,
         "external_calls": 0,
     }
@@ -250,7 +465,14 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
         current = read_recipe(connection, actor, recipe_id)
         if current.get("archived"):
             raise HTTPException(409, "Restore the archived recipe before exporting an edit prompt")
-        preview = build_prompt_preview(current["document"], current["revision_id"], payload.instructions)
+        if payload.purpose == "engineering" and not (payload.base_revision and payload.prompt_sha256):
+            raise HTTPException(422, "Preview the prompt, then export what you read")
+        if payload.base_revision not in (None, current["revision_id"]):
+            raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})
+        preview = build_prompt_preview(
+            current["document"], current["revision_id"], payload.instructions, payload.purpose)
+        if payload.prompt_sha256 not in (None, preview["prompt_sha256"]):
+            raise HTTPException(409, {"message": "The prompt changed since you read it. Preview it again."})
         exchange_id = uid()
         timestamp = _now_iso()
         execute(
@@ -286,34 +508,70 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
                 choice="deliberate",
             ),
         )
-        return {**_format_exchange(_read_exchange(connection, actor, exchange_id), current["revision_id"]), **preview}
+        return {**_format_exchange(connection, _read_exchange(connection, actor, exchange_id), current["revision_id"]), **preview}
 
     return _run_exchange_op(
         engine,
         actor,
         payload.operation_id,
-        {"action": "prompt_exchange.export", "recipe_id": recipe_id, **payload.model_dump()},
+        {"action": "prompt_exchange.export", "recipe_id": recipe_id, **payload.model_dump(exclude_none=True)},
         action,
     )
 
 
 def get_exchange(engine, actor, exchange_id: str) -> dict[str, Any]:
-    with engine.connect() as connection:
+    with read_transaction(engine) as connection:
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
-        return _format_exchange(row, current["revision_id"])
+        return _format_exchange(connection, row, current["revision_id"])
+
+
+def list_exchanges(engine, actor, recipe_id: str) -> list[dict[str, Any]]:
+    """Every exchange for a recipe, newest first, so another device can take one up."""
+    with read_transaction(engine) as connection:
+        current = read_recipe(connection, actor, recipe_id)
+        rows = execute(connection, """SELECT * FROM prompt_exchanges
+            WHERE recipe_id = :id AND household_id = :household ORDER BY rowid DESC""",
+            id=recipe_id, household=actor["household_id"]).mappings().all()
+        return [_format_exchange(connection, dict(row), current["revision_id"]) for row in rows]
+
+
+def _read_response(payload, document, engineering: bool):
+    """Parse a pasted answer, restore what was redacted and check it against the pinned recipe."""
+    parsed = parse_interchange(payload.format, payload.response)
+    raw = (parse_yaml if payload.format == "yaml" else parse_json)(payload.response)
+    answer, restored, left = restore_redactions(raw, document)
+    if left:
+        raise InterchangeError([{
+            "path": path, "message": "This changed value still contains [REDACTED].",
+            "hint": "Write the wording you want in its place, or return the value exactly as the prompt showed it.",
+        } for path in left])
+    if restored:
+        parsed = parse_interchange("json", json.dumps(answer, ensure_ascii=False, separators=(",", ":")))
+    complete = bool(parsed.engineering and parsed.engineering.complete)
+    if engineering and complete:
+        # As in a saved draft: an impossible allocation opens with blockers rather than failing here.
+        parsed = parsed.model_copy(update={"engineering": parsed.engineering.model_copy(update={"complete": False})})
+    normalized, summary = validate_for_edit(parsed, document)
+    if engineering:
+        if normalized.get("engineering"):
+            normalized["engineering"]["complete"] = complete
+        if errors := response_errors(document, normalized):
+            raise InterchangeError(errors)
+    return normalized, summary, restored
 
 
 def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidateRequest) -> dict[str, Any]:
     with write_transaction(engine) as connection:
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
+        _require_unheld(connection, exchange_id)
         if current.get("archived"):
             raise HTTPException(409, {"message": "Restore the archived recipe before editing a prompt exchange."})
         if row["state"] == "cancelled":
-            raise HTTPException(409, {"message": "Prompt exchange was cancelled.", "exchange": _format_exchange(row, current["revision_id"])})
+            raise HTTPException(409, {"message": "Prompt exchange was cancelled.", "exchange": _format_exchange(connection, row, current["revision_id"])})
         if row["state"] == "approved":
-            raise HTTPException(409, {"message": "Prompt exchange was already approved.", "exchange": _format_exchange(row, current["revision_id"])})
+            raise HTTPException(409, {"message": "Prompt exchange was already approved.", "exchange": _format_exchange(connection, row, current["revision_id"])})
 
         # Persist draft_response and reset state='exported' so failed re-validation never stays 'validated'
         timestamp = _now_iso()
@@ -343,7 +601,7 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
                         "hint": "Paste the response returned for this exact exported prompt.",
                     }
                 ],
-                "exchange": _format_exchange(updated, current["revision_id"]),
+                "exchange": _format_exchange(connection, updated, current["revision_id"]),
             }
 
         stale = row["base_revision"] != current["revision_id"]
@@ -360,12 +618,12 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
                         "hint": "Your draft response is preserved. Start a fresh export against the latest revision to merge.",
                     }
                 ],
-                "exchange": _format_exchange(updated, current["revision_id"]),
+                "exchange": _format_exchange(connection, updated, current["revision_id"]),
             }
 
         try:
-            doc = parse_interchange(payload.format, payload.response)
-            normalized, summary = validate_for_edit(doc, current["document"])
+            normalized, summary, restored = _read_response(
+                payload, current["document"], row["prompt_version"] == ENGINEERING_VERSION)
             components.validate_links(connection, actor, row["recipe_id"], normalized)
         except (InterchangeError, HTTPException) as exc:
             updated = _read_exchange(connection, actor, exchange_id)
@@ -374,7 +632,7 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
                 "conflict": False,
                 "current_revision": current["revision_id"],
                 "errors": exc.errors if isinstance(exc, InterchangeError) else [components.preview_error(exc)],
-                "exchange": _format_exchange(updated, current["revision_id"]),
+                "exchange": _format_exchange(connection, updated, current["revision_id"]),
             }
 
         execute(
@@ -393,7 +651,8 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
             "current_revision": current["revision_id"],
             "errors": [],
             "summary": summary,
-            "exchange": _format_exchange(updated, current["revision_id"]),
+            "restored": restored,
+            "exchange": _format_exchange(connection, updated, current["revision_id"]),
         }
 
 
@@ -401,6 +660,9 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRe
     def action(connection, _fp):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
+        _require_unheld(connection, exchange_id)
+        if row["prompt_version"] == ENGINEERING_VERSION:
+            raise HTTPException(409, {"message": "Approve an engineering response in its conversion review."})
         if current.get("archived"):
             raise HTTPException(409, {"message": "Restore the archived recipe before editing a prompt exchange."})
         if row["state"] == "cancelled":
@@ -451,7 +713,7 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRe
         )
         return {
             "recipe": saved,
-            "exchange": _format_exchange(_read_exchange(connection, actor, exchange_id), saved["revision_id"]),
+            "exchange": _format_exchange(connection, _read_exchange(connection, actor, exchange_id), saved["revision_id"]),
         }
 
     return _run_exchange_op(
@@ -467,6 +729,7 @@ def reject_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
     def action(connection, _fp):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
+        _require_unheld(connection, exchange_id)
         if row["state"] == "approved":
             raise HTTPException(409, {"message": "Cannot reject an already approved exchange."})
         if row["state"] == "cancelled":
@@ -498,7 +761,7 @@ def reject_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
                 choice="deliberate",
             ),
         )
-        return _format_exchange(_read_exchange(connection, actor, exchange_id), current["revision_id"])
+        return _format_exchange(connection, _read_exchange(connection, actor, exchange_id), current["revision_id"])
 
     return _run_exchange_op(
         engine,
@@ -513,6 +776,7 @@ def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
     def action(connection, _fp):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
+        _require_unheld(connection, exchange_id)
         if row["state"] == "approved":
             raise HTTPException(409, {"message": "Cannot cancel an already approved exchange."})
 
@@ -542,7 +806,7 @@ def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
                 choice="deliberate",
             ),
         )
-        return _format_exchange(_read_exchange(connection, actor, exchange_id), current["revision_id"])
+        return _format_exchange(connection, _read_exchange(connection, actor, exchange_id), current["revision_id"])
 
     return _run_exchange_op(
         engine,
