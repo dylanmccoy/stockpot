@@ -374,7 +374,7 @@ Phases 4/5/6 respectively.
 
 An interactive design interview over the whole v1 surface: five rounds, 24
 questions, 23 decisions (Q3 was superseded by Q8). Working record and full
-rationale: `.scratch/backend-v1-grilling/map.md`. Four of the decisions came
+rationale: `git show 647fc5a:.scratch/backend-v1-grilling/map.md`. Four of the decisions came
 from defects found by reading and running the shipped Phase 2 code, not from an
 agenda:
 
