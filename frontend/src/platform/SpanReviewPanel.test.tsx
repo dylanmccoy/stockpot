@@ -211,7 +211,7 @@ test("knowledge needs its own confirmation", async () => {
   });
   expect(screen.getByText("1 wineglass = 150 ml of stock")).toBeTruthy();
   expect(posted()).toEqual([]);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Convention for this estimate" }), "metric");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Convention for this estimate: " + LEMON }), "metric");
   await user.click(screen.getByRole("button", { name: "Save as an estimate: " + LEMON }));
   await screen.findByText("Estimate saved.");
   expect(posted()).toEqual([["/measurements/evidence", expect.objectContaining({
@@ -282,4 +282,40 @@ test("ticks do not carry into another review", async () => {
   await waitFor(() => expect((screen.getByRole("checkbox", { name: "Food “flour”" }) as HTMLInputElement).checked)
     .toBe(false));
   expect(screen.queryByRole("button", { name: APPROVE_BUTTON })).toBeNull();
+});
+
+test("a review closed somewhere else keeps the ticked parts", async () => {
+  const { user } = await open(review(), {
+    [APPROVE]: () => {
+      const detail = { message: "This comparison is already approved.", state: "approved", applied_revision: "w" };
+      throw new RequestError(detail.message, 409, detail);
+    },
+  });
+  await tick(user, "Amount “2”", "Food “flour”");
+  await user.click(screen.getByRole("button", { name: APPROVE_BUTTON }));
+  await screen.findByText("This review was closed somewhere else.");
+  for (const name of ["Amount “2”", "Food “flour”"]) {
+    const box = screen.getByRole("checkbox", { name }) as HTMLInputElement;
+    expect([box.checked, box.disabled]).toEqual([true, true]);
+  }
+  expect(screen.queryByRole("button", { name: APPROVE_BUTTON })).toBeNull();
+  expect(screen.getByRole("button", { name: "Review with local AI: " + LEMON })).toBeTruthy();
+});
+
+test("a lost tracking confirmation is sent again with the same key", async () => {
+  const tracking = { food_id: "food:milk", name: "Milk", mode: "presence" as const };
+  let attempts = 0;
+  const { user } = await open(review(lemonTerms, { suggestions: { knowledge: null, tracking } }), {
+    "POST /stock/settings/preview": () => ({ token: "t", affected: [{ mode: "quantity", next_mode: "presence" }] }),
+    "POST /stock/settings": () => { if (++attempts === 1) throw new TypeError("Failed to fetch"); return {}; },
+    "GET /food-proposals/p": () => review(),
+  });
+  await user.click(screen.getByRole("button", { name: "Preview tracking change for Milk" }));
+  const confirm = await screen.findByRole("button", { name: "Confirm tracking change for Milk" });
+  await user.click(confirm);
+  await screen.findByRole("alert");
+  await user.click(screen.getByRole("button", { name: "Confirm tracking change for Milk" }));
+  await screen.findByText("Tracking changed.");
+  const sent = posted().filter(call => call[0] === "/stock/settings").map(call => call[1]);
+  expect(sent).toEqual([sent[0], sent[0]]);
 });

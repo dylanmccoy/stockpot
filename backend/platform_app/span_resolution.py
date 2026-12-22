@@ -9,6 +9,7 @@ from fractions import Fraction
 import json
 import re
 from typing import NoReturn, TypeGuard
+import unicodedata
 
 from fastapi import HTTPException
 
@@ -16,7 +17,7 @@ from platform_app import owner_work
 from platform_app.catalog_values import key
 from platform_app.database import one
 from platform_app.ingredient_models import Choice, Requirement
-from platform_app.ingredient_parser import GLYPHS, VERSION as PARSER_VERSION, interpret
+from platform_app.ingredient_parser import VERSION as PARSER_VERSION, interpret
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode, execute, uid
 from platform_app.stock import setting
@@ -40,14 +41,19 @@ ANSWER_KEYS = {"field", "start", "end", "kind", "value", "reason"}
 CONVERSIONS = ("equivalent", "yield")
 REPEATABLE = ("preparation", "other")
 
-_GLYPHS = "".join(GLYPHS)
+# Every fraction glyph, also those the parser cannot read, so none is mistaken for punctuation.
+_GLYPHS = "¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞⅟↉"
 # The last form is a decimal written without its zero, so “5” is never read out of “.5”.
-_PART = (rf"(?:\d+\s*[{_GLYPHS}]|[{_GLYPHS}]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)*"
+_PART = (rf"(?:\d+\s*[{_GLYPHS}]|[{_GLYPHS}]|\d+\s+\d+[/⁄]\d+|\d+[/⁄]\d+|\d+(?:[.,]\d+)*"
          r"|(?<![\w.,])[.,]\d+(?:[.,]\d+)*)")
 _NUMBERS = re.compile(rf"{_PART}(?:\s*[–—-]\s*{_PART})?")
-_JOINS = "/–—-×" + _GLYPHS
+_JOINS = "/⁄–—-×"
+# A hyphen or apostrophe between two letters or digits holds one word together.
+_LINKS = "-‐‑'’"
+# Only these may stand before an amount, apart from symbols such as emoji.
+_BULLETS = "-–—*•·"
 # Only these may separate a food from words an approval leaves unread.
-_BREAKS = ",;:.([–—-*"
+_BREAKS = ",;:.–—-*"
 
 PROMPT = (
     "You mark the parts of one recipe ingredient line. Reply with one JSON object and nothing else: "
@@ -202,12 +208,16 @@ def _cut(text, field, start, end):
     before, after = text[start - 1] if start else "", text[end:end + 1]
     if span != span.strip() or (before.isalpha() and span[0].isalpha()) or (after.isalpha() and span[-1].isalpha()):
         return True
+    if after and after in _LINKS and span[-1].isalnum() and text[end + 1:end + 2].isalnum():
+        return True
+    if before and before in _LINKS and span[0].isalnum() and text[:start - 1][-1:].isalnum():
+        return True
     if any(found.start() < end and start < found.end() and not (start <= found.start() and found.end() <= end)
            for found in _NUMBERS.finditer(text)):
         return True
     if field != "quantity":
         return False
-    return any(char and (char.isdigit() or char in _JOINS) for char in (before, after)) or bool(
+    return any(char and (char.isnumeric() or char in _JOINS) for char in (before, after)) or bool(
         re.search(r"(?<!\w)(?:about|approximately)\s*$", text[:start], re.I))
 
 
@@ -227,8 +237,8 @@ def _fault(text, term):
         if ranged != (kind == "range") or _claimed(kind, value) != _bounds(amount):
             says = f"{amount.min}-{amount.max}" if ranged else amount.value
             return "number", f"The line says {says}, not {value}."
-        first = re.search(rf"[\d{_GLYPHS}]", text)
-        if first and not start <= first.start() < end:
+        first = next((at for at, char in enumerate(text) if char.isnumeric()), None)
+        if first is not None and not start <= first < end:
             return "not_first", "This is not the line’s first amount."
     elif field == "unit":
         unit = _unit(span)
@@ -347,14 +357,15 @@ def _knowledge(text, terms, document, saved, foods):
               and term["state"] == "unresolved"]
     if not (quantity and unit and food) or len(stated) != 1:
         return None
-    # Only an equivalent that closes the line, right after the food, describes the whole amount.
-    # Anything else may be “400 g each” or the size of one package.
-    if (food["end"] > stated[0]["start"] or text[food["end"]:stated[0]["start"]].strip() not in ("", "(", ",", ";")
-            or text[stated[0]["end"]:].strip(" ).")):
-        return None
     measured = _amount(f"{text[quantity['start']:quantity['end']]} {text[unit['start']:unit['end']]}")
+    # Only an equivalent that closes the line, right after the food of a single thing, describes
+    # the whole amount. Anything else may be “400 g each” or the size of one package among several.
+    between = text[food["end"]:stated[0]["start"]].strip()
+    if (not measured or measured.value != "1" or food["end"] > stated[0]["start"]
+            or between not in ("", "(", ",", ";") or text[stated[0]["end"]:].strip(" ).")):
+        return None
     equivalent = _amount(text[stated[0]["start"]:stated[0]["end"]])
-    if not measured or not measured.value or not equivalent or not equivalent.value:
+    if not equivalent or not equivalent.value:
         return None
     mapped = foods.get(saved.get("food_id")) if saved else None
     return {"food": mapped["name"] if mapped else text[food["start"]:food["end"]],
@@ -429,6 +440,26 @@ def _gaps(start, end, spans):
         yield start, end
 
 
+def _decoration(lead):
+    """Whether this can stand before an amount without changing it."""
+    return all(char.isspace() or char in _BULLETS or unicodedata.category(char) in ("So", "Sk", "Mn", "Cf")
+               for char in lead)
+
+
+def _unbroken(tail, before_a_part):
+    """The unread words joined to the food, as in “2 garlic cloves”. Empty when punctuation sets them off."""
+    tail = tail.strip()
+    if before_a_part:
+        tail = tail.rstrip("([ ")
+    rest = tail
+    while rest.startswith(("(", "[")):
+        close = rest.find(")" if rest[0] == "(" else "]")
+        if close < 0:
+            break
+        rest = rest[close + 1:].lstrip()
+    return _stretch(tail) if rest and rest[0] not in _BREAKS else ""
+
+
 def approval(line, terms, selected):
     """What approving these term IDs saves: (interpretation or None, decision, composed wording).
 
@@ -453,11 +484,14 @@ def approval(line, terms, selected):
             missing = _stretch(text[left:right])
             if missing:
                 _refuse(f"Resolve “{missing}” before saving the amount.")
-        # “2 garlic cloves”: an unread word straight after the food may be its unit.
+        # “up to 2 cups”, “Two 6 oz fillets”: words before the amount may change it.
+        for left, right in _gaps(0, min(t["start"] for t in measured), spans):
+            if not _decoration(text[left:right]):
+                _refuse(f"Resolve “{_stretch(text[left:right])}” before saving the amount.")
         following = min((left for left, _ in spans if left >= food["end"]), default=len(text))
-        tail = text[food["end"]:following].strip()
-        if tail and tail[0] not in _BREAKS:
-            _refuse(f"Resolve “{_stretch(tail)}” before saving the amount.")
+        unread = _unbroken(text[food["end"]:following], following < len(text))
+        if unread:
+            _refuse(f"Resolve “{unread}” before saving the amount.")
 
     def words(term):
         return text[term["start"]:term["end"]]

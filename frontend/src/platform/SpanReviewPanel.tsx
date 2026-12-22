@@ -146,8 +146,9 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
       const detail = refusedDetail(e) as
         { proposal_id?: string; state?: string; current_revision?: string; applied_revision?: string | null } | undefined;
       if (detail?.current_revision || detail?.applied_revision) setMoved(true);
-      // The review was closed somewhere else, so it leaves the screen.
-      if (detail?.state) setView(null);
+      // Closed somewhere else. Its parts and ticks stay on screen, with nothing left to do to it.
+      const state = detail?.state as SpanReview["state"] | undefined;
+      if (state) setView((shown) => shown && { ...shown, state });
       try {
         if (detail?.proposal_id) {
           const existing = await send<SpanReview>("/food-proposals/" + detail.proposal_id);
@@ -182,6 +183,7 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
 
   function toggle() {
     setOpen(!open);
+    if (open) setSaved(false);
     if (!open && !busy) void run(load);
   }
 
@@ -235,21 +237,28 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
   });
 
   const confirmTracking = () => run(async () => {
-    const token = preview!.token;
-    setPreview(null);
-    const done = await write("/stock/settings", "POST", { ...tracking(), preview_token: token });
+    let done;
+    try {
+      done = await write("/stock/settings", "POST", { ...tracking(), preview_token: preview!.token });
+    } catch (e) {
+      // A refusal retires the preview. A lost reply keeps it, so the retry reuses its key.
+      if (e instanceof RequestError && e.status < 500) setPreview(null);
+      throw e;
+    }
     if (!done) return;
+    setPreview(null);
     setNotice("Tracking changed.");
     const next = await send<SpanReview>("/food-proposals/" + view!.id);
     if (next) setView(next);
   });
 
-  const live = open && !!view && LIVE.includes(view.ranking.state);
+  const live = open && view?.state === "open" && LIVE.includes(view.ranking.state);
   const viewId = view?.id;
   // What was ticked belongs to one review. Another one numbers its own terms.
   useEffect(() => {
     setTicked([]);
     setReviewed(false);
+    setPreview(null);
   }, [viewId]);
   useEffect(() => {
     if (!live || !viewId) return;
@@ -279,14 +288,15 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
   // `outdated`: the review is for another revision than this page. `behind`: the recipe was saved elsewhere.
   const outdated = !!view && view.revision_id !== recipe.revision_id;
   const behind = !!view && view.stale && !outdated;
-  const stale = outdated || behind;
+  const closed = !!view && view.state !== "open";
+  const stale = outdated || behind || closed;
   const terms = view?.review?.terms ?? [];
   const accepted = terms.filter((term) => term.state === "accepted");
   const selected = accepted.filter((term) => ticked.includes(term.id));
   const unresolved = terms.filter((term) => term.state === "unresolved");
   const rejected = terms.filter((term) => term.state === "rejected");
-  const knowledge = view?.suggestions.knowledge;
-  const suggested = view?.suggestions.tracking;
+  const knowledge = closed ? null : view?.suggestions.knowledge;
+  const suggested = closed ? null : view?.suggestions.tracking;
 
   if (!open && !offered) return null;
   return (
@@ -304,8 +314,9 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
               onClick={() => void run(() => reload(saved))}>Load the latest recipe</button>}
           {found?.problem && <p role="status">{found.problem}</p>}
           {!saved && found && !found.problem && <>
-            {(!view || outdated) && <>
+            {(!view || outdated || closed) && <>
               {outdated && <p role="status">The recipe changed since this review. Review it again.</p>}
+              {closed && !outdated && <p role="status">This review was closed somewhere else.</p>}
               <p>{DISCLOSURE}</p>
               <button type="button" disabled={busy || !!found.blocked} aria-label={"Review with local AI: " + line.text}
                 onClick={() => void start()}>Review with local AI</button>
@@ -322,7 +333,7 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
               <p role="status">{statusText(view.ranking)}</p>
               {LIVE.includes(view.ranking.state) && !view.worker.alive &&
                 <p>The background worker is not running, so nothing will progress.</p>}
-              {!behind && view.ranking.state !== "complete" && !LIVE.includes(view.ranking.state) &&
+              {!behind && !closed && view.ranking.state !== "complete" && !LIVE.includes(view.ranking.state) &&
                 <button type="button" disabled={busy || !view.ranking.can_rank}
                   aria-label={(view.ranking.attempt ? "Retry review: " : "Send for review: ") + line.text}
                   onClick={() => void act("rank", { after_attempt: view.ranking.attempt })}>
@@ -362,7 +373,7 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
                   <legend>Suggested estimate for {line.text}</legend>
                   <p>{measure(knowledge.from_amount)} = {measure(knowledge.to_amount)} of {knowledge.food}</p>
                   {!knowledge.convention && <label>Convention for this estimate
-                    <select value={convention} onChange={(e) => setConvention(e.target.value as Convention)}>
+                    <select aria-label={"Convention for this estimate: " + line.text} value={convention} onChange={(e) => setConvention(e.target.value as Convention)}>
                       <option value="us_customary">US customary</option><option value="metric">Metric</option>
                       <option value="uk">UK imperial</option>
                     </select></label>}
@@ -382,7 +393,7 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
                     aria-label={"Preview tracking change for " + suggested.name}
                     onClick={() => void previewTracking()}>Preview tracking change</button>}
                 </fieldset>}
-                {!!selected.length && <fieldset>
+                {!!selected.length && !closed && <fieldset>
                   <legend>Confirm the measurement for {line.text}</legend>
                   <p>Line: “{view.frozen.text}”. Its wording stays as it is.</p>
                   <p>Parts: {[...selected].sort((a, b) => a.start - b.start)
@@ -393,8 +404,8 @@ export function SpanReviewPanel({ recipe, line, hideActions, onChange, onEdit, o
                     onClick={() => setTicked([])}>Clear selection</button>
                 </fieldset>}
               </>}
-              <button type="button" disabled={busy} aria-label={"Keep unresolved measurement: " + line.text}
-                onClick={() => void act("cancel", {})}>Keep unresolved</button>
+              {!closed && <button type="button" disabled={busy} aria-label={"Keep unresolved measurement: " + line.text}
+                onClick={() => void act("cancel", {})}>Keep unresolved</button>}
             </>}
           </>}
           <button type="button" disabled={!!recipe.archived} aria-label={"Edit in the ingredient editor: " + line.text}

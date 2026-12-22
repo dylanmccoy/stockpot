@@ -284,14 +284,14 @@ def test_retry_keeps_neighbors(bench):
 
 
 def test_retry_limit(bench):
-    _, view = bench.reviewed(CUPS, [quantity(2, 3, "3"), unit(4, 8, "cup")])
+    wrong = quantity(0, 1, "3")
+    _, view = bench.reviewed("2 cups flour", [wrong, unit(2, 6, "cup"), words("food", 7, 12)])
     for after in (1, 2, 3):
-        view = bench.retried(view, 0, after, quantity(2, 3, "3"))
+        view = bench.retried(view, 0, after, wrong)
     assert view["ranking"]["retries_left"] == 0 and not view["review"]["terms"][0]["can_retry"]
     refused = bench.retry(view, 0, 4)
     assert refused.status_code == 409 and "3 retries" in refused.json()["detail"]
-    saved = bench.approve_terms(view, 1)
-    assert saved.status_code == 422 and saved.json()["detail"] == "Select the food too."
+    assert bench.approved(view, 2)["state"] == "approved"
 
 
 def test_retry_races(bench):
@@ -975,51 +975,74 @@ def test_replay(monkeypatch):
 
 # --- Wording that must stay unclear ------------------------------------------
 
-@pytest.mark.parametrize("line, span, value, verdict", [
-    (".5 cup milk", (1, 2), "5", ("rejected", "cut")),
-    ("about .5 cup milk", (7, 8), "5", ("rejected", "cut")),
-    (",5 cup milk", (1, 2), "5", ("rejected", "cut")),
-    ("0.5 cup milk", (2, 3), "5", ("rejected", "cut")),
-    ("1.5 cups milk", (0, 3), "3/2", ("accepted", None)),
+# Line, the amount claimed, its unit and food as written, then what approving all three does.
+@pytest.mark.parametrize("line, amount, value, measure, food, expected", [
+    (".5 cup milk", "5", "5", "cup", "milk", "cut"),
+    ("about .5 cup milk", "5", "5", "cup", "milk", "cut"),
+    (",5 cup milk", "5", "5", "cup", "milk", "cut"),
+    ("0.5 cup milk", "5", "5", "cup", "milk", "cut"),
+    ("1⅜ cups flour", "1", "1", "cups", "flour", "cut"),
+    ("1⅚ cups flour", "1", "1", "cups", "flour", "cut"),
+    ("1⁄2 cup flour", "2", "2", "cup", "flour", "cut"),
+    ("⅞ cup plus 2 tbsp milk", "2", "2", "tbsp", "milk", "not_first"),
+    ("1 cup half-and-half", "1", "1", "cup", "half", "cut"),
+    ("1 cup sugar-free syrup", "1", "1", "cup", "sugar", "cut"),
+    ("2 cups cream-style corn", "2", "2", "cups", "cream", "cut"),
+    ("2 garlic cloves", "2", "2", None, "garlic", "cloves"),
+    ("2 milk glugs", "2", "2", None, "milk", "glugs"),
+    ("1 cup milk plus 2 tbsp", "1", "1", "cup", "milk", "plus 2 tbsp"),
+    ("1 cup flour sifted", "1", "1", "cup", "flour", "sifted"),
+    ("1 cup chicken (or vegetable) stock", "1", "1", "cup", "chicken", "(or vegetable) stock"),
+    ("up to 2 cups flour", "2", "2", "cups", "flour", "up to"),
+    ("approx. 2 cups flour", "2", "2", "cups", "flour", "approx."),
+    ("~2 cups flour", "2", "2", "cups", "flour", "~"),
+    ("one and 1/2 cups flour", "1/2", "1/2", "cups", "flour", "one and"),
+    ("Two 6 oz salmon fillets", "6", "6", "oz", "salmon fillets", "Two"),
+    ("1.5 cups milk", "1.5", "3/2", "cups", "milk", None),
+    ("1 cup all-purpose flour", "1", "1", "cup", "all-purpose flour", None),
+    ("1 cup flour, sifted", "1", "1", "cup", "flour", None),
+    ("1 cup flour - sifted", "1", "1", "cup", "flour", None),
+    ("1 cup milk (cold)", "1", "1", "cup", "milk", None),
+    ("- 1 cup milk", "1", "1", "cup", "milk", None),
+    ("🍋 1 cup milk", "1", "1", "cup", "milk", None),
 ])
-def test_part_of_a_decimal_is_not_an_amount(line, span, value, verdict):
-    assert verdicts(judged(line, quantity(*span, value))) == [verdict]
+def test_wording_is_saved_only_when_it_proves_the_reading(line, amount, value, measure, food, expected):
+    def at(text):
+        return line.index(text), line.index(text) + len(text)
 
-
-@pytest.mark.parametrize("line, food, missing", [
-    ("2 garlic cloves", (2, 8), "cloves"),
-    ("2 milk glugs", (2, 6), "glugs"),
-    ("1 cup milk plus 2 tbsp", (6, 10), "plus 2 tbsp"),
-    ("1 cup flour sifted", (6, 11), "sifted"),
-    ("1 cup flour, sifted", (6, 11), None),
-    ("1 cup milk (cold)", (6, 10), None),
-])
-def test_amount_needs_punctuation_before_unread_words(line, food, missing):
-    terms = [quantity(0, 1, line[0]), words("food", *food)]
-    if " cup " in line:
-        terms.append(unit(2, 5, "cup"))
+    terms = [quantity(*at(amount), value), words("food", *at(food))]
+    if measure:
+        terms.append(unit(*at(measure), measure))
     found = judged(line, *terms)
-    ids = [x["id"] for x in found]
-    if missing is None:
-        assert span_resolution.approval({"text": line}, found, ids)[0]["unresolved"]
+    selected = [x["id"] for x in found]
+    if expected in ("cut", "not_first"):
+        assert expected in [x["code"] for x in found], found
+        return
+    assert [x["state"] for x in found] == ["accepted"] * len(found), found
+    if expected is None:
+        span_resolution.approval({"text": line}, found, selected)
         return
     with pytest.raises(HTTPException) as refused:
-        span_resolution.approval({"text": line}, found, ids)
-    assert refused.value.detail == f"Resolve “{missing}” before saving the amount."
+        span_resolution.approval({"text": line}, found, selected)
+    assert refused.value.detail == f"Resolve “{expected}” before saving the amount."
 
 
 @pytest.mark.parametrize("line, stated, offered", [
-    ("2 cups stock (about 150 ml)", "about 150 ml", True),
-    ("2 cups stock, 150 ml.", "150 ml", True),
-    ("2 cups stock, about 400 g each", "about 400 g", False),
-    ("2 cups stock (400 g each)", "400 g", False),
-    ("2 cups stock, 400 g per cup", "400 g", False),
-    ("2 cups stock, each about 400 g", "about 400 g", False),
+    ("1 cup stock (about 150 ml)", "about 150 ml", True),
+    ("1 cup stock, 150 ml.", "150 ml", True),
+    ("1 cup stock, about 400 g each", "about 400 g", False),
+    ("1 cup stock (400 g each)", "400 g", False),
+    ("1 cup stock, 400 g per cup", "400 g", False),
+    ("1 cup stock, each about 400 g", "about 400 g", False),
+    ("2 cans stock (400 g)", "400 g", False),
 ])
 def test_only_a_closing_equivalent_is_suggested(bench, line, stated, offered):
     start = line.index(stated)
     measured = re.search(r"[\d.]+ (?:ml|g)", stated)[0]
-    _, view = bench.reviewed(line, [quantity(0, 1, "2"), unit(2, 6, "cup"), words("food", 7, 12),
+    measure = line.split()[1]
+    at = line.index("stock")
+    _, view = bench.reviewed(line, [quantity(0, 1, line[0]), unit(2, 2 + len(measure), measure),
+                                    words("food", at, at + 5),
                                     term("equivalent", start, start + len(stated), "conversion", measured)])
     assert bool(view["suggestions"]["knowledge"]) is offered, view["review"]["terms"]
 
