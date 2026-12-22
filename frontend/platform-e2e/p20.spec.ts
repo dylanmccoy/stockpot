@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 const source = (title: string, last: string) =>
   `<h1>${title}</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Steps</h2><ol><li>${last}</li></ol>`;
@@ -44,8 +45,9 @@ test("edits and reloads while queued, then cancels by keyboard on a phone", asyn
   await expect(check.getByRole("status")).toContainText(
     "Waiting in the local queue",
   );
-  await check.getByRole("button", { name: "Cancel local AI check" }).focus();
-  await page.keyboard.press("Enter");
+  await pressEnter(
+    check.getByRole("button", { name: "Cancel local AI check" }),
+  );
   await expect(check.getByRole("status")).toContainText("Cancelled");
   await expect(
     check.getByRole("button", { name: "Retry local AI check" }),

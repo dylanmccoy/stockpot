@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
+import { pressEnter } from "./keyboard";
 
 const shots = process.env.E02A1_SHOTS;
 
@@ -111,15 +112,15 @@ async function signUp(page: Page, name: string) {
   await page.getByLabel("Username").fill(name);
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   return page.evaluate(() => sessionStorage.getItem("platform-token"));
 }
 
 async function open(page: Page, title: string) {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: title }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: title }));
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();
@@ -316,8 +317,8 @@ for (const screen of [
 
       // Reordering in the editor moves the rows; actions keep their ingredient.
       await press(page.getByRole("button", { name: /Edit recipe/ }));
-      await page.getByRole("button", { name: "Move up" }).nth(1).press("Enter");
-      await page.getByRole("button", { name: "Save recipe" }).press("Enter");
+      await pressEnter(page.getByRole("button", { name: "Move up" }).nth(1));
+      await pressEnter(page.getByRole("button", { name: "Save recipe" }));
       if (screen.touch) await press(button("Table"));
       await expect(table).toBeVisible();
       expect((await rowNames(table)).slice(0, 2)).toEqual([
@@ -365,18 +366,18 @@ test("a plain recipe stays prose and a draft offers a repair", async ({
       ).status(),
     ).toBe(201);
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Plain soup" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Plain soup" }));
   await expect(page.getByText("Chop the onion.")).toBeVisible();
   await expect(page.getByRole("group", { name: "Recipe format" })).toHaveCount(
     0,
   );
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Draft stew" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Draft stew" }));
   await expect(page.getByText("Stew the carrot.").first()).toBeVisible();
-  await page
-    .getByRole("link", { name: "Repair the links in the editor" })
-    .press("Enter");
+  await pressEnter(
+    page.getByRole("link", { name: "Repair the links in the editor" }),
+  );
   await expect(page.getByLabel("Complete graph")).toBeVisible();
 });
