@@ -167,3 +167,17 @@ def queue():
 @pytest.fixture
 def clock():
     return Clock()
+
+
+def meal(client, dishes, operation="meal", name="Steak dinner", multiplier="2"):
+    """Save a meal. Each dish is (recipe, factor) or a full dish mapping."""
+    body = [dish if isinstance(dish, dict) else dish_of(*dish) for dish in dishes]
+    response = client.post("/api/meals", json={
+        "operation_id": operation, "name": name, "multiplier": multiplier, "dishes": body})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def dish_of(recipe, factor="1", **changes):
+    return {"id": None, "recipe_id": recipe["id"], "revision_id": recipe["revision_id"], "included": True,
+            "factor": factor, "selections": {}, **changes}

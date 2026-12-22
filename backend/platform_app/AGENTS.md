@@ -34,11 +34,13 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Actions and completion](../../docs/platform/engineering.md#active-behavior) | [`cook_routes`](cook_routes.py), [`engineering`](engineering.py), [`cook_records`](cook_records.py) | [E01](../tests/test_platform_e01.py), [E02B1](../tests/test_platform_e02b1.py), [P19](../tests/test_platform_p19.py) |
 | [Recipe view format](../../docs/platform/tickets/E02A1.md#acceptance) | [`preference_routes`](preference_routes.py), [`view_preferences`](view_preferences.py), [`view_schema`](view_schema.py) | [E02A1](../tests/test_platform_e02a1.py) |
 | [Kitchen display settings](../../docs/platform/tickets/E02A3.md#acceptance) | [`preference_routes`](preference_routes.py), [`view_preferences`](view_preferences.py), [`view_schema`](view_schema.py) | [E02A3](../tests/test_platform_e02a3.py) |
+| [Diagram layout](../../docs/platform/tickets/E02B2.md#ready-check-details) | [`preference_routes`](preference_routes.py), [`view_preferences`](view_preferences.py), [`view_schema`](view_schema.py) | [E02B2](../tests/test_platform_e02b2.py) |
 | [Conversion reviews](../../docs/platform/engineering.md#active-behavior) | [`conversion_routes`](conversion_routes.py), [`conversion`](conversion.py), [`conversion_transfer`](conversion_transfer.py), [`amount_evidence`](amount_evidence.py), [`conversion_benchmark`](conversion_benchmark.py) | [E03A1](../tests/test_platform_e03a1.py), [E03A2](../tests/test_platform_e03a2.py) |
 | [Recipe outputs and links](../../docs/platform/tickets/E04A1.md) | [`recipe_routes`](recipe_routes.py) (review), [`components`](components.py), [`recipes`](recipes.py) | [E04A1](../tests/test_platform_e04a1.py), [shared rules](../tests/test_platform_e04a1_shared.py) |
 | [Group promotion](../../docs/platform/tickets/E04A2.md) | [`promotion`](promotion.py), [`recipes`](recipes.py), [`components`](components.py) | [E04A2](../tests/test_platform_e04a2.py) |
 | [Linked batches in a plan](../../docs/platform/tickets/E04B.md) | [`component_batches`](component_batches.py), [`cook_plan`](cook_plan.py) | [E04B](../tests/test_platform_e04b.py) |
 | [Prepared stock for linked uses](../../docs/platform/tickets/E04C.md) | [`prepared_stock`](prepared_stock.py), [`component_batches`](component_batches.py), [`stock_check`](stock_check.py) | [E04C](../tests/test_platform_e04c.py) |
+| [Named and one-off meals](../../docs/platform/tickets/E05A.md) | [`meals`](meals.py), [`meals_routes`](meals_routes.py), [`meals_schema`](meals_schema.py) | [E05A](../tests/test_platform_e05a.py) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
 ## Schema owners
@@ -55,6 +57,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`measurements`](measurements.py), [`measurement_evidence`](measurement_evidence.py) | [`measurements_schema`](measurements_schema.py), [`measurement_evidence_schema`](measurement_evidence_schema.py) |
 | [`catalog`](catalog.py), [`stock`](stock.py), [`groceries`](groceries.py) | [`catalog_schema`](catalog_schema.py) with [`catalog_seed`](catalog_seed.py), [`stock_schema`](stock_schema.py), [`grocery_schema`](grocery_schema.py) |
 | [`cook_plan`](cook_plan.py), [`cook_records`](cook_records.py) | [`cook_plan_schema`](cook_plan_schema.py), [`cook_records_schema`](cook_records_schema.py) |
+| [`meals`](meals.py) | [`meals_schema`](meals_schema.py) |
 | [`food_resolution`](food_resolution.py), [`span_resolution`](span_resolution.py) | [`food_resolution_schema`](food_resolution_schema.py), [`span_resolution_schema`](span_resolution_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
 | [`evaluation_runs`](evaluation_runs.py), [`evaluation_queue`](evaluation_queue.py) | [`evaluation_runs_schema`](evaluation_runs_schema.py) |

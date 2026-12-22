@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { request, type Recipe } from "./api";
+import { alice, pancakes } from "./placements.fixture";
 import type * as Api from "./api";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 
@@ -24,8 +25,23 @@ const scaledTwice: CookPlanView = {
   requirements: [],
 };
 
-function mockServer(format: string, plan: CookPlanView = noPlan) {
+function mockServer(
+  format: string,
+  plan: CookPlanView = noPlan,
+  layout: { rows: string[]; widths: Record<string, number> } = {
+    rows: [],
+    widths: {},
+  },
+) {
   vi.mocked(request).mockImplementation(async (path) => {
+    if (path.startsWith("/preferences/diagram-layout"))
+      return {
+        recipe_id: "r1",
+        version: 1,
+        source_revision: "rev1",
+        labels: {},
+        ...layout,
+      };
     if (path.startsWith("/preferences/recipe-view"))
       return { version: 0, format, effective: format };
     if (path.endsWith("/cook-plan")) return plan;
@@ -460,4 +476,32 @@ test("the sheet is gone when printing ends", async () => {
   await printed(plain());
   act(() => void window.dispatchEvent(new Event("afterprint")));
   expect(document.querySelector("[data-print-sheet]")).toBeNull();
+});
+
+test("engineering print follows the saved row order and ignores saved widths", async () => {
+  mockServer("engineering", noPlan, { ...alice() });
+  const { sheet } = await printed({
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: pancakes(),
+  });
+  const rows = within(sheet)
+    .getAllByRole("rowheader")
+    .map((th) => th.querySelector("strong")!.textContent);
+  expect(rows).toEqual([
+    "No ingredients",
+    "125 g flour",
+    "20 g sugar",
+    "1 egg",
+    "250 ml milk",
+    "1 lemon",
+  ]);
+  expect(sheet.querySelector(".sized-stage")).toBeNull();
+  expect(sheet.querySelector("[data-sized]")).toBeNull();
+  // The page behind the sheet does use the widths.
+  expect(document.querySelector("[data-sized]")).not.toBeNull();
+  expect(
+    vi.mocked(request).mock.calls.filter((c) => c[1] === "PUT"),
+  ).toHaveLength(0);
 });

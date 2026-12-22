@@ -36,6 +36,7 @@ UNKEYED = {
     "POST /api/recipes/{recipe_id}/measurements": "read only",
     "POST /api/recipes/{recipe_id}/cook-plan/preview": "read only",
     "POST /api/components/review": "read only",
+    "POST /api/meals/review": "read only",
     "POST /api/recipes/{recipe_id}/promote-group/preview": "read only",
     "POST /api/interchange/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
@@ -296,6 +297,25 @@ def _(k):
 @sample("DELETE /api/image-sources/{source_id}")
 def _(k):
     return {"source_id": k.image()["id"]}, {"version": 1}, {}
+
+
+# Meals
+
+
+@sample("POST /api/meals")
+def _(k):
+    recipe = k.recipe()
+    return {}, {"name": "Dinner", "multiplier": "1", "dishes": [fixtures.dish_of(recipe)]}, {
+        "multiplier": "2", "dishes": [fixtures.dish_of(recipe, "2")]}
+
+
+@sample("PUT /api/meals/{meal_id}")
+def _(k):
+    recipe = k.recipe()
+    saved = fixtures.meal(k.client, [(recipe,)], "setup-meal")
+    return ({"meal_id": saved["id"]},
+            {"version": 1, "name": "Dinner", "multiplier": "1", "dishes": saved["dishes"]},
+            {"multiplier": "2", "dishes": [fixtures.dish_of(recipe, "2")]})
 
 
 # Plans, shopping and cooking
@@ -574,6 +594,15 @@ def _(k):
 def _(k):
     return ({}, {"version": 0, "density": "compact", "text_size": 150, "theme": "dark", "monochrome": True},
             {"density": "comfortable", "theme": "light", "text_size": 200})
+
+
+@sample("PUT /api/preferences/diagram-layout")
+def _(k):
+    first, second = k.recipe(), k.recipe("Stew")
+    lines = [line["id"] for line in first["document"]["ingredients"]]
+    body = {"recipe_id": first["id"], "version": 0, "revision_id": first["revision_id"], "rows": lines,
+            "widths": {}}
+    return {}, body, {"recipe_id": second["id"], "revision_id": second["revision_id"], "rows": [], "widths": {"a": 14}}
 
 
 @sample("POST /api/preferences/display")

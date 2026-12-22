@@ -1,3 +1,4 @@
+import { alice, pancakes } from "./placements.fixture";
 import { render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { Document, EngineeringAction } from "./api";
@@ -393,4 +394,18 @@ test("a scaled split whose allocation equals the authored amount still shows it"
   expect(
     screen.getByRole("article", { name: "Second half" }),
   ).toHaveTextContent("100 g · 100 g flour");
+});
+
+test("vertical stages list actions and ingredients in the saved order", () => {
+  render(<VerticalStages document={pancakes()} rowOrder={alice().rows} />);
+  const stage = screen.getByRole("region", { name: "Stage 1" });
+  expect(
+    within(stage)
+      .getAllByRole("article")
+      .map((a) => a.getAttribute("aria-label")),
+  ).toEqual(["Heat pan", "Whisk dry", "Whisk wet"]);
+  const list = screen.getByRole("region", { name: "Ingredients" });
+  expect(
+    [...list.querySelectorAll("strong button")].map((b) => b.textContent),
+  ).toEqual(["125 g flour", "20 g sugar", "1 egg", "250 ml milk", "1 lemon"]);
 });
