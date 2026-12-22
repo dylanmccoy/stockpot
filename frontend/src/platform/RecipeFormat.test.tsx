@@ -105,6 +105,8 @@ function mockServer(options: Options = {}) {
         recipe_id: "r1",
         effective: view.recipe_override ?? view.format,
       };
+    if (path.startsWith("/preferences/diagram-layout"))
+      return { recipe_id: "r1", version: 0, source_revision: null, rows: [], widths: {}, labels: {} };
     if (path === "/recipes/r1/cook-plan") return options.plan ?? plan();
     throw new Error("unexpected " + path);
   });

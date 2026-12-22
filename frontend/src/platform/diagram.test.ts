@@ -8,6 +8,7 @@ import {
   restInstruction,
   traceIngredient,
 } from "./diagram";
+import { pancakes as fixture } from "./placements.fixture";
 
 const ing = (id: string): EngineeringInput => ({
   source: "ingredient",
@@ -415,5 +416,73 @@ describe("feedingIngredients", () => {
     expect(feedingIngredients(g, "whisk", ["yolks", "parm2"])).toEqual([
       "yolks",
     ]);
+  });
+});
+
+describe("layoutGraph with a row order", () => {
+  const doc = fixture();
+  const graph = doc.engineering!;
+  const ids = doc.ingredients.map((l) => l.id!);
+  const orders = (items: string[]): string[][] =>
+    items.length < 2
+      ? [items]
+      : items.flatMap((first) =>
+          orders(items.filter((id) => id !== first)).map((rest) => [
+            first,
+            ...rest,
+          ]),
+        );
+  const uses: Record<string, string[]> = {
+    wet: ["egg", "milk"],
+    dry: ["flour", "sugar"],
+    mix: ["egg", "milk", "flour", "sugar"],
+    zest: ["lemon"],
+    heat: ["heat"],
+    cook: ["egg", "milk", "flour", "sugar"],
+  };
+
+  test("the automatic order changes nothing", () => {
+    expect(layoutGraph(graph, ids, undefined, [...ids, "heat"])).toEqual(
+      layoutGraph(graph, ids),
+    );
+    expect(layoutGraph(graph, ids, undefined, [])).toEqual(
+      layoutGraph(graph, ids),
+    );
+  });
+
+  test("no order lets a cell cover a row its action does not use", () => {
+    for (const order of orders([...ids, "heat"])) {
+      const layout = layoutGraph(graph, ids, undefined, order);
+      const name = (row: number) =>
+        layout.rows[row].ingredientId ?? layout.rows[row].laneId;
+      expect(
+        layout.rows
+          .filter((r) => !r.shared)
+          .map((r) => r.ingredientId ?? r.laneId),
+      ).toEqual(order);
+      for (const cell of layout.actions)
+        for (const action of cell.actionIds)
+          for (let row = cell.row; row < cell.row + cell.span; row++)
+            if (!layout.rows[row].shared)
+              expect(uses[action]).toContain(name(row));
+    }
+  });
+
+  test("a collapsed group sits where its highest member would", () => {
+    const groups = new Map([
+      ["flour", "dry"],
+      ["sugar", "dry"],
+    ]);
+    const layout = layoutGraph(graph, ids, groups, [
+      "sugar",
+      "egg",
+      "milk",
+      "flour",
+      "lemon",
+      "heat",
+    ]);
+    expect(
+      layout.rows.map((r) => r.groupId ?? r.ingredientId ?? r.laneId),
+    ).toEqual(["dry", "egg", "milk", "lemon", "heat"]);
   });
 });
