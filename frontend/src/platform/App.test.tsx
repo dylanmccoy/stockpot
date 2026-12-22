@@ -332,7 +332,7 @@ test("a late 401 from an earlier session neither signs out nor alarms the next p
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("kitchen view opens and closes while another request is pending", async () => {
+test("kitchen view opens and closes while another request is unanswered", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const recipe = { id: "r1", revision_id: "rev1", number: 1,
     document: { version: 1, title: "Soup", ingredients: [], steps: [{ id: "s", text: "Simmer." }] } };

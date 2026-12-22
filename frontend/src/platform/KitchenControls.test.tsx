@@ -256,7 +256,7 @@ test("a grant arriving after a session change is released immediately", async ()
   expect(held()).toBeNull();
 });
 
-test("hiding and returning while a request is pending ends with one lock", async () => {
+test("hiding and returning while a request is unanswered ends with one lock", async () => {
   const { wake } = await awake();
   setVisibility("hidden");
   setVisibility("visible");
@@ -454,7 +454,7 @@ function loseNextReply(error: Error = new TypeError("offline")) {
   }) as unknown as typeof request);
 }
 
-test("a failed save keeps the setting and retries the same change", async () => {
+test("a lost reply keeps the setting and retries the same change", async () => {
   const { user } = await ready();
   loseNextReply();
   await user.click(button("150%"));
