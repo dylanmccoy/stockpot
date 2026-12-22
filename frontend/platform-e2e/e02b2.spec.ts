@@ -205,7 +205,8 @@ test("surviving placements stay when an action is removed or a revision restored
     .getByRole("button", { name: "Remove action" }));
   const preview = "Saving this recipe leaves out these diagram placements: Heat pan · row position and stage width.";
   await expect(page.getByText(preview)).toBeVisible();
-  await page.screenshot({ path: "shots/e02b2-editor-discards.png", fullPage: true });
+  await page.getByText(preview).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "shots/e02b2-editor-discards.png" });
   await pressEnter(page.getByRole("button", { name: "Cancel", exact: true }));
 
   await press(page, "History and lifecycle");
@@ -263,9 +264,6 @@ test.describe("phone", () => {
     expect((await layout()).widths).toEqual({ wet: 12, dry: 12, heat: 12, zest: 20, cook: 20 });
     await page.screenshot({ path: "shots/e02b2-phone-widths.png", fullPage: true });
     await table(page).screenshot({ path: "shots/e02b2-phone-table.png" });
-    await header(page, 3).scrollIntoViewIfNeeded();
-    await page.getByRole("region", { name: "Scrollable engineering table" })
-      .screenshot({ path: "shots/e02b2-phone-stage3.png" });
 
     // Kitchen view keeps the order without controls. Large text ignores the saved widths.
     await page.getByRole("button", { name: "Kitchen view" }).tap();
@@ -275,7 +273,8 @@ test.describe("phone", () => {
     await page.getByRole("button", { name: "200%" }).tap();
     await expect.poll(() => width(page, 3)).toBeLessThan(390);
     await expect(rows(page)).toHaveText(SWAPPED);
-    await page.screenshot({ path: "shots/e02b2-phone-kitchen-200.png", fullPage: true });
+    await page.getByRole("region", { name: "Scrollable engineering table" }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "shots/e02b2-phone-kitchen-200.png" });
     expect(await revisions()).toBe(1);
   });
 });
