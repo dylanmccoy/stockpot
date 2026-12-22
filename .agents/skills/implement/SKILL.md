@@ -67,8 +67,9 @@ If a command is wrong or unavailable, say so and do that step by hand.
    docs/platform/implementation.md. Have a fresh agent on the Spec reviewer's
    model write or check them, never the implementer. Commit the result alone
    as the **criteria commit**. Run `draft` before any code, so
-   parallel tickets can see which schema modules it touches. Continue without approval.
-   The roadmap lists tickets that started before this rule.
+   parallel tickets can see which schema modules it touches. Continue without approval,
+   unless the ticket is over the [size limit](../../../docs/platform/implementation.md#size-limit).
+   The roadmap lists tickets that started before the criteria commit was required.
 4. Keep `progress.md` at the path `start` prints, in under 20 lines. Record
    decisions, criteria done, the current step, failing tests with the fixes
    tried, and the next action. Update it after each group of criteria and before a
@@ -90,9 +91,10 @@ If a command is wrong or unavailable, say so and do that step by hand.
 - Log these in docs/platform/followups.md and link the ID from the ticket.
   Do not add a `## Gaps` section.
   - Open decision: pick a default, log it and continue. Stop and ask Dylan if
-    it contradicts a criterion.
+    it contradicts a criterion. No default may tell a cook something false.
   - Pre-existing bug or gap: fix it if small and in code you are touching.
-    Otherwise log it. It blocks if a criterion depends on it.
+    Otherwise log it, with an [owner](../../../docs/platform/followups.md#owners-and-sweeps)
+    if a cook can see it. It blocks if a criterion depends on it.
   - Unmet criterion: never log it there. It blocks this PR.
 - For code that reads free text, follow [reading free text](../../../docs/platform/implementation.md#read-free-text)
   before writing any pattern.
@@ -134,6 +136,8 @@ If a command is wrong or unavailable, say so and do that step by hand.
      judges what it leaves open: changed text elsewhere in the ticket, whether
      Dylan approved each amendment and whether each exclusion is right. A
      requirement on main that the criteria dropped or weakened is blocking.
+     Give it the outcome question from the [Spec brief](../stockpot-implement/briefs/spec.md).
+     Anything false it finds is blocking, even if the register logs it.
    - Standards checks repository conventions.
    - Both label each finding **blocking** or **note** and list every blocking
      one, whatever the report length. Unmet ticket requirements, bugs the diff
@@ -159,7 +163,8 @@ If a command is wrong or unavailable, say so and do that step by hand.
   Leave unmet criteria unticked with the reason. Include changed contracts,
   review results, downstream handoffs and links to followups.md entries.
   Commit the ticket and register with the work. Keep the roadmap and graph
-  accurate. Only a merged PR unlocks dependents.
+  accurate. Only a merged PR unlocks dependents. Tell Dylan if a
+  [gap sweep](../../../docs/platform/followups.md#owners-and-sweeps) is due.
 - Bring in main with the [refresh-pr](../refresh-pr/SKILL.md) steps. Return
   conflict resolutions that change behavior to the reviewers. Use
   --force-with-lease only for a rewritten ticket branch.

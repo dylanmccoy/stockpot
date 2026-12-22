@@ -7,7 +7,8 @@ Use [install](install.md) only for a manual, isolated installation.
 
 ## Criteria and Ready check
 
-Do both before any code. They need no manual approval. A fresh agent, not the
+Do both before any code. They need no manual approval, unless the ticket is over
+the [size limit](#size-limit). A fresh agent, not the
 implementer, writes or checks them. Commit the result alone as the first commit
 on the ticket branch. Push it and open a draft PR before any code. Reviewers
 compare later edits with that commit. Add this line under the ticket's
@@ -32,6 +33,21 @@ compare later edits with that commit. Add this line under the ticket's
    with what those tickets shipped and with the register. Add
    test names and paths, exact API fields, inherited limits and the
    [owning schema module](#schema-changes) for any storage change.
+
+### Size limit
+
+A ticket may have at most **60** criteria of its own, the `A` boxes. Shared `S`
+boxes do not count. Over the limit, do not commit the criteria or write code. Ask
+Dylan, with a recommendation:
+
+- each slice's outcome, criteria and order
+- criteria the ticket's outcome does not need, as candidates to drop
+- why to keep it whole, if you would
+
+On a split, add the slices to the [roadmap](tickets/README.md) in a docs PR of
+their own and start the first once that merges. To keep it whole, add
+`**Size** · <count> criteria · kept whole by Dylan <date>` under the Ready check
+line. A ticket whose criteria commit predates this rule carries on.
 
 ### Amend a criterion
 

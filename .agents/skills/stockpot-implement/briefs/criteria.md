@@ -5,6 +5,10 @@ exact Markdown to apply to the ticket: criteria, applicable shared criteria,
 exclusions with reasons, and Ready check details. Keep every requirement already
 in the ticket.
 
+Add only criteria that the ticket's outcome or a shared requirement needs. Count
+the `A` boxes. Over the [size limit](../../../../docs/platform/implementation.md#size-limit),
+also return the split to propose to Dylan.
+
 A smaller model implements this ticket. If the audit row says **Guided**, add an
 implementation plan that settles the difficult decisions for it:
 
