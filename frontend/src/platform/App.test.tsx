@@ -331,3 +331,27 @@ test("a late 401 from an earlier session neither signs out nor alarms the next p
   expect(sessionStorage.getItem("platform-token")).toBe("bob");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("signing out clears the transcript and the image", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const source = { id: "s", state: "review", version: 1, attribution: null, captured_at: "2026-12-21T10:00:00Z",
+    recipe_id: null, recipe_removed: false, transcript_id: "t", origin: null, approved_version: null };
+  const reading = { document: { title: "", ingredients: [], steps: [] }, unassigned: [], warnings: [] };
+  const answers: Record<string, unknown> = { "/api/recipes": [], "/api/image-sources": [source], "/api/image-sources/s": source,
+    "/api/image-sources/s/transcript": { version: 1, text: "", reading }, "/api/logout": { ok: true } };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
+    ok: true, status: 200, json: async () => answers[url], blob: async () => new Blob(["private"]) })));
+  const revoke = vi.fn();
+  Object.assign(URL, { createObjectURL: () => "blob:private", revokeObjectURL: revoke });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Recipe from an image" }));
+  await user.click(await screen.findByRole("button", { name: /No attribution/ }));
+  await user.type(await screen.findByLabelText("Transcription"), "Private soup");
+  expect(JSON.stringify({ ...sessionStorage })).toContain("Private soup");
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await screen.findByLabelText("Username");
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(revoke).toHaveBeenCalledWith("blob:private");
+  expect(JSON.stringify({ ...sessionStorage })).toBe("{}");
+});

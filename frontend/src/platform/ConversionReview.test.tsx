@@ -325,3 +325,13 @@ test("a marked passage is highlighted inside its whole source step", async () =>
   expect(screen.getByRole("group", { name: "Mark the passage that states an amount" }))
     .toHaveTextContent("check the rest of its step");
 });
+
+test("a conversion from an image names its image, attribution, capture time and pinned text", async () => {
+  const provenance = { method: "manual", revision_number: 1, import_method: "image", origin: null, source_image_id: "image-1",
+    attribution: "Nan’s card", captured_at: "2026-12-21T10:00:00Z", transcript_version: 4, approved_revision: "revision-1" };
+  serve({ "GET /recipes/r/conversions": () => [{ ...conversion, provenance }] });
+  show();
+  const facts = await screen.findByLabelText("Image provenance");
+  for (const value of ["image-1", "Nan’s card", new Date("2026-12-21T10:00:00Z").toLocaleString(), "4", "revision-1"])
+    expect(within(facts).getByText(value)).toBeVisible();
+});

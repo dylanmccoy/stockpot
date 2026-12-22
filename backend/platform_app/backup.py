@@ -112,7 +112,8 @@ def _inspect_sqlite(db_path: Path) -> dict[str, Any]:
         categories = {
             category: count
             for category, count in conn.execute(
-                "SELECT category, count(*) FROM import_sources GROUP BY category ORDER BY category"
+                """SELECT category, count(*) FROM (SELECT category FROM import_sources
+                   UNION ALL SELECT category FROM image_sources) GROUP BY category ORDER BY category"""
             ).fetchall()
         }
         pending_imports = conn.execute(

@@ -8,7 +8,7 @@ type Change = { kind: string; field?: string; before?: unknown; after?: unknown;
 type Family = { id: string; title: string; archived: boolean };
 type History = { current: string; revisions: Revision[]; related: Family[] };
 type Parent = { id: string; title: string; current: boolean };
-type Dependencies = { dependent_conversions?: number; dependent_recipes?: Parent[]; dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
+type Dependencies = { dependent_conversions?: number; dependent_recipes?: Parent[]; dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; preserved_images?: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
 
 export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
   recipe: Recipe; onChange: (recipe: Recipe) => void; onRemoved: () => void;
@@ -165,6 +165,7 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
         })}>Preview permanent removal</button>
         {deps && <section>
           <p>{deps.variants.length} dependent variants. {deps.preserved_imports.length} source imports will be preserved.</p>
+          {!!deps.preserved_images?.length && <p>Its source image and transcription stay until you remove them.</p>}
           {!!deps.dependent_recipes && <>
             <p>Removal is blocked while other recipes link to this one.</p>
             {parentList(deps.dependent_recipes)}

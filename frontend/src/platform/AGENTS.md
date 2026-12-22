@@ -13,6 +13,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 | [Sign-in, editing and recovery](../../../docs/platform/spec.md#capture-and-edit) | [`main`](main.tsx), [`draftStorage.ts`](draftStorage.ts), [`draftMerge.ts`](draftMerge.ts) | [App](App.test.tsx), [draftMerge](draftMerge.test.ts) · [p01](../../platform-e2e/p01.spec.ts), [p29-recovery](../../platform-e2e/p29-recovery.spec.ts), [isolation](../../platform-e2e/isolation.spec.ts) |
 | [Archive, restore and fork](../../../docs/platform/spec.md#archive-and-restore) | [`HistoryPanel`](HistoryPanel.tsx) | [HistoryPanel](HistoryPanel.test.tsx) · [p06](../../platform-e2e/p06.spec.ts) |
 | [Import and selection](../../../docs/platform/import.md#from-noisy-html-to-a-draft) | [`ImportWorkspace`](ImportWorkspace.tsx) | [ImportWorkspace](ImportWorkspace.test.tsx) · [p02](../../platform-e2e/p02.spec.ts), [p03](../../platform-e2e/p03.spec.ts), [p04](../../platform-e2e/p04.spec.ts), [p29-import-recovery](../../platform-e2e/p29-import-recovery.spec.ts) |
+| [Image review and transcription](../../../docs/platform/tickets/E03B1.md#ready-check) | [`ImageReview`](ImageReview.tsx), [`imageFile.ts`](imageFile.ts) | [ImageReview](ImageReview.test.tsx), [imageFile](imageFile.test.ts) · [e03b1](../../platform-e2e/e03b1.spec.ts) |
 | [Refresh from source](../../../docs/platform/tickets/P07.md) | [`RefreshPanel`](RefreshPanel.tsx) | [RefreshPanel](RefreshPanel.test.tsx) · [p07](../../platform-e2e/p07.spec.ts) |
 | [Local checks](../../../docs/platform/import.md#inference-seam) | [`LocalCheckPanel`](LocalCheckPanel.tsx) | [LocalCheckPanel](LocalCheckPanel.test.tsx) · [p20](../../platform-e2e/p20.spec.ts) |
 | [YAML and JSON](../../../docs/platform/measurements.md#interchange-v1) | [`InterchangePanel`](InterchangePanel.tsx) | [InterchangePanel](InterchangePanel.test.tsx) · [p08](../../platform-e2e/p08.spec.ts) |
@@ -29,7 +30,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 
 ## Boundaries
 
-- Keep operation IDs for identical retries. Call the API through `request` or `sessionFetch` in [api.ts](api.ts), which guard late responses by session. Guard them by revision and request yourself. Retain edits on conflict. Clear private drafts on sign-out. Tab storage can be unavailable.
+- Keep operation IDs for identical retries. Call the API through `request`, `requestImage` or `sessionFetch` in [api.ts](api.ts), which guard late responses by session. Guard them by revision and request yourself. Retain edits on conflict. Clear private drafts on sign-out. Tab storage can be unavailable.
 - Use stable occurrence IDs for links and reordering. Server responses own quantities, authorization and persisted effects. Keep reading, editing, starting a cook and recording stock changes separate.
 - [P07B](../../../docs/platform/tickets/P07B.md) owns the missing comparison, limits and notes UI. [E03A2](../../../docs/platform/tickets/E03A2.md) connects the manual exchange API. New panel names in tickets describe future work.
 - [Platform Playwright](../../playwright.platform.config.ts) boots a disposable API and Vite. Use [apiUrl](../../platform-e2e/api-url.ts) for direct calls. The default v1 browser suite targets a different app.

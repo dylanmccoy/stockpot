@@ -238,6 +238,10 @@ def read_recipe(connection, actor, recipe_id):
         result["source_revision_id"] = row["source_revision_id"]
     if origin:
         result["source_import_id"] = origin["id"]
+    image = one(connection, "SELECT id FROM image_sources WHERE recipe_id = :id AND household_id = :household",
+                id=recipe_id, household=actor["household_id"])
+    if image:
+        result["source_image_id"] = image["id"]
     return result
 
 
