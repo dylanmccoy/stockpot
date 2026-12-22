@@ -216,9 +216,9 @@ test("stored sauce is shared, then bought, saved and listed by keyboard on a pho
   await press(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await press(
-    page.getByRole("button", { name: "Create or open grocery draft" }),
+    page.getByRole("button", { name: "Create or open grocery list" }),
   );
-  await expect(page.getByText("Grocery draft ready.")).toBeVisible();
+  await expect(page.getByText("Grocery list ready.")).toBeVisible();
   const draft = await call<Array<{ id: string }>>(page, "GET", "/groceries");
   const { lines } = await call<{
     lines: Array<{ food: string; shortfall: string }>;

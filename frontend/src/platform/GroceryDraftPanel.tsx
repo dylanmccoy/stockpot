@@ -197,11 +197,11 @@ export function GroceryDraftPanel({
     setLatest(null);
     setNotice(
       Object.keys(received).length
-        ? "Grocery draft saved. Review quantities before receiving."
-        : "Grocery draft saved.",
+        ? "Grocery list saved. Review quantities before receiving."
+        : "Grocery list saved.",
     );
   }
-  // Receipts use the saved purchase details.
+  // Receiving uses the saved purchase details.
   const unsavedSelection = draft.lines.some(
     (line) => edits[line.id]?.selected !== line.selected,
   );
@@ -270,11 +270,11 @@ export function GroceryDraftPanel({
     setReceived({});
     setNotice(
       skipped.length
-        ? "Receipt saved. Left outstanding: " +
+        ? "Purchases received. Left outstanding: " +
             skipped
               .map((item) => item.food + " (" + item.reason + ")")
               .join("; ")
-        : "Receipt saved. Outstanding items stay on the draft.",
+        : "Purchases received. Outstanding items stay on the list.",
     );
   }
   async function remove() {
@@ -297,11 +297,11 @@ export function GroceryDraftPanel({
     setConflicts([]);
     setStale(false);
     setLatest(null);
-    setNotice("Grocery draft reloaded.");
+    setNotice("Grocery list reloaded.");
   }
   return (
-    <section aria-label="Grocery draft" className="grocery-draft">
-      <h4>Grocery draft</h4>
+    <section aria-label="Grocery list" className="grocery-draft">
+      <h4>Grocery list</h4>
       <p>
         Needs are preserved separately from purchase sizes. Selection marks
         purchase intent. Stock changes only when checked purchases are received.
@@ -312,7 +312,7 @@ export function GroceryDraftPanel({
         <section aria-label="Merged grocery conflicts">
           <p>
             Independent changes were merged. Your values were kept where both
-            drafts changed.
+            versions changed.
           </p>
           <ul>
             {conflicts.map((c) => (
@@ -327,8 +327,8 @@ export function GroceryDraftPanel({
         </section>
       )}
       {latest && (
-        <section aria-label="Latest grocery draft">
-          <h5>Latest saved draft · version {latest.version}</h5>
+        <section aria-label="Latest grocery list">
+          <h5>Latest saved list · version {latest.version}</h5>
           <ul>
             {latest.lines.map((line) => (
               <li key={line.id}>
@@ -388,7 +388,7 @@ export function GroceryDraftPanel({
               setError("");
             }}
           >
-            Keep my edits against latest draft
+            Keep my edits against latest list
           </button>
           <button
             type="button"
@@ -403,7 +403,7 @@ export function GroceryDraftPanel({
               setError("");
             }}
           >
-            Use latest draft
+            Use latest list
           </button>
         </section>
       )}
@@ -419,7 +419,7 @@ export function GroceryDraftPanel({
               })
             }
           >
-            Compare latest draft
+            Compare latest list
           </button>
         </p>
       )}
@@ -595,7 +595,7 @@ export function GroceryDraftPanel({
                   <div key={line.id}>
                     {trackingChanged(line) ? (
                       <p role="alert">
-                        {line.food} · tracking changed; reload the draft before
+                        {line.food} · tracking changed; reload the list before
                         receiving
                       </p>
                     ) : isPresence(line) ? (
@@ -641,12 +641,11 @@ export function GroceryDraftPanel({
         )}
         {draft.lines.some((line) => line.receipts?.length) && (
           <p>
-            Received so far ·{" "}
+            Received purchases so far ·{" "}
             {draft.lines.reduce(
               (n, line) => n + (line.receipts?.length ?? 0),
               0,
-            )}{" "}
-            receipts
+            )}
           </p>
         )}
         <button
@@ -654,22 +653,22 @@ export function GroceryDraftPanel({
           disabled={stale || !!latest || !!conflicts.length}
           onClick={() => void run(save)}
         >
-          Save grocery draft
+          Save grocery list
         </button>
         <button
           type="button"
           disabled={!!conflicts.length}
           onClick={() => void run(reload)}
         >
-          Reload grocery draft
+          Reload grocery list
         </button>
         {draft.lines.some((line) => line.receipts?.length) ? (
-          <p>Received purchases keep this draft as stock history.</p>
+          <p>Received purchases keep this list as stock history.</p>
         ) : confirmDelete ? (
           <>
-            <p>Remove this grocery draft?</p>
+            <p>Remove this grocery list?</p>
             <button type="button" onClick={() => void run(remove)}>
-              Confirm remove draft
+              Confirm remove list
             </button>
             <button type="button" onClick={() => setConfirmDelete(false)}>
               Cancel removal
@@ -677,11 +676,11 @@ export function GroceryDraftPanel({
           </>
         ) : (
           <button type="button" onClick={() => setConfirmDelete(true)}>
-            Remove grocery draft
+            Remove grocery list
           </button>
         )}
         <button type="button" onClick={onClose}>
-          Close grocery draft
+          Close grocery list
         </button>
       </fieldset>
     </section>

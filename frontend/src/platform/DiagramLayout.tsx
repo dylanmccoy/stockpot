@@ -27,7 +27,7 @@ import "./DiagramLayout.css";
 function placement(dropped: Dropped, name: string) {
   const parts = [
     dropped.kinds.includes("row") && "row position",
-    dropped.kinds.includes("width") && "stage width",
+    dropped.kinds.includes("width") && "phase width",
   ].filter(Boolean);
   return (
     `${name} · ${parts.join(" and ")}` +
@@ -86,7 +86,7 @@ function WidthField({
         (!Number.isInteger(value) || value < MIN_WIDTH || value > MAX_WIDTH));
     if (refused) {
       layout.refuse(
-        `Stage ${stage + 1} stays ${width === undefined ? "automatic" : "at " + width}. ` +
+        `Phase ${stage + 1} stays ${width === undefined ? "automatic" : "at " + width}. ` +
           `Enter a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}.`,
       );
       // A rejected entry can read as empty, so write the field back directly.
@@ -97,7 +97,7 @@ function WidthField({
 
   return (
     <label>
-      {`Stage ${stage + 1} width`}
+      {`Phase ${stage + 1} width`}
       <input
         type="number"
         min={MIN_WIDTH}
@@ -205,7 +205,7 @@ export function DiagramLayout({
               </li>
             ))}
           </ul>
-          <h4>Stage widths</h4>
+          <h4>Phase widths</h4>
           <p>
             Whole rem from {MIN_WIDTH} to {MAX_WIDTH}. Leave blank for the
             automatic width. Widths apply to the table layout.

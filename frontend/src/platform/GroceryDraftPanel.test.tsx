@@ -61,8 +61,8 @@ test("edits purchase packages separately from the checked shortfall", async () =
   await user.click(
     screen.getByLabelText("Remember package size for this food"),
   );
-  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
-  await screen.findByText("Grocery draft saved.");
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText("Grocery list saved.");
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith(
       "/groceries/draft",
@@ -126,7 +126,7 @@ test("receives checked lines and reuses operation id", async () => {
     screen.getByRole("button", { name: "Receive checked purchases" }),
   );
   await screen.findByText(
-    "Receipt saved. Outstanding items stay on the draft.",
+    "Purchases received. Outstanding items stay on the list.",
   );
   const calls = request.mock.calls.filter(
     ([path]) => path === "/groceries/draft/receive",
@@ -216,12 +216,12 @@ test("saving a different purchase size clears the previous receipt entry", async
   await user.type(screen.getByLabelText(/Packages received/), "2");
   await user.clear(screen.getByLabelText("Package size (g)"));
   await user.type(screen.getByLabelText("Package size (g)"), "1000");
-  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
-  await screen.findByText(/Grocery draft saved/);
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText(/Grocery list saved/);
   expect(screen.getByLabelText(/Packages received/)).toHaveValue(1);
 });
 
-test.each(["Keep my edits against latest draft", "Use latest draft"])(
+test.each(["Keep my edits against latest list", "Use latest list"])(
   "adopting a changed draft clears receipt quantities with %s",
   async (action) => {
     const user = userEvent.setup();
@@ -248,12 +248,10 @@ test.each(["Keep my edits against latest draft", "Use latest draft"])(
     renderPanel(<GroceryDraftPanel initial={checked} onClose={vi.fn()} />);
     await user.clear(screen.getByLabelText(/Packages received/));
     await user.type(screen.getByLabelText(/Packages received/), "1");
-    await user.click(
-      screen.getByRole("button", { name: "Save grocery draft" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Save grocery list" }));
     await screen.findByText("Draft changed");
     await user.click(
-      screen.getByRole("button", { name: "Compare latest draft" }),
+      screen.getByRole("button", { name: "Compare latest list" }),
     );
     await user.click(await screen.findByRole("button", { name: action }));
     expect(screen.getByLabelText(/Amount received g/)).toHaveValue("800");
@@ -292,7 +290,7 @@ test("presence lines receive availability without quantities", async () => {
     screen.getByRole("button", { name: "Receive checked purchases" }),
   );
   await screen.findByText(
-    "Receipt saved. Outstanding items stay on the draft.",
+    "Purchases received. Outstanding items stay on the list.",
   );
   expect(request).toHaveBeenCalledWith(
     "/groceries/draft/receive",
@@ -336,7 +334,7 @@ test("names lines the receipt left outstanding and why", async () => {
   );
   expect(
     await screen.findByText(
-      "Receipt saved. Left outstanding: Wheat flour (Not stock-tracked; no balance changed)",
+      "Purchases received. Left outstanding: Wheat flour (Not stock-tracked; no balance changed)",
     ),
   ).toBeVisible();
 });
@@ -356,18 +354,19 @@ test("hides removal once receipts exist and flags a line whose tracking changed"
     <GroceryDraftPanel initial={received} onClose={vi.fn()} />,
   );
   expect(
-    screen.queryByRole("button", { name: "Remove grocery draft" }),
+    screen.queryByRole("button", { name: "Remove grocery list" }),
   ).not.toBeInTheDocument();
   expect(
-    screen.getByText("Received purchases keep this draft as stock history."),
+    screen.getByText("Received purchases keep this list as stock history."),
   ).toBeVisible();
+  expect(screen.getByText("Received purchases so far · 1")).toBeVisible();
   unmount();
   const changed: GroceryDraft = {
     ...draft,
     lines: [{ ...draft.lines[0], tracking: "presence", selected: true }],
   };
   renderPanel(<GroceryDraftPanel initial={changed} onClose={vi.fn()} />);
-  expect(screen.getByText(/tracking changed; reload the draft/)).toBeVisible();
+  expect(screen.getByText(/tracking changed; reload the list/)).toBeVisible();
   expect(screen.queryByText(/marks available/)).not.toBeInTheDocument();
 });
 
@@ -412,7 +411,7 @@ test.each([
         "Receive checked purchases",
         "receive",
       ],
-      ["Purchase amount (ml)", "Save grocery draft", ""],
+      ["Purchase amount (ml)", "Save grocery list", ""],
     ]) {
       const box = screen.getByLabelText(label);
       expect(box).toHaveValue("473");
@@ -443,7 +442,7 @@ test("a save acknowledged after the panel closed leaves no draft behind", async 
   );
   await user.click(screen.getByLabelText("Mark for purchase"));
   expect(kept()).toHaveLength(1);
-  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
   view.unmount();
   await act(async () => reply({ ...draft, version: 2 }));
   expect(kept()).toEqual([]);
@@ -455,7 +454,7 @@ test("an ended session signs out", async () => {
     <GroceryDraftPanel initial={draft} onClose={vi.fn()} />,
   );
   await userEvent.click(
-    screen.getByRole("button", { name: "Save grocery draft" }),
+    screen.getByRole("button", { name: "Save grocery list" }),
   );
   await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
 });

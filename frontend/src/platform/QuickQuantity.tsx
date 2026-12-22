@@ -239,7 +239,7 @@ export function QuickQuantity({
                 )}
                 <details>
                   <summary>
-                    Conversion evidence
+                    Measurement evidence
                     {value.resolution && " · " + value.resolution.status}
                   </summary>
                   <p>

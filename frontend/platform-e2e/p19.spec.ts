@@ -71,7 +71,7 @@ test("cook review records once and reopens feedback on a phone", async ({
   await page
     .getByLabel("Suggested ingredient wording (optional)")
     .fill("750 g wheat flour");
-  await pressEnter(page.getByRole("button", { name: "Confirm cook" }));
+  await pressEnter(page.getByRole("button", { name: "Save cook record" }));
   await expect(page.getByText(/Actual 800 g/)).toBeVisible();
   await expect(page.getByText(/1000 → 200 g/)).toBeVisible();
   const history = await request.get("/api/stock/history/food:flour", {
@@ -83,10 +83,10 @@ test("cook review records once and reopens feedback on a phone", async ({
   await pressEnter(page.getByRole("button", { name: "Cook fixture" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(
-    page.getByLabel("Recent cooks").getByText("Less flour next time"),
+    page.getByLabel("Cook history").getByText("Less flour next time"),
   ).toBeVisible();
   await pressEnter(
-    page.getByRole("button", { name: "Propose from this cook" }),
+    page.getByRole("button", { name: "Propose from this cook record" }),
   );
   await expect(
     page.getByRole("heading", { name: "Edit recipe" }),

@@ -152,11 +152,11 @@ const table = (page: Page) => page.getByRole("table");
 const rows = (page: Page) =>
   table(page).getByRole("rowheader").locator("strong");
 const header = (page: Page, stage: number) =>
-  page.getByRole("columnheader", { name: "Stage " + stage });
+  page.getByRole("columnheader", { name: "Phase " + stage });
 const width = async (page: Page, stage: number) =>
   (await header(page, stage).boundingBox())!.width;
 const field = (page: Page, stage: number) =>
-  page.getByRole("spinbutton", { name: `Stage ${stage} width` });
+  page.getByRole("spinbutton", { name: `Phase ${stage} width` });
 
 async function size(page: Page, stage: number, value: string) {
   await field(page, stage).fill(value);
@@ -213,7 +213,7 @@ test("a keyboard reader arranges, saves, resolves a conflict and resets", async 
   await expect.poll(() => width(page, 1)).toBeCloseTo(224, 0);
   await size(page, 1, "5");
   await expect(panel(page).getByRole("alert")).toHaveText(
-    "Stage 1 stays at 14. Enter a whole number from 12 to 40.",
+    "Phase 1 stays at 14. Enter a whole number from 12 to 40.",
   );
   await expect(field(page, 1)).toHaveValue("14");
   expect(await width(page, 1)).toBeCloseTo(224, 0);
@@ -328,7 +328,7 @@ test("surviving placements stay when an action is removed or a revision restored
       .getByRole("button", { name: "Remove action" }),
   );
   const preview =
-    "Saving this recipe leaves out these diagram placements: Heat pan · row position and stage width.";
+    "Saving this recipe leaves out these diagram placements: Heat pan · row position and phase width.";
   await expect(page.getByText(preview)).toBeVisible();
   await page.getByText(preview).scrollIntoViewIfNeeded();
   await page.screenshot({ path: "shots/e02b2-editor-discards.png" });
@@ -345,7 +345,7 @@ test("surviving placements stay when an action is removed or a revision restored
   await expect(rows(page)).toHaveText(SWAPPED.slice(0, 5));
   await expect.poll(() => width(page, 3)).toBeCloseTo(320, 0);
   const notice =
-    "Not used in this version: Heat pan · row position and stage width.";
+    "Not used in this version: Heat pan · row position and phase width.";
   await expect(page.getByText(notice)).toBeVisible();
   expect((await layout()).rows[0]).toBe("heat");
 
@@ -462,7 +462,7 @@ test.describe("phone", () => {
     await expect(page.getByText("Layout changes are not saved.")).toBeVisible();
 
     // Auto shows vertical stages on a phone, in the same order.
-    const stage = page.getByRole("region", { name: "Stage 1" });
+    const stage = page.getByRole("region", { name: "Phase 1" });
     await expect(stage.getByRole("article").first()).toHaveAttribute(
       "aria-label",
       "Whisk dry",

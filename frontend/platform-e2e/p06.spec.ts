@@ -44,7 +44,7 @@ test("history, independent variants and reversible archive", async ({
   const restored = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/unarchive"),
   );
-  await page.getByRole("button", { name: "Restore to library" }).click();
+  await page.getByRole("button", { name: "Unarchive recipe" }).click();
   expect((await restored).ok()).toBeTruthy();
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).click();

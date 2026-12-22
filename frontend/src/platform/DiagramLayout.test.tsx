@@ -163,14 +163,14 @@ test("a refused move explains itself and leaves the order alone", async () => {
 test("a typed width applies on Enter and a narrow one is refused", async () => {
   const state = server();
   const { user } = await open();
-  const field = screen.getByRole("spinbutton", { name: "Stage 1 width" });
+  const field = screen.getByRole("spinbutton", { name: "Phase 1 width" });
   await user.type(field, "14{Enter}");
-  const header = screen.getByRole("columnheader", { name: "Stage 1" });
+  const header = screen.getByRole("columnheader", { name: "Phase 1" });
   expect(header.style.getPropertyValue("--stage-width")).toBe("14rem");
   await user.clear(field);
   await user.type(field, "5{Enter}");
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Stage 1 stays at 14. Enter a whole number from 12 to 40.",
+    "Phase 1 stays at 14. Enter a whole number from 12 to 40.",
   );
   expect(field).toHaveValue(14);
   expect(header.style.getPropertyValue("--stage-width")).toBe("14rem");
@@ -178,7 +178,7 @@ test("a typed width applies on Enter and a narrow one is refused", async () => {
   await user.tab();
   expect(header.style.getPropertyValue("--stage-width")).toBe("");
   await user.type(
-    screen.getByRole("spinbutton", { name: "Stage 3 width" }),
+    screen.getByRole("spinbutton", { name: "Phase 3 width" }),
     "20",
   );
   await user.tab();
@@ -205,7 +205,7 @@ test("the saved layout survives switching format and layout", async () => {
   ]);
   expect(
     screen
-      .getByRole("columnheader", { name: "Stage 3" })
+      .getByRole("columnheader", { name: "Phase 3" })
       .style.getPropertyValue("--stage-width"),
   ).toBe("20rem");
 });
@@ -261,7 +261,7 @@ test("loading the saved layout after a conflict discards the arrangement", async
     await screen.findByRole("button", { name: "Load the saved layout" }),
   );
   expect(rowText()).toEqual(AUTOMATIC);
-  expect(screen.getByRole("spinbutton", { name: "Stage 1 width" })).toHaveValue(
+  expect(screen.getByRole("spinbutton", { name: "Phase 1 width" })).toHaveValue(
     30,
   );
 });
@@ -319,7 +319,7 @@ test("placements a revision lacks are named and removed by the next save", async
     recipe: recipe("r1", "rev2", without("heat")),
   });
   const notice =
-    "Not used in this version: Heat pan · row position and stage width. Your next layout save removes them.";
+    "Not used in this version: Heat pan · row position and phase width. Your next layout save removes them.";
   expect(screen.getByRole("status")).toHaveTextContent(notice);
   expect(within(panel()).getByText(notice)).toBeInTheDocument();
   await user.click(button("Save layout"));
@@ -407,7 +407,7 @@ test("the editor previews the placements a draft leaves out", async () => {
   expect(screen.queryByRole("status")).toBeNull();
   rerender(<LayoutDiscards recipeId="r1" document={without("heat")} />);
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Saving this recipe leaves out these diagram placements: Heat pan · row position and stage width.",
+    "Saving this recipe leaves out these diagram placements: Heat pan · row position and phase width.",
   );
 });
 
@@ -492,7 +492,7 @@ test("a saved layout that cannot reload after a conflict keeps the arrangement",
   expect(rowText()).toEqual(SWAPPED);
   await user.click(button("Load the saved layout"));
   expect(rowText()).toEqual(AUTOMATIC);
-  expect(screen.getByRole("spinbutton", { name: "Stage 1 width" })).toHaveValue(
+  expect(screen.getByRole("spinbutton", { name: "Phase 1 width" })).toHaveValue(
     20,
   );
 });
@@ -524,12 +524,12 @@ test("a move refused twice does not take focus back later", async () => {
   await user.click(button("Move 125 g flour (ingredient 3) up"));
   await user.click(button("Move 125 g flour (ingredient 3) up"));
   await user.type(
-    screen.getByRole("spinbutton", { name: "Stage 1 width" }),
+    screen.getByRole("spinbutton", { name: "Phase 1 width" }),
     "14",
   );
   await user.tab();
   expect(
-    screen.getByRole("spinbutton", { name: "Stage 2 width" }),
+    screen.getByRole("spinbutton", { name: "Phase 2 width" }),
   ).toHaveFocus();
 });
 

@@ -107,7 +107,7 @@ it("explains an open conversion review and blocks permanent removal", async () =
     screen.getByRole("button", { name: "Preview permanent removal" }),
   );
   await screen.findByText(
-    "Open conversion reviews block removal (1). Finish or cancel them first.",
+    "Open conversion drafts block removal (1). Finish or cancel them first.",
   );
   fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
   expect(

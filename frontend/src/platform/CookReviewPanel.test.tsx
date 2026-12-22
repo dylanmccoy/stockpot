@@ -69,8 +69,8 @@ test("review records feedback and resets fields for the next cook", async () => 
   await user.type(screen.getByLabelText("Feedback"), "Good");
   await user.selectOptions(screen.getByLabelText("Rating"), "4");
   await user.click(screen.getByLabelText("Deduct stock"));
-  await user.click(screen.getByRole("button", { name: "Confirm cook" }));
-  await screen.findByText("Cook recorded");
+  await user.click(screen.getByRole("button", { name: "Save cook record" }));
+  await screen.findByText("Cook record saved");
   await user.click(screen.getByRole("button", { name: "Close result" }));
   await user.click(screen.getByRole("button", { name: "Mark as cooked" }));
   await screen.findByLabelText("Feedback");
@@ -158,7 +158,7 @@ test("clears send empty string, results show before/after balances, and archived
   expect(screen.getByText(/Skipped by default/)).toBeInTheDocument();
   const amount = screen.getByLabelText("Actual requested amount (g)");
   await user.clear(amount);
-  await user.click(screen.getByRole("button", { name: "Confirm cook" }));
+  await user.click(screen.getByRole("button", { name: "Save cook record" }));
   await screen.findByText(/1000 → 200 g/);
   expect(
     screen.getByRole("button", { name: "Propose a recipe revision" }),
@@ -236,7 +236,7 @@ test("a rounded amount left alone records the exact one", async () => {
   expect(
     await screen.findByLabelText("Actual requested amount (ml)"),
   ).toHaveValue("473");
-  await user.click(screen.getByRole("button", { name: "Confirm cook" }));
+  await user.click(screen.getByRole("button", { name: "Save cook record" }));
   expect(
     await screen.findByText(/Requested 473 · Actual 473 ml/),
   ).toBeVisible();

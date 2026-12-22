@@ -230,7 +230,7 @@ export function RecipeFormat({
               Repair the links in the editor
             </a>
           ) : (
-            "Restore the recipe to repair its links."
+            "Unarchive the recipe to repair its links."
           )}
         </p>
         {message && <p role="status">{message}</p>}

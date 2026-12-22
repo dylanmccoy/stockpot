@@ -661,10 +661,10 @@ test("saved widths size their stage's header and cells, but never paper", () => 
   expect(
     sized.map((cell) => cell.style.getPropertyValue("--stage-width")),
   ).toContain("20rem");
-  expect(screen.getByRole("columnheader", { name: "Stage 3" })).toHaveClass(
+  expect(screen.getByRole("columnheader", { name: "Phase 3" })).toHaveClass(
     "sized-stage",
   );
-  expect(screen.getByRole("columnheader", { name: "Stage 1" })).not.toHaveClass(
+  expect(screen.getByRole("columnheader", { name: "Phase 1" })).not.toHaveClass(
     "sized-stage",
   );
   rerender(<EngineeringTable document={pancakes()} widths={widths} print />);

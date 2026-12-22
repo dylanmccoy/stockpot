@@ -364,7 +364,7 @@ export function HistoryPanel({
         )}
         {recipe.archived ? (
           <button onClick={() => void run(() => act("unarchive"))}>
-            Restore to library
+            Unarchive recipe
           </button>
         ) : (
           <>
@@ -399,7 +399,7 @@ export function HistoryPanel({
                 {!!archivePreview.dependent_meals && (
                   <>
                     <p>
-                      These meals use it and will ask to restore, replace or
+                      These meals use it and will ask to unarchive, replace or
                       omit it.
                     </p>
                     {mealList(archivePreview.dependent_meals)}
@@ -407,7 +407,7 @@ export function HistoryPanel({
                 )}
                 {!!archivePreview.dependent_prompt_exchanges.length && (
                   <p>
-                    Restore the recipe to resume editing its{" "}
+                    Unarchive the recipe to resume editing its{" "}
                     {archivePreview.dependent_prompt_exchanges.length} linked
                     prompt exchanges.
                   </p>
@@ -484,8 +484,8 @@ export function HistoryPanel({
                 )}
                 {!!deps.dependent_grocery_drafts && (
                   <p>
-                    Grocery drafts block removal (
-                    {deps.dependent_grocery_drafts}). Remove them first.
+                    Grocery lists block removal ({deps.dependent_grocery_drafts}
+                    ). Remove them first.
                   </p>
                 )}
                 {!!deps.variants.length && (
@@ -495,7 +495,7 @@ export function HistoryPanel({
                 )}
                 {!!deps.dependent_conversions && (
                   <p>
-                    Open conversion reviews block removal (
+                    Open conversion drafts block removal (
                     {deps.dependent_conversions}). Finish or cancel them first.
                   </p>
                 )}

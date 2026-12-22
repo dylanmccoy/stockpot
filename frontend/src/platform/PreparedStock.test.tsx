@@ -138,7 +138,7 @@ test("each use shows what is stored, bought and made and what is left of the bal
     "Planned only. Nothing is taken from or added to stock until you record it.",
   );
   expect(section).toHaveTextContent(
-    "Portions you choose to buy are added to the grocery draft.",
+    "Portions you choose to buy are added to the grocery list.",
   );
 });
 

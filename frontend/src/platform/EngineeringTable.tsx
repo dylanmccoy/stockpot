@@ -876,7 +876,7 @@ export function EngineeringTable(props: EngineeringReadingProps) {
       >
         <table className="engineering-table" data-sized={sized || undefined}>
           <caption className="visually-hidden">
-            Stages run left to right. Each row is one ingredient; a tall cell
+            Phases run left to right. Each row is one ingredient; a tall cell
             joins the rows it covers.
           </caption>
           <thead>
@@ -886,7 +886,7 @@ export function EngineeringTable(props: EngineeringReadingProps) {
               </th>
               {columns.map((c) => (
                 <th scope="col" key={c} {...sizing(c)}>
-                  Stage {c + 1}
+                  Phase {c + 1}
                 </th>
               ))}
             </tr>

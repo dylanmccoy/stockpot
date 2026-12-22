@@ -114,7 +114,7 @@ test("quick conversion is a separate keyboard control and retains original evide
       expect.objectContaining({ mode: "metric", revision_id: "v1" }),
     ),
   );
-  expect(screen.getByText(/Conversion evidence/)).toBeVisible();
+  expect(screen.getByText(/Measurement evidence/)).toBeVisible();
 });
 
 test("failed stock writes never appear confirmed and stale entries require review", async () => {
@@ -382,21 +382,21 @@ test("stale grocery edits require an explicit comparison before a new save", asy
   renderPanel(<GroceryDraftPanel initial={draft} onClose={vi.fn()} />);
   await user.clear(screen.getByLabelText("Purchase amount (ml)"));
   await user.type(screen.getByLabelText("Purchase amount (ml)"), "300");
-  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
   await user.click(
-    await screen.findByRole("button", { name: "Compare latest draft" }),
+    await screen.findByRole("button", { name: "Compare latest list" }),
   );
   await user.click(
     await screen.findByRole("button", {
-      name: "Keep my edits against latest draft",
+      name: "Keep my edits against latest list",
     }),
   );
   expect(screen.getByLabelText("Purchase amount (ml)")).toHaveValue("300");
   expect(
     screen.getByRole("checkbox", { name: "Mark for purchase" }),
   ).not.toBeChecked();
-  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
-  await screen.findByText("Grocery draft saved.");
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText("Grocery list saved.");
   expect(request).toHaveBeenLastCalledWith(
     "/groceries/g",
     "PUT",

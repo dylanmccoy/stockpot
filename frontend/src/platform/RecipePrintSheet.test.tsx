@@ -236,10 +236,10 @@ test("engineering print keeps stage labels, both [A] ends at 300 ml and every st
   mockServer("engineering", scaledTwice);
   const { sheet } = await printed(carbonara());
   expect(
-    within(sheet).getByRole("columnheader", { name: "Stage 1" }),
+    within(sheet).getByRole("columnheader", { name: "Phase 1" }),
   ).toBeInTheDocument();
   expect(
-    within(sheet).getByRole("columnheader", { name: "Stage 2" }),
+    within(sheet).getByRole("columnheader", { name: "Phase 2" }),
   ).toBeInTheDocument();
   expect(sheet).toHaveTextContent("Pasta water · 300 ml[A] to Emulsify");
   expect(sheet).toHaveTextContent(
@@ -301,7 +301,7 @@ test("a wide graph splits into parts that repeat ingredient labels, in landscape
   for (const table of tables)
     expect(table).toHaveTextContent("200 g spaghetti");
   expect(
-    within(tables[1]).getByRole("columnheader", { name: "Stage 5" }),
+    within(tables[1]).getByRole("columnheader", { name: "Phase 5" }),
   ).toBeInTheDocument();
   expect(sheet).toHaveAttribute("data-orientation", "landscape");
 });

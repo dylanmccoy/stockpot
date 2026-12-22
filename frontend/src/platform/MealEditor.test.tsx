@@ -385,13 +385,13 @@ test("an archived dish can be omitted or restored", async () => {
   library[2].archived = true;
   const { user } = await openDinner();
   expect(
-    screen.getByText(/dish 3: Sauce needs restoring, replacing or omitting/),
+    screen.getByText(/dish 3: Sauce needs unarchiving, replacing or omitting/),
   ).toBeVisible();
   await user.click(screen.getByLabelText("Include dish 3: Sauce"));
   expect(await screen.findByText("Ready to use.")).toBeVisible();
   await user.click(screen.getByLabelText("Include dish 3: Sauce"));
   await user.click(
-    screen.getByRole("button", { name: "Restore recipe for dish 3: Sauce" }),
+    screen.getByRole("button", { name: "Unarchive recipe for dish 3: Sauce" }),
   );
   await waitFor(() =>
     expect(screen.queryByText("Archived recipe.")).toBeNull(),

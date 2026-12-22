@@ -76,13 +76,13 @@ test("checked purchases are received once, leave the remainder outstanding and s
   await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await pressEnter(
-    page.getByRole("button", { name: "Create or open grocery draft" }),
+    page.getByRole("button", { name: "Create or open grocery list" }),
   );
-  const draft = page.getByLabel("Grocery draft");
+  const draft = page.getByLabel("Grocery list");
   await expect(draft.getByText("Shortfall 800 g")).toBeVisible();
   await draft.getByLabel("Mark for purchase").check();
-  await pressEnter(draft.getByRole("button", { name: "Save grocery draft" }));
-  await expect(draft.getByText("Grocery draft saved.")).toBeVisible();
+  await pressEnter(draft.getByRole("button", { name: "Save grocery list" }));
+  await expect(draft.getByText("Grocery list saved.")).toBeVisible();
   const packages = draft.getByLabel(/Packages received/);
   await expect(packages).toHaveValue("2");
   await packages.fill("1");
@@ -90,7 +90,7 @@ test("checked purchases are received once, leave the remainder outstanding and s
     draft.getByRole("button", { name: "Receive checked purchases" }),
   );
   await expect(
-    draft.getByText("Receipt saved. Outstanding items stay on the draft."),
+    draft.getByText("Purchases received. Outstanding items stay on the list."),
   ).toBeVisible();
   await expect(draft.getByText(/Still outstanding/)).toBeVisible();
   const history = await (
@@ -101,9 +101,9 @@ test("checked purchases are received once, leave the remainder outstanding and s
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: "Receipt check" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  await pressEnter(page.getByRole("button", { name: "Browse grocery drafts" }));
-  await pressEnter(page.getByRole("button", { name: /Open draft/ }));
-  const draft2 = page.getByLabel("Grocery draft");
+  await pressEnter(page.getByRole("button", { name: "Browse grocery lists" }));
+  await pressEnter(page.getByRole("button", { name: /Open list/ }));
+  const draft2 = page.getByLabel("Grocery list");
   await expect(
     draft2.getByText("Still outstanding · 1 package · 500 g"),
   ).toBeVisible();
@@ -170,13 +170,13 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
   await expect(readiness).toContainText("Need 473 ml");
   await expect(readiness).toContainText("Shortfall 473 ml");
   await pressEnter(
-    page.getByRole("button", { name: "Create or open grocery draft" }),
+    page.getByRole("button", { name: "Create or open grocery list" }),
   );
-  const draft = page.getByLabel("Grocery draft");
+  const draft = page.getByLabel("Grocery list");
   await expect(draft.getByText("Shortfall 473 ml")).toBeVisible();
   await draft.getByLabel("Mark for purchase").check();
-  await pressEnter(draft.getByRole("button", { name: "Save grocery draft" }));
-  await expect(draft.getByText("Grocery draft saved.")).toBeVisible();
+  await pressEnter(draft.getByRole("button", { name: "Save grocery list" }));
+  await expect(draft.getByText("Grocery list saved.")).toBeVisible();
   await expect(draft.getByLabel(/Amount received ml/)).toHaveValue("473");
   await expect(page.locator("body")).not.toContainText("/1000000");
   await draft.screenshot({ path: info.outputPath("draft.png") });

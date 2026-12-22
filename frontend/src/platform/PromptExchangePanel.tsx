@@ -304,7 +304,7 @@ export function PromptExchangePanel({
     : exchange.stale
       ? "The recipe changed after this prompt was exported. Your response is kept. Export a new prompt to use it."
       : exchange.state !== "validated" || !answered
-        ? "Check this response before opening its review."
+        ? "Check this response before opening a draft from it."
         : "";
 
   return (
@@ -464,7 +464,7 @@ export function PromptExchangePanel({
               disabled={!!whyNot}
               onClick={() => void run(openReview)}
             >
-              Open review
+              Open draft
             </button>
             {whyNot && <p>{whyNot}</p>}
             {!!checked?.errors.length && (
@@ -484,7 +484,8 @@ export function PromptExchangePanel({
             )}
             {checked?.valid && (
               <p role="status">
-                The response is valid. Open its review to check the amounts.
+                The response is valid. Open a draft from it to check the
+                amounts.
               </p>
             )}
             {!!checked?.restored?.length && (

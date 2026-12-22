@@ -134,9 +134,9 @@ test("joint stock choices and editable grocery packages survive reload", async (
   await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await pressEnter(
-    page.getByRole("button", { name: "Create or open grocery draft" }),
+    page.getByRole("button", { name: "Create or open grocery list" }),
   );
-  const draft = page.getByLabel("Grocery draft");
+  const draft = page.getByLabel("Grocery list");
   await expect(draft.getByText(/Shortfall 800 g/)).toBeVisible();
   await expect(draft.getByLabel("Package size (g)")).toHaveValue("500");
   await expect(draft.getByLabel("Package count")).toHaveValue("2");
@@ -144,14 +144,14 @@ test("joint stock choices and editable grocery packages survive reload", async (
   await draft.getByLabel("Package count").fill("1");
   await draft.getByLabel("Mark for purchase").check();
   await draft.getByLabel("Remember package size for this food").check();
-  await pressEnter(draft.getByRole("button", { name: "Save grocery draft" }));
-  await expect(draft.getByText("Grocery draft saved.")).toBeVisible();
+  await pressEnter(draft.getByRole("button", { name: "Save grocery list" }));
+  await expect(draft.getByText("Grocery list saved.")).toBeVisible();
   await page.reload();
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: "Stock check" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  await pressEnter(page.getByRole("button", { name: "Browse grocery drafts" }));
-  await pressEnter(page.getByRole("button", { name: /Open draft/ }));
+  await pressEnter(page.getByRole("button", { name: "Browse grocery lists" }));
+  await pressEnter(page.getByRole("button", { name: /Open list/ }));
   await expect(page.getByLabel("Package size (g)")).toHaveValue("1000");
   await expect(page.getByLabel("Mark for purchase")).toBeChecked();
   const stock = await request.get("/api/stock/history/food:flour", { headers });

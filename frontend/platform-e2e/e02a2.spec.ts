@@ -237,7 +237,7 @@ test.describe("phone", () => {
     await createCarbonara(request, token, "e02a2-kb");
     await openEngineering(page);
     await expect(
-      page.getByRole("region", { name: "Vertical stages" }),
+      page.getByRole("region", { name: "Vertical phases" }),
     ).toBeVisible();
     await saveScale2(page);
     await expect(
@@ -373,17 +373,17 @@ test.describe("phone", () => {
       });
     await page.getByRole("button", { name: "Vertical", exact: true }).tap();
     await expect(
-      page.getByRole("region", { name: "Vertical stages" }),
+      page.getByRole("region", { name: "Vertical phases" }),
     ).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(
-      page.getByRole("region", { name: "Vertical stages" }),
+      page.getByRole("region", { name: "Vertical phases" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     await expect(page.getByRole("table")).toBeVisible();
     await page.getByRole("button", { name: "Auto", exact: true }).tap();
     await expect(
-      page.getByRole("region", { name: "Vertical stages" }),
+      page.getByRole("region", { name: "Vertical phases" }),
     ).toBeVisible();
     if (shots)
       await page.screenshot({
@@ -414,7 +414,7 @@ test.describe("phone", () => {
     await createCarbonara(request, token, "e02a2-hidden");
     await openEngineering(page);
     await expect(
-      page.getByRole("region", { name: "Vertical stages" }),
+      page.getByRole("region", { name: "Vertical phases" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Sauce (2)" }).tap();
     await expect(
@@ -517,9 +517,9 @@ test.describe("phone", () => {
     });
     expect((await after.json()).revision_id).toBe(recipe.revision_id);
     await pressEnter(
-      page.getByRole("button", { name: "Create or open grocery draft" }),
+      page.getByRole("button", { name: "Create or open grocery list" }),
     );
-    const draft = page.getByLabel("Grocery draft");
+    const draft = page.getByLabel("Grocery list");
     await expect(draft).toBeVisible();
     await expect(draft).not.toContainText("Pasta water");
     await expect(draft).not.toContainText("Pancetta fat");
@@ -541,7 +541,7 @@ test.describe("phone", () => {
       ),
     ).toBe("32px");
     await expect(
-      page.getByRole("region", { name: "Vertical stages" }),
+      page.getByRole("region", { name: "Vertical phases" }),
     ).toBeVisible();
     if (shots)
       await page.screenshot({
@@ -607,7 +607,7 @@ test("desktop vertical override shows every action with inputs", async ({
   await openEngineering(page);
   await expect(page.getByRole("table")).toBeVisible();
   await pressEnter(page.getByRole("button", { name: "Vertical", exact: true }));
-  const region = page.getByRole("region", { name: "Vertical stages" });
+  const region = page.getByRole("region", { name: "Vertical phases" });
   await expect(region).toBeVisible();
   for (const label of [
     "Crisp pancetta",
@@ -728,7 +728,7 @@ test("rest instructions and waiting survive layout switches", async ({
   expect(created.status()).toBe(201);
   await openEngineering(page, "Pancakes");
   await expect(
-    page.getByRole("region", { name: "Vertical stages" }),
+    page.getByRole("region", { name: "Vertical phases" }),
   ).toContainText("Rest batter 5 minutes.");
   if (shots)
     await page.screenshot({
