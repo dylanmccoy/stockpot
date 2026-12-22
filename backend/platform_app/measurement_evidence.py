@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from platform_app import operations
 from platform_app.ingredient_models import Amount
 from platform_app.catalog_values import key
 from platform_app.persistence import encode, execute, uid
@@ -131,8 +132,6 @@ def recipe_candidates(connection, actor):
 
 
 def save_evidence(engine, actor, payload):
-    from platform_app.recipes import run_operation
-
     data = payload.model_dump(exclude={"operation_id"})
 
     def mutate(connection):
@@ -157,7 +156,7 @@ def save_evidence(engine, actor, payload):
             result=identity, choice="deliberate"))
         return result
 
-    return run_operation(engine, actor, payload.operation_id, "measurement.evidence", data, mutate)
+    return operations.run(engine, actor, payload.operation_id, "measurement.evidence", operations.sent(payload), mutate)
 
 
 def multiply(amount, factor, estimated=False):
@@ -460,8 +459,6 @@ def read_accounting(connection, actor):
 
 
 def save_accounting(engine, actor, payload):
-    from platform_app.recipes import run_operation
-
     data = payload.model_dump(exclude={"operation_id"})
     if not key(payload.food) or not payload.unit.strip():
         raise HTTPException(422, "Food and unit cannot be blank")
@@ -483,4 +480,4 @@ def save_accounting(engine, actor, payload):
                 "state": payload.state, "basis": payload.basis}))
         return data
 
-    return run_operation(engine, actor, payload.operation_id, "measurement.accounting", data, mutate)
+    return operations.run(engine, actor, payload.operation_id, "measurement.accounting", operations.sent(payload), mutate)

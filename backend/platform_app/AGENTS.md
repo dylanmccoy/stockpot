@@ -10,7 +10,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 
 | Requirement | Python modules | Tests |
 | --- | --- | --- |
-| [Sign-in and recipe saves](../../docs/platform/spec.md#capture-and-edit) | [`main`](main.py) (sign-in), [`recipe_routes`](recipe_routes.py), [`recipes`](recipes.py), [`persistence`](persistence.py), [`observations`](observations.py) | [P01](../tests/test_platform_p01.py) |
+| [Sign-in and recipe saves](../../docs/platform/spec.md#capture-and-edit) | [`main`](main.py) (sign-in), [`recipe_routes`](recipe_routes.py), [`recipes`](recipes.py), [`operations`](operations.py) (retries), [`persistence`](persistence.py), [`observations`](observations.py) | [P01](../tests/test_platform_p01.py), [operations](../tests/test_platform_operations.py) |
 | [History, forks and purge](../../docs/platform/spec.md#archive-and-restore) | [`recipe_routes`](recipe_routes.py), [`history`](history.py), [`recipes`](recipes.py) | [P06](../tests/test_platform_p06.py) |
 | [Schema and staged restore](../../docs/platform/architecture.md#persistence-and-integrity) | [`database`](database.py) (registry, startup), [`schema`](schema.py) (create, check), `<feature>_schema`, [`backup`](backup.py) | [F03](../tests/test_platform_f03.py), [every table](../tests/test_platform_persistence_contract.py), [P05](../tests/test_platform_p05.py), [P26](../tests/test_platform_p26.py) |
 | [Paste, URL and card review](../../docs/platform/import.md#from-noisy-html-to-a-draft) | [`import_routes`](import_routes.py), [`capture`](capture.py), [`public_url`](public_url.py), [`cards`](cards.py), [`imports`](imports.py) | [P02](../tests/test_platform_p02.py), [P03](../tests/test_platform_p03.py), [P04](../tests/test_platform_p04.py) |
@@ -66,7 +66,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 
 ## Boundaries
 
-- Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. In `write_transaction` check the operation receipt before stale versions, then write effects, observations and receipt on the same connection.
+- Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. Make every new write through [operations.run](operations.py), which checks the operation receipt before the feature checks stale versions and stores it with the effects and observations.
 - Give each new write route a sample in the [write contract](../tests/test_platform_write_contract.py).
 - Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Follow the [schema policy](../../docs/platform/implementation.md#schema-changes). Edit the feature's `*_schema` module, import a new one in `database.py`, register it once in `FEATURES` and prove fresh creation, populated restart and same-schema restore.
 - Store and release source bytes only through `keep_bytes`, `stored_bytes` and `release_bytes` in [imports.py](imports.py). A new table that names a blob must be counted there.

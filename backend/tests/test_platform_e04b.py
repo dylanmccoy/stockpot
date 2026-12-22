@@ -10,6 +10,7 @@ import pytest
 
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode
+from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import (fail_after_write, food, installation, platform, race_writes,  # noqa: F401
                                      recipe, restore_backup)
 from tests.test_platform_e04a2 import lasagna, promoted
@@ -661,9 +662,9 @@ def test_omitted_choices_keep_saved_ones_and_old_receipts(platform):
             "selections": {}, "checked": None}
     first = client.put(plan_url(meal), json=body)
     assert first.status_code == 200, first.text
-    # The fingerprint a save had before the field existed.
-    fingerprint = hashlib.sha256(encode(["cook_plan.save", meal["id"], {
-        key: value for key, value in body.items() if key != "checked"}]).encode()).hexdigest()
+    # Only the fields sent count, so a client that never heard of the field still replays.
+    fingerprint = fixtures.receipt_hash("cook_plan.save", {
+        key: value for key, value in body.items() if key != "operation_id"}, recipe_id=meal["id"])
     assert rows(platform, "SELECT payload_hash FROM operations WHERE operation_id='old'") == [(fingerprint,)]
     assert client.put(plan_url(meal), json=body).json() == first.json()
 

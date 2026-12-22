@@ -1,5 +1,5 @@
 """Recipe, revision history, link review and ingredient reading routes."""
-from fastapi import Depends, HTTPException
+from fastapi import Depends
 from pydantic import Field
 
 from platform_app import components
@@ -46,14 +46,10 @@ def install(app, authenticate, engine):
 
     @app.post("/api/recipes", status_code=201)
     def create_recipe(payload: Save, actor=Depends(authenticate)):
-        if payload.operation_id.startswith("internal:"):
-            raise HTTPException(422, "Reserved operation key")
         return save_recipe(engine, actor, payload)
 
     @app.put("/api/recipes/{recipe_id}")
     def edit_recipe(recipe_id: str, payload: Save, actor=Depends(authenticate)):
-        if payload.operation_id.startswith("internal:"):
-            raise HTTPException(422, "Reserved operation key")
         return save_recipe(engine, actor, payload, recipe_id)
 
     @app.get("/api/recipes/{recipe_id}/history")

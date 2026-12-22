@@ -18,7 +18,7 @@ from platform_app.imports import (capture, extract_document, fresh_copy, now, op
                                   read_import, record_url_failure)
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.recipes import Document, Save, StrictModel, latest_source, read_recipe, save_recipe
+from platform_app.recipes import Document, Save, StrictModel, latest_source, read_recipe, write_recipe
 from platform_app.stages import stop_import
 
 FIELDS = {
@@ -280,10 +280,9 @@ def merge(engine, actor, import_id, payload):
         taken = [field for field in FIELDS
                  if (payload.choices.get(field) or statuses[field]["default"]) == "incoming"]
         document = Document.model_validate(apply_fields(recipe["document"], fresh_copy(proposal["document"]), taken))
-        saved = save_recipe(engine, actor, Save(operation_id="merge:" + payload.operation_id, document=document,
-                                                base_revision=payload.base_revision,
-                                                reason="Applied source refresh"),
-                            recipe_id, connection=connection)
+        saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id, document=document,
+                                                     base_revision=payload.base_revision,
+                                                     reason="Applied source refresh"), recipe_id)
         execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
                 recipe=recipe_id, id=import_id)
         changed = saved["revision_id"] != recipe["revision_id"]

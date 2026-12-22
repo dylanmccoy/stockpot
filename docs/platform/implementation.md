@@ -199,14 +199,13 @@ To add another action in the same feature, keep both entry points unchanged.
    once with the app, authenticator and engine. Add the sibling route there.
    Use `Depends(authenticate)` and pass the actor and engine to the feature.
 2. **Write** · Follow [save_evidence](../../backend/platform_app/measurement_evidence.py).
-   Validate the request and pass its fields without `operation_id` to
-   [recipes.run_operation](../../backend/platform_app/recipes.py). Give the
-   action a stable name. The helper hashes the encoded action and validated
-   fields, checks the actor's key (including lifecycle collisions) and returns
-   the saved response on replay. Only a new operation runs `mutate(connection)`.
-   Check ownership and mutable state there, write the change, record the
-   deliberate observation and return the result. The helper stores that
-   result on the same connection. Only `write_transaction` commits.
+   Call [operations.run](../../backend/platform_app/operations.py) with a stable
+   action name and `operations.sent(payload, recipe_id=recipe_id)`, naming each
+   record from the URL. It refuses reserved keys, returns the saved response to
+   the same request and refuses a key used for anything else. Only a new
+   operation runs `change(connection)`. Check ownership and mutable state there,
+   write the change, record the deliberate observation and return the result.
+   `run` stores that result on the same connection and commits.
 3. **Browser** · [RecipePage](../../frontend/src/platform/RecipePage.tsx) mounts
    [MeasurementPanel](../../frontend/src/platform/MeasurementPanel.tsx) once
    per recipe and revision. Add a sibling form in
@@ -216,9 +215,21 @@ To add another action in the same feature, keep both entry points unchanged.
    It adds the key and keeps it until the server accepts or refuses the save.
    Report a subsequent refresh failure separately from the save.
 
-Use this helper only for the actor-scoped `operations` format keyed by action
-and validated fields. Preserve existing fingerprints, other receipt stores
-and meal completion keys. See the [retry and rollback tests](../../backend/tests/test_platform_f05.py).
+Every new write uses `operations.run`. Rules for operation receipts:
+
+- The same request means the same action, URL records and fields the client
+  **sent**. A field added later needs no special case.
+- A save made inside another write calls `write_recipe` or `persist_document`
+  with that write's key. It stores no receipt of its own.
+- Work done before the transaction, such as reading a file, looks for a saved
+  response first with `operations.prior`.
+- Catalog, stock, groceries, imports, learning and recipe history still keep
+  their own stores. They [move next](../../.scratch/operation-receipts/spec.md#rollout).
+  Meal completion keys stay separate.
+
+See the [module tests](../../backend/tests/test_platform_operations.py), the
+[write contract](../../backend/tests/test_platform_write_contract.py) and the
+[retry and rollback tests](../../backend/tests/test_platform_f05.py).
 
 ### Schema changes
 

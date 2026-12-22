@@ -1,6 +1,6 @@
 # One request module for platform panels
 
-Status: active · Agreed with Dylan 2026-12-22 · Scope `frontend/src/platform/`
+Status: done 2026-12-22 · Agreed with Dylan 2026-12-22 · Scope `frontend/src/platform/`
 
 Platform panels each hand-write how they send requests, and the copies disagree on
 retries, double submits and expired sign-in. One module, `usePanelRequest`, will own

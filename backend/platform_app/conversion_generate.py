@@ -15,7 +15,7 @@ from uuid import NAMESPACE_URL, uuid5
 from fastapi import HTTPException
 from pydantic import Field, ValidationError
 
-from platform_app import conversion, conversion_jobs, owned_jobs, owner_work, queue_client
+from platform_app import conversion, conversion_jobs, operations, owned_jobs, owner_work, queue_client
 from platform_app.amount_evidence import MARKER
 from platform_app.conversion_jobs import OWNER, RUNNING, STOPPABLE, TASK
 from platform_app.conversion_transfer import merge
@@ -155,7 +155,8 @@ def request(engine, actor, conversion_id, payload, provider):
                             row["base_revision"])
         return conversion.read(connection, actor, conversion_id)
 
-    return conversion._retryable(engine, actor, payload, ["conversion.generate", conversion_id], action)
+    return operations.run(engine, actor, payload.operation_id, "conversion.generate",
+                          operations.sent(payload, conversion_id=conversion_id), action)
 
 
 def _enqueue(connection, actor, row, source, job):
@@ -196,7 +197,8 @@ def cancel(engine, actor, conversion_id, payload):
                             row["base_revision"])
         return conversion.read(connection, actor, conversion_id)
 
-    return conversion._retryable(engine, actor, payload, ["conversion.generate.cancel", conversion_id], action)
+    return operations.run(engine, actor, payload.operation_id, "conversion.generate.cancel",
+                          operations.sent(payload, conversion_id=conversion_id), action)
 
 
 def local(engine, actor, conversion_id, provider):

@@ -20,10 +20,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import evaluation, evaluation_queue, evaluation_workflows as workflows, owned_jobs
-from platform_app.database import read_transaction, write_transaction
+from platform_app import evaluation, evaluation_queue, evaluation_workflows as workflows, operations, owned_jobs
+from platform_app.database import one, read_transaction, write_transaction
 from platform_app.persistence import encode, execute, uid
-from platform_app.recipes import one, run_operation
 
 BACKEND = Path(__file__).resolve().parents[1]
 # The only replayable datasets. All of them are synthetic fixtures.
@@ -219,7 +218,7 @@ def start(engine, actor, payload):
         reserved.append(run_id)
         return {"run_id": run_id}
 
-    result = run_operation(engine, actor, payload.operation_id, "evaluation.run", selection, mutate)
+    result = operations.run(engine, actor, payload.operation_id, "evaluation.run", operations.sent(payload), mutate)
     if reserved:  # The reservation committed, and no other request launches it.
         finish(engine, result["run_id"], **_replay(result["run_id"], payload.baseline, frozen))
     return result
@@ -271,7 +270,7 @@ def start_live(engine, actor, payload, provider):
             connection, actor, manifest=manifest, cases=cases,
             settings={**settings, "priority": provider.priority})}
 
-    return run_operation(engine, actor, payload.operation_id, "evaluation.live", selection, mutate)
+    return operations.run(engine, actor, payload.operation_id, "evaluation.live", operations.sent(payload), mutate)
 
 
 def _summary(row):
@@ -423,15 +422,16 @@ def install(app, authenticate, engine, provider, worker_status):
 
     @app.post("/api/evaluation-runs/{run_id}/cancel")
     def cancel_evaluation_run(run_id: str, payload: CancelRequest, actor=Depends(authenticate)):
-        return run_operation(engine, actor, payload.operation_id, "evaluation.cancel", {"run_id": run_id},
-                             lambda connection: evaluation_queue.cancel(connection, actor, run_id))
+        return operations.run(engine, actor, payload.operation_id, "evaluation.cancel",
+                              operations.sent(payload, run_id=run_id),
+                              lambda connection: evaluation_queue.cancel(connection, actor, run_id))
 
     @app.post("/api/evaluation-runs/{run_id}/resolve")
     def resolve_evaluation_attempt(run_id: str, payload: ResolveRequest, actor=Depends(authenticate)):
-        decision = {"run_id": run_id, "attempt_id": payload.attempt_id, "action": payload.action}
-        return run_operation(engine, actor, payload.operation_id, "evaluation.resolve", decision,
-                             lambda connection: evaluation_queue.resolve(
-                                 connection, actor, run_id, payload.attempt_id, payload.action))
+        return operations.run(engine, actor, payload.operation_id, "evaluation.resolve",
+                              operations.sent(payload, run_id=run_id),
+                              lambda connection: evaluation_queue.resolve(
+                                  connection, actor, run_id, payload.attempt_id, payload.action))
 
     @app.get("/api/evaluation-runs/{run_id}")
     def evaluation_run(run_id: str, compare_to: str | None = Query(default=None, max_length=128),

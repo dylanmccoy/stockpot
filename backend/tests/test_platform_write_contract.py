@@ -2,7 +2,7 @@
 
 A route that takes `operation_id` needs a sample below. From it the test requires that a
 retry returns the first response and writes nothing, that reusing the key with any other
-input is refused, and that signed-out and other-household callers change nothing. Any other
+input is refused, that a key reserved for the server is refused, and that signed-out and other-household callers change nothing. Any other
 write route is listed in `UNKEYED` with the reason it needs no key.
 """
 from contextlib import closing
@@ -51,6 +51,9 @@ UNKEYED = {
     "POST /api/image-sources": "the key is the X-Operation-Key header, covered by E03B1",
     "DELETE /api/imports/{import_id}": "the key is the X-Operation-Key header, covered by P02",
 }
+# These still keep their own receipts, so they take any key until they move to `operations.run`.
+OWN_RECEIPTS = ("/api/catalog", "/api/stock", "/api/groceries", "/api/learning", "/api/imports",
+                "/api/recipes/{recipe_id}/refresh", "/api/recipes/{recipe_id}/cook-plan/groceries", "/api/preferences/trusted-estimates")
 SAMPLES = {}
 # Imports queue a check only with a provider. The worker calls it, so nothing listens here.
 PROVIDER = Provider("http://127.0.0.1:9")
@@ -801,6 +804,11 @@ def test_retryable_write_contract(installed, spec, route):
     if values:
         assert installed.bob.request(method, url, json=body).status_code == 404
     assert installed.dump() == start
+
+    if not path.startswith(OWN_RECEIPTS):
+        reserved = installed.alice.request(method, url, json={**body, "operation_id": "internal:key"})
+        assert (reserved.status_code, reserved.json()) == (422, {"detail": "Reserved operation key"})
+        assert installed.dump() == start
 
     first = installed.alice.request(method, url, json=body)
     assert first.is_success, first.text

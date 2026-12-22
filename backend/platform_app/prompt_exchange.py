@@ -10,13 +10,13 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import re
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 from fastapi import HTTPException
 from pydantic import Field
 import yaml
 
-from platform_app import components
+from platform_app import components, operations
 from platform_app.amount_evidence import MARKER
 from platform_app.conversion import ENGINEERING_VERSION, response_digest, response_errors
 from platform_app.database import one, read_transaction, write_transaction
@@ -33,7 +33,6 @@ from platform_app.recipes import (
     StrictModel,
     encode,
     execute,
-    lookup_operation,
     persist_document,
     read_recipe,
     uid,
@@ -473,35 +472,8 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _run_exchange_op(
-    engine,
-    actor,
-    operation_id: str,
-    fingerprint_payload: dict[str, Any],
-    action_fn: Callable[[Any], dict[str, Any]],
-) -> dict[str, Any]:
-    if operation_id.startswith("internal:"):
-        raise HTTPException(422, "Reserved operation key")
-    fingerprint = hashlib.sha256(encode(fingerprint_payload).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        cached = lookup_operation(connection, actor, operation_id, fingerprint)
-        if cached is not None:
-            return cached
-        result = action_fn(connection, fingerprint)
-        execute(
-            connection,
-            """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :operation, :hash, :response)""",
-            actor=actor["id"],
-            operation=operation_id,
-            hash=fingerprint,
-            response=encode(result),
-        )
-        return result
-
-
 def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportRequest) -> dict[str, Any]:
-    def action(connection, _fp):
+    def action(connection):
         current = read_recipe(connection, actor, recipe_id)
         if current.get("archived"):
             raise HTTPException(409, "Restore the archived recipe before exporting an edit prompt")
@@ -550,13 +522,8 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
         )
         return {**_format_exchange(connection, _read_exchange(connection, actor, exchange_id), current["revision_id"]), **preview}
 
-    return _run_exchange_op(
-        engine,
-        actor,
-        payload.operation_id,
-        {"action": "prompt_exchange.export", "recipe_id": recipe_id, **payload.model_dump(exclude_none=True)},
-        action,
-    )
+    return operations.run(engine, actor, payload.operation_id, "prompt_exchange.export",
+                          operations.sent(payload, recipe_id=recipe_id), action)
 
 
 def get_exchange(engine, actor, exchange_id: str) -> dict[str, Any]:
@@ -697,7 +664,7 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
 
 
 def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRequest) -> dict[str, Any]:
-    def action(connection, _fp):
+    def action(connection):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
         _require_unheld(connection, exchange_id)
@@ -722,9 +689,7 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRe
             current,
             normalized,
             payload.operation_id,
-            "",
             action="recipe.prompt_exchange_approved",
-            record_operation=False,
         )
         timestamp = _now_iso()
         execute(
@@ -756,17 +721,12 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRe
             "exchange": _format_exchange(connection, _read_exchange(connection, actor, exchange_id), saved["revision_id"]),
         }
 
-    return _run_exchange_op(
-        engine,
-        actor,
-        payload.operation_id,
-        {"action": "prompt_exchange.approve", "exchange_id": exchange_id, **payload.model_dump()},
-        action,
-    )
+    return operations.run(engine, actor, payload.operation_id, "prompt_exchange.approve",
+                          operations.sent(payload, exchange_id=exchange_id), action)
 
 
 def reject_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequest) -> dict[str, Any]:
-    def action(connection, _fp):
+    def action(connection):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
         _require_unheld(connection, exchange_id)
@@ -803,17 +763,12 @@ def reject_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
         )
         return _format_exchange(connection, _read_exchange(connection, actor, exchange_id), current["revision_id"])
 
-    return _run_exchange_op(
-        engine,
-        actor,
-        payload.operation_id,
-        {"action": "prompt_exchange.reject", "exchange_id": exchange_id, **payload.model_dump()},
-        action,
-    )
+    return operations.run(engine, actor, payload.operation_id, "prompt_exchange.reject",
+                          operations.sent(payload, exchange_id=exchange_id), action)
 
 
 def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequest) -> dict[str, Any]:
-    def action(connection, _fp):
+    def action(connection):
         row = _read_exchange(connection, actor, exchange_id)
         current = read_recipe(connection, actor, row["recipe_id"])
         _require_unheld(connection, exchange_id)
@@ -848,10 +803,5 @@ def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
         )
         return _format_exchange(connection, _read_exchange(connection, actor, exchange_id), current["revision_id"])
 
-    return _run_exchange_op(
-        engine,
-        actor,
-        payload.operation_id,
-        {"action": "prompt_exchange.cancel", "exchange_id": exchange_id, **payload.model_dump()},
-        action,
-    )
+    return operations.run(engine, actor, payload.operation_id, "prompt_exchange.cancel",
+                          operations.sent(payload, exchange_id=exchange_id), action)

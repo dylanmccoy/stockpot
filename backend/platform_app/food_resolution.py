@@ -15,14 +15,14 @@ from typing import Annotated, Literal
 from fastapi import Depends, HTTPException
 from pydantic import Field, field_validator
 
-from platform_app import catalog, owned_jobs, owner_work, span_resolution
+from platform_app import catalog, operations, owned_jobs, owner_work, span_resolution
 from platform_app.catalog_values import key
 from platform_app.database import one, read_transaction
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, UNITS, VERSION as PARSER_VERSION, WORDS,
                                             interpret)
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
-    promote_group_labels, read_recipe, run_operation, uid)
+    promote_group_labels, read_recipe, uid)
 
 OWNER = "food_proposal"
 TASK = "food-rank"
@@ -63,13 +63,6 @@ PROMPT = (
 
 class Write(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
-
-    @field_validator("operation_id")
-    @classmethod
-    def unreserved(cls, value):
-        if value.startswith("internal:"):
-            raise ValueError("Reserved operation key")
-        return value
 
 
 class Position(StrictModel):
@@ -631,10 +624,8 @@ def create(engine, actor, recipe_id, payload, provider):
         _event(connection, actor, payload.operation_id, "requested", row)
         return _view(connection, actor, row, provider)
 
-    # A field added after a key was first used must not change its fingerprint.
-    unused = {"operation_id", *({"task"} if payload.task == TASK else ())}
-    return run_operation(engine, actor, payload.operation_id, "food_proposal.create",
-                         {"recipe_id": recipe_id, **payload.model_dump(exclude=unused)}, mutate)
+    return operations.run(engine, actor, payload.operation_id, "food_proposal.create",
+                          operations.sent(payload, recipe_id=recipe_id), mutate)
 
 
 def rank(engine, actor, proposal_id, payload, provider):
@@ -657,8 +648,8 @@ def rank(engine, actor, proposal_id, payload, provider):
         _event(connection, actor, payload.operation_id, "rank_requested", row)
         return _view(connection, actor, row, provider)
 
-    return run_operation(engine, actor, payload.operation_id, "food_proposal.rank",
-                         {"proposal_id": proposal_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
+    return operations.run(engine, actor, payload.operation_id, "food_proposal.rank",
+                          operations.sent(payload, proposal_id=proposal_id), mutate)
 
 
 def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
@@ -720,16 +711,16 @@ def approve(engine, actor, proposal_id, payload, provider):
         document = _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked)
         saved = persist_document(
             connection, actor, recipe["id"], recipe,
-            normalize(Document.model_validate(document), recipe["document"]), payload.operation_id, "",
-            action="recipe.saved", record_operation=False,
+            normalize(Document.model_validate(document), recipe["document"]), payload.operation_id,
+            action="recipe.saved",
             reason=f"Food chosen {'from ranking' if origin == 'ranked' else 'by hand'}: {name}"[:500])
         _close(connection, row, "approved", applied_revision=saved["revision_id"], decision={
             "food_id": food_id, "name": name, "match": kind, "relation_id": relation["id"] if relation else None,
             "origin": origin, "rank": ranked.index(food_id) + 1 if origin == "ranked" else None})
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
-    return run_operation(engine, actor, payload.operation_id, "food_proposal.approve",
-                         {"proposal_id": proposal_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
+    return operations.run(engine, actor, payload.operation_id, "food_proposal.approve",
+                          operations.sent(payload, proposal_id=proposal_id), mutate)
 
 
 def retry_term(engine, actor, proposal_id, payload, provider):
@@ -752,8 +743,8 @@ def retry_term(engine, actor, proposal_id, payload, provider):
         _event(connection, actor, payload.operation_id, "term_retried", row)
         return _view(connection, actor, row, provider)
 
-    return run_operation(engine, actor, payload.operation_id, "food_proposal.retry_term",
-                         {"proposal_id": proposal_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
+    return operations.run(engine, actor, payload.operation_id, "food_proposal.retry_term",
+                          operations.sent(payload, proposal_id=proposal_id), mutate)
 
 
 def approve_terms(engine, actor, proposal_id, payload, provider):
@@ -773,14 +764,14 @@ def approve_terms(engine, actor, proposal_id, payload, provider):
             line["interpretation"] = interpretation
             saved = persist_document(
                 connection, actor, recipe["id"], recipe,
-                normalize(Document.model_validate(document), recipe["document"]), payload.operation_id, "",
-                action="recipe.saved", record_operation=False, reason=f"Measurement reviewed: {wording}"[:500])
+                normalize(Document.model_validate(document), recipe["document"]), payload.operation_id,
+                action="recipe.saved", reason=f"Measurement reviewed: {wording}"[:500])
         _close(connection, row, "approved", decision=decision, applied_revision=saved["revision_id"])
         _event(connection, actor, payload.operation_id, "terms_approved", row)
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
-    return run_operation(engine, actor, payload.operation_id, "food_proposal.approve_terms",
-                         {"proposal_id": proposal_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
+    return operations.run(engine, actor, payload.operation_id, "food_proposal.approve_terms",
+                          operations.sent(payload, proposal_id=proposal_id), mutate)
 
 
 def cancel(engine, actor, proposal_id, payload, provider):
@@ -790,8 +781,8 @@ def cancel(engine, actor, proposal_id, payload, provider):
         _event(connection, actor, payload.operation_id, "cancelled", row)
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
-    return run_operation(engine, actor, payload.operation_id, "food_proposal.cancel",
-                         {"proposal_id": proposal_id}, mutate)
+    return operations.run(engine, actor, payload.operation_id, "food_proposal.cancel",
+                          operations.sent(payload, proposal_id=proposal_id), mutate)
 
 
 def forget_recipe(connection, household, recipe_id):

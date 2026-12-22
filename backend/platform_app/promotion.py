@@ -12,11 +12,11 @@ from typing import NamedTuple
 from fastapi import Depends, HTTPException
 from pydantic import Field, ValidationError, field_validator
 
-from platform_app import components
+from platform_app import components, operations
 from platform_app.database import read_transaction
 from platform_app.engineering import resolved_inputs
 from platform_app.recipes import (Document, StrictModel, encode, normalize, persist_document, read_recipe,
-                                  reidentify, run_operation, uid)
+                                  reidentify, uid)
 
 class Output(components.ComponentModel):
     """What one batch of the child makes. No yield means the amount is unknown."""
@@ -272,9 +272,6 @@ def preview(connection, actor, recipe_id, selection):
 
 def promote(engine, actor, recipe_id, payload):
     """Save the child and then the parent that links it, under one receipt."""
-    if payload.operation_id.startswith("internal:"):
-        raise HTTPException(422, "Reserved operation key")
-
     def mutate(connection):
         current = _head(connection, actor, recipe_id, payload.base_revision)
         moved = split(current["document"], payload)
@@ -287,8 +284,8 @@ def promote(engine, actor, recipe_id, payload):
             return "temp:" + uid()
 
         def save(identity, previous, document, action, reason=None):
-            return persist_document(connection, actor, identity, previous, document, payload.operation_id, "",
-                                    action, reason=reason, record_operation=False, copied=True)
+            return persist_document(connection, actor, identity, previous, document, payload.operation_id,
+                                    action, reason=reason, copied=True)
 
         child_id = uid()
         child = save(child_id, None, _normalized(_child(moved, payload, temp, uid), None), "recipe.promoted",
@@ -301,8 +298,8 @@ def promote(engine, actor, recipe_id, payload):
                 "child_revision_id": child["revision_id"], "output_id": output_id,
                 "use_ids": [use["id"] for use in saved["document"]["components"][-len(uses):]]}
 
-    return run_operation(engine, actor, payload.operation_id, "promote_group",
-                         {"recipe_id": recipe_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
+    return operations.run(engine, actor, payload.operation_id, "promote_group",
+                          operations.sent(payload, recipe_id=recipe_id), mutate)
 
 
 def install(app, authenticate, engine):

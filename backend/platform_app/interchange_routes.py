@@ -1,17 +1,16 @@
 """YAML and JSON recipe export, preview, import and edit routes."""
-import hashlib
 from typing import Literal
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
-from platform_app import components
-from platform_app.database import read_transaction, write_transaction
+from platform_app import components, operations
+from platform_app.database import read_transaction
 from platform_app.interchange import (
     InterchangeError, broken_links, export_document, parse_interchange, remap_for_import,
     summarize_import, validate_for_edit,
 )
-from platform_app.recipes import StrictModel, encode, lookup_operation, persist_document, read_recipe, uid
+from platform_app.recipes import StrictModel, persist_document, read_recipe, uid
 
 
 class InterchangePreview(StrictModel):
@@ -106,32 +105,21 @@ def install(app, authenticate, engine):
 
     @app.post("/api/interchange/import", status_code=201)
     def import_interchange(payload: InterchangeImport, actor=Depends(authenticate)):
-        if payload.operation_id.startswith("internal:"):
-            raise HTTPException(422, "Reserved operation key")
-        fingerprint = hashlib.sha256(encode({"action": "import", **payload.model_dump()}).encode()).hexdigest()
-        with write_transaction(engine) as connection:
-            cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-            if cached is not None:
-                return cached
+        def change(connection):
             try:
                 doc = parse_interchange(payload.format, payload.content)
             except InterchangeError as exc:
                 raise HTTPException(422, {"message": exc.errors[0]["message"], "errors": exc.errors}) from exc
             normalized, _ = remap_for_import(doc)
-            return persist_document(
-                connection, actor, uid(), None, normalized,
-                payload.operation_id, fingerprint, action="recipe.imported",
-            )
+            return persist_document(connection, actor, uid(), None, normalized, payload.operation_id,
+                                    action="recipe.imported")
+
+        return operations.run(engine, actor, payload.operation_id, "interchange.import",
+                              operations.sent(payload), change)
 
     @app.put("/api/recipes/{recipe_id}/interchange")
     def edit_recipe_interchange(recipe_id: str, payload: InterchangeEdit, actor=Depends(authenticate)):
-        if payload.operation_id.startswith("internal:"):
-            raise HTTPException(422, "Reserved operation key")
-        fingerprint = hashlib.sha256(encode({"action": "edit_interchange", "recipe_id": recipe_id, **payload.model_dump()}).encode()).hexdigest()
-        with write_transaction(engine) as connection:
-            cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-            if cached is not None:
-                return cached
+        def change(connection):
             current = read_recipe(connection, actor, recipe_id)
             if current.get("archived"):
                 raise HTTPException(409, "Restore the archived recipe before editing")
@@ -142,7 +130,8 @@ def install(app, authenticate, engine):
                 normalized, _ = validate_for_edit(doc, current["document"])
             except InterchangeError as exc:
                 raise HTTPException(422, {"message": exc.errors[0]["message"], "errors": exc.errors}) from exc
-            return persist_document(
-                connection, actor, recipe_id, current, normalized,
-                payload.operation_id, fingerprint, action="recipe.interchange_saved",
-            )
+            return persist_document(connection, actor, recipe_id, current, normalized, payload.operation_id,
+                                    action="recipe.interchange_saved")
+
+        return operations.run(engine, actor, payload.operation_id, "interchange.edit",
+                              operations.sent(payload, recipe_id=recipe_id), change)
