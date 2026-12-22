@@ -185,7 +185,7 @@ def test_retry_keeps_earlier_attempts(client, auth, queue, clock, worker):
 
 def test_unreachable_queue_waits_then_submits(client, auth, queue, clock, app):
     draft = capture(client, auth)
-    down = Worker(app.state.engine, Provider("http://127.0.0.1:1"), clock=clock)
+    down = Worker(app.state.engine, Provider("http://127.0.0.1:1", timeout=0.2), clock=clock)
     drain(down, clock, 3)
     stage = stage_of(client, auth, draft)
     assert (stage["state"], stage["problem"]) == ("waiting", "queue_unreachable")
@@ -459,7 +459,7 @@ def test_cancel_retries_until_queue_reachable(app, client, auth, queue, clock, w
     draft = capture(client, auth)
     drain(worker, clock)
     cancel(client, auth, draft, stage_of(client, auth, draft)["id"])
-    drain(Worker(app.state.engine, Provider("http://127.0.0.1:1"), clock=clock), clock, 3)
+    drain(Worker(app.state.engine, Provider("http://127.0.0.1:1", timeout=0.2), clock=clock), clock, 3)
     assert stage_of(client, auth, draft)["remote_cancel"] == "requested"
     drain(worker, clock)
     assert stage_of(client, auth, draft)["remote_cancel"] == "confirmed"

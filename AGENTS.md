@@ -31,7 +31,7 @@ All backend commands run from `backend/`; all frontend commands from `frontend/`
 | --- | --- |
 | Install backend deps | `uv sync` |
 | Run backend (dev) | `uv run uvicorn app.main:app --reload` (serves on :8000, OpenAPI at `/docs`) |
-| Run all backend tests | `uv run pytest` |
+| Run all backend tests | `uv run pytest -n 4 --dist worksteal` (4 parallel workers; drop both flags to debug with `-s` or `--pdb`) |
 | Run one backend test | `uv run pytest tests/test_recipes.py::test_create_and_list_recipe` |
 | Lint backend | `uv run ruff check` (mistakes only; rules in `pyproject.toml`) |
 | Add a backend dep | `uv add <pkg>` (runtime) / `uv add --dev <pkg>` (dev) |

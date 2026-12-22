@@ -65,6 +65,17 @@ def _free_port() -> str:
 PORT = _free_port()
 
 
+def _refresh_port(port: str) -> None:
+    """Bind and release `port` just before a test uses it.
+
+    WSL with mirrored networking refuses a connection to a recently bound port,
+    but leaves one to any other closed port hanging. `control.sh start` checks
+    its port that way, and in a long run these ports were chosen minutes ago."""
+    with socket.socket() as probe, contextlib.suppress(OSError):
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        probe.bind(("127.0.0.1", int(port)))
+
+
 def _recipe_row(title: str) -> dict:
     """Column values for one `recipes` row with the given title."""
     now = datetime.now(timezone.utc)
@@ -144,6 +155,7 @@ def deploy_env_fixture(tmp_path: Path):
     """A disposable deployment layout: data/backup/runtime dirs and a stub build
     under `tmp_path`, the real repo as the checkout. Yields the env dict; always
     stops any server the test started."""
+    _refresh_port(PORT)
     data_dir = tmp_path / "data"
     env = {
         **os.environ,
@@ -1339,6 +1351,7 @@ def supervise_env_fixture(deploy_env):
     """`deploy_env` on its own port and with a snappy supervision cadence, so
     restart assertions neither wait on the production 3s poll nor share PORT
     with the other deployment tests."""
+    _refresh_port(SUPERVISE_PORT)
     return {
         **deploy_env,
         "RECIPE_DEPLOY_PORT": SUPERVISE_PORT,

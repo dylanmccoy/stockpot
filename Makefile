@@ -19,8 +19,8 @@ lint-frontend: ## Lint TypeScript/JavaScript with Google TypeScript Style
 
 test: test-backend test-frontend ## Run all tests
 
-test-backend: ## Run backend tests (pytest)
-	cd backend && uv run pytest
+test-backend: ## Run backend tests (pytest, 4 workers)
+	cd backend && uv run pytest -n 4 --dist worksteal
 
 test-frontend: ## Run frontend tests (vitest, one-shot)
 	cd frontend && npm run test:run
