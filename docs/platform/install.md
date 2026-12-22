@@ -94,7 +94,7 @@ deploy/platform-worker.sh stop   --root "$STOCKPOT_R01A"
 | any | A process is not shown to be this installation's. It is not signalled | 1 |
 
 `status` shows the supervisor, the worker parent and child, the heartbeat, replaced parents and the
-current restart delay.
+current restart delay. While a lost parent’s group is being ended the worker reads `ending`.
 
 | Lost | What happens |
 | --- | --- |
