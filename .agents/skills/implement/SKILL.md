@@ -13,7 +13,8 @@ except that nothing relaxes the [gates](#gates).
 | Independent review | /mattpocock-skills:code-review | $code-review |
 | Spec reviewer | opus high | gpt-6.2-sol high |
 | Standards reviewer | sonnet high | gpt-6.2-sol high |
-| Second failed fix on one error | opus high | gpt-6.2-sol high |
+| Attack before review | sonnet high | gpt-6.2-sol high |
+| Second failed fix on one error, or a fix that adds a blocking bug | opus high | gpt-6.2-sol high |
 | Blocking findings after two review rounds | fresh opus high | fresh gpt-6.3-astra high |
 
 Use the named review skill, never the built-in review command. For other skills
@@ -50,7 +51,7 @@ instead of repeating their checks by hand. Options and exit codes are in
 | After the criteria commit | `draft <ID>` |
 | After ticket edits | `criteria <ID>` |
 | Before each review round | `preflight <ID>` |
-| Finishing | `ready <ID> --reviewed <sha> --mark` |
+| Finishing | `ready <ID> --reviewed <sha> --mark --wait` |
 
 If a command is wrong or unavailable, say so and do that step by hand.
 
@@ -68,6 +69,10 @@ If a command is wrong or unavailable, say so and do that step by hand.
    as the **criteria commit**. Run `draft` before any code, so
    parallel tickets can see which schema modules it touches. Continue without approval.
    The roadmap lists tickets that started before this rule.
+4. Keep `progress.md` at the path `start` prints, in under 20 lines. Record
+   decisions, criteria done, the current step, failing tests with the fixes
+   tried, and the next action. Update it after each group of criteria and before a
+   review or a long test run. Read it first after a compaction, a usage limit or a restart.
 
 ## Plan and implement
 
@@ -109,7 +114,18 @@ If a command is wrong or unavailable, say so and do that step by hand.
    Keep summaries, failures and retry results. Never weaken checks. Repeat
    applicable verification after substantive fixes. Reuse evidence for
    unchanged code.
-3. Once implementation and checks pass, record the evidence, commit and run
+3. Only if the branch adds or changes concurrent writes, merging of saved state,
+   recovery or process control, dispatch the attack agent once before the first
+   review. Skip it for every other ticket and never repeat it. Give it the
+   ticket, the diff and the
+   [attack brief](../stockpot-implement/briefs/attack.md), not your reasoning.
+   Write each credible scenario as a test. Fix the ones that fail, keep the
+   tests that protect a rule and drop the rest.
+4. For visual criteria, save screenshots under `frontend/shots/`. Playwright
+   empties `test-results/` on every run. List each visual criterion with its
+   file, and check that every file exists and shows the required width, text size
+   and state. Give reviewers that list.
+5. Once implementation and checks pass, record the evidence, commit and run
    `preflight <ID>`. Never dispatch a reviewer while it fails. Then run the review
    skill with two fresh, parallel reviewers on the same diff.
    - Spec audits every criterion and its evidence. Give it the output of
@@ -124,13 +140,15 @@ If a command is wrong or unavailable, say so and do that step by hand.
      adds or worsens and broken documented rules block. Style opinions and
      code smells are notes. Notes are optional. Pre-existing bugs follow the
      logging rule above.
-4. Fix blocking findings in a batch, reverify and run `preflight` again. Dispute one
+6. Fix blocking findings in a batch, reverify and run `preflight` again. If a fix
+   adds a new blocking bug, stop patching. Get a root-cause diagnosis from the agent
+   in the table and reconsider the design before the next edit. Dispute a finding
    by giving the reviewer evidence. Return every fix commit to the same reviewers. If one is
    unavailable, give a fresh reviewer the diff and prior findings. Repeat both
    full reviews only after substantial changes. Skip review of
    docs-only tracker or typo updates. Format code before review, since `ready`
    counts any later change outside docs/ as unreviewed.
-5. If blocking findings survive two rounds, replace the unresolved review with
+7. If blocking findings survive two rounds, replace the unresolved review with
    a fresh agent from the last row. Give it the diff, failing evidence and
    prior findings. Obtain a root-cause diagnosis before editing, then have
    that agent verify the fix.
@@ -142,16 +160,17 @@ If a command is wrong or unavailable, say so and do that step by hand.
   review results, downstream handoffs and links to followups.md entries.
   Commit the ticket and register with the work. Keep the roadmap and graph
   accurate. Only a merged PR unlocks dependents.
-- Fetch origin again. Incorporate base changes, use resolving-merge-conflicts
-  if needed and reverify affected behavior. Return conflict resolutions that
-  change behavior to the reviewers. Use --force-with-lease only for a
-  rewritten ticket branch.
+- Bring in main with the [refresh-pr](../refresh-pr/SKILL.md) steps. Return
+  conflict resolutions that change behavior to the reviewers. Use
+  --force-with-lease only for a rewritten ticket branch.
 - Push and use the pr skill to update the draft PR. Keep the title `draft` gave
   it, so the merge is recorded on main. While it is a draft, list its unmet
   criteria and open blocking findings first in the body and keep working.
-- Once both reviewers clear a commit and CI finishes, run `ready` with that
-  commit’s SHA. It checks every [gate](#gates) except the reviewers’ judgment
-  and marks the PR ready. Fix what it reports. Never mark the PR ready another
+- Once both reviewers clear a commit, push and run `ready` with that commit’s
+  SHA, `--mark` and `--wait`. It checks every [gate](#gates) except the
+  reviewers’ judgment, waits up to 45 minutes for CI and marks the PR ready. Run
+  it in the background if the host wakes you when it ends. Otherwise give it a
+  50-minute timeout. Never write your own CI watcher. Fix what it reports. Never mark the PR ready another
   way. Return it to draft and resume work if a gate stops holding. Never merge
   or bypass checks.
 - Start the final report with **finished** (ready PR) or **not finished** and

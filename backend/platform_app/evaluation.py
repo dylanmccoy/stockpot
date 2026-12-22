@@ -606,6 +606,29 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def exclusion_reason(case: dict[str, Any], *, sealed: bool = False) -> str | None:
+    """Why a validated manifest case is not replayed, or None when it is eligible."""
+    if case["split"] == "held_out" and not sealed:
+        return "held_out_sealed"
+    if case.get("correction_origin") == "household_preference":
+        return "household_preference_excluded"
+    if case["review_level"] == "unreviewed":
+        return "unreviewed"
+    if case["review_level"] == "accepted":
+        return "accepted_not_verified"
+    verification = case.get("verification")
+    if (
+        not isinstance(verification, dict)
+        or verification.get("source_digest") != case.get("input_sha256")
+        or not all(
+            isinstance(verification.get(k), str) and verification.get(k, "").strip()
+            for k in ("verified_by", "verified_at", "reason")
+        )
+    ):
+        return "missing_or_mismatched_verification"
+    return None
+
+
 def replay_manifest(
     manifest_path: pathlib.Path,
     *,
@@ -633,30 +656,10 @@ def replay_manifest(
         for case in manifest["cases"]:
             case_id = case["id"]
             split = case["split"]
-            review_level = case["review_level"]
 
-            if split == "held_out" and not (include_held_out and sealed_evaluator):
-                excluded.append({"id": case_id, "split": split, "reason": "held_out_sealed"})
-                continue
-            if case.get("correction_origin") == "household_preference":
-                excluded.append({"id": case_id, "split": split, "reason": "household_preference_excluded"})
-                continue
-            if review_level == "unreviewed":
-                excluded.append({"id": case_id, "split": split, "reason": "unreviewed"})
-                continue
-            if review_level == "accepted":
-                excluded.append({"id": case_id, "split": split, "reason": "accepted_not_verified"})
-                continue
-            verification = case.get("verification")
-            if (
-                not isinstance(verification, dict)
-                or verification.get("source_digest") != case.get("input_sha256")
-                or not all(
-                    isinstance(verification.get(k), str) and verification.get(k, "").strip()
-                    for k in ("verified_by", "verified_at", "reason")
-                )
-            ):
-                excluded.append({"id": case_id, "split": split, "reason": "missing_or_mismatched_verification"})
+            reason = exclusion_reason(case, sealed=include_held_out and sealed_evaluator)
+            if reason:
+                excluded.append({"id": case_id, "split": split, "reason": reason})
                 continue
 
             fixture_path = _safe_fixture_path(base_dir, case["input_path"])
@@ -682,6 +685,12 @@ def replay_manifest(
                     "elapsed_ms": elapsed_ms,
                     "error": actual.get("error"),
                     "score": score,
+                    # What the score above cannot say. The scorer compares numbers only,
+                    # and no baseline returns page locations.
+                    "checks": {
+                        "units": {"status": "unscorable", "reason": "units_not_compared"},
+                        "dom_location": {"status": "missing", "reason": "not_reported"},
+                    },
                 }
             )
 

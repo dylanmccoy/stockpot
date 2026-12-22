@@ -4,6 +4,7 @@ import { IngredientReview } from "./IngredientReview";
 import { CatalogPanel } from "./Catalog";
 import { StockPanel } from "./StockPanel";
 import { PreferencesPanel } from "./PreferencesPanel";
+import { EvaluationPanel } from "./EvaluationPanel";
 import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import "./platform.css";
 import {
@@ -95,6 +96,7 @@ export function App() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [stockOpen, setStockOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [evaluationsOpen, setEvaluationsOpen] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [saveReason, setSaveReason] = useState("");
   const [cacheRevision, setCacheRevision] = useState<string | null>(null);
@@ -133,6 +135,7 @@ export function App() {
     setConverting(false);
     setCatalogOpen(false);
     setPreferencesOpen(false);
+    setEvaluationsOpen(false);
     setSaveReason("");
     setDocument(null);
     setImporting(false);
@@ -377,7 +380,7 @@ export function App() {
     setDocument({ ...document, [field]: lines });
   }
   // The recipe itself is on screen, not an editor or another panel.
-  const reading = signedIn && !!current && !preferencesOpen && !stockOpen && !catalogOpen
+  const reading = signedIn && !!current && !evaluationsOpen && !preferencesOpen && !stockOpen && !catalogOpen
     && !images && !importing && !interchange && !document && !converting && !historyOpen;
   // Kitchen view hides these rather than unmounting them, so unsaved work stays.
   const kitchen = reading && kitchenView;
@@ -445,7 +448,9 @@ export function App() {
           {!loaded && !kitchen && (
             <button onClick={() => void run(list)}>Load library</button>
           )}
-          {preferencesOpen ? (
+          {evaluationsOpen ? (
+            <EvaluationPanel onClose={() => setEvaluationsOpen(false)} onUnauthorized={clearSession} />
+          ) : preferencesOpen ? (
             <PreferencesPanel onClose={() => setPreferencesOpen(false)} onUnauthorized={clearSession} />
           ) : stockOpen ? (
             <StockPanel onClose={() => setStockOpen(false)} />
@@ -953,6 +958,7 @@ export function App() {
               <button type="button" onClick={() => setCatalogOpen(true)}>Food catalog</button>
               <button type="button" onClick={() => setStockOpen(true)}>Food stock</button>
               <button type="button" onClick={() => setPreferencesOpen(true)}>Learning preferences</button>
+              <button type="button" onClick={() => setEvaluationsOpen(true)}>Evaluation runs</button>
               <label><input type="checkbox" checked={includeArchived} onChange={e => {
                 const checked = e.target.checked;
                 setIncludeArchived(checked);

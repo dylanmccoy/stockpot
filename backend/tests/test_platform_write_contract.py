@@ -562,6 +562,11 @@ def _(k):
 # The contract
 
 
+@sample("POST /api/evaluation-runs")
+def _(k):
+    return {}, {"manifest_id": "p09", "baseline": "platform_cards"}, {}
+
+
 @pytest.fixture(scope="module")
 def signed_up(tmp_path_factory):
     """One file with two households, copied per test so accounts are hashed once."""
