@@ -129,8 +129,10 @@ function PassageMarker({ source, onMark }: { source: Document; onMark: (passage:
 function savable(graph: NonNullable<Document["engineering"]>, source: Document) {
   const outputs = graph.actions.flatMap(action => action.outputs);
   const ids = [...graph.actions, ...outputs].map(item => item.id);
+  const readings = source.ingredients.flatMap(line => line.interpretation?.requirements ?? [])
+    .flatMap(requirement => [requirement, ...requirement.choices]);
   const taken = new Set([source.ingredients, source.steps, source.ingredient_groups ?? [],
-    source.instruction_groups ?? []].flat().map(item => item.id));
+    source.instruction_groups ?? [], readings].flat().map(item => item.id));
   if (new Set(ids).size !== ids.length || ids.some(id => taken.has(id))) return false;
   // One inline name stands for one source, and one source has one name.
   const names = graph.actions.flatMap(action => [

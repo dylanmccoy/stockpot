@@ -491,14 +491,17 @@ test.each([
     { outputs: [{ id: "y", label: "Y", reference: "A" }] }],
   ["a fraction with no total", { inputs: [{ source: "ingredient", source_id: "butter", fraction: "1/2" }] }, {}],
   ["a dependency cycle", { prerequisites: ["a"] }, { prerequisites: ["b"] }],
+  ["an ingredient reading's ID", { outputs: [{ id: "reading", label: "Sauce" }] }, {}],
 ] as const)("an action is not put back over %s", (_, mine, other) => {
+  const read: Document = { ...saved, ingredients: [{ ...saved.ingredients[0], interpretation: {
+    requirements: [{ id: "reading", choices: [] }] } as unknown as Document["ingredients"][0]["interpretation"] }] };
   const base = { prerequisites: [], inputs: [], outputs: [] };
   const previous = { ...base, id: "b", step_id: "stir", label: "Stir", ...mine };
   const draft: Document = { ...saved, engineering: { complete: false, totals: [],
     actions: [{ ...base, id: "a", step_id: "melt", label: "Melt", ...other } as EngineeringAction] } };
   const action = { id: "action:b", kind: "action" as const, label: "Stir", reason: "", current: null,
     previous, resolution: null };
-  expect(putBack(action, draft, [], saved)).toBeNull();
+  expect(putBack(action, draft, [], read)).toBeNull();
 });
 
 test("a closed review is listed and read only", async () => {
