@@ -15,7 +15,9 @@ generates the other indexes from primary and unique keys. They follow the table 
 Each row names its [platform](../../backend/platform_app) module.
 [F03](tickets/F03.md) moved each owner's SQL into that feature's `*_schema` module.
 See the [owner map](../../backend/platform_app/AGENTS.md#schema-owners).
-Every receipt stores an actor, operation ID, payload hash and original response.
+Every operation receipt stores an actor, operation ID, request hash, original response
+and the records it is about. [Six feature stores](../../.scratch/operation-receipts/spec.md)
+merged into `operations` after that baseline, so 45 of the 51 tables remain.
 
 | Table | Named indexes | Feature owner | Persisted meaning |
 | --- | --- | --- | --- |
@@ -25,16 +27,14 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `sessions` | — | `main.py` | Expiring login token hash → user |
 | `recipes` | — | `recipes.py` | Household head, archive state and fork source revision |
 | `revisions` | — | `recipes.py` | Immutable numbered document, parent, author and reason |
-| `operations` | — | `operations.py` | Shared save and feature receipts |
+| `operations` | — | `operations.py` | One operation receipt per client write, with the records whose removal erases its reply |
 | `observations` | — | `observations.py` | Versioned event per actor, operation and effect key |
 | `purge_authorizations` | — | `history.py` | Temporary revision deletion gate |
-| `lifecycle_operations` | — | `history.py` | Archive, restore, fork and removal receipts |
 | `source_blobs` | — | `imports.py` | Compressed bytes per household and uncompressed digest |
 | `import_sources` | — | `imports.py` | Origin, method, media, capture date and blob reference |
 | `imports` | — | `imports.py` | Source, draft head, state and optional saved recipe |
 | `import_drafts` | — | `imports.py` | Immutable parented document and actor |
 | `import_runs` | — | `imports.py` | Versioned extraction evidence |
-| `import_operations` | — | `imports.py` | Capture and review receipts |
 | `import_stages` | `import_stages_due`, `import_stages_import`, `import_stages_budget` | `stage_schema.py` | Selection and notes attempts, lease, external_id, frozen scope, decisions and active time |
 | `import_stage_grants` | — | `stage_schema.py` | One row per confirmed extension. Raises one limit for one original import and task |
 | `prompt_exchanges` | — | `prompt_exchange.py` | Actor, base, prompt digest, draft and applied revision |
@@ -53,14 +53,11 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `foods` | `food_scope_name_form` | `catalog_schema.py` | Scoped food, form, category and status |
 | `food_aliases` | `alias_scope_name` | `catalog_schema.py` | Scoped normalized alias → food |
 | `food_relations` | `relation_scope` | `catalog_schema.py` | Directed satisfaction or substitution with evidence |
-| `catalog_operations` | — | `catalog_schema.py` | Catalog receipts |
 | `stock_settings` | — | `stock_schema.py` | Tracking mode and version per scope and target |
 | `stock_balances` | — | `stock_schema.py` | Household food, unit, state and basis → versioned balance |
 | `stock_changes` | — | `stock_schema.py` | Ordered before/after ledger with reversal links |
-| `stock_operations` | — | `stock_schema.py` | Stock receipts |
 | `grocery_lists` | — | `grocery_schema.py` | Household list, recipe revision, plan version and decisions |
 | `purchase_defaults` | — | `grocery_schema.py` | Versioned package size by food and bucket |
-| `grocery_operations` | — | `grocery_schema.py` | Shopping and receipt replay, optional list link |
 | `cook_plans` | — | `cook_plan.py` | Personal recipe revision, version and working choices |
 | `cook_reviews` | — | `cook_records.py` | Actor's frozen plan and stock review |
 | `cook_records` | — | `cook_records.py` | Immutable result per review with revision and effects |
@@ -72,7 +69,6 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `learning_resets` | — | `learning_schema.py` | Subject cutoffs |
 | `learning_disabled` | — | `learning_schema.py` | Disabled sequence intervals |
 | `learning_overrides` | — | `learning_schema.py` | Explicit subject choices |
-| `learning_operations` | — | `learning_schema.py` | Learning receipts |
 
 Only five tables start populated. Initialization leaves one `platform_version` row, now the schema identity (17 at that baseline).
 [Catalog seed](../../backend/platform_app/catalog_seed.py) version `2026-12-1` owns the

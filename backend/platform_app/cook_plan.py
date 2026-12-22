@@ -445,6 +445,11 @@ def preview_plan(connection, actor, recipe_id, payload):
                              pinned=pinned)}
 
 
+def recipes_in(recipe_id, plan):
+    """Every recipe a plan shows: its own and those of its linked batches."""
+    return sorted({recipe_id, *(item["recipe_id"] for item in [*plan.get("uses", []), *plan.get("batches", [])])})
+
+
 def save_plan(engine, actor, recipe_id, payload):
     def change(connection):
         current = read_recipe(connection, actor, recipe_id)
@@ -516,7 +521,7 @@ def save_plan(engine, actor, recipe_id, payload):
                 "current_revision": current["revision_id"], **result}
 
     return operations.run(engine, actor, payload.operation_id, "cook_plan.save",
-                          operations.sent(payload, recipe_id=recipe_id), change)
+                          operations.sent(payload, recipe_id=recipe_id), change, about=lambda reply: recipes_in(recipe_id, reply))
 
 
 def record_component_choices(connection, actor, recipe_id, payload, document, before, after):
@@ -544,5 +549,5 @@ def delete_plan(engine, actor, recipe_id, payload):
         return {"id": recipe_id, "deleted": True}
 
     return operations.run(engine, actor, payload.operation_id, "cook_plan.delete",
-                          operations.sent(payload, recipe_id=recipe_id), change)
+                          operations.sent(payload, recipe_id=recipe_id), change, about=[recipe_id])
 

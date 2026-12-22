@@ -71,7 +71,8 @@ def review(engine, actor, recipe_id, payload):
         return result
 
     return operations.run(engine, actor, payload.operation_id, "cook.review",
-                          operations.sent(payload, recipe_id=recipe_id), change)
+                          operations.sent(payload, recipe_id=recipe_id), change,
+                          about=lambda reply: [recipe_id, reply["id"]])
 
 
 def quantity(value):
@@ -200,7 +201,7 @@ def complete(engine, actor, payload):
         return result
 
     return operations.run(engine, actor, payload.operation_id, "cook.complete",
-                          operations.sent(payload), change)
+                          operations.sent(payload), change, about=lambda reply: cook_plan.recipes_in(reply["recipe_id"], reply["plan"]))
 
 
 def history(c, actor, recipe_id):
@@ -246,9 +247,7 @@ def cancel(engine, actor, review_id):
             return {"cancelled": True}
         if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=review_id):
             raise HTTPException(409, "This cook has already been recorded")
-        execute(c, """UPDATE operations SET response=:cancelled WHERE actor_id=:actor
-            AND json_extract(response,'$.id')=:id AND json_extract(response,'$.plan_version') IS NOT NULL""",
-                cancelled=encode({"_cancelled_review": True}), actor=actor["id"], id=review_id)
+        operations.forget(c, review_id, "This cook review was cancelled")
         execute(c, "DELETE FROM cook_reviews WHERE id=:id", id=review_id)
         return {"cancelled": True}
 

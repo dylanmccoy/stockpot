@@ -5,16 +5,15 @@ credit stock except through checked receipts, which credit stock once and leave 
 """
 from datetime import datetime, timezone
 from fractions import Fraction as F
-import hashlib
 import json
 import math
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import stock
+from platform_app import operations, stock
 from platform_app.catalog import visible
-from platform_app.database import one, read_transaction, write_transaction
+from platform_app.database import one, read_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 
@@ -87,27 +86,9 @@ def positive(value):
     return n
 
 
-def fingerprint(action, payload, identity=None):
-    return hashlib.sha256(encode([action, identity, payload.model_dump()]).encode()).hexdigest()
-
-
-def prior(c, actor, operation, digest):
-    row = one(c, "SELECT * FROM grocery_operations WHERE actor_id=:a AND operation_id=:o",
-              a=actor["id"], o=operation)
-    if row:
-        if row["payload_hash"] != digest:
-            raise HTTPException(409, "Operation key was used for different input")
-        response = json.loads(row["response"])
-        if response.get("_removed"):
-            raise HTTPException(410, "This grocery draft was removed")
-        return response
-    return None
-
-
-def remember(c, actor, operation, digest, response, list_id=None):
-    execute(c, """INSERT INTO grocery_operations(actor_id,operation_id,payload_hash,response,list_id)
-        VALUES (:a,:o,:hash,:response,:list)""", a=actor["id"], o=operation, hash=digest,
-        response=encode(response), list=list_id)
+def write(engine, actor, payload, action, change, *, about=lambda reply: [reply["id"], reply["recipe_id"]], **target):
+    return operations.run(engine, actor, payload.operation_id, "grocery." + action,
+                          operations.sent(payload, **target), change, about=about)
 
 
 def read(c, actor, identity):
@@ -176,11 +157,7 @@ def save_default(c, actor, food_id, unit, state, basis, size, version, operation
 
 def create(engine, actor, recipe_id, payload):
     from platform_app.cook_plan import read_plan
-    digest = fingerprint("create", payload, recipe_id)
-    with write_transaction(engine) as c:
-        old = prior(c, actor, payload.operation_id, digest)
-        if old is not None:
-            return old
+    def change(c):
         plan = read_plan(c, actor, recipe_id)
         if plan["version"] != payload.version:
             raise HTTPException(409, "Cooking plan changed. Save and check it again.")
@@ -190,26 +167,20 @@ def create(engine, actor, recipe_id, payload):
         existing = one(c, """SELECT id FROM grocery_lists WHERE actor_id=:a AND recipe_id=:r
             AND plan_version=:v""", a=actor["id"], r=recipe_id, v=payload.version)
         if existing:
-            result = read(c, actor, existing["id"])
-            remember(c, actor, payload.operation_id, digest, result, existing["id"])
-            return result
+            return read(c, actor, existing["id"])
         identity = uid()
         lines = [{**s, "id": uid(), "selected": False} for s in plan["stock_check"]["suggestions"]]
         now = datetime.now(timezone.utc).isoformat()
         execute(c, """INSERT INTO grocery_lists(id,household_id,actor_id,recipe_id,revision_id,plan_version,version,created_at,data)
             VALUES (:id,:h,:a,:r,:rev,:pv,1,:time,:data)""", id=identity, h=actor["household_id"],
             a=actor["id"], r=recipe_id, rev=plan["revision_id"], pv=payload.version, time=now, data=encode(lines))
-        result = read(c, actor, identity)
-        remember(c, actor, payload.operation_id, digest, result, identity)
-        return result
+        return read(c, actor, identity)
+
+    return write(engine, actor, payload, "create", change, recipe_id=recipe_id)
 
 
 def update(engine, actor, identity, payload):
-    digest = fingerprint("update", payload, identity)
-    with write_transaction(engine) as c:
-        old = prior(c, actor, payload.operation_id, digest)
-        if old is not None:
-            return old
+    def change(c):
         draft = read(c, actor, identity)
         if draft["version"] != payload.version:
             raise HTTPException(409, "Grocery draft changed. Reload before editing.")
@@ -272,9 +243,9 @@ def update(engine, actor, identity, payload):
 
         execute(c, "UPDATE grocery_lists SET data=:data,version=version+1 WHERE id=:id",
                 data=encode(list(lines.values())), id=identity)
-        result = read(c, actor, identity)
-        remember(c, actor, payload.operation_id, digest, result, identity)
-        return result
+        return read(c, actor, identity)
+
+    return write(engine, actor, payload, "update", change, list_id=identity)
 
 
 def derive_receipt_state(line):
@@ -400,11 +371,7 @@ def receipt_evidence(line, entry):
 
 def receive(engine, actor, identity, payload):
     """Credit checked purchases once. Retries return the original outcome."""
-    digest = fingerprint("receive", payload, identity)
-    with write_transaction(engine) as c:
-        old = prior(c, actor, payload.operation_id, digest)
-        if old is not None:
-            return old
+    def change(c):
         draft = read(c, actor, identity)
         if draft["version"] != payload.version:
             raise HTTPException(409, "Grocery draft changed. Reload before receiving.")
@@ -439,28 +406,24 @@ def receive(engine, actor, identity, payload):
         result = read(c, actor, identity)
         result["receipt_id"] = receipt
         result["skipped"] = skipped
-        remember(c, actor, payload.operation_id, digest, result, identity)
         return result
+
+    return write(engine, actor, payload, "receive", change, list_id=identity)
 
 
 
 def remove(engine, actor, identity, payload):
-    digest = fingerprint("delete", payload, identity)
-    with write_transaction(engine) as c:
-        old = prior(c, actor, payload.operation_id, digest)
-        if old is not None:
-            return old
+    def change(c):
         draft = read(c, actor, identity)
         if draft["version"] != payload.version:
             raise HTTPException(409, "Grocery draft changed. Reload before removing.")
         if any(line.get("receipts") for line in draft["lines"]):
             raise HTTPException(409, "Received purchases are part of stock history. Keep this draft.")
         execute(c, "DELETE FROM grocery_lists WHERE id=:id", id=identity)
-        execute(c, "UPDATE grocery_operations SET response=:removed WHERE list_id=:id",
-                removed=encode({"_removed": True}), id=identity)
-        result = {"id": identity, "deleted": True}
-        remember(c, actor, payload.operation_id, digest, result)
-        return result
+        operations.forget(c, identity, "This grocery draft was removed")
+        return {"id": identity, "deleted": True}
+
+    return write(engine, actor, payload, "delete", change, list_id=identity, about=[])
 
 
 def install(app, authenticate, engine):
@@ -490,12 +453,6 @@ def install(app, authenticate, engine):
 
     @app.post("/api/groceries/purchase-defaults")
     def set_default(payload: Default, actor=Depends(authenticate)):
-        digest = fingerprint("default", payload)
-        with write_transaction(engine) as c:
-            old = prior(c, actor, payload.operation_id, digest)
-            if old is not None:
-                return old
-            result = save_default(c, actor, payload.food_id, payload.unit, payload.state, payload.basis, payload.size,
-                                  payload.version, payload.operation_id)
-            remember(c, actor, payload.operation_id, digest, result)
-            return result
+        return write(engine, actor, payload, "default", lambda c: save_default(
+            c, actor, payload.food_id, payload.unit, payload.state, payload.basis, payload.size, payload.version,
+            payload.operation_id), about=[])

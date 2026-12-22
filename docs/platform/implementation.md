@@ -203,7 +203,7 @@ To add another action in the same feature, keep both entry points unchanged.
    action name and `operations.sent(payload, recipe_id=recipe_id)`, naming each
    record from the URL. It refuses reserved keys, returns the saved response to
    the same request and refuses a key used for anything else. Only a new
-   operation runs `change(connection)`. Check ownership and mutable state there,
+   operation runs `change(connection)`. Pass `about` as well (see below). Check ownership and mutable state there,
    write the change, record the deliberate observation and return the result.
    `run` stores that result on the same connection and commits.
 3. **Browser** · [RecipePage](../../frontend/src/platform/RecipePage.tsx) mounts
@@ -223,9 +223,9 @@ Every new write uses `operations.run`. Rules for operation receipts:
   with that write's key. It stores no receipt of its own.
 - Work done before the transaction, such as reading a file, looks for a saved
   response first with `operations.prior`.
-- Catalog, stock, groceries, imports, learning and recipe history still keep
-  their own stores. They [move next](../../.scratch/operation-receipts/spec.md#rollout).
-  Meal completion keys stay separate.
+- `about` lists the records whose removal must erase the reply. List every recipe
+  the reply names, or the write contract fails. Removal calls `operations.forget`.
+- Meal completion keys stay separate.
 
 See the [module tests](../../backend/tests/test_platform_operations.py), the
 [write contract](../../backend/tests/test_platform_write_contract.py) and the

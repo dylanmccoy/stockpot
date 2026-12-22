@@ -195,7 +195,8 @@ def create(engine, actor, payload):
         meal = _planned(payload, uid(), [])
         check_links(connection, actor, payload)
         return _write(connection, actor, payload.operation_id, meal, None)
-    return operations.run(engine, actor, payload.operation_id, "meal.create", operations.sent(payload), mutate)
+    return operations.run(engine, actor, payload.operation_id, "meal.create", operations.sent(payload), mutate,
+                          about=[])
 
 
 def replace(engine, actor, identity, payload):
@@ -209,4 +210,4 @@ def replace(engine, actor, identity, payload):
         check_links(connection, actor, payload)
         return _write(connection, actor, payload.operation_id, {**meal, "version": previous["version"]}, previous)
     return operations.run(engine, actor, payload.operation_id, "meal.save",
-                          operations.sent(payload, meal_id=identity), mutate)
+                          operations.sent(payload, meal_id=identity), mutate, about=[])

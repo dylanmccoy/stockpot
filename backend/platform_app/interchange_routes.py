@@ -115,7 +115,7 @@ def install(app, authenticate, engine):
                                     action="recipe.imported")
 
         return operations.run(engine, actor, payload.operation_id, "interchange.import",
-                              operations.sent(payload), change)
+                              operations.sent(payload), change, about=lambda reply: [reply["id"]])
 
     @app.put("/api/recipes/{recipe_id}/interchange")
     def edit_recipe_interchange(recipe_id: str, payload: InterchangeEdit, actor=Depends(authenticate)):
@@ -134,4 +134,5 @@ def install(app, authenticate, engine):
                                     action="recipe.interchange_saved")
 
         return operations.run(engine, actor, payload.operation_id, "interchange.edit",
-                              operations.sent(payload, recipe_id=recipe_id), change)
+                              operations.sent(payload, recipe_id=recipe_id), change,
+                              about=lambda reply: [reply["id"]])

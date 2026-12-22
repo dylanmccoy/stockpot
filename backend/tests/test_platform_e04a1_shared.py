@@ -18,7 +18,7 @@ def stored(app):
     """Everything a refused or read-only request must leave alone."""
     with app.state.engine.connect() as connection:
         return {table: [tuple(row) for row in connection.execute(text("SELECT * FROM " + table + " ORDER BY rowid"))]
-                for table in ("recipes", "revisions", "observations", "operations", "lifecycle_operations")}
+                for table in ("recipes", "revisions", "observations", "operations")}
 
 
 def give(app, table, identity, owner):

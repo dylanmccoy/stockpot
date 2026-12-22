@@ -1,4 +1,4 @@
-"""Recipes, immutable revisions and shared save receipts."""
+"""Recipes and immutable revisions."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
@@ -24,11 +24,4 @@ SCHEMA = Feature(ddl=(
     """CREATE TRIGGER immutable_revision_delete BEFORE DELETE ON revisions
        WHEN NOT EXISTS (SELECT 1 FROM purge_authorizations WHERE recipe_id = OLD.recipe_id)
        BEGIN SELECT RAISE(ABORT, 'Revisions are immutable'); END""",
-    """CREATE TABLE operations (
-        actor_id TEXT NOT NULL REFERENCES users(id),
-        operation_id TEXT NOT NULL,
-        payload_hash TEXT NOT NULL,
-        response TEXT NOT NULL,
-        PRIMARY KEY(actor_id, operation_id)
-    )""",
 ))

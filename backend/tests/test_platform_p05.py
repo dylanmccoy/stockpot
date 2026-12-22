@@ -119,7 +119,7 @@ def test_shared_artifact_deletion_isolation_and_rollback(tmp_path):
                 headers={**bob, "X-Operation-Key": "bob-del"},
             ).status_code == 404
 
-            # Reusing a capture X-Operation-Key across DELETE returns 409 (unified import_operations)
+            # Reusing a capture X-Operation-Key across DELETE returns 409
             assert client.delete(
                 f"/api/imports/{imp1['id']}",
                 headers={**alice, "X-Operation-Key": "shared-1"},

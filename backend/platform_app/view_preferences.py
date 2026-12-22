@@ -95,7 +95,8 @@ def save_view(engine, actor, payload: RecipeViewWrite):
             actor=actor["id"], version=payload.version + 1, format=default)
         return read_view(connection, actor, payload.recipe_id)
 
-    return operations.run(engine, actor, payload.operation_id, "recipe_view", operations.sent(payload), change)
+    return operations.run(engine, actor, payload.operation_id, "recipe_view", operations.sent(payload), change,
+                          about=[payload.recipe_id] if payload.recipe_id else [])
 
 
 # Allowed values of each kitchen setting, the default first.
@@ -155,7 +156,8 @@ def save_kitchen_view(engine, actor, payload: KitchenViewWrite):
                 result=_text(data[name]), choice="deliberate"))
         return read_kitchen_view(connection, actor)
 
-    return operations.run(engine, actor, payload.operation_id, "kitchen_view", operations.sent(payload), mutate)
+    return operations.run(engine, actor, payload.operation_id, "kitchen_view", operations.sent(payload), mutate,
+                          about=[])
 
 
 def _text(value):
@@ -235,4 +237,5 @@ def save_diagram_layout(engine, actor, payload: DiagramLayoutWrite):
                 result="custom" if data[part] else "automatic", choice="deliberate"))
         return read_diagram_layout(connection, actor, payload.recipe_id)
 
-    return operations.run(engine, actor, payload.operation_id, "diagram_layout", operations.sent(payload), mutate)
+    return operations.run(engine, actor, payload.operation_id, "diagram_layout", operations.sent(payload), mutate,
+                          about=[payload.recipe_id])

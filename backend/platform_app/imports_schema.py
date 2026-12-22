@@ -29,9 +29,4 @@ SCHEMA = Feature(ddl=(
         id TEXT PRIMARY KEY NOT NULL, import_id TEXT NOT NULL REFERENCES imports(id),
         version TEXT NOT NULL, evidence TEXT NOT NULL
     )""",
-    """CREATE TABLE import_operations (
-        actor_id TEXT NOT NULL REFERENCES users(id), operation_id TEXT NOT NULL,
-        payload_hash TEXT NOT NULL, response TEXT NOT NULL,
-        PRIMARY KEY(actor_id, operation_id)
-    )""",
 ))

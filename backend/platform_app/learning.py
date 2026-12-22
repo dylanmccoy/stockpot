@@ -6,8 +6,9 @@ from datetime import datetime
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field, ValidationError
 
+from platform_app import operations
 from platform_app.cook_plan import requirements as document_requirements
-from platform_app.database import one, read_transaction, write_transaction
+from platform_app.database import one, read_transaction
 from platform_app.learning_scoring import Evidence, Rule, replay
 from platform_app.observations import Observation
 from platform_app.persistence import encode, execute, uid
@@ -479,34 +480,30 @@ def read_rule(connection, actor, capability, version):
     return Rule.model_validate_json(row["rule"])
 
 
-def operation(connection, actor, payload, action, perform):
-    import hashlib
-    digest = hashlib.sha256(encode([action, payload.model_dump()]).encode()).hexdigest()
-    prior = one(connection, """SELECT payload_hash,response FROM learning_operations
-        WHERE actor_id=:a AND operation_id=:op""", a=actor["id"], op=payload.operation_id)
-    if prior:
-        if prior["payload_hash"] != digest:
-            raise HTTPException(409, "Operation key was used for different input")
-        response = json.loads(prior["response"])
-        if response.get("_deleted"):
-            raise HTTPException(410, "This learning result was deleted")
-        return response
-    capability = getattr(payload, "capability", None)
-    if action == "activate":
-        run = one(connection, "SELECT capability FROM learning_runs WHERE id=:id AND household_id=:h",
-                  id=payload.run_id, h=actor["household_id"])
-        capability = run["capability"] if run else None
-    before = None
-    if capability == "stock.tracking" and action in ("control", "override", "reset", "delete", "activate"):
-        from platform_app.stock_settings import tracking_snapshot
-        before = tracking_snapshot(connection, actor["household_id"])
-    result = perform()
-    if before is not None:
-        from platform_app.stock_settings import record_mode_changes
-        record_mode_changes(connection, actor, before)
-    execute(connection, "INSERT INTO learning_operations VALUES (:a,:op,:hash,:response)",
-            a=actor["id"], op=payload.operation_id, hash=digest, response=encode(result))
-    return result
+def topic(actor, capability, subject=None):
+    """What an operation receipt is about: one subject, or every subject of a capability."""
+    return "learning:" + encode([*scope(actor, capability), capability, subject])
+
+
+def operation(engine, actor, payload, action, perform, *, about=()):
+    def change(connection):
+        capability = getattr(payload, "capability", None)
+        if action == "activate":
+            run = one(connection, "SELECT capability FROM learning_runs WHERE id=:id AND household_id=:h",
+                      id=payload.run_id, h=actor["household_id"])
+            capability = run["capability"] if run else None
+        before = None
+        if capability == "stock.tracking" and action in ("control", "override", "reset", "delete", "activate"):
+            from platform_app.stock_settings import tracking_snapshot
+            before = tracking_snapshot(connection, actor["household_id"])
+        result = perform(connection)
+        if before is not None:
+            from platform_app.stock_settings import record_mode_changes
+            record_mode_changes(connection, actor, before)
+        return result
+
+    return operations.run(engine, actor, payload.operation_id, "learning." + action, operations.sent(payload), change,
+                          about=about)
 
 
 def create_rule(connection, actor, payload):
@@ -773,13 +770,8 @@ def delete_learning(connection, actor, payload):
     # Candidate snapshots and cached responses can contain the deleted evidence.
     execute(connection, """DELETE FROM learning_runs WHERE household_id=:h AND owner_id=:o AND capability=:c""",
             h=household, o=owner, c=payload.capability)
-    actor_id = actor["id"] if CAPABILITIES[payload.capability] == "personal" else None
-    execute(connection, """UPDATE learning_operations SET response=:redacted WHERE
-        (:a IS NULL OR actor_id=:a) AND actor_id IN (SELECT id FROM users WHERE household_id=:h)
-        AND json_extract(response,'$.capability')=:c AND
-        (json_type(response,'$.preferences') IS NOT NULL OR
-         (json_extract(response,'$.subject')=:s AND json_type(response,'$.value') IS NOT NULL))""",
-        a=actor_id, h=household, c=payload.capability, s=payload.subject, redacted=encode({"_deleted": True}))
+    for about in (topic(actor, payload.capability), topic(actor, payload.capability, payload.subject)):
+        operations.forget(connection, about, "This learning result was deleted")
     reset(connection, actor, payload)
     return {"capability": payload.capability, "subject": payload.subject, "deleted": len(selected)}
 
@@ -843,9 +835,8 @@ def install(app, authenticate, engine):
 
     @app.post("/api/learning/delete")
     def delete(payload: Subject, actor=Depends(authenticate)):
-        with write_transaction(engine) as connection:
-            return operation(connection, actor, payload, "delete",
-                             lambda: delete_learning(connection, actor, payload))
+        return operation(engine, actor, payload, "delete",
+                         lambda connection: delete_learning(connection, actor, payload))
 
     @app.get("/api/learning/explain")
     def explain(capability: str, subject: str, available: list[str] | None = Query(default=None),
@@ -855,36 +846,32 @@ def install(app, authenticate, engine):
 
     @app.post("/api/learning/rules")
     def add_rule(payload: RuleCreate, actor=Depends(authenticate)):
-        with write_transaction(engine) as connection:
-            return operation(connection, actor, payload, "rules",
-                             lambda: create_rule(connection, actor, payload))
+        return operation(engine, actor, payload, "rules",
+                         lambda connection: create_rule(connection, actor, payload))
 
     @app.post("/api/learning/replay")
     def replay_rule(payload: Replay, actor=Depends(authenticate)):
-        with write_transaction(engine) as connection:
-            return operation(connection, actor, payload, "replay",
-                             lambda: candidate(connection, actor, payload))
+        return operation(engine, actor, payload, "replay",
+                         lambda connection: candidate(connection, actor, payload),
+                         about=lambda _: [topic(actor, payload.capability)])
 
     @app.post("/api/learning/override")
     def save_override(payload: Override, actor=Depends(authenticate)):
-        with write_transaction(engine) as connection:
-            return operation(connection, actor, payload, "override",
-                             lambda: override(connection, actor, payload))
+        return operation(engine, actor, payload, "override",
+                         lambda connection: override(connection, actor, payload),
+                         about=lambda _: [topic(actor, payload.capability, payload.subject)])
 
     @app.post("/api/learning/control")
     def control_capability(payload: Control, actor=Depends(authenticate)):
-        with write_transaction(engine) as connection:
-            return operation(connection, actor, payload, "control",
-                             lambda: control(connection, actor, payload))
+        return operation(engine, actor, payload, "control",
+                         lambda connection: control(connection, actor, payload))
 
     @app.post("/api/learning/reset")
     def reset_subject(payload: Subject, actor=Depends(authenticate)):
-        with write_transaction(engine) as connection:
-            return operation(connection, actor, payload, "reset",
-                             lambda: reset(connection, actor, payload))
+        return operation(engine, actor, payload, "reset",
+                         lambda connection: reset(connection, actor, payload))
 
     @app.post("/api/learning/activate")
     def activate_rule(payload: Activate, actor=Depends(authenticate)):
-        with write_transaction(engine) as connection:
-            return operation(connection, actor, payload, "activate",
-                             lambda: activate(connection, actor, payload))
+        return operation(engine, actor, payload, "activate",
+                         lambda connection: activate(connection, actor, payload))

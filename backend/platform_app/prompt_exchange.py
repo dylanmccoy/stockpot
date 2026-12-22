@@ -523,7 +523,8 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
         return {**_format_exchange(connection, _read_exchange(connection, actor, exchange_id), current["revision_id"]), **preview}
 
     return operations.run(engine, actor, payload.operation_id, "prompt_exchange.export",
-                          operations.sent(payload, recipe_id=recipe_id), action)
+                          operations.sent(payload, recipe_id=recipe_id), action,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def get_exchange(engine, actor, exchange_id: str) -> dict[str, Any]:
@@ -722,7 +723,8 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRe
         }
 
     return operations.run(engine, actor, payload.operation_id, "prompt_exchange.approve",
-                          operations.sent(payload, exchange_id=exchange_id), action)
+                          operations.sent(payload, exchange_id=exchange_id), action,
+                          about=lambda reply: [reply["recipe"]["id"]])
 
 
 def reject_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequest) -> dict[str, Any]:
@@ -764,7 +766,8 @@ def reject_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
         return _format_exchange(connection, _read_exchange(connection, actor, exchange_id), current["revision_id"])
 
     return operations.run(engine, actor, payload.operation_id, "prompt_exchange.reject",
-                          operations.sent(payload, exchange_id=exchange_id), action)
+                          operations.sent(payload, exchange_id=exchange_id), action,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequest) -> dict[str, Any]:
@@ -804,4 +807,5 @@ def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
         return _format_exchange(connection, _read_exchange(connection, actor, exchange_id), current["revision_id"])
 
     return operations.run(engine, actor, payload.operation_id, "prompt_exchange.cancel",
-                          operations.sent(payload, exchange_id=exchange_id), action)
+                          operations.sent(payload, exchange_id=exchange_id), action,
+                          about=lambda reply: [reply["recipe_id"]])

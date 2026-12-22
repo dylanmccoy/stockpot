@@ -1,7 +1,6 @@
 """Household-scoped food identities and explicit, directed relationships."""
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
-import hashlib
 import json
 from fractions import Fraction
 from typing import Literal
@@ -9,9 +8,10 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app.database import one, write_transaction
+from platform_app import operations
+from platform_app.database import one
 from platform_app.observations import Observation, record
-from platform_app.persistence import encode, execute, uid
+from platform_app.persistence import execute, uid
 
 from platform_app.catalog_values import key
 
@@ -175,21 +175,14 @@ def search(connection, household, query):
 
 
 def mutate(engine, actor, payload, action, perform):
-    fingerprint = hashlib.sha256(encode({"action": action, **payload.model_dump()}).encode()).hexdigest()
-    with write_transaction(engine) as c:
-        previous = one(c, "SELECT * FROM catalog_operations WHERE actor_id=:a AND operation_id=:o",
-                       a=actor["id"], o=payload.operation_id)
-        if previous:
-            if previous["payload_hash"] != fingerprint:
-                raise HTTPException(409, "Operation key was used for different input")
-            return json.loads(previous["response"])
+    def change(c):
         result = perform(c)
-        execute(c, "INSERT INTO catalog_operations VALUES (:a,:o,:hash,:response)",
-                a=actor["id"], o=payload.operation_id, hash=fingerprint, response=encode(result))
         record(c, "catalog:" + payload.operation_id, action, Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action=action, source=result["id"], revision=None, result="approved", choice="deliberate"))
         return result
+
+    return operations.run(engine, actor, payload.operation_id, action, operations.sent(payload), change, about=[])
 
 
 def clean_name(name):

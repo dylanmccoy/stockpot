@@ -13,6 +13,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
+from platform_app import operations
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.imports import (capture, extract_document, fresh_copy, now, operation, origin_url,
                                   read_import, record_url_failure)
@@ -213,6 +214,7 @@ def _supersede(engine, actor, recipe_id):
 
 def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     """Fetch the recipe's source once, on request. Outcomes: unchanged, no_source_change or proposed."""
+    operations.client_key(payload.operation_id)
     with read_transaction(engine) as connection:
         recipe = read_recipe(connection, actor, recipe_id)
         if recipe.get("archived"):
@@ -292,8 +294,8 @@ def merge(engine, actor, import_id, payload):
             action="recipe.refresh_merged", source=recipe_id, revision=saved["revision_id"],
             result=outcome, choice="deliberate"))
         return {**read_import(connection, actor, import_id), "outcome": outcome}
-    receipt = operation(engine, actor, payload.operation_id,
-                        ["merge", import_id, payload.model_dump(exclude={"operation_id"})], action)
+    receipt = operation(engine, actor, payload.operation_id, "import.merge",
+                        operations.sent(payload, import_id=import_id), action)
     # Replays return the original outcome with the saved head as it stands now.
     if receipt.get("recipe_id") is None:  # permanently removed since the original response
         return receipt

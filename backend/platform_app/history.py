@@ -9,8 +9,8 @@ import re
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import components, conversion_jobs, food_resolution, meals
-from platform_app.database import one, write_transaction
+from platform_app import components, conversion_jobs, food_resolution, meals, operations
+from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
 
@@ -221,22 +221,7 @@ def dependencies(connection, actor, recipe_id):
 
 
 def operation(engine, actor, recipe_id, action, payload):
-    if payload.operation_id.startswith("internal:"):
-        raise HTTPException(422, "Reserved operation key")
-    fingerprint = hashlib.sha256(encode([recipe_id, action, payload.model_dump()]).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        if one(connection, "SELECT operation_id FROM operations WHERE actor_id = :actor AND operation_id = :operation", actor=actor["id"], operation=payload.operation_id):
-            raise HTTPException(409, "Operation key was used for different input")
-        prior = one(connection, """SELECT payload_hash, response FROM lifecycle_operations
-            WHERE actor_id = :actor AND operation_id = :operation""",
-            actor=actor["id"], operation=payload.operation_id)
-        if prior:
-            if prior["payload_hash"] != fingerprint:
-                raise HTTPException(409, "Operation key was used for different input")
-            response = json.loads(prior["response"])
-            if response.get("_removed"):
-                raise HTTPException(410, "The recipe was permanently removed")
-            return response
+    def change(connection):
         current = read_recipe(connection, actor, recipe_id)
         if current["revision_id"] != payload.base_revision:
             raise HTTPException(409, "Recipe changed. Refresh before continuing.")
@@ -289,12 +274,7 @@ def operation(engine, actor, recipe_id, action, payload):
             execute(connection, "UPDATE imports SET recipe_id = NULL WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "UPDATE image_sources SET recipe_id = NULL, approved_revision = NULL WHERE recipe_id = :id",
                     id=recipe_id)
-            execute(connection, """UPDATE operations SET response = :removed
-                WHERE json_extract(response, '$.id') = :id""", id=recipe_id, removed=encode({"_removed": True}))
-            execute(connection, """UPDATE lifecycle_operations SET response = :removed
-                WHERE json_extract(response, '$.id') = :id""", id=recipe_id, removed=encode({"_removed": True}))
-            execute(connection, """UPDATE operations SET response = :removed WHERE json_extract(response, '$.recipe_id') = :id""",
-                    id=recipe_id, removed=encode({"_removed": True}))
+            operations.forget(connection, recipe_id, "The recipe was permanently removed")
             # Closed reviews no longer need the source. Open ones blocked removal above.
             conversion_jobs.forget_recipe(connection, actor["household_id"], recipe_id)
             execute(connection, "DELETE FROM conversions WHERE recipe_id = :id", id=recipe_id)
@@ -310,6 +290,9 @@ def operation(engine, actor, recipe_id, action, payload):
             action="recipe." + action, source=recipe_id, revision=payload.revision_id if action in ("restore", "fork") else current["revision_id"],
             result=("variant:" + result["id"] if action == "fork" else
                     "revision:" + result["revision_id"] if action == "restore" else action), choice="deliberate"))
-        execute(connection, "INSERT INTO lifecycle_operations VALUES (:actor, :operation, :hash, :response)",
-                actor=actor["id"], operation=payload.operation_id, hash=fingerprint, response=encode(result))
         return result
+
+    # A removal names a recipe that is already gone, so nothing can erase its reply later.
+    return operations.run(engine, actor, payload.operation_id, "recipe." + action,
+                          operations.sent(payload, recipe_id=recipe_id), change,
+                          about=lambda reply: [reply["id"]] if "id" in reply else [])

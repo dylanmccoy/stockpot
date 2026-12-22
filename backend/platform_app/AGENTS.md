@@ -52,7 +52,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | Owner | Definitions |
 | --- | --- |
 | Accounts in [`main`](main.py) | [`accounts_schema`](accounts_schema.py) |
-| [`recipes`](recipes.py), [`observations`](observations.py), [`history`](history.py) | [`recipes_schema`](recipes_schema.py), [`observations_schema`](observations_schema.py), [`history_schema`](history_schema.py) |
+| [`recipes`](recipes.py), [`operations`](operations.py), [`observations`](observations.py), [`history`](history.py) | [`recipes_schema`](recipes_schema.py), [`operations_schema`](operations_schema.py), [`observations_schema`](observations_schema.py), [`history_schema`](history_schema.py) |
 | [`imports`](imports.py), [`stages`](stages.py), [`prompt_exchange`](prompt_exchange.py) | [`imports_schema`](imports_schema.py), [`stage_schema`](stage_schema.py), [`prompt_exchange_schema`](prompt_exchange_schema.py) |
 | [`image_source`](image_source.py) | [`image_source_schema`](image_source_schema.py) |
 | [`owned_jobs`](owned_jobs.py), [`conversion`](conversion.py) | [`owned_jobs_schema`](owned_jobs_schema.py), [`conversion_schema`](conversion_schema.py) |
