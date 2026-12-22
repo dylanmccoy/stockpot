@@ -1,5 +1,4 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { amountText } from "./amountText";
 import type {
   Document,
   Engineering,
@@ -105,8 +104,6 @@ export function formatAmount(raw: string, unit?: string, factor = "1"): string {
         .padStart(2, "0")
         .replace(/0$/, "");
   }
-  // "1/3" and "1/1000" are readable as written. "59147/250" is not.
-  else if (den > 16n && (n !== 1n || den > 1000n)) text = amountText(text);
   return unit ? text + " " + unit : text;
 }
 

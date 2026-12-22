@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { amountText, exactDecimal } from "./amountText";
 import { request, type Document } from "./api";
+import { exact, readable } from "./readableAmount";
 
 type Row = {
   requirement_id: string;
@@ -200,7 +200,7 @@ export function CookReviewPanel({
           r.requirement_id,
           {
             requirement_id: r.requirement_id,
-            amount: exactDecimal(r.requested ?? ""),
+            amount: readable(r.requested ?? "", r.unit),
             accept_estimate: false,
             skip: r.default_skip,
             note: "",
@@ -225,7 +225,11 @@ export function CookReviewPanel({
         ...e,
         amount:
           rowsById[e.requirement_id]?.requested !== null
-            ? e.amount.trim()
+            ? exact(
+                e.amount.trim(),
+                rowsById[e.requirement_id]?.requested,
+                rowsById[e.requirement_id]?.unit,
+              )
             : null,
       })),
       rating: rating ? Number(rating) : null,
@@ -422,8 +426,9 @@ export function CookReviewPanel({
           <ul>
             {result.effects.map((e) => (
               <li key={e.requirement_id}>
-                {e.food} · Requested {amountText(e.requested ?? "unknown")} ·
-                Actual {amountText(e.actual)} {e.unit} · {e.reason} {e.note}
+                {e.food} · Requested{" "}
+                {readable(e.requested ?? "unknown", e.unit)} · Actual{" "}
+                {readable(e.actual, e.unit)} {e.unit} · {e.reason} {e.note}
                 {!!e.changes?.length && (
                   <span>
                     {" "}
@@ -431,7 +436,7 @@ export function CookReviewPanel({
                     {e.changes
                       .map(
                         (ch) =>
-                          `${amountText(ch.before)} → ${amountText(ch.after)} ${ch.unit}`,
+                          `${readable(ch.before, ch.unit)} → ${readable(ch.after, ch.unit)} ${ch.unit}`,
                       )
                       .join(", ")}
                   </span>

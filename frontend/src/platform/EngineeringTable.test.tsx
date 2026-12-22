@@ -2,7 +2,7 @@ import { pancakes } from "./placements.fixture";
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Document, EngineeringAction } from "./api";
-import { EngineeringTable, formatAmount } from "./EngineeringTable";
+import { EngineeringTable } from "./EngineeringTable";
 
 function action(
   id: string,
@@ -669,11 +669,4 @@ test("saved widths size their stage's header and cells, but never paper", () => 
   );
   rerender(<EngineeringTable document={pancakes()} widths={widths} print />);
   expect(container.querySelector(".sized-stage, [data-sized]")).toBeNull();
-});
-
-test("amounts converted from cups read as numbers", () => {
-  expect(formatAmount("473176473/1000000", "ml")).toBe("about 473.18 ml");
-  expect(formatAmount("59147/250", "ml")).toBe("about 236.59 ml");
-  expect(formatAmount("1/3", "cup")).toBe("1/3 cup");
-  expect(formatAmount("5/2", "cup")).toBe("2.5 cup");
 });

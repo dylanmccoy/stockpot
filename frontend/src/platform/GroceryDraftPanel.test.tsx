@@ -436,40 +436,66 @@ test("hides removal once receipts exist and flags a line whose tracking changed"
   expect(screen.queryByText(/marks available/)).not.toBeInTheDocument();
 });
 
-test("a cup amount reads as a number and keeps its exact value", async () => {
-  const user = userEvent.setup();
-  const exact = "473176473/1000000";
-  const line = {
-    ...draft.lines[0],
-    unit: "ml",
-    remembered_size: null,
-    shortfall: exact,
-    package_size: null,
-    packages: null,
-    purchase_amount: exact,
-    outstanding_amount: exact,
-    selected: true,
-  };
-  vi.mocked(Api.request).mockResolvedValueOnce({ ...draft, version: 2 });
-  const { container } = render(
-    <GroceryDraftPanel
-      initial={{ ...draft, lines: [line] }}
-      onClose={vi.fn()}
-      onUnauthorized={vi.fn()}
-    />,
-  );
-  expect(screen.getByText("Shortfall about 473.18 ml")).toBeVisible();
-  expect(screen.getByText("Outstanding about 473.18 ml")).toBeVisible();
-  expect(container).not.toHaveTextContent("/1000000");
-  expect(screen.getByLabelText("Purchase amount (ml)")).toHaveValue(
-    "473.176473",
-  );
-  await user.click(
-    screen.getByRole("button", { name: "Receive checked purchases" }),
-  );
-  await waitFor(() =>
-    expect(vi.mocked(Api.request).mock.calls[0][2]).toMatchObject({
-      lines: [{ id: "line", amount: "473.176473" }],
-    }),
-  );
-});
+const cups = "473176473/1000000";
+const measured: GroceryDraft = {
+  ...draft,
+  lines: [
+    {
+      ...draft.lines[0],
+      original: "2 cups flour",
+      unit: "ml",
+      remembered_size: null,
+      shortfall: cups,
+      package_size: null,
+      packages: null,
+      purchase_amount: cups,
+      outstanding_amount: cups,
+      outstanding: true,
+      selected: true,
+    },
+  ],
+};
+
+test.each([
+  ["left alone", undefined, cups],
+  ["changed", "400", "400"],
+])(
+  "a rounded amount that is %s saves and receives the right value",
+  async (_, typed, sent) => {
+    const user = userEvent.setup();
+    vi.mocked(Api.request).mockResolvedValue({ ...measured, version: 2 });
+    const { container } = render(
+      <GroceryDraftPanel
+        initial={measured}
+        onClose={vi.fn()}
+        onUnauthorized={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Shortfall 473 ml")).toBeVisible();
+    expect(screen.getByText("Outstanding 473 ml")).toBeVisible();
+    expect(container).not.toHaveTextContent("/1000000");
+
+    for (const [label, button, path] of [
+      [
+        "Amount received ml · Wheat flour",
+        "Receive checked purchases",
+        "receive",
+      ],
+      ["Purchase amount (ml)", "Save grocery draft", ""],
+    ]) {
+      const box = screen.getByLabelText(label);
+      expect(box).toHaveValue("473");
+      if (typed) {
+        await user.clear(box);
+        await user.type(box, typed);
+      }
+      await user.click(screen.getByRole("button", { name: button }));
+      const [url, , body] = vi.mocked(Api.request).mock.lastCall!;
+      expect(url).toBe("/groceries/draft" + (path && "/" + path));
+      expect(body).toMatchObject({
+        lines: [path ? { amount: sent } : { purchase_amount: sent }],
+      });
+      await screen.findByRole("status");
+    }
+  },
+);

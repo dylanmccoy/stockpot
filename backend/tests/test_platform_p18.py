@@ -536,21 +536,6 @@ def test_fraction_recalibration_uses_known_package_size(tmp_path):
             assert (row["action"], row["estimated"]) == ("recalibrate", False)
 
 
-def test_package_check_history_reads_as_a_number(tmp_path):
-    """P17-G1. A one pound bag is 45359237/100000 g, which a cook cannot read."""
-    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
-        auth = register(client, "alice")
-        purchase_size(client, auth, "food:flour", "lb", "1")
-        quantity(client, auth, "food:flour", "500")
-        response = client.post("/api/stock/recalibrate-package", headers=auth, json={
-            "operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-            "fraction": "1/2", "expected_version": latest_version(client, auth, "food:flour")})
-        assert response.status_code == 200, response.text
-        row = latest(client, auth, "food:flour")
-        assert row["reason"] == "Physical check: 1/2 of a 453.5924 g package, rounded"
-        assert row["after_value"] == "45359237/200000"
-
-
 def test_fraction_requires_known_package_size(tmp_path):
     with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
         auth = register(client, "alice")

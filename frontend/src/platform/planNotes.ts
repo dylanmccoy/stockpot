@@ -1,4 +1,3 @@
-import { plannedText } from "./amountText";
 import type { Recipe } from "./api";
 import {
   formatAmount,
@@ -33,7 +32,8 @@ export function planNotes(recipe: Recipe, plan: CookPlanView) {
     )
       add(req.line_id, {
         text:
-          plannedText(req) +
+          (req.estimated ? "Approximately " : "") +
+          req.display +
           " " +
           req.food +
           (substitute ? " (substitute)" : ""),
