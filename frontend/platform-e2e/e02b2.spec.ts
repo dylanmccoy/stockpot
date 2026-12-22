@@ -266,6 +266,16 @@ test.describe("phone", () => {
     await header(page, 3).scrollIntoViewIfNeeded();
     await page.getByRole("region", { name: "Scrollable engineering table" })
       .screenshot({ path: "shots/e02b2-phone-stage3.png" });
+
+    // Kitchen view keeps the order without controls. Large text ignores the saved widths.
+    await page.getByRole("button", { name: "Kitchen view" }).tap();
+    await expect(page.getByRole("button", { name: "Adjust layout" })).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
+    await page.getByText("Kitchen settings").tap();
+    await page.getByRole("button", { name: "200%" }).tap();
+    await expect.poll(() => width(page, 3)).toBeLessThan(390);
+    await expect(rows(page)).toHaveText(SWAPPED);
+    await page.screenshot({ path: "shots/e02b2-phone-kitchen-200.png", fullPage: true });
     expect(await revisions()).toBe(1);
   });
 });

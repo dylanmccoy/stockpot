@@ -51,6 +51,8 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
   unauthorized.current = onUnauthorized;
   const revision = useRef(recipe.revision_id);
   revision.current = recipe.revision_id;
+  // Counts the reader's changes, so a save knows whether more arrived behind it.
+  const edits = useRef(0);
   // Bumped for another recipe; replies for an earlier one are dropped.
   const generation = useRef(0);
   const guard = () => {
@@ -62,15 +64,18 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
   function load() {
     const live = guard();
     setLoadFailed(false);
+    /** Resolves true once the newest stored layout is on screen. */
     return request<StoredLayout>(layoutPath(recipe.id)).then(
       (next) => {
         if (live()) setStored(next);
+        return live();
       },
       (e: unknown) => {
-        if (!live()) return;
+        if (!live()) return false;
         if (e instanceof RequestError && e.status === 401)
           unauthorized.current();
         else setLoadFailed(true);
+        return false;
       },
     );
   }
@@ -123,7 +128,9 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
     name: stored?.labels[d.id] ?? rowName(document, d.id),
   }));
 
-  function change(next: SavedLayout) {
+  /** A change or discard makes any unsent retry out of date. */
+  function change(next: SavedLayout | null) {
+    edits.current++;
     setArrangement(next);
     setRefusal("");
     setMessage("");
@@ -139,7 +146,7 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
 
   async function send(write: Write) {
     const live = guard();
-    const before = arrangement;
+    const sentEdits = edits.current;
     const sentRevision = write.body.revision_id;
     setBusy(true);
     setMessage("");
@@ -155,22 +162,29 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
       if (!live()) return;
       setStored(next);
       // A change made while saving stays unsaved.
-      setArrangement((now) => (now === before ? null : now));
+      if (edits.current === sentEdits) setArrangement(null);
       setMessage("Layout saved.");
     } catch (e) {
       if (!live()) return;
       if (e instanceof RequestError && e.status === 401) unauthorized.current();
       else if (e instanceof RequestError && e.status === 409) {
-        setArrangement((now) => (now === before ? write.layout : now));
+        // Whatever the reader had arranged outranks what was sent, even a reset.
+        setArrangement((now) => now ?? write.layout);
         const detail = e.detail as { message?: string } | undefined;
         if (detail?.message === "Recipe changed") {
           if (sentRevision === revision.current) setConflict("recipe");
+          else
+            setMessage(
+              "Save failed. The recipe changed. Save again to apply your layout.",
+            );
         } else {
           setConflict("layout");
           await load();
         }
       } else if (e instanceof RequestError && e.status < 500) {
         setMessage("Save failed. " + e.message);
+      } else if (edits.current !== sentEdits) {
+        setMessage("Save failed. Save again to apply your layout.");
       } else {
         setPending(write);
         setMessage("Save failed. Retry sends the same change.");
@@ -226,11 +240,19 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
       if (pending) void send(pending);
     },
     discard() {
-      setArrangement(null);
-      setRefusal("");
-      setMessage("");
+      change(null);
       setConflict(null);
-      setPending(null);
+    },
+    /** After a conflict, drop the arrangement only once the newer layout is here. */
+    async loadSaved() {
+      const live = guard();
+      if (await load()) {
+        change(null);
+        setConflict(null);
+      } else if (live())
+        setMessage(
+          "Your saved layout could not load. Your arrangement is kept. Try again.",
+        );
     },
     reload: () => void load(),
   };

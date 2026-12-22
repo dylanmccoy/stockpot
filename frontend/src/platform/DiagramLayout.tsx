@@ -111,6 +111,8 @@ export function DiagramLayout({
 }) {
   // Reordering can move the pressed button in the page, which drops its focus.
   const pressed = useRef<HTMLElement | null>(null);
+  // Every press renders, so a refused move cannot leave its button waiting.
+  const [, setPresses] = useState(0);
   useLayoutEffect(() => {
     pressed.current?.focus();
     pressed.current = null;
@@ -128,6 +130,7 @@ export function DiagramLayout({
         aria-label={`Move ${name} ${direction}`}
         onClick={(e) => {
           pressed.current = e.currentTarget;
+          setPresses((n) => n + 1);
           move(direction);
         }}
       >
@@ -215,7 +218,7 @@ export function DiagramLayout({
               <p>
                 Your layout was saved elsewhere. Your arrangement is kept here.
               </p>
-              <button type="button" onClick={layout.discard}>
+              <button type="button" onClick={() => void layout.loadSaved()}>
                 Load the saved layout
               </button>
               <button

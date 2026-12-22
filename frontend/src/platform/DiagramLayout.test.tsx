@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { request, RequestError, type Recipe } from "./api";
 import type * as Api from "./api";
 import { LayoutDiscards } from "./DiagramLayout";
-import { alice, pancakes, without } from "./placements.fixture";
+import { alice, pancakes, withAction, without } from "./placements.fixture";
 import { RecipeFormat } from "./RecipeFormat";
 import type { StoredLayout } from "./useDiagramLayout";
 
@@ -337,6 +337,15 @@ test("placements a revision lacks are named and removed by the next save", async
   );
 });
 
+test("a saved position that now breaks a rule is dropped with its reason", async () => {
+  server({ version: 1, source_revision: "rev1", ...alice() });
+  const document = withAction("dry", { prerequisites: ["wet"] });
+  await open({ recipe: recipe("r1", "rev2", document) });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "125 g flour · row position (Whisk dry needs Whisk wet first)",
+  );
+});
+
 test("a layout that cannot load shows the automatic diagram and a retry", async () => {
   const state = server();
   state.loadFailures.push(new RequestError("Down", 500));
@@ -399,4 +408,126 @@ test("the editor previews the placements a draft leaves out", async () => {
   expect(screen.getByRole("status")).toHaveTextContent(
     "Saving this recipe leaves out these diagram placements: Heat pan · row position and stage width.",
   );
+});
+
+/** Hold the next save open, so the test chooses when and how it ends. */
+function holdSaves() {
+  const held: { fail: (error: unknown) => void } = { fail: () => {} };
+  const real = vi.mocked(request).getMockImplementation()!;
+  vi.mocked(request).mockImplementationOnce(
+    (path, method, body) =>
+      new Promise((_, reject) => {
+        void real(path, method, body);
+        held.fail = reject;
+      }),
+  );
+  return held;
+}
+
+test("a change or discard made during a save that fails is not undone by a retry", async () => {
+  const state = server();
+  const { user } = await open();
+  await user.click(button("Move branch Whisk dry up"));
+  let held = holdSaves();
+  await user.click(button("Save layout"));
+  await user.click(button("Move 1 lemon (ingredient 5) down"));
+  const moved = rowText();
+  await act(async () => held.fail(new TypeError("Connection lost")));
+  expect(
+    screen.getByText("Save failed. Save again to apply your layout."),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Retry layout save" }),
+  ).toBeNull();
+  expect(rowText()).toEqual(moved);
+
+  held = holdSaves();
+  await user.click(button("Save layout"));
+  await user.click(button("Discard changes"));
+  await act(async () => held.fail(new TypeError("Connection lost")));
+  expect(
+    screen.queryByRole("button", { name: "Retry layout save" }),
+  ).toBeNull();
+  expect(state.saves).toHaveLength(2);
+});
+
+test("a conflicting reset keeps the unsaved arrangement", async () => {
+  const state = server();
+  const { user } = await open();
+  await user.click(button("Move branch Whisk dry up"));
+  state.saveFailures.push(
+    new RequestError("Layout changed", 409, { message: "Layout changed" }),
+  );
+  state.layout = stored({
+    version: 1,
+    source_revision: "rev1",
+    widths: { wet: 20 },
+  });
+  await user.click(button("Reset to automatic"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("saved elsewhere");
+  expect(rowText()).toEqual(SWAPPED);
+});
+
+test("a saved layout that cannot reload after a conflict keeps the arrangement", async () => {
+  const state = server();
+  const { user } = await open();
+  await user.click(button("Move branch Whisk dry up"));
+  state.saveFailures.push(
+    new RequestError("Layout changed", 409, { message: "Layout changed" }),
+  );
+  state.layout = stored({
+    version: 1,
+    source_revision: "rev1",
+    widths: { wet: 20 },
+  });
+  state.loadFailures.push(new TypeError("Down"), new TypeError("Down"));
+  await user.click(button("Save layout"));
+  await user.click(
+    await screen.findByRole("button", { name: "Load the saved layout" }),
+  );
+  expect(
+    screen.getByText(/could not load. Your arrangement is kept/),
+  ).toBeInTheDocument();
+  expect(rowText()).toEqual(SWAPPED);
+  await user.click(button("Load the saved layout"));
+  expect(rowText()).toEqual(AUTOMATIC);
+  expect(screen.getByRole("spinbutton", { name: "Stage 1 width" })).toHaveValue(
+    20,
+  );
+});
+
+test("a save refused because the recipe changed meanwhile says so", async () => {
+  const state = server();
+  const { user, rerender } = await open();
+  await user.click(button("Move branch Whisk dry up"));
+  state.saveFailures.push(new TypeError("Connection lost"));
+  await user.click(button("Save layout"));
+  rerender(view({ recipe: recipe("r1", "rev2") }));
+  state.saveFailures.push(
+    new RequestError("Changed", 409, { message: "Recipe changed" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Retry layout save" }),
+  );
+  expect(
+    screen.getByText(
+      "Save failed. The recipe changed. Save again to apply your layout.",
+    ),
+  ).toBeInTheDocument();
+  expect(rowText()).toEqual(SWAPPED);
+});
+
+test("a move refused twice does not take focus back later", async () => {
+  server();
+  const { user } = await open();
+  await user.click(button("Move 125 g flour (ingredient 3) up"));
+  await user.click(button("Move 125 g flour (ingredient 3) up"));
+  await user.type(
+    screen.getByRole("spinbutton", { name: "Stage 1 width" }),
+    "14",
+  );
+  await user.tab();
+  expect(
+    screen.getByRole("spinbutton", { name: "Stage 2 width" }),
+  ).toHaveFocus();
 });
