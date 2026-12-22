@@ -440,8 +440,11 @@ def test_linking_adds_no_shopping_demand_or_stock_effect(client):
                         json={"operation_id": "shop", "version": plan.json()["version"]})
     assert draft.status_code == 201, draft.text
     assert "pasta" in draft.text
-    for response in (plan, draft):
-        assert "tomato" not in response.text and "Sauce" not in response.text
+    # E04B lists linked needs per batch. They still reach no requirement, stock row or grocery line.
+    linked = ("component_choices", "uses", "batches", "expansion")
+    own = json.dumps({name: value for name, value in plan.json().items() if name not in linked})
+    for text in (own, draft.text):
+        assert "tomato" not in text and "Sauce" not in text
     stock = client.get("/api/stock", headers=auth)
     assert stock.status_code == 200 and not stock.json(), stock.text
 
