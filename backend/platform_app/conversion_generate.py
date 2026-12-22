@@ -528,16 +528,15 @@ def apply(connection, job, result):
     if result["decision"] == "unknown":
         return
     source, draft = frozen["source"], json.loads(row["document"])
-    generated = json.loads(row["generated"]) if row["generated"] else None
+    bases = conversion.merge_bases(row)
+    generated = conversion.merge_base(bases, row["version"])
     answer = result["engineering"]
     merged, offered, found = regenerate(source, draft, generated and generated["graph"], answer)
     try:
         document = conversion._proposal(Document.model_validate(merged), source)
     except (HTTPException, ValueError):
         raise owner_work.Refused("The new answer could not be combined with your draft.") from None
-    # The record this one replaces, kept so that declining this answer can put it back.
-    before = generated and {key: value for key, value in generated.items() if key != "before"}
-    record = {"graph": offered, "before": before, "job_id": job["id"], "attempt": job["attempt"],
+    record = {"graph": offered, "job_id": job["id"], "attempt": job["attempt"],
               "input_version": job["input_version"], "source_digest": frozen["source_digest"],
               "versions": frozen["versions"], "requested": json.loads(job["requested"])}
     replaced = {item["id"].partition("#")[0] for item in found}
@@ -547,8 +546,8 @@ def apply(connection, job, result):
     execute(connection, """UPDATE conversions SET document = :document, warnings = :warnings,
         conflicts = :conflicts, generated = :generated, version = version + 1, updated_at = :now WHERE id = :id""",
         document=encode(document), warnings=encode(conversion.field_warnings(source, document, passages)),
-        conflicts=encode(conflicts), generated=encode(record), now=datetime.now(timezone.utc).isoformat(),
-        id=row["id"])
+        conflicts=encode(conflicts), generated=encode([*bases, {"from": row["version"] + 1, "record": record}]),
+        now=datetime.now(timezone.utc).isoformat(), id=row["id"])
 
 
 owner_work.HANDLERS[OWNER] = owner_work.Handler(

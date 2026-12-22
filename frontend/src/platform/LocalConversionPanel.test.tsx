@@ -381,7 +381,7 @@ test("a saved generated value is not called discarded", async () => {
   expect(screen.getByRole("region", { name: "Conflicts" })).toHaveTextContent("The generated value is saved.");
 });
 
-test.each([true, false])("saving my own draft over an answer says the answer was set aside: %s", async generated => {
+test.each([true, false])("saving my own draft over a newer one names the version it started from: %s", async generated => {
   const running = { ...conversion, generation: generation({ state: "submitted" }) };
   const next: Conversion = { ...applied, generation: generated ? applied.generation : null,
     generated: generated ? applied.generated : null };
@@ -393,7 +393,47 @@ test.each([true, false])("saving my own draft over an answer says the answer was
   await user.click(await screen.findByRole("button", { name: "Keep my edits" }));
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
-  expect((calls("PATCH")[0][2] as { declined_job?: string }).declined_job).toBe(generated ? "j" : undefined);
+  expect(calls("PATCH")[0][2]).toMatchObject({ version: 2, drafted_from: 1 });
+});
+
+test("keeping my edits twice still names the version they started from", async () => {
+  const running = { ...conversion, generation: generation({ state: "submitted" }) };
+  let server: Conversion = applied;
+  let refuse = true;
+  serve({ ...opening(running), "GET /conversions/c": () => server, "PATCH /conversions/c": () => {
+    if (!refuse) return { ...server, version: 4 };
+    refuse = false;
+    server = { ...applied, version: 3 };
+    throw new RequestError("This draft changed elsewhere.", 409, { message: "This draft changed elsewhere.", version: 3 });
+  } });
+  const user = fakeClock();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Add action" }));
+  await poll();
+  await user.click(await screen.findByRole("button", { name: "Keep my edits" }));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await user.click(await screen.findByRole("button", { name: "Keep my edits" }));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(calls("PATCH")).toHaveLength(2));
+  expect(calls("PATCH")[1][2]).toMatchObject({ version: 3, drafted_from: 1 });
+});
+
+test("a reload after keeping my edits still names the version they started from", async () => {
+  const running = { ...conversion, generation: generation({ state: "submitted" }) };
+  let server: Conversion = running;
+  serve({ "GET /recipes/r/conversions": () => [server], "GET /conversions/c": () => applied,
+    "PATCH /conversions/c": () => ({ ...applied, version: 3 }) });
+  const user = fakeClock();
+  const first = show();
+  await user.click(await screen.findByRole("button", { name: "Add action" }));
+  await poll();
+  await user.click(await screen.findByRole("button", { name: "Keep my edits" }));
+  server = applied;
+  first.unmount();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
+  expect(calls("PATCH")[0][2]).toMatchObject({ version: 2, drafted_from: 1 });
 });
 
 test("unsaved edits stay when the review is closed on another device", async () => {

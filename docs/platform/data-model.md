@@ -131,19 +131,21 @@ held, the exchange takes no further validation or decision of its own, and
 is repaired or discarded. A transfer creates a new review against the latest
 revision and leaves the earlier one unchanged.
 
-[E03A3](tickets/E03A3.md) adds `conversions.generated`, the last applied local
-answer as `{graph, job_id, attempt, input_version, source_digest, versions,
-requested}`. It is the base of the next merge, not the draft. The request is an
-`owned_jobs` row with owner `conversion`, the review ID, task `graph-conversion`
-and the review `version` as `input_version`. POST
-`/api/conversions/{id}/generate`, `/generate/cancel` and `/availability` drive
-it. A review view adds `generation` and, outside the stored receipt, `local`.
-An answer applies only while the review, its version, its source and the recipe
-head are unchanged. `generated` also keeps the record it replaced, and a save
-naming `declined_job` puts that one back. A disagreement is a conflict whose ID starts `generated:`
-and ends with `#` and a digest of the generated value.
-It is not transferred to a later revision. Permanent removal forgets the
-wording the jobs carry.
+[E03A3](tickets/E03A3.md) adds `conversions.generated`, a list of
+`{from, record}`. A record is one applied local answer as `{graph, job_id,
+attempt, input_version, source_digest, versions, requested}`. `from` is the
+review version from which the saved draft was built on it. The base of the next
+merge is the record for the draft's version, and a save naming `drafted_from`
+brings back the base of that version. The request is an `owned_jobs` row with
+owner `conversion`, the review ID, task `graph-conversion` and the review
+`version` as `input_version`. POST `/api/conversions/{id}/generate`,
+`/generate/cancel` and `/availability` drive it. A review view adds
+`generation`, `generated` (the current base) and, outside the stored receipt,
+`local`. An answer applies only while the review, its version, its source and
+the recipe head are unchanged. A disagreement is a conflict whose ID starts
+`generated:` and ends with `#` and a digest of the generated value. It is not
+transferred to a later revision. Permanent removal forgets the wording the jobs
+carry.
 
 **Images.** [E03B1](tickets/E03B1.md) adds two tables in
 [image_source_schema.py](../../backend/platform_app/image_source_schema.py).

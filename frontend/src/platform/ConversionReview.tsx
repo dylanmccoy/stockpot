@@ -292,8 +292,8 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   const [passages, setPassages] = useState<Passage[]>([]);
   const [resolutions, setResolutions] = useState<Resolutions>({});
   const [taken, setTaken] = useState<Record<string, Held>>({});
-  // The job whose answer the cook kept their own draft over.
-  const [declined, setDeclined] = useState<string | null>(null);
+  // The saved version these edits started from, once the cook has kept them over a newer one.
+  const [draftedFrom, setDraftedFrom] = useState<number | null>(null);
   const [reviews, setReviews] = useState<Conversion[]>([]);
   const [comparing, setComparing] = useState(false);
   const [ended, setEnded] = useState("");
@@ -339,7 +339,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   function open(next: Conversion | null) {
     const cached = next?.state === "review" ? readPrivateDraft<{
       document: Document; passages?: Passage[]; resolutions?: Resolutions; version: number;
-      taken?: Record<string, Held>; declined?: string | null;
+      taken?: Record<string, Held>; draftedFrom?: number | null;
     }>("conversion:" + next.id, "draft", token) : null;
     const behind = !!cached && cached.value.version !== next!.version;
     // Edits keep the version they started from until the cook chooses, so a reload asks again.
@@ -348,7 +348,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     setPassages(cached?.value.passages ?? next?.passages ?? []);
     setResolutions(next ? stillOpen(cached?.value.resolutions ?? {}, next) : {});
     setTaken(next ? stillOpen(cached?.value.taken ?? {}, next) : {});
-    setDeclined(cached?.value.declined ?? null);
+    setDraftedFrom(cached?.value.draftedFrom ?? null);
     setElsewhere(behind ? next : null);
     setComparing(false);
     if (next) setReviews(items => items.some(item => item.id === next.id)
@@ -395,9 +395,9 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   useEffect(() => {
     if (!review || closed || !document) return;
     if (dirty) writePrivateDraft("conversion:" + review.id, "draft", token,
-      { document, passages, resolutions, taken, declined, version: review.version });
-    else removePrivateDraft("conversion:" + review.id, "draft");
-  }, [review, closed, document, passages, resolutions, taken, declined, dirty, token]);
+      { document, passages, resolutions, taken, draftedFrom, version: review.version });
+    else { removePrivateDraft("conversion:" + review.id, "draft"); setDraftedFrom(null); }
+  }, [review, closed, document, passages, resolutions, taken, draftedFrom, dirty, token]);
 
   async function start() {
     const next = await write<Conversion>("/recipes/" + recipe.id + "/conversions", "POST", {
@@ -409,7 +409,8 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
 
   async function save() {
     const next = await write<Conversion>("/conversions/" + review!.id, "PATCH", { version: review!.version, document, passages,
-      ...(Object.keys(resolutions).length ? { resolutions } : {}), ...(declined ? { declined_job: declined } : {}) });
+      ...(Object.keys(resolutions).length ? { resolutions } : {}),
+      ...(draftedFrom ? { drafted_from: draftedFrom } : {}) });
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");
     open(next);
@@ -492,13 +493,12 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         <button type="button" onClick={() => {
           setReview(elsewhere); setResolutions(stillOpen(resolutions, elsewhere));
           setTaken(stillOpen(taken, elsewhere)); setElsewhere(null); setError("");
-          // Saving over an answer that was never shown sets it aside, so it can be asked for again.
-          if (generatedElsewhere) setDeclined(elsewhere.generated!.job_id);
+          setDraftedFrom(draftedFrom ?? review!.version);
         }}>Keep my edits</button>
         <button type="button" onClick={() => {
           removePrivateDraft("conversion:" + elsewhere.id, "draft");
           setReview(elsewhere); setDocument(elsewhere.document); setPassages(elsewhere.passages);
-          setTaken({}); setDeclined(null);
+          setTaken({}); setDraftedFrom(null);
           setResolutions({}); setElsewhere(null); setError("");
         }}>Use the saved draft</button>
       </div>}

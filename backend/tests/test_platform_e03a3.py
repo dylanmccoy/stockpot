@@ -5,6 +5,7 @@ SQL is used only to read what was stored.
 """
 
 from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -14,10 +15,12 @@ import pytest
 from sqlalchemy import text
 
 from platform_app import conversion_generate, owner_work
+from platform_app.conversion import Change
 from platform_app.conversion_benchmark import replay
 from platform_app.database import read_transaction, write_transaction
 from platform_app.evaluation import _block_network
 from platform_app.queue_client import Provider
+from platform_app.recipes import encode
 from platform_app.worker import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, queue
@@ -737,36 +740,81 @@ def test_an_amount_disagreement_keeps_an_action_that_holds_a_share(bench):
     assert shares(after) == {"Melt": [("60", False)], "Stir": [(None, True)], "Rest": []}
 
 
-def declined(bench, review, before):
-    """The reviewer kept their own unsaved draft instead of the answer that just landed."""
-    current = bench.view(review)
+def keep(bench, review, document, drafted_from):
+    """The reviewer saves the edits they began at `drafted_from` over whatever is saved now."""
     response = bench.alice.patch(f"/api/conversions/{review['id']}", json={
-        "operation_id": bench.key(), "version": current["version"], "document": before,
-        "declined_job": current["generated"]["job_id"]})
+        "operation_id": bench.key(), "version": bench.view(review)["version"], "document": document,
+        "drafted_from": drafted_from})
     assert response.status_code == 200, response.text
     return response.json()
 
 
-def test_a_declined_answer_can_be_asked_for_again(bench):
+def melting(review, label):
+    changed = graph(review)
+    changed["engineering"]["actions"][0]["label"] = label
+    return changed
+
+
+def without(document, label):
+    engineering = document["engineering"]
+    engineering["actions"] = [action for action in engineering["actions"] if action["label"] != label]
+    return document
+
+
+@pytest.mark.parametrize("later", [[], ["Melt gently"]])
+def test_an_answer_never_shown_can_be_asked_for_again(bench, later):
+    """One answer, or two, landed while the reviewer held unsaved edits and chose to keep them."""
     review = bench.open()
     mine = review["document"]
     bench.proposed(review, graph(review))
-    kept = declined(bench, review, mine)
+    for label in later:
+        bench.proposed(review, melting(review, label))
+    kept = keep(bench, review, mine, review["version"])
     assert kept["document"] == mine and kept["generated"] is None
     again = bench.proposed(review, graph(review))
     assert set(actions(again)) == {"Melt", "Stir", "Rest"} and again["conflicts"] == []
 
 
-def test_declining_keeps_the_earlier_answer_as_the_base(bench):
+def test_edits_over_unseen_answers_keep_their_own_merge_base(bench):
     review = bench.open()
     first = bench.proposed(review, graph(review))
-    renamed = graph(review)
-    renamed["engineering"]["actions"][0]["label"] = "Melt gently"
-    bench.proposed(review, renamed)
-    kept = declined(bench, review, first["document"])
-    assert kept["generated"]["job_id"] == first["generated"]["job_id"] and "before" not in kept["generated"]
-    again = bench.proposed(review, renamed)
-    assert set(actions(again)) == {"Melt gently", "Stir", "Rest"} and again["conflicts"] == []
+    bench.proposed(review, melting(review, "Melt gently"))
+    bench.proposed(review, melting(review, "Melt slowly"))
+    kept = keep(bench, review, without(first["document"], "Rest"), first["version"])
+    assert kept["generated"] == first["generated"]
+    # The deletion holds, and the untouched label still follows the new answer.
+    again = bench.proposed(review, melting(review, "Melt slowly"))
+    assert set(actions(again)) == {"Melt slowly", "Stir"}
+
+
+def test_a_second_screen_can_set_aside_the_answer_before(bench):
+    review = bench.open()
+    mine = review["document"]
+    first = bench.proposed(review, graph(review))
+    bench.proposed(review, melting(review, "Melt gently"))
+    assert keep(bench, review, first["document"], first["version"])["generated"] == first["generated"]
+    assert keep(bench, review, mine, review["version"])["generated"] is None
+
+
+def test_a_draft_built_on_an_answer_another_screen_set_aside(bench):
+    review = bench.open()
+    short = graph(review)
+    short["engineering"]["actions"].pop()
+    first = bench.proposed(review, short)
+    second = bench.proposed(review, graph(review))
+    keep(bench, review, first["document"], first["version"])
+    kept = keep(bench, review, without(second["document"], "Rest"), second["version"])
+    assert kept["generated"] == second["generated"]
+    assert set(actions(bench.proposed(review, graph(review)))) == {"Melt", "Stir"}
+
+
+def test_a_save_without_drafted_from_keeps_its_receipt_fingerprint(bench):
+    review = bench.open()
+    body = {"operation_id": "save-once", "version": 1, "document": review["document"]}
+    assert bench.alice.patch(f"/api/conversions/{review['id']}", json=body).status_code == 200
+    dumped = Change.model_validate(body).model_dump(exclude={"operation_id", "resolutions", "drafted_from"})
+    stored = bench.rows("SELECT payload_hash FROM operations WHERE operation_id = 'save-once'")[0]["payload_hash"]
+    assert stored == hashlib.sha256(encode(["conversion.change", review["id"], dumped]).encode()).hexdigest()
 
 
 def test_an_answer_that_cannot_be_combined_fails_and_changes_nothing(bench, monkeypatch):
