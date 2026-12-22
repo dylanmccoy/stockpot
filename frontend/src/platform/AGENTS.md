@@ -28,6 +28,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 | [Conversion review](../../../docs/platform/engineering.md#active-behavior) | [`ConversionReview`](ConversionReview.tsx), [`EngineeringEditor`](EngineeringEditor.tsx) | [ConversionReview](ConversionReview.test.tsx) · [e03a1](../../platform-e2e/e03a1.spec.ts) |
 | [Recipe outputs and linked recipes](../../../docs/platform/tickets/E04A1.md) | [`ComponentLinks`](ComponentLinks.tsx) | [ComponentLinks](ComponentLinks.test.tsx) · [e04a1](../../platform-e2e/e04a1.spec.ts) |
 | [Group promotion](../../../docs/platform/tickets/E04A2.md) | [`PromoteGroup`](PromoteGroup.tsx) | [PromoteGroup](PromoteGroup.test.tsx) · [e04a2](../../platform-e2e/e04a2.spec.ts) |
+| [Evaluation runs](../../../docs/platform/tickets/P23A1.md#acceptance) | [`EvaluationPanel`](EvaluationPanel.tsx) | [EvaluationPanel](EvaluationPanel.test.tsx) · [p23a1](../../platform-e2e/p23a1.spec.ts) |
 | [Preferences and interaction](../../../docs/platform/spec.md#learning-without-maintenance) | [`PreferencesPanel`](PreferencesPanel.tsx), [`QuickQuantity`](QuickQuantity.tsx) | [PreferencesPanel](PreferencesPanel.test.tsx), [P29Interactions](P29Interactions.test.tsx) · [p25](../../platform-e2e/p25.spec.ts), [p26](../../platform-e2e/p26.spec.ts), [p29](../../platform-e2e/p29.spec.ts) |
 
 ## Boundaries

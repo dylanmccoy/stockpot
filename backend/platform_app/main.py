@@ -680,6 +680,8 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
 
     from platform_app.learning import install as install_learning
     install_learning(app, authenticate, engine)
+    from platform_app.evaluation_runs import install as install_evaluation_runs
+    install_evaluation_runs(app, authenticate, engine)
 
     return app
 
