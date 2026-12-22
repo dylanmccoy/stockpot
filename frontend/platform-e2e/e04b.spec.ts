@@ -10,7 +10,7 @@ type Seeded = {
 async function register(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("e04b_" + Date.now());
+  await page.getByLabel("Username").fill("e04b_" + crypto.randomUUID().slice(0, 8));
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
