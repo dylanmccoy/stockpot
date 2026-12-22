@@ -6,10 +6,12 @@ input is refused, and that signed-out and other-household callers change nothing
 write route is listed in `UNKEYED` with the reason it needs no key.
 """
 from copy import deepcopy
+import io
 import json
 import shutil
 
 from fastapi.testclient import TestClient
+from PIL import Image
 import pytest
 
 from platform_app.main import create_app
@@ -34,6 +36,7 @@ UNKEYED = {
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
     "DELETE /api/cook-reviews/{review_id}": "names the review, which is cancelled once",
     "POST /api/imports": "the key is the X-Import-Key header, covered by P02",
+    "POST /api/image-sources": "the key is the X-Operation-Key header, covered by E03B1",
     "DELETE /api/imports/{import_id}": "the key is the X-Operation-Key header, covered by P02",
 }
 SAMPLES = {}
@@ -118,6 +121,15 @@ class Kitchen:
         recipe = self.recipe()
         return self.send("POST", f"/api/recipes/{recipe['id']}/conversions",
                          {"base_revision": recipe["revision_id"], "document": graph(recipe)})
+
+    def image(self):
+        self.keys += 1
+        picture = io.BytesIO()
+        Image.new("RGB", (2, 2), "white").save(picture, "PNG")
+        response = self.client.post("/api/image-sources", content=picture.getvalue(), headers={
+            "Content-Type": "image/png", "X-Operation-Key": f"setup-{self.keys}"})
+        assert response.is_success, response.text
+        return response.json()
 
     def exchange(self, answered=False):
         recipe = self.recipe()
@@ -255,6 +267,26 @@ def _(k):
     stage = k.client.get(f"/api/imports/{draft['id']}/check").json()["stage"]
     k.send("POST", f"/api/imports/{draft['id']}/check/cancel", {"stage_id": stage["id"]}, keyed=False)
     return {"import_id": draft["id"]}, {"after": stage["id"]}, {}
+
+
+# Images
+
+
+@sample("PATCH /api/image-sources/{source_id}/transcript")
+def _(k):
+    return {"source_id": k.image()["id"]}, {"version": 1, "text": "Soup"}, {}
+
+
+@sample("POST /api/image-sources/{source_id}/approve")
+def _(k):
+    source = k.image()
+    k.send("PATCH", f"/api/image-sources/{source['id']}/transcript", {"version": 1, "text": "Soup"})
+    return {"source_id": source["id"]}, {"version": 2}, {}
+
+
+@sample("DELETE /api/image-sources/{source_id}")
+def _(k):
+    return {"source_id": k.image()["id"]}, {"version": 1}, {}
 
 
 # Plans, shopping and cooking

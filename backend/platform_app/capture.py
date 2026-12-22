@@ -158,6 +158,7 @@ def extract(raw: bytes, media_type: str):
         else:
             unused.append(span["locator"])
     if len(title) > 300:
+        unused.insert(0, next(span["locator"] for span in spans if span["text"] == title))
         title = ""
     if len(ingredients) > 500 or len(steps) > 500:
         raise ValueError("Too many recipe lines")

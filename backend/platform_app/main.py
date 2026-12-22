@@ -656,6 +656,8 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
 
     from platform_app.catalog_routes import install as install_catalog
     install_catalog(app, authenticate, engine)
+    from platform_app.image_source import install as install_images
+    install_images(app, authenticate, engine)
     from platform_app.stock_routes import install as install_stock
     install_stock(app, authenticate, engine)
     from platform_app import groceries
