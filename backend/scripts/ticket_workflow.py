@@ -6,6 +6,7 @@ See docs/platform/testing.md "Ticket workflow commands".
     uv run python -m scripts.ticket_workflow start F05      # check, then make a worktree
     uv run python -m scripts.ticket_workflow draft F05      # push criteria, open the PR
     uv run python -m scripts.ticket_workflow criteria F05   # compare acceptance wording
+    uv run python -m scripts.ticket_workflow preflight F05  # before each review round
     uv run python -m scripts.ticket_workflow ready F05 --reviewed <sha> --mark
     uv run python -m scripts.ticket_workflow cleanup        # list merged worktrees
 
@@ -33,11 +34,13 @@ from pathlib import Path
 
 from scripts.platform_tickets import (
     BOX,
+    COMMAND,
     CRITERION,
     DEFERRED,
     GROUPS,
     ID,
     MERGED,
+    NO_OUTCOME,
     NOT_PASSED_LEADS,
     OWNER,
     PASS_LEADS,
@@ -68,6 +71,13 @@ REBUILT = re.compile(
     r"(?:\.venv|node_modules|__pycache__|\.(?:pytest|ruff|mypy)_cache|\.vite|dist"
     r"|dist-platform|test-results|playwright-report|.*\.tsbuildinfo)"
 )
+
+
+TEST_FOLDERS = ("backend/tests", "frontend/src", "frontend/platform-e2e", "frontend/e2e")
+TEST_FILE = re.compile(r"^test_\w+\.py$|\.(?:test|spec)\.[jt]sx?$")
+# Slots a draft leaves for results. The reader takes __SHA__ for bold, so find it unread.
+SLOT = re.compile(r"__[A-Z][A-Z_]*__")
+UNFILLED = re.compile(r"\b[A-Z]+_PENDING\b|<(?:sha|commit|result|count)>|\bTBD\b")
 
 
 def run(*command: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
@@ -584,6 +594,56 @@ def on_branch(root: Path) -> str:
     return branch
 
 
+# Preflight
+
+
+def preflight(root: Path, ticket: str) -> int:
+    """Everything a script can settle before two reviewers read the diff."""
+    on_branch(root)
+    git(root, "fetch", "-q", "origin")
+    found = guard(root, ticket)
+    base = git(root, "merge-base", MAIN, "HEAD")
+    changed = lines(git(root, "diff", "--name-only", "--diff-filter=d", base))
+    gates = {
+        "Commits": commit_problem(root, None),
+        **record_gates(root, ticket, found),
+        **code_gates(root, changed),
+    }
+    show_gates(gates)
+    section("For the reviewer to judge", found.notes)
+    failed = any(gates.values())
+    print("\nNot ready for review" if failed else "\nReady for review")
+    return 1 if failed else 0
+
+
+def code_gates(root: Path, changed: list[str]) -> dict[str, str | None]:
+    """Static checks for each side the branch changes, and the test files it changes."""
+    python = [f[8:] for f in changed if f.startswith("backend/") and f.endswith(".py")]
+    script = [f[9:] for f in changed if f.startswith("frontend/") and re.search(r"\.[cm]?[jt]sx?$", f)]
+    pytests = [f for f in python if re.match(r"tests/test_\w+\.py$", f)]
+    vitests = [f for f in script if re.match(r"src/.+\.test\.[jt]sx?$", f)]
+    steps: dict[str, tuple[str, list[str]]] = {}
+    if python:
+        steps["Python lint"] = ("backend", [sys.executable, "-m", "ruff", "check", "--quiet", "--output-format", "concise", "."])
+    if pytests:
+        steps["Changed backend tests"] = ("backend", [sys.executable, "-m", "pytest", "-q", "--no-header", *pytests])
+    if script:
+        steps["Types"] = ("frontend", ["npm", "run", "--silent", "typecheck"])
+        steps["Frontend lint"] = ("frontend", ["npx", "--no-install", "eslint", "--max-warnings", "0", *script])
+    if vitests:
+        steps["Changed frontend tests"] = ("frontend", ["npx", "--no-install", "vitest", "run", *vitests])
+    with ThreadPoolExecutor() as pool:
+        results = pool.map(lambda step: run(*step[1], cwd=root / step[0]), steps.values())
+        return {name: step_problem(done) for name, done in zip(steps, results)}
+
+
+def step_problem(done: subprocess.CompletedProcess) -> str | None:
+    if not done.returncode:
+        return None
+    said = lines(f"{done.stdout.rstrip()}\n{done.stderr.rstrip()}")
+    return "\n      ".join([f"exit {done.returncode}", *said[-15:]])
+
+
 # Ready
 
 
@@ -599,13 +659,10 @@ def ready(root: Path, ticket: str, reviewed: str | None, mark: bool) -> int:
         "Commits": commit_problem(root, pr),
         "PR": pr_problem(pr, ticket),
         "CI": ci_problem(pr),
-        "Criteria": "; ".join(found.failures) or None,
-        "Evidence": evidence_problem(root, ticket),
-        "Roadmap": roadmap_problem(root),
+        **record_gates(root, ticket, found),
         "Reviews": review_problem(root, reviewed),
     }
-    for name, problem in gates.items():
-        print(f"FAIL {name} · {problem}" if problem else f"ok   {name}")
+    show_gates(gates)
     base = git(root, "merge-base", MAIN, "HEAD")
     moved = [
         f
@@ -630,6 +687,22 @@ def ready(root: Path, ticket: str, reviewed: str | None, mark: bool) -> int:
     else:
         print("\nEvery gate holds. Add --mark to mark the PR ready")
     return 1 if failed else 0
+
+
+def record_gates(root: Path, ticket: str, found: Guard) -> dict[str, str | None]:
+    """What the ticket's own files must hold, before review and at the end."""
+    return {
+        "Criteria": "; ".join(found.failures) or None,
+        "Evidence": evidence_problem(root, ticket),
+        "Register": register_problem(root),
+        "Roadmap": roadmap_problem(root),
+        "Maps": "; ".join(unmapped(root)) or None,
+    }
+
+
+def show_gates(gates: dict[str, str | None]) -> None:
+    for name, problem in gates.items():
+        print(f"FAIL {name} · {problem}" if problem else f"ok   {name}")
 
 
 def outside_docs(path: str) -> bool:
@@ -685,7 +758,9 @@ def ci_problem(pr: dict | None) -> str | None:
 
 
 def evidence_problem(root: Path, ticket: str) -> str | None:
-    record = Record(Ticket.read(root / TICKETS / f"{ticket}.md"))
+    """Unmet criteria, or a record that its own files and history contradict."""
+    file = Ticket.read(root / TICKETS / f"{ticket}.md")
+    record = Record(file)
     if not record.criteria:
         return "the ticket has no criteria"
     said = []
@@ -693,7 +768,100 @@ def evidence_problem(root: Path, ticket: str) -> str | None:
         open_ones = [c.label for c in record.criteria if c.group == group]
         if group != PASSED and open_ones:
             said.append(f"{group}: {short(open_ones)}")
-    return "; ".join(said + record.persistence_problems()) or None
+    said += record.persistence_problems()
+    said += filter(None, [tested_problem(root, record), command_problem(record)])
+    if left := sorted({*SLOT.findall(file.text), *UNFILLED.findall(record.recorded)}):
+        said.append(f"still to fill in: {short(left)}")
+    if missing := missing_tests(root, record):
+        said.append(f"no such test: {short(missing)}")
+    return "; ".join(said) or None
+
+
+def tested_problem(root: Path, record: Record) -> str | None:
+    """Whether some recorded run covers the code as it is now."""
+    if not record.tested:
+        return "no tested commit is recorded. Add Tested `<sha>`"
+    changed = {}
+    for sha in record.tested:
+        if git_ok(root, "merge-base", "--is-ancestor", sha, "HEAD"):
+            changed[sha] = [f for f in changed_since(root, sha) if not f.endswith(".md")]
+            if not changed[sha]:
+                return None
+    if not changed:
+        return f"tested {short(record.tested)} is not on this branch"
+    sha, files = min(changed.items(), key=lambda item: len(item[1]))
+    return f"changed since tested {sha[:7]}: {short(files, 4)}"
+
+
+def command_problem(record: Record) -> str | None:
+    if not record.commands and not COMMAND.search(record.recorded):
+        return "no command is recorded"
+    silent = [c.split(" → ")[0] for c in record.commands if c.endswith(NO_OUTCOME)]
+    return f"no outcome for {short(silent, 3)}" if silent else None
+
+
+def missing_tests(root: Path, record: Record) -> list[str]:
+    """Tests the evidence names that exist neither here nor on main.
+
+    A ticket may name a test it replaced, which main still has.
+    """
+    folders = [root / folder for folder in TEST_FOLDERS]
+    files = [f for folder in folders for f in folder.rglob("*") if TEST_FILE.search(f.name)]
+    known = {name for f in files for name in (f.name, f.stem)}
+    for file in files:
+        if file.suffix == ".py":
+            known.update(re.findall(r"def (test_\w+)", file.read_text(encoding="utf-8")))
+    cited = []
+    for name in re.findall(TEST, record.recorded):
+        bare = re.sub(r"\[.*", "", name.strip("`"))
+        cited += [part.split("/")[-1] for part in bare.split("::") if "test" in part or "spec" in part]
+    missing = sorted({name for name in cited if name not in known})
+    return [
+        name for name in missing
+        if not git_ok(root, "grep", "-qw", name, MAIN, "--", *TEST_FOLDERS)
+        and not lines(git(root, "ls-tree", "-r", "--name-only", MAIN, "--", *(f"{f}/{name}" for f in TEST_FOLDERS)))
+    ]  # fmt: skip
+
+
+def register_problem(root: Path) -> str | None:
+    """Gaps this branch closes while a PR they name has not merged.
+
+    `Fixed by #<PR>` only names the fixing PR, so it may be written in that PR.
+    """
+    path = "docs/platform/followups.md"
+    before = set(lines(file_at(root, MAIN, path) or ""))
+    closed = {}
+    for line in lines(read_or_empty(root / path)):
+        row = re.match(rf"\| ({ID}-G\d+) \|", line)
+        status = line.rstrip("| ").split(" | ")[-1]
+        if row and line not in before and re.match(r"\W*(?:Closed|Resolved)\b", status):
+            closed[row[1]] = {int(number) for number in re.findall(r"#(\d+)", status)}
+    if not any(closed.values()):
+        return None
+    merged = {pr["number"] for pr in pull_requests(root, "--state", "merged", fields="number")}
+    early = [f"{gap} (#{n})" for gap, named in closed.items() for n in sorted(named - merged)]
+    return f"closed before its PR merged: {short(early)}" if early else None
+
+
+# Each platform folder, the map beside it and the files that map lists.
+MAPPED = {
+    "backend/platform_app": re.compile(r"(?!__init__)\w+\.py"),
+    "frontend/src/platform": re.compile(r"(?!.*\.(?:test|d)\.)[\w.-]+\.tsx?"),
+}
+
+
+def unmapped(root: Path) -> list[str]:
+    """Platform modules that the AGENTS.md beside them does not link."""
+    problems = []
+    for folder, listed_file in MAPPED.items():
+        found = root / folder / "AGENTS.md"
+        if not found.exists():
+            continue
+        targets = set(re.findall(r"\]\(([^)#\s]+)", found.read_text(encoding="utf-8")))
+        names = sorted(f.name for f in found.parent.iterdir() if listed_file.fullmatch(f.name))
+        if missing := [name for name in names if name not in targets]:
+            problems.append(f"{folder}/AGENTS.md does not link {short(missing)}")
+    return problems
 
 
 def roadmap_problem(root: Path) -> str | None:
@@ -867,7 +1035,7 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     steps = parser.add_subparsers(dest="step", required=True)
-    for name in ("start", "draft", "criteria", "ready"):
+    for name in ("start", "draft", "criteria", "preflight", "ready"):
         steps.add_parser(name).add_argument("ticket", metavar="ID")
     steps.choices["start"].add_argument("--agent", choices=AGENTS, default="claude")
     steps.choices["start"].add_argument(
@@ -893,7 +1061,8 @@ def main(argv: list[str] | None = None) -> int:
             return start(root, args.ticket, args.agent, args.trigger_met)
         if args.step == "ready":
             return ready(root, args.ticket, args.reviewed, args.mark)
-        return (draft if args.step == "draft" else criteria)(root, args.ticket)
+        step = {"draft": draft, "criteria": criteria, "preflight": preflight}[args.step]
+        return step(root, args.ticket)
     except UnusableInput as error:
         print(error)
         return 2

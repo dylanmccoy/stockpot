@@ -24,8 +24,8 @@ if args[:2] == ["pr", "list"]:
     prs = json.load(open(folder + "/prs.json"))
     if "--head" in args:
         prs = [p for p in prs if p["headRefName"] == args[args.index("--head") + 1]]
-    if args[args.index("--state") + 1] == "open":
-        prs = [p for p in prs if p["state"] == "OPEN"]
+    state = args[args.index("--state") + 1].upper()
+    prs = [p for p in prs if state in ("ALL", p["state"])]
     print(json.dumps(prs))
 elif args[:2] == ["pr", "create"]:
     print("https://github.com/example/tracker/pull/5")
@@ -427,12 +427,16 @@ def test_draft_refuses_criteria_mixed_with_code(repo):
 @pytest.fixture
 def finished(repo, ticket):
     """F05 with code, a review of it, and evidence recorded afterwards."""
-    code = repo.commit(ticket, "F05: Write", {"code.py": "x"})
+    tests = "def test_repeat(): pass\ndef test_changed(): pass\n"
+    code = repo.commit(
+        ticket, "F05: Write", {"code.py": "x", "backend/tests/test_writes.py": tests}
+    )
     text = (ticket / TICKET).read_text("utf-8").replace("- [ ]", "- [x]")
     text = text.replace("first result.", "first result.\n  - Evidence: `test_repeat`.")
     text = text.replace(
         "names the key.", "names the key.\n  - Evidence: `test_changed`."
     )
+    text += f"\n## Verification\n\n- Tested `{code[:7]}`.\n- `uv run pytest` passed 2.\n"
     repo.commit(ticket, "F05: Evidence", {TICKET: text})
     git(ticket, "push", "-qu", "origin", "HEAD")
     repo.prs(pull(ticket))
@@ -557,6 +561,89 @@ def test_ready_stops_on_missing_evidence_and_local_changes(repo, finished):
     assert code == 1
     assert "F05-A2" in out
     assert any("uncommitted" in line for line in failed(out))
+
+
+# preflight
+
+
+def test_preflight_passes_without_a_pr_or_review(repo, finished):
+    tree, _ = finished
+    repo.prs()
+    code, out = repo.run("preflight", "F05", cwd=tree)
+    assert code == 0, out
+    assert "ok   Changed backend tests" in out.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        ("- Tested `{sha}`.\n", "", "no tested commit"),
+        ("Tested `{sha}`", "Tested `{base}`", "changed since tested"),
+        ("Tested `{sha}`", "Tested `1234567`", "not on this branch"),
+        ("- `uv run pytest` passed 2.\n", "", "no command"),
+        ("`uv run pytest` passed 2.", "`uv run pytest`", "no outcome for `uv run pytest`"),
+        ("passed 2.", "passed EVIDENCE_PENDING.", "EVIDENCE_PENDING"),
+        ("passed 2.", "passed __ROWS__ rows.", "__ROWS__"),
+        ("`test_changed`", "`test_chnged`", "no such test: test_chnged"),
+        ("`test_changed`", "`tests/test_write.py::test_changed`", "no such test: test_write.py"),
+    ],
+)  # fmt: skip
+def test_preflight_stops_on_a_record_the_branch_contradicts(repo, finished, old, new, said):
+    tree, sha = finished
+    names = {"sha": sha[:7], "base": git(tree, "rev-parse", "--short", "origin/main")}
+    edit(tree, old.format(**names), new.format(**names))
+    repo.commit(tree, "F05: Record", {})
+    code, out = repo.run("preflight", "F05", cwd=tree)
+    assert code == 1
+    [line] = failed(out)
+    assert line.startswith("FAIL Evidence") and said in line
+
+
+def test_a_replaced_test_or_a_guide_edit_needs_no_new_evidence(repo, finished):
+    tree, _ = finished
+    repo.on_main("Old test", {"backend/tests/test_old.py": "def test_before(): pass\n"})
+    edit(tree, "passed 2.", "passed 2. It replaces `test_before`.")
+    repo.commit(tree, "F05: Record", {"backend/AGENTS.md": "# Map\n"})
+    code, out = repo.run("preflight", "F05", cwd=tree)
+    assert code == 0, out
+
+
+def test_a_gap_is_closed_only_by_a_merged_pr(repo, finished):
+    tree, _ = finished
+    register = "docs/platform/followups.md"
+    row = "| F05-G1 | Retries repeat | [F05](tickets/F05.md) | {} |\n"
+    text = (tree / register).read_text("utf-8") + "\n| ID | Gap | Owner | Status |\n| --- | --- | --- | --- |\n"
+    early = "Closed. The first part merged in #5"
+    for status, holds in ((early, False), ("Fixed by #5", True), ("Open. The rest is in #5", True)):
+        repo.commit(tree, "F05: Register", {register: text + row.format(status)})
+        code, out = repo.run("preflight", "F05", cwd=tree)
+        assert (code == 0) is holds, out
+        assert ("F05-G1 (#5)" in out) is not holds
+    repo.commit(tree, "F05: Register", {register: text + row.format(early)})
+    repo.prs(pull(tree, state="MERGED"))
+    assert repo.run("preflight", "F05", cwd=tree)[0] == 0
+
+
+def test_a_new_platform_module_needs_a_map_row(repo, finished):
+    tree, _ = finished
+    folder = "backend/platform_app/"
+    repo.commit(tree, "F05: Module", {
+        folder + "AGENTS.md": "# Map\n\n[`main`](main.py)\n", folder + "main.py": "", folder + "retry.py": "",
+        folder + "__init__.py": "",
+    })  # fmt: skip
+    _, out = repo.run("preflight", "F05", cwd=tree)
+    assert "FAIL Maps · backend/platform_app/AGENTS.md does not link retry.py" in out.splitlines()
+
+
+def test_preflight_reports_broken_code_and_failing_changed_tests(repo, finished):
+    tree, _ = finished
+    repo.commit(tree, "F05: Break", {
+        "backend/learning.py": "def broken(:\n", "backend/tests/test_more.py": "def test_more(): assert False\n",
+    })  # fmt: skip
+    code, out = repo.run("preflight", "F05", cwd=tree)
+    assert code == 1
+    assert "FAIL Python lint" in out and "learning.py:1" in out
+    assert "FAIL Changed backend tests" in out and "test_more" in out
 
 
 # cleanup

@@ -48,7 +48,8 @@ instead of repeating their checks by hand. Options and exit codes are in
 | --- | --- |
 | Starting or resuming | `start <ID> --agent <claude or codex>` |
 | After the criteria commit | `draft <ID>` |
-| Before review and after ticket edits | `criteria <ID>` |
+| After ticket edits | `criteria <ID>` |
+| Before each review round | `preflight <ID>` |
 | Finishing | `ready <ID> --reviewed <sha> --mark` |
 
 If a command is wrong or unavailable, say so and do that step by hand.
@@ -88,6 +89,8 @@ If a command is wrong or unavailable, say so and do that step by hand.
   - Pre-existing bug or gap: fix it if small and in code you are touching.
     Otherwise log it. It blocks if a criterion depends on it.
   - Unmet criterion: never log it there. It blocks this PR.
+- For code that reads free text, follow [reading free text](../../../docs/platform/implementation.md#read-free-text)
+  before writing any pattern.
 - Follow the numbered steps one behavior at a time. Use codebase-design
   before adding a module, table or shared interface. Use the host’s TDD
   skill for behavior changes, failing test first. Reuse existing patterns.
@@ -106,8 +109,9 @@ If a command is wrong or unavailable, say so and do that step by hand.
    Keep summaries, failures and retry results. Never weaken checks. Repeat
    applicable verification after substantive fixes. Reuse evidence for
    unchanged code.
-3. Once implementation and checks pass, run the review skill with two fresh,
-   parallel reviewers on the same diff.
+3. Once implementation and checks pass, record the evidence, commit and run
+   `preflight <ID>`. Never dispatch a reviewer while it fails. Then run the review
+   skill with two fresh, parallel reviewers on the same diff.
    - Spec audits every criterion and its evidence. Give it the output of
      `criteria <ID>`, which compares the wording with the criteria commit and
      main and lists missing shared criteria. Each failure is blocking. Spec
@@ -120,8 +124,8 @@ If a command is wrong or unavailable, say so and do that step by hand.
      adds or worsens and broken documented rules block. Style opinions and
      code smells are notes. Notes are optional. Pre-existing bugs follow the
      logging rule above.
-4. Fix blocking findings in a batch and reverify. Dispute one by giving the
-   reviewer evidence. Return every fix commit to the same reviewers. If one is
+4. Fix blocking findings in a batch, reverify and run `preflight` again. Dispute one
+   by giving the reviewer evidence. Return every fix commit to the same reviewers. If one is
    unavailable, give a fresh reviewer the diff and prior findings. Repeat both
    full reviews only after substantial changes. Skip review of
    docs-only tracker or typo updates. Format code before review, since `ready`
