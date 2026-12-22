@@ -9,7 +9,7 @@ import re
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import components
+from platform_app import components, food_resolution
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, save_recipe, uid
@@ -195,6 +195,8 @@ def dependencies(connection, actor, recipe_id):
     drafts = one(connection, "SELECT COUNT(*) AS count FROM grocery_lists WHERE recipe_id=:id", id=recipe_id)["count"]
     conversions = one(connection, "SELECT COUNT(*) AS count FROM conversions WHERE recipe_id=:id AND state='review'",
                       id=recipe_id)["count"]
+    proposals = one(connection, "SELECT COUNT(*) AS count FROM food_proposals WHERE recipe_id=:id",
+                    id=recipe_id)["count"]
     parents = components.dependents(connection, actor["household_id"], recipe_id)
     data = {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
             **({"dependent_conversions": conversions} if conversions else {}),
@@ -203,6 +205,7 @@ def dependencies(connection, actor, recipe_id):
             **({"dependent_cook_reviews": reviews} if reviews else {}),
             **({"dependent_grocery_drafts": drafts} if drafts else {}),
             **({"preserved_images": images} if images else {}),
+            **({"food_proposals": proposals} if proposals else {}),
             "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
     data["confirmation"] = hashlib.sha256(encode(data).encode()).hexdigest()
     return data
@@ -283,6 +286,7 @@ def operation(engine, actor, recipe_id, action, payload):
                     id=recipe_id, removed=encode({"_removed": True}))
             # Closed reviews no longer need the source. Open ones blocked removal above.
             execute(connection, "DELETE FROM conversions WHERE recipe_id = :id", id=recipe_id)
+            food_resolution.forget_recipe(connection, actor["household_id"], recipe_id)
             execute(connection, "DELETE FROM revisions WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM purge_authorizations WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM recipes WHERE id = :id", id=recipe_id)

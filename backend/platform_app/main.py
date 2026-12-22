@@ -26,7 +26,7 @@ from platform_app import history as lifecycle
 from platform_app import components, promotion, refresh
 from platform_app import cook_plan, cook_records
 from platform_app import view_preferences
-from platform_app import conversion
+from platform_app import conversion, food_resolution
 from platform_app.interchange import (
     InterchangeError, broken_links, export_document, parse_interchange, remap_for_import,
     summarize_import, validate_for_edit,
@@ -222,6 +222,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     from platform_app.measurement_routes import install as install_measurements
     install_measurements(app, authenticate, engine)
     promotion.install(app, authenticate, engine)
+    food_resolution.install(app, authenticate, engine, inference, lambda: worker_status(path))
 
     @app.get("/api/measurements/candidates")
     def measurement_candidates(actor=Depends(authenticate)):

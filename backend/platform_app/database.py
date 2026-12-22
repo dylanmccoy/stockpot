@@ -9,7 +9,8 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import URL
 
 from platform_app import (
-    accounts_schema, catalog_schema, conversion_schema, cook_plan_schema, cook_records_schema, grocery_schema,
+    accounts_schema, catalog_schema, conversion_schema, cook_plan_schema, cook_records_schema, food_resolution_schema,
+    grocery_schema,
     history_schema, image_source_schema, imports_schema, learning_schema, measurement_evidence_schema, measurements_schema,
     observations_schema, owned_jobs_schema, prompt_exchange_schema, recipes_schema, schema, stage_schema,
     stock_schema, view_schema,
@@ -19,7 +20,7 @@ from platform_app.persistence import uid
 # The only registration. Order matters where a trigger or seed needs an earlier table.
 FEATURES = tuple(module.SCHEMA for module in (
     accounts_schema, recipes_schema, observations_schema, history_schema, imports_schema, image_source_schema,
-    stage_schema, prompt_exchange_schema, owned_jobs_schema, conversion_schema, measurements_schema,
+    stage_schema, prompt_exchange_schema, owned_jobs_schema, conversion_schema, food_resolution_schema, measurements_schema,
     measurement_evidence_schema, view_schema, catalog_schema, stock_schema, grocery_schema,
     cook_plan_schema, cook_records_schema, learning_schema,
 ))
