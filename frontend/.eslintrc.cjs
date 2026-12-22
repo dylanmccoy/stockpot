@@ -61,5 +61,20 @@ module.exports = {
     "no-undef": "off",
     "no-empty": ["error", { allowEmptyCatch: true }],
   },
+  overrides: [
+    {
+      files: ["src/platform/**/*.{ts,tsx}"],
+      excludedFiles: ["src/platform/api.ts", "**/*.test.{ts,tsx}"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          {
+            selector: ":matches(CallExpression[callee.name='fetch'], CallExpression[callee.property.name='fetch'])",
+            message: "Use request or sessionFetch from ./api. They drop responses from an earlier sign-in.",
+          },
+        ],
+      },
+    },
+  ],
   ignorePatterns: ["dist-platform/", "dist/", "node_modules/", "coverage/", "*.cjs"],
 };
