@@ -43,6 +43,7 @@ class Handler:
 
     advance(engine, now)             Optional. Called before each claim, so an owner can queue its next job
                                      after one ended without an answer. Makes no queue call.
+    group(job)                       Optional. The queue's group for a job, when the owner ID must not be sent.
 
     load and apply raise Refused or Superseded. Any other error ends the job as an internal error, and
     whatever apply wrote is rolled back.
@@ -53,6 +54,7 @@ class Handler:
     validate: Callable
     apply: Callable
     advance: Callable | None = None
+    group: Callable | None = None
 
 
 # Owner kind to handler. `food_resolution` and `evaluation_queue` add their own. E03A3 will add its.
@@ -128,12 +130,14 @@ class OwnerWork:
     def _load(self, connection, job):
         """The request to send, or None when the owner refused. The claim commits either way."""
         built, claim = [], self._claim_of(job)
+        group = self.handlers[job["owner_kind"]].group
 
         def step():
             messages = self.handlers[job["owner_kind"]].load(connection, job)
             requested = owned_jobs.request(connection, **claim, requested={
                 "model_policy": self.provider.model_policy, "priority": self.provider.priority})
-            built.append(queue_client.submission(messages, requested, task=job["task"], group_id=job["owner_id"],
+            built.append(queue_client.submission(messages, requested, task=job["task"],
+                                                 group_id=group(job) if group else job["owner_id"],
                                                  idempotency_key=job["id"]))
             encode(built[0])  # Unsendable messages are the handler's error, not the queue's.
 

@@ -276,6 +276,7 @@ export function LiveRunForm({
           local queue. Nothing leaves this machine.
         </p>
       )}
+      {starting && <p>Sending the start request.</p>}
       <button
         type="button"
         disabled={starting || blocked.length > 0}
@@ -383,7 +384,7 @@ export function QueuedRunDetails({
             aria-label={"Case " + item.id}
             className={
               "queued-case" +
-              (item.consistency === "changed" ? " queued-changed" : "")
+              (item.consistency === "changed" ? " evaluation-changed" : "")
             }
           >
             <strong>{item.id}</strong> · {item.split} ·{" "}

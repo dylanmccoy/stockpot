@@ -715,6 +715,31 @@ def test_retries_add_no_results(bench):
     assert len(bench.attempts(run_id)) == 3
 
 
+def test_refused_decisions_change_nothing(bench):
+    run_id = bench.start(repetitions=1)
+    bench.queue.lose_acknowledgement = True
+    bench.tick()
+    attempt = bench.attempts(run_id)[0]["id"]
+    decision = {"operation_id": "decide", "attempt_id": attempt, "action": "fail"}
+    before = bench.dump("sessions")
+
+    for path, body in (("resolve", {**decision, "action": "retry"}), ("resolve", {**decision, "extra": 1}),
+                       ("resolve", {**decision, "operation_id": ""}), ("cancel", {"operation_id": ""}),
+                       ("cancel", {"operation_id": "stop", "extra": 1})):
+        assert bench.alice.post(f"{RUNS}/{run_id}/{path}", json=body).status_code == 422, body
+    assert bench.dump("sessions") == before
+
+
+def test_a_cancel_key_cannot_cancel_another_run(bench):
+    first, second = bench.start(repetitions=1), bench.start(repetitions=1)
+    bench.cancel(first, key="stop")
+
+    response = bench.cancel(second, key="stop")
+
+    assert (response.status_code, response.json()["detail"]) == (409, "Operation key was used for different input")
+    assert bench.read(second)["state"] == "pending"
+
+
 def test_same_key_race_creates_one_run(bench):
     second = bench.platform.login("alice")
 
@@ -784,7 +809,7 @@ def test_requests_hold_only_page_text(bench, tmp_path, monkeypatch):
     sealed = next(case for case in json.loads((P09 / "manifest.json").read_text())["cases"]
                   if case["id"] == "sealed_pasta")
     for body in bench.queue.submissions:
-        sent = json.dumps(body["payload"])
+        sent = json.dumps(body)
         spans = json.loads(body["payload"]["messages"][1]["content"])
         assert [set(span) for span in spans] == [{"id", "text"}] * len(spans)
         household = bench.rows("SELECT household_id FROM users")[0]["household_id"]

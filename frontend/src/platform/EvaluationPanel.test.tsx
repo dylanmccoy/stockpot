@@ -839,10 +839,10 @@ test("highlights the case that changed between passes", async () => {
 
   const eggs = within(opened).getByRole("listitem", { name: "Case eggs" });
   expect(eggs).toHaveTextContent("Changed between passes");
-  expect(eggs).toHaveClass("queued-changed");
+  expect(eggs).toHaveClass("evaluation-changed");
   const soup = within(opened).getByRole("listitem", { name: "Case soup" });
   expect(soup).toHaveTextContent("Same in every pass");
-  expect(soup).not.toHaveClass("queued-changed");
+  expect(soup).not.toHaveClass("evaluation-changed");
 });
 
 const uncertain = {
@@ -1141,6 +1141,25 @@ test("sends a new decision when the same request is uncertain again", async () =
 
   const [lost, next] = posts().map(([, , body]) => body as object);
   expect(next).not.toEqual(lost);
+});
+
+test("an offline replay and a live start do not disable each other", async () => {
+  const user = userEvent.setup();
+  serveLive();
+  mount();
+  const offline = await screen.findByRole("button", { name: "Start run" });
+  const live = screen.getByRole("button", { name: "Start live run" });
+  const never = () => new Promise<never>(() => {});
+
+  vi.mocked(request).mockImplementationOnce(never);
+  await user.click(offline);
+  expect(offline).toBeDisabled();
+  expect(live).toBeEnabled();
+
+  vi.mocked(request).mockImplementationOnce(never);
+  await user.click(live);
+  expect(live).toBeDisabled();
+  expect(screen.getAllByText(/A run is in progress/)).toHaveLength(1);
 });
 
 test("compares provenance", async () => {

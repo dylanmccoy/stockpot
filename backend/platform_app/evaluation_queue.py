@@ -25,7 +25,6 @@ from platform_app.recipes import one
 log = logging.getLogger("stockpot.worker")
 
 OWNER = "evaluation_run"
-FIELDS = workflows.FIELDS
 # The queue can report an identity, but nothing here can select a model or check the report.
 SELECTION_ENFORCED, FINGERPRINT_VERIFIED = False, False
 # A job in one of these still has its own way to finish.
@@ -247,8 +246,13 @@ def apply(connection, job, result):
             code="invalid_result" if rejected else None, detail=result["reason"])
 
 
+def _group(job):
+    """The queue groups the jobs of one run without learning its ID."""
+    return hashlib.sha256(f"{OWNER}/{job['owner_id']}".encode()).hexdigest()[:32]
+
+
 owner_work.HANDLERS[OWNER] = owner_work.Handler(
-    tasks=frozenset(workflows.WORKFLOWS), load=load, validate=validate, apply=apply, advance=advance)
+    tasks=frozenset(workflows.WORKFLOWS), load=load, validate=validate, apply=apply, advance=advance, group=_group)
 
 
 # --- Decisions ------------------------------------------------------------------
@@ -296,7 +300,7 @@ def resolve(connection, actor, run_id, attempt_id, action):
 def _attempts(connection, run_id):
     """Each attempt with its frozen case, its job and, for a saved answer, the original."""
     return execute(connection, """SELECT a.*, j.state AS job_state, j.problem AS job_problem,
-        j.remote_id, j.calls, j.requested, j.execution, j.cancel_requested,
+        j.remote_id, j.calls, j.requested, j.execution,
         c.frozen, s.result AS source_result, s.run_id AS source_run
         FROM evaluation_attempts a
         JOIN evaluation_cases c ON c.run_id = a.run_id AND c.case_id = a.case_id
@@ -323,11 +327,11 @@ def _execution(row):
 
 def _attempt_view(row):
     result, execution = _result(row), _execution(row)
-    job = identity = None
+    job = claimed = None
     if row["job_id"]:
         job = {"state": row["job_state"], "problem": row["job_problem"], "remote_id": row["remote_id"],
-               "calls": row["calls"], "cancel_requested": bool(row["cancel_requested"])}
-        identity = {"requested": json.loads(row["requested"]) if row["requested"] else None,
+               "calls": row["calls"]}
+        claimed = {"requested": json.loads(row["requested"]) if row["requested"] else None,
                     **{name: execution.get(name) for name in
                        ("reported_model", "fingerprint", "executed_model")}}
     return {
@@ -335,7 +339,7 @@ def _attempt_view(row):
         **{name: result and result[name] for name in ("outcome", "raw", "output", "review", "score")},
         "error": _error(row),
         "cached_from": row["source_id"] and {"run_id": row["source_run"], "attempt_id": row["source_id"]},
-        "job": job, "identity": identity,
+        "job": job, "identity": claimed,
         "active_seconds": execution.get("compute_seconds") if row["job_state"] == "complete" else None,
         "queue_seconds": execution.get("queue_seconds") if row["job_state"] == "complete" else None,
     }

@@ -407,6 +407,7 @@ export function EvaluationPanel({
   const [run, setRun] = useState<Run | null>(null);
   const [prior, setPrior] = useState("");
   const [starting, setStarting] = useState(false);
+  const [startingLive, setStartingLive] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [error, setError] = useState("");
   const stateLine = useRef<HTMLHeadingElement>(null);
@@ -547,7 +548,7 @@ export function EvaluationPanel({
   }
 
   async function startLive(selection: LiveSelection) {
-    setStarting(true);
+    setStartingLive(true);
     setError("");
     try {
       const { run_id } = await send<{ run_id: string }>(
@@ -561,7 +562,7 @@ export function EvaluationPanel({
     } catch (e) {
       fail(e, "The live run could not be started.");
     } finally {
-      if (isCurrent()) setStarting(false);
+      if (isCurrent()) setStartingLive(false);
     }
   }
 
@@ -710,7 +711,7 @@ export function EvaluationPanel({
             policies={listing.model_policies}
             eligible={listing.eligible_cases}
             workerAlive={listing.worker.alive}
-            starting={starting}
+            starting={startingLive}
             onStart={(selection) => void startLive(selection)}
           />
           <h3>Saved runs</h3>
