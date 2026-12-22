@@ -302,7 +302,7 @@ def _(k):
     next(iter(chosen.values()))["explicit"] = True
     return ({"recipe_id": recipe["id"]},
             {"revision_id": view["revision_id"], "version": 0, "scale": "1", "selections": view["selections"]},
-            {"scale": "2", "selections": chosen, "checked": ["line"]})
+            {"scale": "2", "selections": chosen, "checked": ["line"], "component_choices": []})
 
 
 @sample("DELETE /api/recipes/{recipe_id}/cook-plan")

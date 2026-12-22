@@ -191,7 +191,11 @@ def dependencies(connection, actor, recipe_id):
     reviews = one(connection, """SELECT COUNT(*) AS count FROM cook_reviews r
         WHERE r.recipe_id=:id AND NOT EXISTS (SELECT 1 FROM cook_records c WHERE c.review_id=r.id)""",
         id=recipe_id)["count"]
-    plans = one(connection, "SELECT COUNT(*) AS count FROM cook_plans WHERE recipe_id=:id", id=recipe_id)["count"]
+    # A plan of another recipe can pin one of this recipe's revisions on a linked use.
+    plans = one(connection, """SELECT COUNT(*) AS count FROM cook_plans p WHERE p.recipe_id=:id OR EXISTS (
+        SELECT 1 FROM json_each(p.data, '$.component_choices') choice
+        JOIN revisions v ON v.id = json_extract(choice.value, '$.revision_id') WHERE v.recipe_id=:id)""",
+        id=recipe_id)["count"]
     drafts = one(connection, "SELECT COUNT(*) AS count FROM grocery_lists WHERE recipe_id=:id", id=recipe_id)["count"]
     conversions = one(connection, "SELECT COUNT(*) AS count FROM conversions WHERE recipe_id=:id AND state='review'",
                       id=recipe_id)["count"]

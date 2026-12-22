@@ -5,11 +5,12 @@ import hashlib
 import json
 import re
 import secrets
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from platform_app import component_batches
 from platform_app.database import one, write_transaction
 from platform_app.engineering import resolved_inputs
 from platform_app.measurements import convert_amount, scale_factor
@@ -35,12 +36,27 @@ class Selection(Strict):
     measurement_context: str = Field(default="", max_length=300)
 
 
+Identity = Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class ComponentChoice(Strict):
+    """One linked use's reviewed pin and batch choices, named by its path of use IDs."""
+
+    path: list[Identity] = Field(min_length=1, max_length=component_batches.MAX_DEPTH)
+    revision_id: Identity
+    output_id: Identity
+    separate: bool = False
+    selections: dict[str, Selection] = Field(default_factory=dict, max_length=15000)
+    measurement_context: str = Field(default="", max_length=300)
+
+
 class PlanPreview(Strict):
     revision_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=0)
     scale: str = Field(default="1", max_length=20)
     selections: dict[str, Selection] = Field(default_factory=dict, max_length=15000)
     checked: list[str] | None = Field(default=None, max_length=15000)
+    component_choices: list[ComponentChoice] | None = Field(default=None, max_length=component_batches.MAX_PATHS)
 
 
 class PlanSave(PlanPreview):
@@ -113,8 +129,15 @@ def package_details(package, convention):
     return " × ".join(parts)
 
 
-def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False):
+def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, recipe_factors=None):
     multiplier = factor(scale)
+    recipe_factors = recipe_factors or {}
+
+    def scaling(identity, selection):
+        if identity in recipe_factors:
+            return recipe_factors[identity]
+        return (multiplier if selection.scale_mode == "normal" else Fraction(1)
+                if selection.scale_mode == "fixed" else factor(selection.custom_factor))
     selections = selections or {}
     graph = document.get("engineering")
     source_factors = {}
@@ -127,8 +150,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False)
                 selected = Selection.model_validate(selected) if isinstance(selected, dict) else selected
                 if not selected.included:
                     omitted_sources.add(line["id"])
-                source_factors[line["id"]] = (Fraction(1) if selected.scale_mode == "fixed" else
-                    factor(selected.custom_factor) if selected.scale_mode == "custom" else multiplier)
+                source_factors[line["id"]] = scaling(reqs[0]["id"], selected)
     try:
         graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources) if graph else []
     except ValueError as exc:
@@ -166,8 +188,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False)
         subfactor = factor(selection.substitution_factor)
         if not selection.substitute and subfactor != 1:
             raise HTTPException(422, "A substitution factor requires a substitute")
-        effective = (multiplier if selection.scale_mode == "normal" else Fraction(1)
-                     if selection.scale_mode == "fixed" else factor(selection.custom_factor))
+        effective = scaling(identity, selection)
         normalized[identity] = selection.model_dump()
         food = selection.substitute or choice_label(choice)
         if graph and graph["complete"]:
@@ -333,14 +354,18 @@ def read_plan(connection, actor, recipe_id):
               actor=actor["id"], recipe=recipe_id)
     if not row:
         return {"version": 0, "revision_id": current["revision_id"], "current_revision": current["revision_id"], "checked": [], "checklist": progress_lines(current["document"]),
-                **resolve_checked(connection, actor, current["document"], recipe_id=recipe_id)}
+                **resolve_checked(connection, actor, current["document"], recipe_id=recipe_id),
+                **component_batches.expand(connection, actor, recipe_id, current["document"], 1, [])}
     rev = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
               revision=row["revision_id"], recipe=recipe_id)
     data = json.loads(row["data"])
+    document = json.loads(rev["document"])
     return {"version": row["version"], "revision_id": row["revision_id"],
             "current_revision": current["revision_id"], "checked": data.get("checked", []),
-            "checklist": progress_lines(json.loads(rev["document"])),
-            **resolve_checked(connection, actor, json.loads(rev["document"]), data["scale"], data["selections"], recipe_id=recipe_id, pinned=data["selections"])}
+            "checklist": progress_lines(document),
+            **resolve_checked(connection, actor, document, data["scale"], data["selections"], recipe_id=recipe_id, pinned=data["selections"]),
+            **component_batches.expand(connection, actor, recipe_id, document, factor(data["scale"]),
+                                       data.get("component_choices", []))}
 
 
 def preview_plan(connection, actor, recipe_id, payload):
@@ -359,15 +384,23 @@ def preview_plan(connection, actor, recipe_id, payload):
     previous = json.loads(row["data"]).get("checked", []) if row else []
     checked = progress_checks(document, payload.checked if payload.checked is not None else previous)
     pinned = json.loads(row["data"])["selections"] if row else None
+    result = resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections, recipe_id=recipe_id, pinned=pinned)
+    if payload.component_choices is None:
+        choices = json.loads(row["data"]).get("component_choices", []) if row else []
+    else:
+        choices = [choice.model_dump() for choice in payload.component_choices]
+        component_batches.check_choices(connection, actor, document, choices)
     return {"version": payload.version, "revision_id": payload.revision_id, "checked": checked, "checklist": progress_lines(document),
-            "current_revision": current["revision_id"],
-            **resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections, recipe_id=recipe_id, pinned=pinned)}
+            "current_revision": current["revision_id"], **result,
+            **component_batches.expand(connection, actor, recipe_id, document, factor(payload.scale), choices)}
 
 
 def save_plan(engine, actor, recipe_id, payload):
     data_for_hash = payload.model_dump()
-    if payload.checked is None:
-        data_for_hash.pop("checked")
+    # Saves from before a field existed must keep their fingerprint.
+    for name in ("checked", "component_choices"):
+        if data_for_hash[name] is None:
+            data_for_hash.pop(name)
     fingerprint = hashlib.sha256(encode(["cook_plan.save", recipe_id, data_for_hash]).encode()).hexdigest()
     with write_transaction(engine) as connection:
         prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
@@ -390,14 +423,21 @@ def save_plan(engine, actor, recipe_id, payload):
         result = resolve_checked(connection, actor, json.loads(revision["document"]), payload.scale, payload.selections, recipe_id=recipe_id, pinned=pinned)
         version = secrets.randbelow(2**53 - 1) + 1
         document = json.loads(revision["document"])
-        old_checks = json.loads(row["data"]).get("checked", []) if row else []
-        checked = progress_checks(document, payload.checked if payload.checked is not None else old_checks)
-        data = encode({"scale": payload.scale, "selections": result["selections"], "checked": checked})
+        stored = json.loads(row["data"]) if row else {}
+        checked = progress_checks(document, payload.checked if payload.checked is not None else stored.get("checked", []))
+        saved_choices = stored.get("component_choices", [])
+        choices = saved_choices
+        if payload.component_choices is not None:
+            choices = sorted((choice.model_dump() for choice in payload.component_choices), key=lambda c: c["path"])
+            component_batches.check_choices(connection, actor, document, choices, confirmed=saved_choices)
+        data = encode({"scale": payload.scale, "selections": result["selections"], "checked": checked,
+                       **({"component_choices": choices} if choices else {})})
         execute(connection, """INSERT INTO cook_plans (actor_id, recipe_id, revision_id, version, data)
             VALUES (:actor, :recipe, :revision, :version, :data)
             ON CONFLICT(actor_id, recipe_id) DO UPDATE SET version=excluded.version, data=excluded.data""",
             actor=actor["id"], recipe=recipe_id, revision=payload.revision_id, version=version, data=data)
-        previous = json.loads(row["data"])["selections"] if row else {}
+        record_component_choices(connection, actor, recipe_id, payload, document, saved_choices, choices)
+        previous = stored.get("selections", {})
         stock_rows = {r["requirement_id"]: r for r in result["stock_check"]["rows"]}
         for req in result["requirements"]:
             selection = req["selection"]
@@ -431,9 +471,23 @@ def save_plan(engine, actor, recipe_id, payload):
                     "stock": req["stock"], "stock_food_id": selection["stock_food_id"],
                     "available_foods": available_foods}), choice="deliberate"))
         response = {"id": recipe_id, "version": version, "revision_id": payload.revision_id, "checked": checked, "checklist": progress_lines(document),
-                    "current_revision": current["revision_id"], **result}
+                    "current_revision": current["revision_id"], **result,
+                    **component_batches.expand(connection, actor, recipe_id, document, factor(payload.scale), choices)}
         remember(connection, actor, payload.operation_id, fingerprint, recipe_id, response)
         return response
+
+
+def record_component_choices(connection, actor, recipe_id, payload, document, before, after):
+    """One deliberate event for each path whose confirmed choice changed."""
+    earlier = component_batches.deliberate_choices(connection, actor, document, before)
+    later = component_batches.deliberate_choices(connection, actor, document, after)
+    for path in sorted({**earlier, **later}):
+        if earlier.get(path) != later.get(path):
+            record(connection, payload.operation_id, "cook.component." + encode(list(path)), Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+                action="cook.component", source=recipe_id, revision=payload.revision_id,
+                result=encode(later[path]) if path in later else "default",
+                context={"path": encode(list(path))}, choice="deliberate"))
 
 
 def remember(connection, actor, operation, fingerprint, recipe_id, response):
