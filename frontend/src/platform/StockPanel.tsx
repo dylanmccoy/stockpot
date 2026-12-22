@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { request, RequestError } from "./api";
-import { readable } from "./readableAmount";
+import { exact, readable } from "./readableAmount";
 
 type View = "available" | "low" | "out" | "unknown" | "all";
 type Mode = "quantity" | "presence" | "always" | "untracked";
@@ -187,11 +187,13 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     pending.current.delete(JSON.stringify([path, data]));
     return result;
   }
-  function balanceVersion(u: string, s: string, b: string) {
-    return (
-      food?.balances.find((v) => v.unit === u && v.state === s && v.basis === b)
-        ?.version ?? 0
+  function balanceFor(u: string, s: string, b: string) {
+    return food?.balances.find(
+      (v) => v.unit === u && v.state === s && v.basis === b,
     );
+  }
+  function balanceVersion(u: string, s: string, b: string) {
+    return balanceFor(u, s, b)?.version ?? 0;
   }
   function baseUnit(u: string) {
     if (["g", "kg", "mg", "oz", "lb"].includes(u)) return "g";
@@ -224,6 +226,11 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         (food.mode === "presence" ? "presence" : baseUnit(unit));
       const s = reverse?.state ?? (food.mode === "presence" ? "" : state);
       const b = reverse?.basis ?? (food.mode === "presence" ? "" : basis);
+      // The balance reads rounded, so removing what it shows removes all of it.
+      const entered =
+        action === "remove" && unit === u
+          ? exact(amount, balanceFor(u, s, b)?.value, u)
+          : amount;
       await post("/stock/change", {
         food_id: food.id,
         action: reverse ? "reverse" : action,
@@ -231,7 +238,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         unit: reverse ? u : unit,
         state: s,
         basis: b,
-        amount: reverse || food.mode === "presence" ? null : amount,
+        amount: reverse || food.mode === "presence" ? null : entered,
         presence:
           !reverse && food.mode === "presence" && action === "recalibrate"
             ? presence

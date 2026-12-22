@@ -409,3 +409,29 @@ test("vertical stages list actions and ingredients in the saved order", () => {
     [...list.querySelectorAll("strong button")].map((b) => b.textContent),
   ).toEqual(["125 g flour", "20 g sugar", "1 egg", "250 ml milk", "1 lemon"]);
 });
+
+test.each([
+  ["2/3 l milk", "2/3", "l"],
+  ["236.588 ml milk", "59147/250", "ml"],
+])("%s used whole does not repeat its amount", (text, quantity, unit) => {
+  const d: Document = {
+    version: 1,
+    title: "Milk",
+    ingredients: [{ id: "milk", text }],
+    steps: [{ id: "s-warm", text: "Warm the milk." }],
+    engineering: {
+      complete: true,
+      totals: [{ ingredient_id: "milk", quantity, unit }],
+      actions: [
+        action("warm", {
+          label: "Warm",
+          inputs: [{ source: "ingredient", source_id: "milk", quantity }],
+        }),
+      ],
+    },
+  };
+  render(<VerticalStages document={d} />);
+  const card = screen.getByRole("article", { name: "Warm" });
+  expect(card).toHaveTextContent(text);
+  expect(card).not.toHaveTextContent(" · " + text);
+});

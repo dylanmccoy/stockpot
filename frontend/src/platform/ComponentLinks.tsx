@@ -6,6 +6,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from "react";
+import { typedAmount } from "./readableAmount";
 import {
   request,
   RequestError,
@@ -47,7 +48,7 @@ export const AMOUNT =
   "[0-9]*[1-9][0-9]*(\\.[0-9]+)?|[0-9]+\\.[0-9]*[1-9][0-9]*|[0-9]*[1-9][0-9]*/[0-9]*[1-9][0-9]*";
 export const yieldText = (output: Pick<RecipeOutput, "yield">) =>
   output.yield
-    ? output.yield.amount + " " + output.yield.unit
+    ? typedAmount(output.yield.amount) + " " + output.yield.unit
     : "yield unknown";
 const temp = () => "temp:" + crypto.randomUUID();
 
@@ -702,7 +703,7 @@ export function ComponentSummary({
         return (
           <div key={use.id}>
             <p>
-              {use.amount} {use.unit} of {use.label}
+              {typedAmount(use.amount)} {use.unit} of {use.label}
             </p>
             {action && <p>Used by {action.label}</p>}
             {state && <LinkReview state={state} />}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { typedAmount } from "./readableAmount";
 import { request, RequestError } from "./api";
 import { AmountFields, type Amount } from "./IngredientReview";
 import { FoodPicker } from "./Catalog";
@@ -374,9 +375,10 @@ export function MeasurementEvidencePanel({
               <ul>
                 {candidates.map((c) => (
                   <li key={c.id}>
-                    {c.food} · {c.state} · {c.from_amount.value}{" "}
-                    {c.from_amount.unit} = {c.to_amount.value}{" "}
-                    {c.to_amount.unit}·{" "}
+                    {c.food} · {c.state} ·{" "}
+                    {typedAmount(c.from_amount.value ?? "")}{" "}
+                    {c.from_amount.unit} ={" "}
+                    {typedAmount(c.to_amount.value ?? "")} {c.to_amount.unit}·{" "}
                     {[c.form, c.evidence_state, c.convention, c.context]
                       .filter(Boolean)
                       .join(" · ")}
@@ -396,10 +398,11 @@ export function MeasurementEvidencePanel({
           <ul>
             {entries.map((row) => (
               <li key={row.id}>
-                {row.food} · {row.state} · {row.from_amount.value}{" "}
-                {row.from_amount.unit} = {row.to_amount.value}{" "}
-                {row.to_amount.unit}· {row.certainty} · {row.source} ·{" "}
-                {row.context}
+                {row.food} · {row.state} ·{" "}
+                {typedAmount(row.from_amount.value ?? "")}{" "}
+                {row.from_amount.unit} ={" "}
+                {typedAmount(row.to_amount.value ?? "")} {row.to_amount.unit}·{" "}
+                {row.certainty} · {row.source} · {row.context}
                 <button
                   type="button"
                   disabled={busy}

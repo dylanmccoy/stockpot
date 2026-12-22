@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { readableText } from "./readableAmount";
 import { request, RequestError, type Line, type Recipe } from "./api";
 import type { Amount } from "./IngredientReview";
 
@@ -177,7 +178,7 @@ export function QuickQuantity({
           if (open) requestAnimationFrame(() => controlButton.current?.focus());
         }}
       >
-        {amount ? amountLabel(amount) : "Quantity"} · Convert
+        {amount ? readableText(amountLabel(amount)) : "Quantity"} · Convert
       </button>
       {open && (
         <section
@@ -223,14 +224,14 @@ export function QuickQuantity({
                     values[i - 1].requirement_id === value.requirement_id &&
                     "Or · "}
                   {value.food} · {value.estimated ? "Approximately " : ""}
-                  {value.text}
+                  {readableText(value.text)}
                   {value.optional && " · Optional"}
                 </p>
                 {!!value.additional?.length && (
                   <ul>
                     {value.additional.map((a, j) => (
                       <li key={j}>
-                        {a.purpose} · {a.text}
+                        {a.purpose} · {readableText(a.text)}
                       </li>
                     ))}
                   </ul>
@@ -260,7 +261,7 @@ export function QuickQuantity({
                     {value.resolution && " · " + value.resolution.status}
                   </summary>
                   <p>
-                    Source · {amountLabel(choice?.amount)} ·{" "}
+                    Source · {readableText(amountLabel(choice?.amount))} ·{" "}
                     {choice?.basis ?? "consumption"}
                   </p>
                   <p>
@@ -272,8 +273,9 @@ export function QuickQuantity({
                     <ul>
                       {value.resolution.evidence.map((e, j) => (
                         <li key={j}>
-                          {e.source} · {evidenceLabel(e.from_amount)} ={" "}
-                          {evidenceLabel(e.to_amount)}
+                          {e.source} ·{" "}
+                          {readableText(evidenceLabel(e.from_amount))} ={" "}
+                          {readableText(evidenceLabel(e.to_amount))}
                           {e.certainty && " · " + e.certainty}
                           {e.context && " · " + e.context}
                         </li>

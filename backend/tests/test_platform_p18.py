@@ -536,6 +536,47 @@ def test_fraction_recalibration_uses_known_package_size(tmp_path):
             assert (row["action"], row["estimated"]) == ("recalibrate", False)
 
 
+def test_removing_too_much_is_a_bad_entry_not_a_stale_balance(tmp_path):
+    """P17-G2. The version matched, so the screen must not ask for a refresh."""
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:flour", "1", "lb")
+        body = {"food_id": "food:flour", "action": "remove", "unit": "g", "reason": "Used",
+                "expected_version": latest_version(client, auth, "food:flour")}
+        for amount, version, status in (("454", 0, 422), ("454", -1, 409), ("45359237/100000", 0, 200)):
+            response = client.post("/api/stock/change", headers=auth, json={
+                **body, "operation_id": op(), "amount": amount, "expected_version": body["expected_version"] + version})
+            assert response.status_code == status, response.text
+        assert balance(client, auth, "food:flour") == "0"
+
+
+def test_removing_too_much_from_an_uncounted_balance_asks_for_a_count(tmp_path):
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        quantity(client, auth, "food:flour", "500")
+        with client.app.state.engine.begin() as connection:
+            connection.exec_driver_sql("UPDATE stock_balances SET stale = 1")
+        response = client.post("/api/stock/change", headers=auth, json={
+            "operation_id": op(), "food_id": "food:flour", "action": "remove", "unit": "g", "reason": "Used",
+            "amount": "900", "expected_version": latest_version(client, auth, "food:flour")})
+        assert (response.status_code, response.json()["detail"]) == (409, "Count this stock before using it again")
+
+
+def test_package_check_history_reads_as_a_number(tmp_path):
+    """P17-G3. A one pound bag is stored as 45359237/100000 g."""
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        purchase_size(client, auth, "food:flour", "lb", "1")
+        quantity(client, auth, "food:flour", "500")
+        response = client.post("/api/stock/recalibrate-package", headers=auth, json={
+            "operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
+            "fraction": "1/2", "expected_version": latest_version(client, auth, "food:flour")})
+        assert response.status_code == 200, response.text
+        row = latest(client, auth, "food:flour")
+        assert row["reason"] == "Physical check: 1/2 of a 453.5924 g package"
+        assert row["after_value"] == "45359237/200000"
+
+
 def test_fraction_requires_known_package_size(tmp_path):
     with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
         auth = register(client, "alice")

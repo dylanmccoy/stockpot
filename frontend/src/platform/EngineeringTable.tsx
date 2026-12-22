@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { readableFraction, typedAmount } from "./readableAmount";
 import type {
   Document,
   Engineering,
@@ -47,12 +48,6 @@ const KIND_TEXT: Record<Kind, string> = {
 export const UNRESOLVED = "Amount unresolved";
 const DURATION =
   /\d\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)\b|overnight/i;
-
-/** Parse the server's exact fractions, for example "1/2". */
-export function toNumber(raw: string): number {
-  const [n, d] = raw.split("/");
-  return d ? Number(n) / Number(d) : Number(n);
-}
 
 // Platform quantities are exact, nonnegative decimals or fractions.
 function quantityParts(raw: string): [bigint, bigint] {
@@ -103,7 +98,7 @@ export function formatAmount(raw: string, unit?: string, factor = "1"): string {
       String(cents % 100n)
         .padStart(2, "0")
         .replace(/0$/, "");
-  }
+  } else text = readableFraction(text, unit);
   return unit ? text + " " + unit : text;
 }
 
@@ -257,10 +252,15 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       /^(\d+\/\d+(?:\s+\d+\/\d+)?|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s+(\S+)/.exec(
         qty,
       );
+    // The allocation may be rounded where the line is not.
+    const whole = leading?.[1];
     if (
       leading &&
+      whole &&
       allocation &&
-      allocation[1] === leading[1] &&
+      (allocation[1] === whole ||
+        (!/\s|\/0/.test(whole) &&
+          formatAmount(whole, leading[2]) === allocation[0])) &&
       allocation[2] === leading[2]
     )
       return null;
@@ -300,7 +300,8 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       if (input.remainder) return "remainder";
       if (input.quantity !== undefined)
         return formatAmount(input.quantity, unit);
-      if (input.fraction !== undefined) return input.fraction + " of total";
+      if (input.fraction !== undefined)
+        return typedAmount(input.fraction) + " of total";
     }
     // Using a whole intermediate result is not an unknown allocation.
     return input.source === "ingredient" ? unknown : null;

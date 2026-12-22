@@ -8,6 +8,7 @@ from pydantic import Field
 from platform_app import stock
 from platform_app.catalog import visible
 from platform_app.database import one
+from platform_app.measurements import number_text
 
 
 class Recalibrate(stock.Mutation):
@@ -35,5 +36,5 @@ def package_check(c, actor, payload):
     changed = stock.change(c, actor, stock.Change(operation_id=payload.operation_id, food_id=payload.food_id,
         action="recalibrate", expected_version=payload.expected_version, unit=unit, state=payload.state,
         basis=payload.basis, amount=str(amount), estimated=False,
-        reason="Physical check: " + payload.fraction + " of a " + default["size"] + " " + unit + " package"))
+        reason="Physical check: " + payload.fraction + " of a " + number_text(F(default["size"]))[0] + " " + unit + " package"))
     return {**changed, "fraction": payload.fraction}
