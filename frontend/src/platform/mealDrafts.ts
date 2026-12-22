@@ -30,6 +30,8 @@ export type Work = {
   base: SavedMeal | null;
   draft: MealPlan;
   sent: Sent | null;
+  /** A replayed save not yet known to be current, so the draft is kept although it matches `base`. */
+  unconfirmed?: boolean;
   /** A version saved elsewhere that the user has not answered yet. */
   newer: StoredMeal | null;
   saving: boolean;
@@ -54,7 +56,8 @@ const savedOf = (meal: StoredMeal): SavedMeal => ({
 });
 export const isDirty = (work: Work) => !same(work.draft, work.base ?? blank);
 /** Whether dropping this would lose anything. */
-export const isUnsaved = (work: Work) => !!work.sent || isDirty(work);
+export const isUnsaved = (work: Work) =>
+  !!work.sent || !!work.unconfirmed || isDirty(work);
 
 let state: State | null = null;
 const listeners = new Set<() => void>();
@@ -147,7 +150,13 @@ export function keepDraft(key: string) {
   const work = find(key);
   if (!work?.newer) return;
   const base = savedOf(work.newer);
-  patch(key, { base, draft: onto(work.draft, base), newer: null, problem: "" });
+  patch(key, {
+    base,
+    draft: onto(work.draft, base),
+    newer: null,
+    unconfirmed: false,
+    problem: "",
+  });
 }
 
 /** Sends the unanswered save and applies the answer. `aside` acknowledges a copy without moving to it. */
@@ -191,6 +200,7 @@ async function deliver(key: string, aside = false) {
     sent: null,
     newer: null,
     problem: "",
+    unconfirmed: false,
     base: result,
     draft: same(work.draft, sent.plan)
       ? result
@@ -202,8 +212,21 @@ async function deliver(key: string, aside = false) {
 async function expectCurrent(key: string) {
   const base = find(key)?.base;
   if (!base) return;
-  const stored = await request<StoredMeal>("/meals/" + base.id);
-  if (stored.version <= base.version) return;
+  patch(key, { unconfirmed: true });
+  let stored: StoredMeal;
+  try {
+    stored = await request<StoredMeal>("/meals/" + base.id);
+  } catch (e) {
+    if (
+      e instanceof SessionChangedError ||
+      (e instanceof RequestError && e.status === 401)
+    )
+      throw e;
+    throw new Error(
+      "Your save went through, but the meal could not be read again.",
+    );
+  }
+  if (stored.version <= base.version) return patch(key, { unconfirmed: false });
   patch(key, { newer: stored });
   throw new Error(
     "Your earlier save went through, but this meal has been saved again since.",
@@ -292,10 +315,14 @@ export async function open(id: string) {
     }
   }
   const work = find(key);
-  if (!work || work.base!.version >= stored.version) return key;
+  if (!work) return key;
+  if (work.base!.version >= stored.version) {
+    patch(key, { unconfirmed: false });
+    return key;
+  }
   patch(
     key,
-    isDirty(work)
+    isDirty(work) || work.unconfirmed
       ? { newer: stored }
       : {
           base: savedOf(stored),

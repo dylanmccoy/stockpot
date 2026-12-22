@@ -79,7 +79,7 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     // The plan may read the same as the last one reviewed.
     setReviewRound(n => n + 1);
   }
-  const dirty = !!work && drafts.isDirty(work);
+  const dirty = !!work && (drafts.isDirty(work) || !!work.unconfirmed);
 
   const plan = draft ? JSON.stringify([draft.multiplier, draft.dishes]) : "";
   useEffect(() => {

@@ -1021,3 +1021,60 @@ test("reopening an unedited meal drops the answered conflict", async () => {
   expect(screen.queryByText(/saved elsewhere/)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+/** A create whose reply is lost, then renamed to Lunch from the list. */
+async function supersededSupper() {
+  const view = await supper();
+  await lose(view, "Save meal");
+  meals = meals.map((m) =>
+    m.name === "Supper" ? { ...m, version: 2, name: "Lunch" } : m,
+  );
+  return view;
+}
+
+test.each(["All meals", "reload"])(
+  "an unanswered replay conflict keeps the draft after %s",
+  async (way) => {
+    let view = await supersededSupper();
+    await click(view, "Save meal");
+    await screen.findByText(/saved again since/);
+    if (way === "reload") {
+      view.unmount();
+      view = reload();
+    } else await click(view, "All meals");
+    await click(view, /^Lunch/);
+    expect(await screen.findByLabelText("Meal name")).toHaveValue("Supper");
+    expect(screen.getByText(/saved elsewhere/)).toBeVisible();
+    await click(view, "Keep my draft");
+    await click(view, "Save meal");
+    await screen.findByText("Meal saved.");
+    expect(meals.map((m) => m.name)).toEqual(["Steak dinner", "Supper"]);
+  },
+);
+
+test.each([false, true])(
+  "a failed re-read says the save went through (saved again since: %s)",
+  async (superseded) => {
+    const view = superseded ? await supersededSupper() : await supper();
+    if (!superseded) await lose(view, "Save meal");
+    vi.mocked(request).mockImplementation((async (
+      path: string,
+      method?: string,
+      body?: unknown,
+    ) => {
+      if (path.startsWith("/meals/meal-") && (method ?? "GET") === "GET")
+        throw new TypeError("Failed to fetch");
+      return fake(path, method, body);
+    }) as typeof request);
+    await click(view, "Save meal");
+    expect(
+      await screen.findByText(/went through, but the meal could not be read/),
+    ).toBeVisible();
+    vi.mocked(request).mockImplementation(fake as typeof request);
+    await click(view, "All meals");
+    await click(view, superseded ? /^Lunch/ : /^Supper/);
+    expect(await screen.findByLabelText("Meal name")).toHaveValue("Supper");
+    if (superseded) expect(screen.getByText(/saved elsewhere/)).toBeVisible();
+    else expect(screen.queryByText(/Not saved to|saved elsewhere/)).toBeNull();
+  },
+);
