@@ -317,3 +317,17 @@ test("an output saved by a request whose reply was lost keeps its identity on th
   expect(sent[2].document.title).toBe("Sauce verde");
   expect(sent[2].document.outputs.map(o => o.id)).toEqual(["stored"]);
 });
+
+test("a late 401 from an earlier session neither signs out nor alarms the next person", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  let refuseLate: (value: unknown) => void = () => {};
+  vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => { refuseLate = resolve; })));
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => refuseLate({ ok: false, status: 401, json: async () => ({ detail: "Sign in required" }) }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Load library" })).toBeEnabled());
+  expect(sessionStorage.getItem("platform-token")).toBe("bob");
+  expect(screen.queryByRole("alert")).toBeNull();
+});

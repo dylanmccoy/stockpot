@@ -244,23 +244,54 @@ export class RequestError extends Error {
   }
 }
 
+/** The sign-in changed while a call was in flight, so its outcome belongs to nobody on screen. */
+export class SessionChangedError extends Error {
+  constructor() {
+    super("Your sign-in changed. Try again.");
+  }
+}
+
+/**
+ * Call the API as the current session. If the session changes before the response
+ * is read, this throws `SessionChangedError` in place of any result or failure, so
+ * a late 401 cannot sign out the next person.
+ */
+export async function sessionFetch(
+  path: string,
+  init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {},
+) {
+  const token = sessionStorage.getItem("platform-token");
+  const requireSameSession = () => {
+    if (token !== sessionStorage.getItem("platform-token")) throw new SessionChangedError();
+  };
+  try {
+    const response = await fetch("/api" + path, {
+      ...init,
+      headers: { ...init.headers, ...(token ? { Authorization: "Bearer " + token } : {}) },
+    });
+    const data = await response.json();
+    requireSameSession();
+    return { response, data };
+  } catch (e) {
+    requireSameSession();
+    throw e;
+  }
+}
+
 export async function request<T>(
   path: string,
   method = "GET",
   body?: unknown,
   code?: string,
 ): Promise<T> {
-  const token = sessionStorage.getItem("platform-token");
-  const response = await fetch("/api" + path, {
+  const { response, data } = await sessionFetch(path, {
     method,
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
       ...(code ? { "X-Registration-Code": code } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await response.json();
   if (!response.ok)
     throw new RequestError(
       typeof data.detail === "string" ? data.detail :

@@ -20,7 +20,7 @@ UNITS = {
     "can": "can", "cans": "can", "box": "box", "boxes": "box",
     "slice": "slice", "slices": "slice", "pinch": "pinch", "handful": "handful",
     "wineglass": "wineglass", "wineglasses": "wineglass", "block": "block", "blocks": "block",
-    "l": "l", "ml": "ml", "mg": "mg", "pint": "pint", "pints": "pint",
+    "l": "l", "mg": "mg", "pint": "pint", "pints": "pint",
     "quart": "quart", "quarts": "quart", "gallon": "gallon", "gallons": "gallon",
     "unit": "unit", "units": "unit", "dozen": "dozen", "dozens": "dozen",
     "gram": "g", "grams": "g", "kilogram": "kg", "kilograms": "kg",

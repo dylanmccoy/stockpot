@@ -643,6 +643,7 @@ RESULT = re.compile(
     r"pass|fail|succe|error|exit|identical|expected|clean|match|no finding|\bok\b|\d+ of \d+",
     re.I,
 )
+NO_OUTCOME = "outcome not recorded"
 RETRY = re.compile(RERUN + r"|\bfail|\bfirst run|\bflak|timed out", re.I)
 
 
@@ -944,6 +945,12 @@ class Record:
         ]
 
     @property
+    def recorded(self) -> str:
+        """Every line of evidence and runs, without plans or the criteria themselves."""
+        evidence = [text for c in self.criteria for _, text in c.evidence]
+        return "\n".join([*evidence, *self.runs])
+
+    @property
     def tested(self) -> list[str]:
         """SHAs a “tested” line names, leaving out the base they were built on."""
         return list(
@@ -966,13 +973,13 @@ class Record:
                     in_table = cells[0].lower().startswith("command")
                 elif in_table:
                     outcome = " · ".join(filter(None, cells[1:]))
-                    found.append(f"{cells[0]} → {outcome or 'outcome not recorded'}")
+                    found.append(f"{cells[0]} → {outcome or NO_OUTCOME}")
                 continue
             if command := COMMAND.search(line):
                 rest = line[command.end() :].lstrip(" ·—:,")
                 if not RESULT.search(re.sub(r"`[^`]*`", "", rest)):
                     form = f" in a known form. Ticket says: {rest}" if rest else ""
-                    rest = f"outcome not recorded{form}"
+                    rest = f"{NO_OUTCOME}{form}"
                 found.append(f"`{command[1]}` → {rest}")
         return found
 

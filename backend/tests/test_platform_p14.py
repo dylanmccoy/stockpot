@@ -192,7 +192,7 @@ def test_candidates_deduplicate_and_remain_private_after_purge(tmp_path):
         doc = {"title": "Bread", "convention": "metric", "ingredients": [{"text": "1 cup flour",
             "interpretation": {"requirements": [{"choices": [c]}]}}]}
         first = save(client, alice, "first", doc).json()
-        second = save(client, alice, "second", doc).json()
+        save(client, alice, "second", doc)
         candidates = client.get("/api/measurements/candidates", headers=alice).json()
         assert len(candidates) == 1 and len(candidates[0]["sources"]) == 2
         assert candidates[0]["provenance"] == "candidate"

@@ -8,6 +8,7 @@ import {
   reconcileDraftWithLatest,
   request,
   RequestError,
+  sessionFetch,
   updateLineGroup,
   type Document,
 } from "./api";
@@ -181,10 +182,9 @@ export function ImportWorkspace({
       method,
       origin,
     ]);
-    const response = await fetch("/api/imports", {
+    const { response, data: result } = await sessionFetch("/imports", {
       method: "POST",
       headers: {
-        Authorization: "Bearer " + sessionStorage.getItem("platform-token"),
         "Content-Type": media,
         "X-Import-Key": key(signature),
         "X-Source-Method": method,
@@ -192,7 +192,6 @@ export function ImportWorkspace({
       },
       body: bytes,
     });
-    const result = await response.json();
     if (!response.ok)
       throw new Error(
         typeof result.detail === "string" ? result.detail : "Capture failed",
@@ -208,15 +207,11 @@ export function ImportWorkspace({
   }
   async function captureUrl(decision?: "recheck" | "copy") {
     const signature = JSON.stringify(["url", url.trim(), decision ?? null]);
-    const response = await fetch("/api/imports/url", {
+    const { response, data: result } = await sessionFetch("/imports/url", {
       method: "POST",
-      headers: {
-        Authorization: "Bearer " + sessionStorage.getItem("platform-token"),
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: url.trim(), operation_id: key(signature), decision }),
     });
-    const result = await response.json();
     if (response.status === 409 && Array.isArray(result.detail?.matches)) {
       setMatches(result.detail.matches);
       return;

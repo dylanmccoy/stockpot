@@ -415,7 +415,7 @@ def test_restart_keeps_every_existing_record(tmp_path):
     app = create_app(path, "fixture-code")
     with TestClient(app) as client:
         auth = register(client)
-        recipe = save(client, auth, butter_document())
+        save(client, auth, butter_document())
         capture(client, auth, key="cap-1", body=PAGE)
     app.state.engine.dispose()
     engine = open_database(path)

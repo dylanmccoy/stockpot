@@ -7,8 +7,6 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.models import PreparedEvent, PreparedStock
-from app.normalize import normalize_name
-from app.services.inventory_math import ReqLine
 from app.units import bucket_of, to_base
 
 

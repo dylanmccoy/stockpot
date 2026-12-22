@@ -61,6 +61,8 @@ commits, diff command and changed files.
 - Ticket path and criteria commit SHA
 - Audit row from the launch message, for `ask criteria`
 - Output of `uv run python -m scripts.platform_tickets --evidence <ID>`
+- Output of `uv run python -m scripts.ticket_workflow preflight <ID>`. Never start a
+  round while it fails
 - Output of `uv run python -m scripts.ticket_workflow criteria <ID>`
 - Test commands with results and the commit they ran on, including failures
 - Rule files that apply to the changed paths

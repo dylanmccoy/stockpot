@@ -13,6 +13,7 @@ import {
   adoptIdentities,
   request,
   RequestError,
+  SessionChangedError,
   updateLineGroup,
   type Document,
   type Recipe,
@@ -168,6 +169,8 @@ export function App() {
       await action();
       setConnectionFailed(false);
     } catch (e) {
+      // Whoever is signed in now did not start this.
+      if (e instanceof SessionChangedError) return;
       if (e instanceof TypeError) setConnectionFailed(true);
       if (signedIn && e instanceof RequestError && e.status === 401)
         clearSession();

@@ -15,7 +15,7 @@ from platform_app.engineering import resolved_inputs
 from platform_app.measurements import convert_amount, scale_factor
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.recipes import lookup_operation, read_recipe, uid
+from platform_app.recipes import lookup_operation, read_recipe
 
 
 class Strict(BaseModel):

@@ -4,11 +4,9 @@ from contextlib import nullcontext
 import hashlib
 import json
 from datetime import datetime, timezone
-from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text
 
 from platform_app.database import one, write_transaction
 from platform_app.persistence import encode, execute, uid
