@@ -1,10 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import { RequestError } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 import { InterchangePanel } from "./InterchangePanel";
 
+const request = scripted();
+
 test("invalid preview shows field path and hint and preserves failed input", async () => {
-  const requestFn = vi.fn().mockResolvedValueOnce({
+  request.mockResolvedValueOnce({
     valid: false,
     errors: [
       {
@@ -20,12 +24,11 @@ test("invalid preview shows field path and hint and preserves failed input", asy
     "version: 1\ntitle: Bad\ningredients:\n  - id: i1\n    group: g999\n    original: Salt\n";
 
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <InterchangePanel
       mode="import"
       initialFormat="yaml"
       initialContent={badYaml}
-      requestFn={requestFn}
       onSaved={onSaved}
       onCancel={onCancel}
     />,
@@ -50,8 +53,7 @@ test("invalid preview shows field path and hint and preserves failed input", asy
 
 test("valid edit preview enables approve and no-op message appears", async () => {
   const savedRecipe = { id: "r1", revision_id: "rev1", number: 1 };
-  const requestFn = vi
-    .fn()
+  request
     .mockResolvedValueOnce({
       valid: true,
       errors: [],
@@ -71,14 +73,13 @@ test("valid edit preview enables approve and no-op message appears", async () =>
   const onSaved = vi.fn().mockResolvedValue(undefined);
   const user = userEvent.setup();
 
-  render(
+  renderPanel(
     <InterchangePanel
       mode="edit"
       initialFormat="yaml"
       initialContent="version: 1\ntitle: Soup\n"
       recipeId="r1"
       baseRevision="rev1"
-      requestFn={requestFn}
       onSaved={onSaved}
       onCancel={vi.fn()}
     />,
@@ -92,8 +93,7 @@ test("valid edit preview enables approve and no-op message appears", async () =>
 
 test("stale 409 conflict preserves edited content", async () => {
   const edited = "version: 1\ntitle: My local edit\n";
-  const requestFn = vi
-    .fn()
+  request
     .mockResolvedValueOnce({
       valid: true,
       errors: [],
@@ -109,19 +109,16 @@ test("stale 409 conflict preserves edited content", async () => {
         unresolved_count: 0,
       },
     })
-    .mockRejectedValueOnce(
-      Object.assign(new Error("Recipe changed"), { status: 409 }),
-    );
+    .mockRejectedValueOnce(new RequestError("Recipe changed", 409));
   const user = userEvent.setup();
 
-  render(
+  renderPanel(
     <InterchangePanel
       mode="edit"
       initialFormat="yaml"
       initialContent={edited}
       recipeId="r1"
       baseRevision="rev1"
-      requestFn={requestFn}
       onSaved={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -137,16 +134,14 @@ test("stale 409 conflict preserves edited content", async () => {
 });
 
 test("cancel invokes callback without saving", async () => {
-  const requestFn = vi.fn();
   const onCancel = vi.fn();
   const user = userEvent.setup();
 
-  render(
+  renderPanel(
     <InterchangePanel
       mode="import"
       initialFormat="json"
       initialContent='{"version": 1, "title": "Cancel me"}'
-      requestFn={requestFn}
       onSaved={vi.fn()}
       onCancel={onCancel}
     />,
@@ -154,14 +149,13 @@ test("cancel invokes callback without saving", async () => {
 
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(onCancel).toHaveBeenCalledTimes(1);
-  expect(requestFn).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
 });
 
 test("approval 422 structured errors preserve input and preview shows group counts", async () => {
   const yamlWithSauce =
     "version: 1\ntitle: Soup\ningredient_groups:\n  - id: temp:sauce\n    title: Sauce\ningredients:\n  - group: temp:sauce\n    original: salt\n";
-  const requestFn = vi
-    .fn()
+  request
     .mockResolvedValueOnce({
       valid: true,
       errors: [],
@@ -178,31 +172,27 @@ test("approval 422 structured errors preserve input and preview shows group coun
       },
     })
     .mockRejectedValueOnce(
-      Object.assign(new Error("Invalid integer value."), {
-        status: 422,
-        detail: {
-          message: "Invalid integer value.",
-          errors: [
-            {
-              path: "line 2, col 8",
-              message: "Invalid integer value.",
-              hint: "Use a finite base-10 integer or quote the value as text.",
-            },
-          ],
-        },
+      new RequestError("Invalid integer value.", 422, {
+        message: "Invalid integer value.",
+        errors: [
+          {
+            path: "line 2, col 8",
+            message: "Invalid integer value.",
+            hint: "Use a finite base-10 integer or quote the value as text.",
+          },
+        ],
       }),
     );
   const onSaved = vi.fn();
   const user = userEvent.setup();
 
-  render(
+  renderPanel(
     <InterchangePanel
       mode="edit"
       initialFormat="yaml"
       initialContent={yamlWithSauce}
       recipeId="r1"
       baseRevision="rev1"
-      requestFn={requestFn}
       onSaved={onSaved}
       onCancel={vi.fn()}
     />,
@@ -253,13 +243,12 @@ test("export mode supports copy, clipboard fallback, and download", async () => 
     .spyOn(HTMLAnchorElement.prototype, "click")
     .mockImplementation(() => {});
 
-  render(
+  renderPanel(
     <InterchangePanel
       mode="export"
       initialFormat="json"
       initialContent='{"version": 1, "title": "Toast"}'
       recipeTitle="Toast"
-      requestFn={vi.fn()}
       onSaved={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -292,7 +281,7 @@ test("export mode supports copy, clipboard fallback, and download", async () => 
 });
 
 test("edit mode guards missing recipe identity before issuing PUT", async () => {
-  const requestFn = vi.fn().mockResolvedValueOnce({
+  request.mockResolvedValueOnce({
     valid: true,
     errors: [],
     mode: "edit",
@@ -309,12 +298,11 @@ test("edit mode guards missing recipe identity before issuing PUT", async () => 
   });
   const user = userEvent.setup();
 
-  render(
+  renderPanel(
     <InterchangePanel
       mode="edit"
       initialFormat="yaml"
       initialContent="version: 1\ntitle: Soup\n"
-      requestFn={requestFn}
       onSaved={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -323,11 +311,11 @@ test("edit mode guards missing recipe identity before issuing PUT", async () => 
   await user.click(screen.getByRole("button", { name: "Validate preview" }));
   await user.click(screen.getByRole("button", { name: "Approve save" }));
   await screen.findByText(/Missing recipe identity or base revision/i);
-  expect(requestFn).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 test("edit preview names the actions and allocations an edit would disconnect", async () => {
-  const requestFn = vi.fn().mockResolvedValueOnce({
+  request.mockResolvedValueOnce({
     valid: false,
     mode: "edit",
     errors: [
@@ -340,14 +328,13 @@ test("edit preview names the actions and allocations an edit would disconnect", 
     broken_links: ["Melt loses its allocation of 100 g butter"],
   });
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <InterchangePanel
       mode="edit"
       initialFormat="yaml"
       initialContent="version: 1"
       recipeId="r"
       baseRevision="v"
-      requestFn={requestFn}
       onSaved={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -359,7 +346,7 @@ test("edit preview names the actions and allocations an edit would disconnect", 
 });
 
 test("an import preview counts linked recipes that need relinking", async () => {
-  const requestFn = vi.fn().mockResolvedValueOnce({
+  request.mockResolvedValueOnce({
     valid: true,
     errors: [],
     mode: "import",
@@ -376,12 +363,11 @@ test("an import preview counts linked recipes that need relinking", async () => 
     },
   });
   const user = userEvent.setup();
-  render(
+  renderPanel(
     <InterchangePanel
       mode="import"
       initialFormat="yaml"
       initialContent={"version: 1\ntitle: Lasagna\n"}
-      requestFn={requestFn}
       onSaved={vi.fn()}
       onCancel={vi.fn()}
     />,

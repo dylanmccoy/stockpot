@@ -1,15 +1,12 @@
 import { createRef } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import { request, RequestError, type Recipe } from "./api";
-import type * as Api from "./api";
+import { RequestError, type Recipe } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 import { MeasurementPanel, type MeasurementHandle } from "./MeasurementPanel";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 const recipe: Recipe = {
   id: "recipe",
   revision_id: "revision",
@@ -40,23 +37,15 @@ const result = {
   },
 };
 beforeEach(() => {
-  vi.resetAllMocks();
-  vi.mocked(request).mockResolvedValueOnce({ mode: "original" });
+  request.mockResolvedValueOnce({ mode: "original" });
   sessionStorage.setItem("platform-token", "test");
 });
 
 test("inline conversion pins the displayed revision and focuses its result", async () => {
-  vi.mocked(request)
-    .mockResolvedValueOnce(result)
-    .mockResolvedValueOnce(result);
+  request.mockResolvedValueOnce(result).mockResolvedValueOnce(result);
   const ref = createRef<MeasurementHandle>();
-  render(
-    <MeasurementPanel
-      recipe={recipe}
-      panelRef={ref}
-      onUnauthorized={vi.fn()}
-      onRefresh={vi.fn()}
-    />,
+  renderPanel(
+    <MeasurementPanel recipe={recipe} panelRef={ref} onRefresh={vi.fn()} />,
   );
   act(() => ref.current?.openLine("line"));
   await waitFor(() =>
@@ -83,17 +72,11 @@ test("inline conversion pins the displayed revision and focuses its result", asy
 
 test("failed preference loads cannot overwrite a saved preference", async () => {
   const user = userEvent.setup();
-  vi.mocked(request)
+  request
     .mockRejectedValueOnce(new Error("Offline"))
     .mockResolvedValueOnce({ mode: "metric" })
     .mockResolvedValueOnce({ mode: "us" });
-  render(
-    <MeasurementPanel
-      recipe={recipe}
-      onUnauthorized={vi.fn()}
-      onRefresh={vi.fn()}
-    />,
-  );
+  renderPanel(<MeasurementPanel recipe={recipe} onRefresh={vi.fn()} />);
   await user.selectOptions(screen.getByLabelText("Display units"), "personal");
   expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
   expect(
@@ -120,20 +103,16 @@ test("failed preference loads cannot overwrite a saved preference", async () => 
 test("stale conversions clear results and offer a recipe refresh", async () => {
   const user = userEvent.setup(),
     refresh = vi.fn();
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce(result)
     .mockRejectedValueOnce(new RequestError("Recipe changed", 409));
-  render(
-    <MeasurementPanel
-      recipe={recipe}
-      onUnauthorized={vi.fn()}
-      onRefresh={refresh}
-    />,
-  );
+  renderPanel(<MeasurementPanel recipe={recipe} onRefresh={refresh} />);
   await user.click(screen.getByRole("button", { name: "Update measurements" }));
   expect(await screen.findByText("250 ml")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Update measurements" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Recipe changed");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This recipe changed.",
+  );
   expect(screen.queryByText("250 ml")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Refresh recipe" }));
   expect(refresh).toHaveBeenCalledOnce();
@@ -141,16 +120,10 @@ test("stale conversions clear results and offer a recipe refresh", async () => {
 
 test("saves weight-first as a personal display preference", async () => {
   const user = userEvent.setup();
-  vi.mocked(request)
+  request
     .mockResolvedValueOnce({ mode: "original" })
     .mockResolvedValueOnce({ mode: "weight_first" });
-  render(
-    <MeasurementPanel
-      recipe={recipe}
-      onUnauthorized={vi.fn()}
-      onRefresh={vi.fn()}
-    />,
-  );
+  renderPanel(<MeasurementPanel recipe={recipe} onRefresh={vi.fn()} />);
   await user.selectOptions(screen.getByLabelText("Display units"), "personal");
   await user.selectOptions(
     await screen.findByLabelText("Personal units for this view"),
@@ -169,9 +142,8 @@ test("saves weight-first as a personal display preference", async () => {
 
 test("a late display 401 cannot sign out the replacement revision", async () => {
   const user = userEvent.setup();
-  const unauthorized = vi.fn();
   let reject!: (error: Error) => void;
-  vi.mocked(request)
+  request
     .mockReturnValueOnce(
       new Promise((_, fail) => {
         reject = fail;
@@ -182,14 +154,13 @@ test("a late display 401 cannot sign out the replacement revision", async () => 
     <MeasurementPanel
       key={revision}
       recipe={{ ...recipe, revision_id: revision }}
-      onUnauthorized={unauthorized}
       onRefresh={vi.fn()}
     />
   );
-  const view = render(panel("first"));
+  const view = renderPanel(panel("first"));
   await user.click(screen.getByRole("button", { name: "Update measurements" }));
   view.rerender(panel("second"));
   await act(async () => reject(new RequestError("Sign in required", 401)));
-  expect(unauthorized).not.toHaveBeenCalled();
+  expect(view.signOut).not.toHaveBeenCalled();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

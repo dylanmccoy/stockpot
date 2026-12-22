@@ -29,6 +29,7 @@ const { read, write, run, busy, error, setError } = usePanelRequest();
 - `read(path, body)` asks for a preview. It is a POST that saves nothing, so it has no key.
 - A body with its own `operation_id` keeps it, for a save whose key is stored with its draft. Added in PR 3.
 - The server refuses fields it does not know. For a write that takes no key, such as cancelling a check, pass `operation_id: undefined`.
+- `write(path, method, body, onSaved)` calls `onSaved` when the server confirms the save, even if the panel has closed. The cooking plan and grocery panels use it to drop the draft kept in the tab. Kitchen settings use it to send a choice made during the save. Added in PR 5.
 - `run(action)` takes the submit lock, sets `busy`, and shows the error text if the action throws.
 - `setError` shows an error from a read outside `run`, such as the first load or browsing where the latest choice wins. Added in PR 2.
 - It replaces `useGuardedRequest`, `useWrite`, `useMeasurementSession`, `useFailure` and `sessionGuard`.
@@ -50,6 +51,7 @@ private drafts or “recipe moved” handling.
 - A 401 from an open panel in the current session signs the cook out.
 - `run` signs out on a 401 from an upload too, although an upload cannot use `write`. Throw `refusal(...)` inside the action.
 - Sign-out comes from a React context, not an `onUnauthorized` prop.
+- The sign-in screen then says “Sign in required”. Added in PR 5.
 - Sign-out clears private drafts, as it does today. This now also applies to the eight panels above.
 
 **Late replies**
@@ -82,7 +84,12 @@ passes them to `write`.
 
 - File and URL uploads in ImageReview and ImportWorkspace.
 - The image download in ImageReview.
-- Saves that store a pending payload: recipe, import and meal drafts, diagram layout and kitchen settings.
+- Saves that store a pending payload: import drafts, recipe view, diagram layout and kitchen settings.
+
+Two files still call `request`:
+
+- `main.tsx`. `App` owns the session and the recipe draft.
+- `mealDrafts.ts`. A meal save outlives the panel.
 
 ## Polling
 

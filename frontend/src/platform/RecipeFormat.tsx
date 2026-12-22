@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { request, RequestError, type Line, type Recipe } from "./api";
+import { RequestError, type Line, type Recipe } from "./api";
 import { EngineeringTable, type ScaledInput } from "./EngineeringTable";
 import { planNotes } from "./planNotes";
 import { RecipePrint } from "./RecipePrintSheet";
@@ -8,6 +8,7 @@ import { QuickQuantity } from "./QuickQuantity";
 import { DiagramLayout, LayoutNotice } from "./DiagramLayout";
 import { useDiagramLayout } from "./useDiagramLayout";
 import { traceIngredient, type Selection } from "./diagram";
+import { usePanelRequest } from "./usePanelRequest";
 import "./RecipeFormat.css";
 
 type Format = "traditional" | "engineering";
@@ -62,7 +63,6 @@ function useNarrowLayout() {
   return narrow;
 }
 
-const session = () => sessionStorage.getItem("platform-token");
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
 
@@ -73,7 +73,6 @@ const viewPath = (recipeId: string) =>
 export function RecipeFormat({
   recipe,
   plan,
-  onUnauthorized,
   onRepair,
   onRecipeRefresh,
   kitchen,
@@ -82,7 +81,6 @@ export function RecipeFormat({
   recipe: Recipe;
   /** The open cooking plan's current choices, saved or previewed. */
   plan?: CookPlanView | null;
-  onUnauthorized: () => void;
   onRepair?: () => void;
   onRecipeRefresh?: () => void;
   /** Kitchen view shows the saved layout without its controls. */
@@ -97,7 +95,7 @@ export function RecipeFormat({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const narrow = useNarrowLayout();
-  const arrangement = useDiagramLayout(recipe, onUnauthorized);
+  const arrangement = useDiagramLayout(recipe);
   const [adjusting, setAdjusting] = useState(false);
   useEffect(() => {
     setSelection(null);
@@ -109,38 +107,26 @@ export function RecipeFormat({
   const [pending, setPending] = useState<PendingWrite | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  // Keep the latest callback without re-running the loaders on every parent render.
-  const unauthorized = useRef(onUnauthorized);
-  unauthorized.current = onUnauthorized;
+  // Each write keeps its own key, so a retry can be offered as a button.
+  const { read, write: put } = usePanelRequest();
   // Bumped when the recipe changes; responses from an older generation are dropped.
   const generation = useRef(0);
 
-  // A response counts only for the recipe and session that asked for it.
+  // A response counts only for the recipe that asked for it.
   const guard = () => {
     const mine = generation.current;
-    const token = session();
-    return () => mine === generation.current && token === session();
+    return () => mine === generation.current;
   };
-
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [],
-  );
 
   function loadView() {
     const live = guard();
     setLoadFailed(false);
-    return request<ViewPreference>(viewPath(recipe.id)).then(
+    return read<ViewPreference>(viewPath(recipe.id)).then(
       (v) => {
-        if (live()) setView(v);
+        if (v && live()) setView(v);
       },
-      (e: unknown) => {
-        if (!live()) return;
-        if (e instanceof RequestError && e.status === 401)
-          unauthorized.current();
-        else setLoadFailed(true);
+      () => {
+        if (live()) setLoadFailed(true);
       },
     );
   }
@@ -166,22 +152,16 @@ export function RecipeFormat({
     setSavedPlan(null);
     setPlanFailed(false);
     let current = true;
-    const signedIn = guard();
-    const live = () => current && signedIn();
-    request<CookPlanView>(
+    read<CookPlanView>(
       "/recipes/" + encodeURIComponent(recipe.id) + "/cook-plan",
     ).then(
       (p) => {
-        if (live()) setSavedPlan(p);
+        if (current) setSavedPlan(p);
       },
-      (e: unknown) => {
-        if (!live()) return;
-        if (e instanceof RequestError && e.status === 401)
-          unauthorized.current();
-        else {
-          setPlanFailed(true);
-          if (graph) setMessage("Your cooking plan could not load.");
-        }
+      () => {
+        if (!current) return;
+        setPlanFailed(true);
+        if (graph) setMessage("Your cooking plan could not load.");
       },
     );
     return () => {
@@ -327,12 +307,12 @@ export function RecipeFormat({
     setBusy(true);
     setMessage("");
     try {
-      const next = await request<ViewPreference>(
+      const next = await put<ViewPreference>(
         "/preferences/recipe-view",
         "PUT",
         { ...body, operation_id },
       );
-      if (!live()) return;
+      if (!next || !live()) return;
       setPending(null);
       setView((old) => {
         const override =
@@ -350,8 +330,7 @@ export function RecipeFormat({
       if (body.recipe_format === null) setTemporary(null);
     } catch (e) {
       if (!live()) return;
-      if (e instanceof RequestError && e.status === 401) unauthorized.current();
-      else if (e instanceof RequestError && e.status === 409) {
+      if (e instanceof RequestError && e.status === 409) {
         setPending(null);
         setTemporary(shown);
         setMessage(
@@ -480,7 +459,6 @@ export function RecipeFormat({
                       line={line}
                       index={index}
                       recipe={recipe}
-                      onUnauthorized={onUnauthorized}
                       onRefresh={onRecipeRefresh}
                     />
                   ) : null

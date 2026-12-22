@@ -178,6 +178,12 @@ export function App() {
     setIncludeArchived(false);
   }
 
+  /** A panel found the sign-in had ended. */
+  function expireSession() {
+    clearSession();
+    setError("Sign in required");
+  }
+
   async function signOut() {
     try {
       await request("/logout", "POST");
@@ -208,30 +214,6 @@ export function App() {
     } finally {
       running.current = false;
       setBusy(false);
-    }
-  }
-  async function interchangeRequest<T>(
-    path: string,
-    method = "GET",
-    body?: unknown,
-  ): Promise<T> {
-    const token = sessionStorage.getItem("platform-token");
-    try {
-      const result = await request<T>(path, method, body);
-      if (token !== sessionStorage.getItem("platform-token"))
-        throw new Error("Session changed");
-      return result;
-    } catch (e) {
-      if (
-        token === sessionStorage.getItem("platform-token") &&
-        signedIn &&
-        e instanceof RequestError &&
-        e.status === 401
-      ) {
-        clearSession();
-        setError(e.message);
-      }
-      throw e;
     }
   }
   async function list() {
@@ -469,14 +451,13 @@ export function App() {
           onSignIn={(input) => void run(() => login(input))}
         />
       ) : (
-        <SignOutContext.Provider value={clearSession}>
+        <SignOutContext.Provider value={expireSession}>
           {/* Outside the fieldset, so exit works while a request is pending. */}
           {reading && current && (
             <KitchenControls
               key={current.id}
               open={kitchenView}
               onOpenChange={setKitchenView}
-              onUnauthorized={clearSession}
             />
           )}
           <fieldset disabled={busy} className="session">
@@ -489,16 +470,12 @@ export function App() {
             {screen.at === "evaluations" ? (
               <EvaluationPanel onClose={() => leave("evaluations")} />
             ) : screen.at === "preferences" ? (
-              <PreferencesPanel
-                onClose={() => leave("preferences")}
-                onUnauthorized={clearSession}
-              />
+              <PreferencesPanel onClose={() => leave("preferences")} />
             ) : screen.at === "stock" ? (
               <StockPanel onClose={() => leave("stock")} />
             ) : screen.at === "meals" ? (
               <MealEditor
                 onClose={() => leave("meals")}
-                onUnauthorized={clearSession}
                 onOpenRecipe={(id) => {
                   leave("meals");
                   openRecipe(id);
@@ -547,7 +524,6 @@ export function App() {
                 recipeId={current?.id}
                 baseRevision={current?.revision_id}
                 recipeTitle={current?.document.title}
-                requestFn={interchangeRequest}
                 onSaved={async (saved) => {
                   leave("interchange");
                   setCurrent(saved);
@@ -573,7 +549,6 @@ export function App() {
                     onRun={run}
                     onPromoted={promoted}
                     onReload={() => void run(reloadParent)}
-                    onUnauthorized={clearSession}
                   />
                 }
                 onChange={setDocument}
@@ -586,7 +561,6 @@ export function App() {
                   })
                 }
                 onCancel={discardEditor}
-                onUnauthorized={clearSession}
               />
             ) : current && screen.at === "convert" ? (
               <ConversionReview
@@ -672,7 +646,6 @@ export function App() {
                   setCurrent(null);
                   void run(list);
                 }}
-                onUnauthorized={clearSession}
               />
             ) : (
               <RecipeLibrary

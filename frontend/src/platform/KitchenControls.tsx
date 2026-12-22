@@ -35,13 +35,11 @@ const SAVE_TEXT = {
 export function KitchenControls({
   open,
   onOpenChange,
-  onUnauthorized,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onUnauthorized: () => void;
 }) {
-  const display = useKitchenSettings(open, onUnauthorized);
+  const display = useKitchenSettings(open);
   const wake = useWakeLock();
   const [fullscreen, setFullscreen] = useState(false);
   const [refused, setRefused] = useState(false);

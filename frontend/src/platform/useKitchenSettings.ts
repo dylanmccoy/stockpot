@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { request, RequestError, SessionChangedError } from "./api";
+import { RequestError } from "./api";
+import { usePanelRequest } from "./usePanelRequest";
 
 export type KitchenSettings = {
   density: "comfortable" | "compact";
@@ -37,7 +38,7 @@ const same = (a: KitchenSettings, b: KitchenSettings) =>
  * The reader's saved kitchen settings. Adjustments apply at once and are written
  * one at a time, each against the version the last reply confirmed.
  */
-export function useKitchenSettings(open: boolean, onUnauthorized: () => void) {
+export function useKitchenSettings(open: boolean) {
   const [settings, setSettings] = useState<KitchenSettings>(DEFAULT_SETTINGS);
   const [load, setLoad] = useState<"loading" | "ready" | "failed">("loading");
   const [status, setStatus] = useState<SaveStatus>("idle");
@@ -47,21 +48,11 @@ export function useKitchenSettings(open: boolean, onUnauthorized: () => void) {
   const busy = useRef(false);
   // An older reply would undo a choice made after a newer one, so load once at a time.
   const loading = useRef(false);
-  const unauthorized = useRef(onUnauthorized);
-  unauthorized.current = onUnauthorized;
+  const { read, write } = usePanelRequest();
 
   const choose = (next: KitchenSettings) => {
     chosen.current = next;
     setSettings(next);
-  };
-
-  const fail = (error: unknown) => {
-    if (error instanceof SessionChangedError) return true;
-    if (error instanceof RequestError && error.status === 401) {
-      unauthorized.current();
-      return true;
-    }
-    return false;
   };
 
   const reload = useCallback(async () => {
@@ -69,17 +60,18 @@ export function useKitchenSettings(open: boolean, onUnauthorized: () => void) {
     loading.current = true;
     setLoad("loading");
     try {
-      const next = await request<Saved>(PATH);
+      const next = await read<Saved>(PATH);
+      if (!next) return;
       saved.current = next;
       choose(settingsOf(next));
       setStatus("idle");
       setLoad("ready");
-    } catch (error) {
-      if (!fail(error)) setLoad("failed");
+    } catch {
+      setLoad("failed");
     } finally {
       loading.current = false;
     }
-  }, []);
+  }, [read]);
 
   useEffect(() => {
     if (open && !saved.current) void reload();
@@ -91,7 +83,7 @@ export function useKitchenSettings(open: boolean, onUnauthorized: () => void) {
       setStatus("saved");
       return;
     }
-    const write = retry ?? {
+    const sent = retry ?? {
       ...chosen.current,
       version: saved.current.version,
       operation_id: crypto.randomUUID(),
@@ -100,24 +92,26 @@ export function useKitchenSettings(open: boolean, onUnauthorized: () => void) {
     failed.current = null;
     setStatus("saving");
     try {
-      saved.current = await request<Saved>(PATH, "PUT", write);
-      busy.current = false;
-      await flush();
+      // A choice made meanwhile is sent next, even if the recipe has closed since.
+      await write<Saved>(PATH, "PUT", sent, (next) => {
+        saved.current = next;
+        busy.current = false;
+        void flush();
+      });
     } catch (error) {
-      if (fail(error)) return;
       if (error instanceof RequestError && error.status === 409) {
         // Keep the reader's choice on screen and save it against the newer version.
         try {
-          saved.current = await request<Saved>(PATH);
+          const next = await read<Saved>(PATH);
+          if (!next) return;
+          saved.current = next;
           setStatus("conflict");
-        } catch (e) {
-          if (!fail(e)) {
-            failed.current = write;
-            setStatus("failed");
-          }
+        } catch {
+          failed.current = sent;
+          setStatus("failed");
         }
       } else {
-        failed.current = write;
+        failed.current = sent;
         setStatus("failed");
       }
       busy.current = false;

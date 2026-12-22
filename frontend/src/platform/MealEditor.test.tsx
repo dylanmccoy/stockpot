@@ -1,18 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the fake server takes any request body */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { request, RequestError, SessionChangedError } from "./api";
-import type * as Api from "./api";
+import { RequestError } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 import { clearPrivateDrafts } from "./draftStorage";
 import { MealEditor } from "./MealEditor";
 import { forgetMealDrafts } from "./mealDrafts";
 import type { MealDish, SavedMeal } from "./mealApi";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 
 const sauceChoices = [
   {
@@ -191,8 +188,6 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
 
 beforeEach(() => {
   forgetMealDrafts();
-  sessionStorage.clear();
-  sessionStorage.setItem("platform-token", "test");
   library = ["steak", "mash", "sauce", "other"].map((id) => ({
     id,
     revision_id: id + "-1",
@@ -219,8 +214,7 @@ beforeEach(() => {
   receipts = {};
   loseReply = false;
   keepsIds = false;
-  vi.mocked(request).mockReset();
-  vi.mocked(request).mockImplementation(fake as typeof request);
+  request.mockImplementation(fake);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -228,11 +222,10 @@ function mount() {
   const props = {
     onClose: vi.fn(),
     onOpenRecipe: vi.fn(),
-    onUnauthorized: vi.fn(),
   };
   return {
     user: userEvent.setup(),
-    ...render(<MealEditor {...props} />),
+    ...renderPanel(<MealEditor {...props} />),
     props,
   };
 }
@@ -475,21 +468,21 @@ test("edits after a lost create reply reach the meal it made", async () => {
 });
 
 test("a reply for another account is ignored and sign-out clears drafts", async () => {
-  const { user, props } = await openDinner();
+  const { user, signOut } = await openDinner();
   await user.click(
     screen.getByRole("button", { name: "Move up dish 2: Mash" }),
   );
   expect(sessionStorage.length).toBeGreaterThan(1);
-  vi.mocked(request).mockImplementation((async () => {
+  request.mockImplementation(async () => {
     sessionStorage.setItem("platform-token", "next");
-    throw new SessionChangedError();
-  }) as typeof request);
+    throw new RequestError("Sign in required", 401);
+  });
   await act(() =>
     user.click(screen.getByRole("button", { name: "Save meal" })),
   );
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByText("Meal saved.")).toBeNull();
-  expect(props.onUnauthorized).not.toHaveBeenCalled();
+  expect(signOut).not.toHaveBeenCalled();
   clearPrivateDrafts();
   forgetMealDrafts();
   expect(sessionStorage.length).toBe(1);
@@ -577,11 +570,7 @@ test("a refusal after a replayed create stays on screen", async () => {
   await screen.findByText("Failed to fetch");
   await user.click(screen.getByLabelText("Include dish 1: Mash"));
   await screen.findByText("Not ready: include at least one dish.");
-  vi.mocked(request).mockImplementation((async (
-    p: string,
-    m?: string,
-    b?: unknown,
-  ) => {
+  request.mockImplementation((async (p: string, m?: string, b?: unknown) => {
     if (p === "/meals/review") await new Promise((r) => setTimeout(r, 50));
     return fake(p, m, b);
   }) as typeof request);
@@ -613,11 +602,7 @@ test("a save that lands after leaving does not stay marked unsaved", async () =>
   await user.type(screen.getByLabelText("Meal name"), "Supper");
   await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
   let release = () => {};
-  vi.mocked(request).mockImplementation((async (
-    p: string,
-    m?: string,
-    b?: unknown,
-  ) => {
+  request.mockImplementation((async (p: string, m?: string, b?: unknown) => {
     const result = await fake(p, m, b);
     if (p === "/meals" && m === "POST")
       await new Promise<void>((r) => {
@@ -680,7 +665,7 @@ test("a recovered save leaves no older draft to come back", async () => {
 function holdCreate(refuse = false) {
   let release = () => {};
   let held = false;
-  vi.mocked(request).mockImplementation((async (
+  request.mockImplementation((async (
     path: string,
     method?: string,
     body?: unknown,
@@ -866,18 +851,14 @@ test("own lost save, then another device: a true conflict with one base", async 
 test("save that never arrived meets a newer version: conflict, nothing written on open", async () => {
   const a = await openDinner();
   await a.user.type(screen.getByLabelText("Meal name"), "!");
-  vi.mocked(request).mockImplementation((async (
-    p: string,
-    m?: string,
-    b?: unknown,
-  ) => {
+  request.mockImplementation((async (p: string, m?: string, b?: unknown) => {
     if (m === "PUT") throw new TypeError("Failed to fetch");
     return fake(p, m, b);
   }) as typeof request);
   await click(a, "Save meal");
   await screen.findByText("Failed to fetch");
   a.unmount();
-  vi.mocked(request).mockImplementation(fake as typeof request);
+  request.mockImplementation(fake);
   meals = meals.map((m) => ({ ...m, version: 2, name: "Sunday" }));
   const b = reload();
   await click(b, /Sunday/);
@@ -948,7 +929,7 @@ test("a meal saved while the list is showing appears on it", async () => {
   const gate = new Promise<void>((done) => {
     go = done;
   });
-  vi.mocked(request).mockImplementation((async (
+  request.mockImplementation((async (
     path: string,
     method?: string,
     body?: unknown,
@@ -970,7 +951,7 @@ test("a save that lands after leaving and returning reaches the list", async () 
   const gate = new Promise<void>((done) => {
     release = done;
   });
-  vi.mocked(request).mockImplementation((async (
+  request.mockImplementation((async (
     path: string,
     method?: string,
     body?: unknown,
@@ -1057,7 +1038,7 @@ test.each([false, true])(
   async (superseded) => {
     const view = superseded ? await supersededSupper() : await supper();
     if (!superseded) await lose(view, "Save meal");
-    vi.mocked(request).mockImplementation((async (
+    request.mockImplementation((async (
       path: string,
       method?: string,
       body?: unknown,
@@ -1070,7 +1051,7 @@ test.each([false, true])(
     expect(
       await screen.findByText(/went through, but the meal could not be read/),
     ).toBeVisible();
-    vi.mocked(request).mockImplementation(fake as typeof request);
+    request.mockImplementation(fake);
     await click(view, "All meals");
     await click(view, superseded ? /^Lunch/ : /^Supper/);
     expect(await screen.findByLabelText("Meal name")).toHaveValue("Supper");
@@ -1099,7 +1080,7 @@ test.each(["All meals", "reload"])(
 test("a failed re-read is not reported as unsaved, and reopening clears it", async () => {
   const view = await supper();
   await lose(view, "Save meal");
-  vi.mocked(request).mockImplementation((async (
+  request.mockImplementation((async (
     path: string,
     method?: string,
     body?: unknown,
@@ -1111,9 +1092,29 @@ test("a failed re-read is not reported as unsaved, and reopening clears it", asy
   await click(view, "Save meal");
   await screen.findByText(/went through, but the meal could not be read/);
   expect(screen.queryByText(/Not saved to/)).toBeNull();
-  vi.mocked(request).mockImplementation(fake as typeof request);
+  request.mockImplementation(fake);
   await click(view, "All meals");
   await click(view, /^Supper/);
   await screen.findByLabelText("Meal name");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test.each(["opening the list", "saving"])(
+  "an ended session signs out on %s",
+  async (when) => {
+    const ended = async () => {
+      throw new RequestError("Sign in required", 401);
+    };
+    if (when !== "saving") {
+      request.mockImplementation(ended);
+      const { signOut } = mount();
+      return waitFor(() => expect(signOut).toHaveBeenCalled());
+    }
+    const { user, signOut } = await openDinner();
+    await user.type(screen.getByLabelText("Meal name"), "!");
+    await screen.findByText(/^(Ready to use\.|Not ready)/);
+    request.mockImplementation(ended);
+    await user.click(screen.getByRole("button", { name: "Save meal" }));
+    await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+  },
+);

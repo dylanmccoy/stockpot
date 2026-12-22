@@ -1,15 +1,12 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { request, RequestError } from "./api";
-import type * as Api from "./api";
+import { RequestError } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 import { KitchenControls } from "./KitchenControls";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 
 const DEFAULTS = {
   version: 0,
@@ -89,7 +86,7 @@ function setVisibility(state: "visible" | "hidden") {
 let server = { ...DEFAULTS };
 const writes: Body[] = [];
 function serve() {
-  vi.mocked(request).mockImplementation((async (
+  request.mockImplementation((async (
     _path: string,
     method = "GET",
     body?: unknown,
@@ -104,7 +101,6 @@ function serve() {
 }
 
 beforeEach(() => {
-  vi.resetAllMocks();
   server = { ...DEFAULTS };
   writes.length = 0;
   serve();
@@ -118,19 +114,9 @@ afterEach(() => {
     .requestFullscreen;
 });
 
-function Harness({
-  onUnauthorized = () => {},
-}: {
-  onUnauthorized?: () => void;
-}) {
+function Harness() {
   const [open, setOpen] = useState(false);
-  return (
-    <KitchenControls
-      open={open}
-      onOpenChange={setOpen}
-      onUnauthorized={onUnauthorized}
-    />
-  );
+  return <KitchenControls open={open} onOpenChange={setOpen} />;
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -139,7 +125,7 @@ const pressed = (name: string) =>
 
 async function openView() {
   const user = userEvent.setup();
-  const view = render(<Harness />);
+  const view = renderPanel(<Harness />);
   await user.click(button("Kitchen view"));
   await user.click(screen.getByText("Kitchen settings"));
   return { user, view };
@@ -415,7 +401,7 @@ test("Escape in fullscreen leaves only fullscreen, before the recipe sees it", a
 test("an adjustment applies at once and reads saved only after the reply", async () => {
   const { user } = await ready();
   let reply = () => {};
-  vi.mocked(request).mockImplementationOnce(
+  request.mockImplementationOnce(
     (async (_p: string, _m: string, body: Body) =>
       new Promise((resolve) => {
         reply = () => resolve({ ...body, version: 1 });
@@ -431,7 +417,7 @@ test("an adjustment applies at once and reads saved only after the reply", async
 test("two adjustments before the first reply are both saved", async () => {
   const { user } = await ready();
   let reply = () => {};
-  vi.mocked(request).mockImplementationOnce((async (
+  request.mockImplementationOnce((async (
     _p: string,
     _m: string,
     body: Body,
@@ -454,7 +440,7 @@ test("two adjustments before the first reply are both saved", async () => {
 });
 
 function loseNextReply(error: Error = new TypeError("offline")) {
-  vi.mocked(request).mockImplementationOnce((async (
+  request.mockImplementationOnce((async (
     _p: string,
     _m: string,
     body: Body,
@@ -501,7 +487,7 @@ test("a version conflict keeps the choice and can save it again", async () => {
 });
 
 test("settings that cannot load leave defaults, an explanation and a reload", async () => {
-  vi.mocked(request).mockRejectedValueOnce(new TypeError("offline"));
+  request.mockRejectedValueOnce(new TypeError("offline"));
   const { user } = await openView();
   expect(
     await screen.findByText(/could not load, so changes cannot be saved/),
@@ -514,13 +500,10 @@ test("settings that cannot load leave defaults, an explanation and a reload", as
 });
 
 test("an expired session is handed to the app", async () => {
-  const onUnauthorized = vi.fn();
-  vi.mocked(request).mockRejectedValueOnce(
-    new RequestError("Sign in required", 401),
-  );
-  render(<Harness onUnauthorized={onUnauthorized} />);
+  request.mockRejectedValueOnce(new RequestError("Sign in required", 401));
+  const { signOut } = renderPanel(<Harness />);
   await userEvent.click(button("Kitchen view"));
-  await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+  await waitFor(() => expect(signOut).toHaveBeenCalled());
 });
 
 test("a grant that arrives already released is reported, not left asking", async () => {
@@ -532,21 +515,32 @@ test("a grant that arrives already released is reported, not left asking", async
 
 test("reopening before the settings arrive loads them once", async () => {
   const replies: Array<() => void> = [];
-  vi.mocked(request).mockImplementationOnce(
+  request.mockImplementationOnce(
     (() =>
       new Promise((resolve) => {
         replies.push(() => resolve({ ...DEFAULTS }));
       })) as unknown as typeof request,
   );
   const user = userEvent.setup();
-  render(<Harness />);
+  renderPanel(<Harness />);
   await user.click(button("Kitchen view"));
   await user.click(button("Exit kitchen view"));
   await user.click(button("Kitchen view"));
-  expect(vi.mocked(request)).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledTimes(1);
   await act(async () => replies[0]());
   await user.click(screen.getByText("Kitchen settings"));
   await user.click(button("150%"));
   expect(pressed("150%")).toBe(true);
   expect(writes).toHaveLength(1);
+});
+
+test("a choice made while saving is sent after the recipe closes", async () => {
+  const { user, view } = await ready();
+  let reply!: (value: unknown) => void;
+  request.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
+  await user.click(button("150%"));
+  await user.click(button("200%"));
+  view.unmount();
+  await act(async () => reply({ ...server, version: 1, text_size: 150 }));
+  expect(writes).toMatchObject([{ version: 1, text_size: 200 }]);
 });

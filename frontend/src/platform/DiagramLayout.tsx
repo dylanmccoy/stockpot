@@ -3,7 +3,7 @@
  * the editor's preview of the placements a draft would leave out.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { request, RequestError, type Document } from "./api";
+import { type Document } from "./api";
 import {
   automaticRows,
   branches,
@@ -21,6 +21,7 @@ import {
   type DiagramLayoutState,
   type StoredLayout,
 } from "./useDiagramLayout";
+import { usePanelRequest } from "./usePanelRequest";
 import "./DiagramLayout.css";
 
 function placement(dropped: Dropped, name: string) {
@@ -299,31 +300,26 @@ export function DiagramLayout({
 export function LayoutDiscards({
   recipeId,
   document: draft,
-  onUnauthorized,
 }: {
   recipeId: string;
   document: Document;
-  onUnauthorized: () => void;
 }) {
-  const unauthorized = useRef(onUnauthorized);
-  unauthorized.current = onUnauthorized;
+  const { read } = usePanelRequest();
   const [saved, setSaved] = useState<StoredLayout | null>(null);
   useEffect(() => {
     let current = true;
-    request<StoredLayout>(layoutPath(recipeId)).then(
+    read<StoredLayout>(layoutPath(recipeId)).then(
       (next) => {
         if (current) setSaved(next);
       },
-      (e: unknown) => {
-        // The preview is advice, so only an ended session matters here.
-        if (current && e instanceof RequestError && e.status === 401)
-          unauthorized.current();
+      () => {
+        /* The preview is advice, so a failed load says nothing. */
       },
     );
     return () => {
       current = false;
     };
-  }, [recipeId]);
+  }, [recipeId, read]);
 
   const missing = saved ? missingPlacements(draft, saved) : [];
   if (!missing.length) return null;

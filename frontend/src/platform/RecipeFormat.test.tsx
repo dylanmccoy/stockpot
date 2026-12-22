@@ -1,24 +1,18 @@
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import { request, RequestError, type Recipe } from "./api";
-import type * as Api from "./api";
+import { RequestError, type Recipe } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
-beforeEach(() => {
-  vi.resetAllMocks();
-});
+const request = scripted();
+beforeEach(() => {});
 
 function recipe(complete = true): Recipe {
   return {
@@ -94,7 +88,7 @@ function mockServer(options: Options = {}) {
     recipe_override: null as string | null,
     ...options.view,
   };
-  vi.mocked(request).mockImplementation(async (path, method, body) => {
+  request.mockImplementation(async (path, method, body) => {
     if (path.startsWith("/preferences/recipe-view") && method === "PUT") {
       if (options.putError) throw options.putError;
       const write = body as {
@@ -131,14 +125,14 @@ const prose = (note: (lineId: string) => React.ReactNode) => (
 );
 
 function show(props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) {
-  return render(
-    <RecipeFormat recipe={recipe()} onUnauthorized={() => {}} {...props}>
+  return renderPanel(
+    <RecipeFormat recipe={recipe()} {...props}>
       {prose}
     </RecipeFormat>,
   );
 }
 
-const puts = () => vi.mocked(request).mock.calls.filter((c) => c[1] === "PUT");
+const puts = () => request.mock.calls.filter((c) => c[1] === "PUT");
 const pressed = (name: string) =>
   screen.getByRole("button", { name }).getAttribute("aria-pressed");
 
@@ -284,7 +278,7 @@ test("a lost response keeps the operation key for an identical retry", async () 
 
 test("a late response for a previous recipe is dropped", async () => {
   let resolvePut!: (value: unknown) => void;
-  vi.mocked(request).mockImplementation(async (path, method) => {
+  request.mockImplementation(async (path, method) => {
     if (path.startsWith("/preferences/recipe-view") && method === "PUT")
       return new Promise((resolve) => {
         resolvePut = resolve;
@@ -310,10 +304,7 @@ test("a late response for a previous recipe is dropped", async () => {
     screen.getByRole("button", { name: "Save for this recipe" }),
   );
   rerender(
-    <RecipeFormat
-      recipe={{ ...recipe(), id: "r2", revision_id: "rev2" }}
-      onUnauthorized={() => {}}
-    >
+    <RecipeFormat recipe={{ ...recipe(), id: "r2", revision_id: "rev2" }}>
       {prose}
     </RecipeFormat>,
   );
@@ -338,19 +329,18 @@ test("a scaled total shows in prose when the line has no interpretation", async 
 test("a late failure from a signed-out session is ignored", async () => {
   sessionStorage.setItem("platform-token", "first");
   let reject!: (error: unknown) => void;
-  vi.mocked(request).mockImplementation(async (path) => {
+  request.mockImplementation(async (path) => {
     if (path.startsWith("/preferences/recipe-view"))
       return new Promise((_, fail) => {
         reject = fail;
       });
     return plan();
   });
-  const onUnauthorized = vi.fn();
-  show({ onUnauthorized });
+  const { signOut } = show();
   sessionStorage.setItem("platform-token", "second");
   reject(new RequestError("Sign in required", 401));
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(onUnauthorized).not.toHaveBeenCalled();
+  expect(signOut).not.toHaveBeenCalled();
   sessionStorage.clear();
 });
 
@@ -376,7 +366,7 @@ test("the reader's selection stays intact until a conflicting save has refreshed
   let rejectPut!: (error: unknown) => void;
   let resolveRefresh!: (value: unknown) => void;
   let reads = 0;
-  vi.mocked(request).mockImplementation(async (path, method) => {
+  request.mockImplementation(async (path, method) => {
     if (path.startsWith("/preferences/recipe-view") && method === "PUT")
       return new Promise((_, reject) => {
         rejectPut = reject;
@@ -839,10 +829,8 @@ test("remounting resets trace, layout and collapsed groups", async () => {
 test("opening a different recipe starts with no trace and every group expanded", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
-  const { rerender } = render(
-    <RecipeFormat recipe={carbonaraRecipe()} onUnauthorized={() => {}}>
-      {prose}
-    </RecipeFormat>,
+  const { rerender } = renderPanel(
+    <RecipeFormat recipe={carbonaraRecipe()}>{prose}</RecipeFormat>,
   );
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   await user.click(
@@ -852,11 +840,7 @@ test("opening a different recipe starts with no trace and every group expanded",
   expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
   const other = carbonaraRecipe();
   other.id = "r2";
-  rerender(
-    <RecipeFormat recipe={other} onUnauthorized={() => {}}>
-      {prose}
-    </RecipeFormat>,
-  );
+  rerender(<RecipeFormat recipe={other}>{prose}</RecipeFormat>);
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   expect(screen.queryByText(/Tracing/)).toBeNull();
   expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
@@ -924,8 +908,8 @@ const measurementResult = {
 
 function mockWithMeasurements() {
   mockServer();
-  const impl = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementation(async (path, method, body) => {
+  const impl = request.getMockImplementation()!;
+  request.mockImplementation(async (path, method, body) => {
     if (path === "/recipes/r1/measurements") return measurementResult;
     return impl(path, method, body);
   });
@@ -959,8 +943,8 @@ test("a late conversion from a previous revision does not appear in the new one"
   sessionStorage.setItem("platform-token", "alice");
   mockServer();
   let resolveConversion!: (value: unknown) => void;
-  const base = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementation(async (path, method, body) => {
+  const base = request.getMockImplementation()!;
+  request.mockImplementation(async (path, method, body) => {
     if (path === "/recipes/r1/measurements")
       return new Promise((resolve) => {
         resolveConversion = resolve;
@@ -968,12 +952,8 @@ test("a late conversion from a previous revision does not appear in the new one"
     return base(path, method, body);
   });
   const user = userEvent.setup();
-  const { rerender } = render(
-    <RecipeFormat
-      recipe={convertibleRecipe("rev1")}
-      onUnauthorized={() => {}}
-      onRecipeRefresh={vi.fn()}
-    >
+  const { rerender } = renderPanel(
+    <RecipeFormat recipe={convertibleRecipe("rev1")} onRecipeRefresh={vi.fn()}>
       {prose}
     </RecipeFormat>,
   );
@@ -984,11 +964,7 @@ test("a late conversion from a previous revision does not appear in the new one"
     }),
   );
   rerender(
-    <RecipeFormat
-      recipe={convertibleRecipe("rev2")}
-      onUnauthorized={() => {}}
-      onRecipeRefresh={vi.fn()}
-    >
+    <RecipeFormat recipe={convertibleRecipe("rev2")} onRecipeRefresh={vi.fn()}>
       {prose}
     </RecipeFormat>,
   );
@@ -1000,10 +976,8 @@ test("a late conversion from a previous revision does not appear in the new one"
 test("opening a different recipe returns layout to Auto", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
-  const { rerender } = render(
-    <RecipeFormat recipe={carbonaraRecipe()} onUnauthorized={() => {}}>
-      {prose}
-    </RecipeFormat>,
+  const { rerender } = renderPanel(
+    <RecipeFormat recipe={carbonaraRecipe()}>{prose}</RecipeFormat>,
   );
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
@@ -1012,11 +986,7 @@ test("opening a different recipe returns layout to Auto", async () => {
   ).toBeInTheDocument();
   const other = carbonaraRecipe();
   other.id = "r2";
-  rerender(
-    <RecipeFormat recipe={other} onUnauthorized={() => {}}>
-      {prose}
-    </RecipeFormat>,
-  );
+  rerender(<RecipeFormat recipe={other}>{prose}</RecipeFormat>);
   await user.click(await screen.findByRole("button", { name: "Engineering" }));
   expect(screen.getByRole("button", { name: /^Auto$/ })).toHaveAttribute(
     "aria-pressed",
@@ -1065,9 +1035,7 @@ test("printing the other format and cancelling keeps format, layout, trace and c
   );
   expect(screen.getByText("Amounts for scale 2.")).toBeInTheDocument();
   expect(puts()).toEqual([]);
-  expect(
-    vi.mocked(request).mock.calls.filter((c) => c[1] && c[1] !== "GET"),
-  ).toEqual([]);
+  expect(request.mock.calls.filter((c) => c[1] && c[1] !== "GET")).toEqual([]);
 });
 
 test("print expands collapsed groups and leaves out the trace highlight", async () => {
@@ -1088,8 +1056,8 @@ test("print expands collapsed groups and leaves out the trace highlight", async 
 
 test("a plan that cannot load is explained on the sheet", async () => {
   mockServer();
-  const served = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementation(async (path, ...rest) => {
+  const served = request.getMockImplementation()!;
+  request.mockImplementation(async (path, ...rest) => {
     if (path.endsWith("/cook-plan")) throw new Error("offline");
     return served(path, ...rest);
   });
@@ -1115,20 +1083,17 @@ test("a plain recipe explains why engineering print is unavailable", async () =>
 
 test("a late plan for an earlier revision never reaches the printed sheet", async () => {
   mockServer();
-  const served = vi.mocked(request).getMockImplementation()!;
+  const served = request.getMockImplementation()!;
   let late!: (value: CookPlanView) => void;
   let calls = 0;
-  vi.mocked(request).mockImplementation(async (path, ...rest) => {
+  request.mockImplementation(async (path, ...rest) => {
     if (!path.endsWith("/cook-plan")) return served(path, ...rest);
     if (calls++ === 0) return new Promise((resolve) => (late = resolve));
     return { revision_id: "rev2", scale: "1", requirements: [] };
   });
   const { rerender } = show();
   rerender(
-    <RecipeFormat
-      recipe={{ ...recipe(), revision_id: "rev2" }}
-      onUnauthorized={() => {}}
-    >
+    <RecipeFormat recipe={{ ...recipe(), revision_id: "rev2" }}>
       {prose}
     </RecipeFormat>,
   );
@@ -1141,9 +1106,9 @@ test("a late plan for an earlier revision never reaches the printed sheet", asyn
 test("a late plan for another account never reaches the printed sheet", async () => {
   sessionStorage.setItem("platform-token", "alice");
   mockServer();
-  const served = vi.mocked(request).getMockImplementation()!;
+  const served = request.getMockImplementation()!;
   let late!: (value: CookPlanView) => void;
-  vi.mocked(request).mockImplementation(async (path, ...rest) =>
+  request.mockImplementation(async (path, ...rest) =>
     path.endsWith("/cook-plan")
       ? new Promise((resolve) => (late = resolve))
       : served(path, ...rest),

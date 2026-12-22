@@ -44,7 +44,9 @@ const sessionToken = () => sessionStorage.getItem("platform-token");
  * - `read` and `write` return null when the panel closed or the sign-in changed
  *   before the reply. A 401 for the panel on screen signs out.
  * - `write` sends an idempotency key. An identical retry repeats the key until the
- *   server settles it. A body with its own `operation_id` keeps that one.
+ *   server settles it. A body with its own `operation_id` keeps that one. `onSaved`
+ *   runs once the save is acknowledged, even if the panel has closed since. Use it
+ *   to drop the draft this tab kept, not to change what is on screen.
  * - `run` does one action at a time and ignores others meanwhile. It shows what the
  *   action throws, and signs out on a 401 from an upload that cannot use `write`.
  *   Call the hook again for an action that may overlap.
@@ -102,7 +104,12 @@ export function usePanelRequest() {
   );
 
   const write = useCallback(
-    <T>(path: string, method: string, body: object) =>
+    <T>(
+      path: string,
+      method: string,
+      body: object,
+      onSaved?: (result: T) => void,
+    ) =>
       guarded(async () => {
         const signature = JSON.stringify([path, method, body]);
         const key = keys.current.get(signature) ?? crypto.randomUUID();
@@ -113,6 +120,7 @@ export function usePanelRequest() {
             ...body,
           });
           keys.current.delete(signature);
+          onSaved?.(result);
           return result;
         } catch (e) {
           if (isFinal(e)) keys.current.delete(signature);

@@ -1,20 +1,8 @@
 import { useRef, useState } from "react";
 import { typedAmount } from "./readableAmount";
-import {
-  request,
-  RequestError,
-  SessionChangedError,
-  type Document,
-  type Recipe,
-} from "./api";
-import {
-  AMOUNT,
-  AmountInput,
-  sessionGuard,
-  useFailure,
-  yieldText,
-} from "./ComponentLinks";
-import { useWrite } from "./measurementApi";
+import { RequestError, type Document, type Recipe } from "./api";
+import { AMOUNT, AmountInput, yieldText } from "./ComponentLinks";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 
 type Measure = { amount: string; unit: string };
 type Picked = { ingredients: string[]; steps: string[] };
@@ -107,7 +95,6 @@ export function PromoteGroup({
   onRun,
   onPromoted,
   onReload,
-  onUnauthorized,
 }: {
   document: Document;
   recipe: Recipe | null;
@@ -120,7 +107,6 @@ export function PromoteGroup({
   onRun: (action: () => Promise<void>) => Promise<void>;
   onPromoted: (id: string) => Promise<void>;
   onReload: () => void;
-  onUnauthorized?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Picked>(NOTHING);
@@ -135,11 +121,8 @@ export function PromoteGroup({
     null,
   );
   const [conflict, setConflict] = useState(false);
-  const [error, fail, clear] = useFailure(onUnauthorized);
+  const { read, write, error, setError } = usePanelRequest();
   const sequence = useRef(0);
-  const write = useWrite<Request & { preview_digest: string }, Receipt>(
-    "/recipes/" + recipe?.id + "/promote-group",
-  );
 
   const selected = (source: Document, chosen: Picked): Picked => ({
     ingredients: (source.ingredient_groups ?? [])
@@ -209,7 +192,7 @@ export function PromoteGroup({
     sequence.current += 1;
     setShown(null);
     setConflict(false);
-    clear();
+    setError("");
   }
   const change =
     <T,>(set: (value: T) => void) =>
@@ -221,7 +204,6 @@ export function PromoteGroup({
   async function preview(saved: Recipe, chosen: Picked, repaired: Repairs) {
     invalidate();
     const asked = sequence.current;
-    const same = sessionGuard();
     const { body, problem } = compose(
       saved.document,
       saved.revision_id,
@@ -230,16 +212,15 @@ export function PromoteGroup({
     );
     if (problem) return;
     try {
-      const result = await request<Preview>(
+      const result = await read<Preview>(
         "/recipes/" + saved.id + "/promote-group/preview",
-        "POST",
         body,
       );
-      if (asked === sequence.current && same()) setShown({ body, result });
+      if (result && asked === sequence.current) setShown({ body, result });
     } catch (e) {
-      if (asked !== sequence.current || !same()) return;
+      if (asked !== sequence.current) return;
       if (e instanceof RequestError && e.status === 409) setConflict(true);
-      fail(e);
+      setError(errorText(e));
     }
   }
 
@@ -284,21 +265,24 @@ export function PromoteGroup({
   const promote = () =>
     onRun(async () => {
       if (!current?.result.preview_digest) return;
-      clear();
-      let receipt: Receipt;
+      setError("");
+      let receipt: Receipt | null;
       try {
-        receipt = await write({
-          ...current.body,
-          preview_digest: current.result.preview_digest,
-        });
+        receipt = await write<Receipt>(
+          "/recipes/" + recipe!.id + "/promote-group",
+          "POST",
+          {
+            ...current.body,
+            preview_digest: current.result.preview_digest,
+          },
+        );
       } catch (e) {
-        if (e instanceof SessionChangedError) throw e;
         if (e instanceof RequestError && e.status === 401) throw e;
         if (e instanceof RequestError && e.status === 409) setConflict(true);
-        fail(e);
+        setError(errorText(e));
         return;
       }
-      await onPromoted(receipt.id);
+      if (receipt) await onPromoted(receipt.id);
     });
 
   const unavailable = !recipe

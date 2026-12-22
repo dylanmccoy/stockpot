@@ -6,9 +6,9 @@ import {
   type RefObject,
 } from "react";
 import { readableText } from "./readableAmount";
-import { request, RequestError, type Recipe } from "./api";
-import { useMeasurementSession } from "./measurementApi";
+import { RequestError, type Recipe } from "./api";
 import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
+import { usePanelRequest } from "./usePanelRequest";
 
 type Mode = "original" | "metric" | "us" | "weight_first" | "personal";
 type Convention = "us_customary" | "metric" | "uk";
@@ -55,20 +55,16 @@ const conventions: Array<[Convention, string]> = [
 export type MeasurementHandle = { openLine: (id: string) => void };
 export function MeasurementPanel({
   recipe,
-  onUnauthorized,
   onRefresh,
   panelRef,
 }: {
   recipe: Recipe;
-  onUnauthorized: () => void;
   onRefresh: () => void;
   panelRef?: RefObject<MeasurementHandle>;
 }) {
   const [mode, setMode] = useState<Mode>("original");
   const touched = useRef(false);
   const [personal, setPersonal] = useState<Personal>("original");
-  const pendingScope = useRef<{ signature: string; id: string } | null>(null);
-  const pendingPreference = useRef<{ mode: Personal; id: string } | null>(null);
   const [remembered, setRemembered] = useState(false);
   const [personalLoaded, setPersonalLoaded] = useState(false);
   const [fallback, setFallback] = useState<Convention>("us_customary");
@@ -85,24 +81,20 @@ export function MeasurementPanel({
   const [accounting, setAccounting] = useState(false);
   const [units, setUnits] = useState<Record<string, string>>({});
   const [result, setResult] = useState<Presentation | null>(null);
-  const [error, setError] = useState("");
+  const { read, write, run, busy, error } = usePanelRequest();
   const [stale, setStale] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const running = useRef(false);
   const [focusLine, setFocusLine] = useState<string | null>(null);
   const [temperature, setTemperature] = useState("350");
   const [from, setFrom] = useState<"F" | "C">("F");
   const [tempResult, setTempResult] = useState("");
-  const alive = useMeasurementSession();
   useEffect(() => {
     let active = true;
-    void request<{ mode: Personal; scoped?: boolean }>("/preferences/display")
+    void read<{ mode: Personal; scoped?: boolean }>("/preferences/display")
       .then((saved) => {
         if (
           active &&
           !touched.current &&
-          alive() &&
-          saved.mode &&
+          saved?.mode &&
           (saved.mode !== "original" || saved.scoped)
         ) {
           setPersonal(saved.mode);
@@ -116,42 +108,32 @@ export function MeasurementPanel({
     return () => {
       active = false;
     };
-  }, [alive]);
+  }, [read]);
   async function loadPersonal() {
-    const saved = await request<{ mode: Personal }>("/preferences/display");
-    if (alive()) {
-      setPersonal(saved.mode);
-      setPersonalLoaded(true);
-    }
+    const saved = await read<{ mode: Personal }>("/preferences/display");
+    if (!saved) return;
+    setPersonal(saved.mode);
+    setPersonalLoaded(true);
   }
 
-  async function perform(action: () => Promise<void>) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setStale(false);
-    try {
-      await action();
-    } catch (e) {
-      if (e instanceof RequestError && e.status === 409) {
-        setStale(true);
-        setResult(null);
+  const perform = (action: () => Promise<void>) =>
+    run(async () => {
+      setStale(false);
+      try {
+        await action();
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 409) {
+          setStale(true);
+          setResult(null);
+        }
+        throw e;
       }
-      if (e instanceof RequestError && e.status === 401 && alive())
-        onUnauthorized();
-      setError(e instanceof Error ? e.message : "Conversion failed");
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
+    });
   async function display(nextUnits = units) {
     if (mode === "personal" && !personalLoaded)
       throw new Error("Load personal units before converting.");
-    const response = await request<Presentation>(
+    const response = await read<Presentation>(
       `/recipes/${recipe.id}/measurements`,
-      "POST",
       {
         mode,
         personal,
@@ -166,13 +148,13 @@ export function MeasurementPanel({
         revision_id: recipe.revision_id,
       },
     );
-    if (!alive()) return;
+    if (!response) return;
     setResult(response);
     setUnits(nextUnits);
   }
   useImperativeHandle(panelRef, () => ({
     openLine: (id) => {
-      if (running.current) return;
+      if (busy) return;
       setFocusLine(id);
       void perform(async () => {
         try {
@@ -253,20 +235,10 @@ export function MeasurementPanel({
               disabled={busy || !personalLoaded}
               onClick={() =>
                 void perform(async () => {
-                  if (
-                    !pendingPreference.current ||
-                    pendingPreference.current.mode !== personal
-                  )
-                    pendingPreference.current = {
-                      mode: personal,
-                      id: crypto.randomUUID(),
-                    };
-                  await request("/preferences/display", "POST", {
-                    operation_id: pendingPreference.current.id,
+                  const saved = await write("/preferences/display", "POST", {
                     mode: personal,
                   });
-                  pendingPreference.current = null;
-                  if (alive()) setRemembered(true);
+                  if (saved) setRemembered(true);
                 })
               }
             >
@@ -469,27 +441,16 @@ export function MeasurementPanel({
                               disabled={busy}
                               onClick={() =>
                                 void perform(async () => {
-                                  const subject = v.display_subjects?.[scope],
-                                    value = units[v.id];
-                                  const signature = JSON.stringify([
-                                    subject,
-                                    value,
-                                  ]);
-                                  if (
-                                    pendingScope.current?.signature !==
-                                    signature
-                                  )
-                                    pendingScope.current = {
-                                      signature,
-                                      id: crypto.randomUUID(),
-                                    };
-                                  await request("/learning/override", "POST", {
-                                    operation_id: pendingScope.current.id,
-                                    capability: "display.personal_units",
-                                    subject,
-                                    value,
-                                  });
-                                  pendingScope.current = null;
+                                  const saved = await write(
+                                    "/learning/override",
+                                    "POST",
+                                    {
+                                      capability: "display.personal_units",
+                                      subject: v.display_subjects?.[scope],
+                                      value: units[v.id],
+                                    },
+                                  );
+                                  if (!saved) return;
                                   setScopeSaved(
                                     "Personal " + scope + " unit saved.",
                                   );
@@ -508,16 +469,16 @@ export function MeasurementPanel({
         </div>
       )}
       {scopeSaved && <p role="status">{scopeSaved}</p>}
-      <MeasurementEvidencePanel onUnauthorized={onUnauthorized} />
+      <MeasurementEvidencePanel />
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void perform(async () => {
-            const r = await request<{ text: string; estimated: boolean }>(
+            const r = await read<{ text: string; estimated: boolean }>(
               "/measurements/temperature",
-              "POST",
               { value: temperature, from, to: from === "F" ? "C" : "F" },
             );
+            if (!r) return;
             setTempResult((r.estimated ? "Approximately " : "") + r.text);
           });
         }}

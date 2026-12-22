@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { QuickQuantity } from "./QuickQuantity";
@@ -10,17 +10,13 @@ import {
   writePrivateDraft,
 } from "./draftStorage";
 import { StockPanel } from "./StockPanel";
-import { RequestError, request, type Recipe } from "./api";
-import type * as Api from "./api";
+import { RequestError, type Recipe } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof Api>()),
-  request: vi.fn(),
-}));
+const request = scripted();
 afterEach(() => {
   clearPrivateDrafts();
   sessionStorage.clear();
-  vi.resetAllMocks();
 });
 
 const recipe: Recipe = {
@@ -52,7 +48,7 @@ test("private drafts require the same session and revision and clear on sign-out
 
 test("quick conversion is a separate keyboard control and retains original evidence", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  vi.mocked(request).mockResolvedValue({
+  request.mockResolvedValue({
     lines: {
       i: [
         {
@@ -99,14 +95,8 @@ test("quick conversion is a separate keyboard control and retains original evide
     },
   };
   const user = userEvent.setup();
-  render(
-    <QuickQuantity
-      line={line}
-      index={0}
-      recipe={recipe}
-      onRefresh={vi.fn()}
-      onUnauthorized={vi.fn()}
-    />,
+  renderPanel(
+    <QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} />,
   );
   await user.tab();
   await user.keyboard("{Enter}");
@@ -148,7 +138,7 @@ test("failed stock writes never appear confirmed and stale entries require revie
     ],
   };
   let writes = 0;
-  vi.mocked(request).mockImplementation(async (path) => {
+  request.mockImplementation(async (path) => {
     if (path.startsWith("/stock?")) return [food];
     if (path.includes("/history/")) return [];
     if (path === "/stock/change") {
@@ -160,7 +150,7 @@ test("failed stock writes never appear confirmed and stale entries require revie
     throw new Error(path);
   });
   const user = userEvent.setup();
-  render(<StockPanel onClose={vi.fn()} />);
+  renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
   );
@@ -202,7 +192,7 @@ test("stale cooking progress is kept until the user compares and retries", async
     checklist: { ingredients: doc.ingredients, steps: doc.steps },
   };
   let saves = 0;
-  vi.mocked(request).mockImplementation(async (_path, method) => {
+  request.mockImplementation(async (_path, method) => {
     if (method === "PUT") {
       if (++saves === 1) throw new RequestError("Plan changed", 409);
       return { ...plan, version: 3, checked: ["step:s"] };
@@ -214,12 +204,7 @@ test("stale cooking progress is kept until the user compares and retries", async
     };
   });
   const user = userEvent.setup();
-  render(
-    <CookPlanPanel
-      recipe={{ ...recipe, document: doc }}
-      onUnauthorized={vi.fn()}
-    />,
-  );
+  renderPanel(<CookPlanPanel recipe={{ ...recipe, document: doc }} />);
   await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
   await user.click(await screen.findByRole("checkbox", { name: "Simmer" }));
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
@@ -299,14 +284,12 @@ test("same-requirement edits merge and competing values require acknowledgment a
       },
     },
   };
-  vi.mocked(request).mockImplementation(async (_path, method) => {
+  request.mockImplementation(async (_path, method) => {
     if (method === "PUT") throw new RequestError("Plan changed", 409);
     return ++reads === 1 ? plan : remote;
   });
   const user = userEvent.setup();
-  const view = render(
-    <CookPlanPanel recipe={recipe} onUnauthorized={vi.fn()} />,
-  );
+  const view = renderPanel(<CookPlanPanel recipe={recipe} />);
   await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
   const context = await screen.findByLabelText(
     "Measurement context (optional)",
@@ -329,7 +312,7 @@ test("same-requirement edits merge and competing values require acknowledgment a
     screen.getByRole("button", { name: "Save cooking plan" }),
   ).toBeDisabled();
   view.unmount();
-  render(<CookPlanPanel recipe={recipe} onUnauthorized={vi.fn()} />);
+  renderPanel(<CookPlanPanel recipe={recipe} />);
   await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
   await screen.findByLabelText("Merged plan conflicts");
   expect(
@@ -384,7 +367,7 @@ test("stale grocery edits require an explicit comparison before a new save", asy
     ],
   };
   let saves = 0;
-  vi.mocked(request).mockImplementation(async (_path, method) => {
+  request.mockImplementation(async (_path, method) => {
     if (method === "PUT") {
       if (++saves === 1) throw new RequestError("Draft changed", 409);
       return { ...draft, version: 3 };
@@ -396,13 +379,7 @@ test("stale grocery edits require an explicit comparison before a new save", asy
     };
   });
   const user = userEvent.setup();
-  render(
-    <GroceryDraftPanel
-      initial={draft}
-      onClose={vi.fn()}
-      onUnauthorized={vi.fn()}
-    />,
-  );
+  renderPanel(<GroceryDraftPanel initial={draft} onClose={vi.fn()} />);
   await user.clear(screen.getByLabelText("Purchase amount (ml)"));
   await user.type(screen.getByLabelText("Purchase amount (ml)"), "300");
   await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
@@ -434,7 +411,7 @@ test("stale grocery edits require an explicit comparison before a new save", asy
 
 test("closing quantity details with Escape returns focus to the quantity control", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  vi.mocked(request).mockResolvedValue({
+  request.mockResolvedValue({
     lines: {
       i: [
         {
@@ -480,14 +457,8 @@ test("closing quantity details with Escape returns focus to the quantity control
     },
   };
   const user = userEvent.setup();
-  render(
-    <QuickQuantity
-      line={line}
-      index={0}
-      recipe={recipe}
-      onRefresh={vi.fn()}
-      onUnauthorized={vi.fn()}
-    />,
+  renderPanel(
+    <QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} />,
   );
   const control = screen.getByRole("button", {
     name: "Convert quantity for 1 cup milk (ingredient 1)",
@@ -501,7 +472,7 @@ test("closing quantity details with Escape returns focus to the quantity control
 
 test("a second Escape after closing quantity details leaves it closed", async () => {
   sessionStorage.setItem("platform-token", "alice");
-  vi.mocked(request).mockResolvedValue({
+  request.mockResolvedValue({
     lines: {
       i: [
         {
@@ -547,14 +518,8 @@ test("a second Escape after closing quantity details leaves it closed", async ()
     },
   };
   const user = userEvent.setup();
-  render(
-    <QuickQuantity
-      line={line}
-      index={0}
-      recipe={recipe}
-      onRefresh={vi.fn()}
-      onUnauthorized={vi.fn()}
-    />,
+  renderPanel(
+    <QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} />,
   );
   const control = screen.getByRole("button", {
     name: "Convert quantity for 1 cup milk (ingredient 1)",
@@ -572,7 +537,7 @@ test("a second Escape after closing quantity details leaves it closed", async ()
 test("a late conversion from a previous session does not update the current one", async () => {
   sessionStorage.setItem("platform-token", "alice");
   let resolveConversion!: (value: unknown) => void;
-  vi.mocked(request).mockImplementation(
+  request.mockImplementation(
     () =>
       new Promise((resolve) => {
         resolveConversion = resolve;
@@ -611,14 +576,8 @@ test("a late conversion from a previous session does not update the current one"
     },
   };
   const user = userEvent.setup();
-  render(
-    <QuickQuantity
-      line={line}
-      index={0}
-      recipe={recipe}
-      onRefresh={vi.fn()}
-      onUnauthorized={vi.fn()}
-    />,
+  renderPanel(
+    <QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} />,
   );
   await user.click(
     screen.getByRole("button", {
