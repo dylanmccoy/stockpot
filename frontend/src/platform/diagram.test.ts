@@ -1,6 +1,13 @@
 import { describe, expect, test } from "vitest";
 import type { Engineering, EngineeringAction, EngineeringInput } from "./api";
-import { classify, layoutGraph, restInstruction } from "./diagram";
+import {
+  classify,
+  feedingIngredients,
+  layoutGraph,
+  referenceLinks,
+  restInstruction,
+  traceIngredient,
+} from "./diagram";
 
 const ing = (id: string): EngineeringInput => ({
   source: "ingredient",
@@ -200,6 +207,148 @@ describe("layoutGraph", () => {
   });
 });
 
+describe("traceIngredient", () => {
+  const carbonara = graph([
+    action("crisp", [ing("pancetta")], {
+      outputs: [
+        { id: "bits", label: "Bits" },
+        { id: "fat", label: "Fat", quantity: "30", unit: "g", reference: "B" },
+      ],
+    }),
+    action("boil", [ing("spaghetti")], {
+      outputs: [
+        { id: "drained", label: "Drained" },
+        {
+          id: "water",
+          label: "Pasta water",
+          quantity: "150",
+          unit: "ml",
+          reference: "A",
+        },
+      ],
+    }),
+    action("toss", [
+      out("drained"),
+      out("bits"),
+      { ...out("fat"), quantity: "30", reference: "B" },
+    ]),
+    action("whisk", [ing("yolks"), ing("parm1")]),
+    action("emulsify", [
+      out("toss-out"),
+      out("whisk-out"),
+      { ...out("water"), quantity: "150", reference: "A" },
+    ]),
+    action("bake", [ing("parm2")], { prerequisites: ["whisk"], outputs: [] }),
+  ]);
+
+  test("follows food links through intermediate outputs", () => {
+    expect([...traceIngredient(carbonara, "parm1")].sort()).toEqual([
+      "emulsify",
+      "whisk",
+    ]);
+    expect([...traceIngredient(carbonara, "spaghetti")].sort()).toEqual([
+      "boil",
+      "emulsify",
+      "toss",
+    ]);
+    expect([...traceIngredient(carbonara, "pancetta")].sort()).toEqual([
+      "crisp",
+      "emulsify",
+      "toss",
+    ]);
+  });
+
+  test("keeps identically named occurrences apart", () => {
+    expect([...traceIngredient(carbonara, "parm2")]).toEqual(["bake"]);
+  });
+
+  test("a timing-only prerequisite never carries a trace", () => {
+    expect(traceIngredient(carbonara, "parm1").has("bake")).toBe(false);
+    expect(traceIngredient(carbonara, "parm2").has("whisk")).toBe(false);
+  });
+});
+
+describe("referenceLinks", () => {
+  test("pairs an output reference with every use", () => {
+    const links = referenceLinks(
+      graph([
+        action("boil", [ing("spaghetti")], {
+          outputs: [
+            {
+              id: "water",
+              label: "Pasta water",
+              quantity: "150",
+              unit: "ml",
+              reference: "A",
+            },
+          ],
+        }),
+        action("toss", [out("water")]),
+        action("emulsify", [
+          { ...out("water"), quantity: "150", reference: "A" },
+        ]),
+      ]),
+    );
+    expect(links).toEqual([
+      {
+        reference: "A",
+        source: "output",
+        sourceId: "water",
+        sourceActionId: "boil",
+        uses: [
+          { actionId: "toss", position: 0 },
+          { actionId: "emulsify", position: 0 },
+        ],
+      },
+    ]);
+  });
+
+  test("an ingredient reference covers only the marked uses", () => {
+    const links = referenceLinks(
+      graph([
+        action("whisk", [ing("parm1")]),
+        action("emulsify", [
+          { ...ing("parm1"), quantity: "20", reference: "C" },
+        ]),
+      ]),
+    );
+    expect(links).toEqual([
+      {
+        reference: "C",
+        source: "ingredient",
+        sourceId: "parm1",
+        sourceActionId: null,
+        uses: [{ actionId: "emulsify", position: 0 }],
+      },
+    ]);
+  });
+});
+
+describe("collapsed groups", () => {
+  test("collapses a group into one row at its first member", () => {
+    const layout = layoutGraph(
+      graph([
+        action("whisk", [ing("yolks"), ing("parm1")]),
+        action("bake", [ing("parm2")]),
+      ]),
+      ["pancetta", "yolks", "parm1", "parm2"],
+      new Map([
+        ["yolks", "sauce"],
+        ["parm1", "sauce"],
+      ]),
+    );
+    expect(layout.rows.map((r) => [r.ingredientId, r.groupId])).toEqual([
+      ["pancetta", undefined],
+      ["yolks", "sauce"],
+      ["parm2", undefined],
+    ]);
+    // Both members still feed whisk, now on the shared row.
+    expect(
+      layout.actions.find((s) => s.actionIds.includes("whisk")),
+    ).toMatchObject({ row: 1 });
+  });
+});
+
 describe("rest instructions", () => {
   test.each([
     "Rest batter 5 minutes",
@@ -246,5 +395,25 @@ describe("classify", () => {
     expect(kind("Dough", {}, 0, true)).toBe("rest");
     expect(kind("Serve")).toBe("finish");
     expect(kind("Dough")).toBeNull();
+  });
+});
+
+describe("feedingIngredients", () => {
+  test("follows outputs to the original occurrences and names every feeder", () => {
+    const g = graph([
+      action("whisk", [ing("yolks"), ing("parm1")]),
+      action("grate", [ing("parm2")]),
+      action("custard", [out("whisk-out")]),
+      action("toss", [out("grate-out"), ing("spaghetti")]),
+    ]);
+    expect(
+      feedingIngredients(g, "custard", ["yolks", "parm1", "parm2"]),
+    ).toEqual(["yolks", "parm1"]);
+    expect(
+      feedingIngredients(g, "toss", ["yolks", "parm1", "parm2", "spaghetti"]),
+    ).toEqual(["parm2", "spaghetti"]);
+    expect(feedingIngredients(g, "whisk", ["yolks", "parm2"])).toEqual([
+      "yolks",
+    ]);
   });
 });

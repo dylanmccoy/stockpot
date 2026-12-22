@@ -14,13 +14,141 @@ export type Span = {
 
 export type Mark = { row: number; column: number; actionId: string };
 
+export type Selection =
+  | { kind: "ingredient"; id: string }
+  | {
+      kind: "reference";
+      source: "ingredient" | "output";
+      id: string;
+      /** The specific use this selection points at. */
+      actionId: string;
+      position: number;
+    };
+
+export type ReferenceUse = { actionId: string; position: number };
+
+export type ReferenceLink = {
+  reference: string;
+  source: "ingredient" | "output";
+  sourceId: string;
+  /** Producer of a referenced output; null for a referenced ingredient. */
+  sourceActionId: string | null;
+  uses: ReferenceUse[];
+};
+
+/** Follow food links only: an occurrence's actions, then the users of their outputs. */
+export function traceIngredient(
+  graph: Engineering,
+  ingredientId: string,
+): Set<string> {
+  const producer = new Map<string, string>();
+  for (const a of graph.actions)
+    for (const o of a.outputs) producer.set(o.id, a.id);
+  const seen = new Set<string>();
+  const queue: string[] = [];
+  const visit = (id: string) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      queue.push(id);
+    }
+  };
+  for (const a of graph.actions)
+    if (
+      a.inputs.some(
+        (i) => i.source === "ingredient" && i.source_id === ingredientId,
+      )
+    )
+      visit(a.id);
+  while (queue.length) {
+    const id = queue.shift()!;
+    const action = graph.actions.find((a) => a.id === id)!;
+    for (const output of action.outputs) {
+      for (const next of graph.actions)
+        if (
+          next.inputs.some(
+            (i) => i.source === "output" && i.source_id === output.id,
+          )
+        )
+          visit(next.id);
+    }
+  }
+  return seen;
+}
+
+/** Ingredient occurrences an action uses, directly or through earlier outputs. */
+export function feedingIngredients(
+  graph: Engineering,
+  actionId: string,
+  ingredientIds: string[],
+): string[] {
+  const producer = new Map<string, string>();
+  for (const a of graph.actions)
+    for (const o of a.outputs) producer.set(o.id, a.id);
+  const feeds = (id: string, target: string, seen: Set<string>): boolean => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const action = graph.actions.find((a) => a.id === id);
+    if (!action) return false;
+    return action.inputs.some((input) =>
+      input.source === "ingredient"
+        ? input.source_id === target
+        : feeds(producer.get(input.source_id) ?? "", target, seen),
+    );
+  };
+  return ingredientIds.filter((id) => feeds(actionId, id, new Set()));
+}
+
+/** Pair each referenced source with the uses that carry its reference. */
+export function referenceLinks(graph: Engineering): ReferenceLink[] {
+  const outputs = new Map<
+    string,
+    { output: EngineeringAction["outputs"][number]; actionId: string }
+  >();
+  for (const a of graph.actions)
+    for (const o of a.outputs) outputs.set(o.id, { output: o, actionId: a.id });
+  const byKey = new Map<string, ReferenceLink>();
+  for (const action of graph.actions) {
+    action.inputs.forEach((input, position) => {
+      const found =
+        input.source === "output" ? outputs.get(input.source_id) : undefined;
+      const reference = found?.output.reference ?? input.reference;
+      if (!reference) return;
+      // An output's reference covers every use; an ingredient's covers only marked ones.
+      const key =
+        found?.output.reference && input.source === "output"
+          ? "output:" + input.source_id
+          : input.source + ":" + input.source_id + ":" + reference;
+      const link = byKey.get(key) ?? {
+        reference,
+        source: input.source,
+        sourceId: input.source_id,
+        sourceActionId: found?.actionId ?? null,
+        uses: [] as ReferenceUse[],
+      };
+      if (
+        !link.uses.some(
+          (u) => u.actionId === action.id && u.position === position,
+        )
+      )
+        link.uses.push({ actionId: action.id, position });
+      byKey.set(key, link);
+    });
+  }
+  return [...byKey.values()];
+}
+
 export type Layout = {
   columns: number;
   /**
    * Ingredient occurrences in saved order, then lanes for actions that use none
-   * and for actions whose shared rows are all taken.
+   * and for actions whose shared rows are all taken. A collapsed group shares
+   * one row, at its first member's position, carrying `groupId`.
    */
-  rows: Array<{ ingredientId: string | null; shared?: boolean }>;
+  rows: Array<{
+    ingredientId: string | null;
+    shared?: boolean;
+    groupId?: string;
+  }>;
   actions: Span[];
   /** Participating rows that are not adjacent to their action's cell. */
   connectors: Mark[];
@@ -97,6 +225,7 @@ export function classify(
 export function layoutGraph(
   graph: Engineering,
   ingredientIds: string[],
+  collapsedGroupOf?: Map<string, string>,
 ): Layout {
   const actions = graph.actions;
   const index = new Map(actions.map((a, n) => [a.id, n]));
@@ -119,7 +248,27 @@ export function layoutGraph(
     );
   }
 
-  const rowIndex = new Map(ingredientIds.map((id, n) => [id, n]));
+  const rowIndex = new Map<string, number>();
+  const rows: Layout["rows"] = [];
+  const seenGroups = new Set<string>();
+  for (const id of ingredientIds) {
+    const groupId = collapsedGroupOf?.get(id);
+    if (groupId) {
+      if (!seenGroups.has(groupId)) {
+        seenGroups.add(groupId);
+        rowIndex.set(id, rows.length);
+        rows.push({ ingredientId: id, groupId });
+      } else {
+        rowIndex.set(
+          id,
+          rows.findIndex((r) => r.groupId === groupId),
+        );
+      }
+    } else {
+      rowIndex.set(id, rows.length);
+      rows.push({ ingredientId: id });
+    }
+  }
   const depth = new Map<string, number>();
   const used = new Map<string, Set<number>>();
   const visiting = new Set<string>();
@@ -143,9 +292,6 @@ export function layoutGraph(
   };
   actions.forEach((a) => visit(a.id));
 
-  const rows: Layout["rows"] = ingredientIds.map((ingredientId) => ({
-    ingredientId,
-  }));
   const ordered = [...actions].sort(
     (x, y) =>
       depth.get(x.id)! - depth.get(y.id)! ||

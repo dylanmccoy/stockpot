@@ -1,5 +1,22 @@
-import type { Document, EngineeringAction, EngineeringInput } from "./api";
-import { classify, layoutGraph, restInstruction, type Kind } from "./diagram";
+import { useEffect, useRef, type ReactNode } from "react";
+import type {
+  Document,
+  Engineering,
+  EngineeringAction,
+  EngineeringInput,
+  Line,
+} from "./api";
+import {
+  classify,
+  feedingIngredients,
+  layoutGraph,
+  referenceLinks,
+  restInstruction,
+  traceIngredient,
+  type Kind,
+  type ReferenceLink,
+  type Selection,
+} from "./diagram";
 
 export type ScaledInput = {
   action_id: string;
@@ -87,31 +104,129 @@ export function formatAmount(raw: string, unit?: string, factor = "1"): string {
   return unit ? text + " " + unit : text;
 }
 
-export function EngineeringTable({
-  document: doc,
-  scaled,
-  scale,
-  notes,
-}: {
+export type EngineeringReadingProps = {
   document: Document;
   scaled?: ScaledInput[] | null;
   scale?: string;
   notes?: Map<string, PlanNote[]>;
-}) {
-  const graph = doc.engineering;
-  if (!graph?.complete) return null;
+  selection?: Selection | null;
+  onSelect?: (selection: Selection | null) => void;
+  collapsed?: ReadonlySet<string>;
+  onToggleGroup?: (groupId: string) => void;
+  quantityControl?: (line: Line, index: number) => ReactNode;
+};
+
+const ingredientSelector = (id: string) =>
+  `[data-ingredient-control="${CSS.escape(id)}"]`;
+const referenceSelector = (
+  kind: "source" | "use",
+  selection: Extract<Selection, { kind: "reference" }>,
+) =>
+  `[data-reference-${kind}="${CSS.escape(
+    `${selection.source}:${selection.id}:${selection.actionId}:${selection.position}`,
+  )}"]`;
+
+export function useEngineeringRenderer(props: EngineeringReadingProps) {
+  const {
+    document: doc,
+    scaled,
+    scale,
+    notes,
+    selection,
+    onSelect,
+    collapsed,
+    onToggleGroup,
+    quantityControl,
+  } = props;
+  const graph: Engineering | undefined = doc.engineering ?? undefined;
+  const pendingFocus = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!pendingFocus.current) return;
+    const selector = pendingFocus.current;
+    pendingFocus.current = null;
+    const target = document.querySelector(selector);
+    if (target instanceof HTMLElement) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: "center", inline: "center" });
+    }
+    // Focus follows the selection or an expansion that reveals the target.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, collapsed]);
+
   const ingredients = doc.ingredients.filter((l) => l.id);
-  const layout = layoutGraph(
-    graph,
-    ingredients.map((l) => l.id!),
-  );
-  const actionById = new Map(graph.actions.map((a) => [a.id, a]));
+  const actionById = new Map(graph?.actions.map((a) => [a.id, a]) ?? []);
   const labelOf = (id: string) => actionById.get(id)?.label ?? "action";
   const outputs = new Map(
-    graph.actions.flatMap((a) => a.outputs).map((o) => [o.id, o]),
+    graph?.actions.flatMap((a) => a.outputs).map((o) => [o.id, o]) ?? [],
   );
+  const producerOf = new Map<string, string>();
+  for (const a of graph?.actions ?? [])
+    for (const o of a.outputs) producerOf.set(o.id, a.id);
   const stepText = (id: string) =>
     doc.steps.find((s) => s.id === id)?.text ?? "Missing step";
+  const lineIndex = (id: string) =>
+    doc.ingredients.findIndex((l) => l.id === id);
+  const links = graph ? referenceLinks(graph) : [];
+  const linkForUse = (actionId: string, position: number) =>
+    links.find((l) =>
+      l.uses.some((u) => u.actionId === actionId && u.position === position),
+    );
+  const linkForOutput = (outputId: string) =>
+    links.find((l) => l.source === "output" && l.sourceId === outputId);
+  const traced = new Set(
+    selection?.kind === "ingredient" && graph
+      ? traceIngredient(graph, selection.id)
+      : [],
+  );
+  const isTraced = (actionId: string) => traced.has(actionId);
+  const referenceSelected = (
+    link: ReferenceLink,
+    use: { actionId: string; position: number },
+  ) =>
+    selection?.kind === "reference" &&
+    selection.source === link.source &&
+    selection.id === link.sourceId &&
+    selection.actionId === use.actionId &&
+    selection.position === use.position;
+  const scaleFactor = scaled ? (scale ?? "1") : "1";
+  const collapsedGroupOf = new Map<string, string>();
+  for (const line of ingredients)
+    if (line.group && collapsed?.has(line.group))
+      collapsedGroupOf.set(line.id!, line.group);
+  const layout = graph
+    ? layoutGraph(
+        graph,
+        ingredients.map((l) => l.id!),
+        collapsedGroupOf,
+      )
+    : null;
+  // Show the allocation unless it is exactly the line's whole leading amount
+  // and no plan note changes the line's total. Labels such as "remainder"
+  // and "omitted" are always shown.
+  const displayQty = (
+    qty: string | null,
+    text: string,
+    hasPlanNote = false,
+  ) => {
+    if (!qty || hasPlanNote) return qty;
+    const leading =
+      /^(\d+\/\d+(?:\s+\d+\/\d+)?|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s+(\S+)/.exec(
+        text,
+      );
+    const allocation =
+      /^(\d+\/\d+(?:\s+\d+\/\d+)?|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s+(\S+)/.exec(
+        qty,
+      );
+    if (
+      leading &&
+      allocation &&
+      allocation[1] === leading[1] &&
+      allocation[2] === leading[2]
+    )
+      return null;
+    return qty;
+  };
 
   function amount(
     action: EngineeringAction,
@@ -152,6 +267,26 @@ export function EngineeringTable({
     return input.source === "ingredient" ? "amount unknown" : null;
   }
 
+  /** The reserve's amount at a source or use, falling back to the output's own quantity. */
+  function reserveAmount(
+    action: EngineeringAction,
+    input: EngineeringInput,
+    position: number,
+  ): string | null {
+    const shown = amount(action, input, position);
+    if (shown && shown !== "amount unknown") return shown;
+    const unit =
+      input.source === "ingredient"
+        ? graph!.totals.find((t) => t.ingredient_id === input.source_id)?.unit
+        : outputs.get(input.source_id)?.unit;
+    if (input.quantity !== undefined)
+      return formatAmount(input.quantity, unit, scaleFactor);
+    const output = outputs.get(input.source_id);
+    return output?.quantity !== undefined
+      ? formatAmount(output.quantity, output.unit, scaleFactor)
+      : null;
+  }
+
   function rest(action: EngineeringAction) {
     const own = (a: EngineeringAction) =>
       restInstruction(a.label) ?? restInstruction(a.cue ?? "");
@@ -173,7 +308,79 @@ export function EngineeringTable({
     return null;
   }
 
-  const renderAction = (id: string) => {
+  const selectIngredient = (id: string) => {
+    if (selection?.kind === "ingredient" && selection.id === id)
+      onSelect?.(null);
+    else onSelect?.({ kind: "ingredient", id });
+  };
+
+  const activateReference = (
+    link: ReferenceLink,
+    use: { actionId: string; position: number },
+    from: "source" | "use",
+  ) => {
+    const next: Selection = {
+      kind: "reference",
+      source: link.source,
+      id: link.sourceId,
+      actionId: use.actionId,
+      position: use.position,
+    };
+    onSelect?.(next);
+    if (link.source === "ingredient") {
+      const line = ingredients.find((l) => l.id === link.sourceId);
+      if (line?.group && collapsed?.has(line.group))
+        onToggleGroup?.(line.group);
+    }
+    pendingFocus.current = referenceSelector(
+      from === "source" ? "use" : "source",
+      next,
+    );
+  };
+
+  const traceFromAction = (ingredientId: string) => {
+    const line = ingredients.find((l) => l.id === ingredientId);
+    if (line?.group && collapsed?.has(line.group)) {
+      onToggleGroup?.(line.group);
+      onSelect?.({ kind: "ingredient", id: ingredientId });
+      pendingFocus.current = ingredientSelector(ingredientId);
+      return;
+    }
+    selectIngredient(ingredientId);
+  };
+
+  const referenceUseButton = (
+    link: ReferenceLink,
+    use: { actionId: string; position: number },
+    from: "source" | "use",
+  ) => {
+    const other =
+      from === "source"
+        ? labelOf(use.actionId)
+        : link.sourceActionId
+          ? labelOf(link.sourceActionId)
+          : (ingredients.find((l) => l.id === link.sourceId)?.text ??
+            "ingredient");
+    const current = referenceSelected(link, use);
+    return (
+      <button
+        key={`${from}:${link.reference}:${use.actionId}:${use.position}`}
+        type="button"
+        className={current ? "reference-current" : undefined}
+        {...{
+          ["data-reference-" + from]:
+            `${link.source}:${link.sourceId}:${use.actionId}:${use.position}`,
+        }}
+        aria-current={current || undefined}
+        aria-label={`[${link.reference}] ${from === "source" ? "to" : "from"} ${other}`}
+        onClick={() => activateReference(link, use, from)}
+      >
+        [{link.reference}] {from === "source" ? "to" : "from"} {other}
+      </button>
+    );
+  };
+
+  const renderAction = (id: string, vertical = false) => {
     const action = actionById.get(id)!;
     const resting = rest(action);
     const kind = classify(
@@ -201,24 +408,134 @@ export function EngineeringTable({
           ? "Rest time as written"
           : "Rest time unknown",
       );
-    const uses = action.inputs.flatMap((input, position) => {
-      if (input.source !== "output") return [];
-      const quantity = amount(action, input, position);
-      return quantity
-        ? [(outputs.get(input.source_id)?.label ?? "Result") + " · " + quantity]
-        : [];
+    const parents = layout?.parents.get(id) ?? [];
+
+    const inputLines = action.inputs.flatMap((input, position) => {
+      if (input.source === "output") {
+        const output = outputs.get(input.source_id);
+        const qty = reserveAmount(action, input, position);
+        const link = linkForUse(action.id, position);
+        return [
+          <p key={`use:${position}`}>
+            {(output?.label ?? "Result") +
+              " from " +
+              labelOf(producerOf.get(input.source_id) ?? "")}
+            {qty ? " · " + qty : ""}
+            {link &&
+              referenceUseButton(
+                link,
+                { actionId: action.id, position },
+                "use",
+              )}
+          </p>,
+        ];
+      }
+      const line = ingredients.find((l) => l.id === input.source_id);
+      if (!line) return [];
+      const hidden = !!line.group && collapsed?.has(line.group);
+      const link = linkForUse(action.id, position);
+      if (!vertical && !hidden && !link) return [];
+      const qty = amount(action, input, position);
+      const planNote =
+        (line.interpretation?.requirements.length ?? 0) > 1
+          ? undefined
+          : notes?.get(line.id!)?.[0];
+      const shownQty = displayQty(qty, line.text, !!planNote);
+      const shownText = shownQty ? shownQty + " · " + line.text : line.text;
+      if (vertical && hidden) {
+        return [
+          <p key={`in:${position}`} className="collapsed-input">
+            {shownText}
+            {planNote && (
+              <span className="plan-note">{"Plan: " + planNote.text}</span>
+            )}
+            {link &&
+              referenceUseButton(
+                link,
+                { actionId: action.id, position },
+                "use",
+              )}
+            <button
+              type="button"
+              aria-pressed={
+                selection?.kind === "ingredient" && selection.id === line.id
+              }
+              aria-label={`Trace ${shownText} (ingredient ${lineIndex(line.id!) + 1}) from ${action.label}`}
+              onClick={() => traceFromAction(line.id!)}
+            >
+              Trace · collapsed
+            </button>
+          </p>,
+        ];
+      }
+      return [
+        <p key={`in:${position}`}>
+          {shownText}
+          {planNote && (
+            <span className="plan-note">{"Plan: " + planNote.text}</span>
+          )}
+          {link &&
+            referenceUseButton(link, { actionId: action.id, position }, "use")}
+          <button
+            type="button"
+            aria-pressed={
+              selection?.kind === "ingredient" && selection.id === line.id
+            }
+            aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})${vertical ? " from " + action.label : ""}`}
+            onClick={() => traceFromAction(line.id!)}
+          >
+            Trace
+          </button>
+        </p>,
+      ];
     });
-    const parents = layout.parents.get(id)!;
+
+    const outputLines = action.outputs.flatMap((output) => {
+      const link = linkForOutput(output.id);
+      const qty =
+        output.quantity !== undefined
+          ? formatAmount(output.quantity, output.unit, scaleFactor)
+          : null;
+      return [
+        <p key={`out:${output.id}`}>
+          {output.label}
+          {qty ? " · " + qty : ""}
+          {link &&
+            link.uses.map((use) => referenceUseButton(link, use, "source"))}
+        </p>,
+      ];
+    });
+
     return (
       <article
         key={id}
-        className="engineering-cell"
+        className={"engineering-cell" + (isTraced(id) ? " in-trace" : "")}
         data-kind={kind ?? undefined}
         data-wait={waits ? "true" : undefined}
+        data-traced={isTraced(id) || undefined}
+        aria-label={action.label}
+        onClick={(event) => {
+          if (
+            (event.target as HTMLElement).closest(
+              "button, a, summary, select, input, label",
+            )
+          )
+            return;
+          if (!selection) return;
+          if (selection.kind === "ingredient" && isTraced(id)) return;
+          if (
+            selection.kind === "reference" &&
+            (selection.actionId === id ||
+              action.outputs.some((o) => o.id === selection.id))
+          )
+            return;
+          onSelect?.(null);
+        }}
       >
         <h4>
           <span>{action.label}</span>
           {kind && <span className="kind-tag">{KIND_TEXT[kind]}</span>}
+          {isTraced(id) && <span className="in-trace-tag">In trace</span>}
         </h4>
         <p>{times.join(" · ")}</p>
         {resting && <p>{resting.sentence}</p>}
@@ -228,9 +545,8 @@ export function EngineeringTable({
         {parents.length > 0 && (
           <p>After {parents.map(labelOf).join(" and ")}</p>
         )}
-        {uses.map((use) => (
-          <p key={use}>{use}</p>
-        ))}
+        {inputLines}
+        {outputLines}
         <details>
           <summary>Full step</summary>
           <p>{stepText(action.step_id)}</p>
@@ -241,6 +557,170 @@ export function EngineeringTable({
 
   const lineText = (id: string | null) =>
     ingredients.find((l) => l.id === id)?.text ?? "Ingredient";
+
+  const renderIngredientHeader = (row: {
+    ingredientId: string | null;
+    shared?: boolean;
+    groupId?: string;
+  }) => {
+    if (row.groupId) {
+      const title =
+        doc.ingredient_groups?.find((g) => g.id === row.groupId)?.title ??
+        "Group";
+      const members = ingredients.filter((l) => l.group === row.groupId);
+      return (
+        <>
+          <strong>
+            {title} ({members.length} ingredients)
+          </strong>
+          <span className="collapsed-note">
+            Collapsed · actions stay visible
+          </span>
+          <ul className="collapsed-group">
+            {members.map((m) => (
+              <li key={m.id}>
+                <p>
+                  {m.text}{" "}
+                  {(notes?.get(m.id!) ?? []).map((change) => (
+                    <span key={change.text} className="plan-note">
+                      {"Plan: " + change.text}{" "}
+                    </span>
+                  ))}
+                  <button
+                    type="button"
+                    data-ingredient-control={m.id}
+                    aria-pressed={
+                      selection?.kind === "ingredient" && selection.id === m.id
+                    }
+                    aria-label={`Trace ${m.text} (ingredient ${lineIndex(m.id!) + 1})`}
+                    onClick={() => traceFromAction(m.id!)}
+                  >
+                    Trace
+                  </button>
+                </p>
+                <ul>
+                  {graph!.actions.flatMap((action) =>
+                    action.inputs.flatMap((input, position) =>
+                      input.source === "ingredient" && input.source_id === m.id
+                        ? [
+                            <li key={action.id + ":" + position}>
+                              {amount(action, input, position)} · {action.label}
+                              {(() => {
+                                const link = linkForUse(action.id, position);
+                                return link
+                                  ? referenceUseButton(
+                                      link,
+                                      { actionId: action.id, position },
+                                      "source",
+                                    )
+                                  : null;
+                              })()}
+                            </li>,
+                          ]
+                        : [],
+                    ),
+                  )}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </>
+      );
+    }
+    if (row.ingredientId === null)
+      return (
+        <strong>
+          {row.shared ? "Shares ingredients above" : "No ingredients"}
+        </strong>
+      );
+    const line = ingredients.find((l) => l.id === row.ingredientId)!;
+    const changes = notes?.get(row.ingredientId) ?? [];
+    const wholeLine =
+      changes.filter((c) => c.omitted).length >=
+      Math.max(1, line.interpretation?.requirements.length ?? 0);
+    const allocations = graph!.actions.flatMap((action) =>
+      action.inputs.flatMap((input, position) =>
+        input.source === "ingredient" && input.source_id === row.ingredientId
+          ? [
+              <li key={action.id + ":" + position}>
+                {amount(action, input, position)} · {action.label}
+                {(() => {
+                  const link = linkForUse(action.id, position);
+                  return link
+                    ? referenceUseButton(
+                        link,
+                        { actionId: action.id, position },
+                        "source",
+                      )
+                    : null;
+                })()}
+              </li>,
+            ]
+          : [],
+      ),
+    );
+    return (
+      <>
+        <strong data-omitted={wholeLine || undefined}>
+          <button
+            type="button"
+            data-ingredient-control={line.id}
+            aria-pressed={
+              selection?.kind === "ingredient" && selection.id === line.id
+            }
+            aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})`}
+            onClick={() => selectIngredient(line.id!)}
+          >
+            {line.text}
+          </button>
+        </strong>
+        {changes.map((change) => (
+          <span key={change.text} className="plan-note">
+            {"Plan: " + change.text}
+          </span>
+        ))}
+        {allocations.length > 0 && <ul>{allocations}</ul>}
+        {quantityControl && quantityControl(line, lineIndex(line.id!))}
+      </>
+    );
+  };
+
+  const linked = new Set(graph?.actions.map((a) => a.step_id) ?? []);
+  const loose = doc.steps.filter((s) => !linked.has(s.id ?? ""));
+
+  const renderLoose = () =>
+    loose.length > 0 ? (
+      <section aria-label="Steps without actions">
+        <h4>Steps without actions</h4>
+        <ul>
+          {loose.map((step) => (
+            <li key={step.id}>{step.text}</li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
+
+  return {
+    graph,
+    layout,
+    ingredients,
+    renderAction,
+    renderIngredientHeader,
+    renderLoose,
+    lineText,
+    labelOf,
+    traced,
+    selection,
+    traceFromAction,
+  };
+}
+
+export function EngineeringTable(props: EngineeringReadingProps) {
+  const { scaled, scale } = props;
+  const r = useEngineeringRenderer(props);
+  const graph = r.graph;
+  if (!graph?.complete || !r.layout) return null;
+  const layout = r.layout;
   const columns = Array.from({ length: layout.columns }, (_, c) => c);
   const renderCell = (row: number, column: number) => {
     const span = layout.actions.find(
@@ -249,13 +729,38 @@ export function EngineeringTable({
     if (span)
       return span.row === row ? (
         <td key={column} rowSpan={span.span}>
-          {span.actionIds.map(renderAction)}
-          {span.also?.map((m) => (
-            <p key={m.actionId + m.row} className="engineering-also">
-              {lineText(layout.rows[m.row].ingredientId)} also into{" "}
-              {labelOf(m.actionId)}
-            </p>
-          ))}
+          {span.actionIds.map((id) => r.renderAction(id))}
+          {span.also?.map((m) => {
+            const row = layout.rows[m.row];
+            const members = row.groupId
+              ? props.document.ingredients.filter(
+                  (l) => l.group === row.groupId,
+                )
+              : row.ingredientId
+                ? props.document.ingredients.filter(
+                    (l) => l.id === row.ingredientId,
+                  )
+                : [];
+            const feeding = feedingIngredients(
+              graph,
+              m.actionId,
+              members.map((l) => l.id!),
+            );
+            const names = feeding.length
+              ? feeding.map(
+                  (id) =>
+                    props.document.ingredients.find((l) => l.id === id)?.text ??
+                    r.lineText(id),
+                )
+              : [r.lineText(row.ingredientId)];
+            return (
+              <p key={m.actionId + m.row} className="engineering-also">
+                {names.join(" and ")}
+                {" also into "}
+                {r.labelOf(m.actionId)}
+              </p>
+            );
+          })}
         </td>
       ) : null;
     const at = (m: { row: number; column: number }) =>
@@ -265,7 +770,7 @@ export function EngineeringTable({
       return (
         <td key={column} className="engineering-connector">
           <span aria-hidden="true">↳ </span>Into{" "}
-          {connected.map((m) => labelOf(m.actionId)).join(" and ")}
+          {connected.map((m) => r.labelOf(m.actionId)).join(" and ")}
         </td>
       );
     const idle = layout.idle.find(at);
@@ -273,54 +778,15 @@ export function EngineeringTable({
       return (
         <td key={column} className="engineering-idle">
           Waiting
-          <span className="visually-hidden"> for {labelOf(idle.actionId)}</span>
+          <span className="visually-hidden">
+            {" "}
+            for {r.labelOf(idle.actionId)}
+          </span>
           <span aria-hidden="true"> →</span>
         </td>
       );
     return <td key={column} />;
   };
-
-  const rowHeader = ({
-    ingredientId,
-    shared,
-  }: (typeof layout.rows)[number]) => {
-    if (ingredientId === null)
-      return (
-        <strong>
-          {shared ? "Shares ingredients above" : "No ingredients"}
-        </strong>
-      );
-    const line = ingredients.find((l) => l.id === ingredientId)!;
-    const changes = notes?.get(ingredientId) ?? [];
-    const wholeLine =
-      changes.filter((c) => c.omitted).length >=
-      Math.max(1, line.interpretation?.requirements.length ?? 0);
-    const allocations = graph.actions.flatMap((action) =>
-      action.inputs.flatMap((input, position) =>
-        input.source === "ingredient" && input.source_id === ingredientId
-          ? [
-              <li key={action.id + ":" + position}>
-                {amount(action, input, position)} · {action.label}
-              </li>,
-            ]
-          : [],
-      ),
-    );
-    return (
-      <>
-        <strong data-omitted={wholeLine || undefined}>{line.text}</strong>
-        {changes.map((change) => (
-          <span key={change.text} className="plan-note">
-            {"Plan: " + change.text}
-          </span>
-        ))}
-        {allocations.length > 0 && <ul>{allocations}</ul>}
-      </>
-    );
-  };
-
-  const linked = new Set(graph.actions.map((a) => a.step_id));
-  const loose = doc.steps.filter((s) => !linked.has(s.id ?? ""));
 
   return (
     <section
@@ -353,27 +819,18 @@ export function EngineeringTable({
             </tr>
           </thead>
           <tbody>
-            {layout.rows.map((row, r) => (
-              <tr key={row.ingredientId ?? "lane-" + r}>
+            {layout.rows.map((row, rIdx) => (
+              <tr key={row.groupId ?? row.ingredientId ?? "lane-" + rIdx}>
                 <th scope="row" className="sticky-ingredients">
-                  {rowHeader(row)}
+                  {r.renderIngredientHeader(row)}
                 </th>
-                {columns.map((c) => renderCell(r, c))}
+                {columns.map((c) => renderCell(rIdx, c))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {loose.length > 0 && (
-        <section aria-label="Steps without actions">
-          <h4>Steps without actions</h4>
-          <ul>
-            {loose.map((step) => (
-              <li key={step.id}>{step.text}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {r.renderLoose()}
     </section>
   );
 }

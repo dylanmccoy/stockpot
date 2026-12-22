@@ -280,12 +280,63 @@ strong[data-omitted="true"] {
   text-decoration: line-through;
 }
 
-@media (max-width: 30rem) {
-  .engineering-table .sticky-ingredients {
-    width: 9rem;
-    min-width: 9rem;
-    max-width: 9rem;
-  }
+/* Sticky column stays inside the scroll region; wrap words, never mid-word. */
+.engineering-table .sticky-ingredients {
+  width: min(12rem, 60vw);
+  min-width: min(12rem, 60vw);
+  max-width: min(12rem, 60vw);
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.vertical-stages .engineering-cell {
+  min-width: 0;
+  max-width: none;
+}
+.layout-switch button[aria-pressed="true"],
+.engineering-cell button[aria-pressed="true"],
+.engineering-table .sticky-ingredients button[aria-pressed="true"],
+.vertical-stages button[aria-pressed="true"] {
+  background: #285b9e;
+  color: #fff;
+  font-weight: 700;
+}
+.layout-switch button[aria-expanded="false"] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* Trace emphasis is text and outline, never colour alone. */
+.engineering-cell.in-trace {
+  outline: 3px solid #285b9e;
+  outline-offset: 2px;
+  font-weight: 600;
+}
+.in-trace-tag {
+  margin-inline-start: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-decoration: underline;
+}
+button.reference-current {
+  background: #285b9e;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.layout-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.5rem 0;
+}
+.vertical-stages .vertical-stage {
+  margin: 1rem 0;
+  max-width: 46rem;
+}
+.collapsed-note {
+  display: block;
+  font-size: 0.85rem;
 }
 
 .kind-tag {
@@ -312,4 +363,18 @@ strong[data-omitted="true"] {
   display: grid;
   gap: 1rem;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+
+/* At extreme text sizes the rem breakpoint grows: drop stickiness and let
+   columns compress to the region width instead of leaving a stage sliver. */
+@media (max-width: 20rem) {
+  .engineering-table-scroll { max-height: none; }
+  .engineering-table { min-width: 0; }
+  .engineering-table .sticky-ingredients {
+    position: static;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+  .engineering-table thead th { position: static; }
 }

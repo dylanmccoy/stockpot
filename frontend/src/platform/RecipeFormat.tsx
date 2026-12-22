@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { request, RequestError, type Recipe } from "./api";
+import { request, RequestError, type Line, type Recipe } from "./api";
 import {
   EngineeringTable,
   formatAmount,
@@ -8,6 +8,9 @@ import {
   type PlanNote,
   type ScaledInput,
 } from "./EngineeringTable";
+import { VerticalStages } from "./VerticalStages";
+import { QuickQuantity } from "./QuickQuantity";
+import { traceIngredient, type Selection } from "./diagram";
 
 type Format = "traditional" | "engineering";
 type ViewPreference = {
@@ -42,6 +45,25 @@ const LABEL: Record<Format, string> = {
   traditional: "Traditional",
   engineering: "Engineering",
 };
+type LayoutChoice = "auto" | "table" | "vertical";
+
+function useNarrowLayout() {
+  const [narrow, setNarrow] = useState(
+    () =>
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 47.99rem)").matches,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(max-width: 47.99rem)");
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return narrow;
+}
+
 const session = () => sessionStorage.getItem("platform-token");
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
@@ -124,6 +146,7 @@ export function RecipeFormat({
   plan,
   onUnauthorized,
   onRepair,
+  onRecipeRefresh,
   children,
 }: {
   recipe: Recipe;
@@ -131,11 +154,21 @@ export function RecipeFormat({
   plan?: CookPlanView | null;
   onUnauthorized: () => void;
   onRepair?: () => void;
+  onRecipeRefresh?: () => void;
   children: (planNote: (lineId: string) => ReactNode) => ReactNode;
 }) {
   const graph = recipe.document.engineering;
   const [view, setView] = useState<ViewPreference | null>(null);
   const [temporary, setTemporary] = useState<Format | null>(null);
+  // Reading state only: layout, trace and collapsed groups reset per recipe.
+  const [layoutChoice, setLayoutChoice] = useState<LayoutChoice>("auto");
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const narrow = useNarrowLayout();
+  useEffect(() => {
+    setSelection(null);
+    setCollapsed(new Set());
+  }, [recipe.revision_id]);
   const [savedPlan, setSavedPlan] = useState<CookPlanView | null>(null);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<PendingWrite | null>(null);
@@ -181,6 +214,9 @@ export function RecipeFormat({
     generation.current++;
     setView(null);
     setTemporary(null);
+    setLayoutChoice("auto");
+    setSelection(null);
+    setCollapsed(new Set());
     setMessage("");
     setPending(null);
     setBusy(false);
@@ -212,6 +248,16 @@ export function RecipeFormat({
       current = false;
     };
   }, [recipe.id, recipe.revision_id, !!graph]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shown = temporary ?? view?.effective ?? "traditional";
+  useEffect(() => {
+    if (shown !== "engineering") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setSelection(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [shown]);
 
   if (!graph) return <>{children(() => null)}</>;
 
@@ -257,8 +303,66 @@ export function RecipeFormat({
     );
   }
 
-  const saved: Format = view?.effective ?? "traditional";
-  const shown = temporary ?? saved;
+  const effectiveLayout: "table" | "vertical" =
+    layoutChoice === "auto" ? (narrow ? "vertical" : "table") : layoutChoice;
+  const toggleGroup = (groupId: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  const clearTrace = () => {
+    const prev = selection;
+    setSelection(null);
+    if (!prev) return;
+    const selector =
+      prev.kind === "ingredient"
+        ? `[data-ingredient-control="${CSS.escape(prev.id)}"]`
+        : `[data-reference-use="${CSS.escape(`${prev.source}:${prev.id}:${prev.actionId}:${prev.position}`)}"]`;
+    (
+      (document.querySelector(selector) as HTMLElement | null) ??
+      (document.querySelector(
+        'button[aria-label^="Trace "]',
+      ) as HTMLElement | null)
+    )?.focus();
+  };
+  const traceStatus = (() => {
+    if (!selection || !graph) return null;
+    if (selection.kind === "ingredient") {
+      const line = recipe.document.ingredients.find(
+        (l) => l.id === selection.id,
+      );
+      const actions = [...traceIngredient(graph, selection.id)];
+      const order = new Map(graph.actions.map((a, i) => [a.id, i]));
+      actions.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+      return {
+        text: `Tracing ${line?.text ?? "ingredient"}${actions.length ? " · " + actions.map((id) => graph.actions.find((a) => a.id === id)?.label).join(", ") : ""}`,
+      };
+    }
+    const use = graph.actions.find((a) => a.id === selection.actionId);
+    const input = use?.inputs[selection.position];
+    const declared = graph.actions
+      .flatMap((a) => a.outputs)
+      .find((o) => o.id === selection.id)?.reference;
+    const reference =
+      declared ??
+      input?.reference ??
+      use?.inputs.find((i) => i.source_id === selection.id)?.reference;
+    const sourceLabel =
+      selection.source === "output"
+        ? (graph.actions.find((a) =>
+            a.outputs.some((o) => o.id === selection.id),
+          )?.label ??
+          graph.actions
+            .flatMap((a) => a.outputs)
+            .find((o) => o.id === selection.id)?.label ??
+          "output")
+        : recipe.document.ingredients.find((l) => l.id === selection.id)?.text;
+    return {
+      text: `Tracing [${reference ?? "reference"}] · ${sourceLabel ?? "source"} to ${use?.label ?? "use"}`,
+    };
+  })();
 
   async function save(body: Record<string, unknown>, operation_id: string) {
     const live = guard();
@@ -310,7 +414,7 @@ export function RecipeFormat({
     if (view)
       void save({ version: view.version, ...body }, crypto.randomUUID());
   };
-  const temporaryOnly = !!view && shown !== saved;
+  const temporaryOnly = !!view && shown !== (view?.effective ?? "traditional");
 
   return (
     <>
@@ -403,16 +507,109 @@ export function RecipeFormat({
         </p>
       )}
       {stale}
-      {shown === "engineering" ? (
-        <EngineeringTable
-          document={recipe.document}
-          scaled={notes ? current!.engineering_inputs : null}
-          scale={current?.scale}
-          notes={notes}
-        />
-      ) : (
-        children(planNote)
-      )}
+      {shown === "engineering"
+        ? (() => {
+            const quantityControl = onRecipeRefresh
+              ? (line: Line, index: number) =>
+                  !line.unresolved &&
+                  !line.interpretation?.needs_review &&
+                  (!line.interpretation?.source_text ||
+                    line.interpretation.source_text === line.text) &&
+                  !!line.interpretation?.requirements.length ? (
+                    <QuickQuantity
+                      key={recipe.revision_id + ":" + line.id}
+                      line={line}
+                      index={index}
+                      recipe={recipe}
+                      onUnauthorized={onUnauthorized}
+                      onRefresh={onRecipeRefresh}
+                    />
+                  ) : null
+              : undefined;
+            return (
+              <>
+                <div role="group" aria-label="Layout" className="layout-switch">
+                  {(["auto", "table", "vertical"] as LayoutChoice[]).map(
+                    (choice) => (
+                      <button
+                        key={choice}
+                        type="button"
+                        aria-pressed={layoutChoice === choice}
+                        onClick={() => setLayoutChoice(choice)}
+                      >
+                        {choice === "auto"
+                          ? "Auto"
+                          : choice === "table"
+                            ? "Table"
+                            : "Vertical"}
+                      </button>
+                    ),
+                  )}
+                </div>
+                {(recipe.document.ingredient_groups?.length ?? 0) > 0 && (
+                  <div
+                    role="group"
+                    aria-label="Ingredient groups"
+                    className="layout-switch"
+                  >
+                    {recipe.document.ingredient_groups!.map((group) => {
+                      const count = recipe.document.ingredients.filter(
+                        (l) => l.group === group.id,
+                      ).length;
+                      return (
+                        <button
+                          key={group.id}
+                          type="button"
+                          aria-expanded={!collapsed.has(group.id!)}
+                          aria-label={`${group.title} (${count})`}
+                          onClick={() => toggleGroup(group.id!)}
+                        >
+                          {group.title} ({count})
+                          {collapsed.has(group.id!) ? " · collapsed" : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {traceStatus && (
+                  <>
+                    <p role="status" className="trace-status">
+                      {traceStatus.text}
+                    </p>
+                    <button type="button" onClick={clearTrace}>
+                      Clear trace
+                    </button>
+                  </>
+                )}
+                {effectiveLayout === "table" ? (
+                  <EngineeringTable
+                    document={recipe.document}
+                    scaled={notes ? current!.engineering_inputs : null}
+                    scale={current?.scale}
+                    notes={notes}
+                    selection={selection}
+                    onSelect={setSelection}
+                    collapsed={collapsed}
+                    onToggleGroup={toggleGroup}
+                    quantityControl={quantityControl}
+                  />
+                ) : (
+                  <VerticalStages
+                    document={recipe.document}
+                    scaled={notes ? current!.engineering_inputs : null}
+                    scale={current?.scale}
+                    notes={notes}
+                    selection={selection}
+                    onSelect={setSelection}
+                    collapsed={collapsed}
+                    onToggleGroup={toggleGroup}
+                    quantityControl={quantityControl}
+                  />
+                )}
+              </>
+            );
+          })()
+        : children(planNote)}
     </>
   );
 }

@@ -248,3 +248,404 @@ test("timing prerequisites alone do not label an action as combining", () => {
   expect(cell).not.toHaveAttribute("data-kind", "combine");
   expect(cell).toHaveTextContent("After first and second");
 });
+
+function carbonara(): Document {
+  return {
+    version: 1,
+    title: "Carbonara",
+    ingredient_groups: [
+      { id: "pasta", title: "Pasta" },
+      { id: "sauce", title: "Sauce" },
+      { id: "topping", title: "Topping" },
+    ],
+    ingredients: [
+      { id: "pancetta", text: "100 g pancetta", group: "pasta" },
+      { id: "spaghetti", text: "200 g spaghetti", group: "pasta" },
+      { id: "yolks", text: "80 g egg yolks", group: "sauce" },
+      { id: "parm1", text: "50 g parmesan", group: "sauce" },
+      { id: "parm2", text: "50 g parmesan", group: "topping" },
+    ],
+    steps: [
+      { id: "s-crisp", text: "Crisp the pancetta. Reserve the fat [B]." },
+      { id: "s-boil", text: "Boil the spaghetti. Reserve pasta water [A]." },
+      { id: "s-toss", text: "Toss the spaghetti with the pancetta and [B]." },
+      { id: "s-whisk", text: "Whisk the yolks and parmesan." },
+      { id: "s-emulsify", text: "Emulsify with [A]." },
+      { id: "s-bake", text: "Bake the remaining parmesan." },
+      { id: "s-serve", text: "Serve at once." },
+    ],
+    engineering: {
+      complete: true,
+      totals: [
+        { ingredient_id: "pancetta", quantity: "100", unit: "g" },
+        { ingredient_id: "spaghetti", quantity: "200", unit: "g" },
+        { ingredient_id: "yolks", quantity: "80", unit: "g" },
+        { ingredient_id: "parm1", quantity: "50", unit: "g" },
+        { ingredient_id: "parm2", quantity: "50", unit: "g" },
+      ],
+      actions: [
+        action("crisp", {
+          label: "Crisp pancetta",
+          inputs: [
+            { source: "ingredient", source_id: "pancetta", quantity: "100" },
+          ],
+          outputs: [
+            { id: "bits", label: "Crisped pancetta" },
+            {
+              id: "fat",
+              label: "Pancetta fat",
+              quantity: "30",
+              unit: "g",
+              reference: "B",
+            },
+          ],
+        }),
+        action("boil", {
+          label: "Boil spaghetti",
+          inputs: [
+            { source: "ingredient", source_id: "spaghetti", quantity: "200" },
+          ],
+          outputs: [
+            { id: "drained", label: "Drained spaghetti" },
+            {
+              id: "water",
+              label: "Pasta water",
+              quantity: "150",
+              unit: "ml",
+              reference: "A",
+            },
+          ],
+        }),
+        action("toss", {
+          label: "Toss spaghetti",
+          outputs: [{ id: "toss-out", label: "Tossed spaghetti" }],
+          inputs: [
+            { source: "output", source_id: "drained" },
+            { source: "output", source_id: "bits" },
+            {
+              source: "output",
+              source_id: "fat",
+              quantity: "30",
+              reference: "B",
+            },
+          ],
+        }),
+        action("whisk", {
+          label: "Whisk sauce",
+          inputs: [
+            { source: "ingredient", source_id: "yolks", quantity: "80" },
+            { source: "ingredient", source_id: "parm1", quantity: "50" },
+          ],
+          outputs: [{ id: "sauce", label: "Sauce" }],
+        }),
+        action("emulsify", {
+          label: "Emulsify sauce",
+          inputs: [
+            { source: "output", source_id: "toss-out" },
+            { source: "output", source_id: "sauce" },
+            {
+              source: "output",
+              source_id: "water",
+              quantity: "150",
+              reference: "A",
+            },
+          ],
+        }),
+        action("bake", {
+          label: "Bake crisps",
+          prerequisites: ["whisk"],
+          inputs: [
+            { source: "ingredient", source_id: "parm2", quantity: "50" },
+          ],
+        }),
+      ],
+    },
+  };
+}
+
+const scaled2 = [
+  {
+    action_id: "boil",
+    source: "ingredient",
+    source_id: "spaghetti",
+    resolved_quantity: "400",
+  },
+  {
+    action_id: "emulsify",
+    source: "output",
+    source_id: "water",
+    resolved_quantity: "300",
+  },
+  {
+    action_id: "crisp",
+    source: "ingredient",
+    source_id: "pancetta",
+    resolved_quantity: "200",
+  },
+  {
+    action_id: "toss",
+    source: "output",
+    source_id: "fat",
+    resolved_quantity: "60",
+  },
+];
+
+test("traces one of two identically named ingredients through outputs", () => {
+  const d = carbonara();
+  const onSelect = vi.fn();
+  const { rerender } = render(
+    <EngineeringTable document={d} onSelect={onSelect} />,
+  );
+  const traced = (label: string) =>
+    screen
+      .getByRole("heading", { name: new RegExp("^" + label) })
+      .closest("article")!;
+  void traced;
+  expect(document.body).not.toHaveTextContent("In trace");
+  // Select parm1 (second 50 g parmesan row), then re-render as selected.
+  const controls = screen.getAllByRole("button", {
+    name: /^Trace 50 g parmesan/,
+  });
+  expect(controls).toHaveLength(2);
+  controls[0].click();
+  expect(onSelect).toHaveBeenCalledWith({ kind: "ingredient", id: "parm1" });
+  rerender(
+    <EngineeringTable
+      document={d}
+      selection={{ kind: "ingredient", id: "parm1" }}
+      onSelect={onSelect}
+    />,
+  );
+  expect(traced("Whisk sauce")).toHaveTextContent("In trace");
+  expect(traced("Emulsify sauce")).toHaveTextContent("In trace");
+  expect(traced("Bake crisps")).not.toHaveTextContent("In trace");
+  expect(traced("Boil spaghetti")).not.toHaveTextContent("In trace");
+  expect(
+    screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(
+    screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 5)" }),
+  ).toHaveAttribute("aria-pressed", "false");
+});
+
+test("shows a scaled reserve at both ends and names every prior result", () => {
+  render(
+    <EngineeringTable document={carbonara()} scaled={scaled2} scale="2" />,
+  );
+  const boil = screen
+    .getByRole("heading", { name: /^Boil spaghetti/ })
+    .closest("article")!;
+  const emulsify = screen
+    .getByRole("heading", { name: /^Emulsify sauce/ })
+    .closest("article")!;
+  expect(boil).toHaveTextContent("Pasta water · 300 ml");
+  expect(emulsify).toHaveTextContent(
+    "Pasta water from Boil spaghetti · 300 ml",
+  );
+  expect(emulsify).toHaveTextContent("Sauce from Whisk sauce");
+  expect(emulsify).toHaveTextContent("Tossed spaghetti from Toss spaghetti");
+});
+
+test("activating [A] emphasises both ends without emphasising [B]", () => {
+  const d = carbonara();
+  const onSelect = vi.fn();
+  const { rerender } = render(
+    <EngineeringTable
+      document={d}
+      scaled={scaled2}
+      scale="2"
+      onSelect={onSelect}
+    />,
+  );
+  screen.getByRole("button", { name: "[A] to Emulsify sauce" }).click();
+  expect(onSelect).toHaveBeenCalledWith({
+    kind: "reference",
+    source: "output",
+    id: "water",
+    actionId: "emulsify",
+    position: 2,
+  });
+  rerender(
+    <EngineeringTable
+      document={d}
+      scaled={scaled2}
+      scale="2"
+      selection={{
+        kind: "reference",
+        source: "output",
+        id: "water",
+        actionId: "emulsify",
+        position: 2,
+      }}
+      onSelect={onSelect}
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "[A] to Emulsify sauce" }),
+  ).toHaveAttribute("aria-current", "true");
+  expect(
+    screen.getByRole("button", { name: "[A] from Boil spaghetti" }),
+  ).toHaveAttribute("aria-current", "true");
+  expect(
+    screen.getByRole("button", { name: "[B] to Toss spaghetti" }),
+  ).not.toHaveAttribute("aria-current");
+  expect(document.querySelectorAll(".in-trace")).toHaveLength(0);
+});
+
+test("clicking an untraced action clears the trace", () => {
+  const onSelect = vi.fn();
+  render(
+    <EngineeringTable
+      document={carbonara()}
+      selection={{ kind: "ingredient", id: "parm1" }}
+      onSelect={onSelect}
+    />,
+  );
+  screen.getByRole("heading", { name: /^Bake crisps/ }).click();
+  expect(onSelect).toHaveBeenCalledWith(null);
+});
+
+test("a split reserve offers a separate round trip for each use", () => {
+  const d = carbonara();
+  const toss = d.engineering!.actions.find((a) => a.id === "toss")!;
+  toss.inputs.push({
+    source: "output",
+    source_id: "water",
+    quantity: "50",
+    reference: "A",
+  });
+  const onSelect = vi.fn();
+  render(
+    <EngineeringTable
+      document={d}
+      scaled={scaled2}
+      scale="2"
+      onSelect={onSelect}
+    />,
+  );
+  expect(
+    screen.getAllByRole("button", { name: "[A] to Toss spaghetti" }),
+  ).toHaveLength(1);
+  screen.getByRole("button", { name: "[A] to Toss spaghetti" }).click();
+  expect(onSelect).toHaveBeenCalledWith({
+    kind: "reference",
+    source: "output",
+    id: "water",
+    actionId: "toss",
+    position: 3,
+  });
+  expect(
+    screen.getByRole("heading", { name: /^Toss spaghetti/ }).closest("article"),
+  ).toHaveTextContent("Pasta water from Boil spaghetti · 100 ml");
+});
+
+test("an ingredient reference links only its marked use", () => {
+  const d = carbonara();
+  const emulsify = d.engineering!.actions.find((a) => a.id === "emulsify")!;
+  emulsify.inputs.push({
+    source: "ingredient",
+    source_id: "parm1",
+    quantity: "20",
+    reference: "C",
+  });
+  render(<EngineeringTable document={d} />);
+  expect(
+    screen.getByRole("button", { name: "[C] to Emulsify sauce" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "[C] from 50 g parmesan" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article"),
+  ).not.toHaveTextContent("[C]");
+});
+
+test("tracing from a collapsed group expands it and focuses the ingredient", () => {
+  const d = carbonara();
+  const onToggleGroup = vi.fn();
+  const { rerender } = render(
+    <EngineeringTable
+      document={d}
+      collapsed={new Set(["sauce"])}
+      onToggleGroup={onToggleGroup}
+    />,
+  );
+  expect(screen.getAllByRole("rowheader")).toHaveLength(4);
+  const trace = within(
+    screen.getByRole("rowheader", { name: /Sauce \(2 ingredients\)/ }),
+  ).getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" });
+  trace.click();
+  expect(onToggleGroup).toHaveBeenCalledWith("sauce");
+  rerender(
+    <EngineeringTable
+      document={d}
+      collapsed={new Set()}
+      onToggleGroup={onToggleGroup}
+    />,
+  );
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }),
+  );
+});
+
+test("a collapsed group row names the member that actually feeds the action", () => {
+  const d = carbonara();
+  render(<EngineeringTable document={d} collapsed={new Set(["sauce"])} />);
+  const table = screen.getByRole("table");
+  // Whisk sauce uses yolks and parm1; Bake crisps uses parm2 (topping, expanded).
+  expect(table).toHaveTextContent("80 g egg yolks");
+  expect(table).toHaveTextContent("50 g parmesan");
+  expect(table).toHaveTextContent("80 g · Whisk sauce");
+  expect(table.querySelector(".engineering-also")).toBeNull();
+});
+
+test("an ingredient reference returns to its source and expands a collapsed group", async () => {
+  const d = carbonara();
+  const emulsify = d.engineering!.actions.find((a) => a.id === "emulsify")!;
+  emulsify.inputs.push({
+    source: "ingredient",
+    source_id: "parm1",
+    quantity: "20",
+    reference: "C",
+  });
+  const onSelect = vi.fn();
+  const onToggleGroup = vi.fn();
+  const { rerender } = render(
+    <EngineeringTable
+      document={d}
+      collapsed={new Set(["sauce"])}
+      onSelect={onSelect}
+      onToggleGroup={onToggleGroup}
+    />,
+  );
+  screen.getByRole("button", { name: "[C] from 50 g parmesan" }).click();
+  expect(onToggleGroup).toHaveBeenCalledWith("sauce");
+  expect(onSelect).toHaveBeenCalledWith({
+    kind: "reference",
+    source: "ingredient",
+    id: "parm1",
+    actionId: "emulsify",
+    position: 3,
+  });
+  rerender(
+    <EngineeringTable
+      document={d}
+      collapsed={new Set()}
+      selection={{
+        kind: "reference",
+        source: "ingredient",
+        id: "parm1",
+        actionId: "emulsify",
+        position: 3,
+      }}
+      onSelect={onSelect}
+      onToggleGroup={onToggleGroup}
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "[C] to Emulsify sauce" }),
+  ).toHaveAttribute("aria-current", "true");
+  expect(
+    screen.getByRole("button", { name: "[C] from 50 g parmesan" }),
+  ).toHaveAttribute("aria-current", "true");
+});
