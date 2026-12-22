@@ -1,5 +1,6 @@
 """Image sources: bounded intake, sanitized copies, transcripts, approval, release and recovery."""
 
+import asyncio
 from contextlib import closing
 import hashlib
 import io
@@ -232,16 +233,25 @@ def test_oversized_header_is_never_decoded(platform, monkeypatch):
 
 
 def test_stream_is_bounded(platform):
-    """No declared length, and far more on offer than the limit."""
-    alice, taken = platform.register(), []
+    """No declared length, and far more on offer than the limit. The rest is never asked for."""
+    alice, taken, sent = platform.register(), [], []
+    before = rows(platform)
 
-    def body():
-        for _ in range(200):
-            taken.append(MIB)
-            yield b"\x89PNG\r\n\x1a\n".ljust(MIB, b"\0")
-    response = alice.post(URL, content=body(), headers={"Content-Type": "image/png", "X-Operation-Key": "k"})
-    assert response.status_code == 413
-    assert count(platform, "image_sources") == 0
+    async def receive():
+        taken.append(MIB)
+        return {"type": "http.request", "body": b"\x89PNG\r\n\x1a\n".ljust(MIB, b"\0"), "more_body": True}
+
+    async def send_back(message):
+        sent.append(message)
+    asyncio.run(platform.app({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+        "path": URL, "raw_path": URL.encode(), "root_path": "", "query_string": b"", "server": ("testserver", 80),
+        "client": ("testclient", 1), "headers": [
+            (b"host", b"testserver"), (b"content-type", b"image/png"), (b"x-operation-key", b"k"),
+            (b"authorization", alice.headers["Authorization"].encode())]}, receive, send_back))
+    assert sent[0]["status"] == 413
+    assert len(taken) == LIMIT // MIB + 1
+    assert rows(platform) == before
 
 
 # The stored copy
@@ -533,6 +543,22 @@ ROUTES = [("GET", ""), ("GET", "/{id}"), ("GET", "/{id}/image"), ("GET", "/{id}/
           ("PATCH", "/{id}/transcript"), ("POST", "/{id}/approve"), ("DELETE", "/{id}")]
 
 
+def test_key_belongs_to_one_source(platform):
+    alice = platform.register()
+    first, second = upload(alice, key="one"), upload(alice, key="two")
+    for source in (first, second):
+        assert edit(alice, source, PANCAKES, 1, source["id"]).status_code == 200
+    third, fourth = upload(alice, key="three"), upload(alice, key="four")
+    assert edit(alice, third, "Soup", 1, "edit").status_code == 200
+    assert approve(alice, first, 2).status_code == 200
+    assert remove(alice, third, 2).status_code == 200
+    before = rows(platform)
+    assert edit(alice, fourth, "Soup", 1, "edit").status_code == 409
+    assert approve(alice, second, 2).status_code == 409
+    assert remove(alice, second, 2).status_code == 409
+    assert rows(platform) == before
+
+
 def test_household_access(platform):
     alice, bob, guest = platform.register(), platform.register("bob"), platform.client()
     source = upload(alice, attribution="Nan")
@@ -583,14 +609,16 @@ def test_failed_write_rolls_back(platform):
 # Approval
 
 
-def test_reading_matches_saved_recipe(platform):
+@pytest.mark.parametrize("text, unused", [
+    (PANCAKES, []), ("Pancakes\nServes 4\nIngredients\n½ cup sugar\nSteps\n1. Mix", ["Serves 4"])])
+def test_reading_matches_saved_recipe(platform, text, unused):
     alice = platform.register()
     source = upload(alice)
-    edit(alice, source, "Pancakes\nServes 4\nIngredients\n½ cup sugar\nSteps\n1. Mix", 1)
+    edit(alice, source, text, 1)
     seen = transcript(alice, source)["reading"]
     lines = {field: [line["text"] for line in seen["document"][field]] for field in ("ingredients", "steps")}
     assert (seen["document"]["title"], lines) == ("Pancakes", {"ingredients": ["½ cup sugar"], "steps": ["Mix"]})
-    assert (seen["unassigned"], seen["warnings"]) == (["Serves 4"], [])
+    assert (seen["unassigned"], seen["warnings"]) == (unused, [])
     assert alice.get("/api/recipes").json() == []
     done = approve(alice, source, 2).json()
     recipe = alice.get(f"/api/recipes/{done['recipe_id']}").json()
@@ -621,9 +649,10 @@ def test_approval_pins_once(platform):
     source = upload(alice)
     edit(alice, source, "Draft", 1, "a")
     edit(alice, source, PANCAKES, 2, "b")
+    before = rows(platform)
     stale = approve(alice, source, 2, "stale")
     assert (stale.status_code, stale.json()["detail"]["version"]) == (409, 3)
-    assert alice.get("/api/recipes").json() == []
+    assert rows(platform) == before
     done = approve(alice, source, 3)
     assert set(done.json()) == {"id", "state", "version", "recipe_id", "revision_id"}
     saved = rows(platform, "operations")
@@ -694,7 +723,10 @@ def test_rejection_releases_bytes(platform):
     alice = platform.register()
     first, second = upload(alice, key="one"), upload(alice, key="two")
     edit(alice, first, "SECRET words", 1)
-    assert remove(alice, first, 1, "stale").json()["detail"]["version"] == 2
+    before = rows(platform)
+    stale = remove(alice, first, 1, "stale")
+    assert (stale.status_code, stale.json()["detail"]["version"]) == (409, 2)
+    assert rows(platform) == before
     gone = remove(alice, first, 2)
     assert gone.json() == {"id": first["id"], "removed": True, "bytes_deleted": False}
     assert remove(alice, first, 2).json() == gone.json()
@@ -795,6 +827,8 @@ def test_one_event_per_action(platform):
     assert [event["action"] for event in images] == [
         "image.captured", "image.corrected", "image.approved", "image.captured", "image.rejected", "image.removed"]
     assert {event["choice"] for event in images} == {"deliberate"}
+    # Reading the lines on every GET adds nothing.
+    assert [event["action"] for event in events if event not in images] == ["recipe.saved", "recipe.archive", "recipe.purge"]
     assert "sugar" not in json.dumps(images)
 
 

@@ -88,6 +88,17 @@ test("a refused file never gets a preview and leads to manual entry", async () =
   expect(onManual).toHaveBeenCalledOnce();
 });
 
+test("a file only the server refuses also leads to manual entry", async () => {
+  serve({ "POST /image-sources": () => ({ status: 422, body: { detail: { message: "This image is damaged.", fallback: "manual" } } }) });
+  const user = userEvent.setup();
+  const { onManual } = show(null);
+  await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+  await user.click(await screen.findByRole("button", { name: "Upload image" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("This image is damaged.");
+  await user.click(button("Enter recipe by hand"));
+  expect(onManual).toHaveBeenCalledOnce();
+});
+
 test("a picture the browser cannot decode is refused", async () => {
   const user = userEvent.setup();
   show(null);
@@ -347,6 +358,37 @@ test("late responses are dropped", async () => {
     if (!act_) expect(screen.queryByRole("img")).toBeNull();
     unmount(); clearPrivateDrafts();
   }
+});
+
+test("a late upload reply opens nothing for another account", async () => {
+  let answer = (_: { status?: number; body: unknown }) => {};
+  serve({ "POST /image-sources": () => new Promise(resolve => { answer = resolve; }) });
+  const user = userEvent.setup();
+  show(null);
+  await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+  await user.click(await screen.findByRole("button", { name: "Upload image" }));
+  await waitFor(() => expect(sent("POST")).toHaveLength(1));
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => answer({ status: 201, body: { id: "s", version: 1 } }));
+  expect(screen.queryByLabelText("Transcription")).toBeNull();
+  expect(calls.map(call => call.path)).toEqual(["/image-sources", "/image-sources"]);
+});
+
+test("a late image never appears under another source", async () => {
+  let answer = (_: { status?: number; body: unknown }) => {};
+  serve({ "GET /image-sources/s/image": () => new Promise(resolve => { answer = resolve; }),
+    "GET /image-sources/b": () => ({ body: { ...source, id: "b", attribution: "Second card" } }),
+    "GET /image-sources/b/transcript": () => ({ body: read("Second", 7) }),
+    "GET /image-sources/b/image": () => ({ body: new Blob(["b"]) }) });
+  const given = props();
+  const { rerender } = render(<ImageReview key="s" initialId="s" {...given} />);
+  await waitFor(() => expect(calls).toHaveLength(3));
+  rerender(<ImageReview key="b" initialId="b" {...given} />);
+  expect(await box()).toHaveValue("Second");
+  await act(async () => answer({ body: new Blob(["late"]) }));
+  expect(shown).toEqual(["stored"]);
+  expect(await box()).toHaveValue("Second");
+  expect(screen.getByText("Attribution · Second card")).toBeVisible();
 });
 
 test("a file read that ends after the review closed shows nothing", async () => {
