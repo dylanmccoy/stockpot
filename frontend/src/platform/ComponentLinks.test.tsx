@@ -603,3 +603,17 @@ test.each([
     expect(screen.queryByText(label)).not.toBeInTheDocument();
   },
 );
+
+test("offers promoting a group beside linking a saved recipe", () => {
+  render(
+    <ComponentLinks
+      document={parentDocument}
+      onChange={() => {}}
+      promote={<button type="button">Promote a group</button>}
+    />,
+  );
+  const link = screen.getByRole("button", { name: "Link a saved recipe" });
+  expect(link.nextElementSibling).toBe(
+    screen.getByRole("button", { name: "Promote a group" }),
+  );
+});
