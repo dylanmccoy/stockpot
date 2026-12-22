@@ -144,6 +144,17 @@ test("an upload without a reply is retried with the same key and never names the
   expect(screen.getByText("Attribution · Nan’s card")).toBeVisible();
 });
 
+test("an origin in any script is sent as a plain address", async () => {
+  serve({ "POST /image-sources": () => ({ status: 201, body: { id: "s", version: 1 } }) });
+  const user = userEvent.setup();
+  show(null);
+  await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+  await user.type(await screen.findByLabelText("Origin URL (optional)"), " https://例え.jp/寿司’s?x=1 ");
+  await user.click(button("Upload image"));
+  await box();
+  expect(sent("POST")[0].headers["X-Source-Origin"]).toBe("https://xn--r8jz45g.jp/%E5%AF%BF%E5%8F%B8%E2%80%99s?x=1");
+});
+
 test("a retry whose draft was rejected elsewhere starts over with a new key", async () => {
   serve({ "POST /image-sources": () => ({ status: 201, body: { id: "old", version: 1 } }),
     "GET /image-sources/old": () => ({ status: 404, body: { detail: "Image source not found" } }),

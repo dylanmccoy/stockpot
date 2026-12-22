@@ -15,6 +15,7 @@ from urllib.parse import quote
 import pytest
 from PIL import Image, ImageCms, ImageDraw, ImageFile, PngImagePlugin
 
+from platform_app import image_source
 from platform_app.backup import RestoreError, create_platform_backup, stage_restore
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import platform, queue
@@ -161,6 +162,19 @@ def count(instance, table):
 # Intake
 
 
+def short_png(rows, colour=2, interlaced=0):
+    """Valid checksums around fewer rows than the header promises."""
+    header = struct.pack(">IIBBBBB", 100, 100, 8, colour, 0, 0, interlaced)
+    width = 100 * (3 if colour == 2 else 1) + 1
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"\0" * width * rows))
+            + chunk(b"IEND", b""))
+
+
+def declared_jpeg(width, height):
+    at = JPEG.index(b"\xff\xc0") + 5
+    return JPEG[:at] + struct.pack(">HH", height, width) + JPEG[at + 4:]
+
+
 REFUSED = {
     "empty": (b"", "image/png", 415),
     "pdf": (b"%PDF-1.7\n1 0 obj", "application/pdf", 415),
@@ -175,6 +189,11 @@ REFUSED = {
     "corrupt jpeg": (b"\xff\xd8\xff\xe0" + b"\0" * 400, "image/jpeg", 422),
     "half a jpeg": (encoded(noise((400, 400)), "JPEG")[:40_000], "image/jpeg", 422),
     "half a png": (encoded(noise((100, 100)))[:15_000], "image/png", 422),
+    "rows missing": (short_png(99), "image/png", 422),
+    "grey rows missing": (short_png(10, colour=0), "image/png", 422),
+    "interlaced rows missing": (short_png(100, interlaced=1)[:-12] + chunk(b"IEND", b""), "image/png", 422),
+    "pixels missing": (declared_png(10, 10), "image/png", 422),
+    "large jpeg header": (declared_jpeg(5001, 4000), "image/jpeg", 422),
     "animated png": (encoded(page(), save_all=True, append_images=[page().rotate(180)]), "image/png", 422),
     "large header": (declared_png(20_000, 20_000), "image/png", 422),
     "just over the pixel cap": (declared_png(5001, 4000), "image/png", 422),
@@ -195,7 +214,7 @@ def test_refused_uploads_store_nothing(platform, name):
 
 @pytest.mark.parametrize("options", [
     {"attribution": "x" * 501}, {"attribution": "a\nb"}, {"origin": "https://me:secret@example.com/"},
-    {"origin": "file:///etc/passwd"}, {"key": ""}, {"key": "internal:x"}, {"key": "x" * 129},
+    {"attribution": "a\u2028b"}, {"attribution": "a\x00b"}, {"origin": "file:///etc/passwd"}, {"key": ""}, {"key": "internal:x"}, {"key": "x" * 129},
     {"attribution": "password=correct-horse-battery"},
 ])
 def test_refused_details_store_nothing(platform, options):
@@ -203,6 +222,22 @@ def test_refused_details_store_nothing(platform, options):
     before = rows(platform)
     assert send(alice, **options).status_code == 422
     assert rows(platform) == before
+
+
+@pytest.mark.parametrize("text", ["Mamie\u202f: tarte\u00a0aux pommes", "Chef 👩\u200d🍳", "祖母\u3000の味", "Cook\u00adbook"])
+def test_ordinary_attribution_is_kept(platform, text):
+    alice = platform.register()
+    source = upload(alice, attribution=text)
+    assert alice.get(f"{URL}/{source['id']}").json()["attribution"] == text
+
+
+def test_interlaced_picture_needs_every_pass(platform):
+    alice = platform.register()
+    header = struct.pack(">IIBBBBB", 8, 8, 8, 0, 0, 0, 1)
+    for size, status in ((79, 201), (78, 422)):  # Seven passes of an 8 by 8 gray picture take 79 bytes.
+        data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"\0" * size))
+                + chunk(b"IEND", b""))
+        assert send(alice, data, key=str(size)).status_code == status
 
 
 def test_attribution_header_must_be_encoded_text(platform):
@@ -350,6 +385,30 @@ def test_sixteen_bit_transparency_is_flattened(platform, colour, samples):
     assert [copy.getpixel((x, 0)) for x in range(2)] == [255, 0]
 
 
+def raw_png(width, depth, colour, pixels, clear):
+    header = struct.pack(">IIBBBBB", width, 1, depth, colour, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"tRNS", clear)
+            + chunk(b"IDAT", zlib.compress(b"\0" + pixels)) + chunk(b"IEND", b""))
+
+
+@pytest.mark.parametrize("depth, pixels, clear, expected", [
+    (1, b"\x40", 1, [0, 255]), (1, b"\x40", 0, [255, 255]), (2, b"\x1b", 1, [0, 255, 170, 255]),
+    (4, b"\x07\xf8", 7, [0, 255, 255, 136]), (8, b"\x07\x08", 7, [255, 8]),
+    (16, b"\0\0\0\xc8\x75\x30", 0, [255, 0, 116])])
+def test_clear_grey_is_matched_at_the_depth_of_the_file(platform, depth, pixels, clear, expected):
+    data = raw_png(len(expected), depth, 0, pixels, struct.pack(">H", clear))
+    alice = platform.register()
+    copy = picture(alice, upload(alice, data)).convert("L")
+    assert [copy.getpixel((x, 0)) for x in range(len(expected))] == expected
+
+
+def test_deep_clear_colour_leaves_near_matches(platform):
+    clear, near = struct.pack(">HHH", 0x1234, 0x5678, 0x9ABC), struct.pack(">HHH", 0x1234, 0x5678, 0x9ABD)
+    alice = platform.register()
+    copy = picture(alice, upload(alice, raw_png(2, 16, 2, clear + near, clear)))
+    assert [copy.getpixel((x, 0)) for x in range(2)] == [(255, 255, 255), (0x12, 0x56, 0x9A)]
+
+
 def test_transparency_is_flattened_on_white(platform):
     alice = platform.register()
     clear = Image.new("RGBA", (3, 1), (0, 0, 0, 0))
@@ -398,6 +457,57 @@ def test_wide_colour_is_converted(platform):
         source = upload(alice, encoded(picture_in, kind, icc_profile=swapped), "image/" + kind.lower(), key=str(number))
         r, g, b = picture(alice, source).convert("RGB").getpixel((4, 4))
         assert g > 240 and r < 20 and b < 20, (number, r, g, b)
+
+
+def test_near_srgb_profile_keeps_pixels(platform):
+    """Vendors' own sRGB profiles differ by a hair. Converting would shift some values by one or two."""
+    nudged = bytearray(ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes())
+    table = nudged.index(b"rXYZ")
+    at = int.from_bytes(nudged[table + 4:table + 8]) + 8
+    nudged[at:at + 4] = (int.from_bytes(nudged[at:at + 4]) + 50).to_bytes(4)
+    shades, profile = noise((256, 256)), bytes(nudged)
+    changed = ImageCms.profileToProfile(shades, ImageCms.ImageCmsProfile(io.BytesIO(profile)), ImageCms.createProfile("sRGB"))
+    assert changed.tobytes() != shades.tobytes()
+    alice = platform.register()
+    copy = picture(alice, upload(alice, encoded(shades, icc_profile=profile)))
+    assert copy.tobytes() == shades.tobytes()
+
+
+def grey_profile():
+    """A linear gray profile: the middle value is shown much lighter."""
+    curve = b"curv\0\0\0\0\0\0\0\0"
+    white = b"XYZ \0\0\0\0" + struct.pack(">iii", 63190, 65536, 54061)
+    text = b"desc\0\0\0\0\0\0\0\x02g\0" + b"\0" * 80
+    parts, table, body = [(b"desc", text), (b"wtpt", white), (b"kTRC", curve)], b"", b""
+    for name, part in parts:
+        part += b"\0" * (-len(part) % 4)
+        table += name + struct.pack(">II", 132 + 12 * len(parts) + len(body), len(part))
+        body += part
+    size = 132 + len(table) + len(body)
+    head = (struct.pack(">I", size) + b"\0\0\0\0" + struct.pack(">I", 0x02100000) + b"mntrGRAYXYZ " + b"\0" * 12
+            + b"acsp" + b"\0" * 28 + struct.pack(">iii", 63190, 65536, 54061)).ljust(128, b"\0")
+    return head + struct.pack(">I", len(parts)) + table + body
+
+
+def test_grey_profile_is_converted(platform):
+    alice = platform.register()
+    copy = picture(alice, upload(alice, encoded(Image.new("L", (4, 4), 128), icc_profile=grey_profile())))
+    assert 180 < copy.convert("L").getpixel((1, 1)) < 196
+
+
+@pytest.mark.parametrize("profile", [b"garbage", b"\0" * 200])
+def test_broken_profile_is_ignored(platform, profile):
+    alice = platform.register()
+    for kind in ("PNG", "JPEG"):
+        source = upload(alice, encoded(page(), kind, icc_profile=profile), "image/" + kind.lower(), key=kind)
+        assert picture(alice, source).size == (60, 40)
+
+
+def test_only_exif_turns_a_picture(platform):
+    """Browsers ignore an orientation written as XMP, so the copy must match the preview."""
+    alice = platform.register()
+    data = encoded(page(), "JPEG", xmp=b'<x:xmpmeta tiff:Orientation="6"/>')
+    assert picture(alice, upload(alice, data, "image/jpeg")).size == (60, 40)
 
 
 def test_unusual_jpegs_are_accepted(platform):
@@ -593,7 +703,11 @@ def test_concurrent_writes(platform):
     assert left.json() == right.json() and len(alice.get("/api/recipes").json()) == 1
 
 
-def test_failed_write_rolls_back(platform):
+def fail_late(*_):
+    raise RuntimeError("late failure")
+
+
+def test_failed_write_rolls_back(platform, monkeypatch):
     alice, engine = platform.register(), platform.app.state.engine
     source, spare = upload(alice, key="one"), upload(alice, JPEG, "image/jpeg", key="spare")
     edit(alice, source, PANCAKES, 1, "typed")
@@ -603,6 +717,11 @@ def test_failed_write_rolls_back(platform):
         with fixtures.fail_after_write(engine), pytest.raises(Exception, match="fixture failure"):
             write()
         assert rows(platform) == before
+    # The pin is already written when the event is recorded.
+    with monkeypatch.context() as patch, pytest.raises(RuntimeError, match="late failure"):
+        patch.setattr(image_source, "record", fail_late)
+        approve(alice, source, 2)
+    assert rows(platform) == before
     assert approve(alice, source, 2).status_code == 200
 
 
@@ -663,7 +782,7 @@ def test_approval_pins_once(platform):
     pinned = alice.get(f"{URL}/{source['id']}").json()
     assert {k: pinned[k] for k in ("state", "recipe_id", "approved_revision", "approved_version", "reading_rules")} == {
         "state": "approved", "recipe_id": done.json()["recipe_id"], "approved_revision": done.json()["revision_id"],
-        "approved_version": 3, "reading_rules": "simple-blocks/1"}
+        "approved_version": 3, "reading_rules": "simple-blocks/2"}
     assert pinned["digest"] == hashlib.sha256(stored(alice, source)).hexdigest()
     assert pinned["transcript_id"] == source["transcript_id"] and pinned["byte_size"] == len(stored(alice, source))
 
@@ -714,6 +833,24 @@ def test_pin_and_attribution_outlive_recipe_changes(platform):
     current = alice.get(url).json()
     assert (current["number"], current["document"]["title"], current["source_image_id"]) == (3, "Pancakes", done["id"])
     assert alice.get(f"{URL}/{done['id']}").json() == before and before["approved_revision"] == done["revision_id"]
+
+
+def test_recipes_from_one_picture_are_one_source(platform):
+    """Typing the same card twice does not make two independent opinions."""
+    alice = platform.register()
+    for number in range(2):
+        source = upload(alice, key=f"card-{number}")
+        edit(alice, source, f"Cake {number}\nIngredients\n1 cup flour", 1, f"edit-{number}")
+        url = f"/api/recipes/{approve(alice, source, 2, f'approve-{number}').json()['recipe_id']}"
+        recipe = alice.get(url).json()
+        recipe["document"]["ingredients"][0]["interpretation"] = {"requirements": [{"choices": [{
+            "food": "flour", "amount": {"value": "1", "unit": "cup"},
+            "equivalents": [{"amount": {"value": "120", "unit": "g"}, "source": "author"}]}]}]}
+        response = alice.put(url, json={"operation_id": f"weigh-{number}", "base_revision": recipe["revision_id"],
+                                        "document": recipe["document"]})
+        assert response.status_code == 200, response.text
+    found = alice.get("/api/measurements/candidates").json()
+    assert [len(item["sources"]) for item in found] == [2]
 
 
 # Release

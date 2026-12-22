@@ -6,7 +6,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_SPANS = 5000
-VERSION = "simple-blocks/1"
+VERSION = "simple-blocks/2"
 BLOCKS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "div", "section", "br",
           "tr", "blockquote", "ul", "ol"}
 IGNORED = {"script", "style", "nav", "footer", "header", "aside", "form", "iframe",

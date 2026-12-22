@@ -70,8 +70,10 @@ def recipe_candidates(connection, actor):
         (SELECT s.origin FROM imports i JOIN import_sources s ON s.id=i.source_id
          WHERE i.recipe_id=r.id AND i.household_id=r.household_id LIMIT 1) AS origin,
         (SELECT s.digest FROM imports i JOIN import_sources s ON s.id=i.source_id
-         WHERE i.recipe_id=r.id AND i.household_id=r.household_id LIMIT 1) AS digest
+         WHERE i.recipe_id=r.id AND i.household_id=r.household_id LIMIT 1) AS digest,
+        p.origin AS image_origin, p.digest AS image_digest
         FROM recipes r JOIN revisions v ON v.id=r.head_id
+        LEFT JOIN image_sources p ON p.recipe_id=r.id AND p.household_id=r.household_id
         WHERE r.household_id=:h AND r.archived=0 ORDER BY r.id""", h=actor["household_id"]).mappings().all()
     parents = {}
     def root(token):
@@ -92,10 +94,10 @@ def recipe_candidates(connection, actor):
             parent = revision_recipe.get(row["source_revision_id"])
             if parent:
                 join(recipe, "recipe:" + parent)
-        if row["origin"]:
-            join(recipe, "url:" + row["origin"])
-        if row["digest"]:
-            join(recipe, "digest:" + row["digest"])
+        for origin in filter(None, (row["origin"], row["image_origin"])):
+            join(recipe, "url:" + origin)
+        for digest in filter(None, (row["digest"], row["image_digest"])):
+            join(recipe, "digest:" + digest)
     pending = []
     for row in rows:
         doc = json.loads(row["document"])

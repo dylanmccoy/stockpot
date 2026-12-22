@@ -206,7 +206,7 @@ export function ImageReview({ initialId, onClose, onManual, onRecipe, onUnauthor
         "Content-Type": chosen.type,
         "X-Operation-Key": uploadKey.current,
         ...(attribution.trim() ? { "X-Source-Attribution": encodeURIComponent(attribution.trim()) } : {}),
-        ...(origin.trim() ? { "X-Source-Origin": origin.trim() } : {}),
+        ...(origin.trim() ? { "X-Source-Origin": new URL(origin.trim()).href } : {}),
       },
       body: chosen.file,
     }));

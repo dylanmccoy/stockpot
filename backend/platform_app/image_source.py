@@ -5,6 +5,7 @@ Nothing here reads the picture. Only saved text becomes a recipe.
 """
 from datetime import datetime, timezone
 import hashlib
+import unicodedata
 from urllib.parse import unquote
 import zlib
 
@@ -46,7 +47,8 @@ def _attribution(header):
         raise refused(422, "Attribution must be percent-encoded UTF-8.") from exc
     except ValueError as exc:
         raise refused(422, str(exc)) from exc
-    if len(value) > 500 or not value.isprintable():
+    # Only control characters and line breaks. Other scripts and emoji need their own spaces and joiners.
+    if len(value) > 500 or any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in value):
         raise refused(422, "Attribution must be one line of up to 500 characters.")
     return value or None
 
