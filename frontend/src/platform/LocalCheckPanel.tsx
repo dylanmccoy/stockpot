@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { request, RequestError } from "./api";
 import {
   readPrivateDraft,
   removePrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
 import { RegenerateStage } from "./RegenerateStage";
+import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 import "./LocalCheckPanel.css";
 
 type Span = { locator: number; text: string };
@@ -221,19 +221,16 @@ export function LocalCheckPanel({
   importId,
   revision,
   importState,
-  requestFn = request,
 }: {
   importId: string;
   revision: string;
   importState: string;
-  requestFn?: typeof request;
 }) {
   const stored = `check-extension:${importId}`;
   const [check, setCheck] = useState<Check | null>(null);
   const [loadError, setLoadError] = useState("");
   // Kept apart from load errors, so the poll that follows a lost reply does not hide it.
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { read, write, run, busy, error, setError } = usePanelRequest();
   const [tick, setTick] = useState(0);
   const [extension, setExtension] = useState<Extension | null>(
     () =>
@@ -243,19 +240,13 @@ export function LocalCheckPanel({
         sessionStorage.getItem("platform-token"),
       )?.value ?? null,
   );
-  const operation = useRef<{ signature: string; id: string } | null>(null);
-  // A reply for an import or account that is no longer open changes nothing.
-  const generation = useRef(0);
   const path = `/imports/${importId}/check`;
+  // A reply for an earlier version of the review changes nothing on screen.
+  const version = JSON.stringify([importId, revision, importState]);
+  const shown = useRef(version);
+  shown.current = version;
 
-  useEffect(() => {
-    generation.current += 1;
-    setBusy(false);
-    setError("");
-    return () => {
-      generation.current += 1;
-    };
-  }, [importId, revision, importState]);
+  useEffect(() => setError(""), [setError, version]);
 
   useEffect(() => {
     let active = true;
@@ -263,8 +254,8 @@ export function LocalCheckPanel({
     const load = async () => {
       let again = true;
       try {
-        const value = await requestFn<Check>(path);
-        if (!active) return;
+        const value = await read<Check>(path);
+        if (!active || !value) return;
         setCheck(value);
         setLoadError("");
         again = [value.stage, value.notes].some(
@@ -275,9 +266,7 @@ export function LocalCheckPanel({
         );
       } catch (e) {
         if (!active) return;
-        setLoadError(
-          e instanceof Error ? e.message : "Could not load the check",
-        );
+        setLoadError(errorText(e));
       }
       if (again) timer = setTimeout(load, POLL_MS);
     };
@@ -286,50 +275,39 @@ export function LocalCheckPanel({
       active = false;
       clearTimeout(timer);
     };
-  }, [path, revision, importState, requestFn, tick]);
+  }, [path, version, read, tick]);
 
-  /** True when the server answered, so the request needs no repeat. */
-  async function act(url: string, body: unknown) {
-    const owner = sessionStorage.getItem("platform-token");
-    const mine = generation.current;
-    const current = () =>
-      mine === generation.current &&
-      owner === sessionStorage.getItem("platform-token");
-    setBusy(true);
-    setError("");
-    try {
-      const value = await requestFn<Check>(url, "POST", body);
-      if (!current()) return false;
-      setCheck(value);
-      operation.current = null;
-      return true;
-    } catch (e) {
-      if (!current()) return false;
-      setError(
-        e instanceof Error ? e.message : "The check could not be changed",
-      );
-      return e instanceof RequestError && e.status < 500;
-    } finally {
-      if (current()) {
-        setBusy(false);
+  /** True when the server settled it, so the request needs no repeat. */
+  async function act(url: string, body: object) {
+    let settled = false;
+    const current = () => version === shown.current;
+    await run(async () => {
+      try {
+        const value = await write<Check>(url, "POST", body);
+        if (!value) return;
+        settled = true;
+        if (current()) setCheck(value);
+      } catch (e) {
+        settled = isFinal(e);
+        if (current()) throw e;
+      } finally {
         setTick((value) => value + 1);
       }
-    }
+    });
+    return settled;
   }
 
   function start(task: Task) {
     const stage = task === "source-selection" ? check?.stage : check?.notes;
-    const after = stage?.id ?? null;
-    const signature = JSON.stringify([task, after]);
-    // A repeated click or a retried request keeps its key.
-    if (operation.current?.signature !== signature)
-      operation.current = { signature, id: crypto.randomUUID() };
     void act(path, {
-      operation_id: operation.current.id,
-      after,
+      after: stage?.id ?? null,
       ...(task === "source-selection" ? {} : { task }),
     });
   }
+
+  // This route takes no key. Cancelling twice is harmless.
+  const cancel = ({ id }: { id: string }) =>
+    act(path + "/cancel", { operation_id: undefined, stage_id: id });
 
   function propose(task: Task, budget: Budget) {
     const stage = task === "source-selection" ? check?.stage : check?.notes;
@@ -486,7 +464,7 @@ export function LocalCheckPanel({
         <button
           type="button"
           disabled={busy}
-          onClick={() => void act(path + "/cancel", { stage_id: stage.id })}
+          onClick={() => void cancel(stage)}
         >
           Cancel local AI check
         </button>
@@ -552,7 +530,7 @@ export function LocalCheckPanel({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void act(path + "/cancel", { stage_id: notes.id })}
+              onClick={() => void cancel(notes)}
             >
               Cancel supplemental notes
             </button>

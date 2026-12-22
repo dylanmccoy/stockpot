@@ -27,6 +27,8 @@ const { read, write, run, busy, error, setError } = usePanelRequest();
 
 - `read(path)` and `write(path, method, body)` send one request. `write` adds the idempotency key as `operation_id`.
 - `read(path, body)` asks for a preview. It is a POST that saves nothing, so it has no key.
+- A body with its own `operation_id` keeps it, for a save whose key is stored with its draft. Added in PR 3.
+- The server refuses fields it does not know. For a write that takes no key, such as cancelling a check, pass `operation_id: undefined`.
 - `run(action)` takes the submit lock, sets `busy`, and shows the error text if the action throws.
 - `setError` shows an error from a read outside `run`, such as the first load or browsing where the latest choice wins. Added in PR 2.
 - It replaces `useGuardedRequest`, `useWrite`, `useMeasurementSession`, `useFailure` and `sessionGuard`.
@@ -46,6 +48,7 @@ private drafts or “recipe moved” handling.
 **Expired sign-in**
 
 - A 401 from an open panel in the current session signs the cook out.
+- `run` signs out on a 401 from an upload too, although an upload cannot use `write`. Throw `refusal(...)` inside the action.
 - Sign-out comes from a React context, not an `onUnauthorized` prop.
 - Sign-out clears private drafts, as it does today. This now also applies to the eight panels above.
 
@@ -74,7 +77,8 @@ private drafts or “recipe moved” handling.
 
 ## Left out
 
-These keep their own sending code. The first two still go through `run`.
+The first two keep their own sending code but still go through `run`. The third keeps its own keys and
+passes them to `write`.
 
 - File and URL uploads in ImageReview and ImportWorkspace.
 - The image download in ImageReview.

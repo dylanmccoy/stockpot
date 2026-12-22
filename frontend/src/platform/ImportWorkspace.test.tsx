@@ -1,26 +1,20 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
+import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 import { ImportWorkspace } from "./ImportWorkspace";
-import {
-  clearPrivateDrafts,
-  readPrivateDraft,
-  writePrivateDraft,
-} from "./draftStorage";
+import { readPrivateDraft, writePrivateDraft } from "./draftStorage";
 import {
   canonicalizeDraftGroups,
   originHeader,
   reconcileDraftWithLatest,
 } from "./api";
 
-// These tests script fetch responses in order. The panel reads on its own and has its own tests.
+// The panel reads on its own and has its own tests.
 vi.mock("./LocalCheckPanel", () => ({ LocalCheckPanel: () => null }));
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  clearPrivateDrafts();
-  sessionStorage.clear();
-});
+const LOAD = "GET /imports/import";
+const SAVE = "PUT /imports/import";
 
 test("a stale review keeps edits and offers the latest revision", async () => {
   const draft = {
@@ -41,25 +35,16 @@ test("a stale review keeps edits and offers the latest revision", async () => {
       warnings: [],
     },
   };
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => draft })
-    .mockResolvedValueOnce({
-      ok: false,
-      status: 409,
-      json: async () => ({ detail: "Conflict" }),
-    })
-    .mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        ...draft,
-        revision: "two",
-        document: { ...draft.document, title: "Other soup" },
-      }),
-    });
-  vi.stubGlobal("fetch", fetchMock);
+  serve({
+    [LOAD]: inTurn(draft, {
+      ...draft,
+      revision: "two",
+      document: { ...draft.document, title: "Other soup" },
+    }),
+    [SAVE]: refuse(409, "Conflict"),
+  });
   const user = userEvent.setup();
-  render(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
   const title = await screen.findByLabelText("Reviewed title");
   await user.clear(title);
   await user.type(title, "My soup");
@@ -76,7 +61,6 @@ test("a stale review keeps edits and offers the latest revision", async () => {
 });
 
 test("a late correction response cannot clear a different sign-in's draft", async () => {
-  sessionStorage.setItem("platform-token", "alice");
   const document = { version: 1, title: "Soup", ingredients: [], steps: [] };
   const draft = {
     id: "import",
@@ -89,30 +73,25 @@ test("a late correction response cannot clear a different sign-in's draft", asyn
     evidence: { spans: [], warnings: [] },
   };
   let finish!: (value: unknown) => void;
-  const delayed = new Promise((resolve) => {
-    finish = resolve;
+  const calls = serve({
+    [LOAD]: draft,
+    [SAVE]: () => new Promise((resolve) => (finish = resolve)),
   });
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => draft })
-    .mockImplementationOnce(() => delayed);
-  vi.stubGlobal("fetch", fetchMock);
   const user = userEvent.setup();
-  render(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
   const title = await screen.findByLabelText("Reviewed title");
   await user.clear(title);
   await user.type(title, "Alice soup");
   await user.click(
     screen.getByRole("button", { name: "Save review corrections" }),
   );
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(calls).toHaveLength(2));
   sessionStorage.setItem("platform-token", "bob");
   writePrivateDraft("import:import", "one", "bob", {
     document: { ...document, title: "Bob soup" },
     pending: null,
   });
-  finish({ ok: true, json: async () => ({ ...draft, revision: "two" }) });
-  await screen.findByRole("alert");
+  await act(async () => finish({ ...draft, revision: "two" }));
   expect(
     readPrivateDraft<{ document: { title: string } }>(
       "import:import",
@@ -149,35 +128,19 @@ test("grouped import conflict merge clears removed groups and trims duplicate te
     source: { digest: "digest", origin: null },
     evidence: { spans: [], warnings: [] },
   };
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => draft })
-    .mockResolvedValueOnce({
-      ok: false,
-      status: 409,
-      json: async () => ({ detail: "Conflict" }),
-    })
-    .mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ ...draft, revision: "two", document: latestDoc }),
-    })
-    .mockImplementationOnce(async (_url: string, init: RequestInit) => {
-      const sent = JSON.parse(String(init.body));
-      expect(sent.revision).toBe("two");
-      expect(sent.document.ingredient_groups).toEqual([]);
-      expect(sent.document.ingredients[0].group).toBeNull();
-      return {
-        ok: true,
-        json: async () => ({
-          ...draft,
-          revision: "three",
-          document: sent.document,
-        }),
-      };
-    });
-  vi.stubGlobal("fetch", fetchMock);
+  const calls = serve({
+    [LOAD]: inTurn(draft, { ...draft, revision: "two", document: latestDoc }),
+    [SAVE]: inTurn(
+      refuse(409, "Conflict"),
+      ({ document }: { document: unknown }) => ({
+        ...draft,
+        revision: "three",
+        document,
+      }),
+    ),
+  });
   const user = userEvent.setup();
-  render(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
   const title = await screen.findByLabelText("Reviewed title");
   await user.clear(title);
   await user.type(title, "My Bread");
@@ -192,7 +155,89 @@ test("grouped import conflict merge clears removed groups and trims duplicate te
   await user.click(
     screen.getByRole("button", { name: "Save review corrections" }),
   );
-  expect(fetchMock).toHaveBeenCalledTimes(4);
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
+  expect(sent(calls, SAVE)[1].body).toMatchObject({
+    revision: "two",
+    document: { ingredient_groups: [], ingredients: [{ group: null }] },
+  });
+});
+
+const soup = { version: 1, title: "Soup", ingredients: [], steps: [] };
+const review = {
+  id: "import",
+  state: "review",
+  revision: "one",
+  recipe_id: null,
+  document: soup,
+  original_document: soup,
+  source: { digest: "digest", origin: null },
+  evidence: {
+    spans: [],
+    warnings: [],
+    selected: 0,
+    candidates: [{ title: "Soup" }, { title: "Bread" }],
+  },
+};
+
+test.each([
+  ["choosing another recipe", "Bread", "POST /imports/import/candidate"],
+  ["rejecting", "Reject import", "POST /imports/import/reject"],
+])("%s repeats its key after a lost reply", async (_, name, route) => {
+  const calls = serve({
+    [LOAD]: review,
+    [route]: inTurn(lost, { ...review, revision: "two" }),
+  });
+  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  const button = await screen.findByRole("button", { name });
+  await userEvent.click(button);
+  await screen.findByRole("alert");
+  await userEvent.click(button);
+  await waitFor(() => expect(sent(calls, route)).toHaveLength(2));
+  const [first, second] = sent(calls, route);
+  expect(second.body).toEqual(first.body);
+});
+
+test("an ended session signs out from a load and from an upload", async () => {
+  serve({
+    "GET /imports": refuse(401, "Sign in again"),
+    "POST /imports/url": refuse(401, "Sign in again"),
+  });
+  const user = userEvent.setup();
+  const { signOut } = renderPanel(<ImportWorkspace onClose={() => {}} />);
+  await user.click(screen.getByRole("button", { name: "Load saved imports" }));
+  await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+  await user.type(
+    screen.getByLabelText("Public recipe URL"),
+    "https://example.com/soup",
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Fetch URL for review" }),
+  );
+  await waitFor(() => expect(signOut).toHaveBeenCalledTimes(2));
+});
+
+test("a source imported before offers its earlier import", async () => {
+  serve({
+    "POST /imports/url": inTurn(
+      refuse(409, { matches: [{ id: "import", title: "Soup" }] }),
+      refuse(422, [{ msg: "bad" }]),
+    ),
+  });
+  const user = userEvent.setup();
+  renderPanel(<ImportWorkspace onClose={() => {}} />);
+  await user.type(
+    screen.getByLabelText("Public recipe URL"),
+    "https://example.com/soup",
+  );
+  const fetchUrl = screen.getByRole("button", { name: "Fetch URL for review" });
+  await user.click(fetchUrl);
+  expect(
+    await screen.findByRole("button", { name: /Open existing import Soup/ }),
+  ).toBeVisible();
+  await user.click(fetchUrl);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "URL import failed. Paste the page instead.",
+  );
 });
 
 test("canonicalizeDraftGroups trims and merges duplicate temp group titles", () => {

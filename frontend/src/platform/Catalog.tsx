@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
-import { request } from "./api";
+import { useState } from "react";
 import { readable } from "./readableAmount";
+import { usePanelRequest } from "./usePanelRequest";
 
 type Relation = {
   id: string;
@@ -142,16 +142,6 @@ function targetLabel(relation: Relation) {
 function foodLabel(food: Food) {
   return food.name + (food.form ? " " + food.form : "");
 }
-function useOperationKeys() {
-  const keys = useRef(new Map<string, string>());
-  return (payload: unknown) => {
-    const signature = JSON.stringify(payload);
-    if (!keys.current.has(signature))
-      keys.current.set(signature, crypto.randomUUID());
-    return keys.current.get(signature)!;
-  };
-}
-
 /** `subject` is added to the control names, for a picker that serves one line of many. */
 export function FoodPicker({
   initial,
@@ -164,10 +154,9 @@ export function FoodPicker({
 }) {
   const named = (control: string) =>
     subject ? control + " for " + subject : undefined;
-  const operation = useOperationKeys();
+  const { read, write, run, busy, error } = usePanelRequest();
   const [query, setQuery] = useState(initial);
   const [results, setResults] = useState<Food[] | null>(null);
-  const [error, setError] = useState("");
   const [draftName, setDraftName] = useState("");
   const [form, setForm] = useState("");
   const [creating, setCreating] = useState(false);
@@ -184,31 +173,23 @@ export function FoodPicker({
       },
     });
   }
-  async function search() {
-    setError("");
-    try {
+  const search = () =>
+    run(async () =>
       setResults(
-        await request<Food[]>("/catalog/search?q=" + encodeURIComponent(query)),
-      );
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-  async function create() {
-    setError("");
-    try {
-      const food = await request<Food>("/catalog/foods", "POST", {
-        operation_id: operation(["food", draftName, form, category]),
+        await read<Food[]>("/catalog/search?q=" + encodeURIComponent(query)),
+      ),
+    );
+  const create = () =>
+    run(async () => {
+      const food = await write<Food>("/catalog/foods", "POST", {
         name: draftName,
         form,
         category_id: category || null,
       });
+      if (!food) return;
       setCreating(false);
       setResults([food]);
-    } catch (e) {
-      setError(String(e));
-    }
-  }
+    });
   return (
     <section aria-label="Find catalog food" className="catalog-picker">
       <label>
@@ -225,7 +206,7 @@ export function FoodPicker({
       <button
         type="button"
         aria-label={named("Find foods")}
-        disabled={!query.trim()}
+        disabled={busy || !query.trim()}
         onClick={() => void search()}
       >
         Find foods
@@ -280,18 +261,15 @@ export function FoodPicker({
                     food.name +
                     (food.form ? " " + food.form : "")
                   }
+                  disabled={busy}
                   onClick={() =>
-                    void (async () => {
-                      try {
-                        setDetail(
-                          await request<Detail>(
-                            "/catalog/foods/" + encodeURIComponent(food.id),
-                          ),
-                        );
-                      } catch (e) {
-                        setError(String(e));
-                      }
-                    })()
+                    void run(async () =>
+                      setDetail(
+                        await read<Detail>(
+                          "/catalog/foods/" + encodeURIComponent(food.id),
+                        ),
+                      ),
+                    )
                   }
                 >
                   Details for {food.name}
@@ -361,16 +339,13 @@ export function FoodPicker({
           <button
             type="button"
             aria-label={named("Load categories")}
+            disabled={busy}
             onClick={() =>
-              void (async () => {
-                try {
-                  setCategories(
-                    await request<Category[]>("/catalog/categories"),
-                  );
-                } catch (e) {
-                  setError(String(e));
-                }
-              })()
+              void run(async () =>
+                setCategories(
+                  (await read<Category[]>("/catalog/categories")) ?? [],
+                ),
+              )
             }
           >
             Load categories
@@ -395,7 +370,7 @@ export function FoodPicker({
           <button
             type="button"
             aria-label={named("Save draft food")}
-            disabled={!draftName.trim()}
+            disabled={busy || !draftName.trim()}
             onClick={() => void create()}
           >
             Save draft food
@@ -420,7 +395,7 @@ export function CatalogPanel({
   onClose: () => void;
   onRecipe: (id: string) => void;
 }) {
-  const operation = useOperationKeys();
+  const { read, write, run, busy, error } = usePanelRequest();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Food[]>([]);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -434,33 +409,25 @@ export function CatalogPanel({
   const [requestedUnit, setRequestedUnit] = useState("");
   const [substituteUnit, setSubstituteUnit] = useState("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  async function perform(action: () => Promise<void>) {
-    setError("");
-    try {
-      await action();
-    } catch (e) {
-      setError(String(e));
-    }
-  }
   async function open(id: string) {
-    setDetail(
-      await request<Detail>("/catalog/foods/" + encodeURIComponent(id)),
-    );
+    const food = await read<Detail>("/catalog/foods/" + encodeURIComponent(id));
+    if (!food) return;
+    setDetail(food);
     setAlias("");
     setTarget("");
     setNote("");
     setFactor("");
   }
-  async function change(suffix: string, data: object) {
-    if (!detail) return;
-    await request(
-      "/catalog/foods/" + encodeURIComponent(detail.id) + suffix,
-      "POST",
-      { operation_id: operation([detail.id, suffix, data]), ...data },
-    );
-    await open(detail.id);
-  }
+  const change = (suffix: string, data: object) =>
+    run(async () => {
+      if (!detail) return;
+      const changed = await write(
+        "/catalog/foods/" + encodeURIComponent(detail.id) + suffix,
+        "POST",
+        data,
+      );
+      if (changed) await open(detail.id);
+    });
   return (
     <section aria-label="Household food catalog">
       <h2>Food catalog</h2>
@@ -474,13 +441,13 @@ export function CatalogPanel({
       </label>
       <button
         type="button"
-        disabled={!query.trim()}
+        disabled={busy || !query.trim()}
         onClick={() =>
-          void perform(async () =>
+          void run(async () =>
             setResults(
-              await request<Food[]>(
+              (await read<Food[]>(
                 "/catalog/search?q=" + encodeURIComponent(query),
-              ),
+              )) ?? [],
             ),
           )
         }
@@ -492,7 +459,8 @@ export function CatalogPanel({
           <li key={food.id}>
             <button
               type="button"
-              onClick={() => void perform(() => open(food.id))}
+              disabled={busy}
+              onClick={() => void run(() => open(food.id))}
             >
               {food.name} {food.form && "(" + food.form + ")"}
             </button>
@@ -501,7 +469,7 @@ export function CatalogPanel({
       </ul>
       <FoodPicker
         initial=""
-        onSelect={(food) => void perform(() => open(food.id))}
+        onSelect={(food) => void run(() => open(food.id))}
       />
       {detail && (
         <section aria-label="Food detail">
@@ -512,7 +480,8 @@ export function CatalogPanel({
           {detail.status === "draft" && (
             <button
               type="button"
-              onClick={() => void perform(() => change("/approve", {}))}
+              disabled={busy}
+              onClick={() => void change("/approve", {})}
             >
               Approve food
             </button>
@@ -529,10 +498,8 @@ export function CatalogPanel({
           </label>
           <button
             type="button"
-            disabled={!alias.trim()}
-            onClick={() =>
-              void perform(() => change("/aliases", { name: alias }))
-            }
+            disabled={busy || !alias.trim()}
+            onClick={() => void change("/aliases", { name: alias })}
           >
             Approve alias
           </button>
@@ -595,22 +562,20 @@ export function CatalogPanel({
           </label>
           <button
             type="button"
-            disabled={!target || !note.trim()}
+            disabled={busy || !target || !note.trim()}
             onClick={() =>
-              void perform(() =>
-                change("/relations", {
-                  target_id: target,
-                  kind,
-                  note,
-                  ...(kind === "substitute"
-                    ? {
-                        quantity_factor: factor,
-                        requested_unit: requestedUnit,
-                        substitute_unit: substituteUnit,
-                      }
-                    : {}),
-                }),
-              )
+              void change("/relations", {
+                target_id: target,
+                kind,
+                note,
+                ...(kind === "substitute"
+                  ? {
+                      quantity_factor: factor,
+                      requested_unit: requestedUnit,
+                      substitute_unit: substituteUnit,
+                    }
+                  : {}),
+              })
             }
           >
             Approve relationship
@@ -631,9 +596,10 @@ export function CatalogPanel({
       <h3>Household categories</h3>
       <button
         type="button"
+        disabled={busy}
         onClick={() =>
-          void perform(async () =>
-            setCategories(await request<Category[]>("/catalog/categories")),
+          void run(async () =>
+            setCategories(await read<Category[]>("/catalog/categories")),
           )
         }
       >
@@ -655,15 +621,15 @@ export function CatalogPanel({
       </label>
       <button
         type="button"
-        disabled={!categoryName.trim()}
+        disabled={busy || !categoryName.trim()}
         onClick={() =>
-          void perform(async () => {
-            await request("/catalog/categories", "POST", {
-              operation_id: operation(["category", categoryName]),
+          void run(async () => {
+            const created = await write("/catalog/categories", "POST", {
               name: categoryName,
             });
+            if (!created) return;
             setCategoryName("");
-            setCategories(await request<Category[]>("/catalog/categories"));
+            setCategories(await read<Category[]>("/catalog/categories"));
           })
         }
       >
@@ -672,9 +638,10 @@ export function CatalogPanel({
       <h3>Needs attention</h3>
       <button
         type="button"
+        disabled={busy}
         onClick={() =>
-          void perform(async () =>
-            setAttention(await request<Attention[]>("/catalog/attention")),
+          void run(async () =>
+            setAttention(await read<Attention[]>("/catalog/attention")),
           )
         }
       >

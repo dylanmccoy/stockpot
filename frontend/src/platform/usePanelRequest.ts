@@ -15,7 +15,7 @@ export const errorText = (e: unknown) =>
   e instanceof Error ? e.message : "Request failed";
 
 /** The server settled the request, so sending it again is a new one. */
-const isFinal = (e: unknown) =>
+export const isFinal = (e: unknown) =>
   e instanceof RequestError &&
   e.status >= 400 &&
   e.status < 500 &&
@@ -29,9 +29,10 @@ const sessionToken = () => sessionStorage.getItem("platform-token");
  * - `read` and `write` return null when the panel closed or the sign-in changed
  *   before the reply. A 401 for the panel on screen signs out.
  * - `write` sends an idempotency key. An identical retry repeats the key until the
- *   server settles it.
+ *   server settles it. A body with its own `operation_id` keeps that one.
  * - `run` does one action at a time and ignores others meanwhile. It shows what the
- *   action throws. Call the hook again for an action that may overlap.
+ *   action throws, and signs out on a 401 from an upload that cannot use `write`.
+ *   Call the hook again for an action that may overlap.
  *
  * What a refusal means is the panel's business: catch it inside the action and rethrow.
  */
@@ -42,6 +43,7 @@ export function usePanelRequest() {
   const mounted = useRef(false);
   const running = useRef(false);
   const keys = useRef(new Map<string, string>());
+  const ended = useRef<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -53,6 +55,14 @@ export function usePanelRequest() {
     };
   }, []);
 
+  /** One 401 signs out once, though `run` sees it again after `read` or `write`. */
+  const signOutOn401 = useCallback((e: unknown) => {
+    if (!(e instanceof RequestError) || e.status !== 401) return;
+    if (ended.current === e) return;
+    ended.current = e;
+    latestSignOut.current();
+  }, []);
+
   const guarded = useCallback(
     async <T>(send: () => Promise<T>): Promise<T | null> => {
       const owner = sessionToken();
@@ -62,12 +72,11 @@ export function usePanelRequest() {
         return current() ? result : null;
       } catch (e) {
         if (!current()) return null;
-        if (e instanceof RequestError && e.status === 401)
-          latestSignOut.current();
+        signOutOn401(e);
         throw e;
       }
     },
-    [],
+    [signOutOn401],
   );
 
   /** A body asks the server for a preview. Nothing is saved either way. */
@@ -98,21 +107,27 @@ export function usePanelRequest() {
     [guarded],
   );
 
-  const run = useCallback(async (action: () => Promise<void>) => {
-    if (running.current) return;
-    running.current = true;
-    const owner = sessionToken();
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (e) {
-      if (mounted.current && owner === sessionToken()) setError(errorText(e));
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }, []);
+  const run = useCallback(
+    async (action: () => Promise<void>) => {
+      if (running.current) return;
+      running.current = true;
+      const owner = sessionToken();
+      setBusy(true);
+      setError("");
+      try {
+        await action();
+      } catch (e) {
+        if (mounted.current && owner === sessionToken()) {
+          setError(errorText(e));
+          signOutOn401(e);
+        }
+      } finally {
+        running.current = false;
+        setBusy(false);
+      }
+    },
+    [signOutOn401],
+  );
 
   return { read, write, run, busy, error, setError };
 }
