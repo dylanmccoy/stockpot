@@ -91,16 +91,23 @@ def _matches(report, run_id, baseline, frozen):
                 and report["baseline_version"] == frozen["versions"]["baseline"]
                 and report["manifest_sha256"] == frozen["manifest_sha256"]
                 and report["offline"] is True and report["sealed_mode"] is False
+                # Comparison reads these, and a stored report can never be repaired.
+                and set(report["splits"]) == set(evaluation.ALLOWED_SPLITS)
+                and all({"score", "checks", "error", "elapsed_ms"} <= case.keys() for case in report["cases"])
                 and [(case["id"], case["input_sha256"]) for case in report["cases"]]
                 == [(case["id"], case["input_sha256"]) for case in frozen["inputs"]]
                 and report["excluded"] == frozen["exclusions"])
-    except (KeyError, TypeError):
+    except (AttributeError, KeyError, TypeError):
         return False
 
 
 def _replay(run_id, baseline, frozen):
     """Run the evaluator once within the time limit. Return a report or an error code."""
-    with TemporaryDirectory(prefix="stockpot-evaluation-") as directory:
+    try:
+        workspace = TemporaryDirectory(prefix="stockpot-evaluation-")
+    except OSError:
+        return {"error": "launch_failed"}
+    with workspace as directory:
         output = Path(directory) / "report.json"
         try:
             child = subprocess.Popen(
@@ -114,7 +121,7 @@ def _replay(run_id, baseline, frozen):
         except subprocess.TimeoutExpired:
             return {"error": "timed_out"}
         finally:
-            # The whole group: the evaluator starts processes of its own.
+            # A stalled child goes with its group: the evaluator starts processes of its own.
             if child.poll() is None:
                 os.killpg(child.pid, signal.SIGKILL)
                 child.wait(timeout=5)

@@ -293,6 +293,7 @@ export function EvaluationPanel({
   const [error, setError] = useState("");
   const pending = useRef(new Map<string, string>());
   const latest = useRef(0);
+  const latestList = useRef(0);
   const owner = useRef(sessionStorage.getItem("platform-token"));
   const mounted = useRef(false);
   const unauthorized = useRef(onUnauthorized);
@@ -318,14 +319,16 @@ export function EvaluationPanel({
   );
 
   const load = useCallback(async () => {
+    const ticket = ++latestList.current;
     try {
       const result = await request<Listing>("/evaluation-runs");
-      if (!isCurrent()) return;
+      if (!isCurrent() || ticket !== latestList.current) return;
       setListing(result);
       setManifest((chosen) => chosen || result.manifest_ids[0] || "");
       setBaseline((chosen) => chosen || result.baselines[0] || "");
     } catch (e) {
-      fail(e, "The saved runs could not be loaded.");
+      if (ticket === latestList.current)
+        fail(e, "The saved runs could not be loaded.");
     }
   }, [fail, isCurrent]);
 
@@ -391,14 +394,20 @@ export function EvaluationPanel({
     listing?.runs.filter(
       (r) => r.state === "complete" && r.run_id !== run?.run_id,
     ) ?? [];
+  // The comparison reads from the earlier run to the opened one.
+  const earlier = others.filter(
+    (r) => run !== null && r.started_at < run.started_at,
+  );
   const compareBlocked =
     run?.state !== "complete"
       ? "Only a complete run can be compared."
       : others.length === 0
         ? "There is no other complete run to compare with."
-        : !prior
-          ? "Choose an earlier run."
-          : "";
+        : earlier.length === 0
+          ? "No complete run started before this one. Open a later run to compare."
+          : !prior
+            ? "Choose an earlier run."
+            : "";
 
   return (
     <section aria-label="Evaluation runs">
@@ -413,7 +422,13 @@ export function EvaluationPanel({
       {error && <p role="alert">{error}</p>}
       {!listing ? (
         error ? (
-          <button type="button" onClick={() => void load()}>
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              void load();
+            }}
+          >
             Retry loading runs
           </button>
         ) : (
@@ -457,6 +472,7 @@ export function EvaluationPanel({
             onClick={() => {
               setError("");
               void load();
+              if (run) void show(run.run_id, run.comparison?.prior_run_id);
             }}
           >
             Refresh runs
@@ -489,11 +505,11 @@ export function EvaluationPanel({
                 <select
                   aria-label={"Compare with, for " + runName(run)}
                   value={prior}
-                  disabled={run.state !== "complete" || others.length === 0}
+                  disabled={run.state !== "complete" || earlier.length === 0}
                   onChange={(e) => setPrior(e.target.value)}
                 >
                   <option value="">Choose an earlier run</option>
-                  {others.map((item) => (
+                  {earlier.map((item) => (
                     <option key={item.run_id} value={item.run_id}>
                       {runName(item)}
                     </option>

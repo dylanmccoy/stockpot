@@ -157,14 +157,24 @@ test("works on a phone by touch and by keyboard", async ({
   await expect(heading).toHaveText(first);
   await page.getByRole("button", { name: "Open " + second }).tap();
   await expect(heading).toHaveText(second);
+  await page.getByLabel("Compare with").selectOption({ label: first });
+  await page.getByRole("button", { name: "Compare runs" }).tap();
+  const comparison = page.getByRole("region", { name: "Comparison" });
+  await expect(comparison.getByText(/of 5 cases changed/)).toBeVisible();
+
+  // The same comparison by keyboard, after reopening the run.
+  await page.getByRole("button", { name: "Open " + second }).focus();
+  await page.keyboard.press("Enter");
+  await expect(comparison).toBeHidden();
   await page.getByLabel("Compare with").focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Tab");
-  await expect(
-    page.getByRole("button", { name: "Compare runs" }),
-  ).toBeFocused();
+  const compare = page.getByRole("button", { name: "Compare runs" });
+  await expect(compare).toBeFocused();
+  expect(
+    await compare.evaluate((node) => getComputedStyle(node).outlineStyle),
+  ).toBe("solid");
   await page.keyboard.press("Enter");
-  const comparison = page.getByRole("region", { name: "Comparison" });
   await expect(comparison.getByText(/of 5 cases changed/)).toBeVisible();
   await comparison.getByText("Compare rep_jsonld_soup").tap();
 

@@ -24,7 +24,10 @@ const summary = (run_id: string, state = "complete") => ({
   manifest_id: "p09",
   baseline: "platform_cards",
   state,
-  started_at: "2026-12-21T10:00:00+00:00",
+  // A "before" run started first.
+  started_at: run_id.startsWith("before")
+    ? "2026-12-21T09:00:00+00:00"
+    : "2026-12-21T10:00:00+00:00",
   finished_at: state === "running" ? null : "2026-12-21T10:00:01+00:00",
 });
 
@@ -419,4 +422,72 @@ test("reports a failed refresh apart from a saved run", async () => {
   );
   await user.click(screen.getByRole("button", { name: "Refresh runs" }));
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("offers only runs that started earlier", async () => {
+  const user = userEvent.setup();
+  serve(compared, summary("after000"), summary("before00"));
+  mount();
+
+  await user.click(
+    await screen.findByRole("button", { name: /Open .*before00/ }),
+  );
+
+  expect(
+    await screen.findByText(/No complete run started before this one/),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("option", { name: /after000/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Compare runs/ })).toBeDisabled();
+});
+
+test("clears the load error after a successful retry", async () => {
+  const user = userEvent.setup();
+  vi.mocked(request).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  vi.mocked(request).mockResolvedValue(listing());
+  mount();
+
+  await user.click(
+    await screen.findByRole("button", { name: "Retry loading runs" }),
+  );
+
+  expect(await screen.findByText("No runs saved.")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("refreshes the opened run with the list", async () => {
+  const user = userEvent.setup();
+  let state = "running";
+  vi.mocked(request).mockImplementation(async (path) =>
+    path === "/evaluation-runs"
+      ? listing(summary("after000", state))
+      : run("after000", { state }),
+  );
+  mount();
+
+  await user.click(await screen.findByRole("button", { name: /Open / }));
+  expect(await screen.findByText("State: Running")).toBeVisible();
+  state = "complete";
+  await user.click(screen.getByRole("button", { name: "Refresh runs" }));
+
+  expect(await screen.findByText("State: Complete")).toBeVisible();
+});
+
+test("ignores an older list that arrives late", async () => {
+  const user = userEvent.setup();
+  const replies: Array<(value: unknown) => void> = [];
+  vi.mocked(request).mockImplementation(
+    () => new Promise((resolve) => replies.push(resolve)),
+  );
+  mount();
+  await act(async () => replies[0](listing()));
+
+  await user.click(screen.getByRole("button", { name: "Refresh runs" }));
+  await user.click(screen.getByRole("button", { name: "Refresh runs" }));
+  await act(async () => replies[2](listing(summary("after000"))));
+  await act(async () => replies[1](listing(summary("busy0000", "running"))));
+
+  expect(screen.getByRole("button", { name: /Open .*after000/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
 });

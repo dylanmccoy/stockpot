@@ -164,7 +164,7 @@ def test_replay_isolated_while_household_writes(platform, monkeypatch, tmp_path)
     assert response.status_code == 201, response.text
     assert repeated.json() == response.json()
     assert children.launches == [response.json()["run_id"]]
-    # The replay blocked its own probe and attempted no other connection or lookup.
+    # The child's probe was blocked, and no connection or lookup got past the block.
     assert network.read_text() == "([], ['Network access is blocked during offline evaluation replay.'])"
     finished = opened(alice, response.json()["run_id"])
     assert finished["state"] == "complete" and finished["error"] is None
@@ -277,6 +277,8 @@ output.write_text(report if isinstance(report, str) else json.dumps(report))
     "report['cases'][0]['input_sha256'] = '0' * 64",
     "report['excluded'].pop()",
     "del report['cases']",
+    "del report['splits']",
+    "del report['cases'][0]['score']",
     "report = []",
     "report = '{'",
     "report['padding'] = 'x' * 5_000_000",
@@ -624,3 +626,19 @@ def test_restart_and_restore_keep_both_runs(tmp_path, monkeypatch):
             assert rows(instance, "evaluation_runs", "operations", "observations") == {
                 "evaluation_runs": 3, "operations": 3, "observations": 0}
     assert len(children.launches) == 1
+
+
+def test_run_that_cannot_prepare_fails_at_once(platform, monkeypatch):
+    alice = platform.register("alice")
+    children = Children(monkeypatch)
+
+    def full(**_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(evaluation_runs, "TemporaryDirectory", full)
+
+    response = submit(alice)
+
+    assert response.status_code == 201, response.text
+    failed(alice, response.json()["run_id"], "launch_failed")
+    assert children.launches == []
