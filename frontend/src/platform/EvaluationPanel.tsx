@@ -481,6 +481,7 @@ export function EvaluationPanel({
   // Poll while the opened run can still change. A newer open or comparison wins.
   const live = run !== null && moving(run);
   const liveId = live ? run.run_id : null;
+  const liveState = run?.state;
   useEffect(() => {
     if (!liveId) return;
     let active = true;
@@ -493,7 +494,8 @@ export function EvaluationPanel({
           const next = await request<Run>(runPath(last.runId, last.compareTo));
           if (active && isCurrent() && ticket === latest.current) {
             setRun(next);
-            if (!moving(next)) void load();
+            // The saved list shows the state too.
+            if (next.state !== liveState) void load();
           }
         } catch (e) {
           if (e instanceof RequestError && e.status === 401 && isCurrent())
@@ -508,7 +510,7 @@ export function EvaluationPanel({
       active = false;
       clearTimeout(timer);
     };
-  }, [liveId, isCurrent, load]);
+  }, [liveId, liveState, isCurrent, load]);
 
   /** One key per request until a reply arrives, so a retry is not sent twice. */
   async function send<T>(path: string, body: object): Promise<T> {

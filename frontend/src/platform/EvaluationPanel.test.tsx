@@ -994,6 +994,26 @@ test("polls a running run until it ends", async () => {
   vi.useRealTimers();
 });
 
+test("the saved list follows a waiting run that starts", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  let state = "pending";
+  vi.mocked(request).mockImplementation(async (path) =>
+    path === "/evaluation-runs"
+      ? listing(liveSummary("live0000", state))
+      : liveRun("live0000", state),
+  );
+  mount();
+  await openLive(user);
+  state = "running";
+
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+
+  const saved = screen.getByRole("button", { name: /Open .*live0000/ });
+  expect(saved.closest("li")).toHaveTextContent("Running");
+  vi.useRealTimers();
+});
+
 test("a late poll does not replace the opened run", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

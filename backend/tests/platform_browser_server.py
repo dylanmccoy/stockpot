@@ -17,6 +17,10 @@ from platform_app.worker import Worker, run
 from tests.fake_queue import FakeQueue
 
 
+# Requests whose first acknowledgement was dropped.
+LOST = set()
+
+
 def fixture_fetch(url):
     if url == "https://recipes.example/soup":
         return (b"<h1>Soup</h1><h2>Ingredients</h2><ul><li>Salt</li></ul>"
@@ -43,8 +47,35 @@ def complete(queue, job, content):
     queue.complete(content, number=list(queue.jobs).index(job["id"]))
 
 
+def answer_evaluation(queue, job):
+    """Answer a live evaluation request from its page headings.
+
+    Validated generation leaves Roast Squash queued, so a cancel has finished cases to keep. The first
+    hybrid request for Country Bread loses its acknowledgement, so there is something to resolve.
+    """
+    spans = json.loads(job["body"]["payload"]["messages"][1]["content"])
+    text = [span["text"] for span in spans]
+    task, key = job["body"]["task"], job["body"]["idempotency_key"]
+    if task == "hybrid-verification" and text[0] == "Country Bread" and key not in LOST:
+        LOST.add(key)
+        queue.lose_acknowledgement = True
+        return
+    start = text.index("Ingredients")
+    middle = text.index("Steps" if "Steps" in text else "Directions")
+    ingredients, steps = range(start + 1, middle), range(middle + 1, len(text))
+    if task != "structured-generation":
+        complete(queue, job, {"recipes": [{"title": 0, "ingredients": list(ingredients), "steps": list(steps)}]})
+    elif text[0] != "Roast Squash":
+        complete(queue, job, {"title": text[0],
+                              "ingredients": [{"text": text[i], "group": None} for i in ingredients],
+                              "steps": [{"text": text[i], "group": None} for i in steps]})
+
+
 def answer(queue, job):
     """Answer by task. A source or ingredient line saying HOLD stays queued."""
+    queue.lose_acknowledgement = False
+    if job["body"]["task"] in ("constrained-selection", "structured-generation", "hybrid-verification"):
+        return answer_evaluation(queue, job)
     if job["body"]["task"] == "food-rank":
         question = json.loads(job["body"]["payload"]["messages"][1]["content"])
         if "HOLD" not in question["line"]:
