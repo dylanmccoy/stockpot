@@ -38,26 +38,33 @@ A draft PR is unfinished work. Keep working until every gate holds. Stop early
 only when progress needs something you cannot obtain or decide, then report
 the ticket as **not finished** with the exact blocker.
 
+## Commands
+
+These do the fixed steps. Run them from `backend/` and act on what they print
+instead of repeating their checks by hand. Options and exit codes are in
+[testing.md](../../../docs/platform/testing.md#ticket-workflow-commands).
+
+| When | `uv run python -m scripts.ticket_workflow` |
+| --- | --- |
+| Starting or resuming | `start <ID> --agent <claude or codex>` |
+| After the criteria commit | `draft <ID>` |
+| Before review and after ticket edits | `criteria <ID>` |
+| Finishing | `ready <ID> --reviewed <sha> --mark` |
+
+If a command is wrong or unavailable, say so and do that step by hand.
+
 ## Start one ticket
 
-1. Accept one ticket ID or path. Fetch origin. Fast-forward local main only
-   when clean and safe. Preserve unrelated work and report any obstruction.
-2. Check the ticket and docs/platform/tickets/README.md on origin/main.
-   If the split roadmap or its implementation and testing guides are absent,
-   report the planning dependency before coding. Do not substitute an older
-   parent ticket.
-   Stop on an index, missing ticket, already merged row, unmet deferred
-   trigger or unmerged direct prerequisite from either source. Use Git and
-   merged PR evidence to resolve stale labels. Handoff references alone
-   do not add prerequisites. R01D requires its own independent Sol High
-   session, even on Claude. Leave that gate pending if unavailable.
-3. Create and attach a dedicated worktree and branch from origin/main.
-   Verify `git merge-base --is-ancestor origin/main HEAD` before editing.
-   Reuse the assigned worktree on resume. Work only there.
-4. Before any code, complete the criteria and Ready check in
+1. Accept one ticket ID or path. Run `start`. It checks main’s roadmap, merged
+   PRs and prerequisites, then makes or resumes the ticket’s worktree. Work only
+   in the worktree it prints. If it refuses, report the reason and stop.
+2. Handoff references alone do not add prerequisites. Use `--trigger-met` only
+   after Dylan confirms a deferred trigger. R01D requires its own independent
+   Sol High session, even on Claude. Leave that gate pending if unavailable.
+3. Before any code, complete the criteria and Ready check in
    docs/platform/implementation.md. Have a fresh agent on the Spec reviewer's
    model write or check them, never the implementer. Commit the result alone
-   as the **criteria commit**. Push it and open a draft PR before any code, so
+   as the **criteria commit**. Run `draft` before any code, so
    parallel tickets can see which schema modules it touches. Continue without approval.
    The roadmap lists tickets that started before this rule.
 
@@ -101,13 +108,12 @@ the ticket as **not finished** with the exact blocker.
    unchanged code.
 3. Once implementation and checks pass, run the review skill with two fresh,
    parallel reviewers on the same diff.
-   - Spec audits every criterion and its evidence against two baselines, the
-     ticket in the criteria commit and
-     `git show origin/main:docs/platform/tickets/<ID>.md`. A criterion reworded
-     or removed since the criteria commit is blocking. So is a requirement on
-     main that the criteria dropped or weakened. Only an approved amendment
-     changes either baseline. Spec also checks that no applicable shared
-     criterion was left out.
+   - Spec audits every criterion and its evidence. Give it the output of
+     `criteria <ID>`, which compares the wording with the criteria commit and
+     main and lists missing shared criteria. Each failure is blocking. Spec
+     judges what it leaves open: changed text elsewhere in the ticket, whether
+     Dylan approved each amendment and whether each exclusion is right. A
+     requirement on main that the criteria dropped or weakened is blocking.
    - Standards checks repository conventions.
    - Both label each finding **blocking** or **note** and list every blocking
      one, whatever the report length. Unmet ticket requirements, bugs the diff
@@ -117,8 +123,9 @@ the ticket as **not finished** with the exact blocker.
 4. Fix blocking findings in a batch and reverify. Dispute one by giving the
    reviewer evidence. Return every fix commit to the same reviewers. If one is
    unavailable, give a fresh reviewer the diff and prior findings. Repeat both
-   full reviews only after substantial changes. Skip review of tracker, typo
-   or formatting-only updates.
+   full reviews only after substantial changes. Skip review of
+   docs-only tracker or typo updates. Format code before review, since `ready`
+   counts any later change outside docs/ as unreviewed.
 5. If blocking findings survive two rounds, replace the unresolved review with
    a fresh agent from the last row. Give it the diff, failing evidence and
    prior findings. Obtain a root-cause diagnosis before editing, then have
@@ -135,11 +142,14 @@ the ticket as **not finished** with the exact blocker.
   if needed and reverify affected behavior. Return conflict resolutions that
   change behavior to the reviewers. Use --force-with-lease only for a
   rewritten ticket branch.
-- Push and use the pr skill to update the draft PR. Start its title with the
-  ticket ID and no other, so the merge is recorded on main. While it is a draft, list
-  its unmet criteria and open blocking findings first in the body and keep
-  working. Mark it ready only when every [gate](#gates) holds. Return it to
-  draft and resume work if one stops holding. Never merge or bypass checks.
+- Push and use the pr skill to update the draft PR. Keep the title `draft` gave
+  it, so the merge is recorded on main. While it is a draft, list its unmet
+  criteria and open blocking findings first in the body and keep working.
+- Once both reviewers clear a commit and CI finishes, run `ready` with that
+  commit’s SHA. It checks every [gate](#gates) except the reviewers’ judgment
+  and marks the PR ready. Fix what it reports. Never mark the PR ready another
+  way. Return it to draft and resume work if a gate stops holding. Never merge
+  or bypass checks.
 - Start the final report with **finished** (ready PR) or **not finished** and
   the blocker. Opening a draft never counts as finished. Include the PR link,
   base and head SHAs, verification, findings fixed or withdrawn, and new

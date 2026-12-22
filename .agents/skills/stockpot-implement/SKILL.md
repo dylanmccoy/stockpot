@@ -32,8 +32,8 @@ When a step names a skill, read its `SKILL.md`. The exception is `code-review`:
 
 ### Start
 
-Dylan runs `scripts/start-ticket.sh <ID>`, which checks the local model, creates
-the worktree and opens Pi there. If `git rev-parse --show-toplevel` is not the
+Dylan runs `scripts/start-ticket.sh <ID>`, which checks the local model, runs
+`start` and opens Pi in the worktree. If `git rev-parse --show-toplevel` is not the
 ticket's worktree, give Dylan that command and stop.
 
 Keep `progress.md` in `$(git rev-parse --absolute-git-dir)/stockpot/`, outside
@@ -61,6 +61,7 @@ commits, diff command and changed files.
 - Ticket path and criteria commit SHA
 - Audit row from the launch message, for `ask criteria`
 - Output of `uv run python -m scripts.platform_tickets --evidence <ID>`
+- Output of `uv run python -m scripts.ticket_workflow criteria <ID>`
 - Test commands with results and the commit they ran on, including failures
 - Rule files that apply to the changed paths
 - Known gaps, and evidence for any finding you dispute
@@ -85,7 +86,8 @@ the changes since, and the script widens that when a small diff would mislead.
 | 10 | Stop and wait for Dylan |
 
 Run `round` again after any later behavior change, including a conflict
-resolution. Only a reviewer closes a finding.
+resolution. Only a reviewer closes a finding. `ready` reads the rounds itself, so
+omit `--reviewed`.
 
 ### Wait for Dylan
 

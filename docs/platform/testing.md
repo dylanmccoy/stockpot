@@ -179,6 +179,27 @@ pre-existing bugs or gaps in the [register](followups.md), never unmet criteria.
 - Follow-ups — <register IDs, or none>
 ```
 
+## Ticket workflow commands
+
+Run from `backend/`: `uv run python -m scripts.ticket_workflow <command>`. They use Git and `gh`. They never merge, force-push, delete a branch or judge a review.
+
+| Command | Does |
+| --- | --- |
+| `start <ID>` | Checks the row, prerequisites, trigger and open PRs on `origin/main`. Then creates `.claude/worktrees/stockpot-<id>`, or resumes the ticket's branch. Add `--agent codex` or `--agent pi` to name the branch, and `--trigger-met` once Dylan confirms a deferred trigger |
+| `draft <ID>` | Checks that the criteria commit holds only docs, pushes it and opens the draft PR |
+| `criteria <ID>` | Fails on a criterion reworded, removed or cut since the criteria commit or `origin/main`, and on a shared criterion with neither a box nor a reason. Lists each [amendment](implementation.md#amend-a-criterion) and other changed text for the reviewer |
+| `ready <ID> --reviewed <sha>` | Checks commits, PR title and body, CI, criteria, evidence and roadmap, and that nothing outside `docs/` changed since the reviewed commit. Add `--mark` to mark the PR ready |
+| `cleanup` | Lists merged worktrees that can go and why others stay. Add `--apply`, with names for only some, to remove them |
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | The step is done or every check holds |
+| 1 | Refused, with the reason |
+| 2 | Unusable arguments, or Git or `gh` failed |
+
+- **Reviews** · `ready` trusts the SHA you give it. In Pi it reads the recorded rounds instead.
+- **Cleanup** · Branches stay. A worktree stays if it is locked, in use, has commits outside its merged PR, or holds any file a build cannot recreate, including ignored ones such as databases. Windows programs are not visible from WSL, so close Codex on that worktree first.
+
 ## Check the roadmap and evidence
 
 Run from `backend/`. The tool reads the [roadmap rows](tickets/README.md) and ticket files. It never contacts GitHub.
