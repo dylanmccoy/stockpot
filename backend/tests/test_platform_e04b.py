@@ -286,6 +286,66 @@ def test_fixed_leaf_counts_once_per_batch(platform, leaf, complete, chosen, shar
     assert [batches(split, red)[(path,)][3]["bay leaf"] for path in (left, filling)] == list(apart)
 
 
+def test_a_cook_can_scale_a_line_the_recipe_fixes(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", sauce({"scale_mode": "fixed"}))
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200", identity="temp:left")]})
+    left = (meal["document"]["components"][0]["id"],)
+
+    def leaf(selections):
+        plan = client.post(f"/api/recipes/{red['id']}/cook-plan/preview", json={
+            "revision_id": red["revision_id"], "version": 0, "scale": "1/2", "selections": selections}).json()
+        return next(r["amount"]["value"] for r in plan["requirements"] if r["food"] == "bay leaf")
+
+    assert leaf({}) == "1"
+    assert leaf(scaled(red, "1 bay leaf", "custom", custom_factor="3")) == "3"
+    batch = preview(client, meal, component_choices=[
+        choice(left, red, selections=scaled(red, "1 bay leaf", "normal"))])
+    assert batches(batch, red)[(left,)][3]["bay leaf"] == "1/2"
+
+
+@pytest.mark.parametrize("mode,factor,cumin", [("normal", "1", "1"), ("custom", "3", "3"), ("fixed", "1", "1")])
+def test_scaling_one_food_leaves_the_rest_of_a_fixed_line(platform, mode, factor, cumin):
+    client = platform.register()
+    document = sauce({"scale_mode": "fixed"})
+    document["engineering"]["complete"] = False
+    document["ingredients"][1] = line("1 tsp each cumin and coriander", "temp:leaf")
+    red = recipe(client, "sauce", document)
+    first = red["document"]["ingredients"][1]["interpretation"]["requirements"][0]
+    selection = {"choice_id": first["choices"][0]["id"], "scale_mode": mode, "custom_factor": factor}
+
+    for scale in ("2", "1/2"):
+        plan = preview(client, red, scale=scale, selections={first["id"]: selection})
+        amounts = {r["food"]: r["amount"]["value"] for r in plan["requirements"]}
+        assert (amounts["cumin"], amounts["coriander"]) == (cumin, "1")
+
+
+@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("shares", [({"remainder": True},), ({"quantity": "1"}, {"remainder": True}), ({"quantity": "3"},)])
+def test_steps_and_total_agree_on_a_fixed_line(platform, shares, complete):
+    client = platform.register()
+    document = sauce()
+    document["ingredients"][1] = line("3 bay leaves", "temp:leaf", unit="unit")
+    graph = document["engineering"]
+    graph["complete"], graph["totals"][0]["quantity"] = complete, "3"
+    first = graph["actions"][0]
+    first["inputs"] = first["inputs"][:1]
+    source = {"source": "ingredient", "source_id": "temp:leaf", "scale_mode": "fixed"}
+    first["inputs"] += [{**source, **share} for share in shares[:1]]
+    for share in shares[1:]:
+        document["steps"].append({"id": "temp:rest", "text": "Add the rest."})
+        first["outputs"] = [{"id": "temp:base", "label": "Base"}]
+        graph["actions"].append({"id": "rest", "step_id": "temp:rest", "label": "Rest", "inputs": [
+            {"source": "output", "source_id": "temp:base"}, {**source, **share}]})
+    red = recipe(client, "sauce", document)
+    plan = preview(client, red, scale="2")
+
+    leaf = next(r for r in plan["requirements"] if r["original"] == "3 bay leaves")
+    steps = [i["resolved_quantity"] for i in plan["engineering_inputs"] if i["source_label"] == "3 bay leaves"]
+    assert (leaf["amount"]["value"], sum(map(Fraction, steps))) == ("3", 3)
+    assert leaf["details"][0] == "The recipe keeps this amount at every cooking scale"
+
+
 def test_a_fixed_choice_on_one_path_splits_the_batch(platform):
     client = platform.register()
     document = sauce({})

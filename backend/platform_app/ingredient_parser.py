@@ -7,7 +7,7 @@ from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.measurements import unit_info
 
-VERSION = "ingredient-rules-2"
+VERSION = "ingredient-rules-3"
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
 NUMBER = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"
@@ -30,6 +30,11 @@ UNITS = {
 }
 PREPS = {"minced": "mince", "chopped": "chop", "diced": "dice", "drained": "drain",
          "sliced": "slice", "grated": "grate", "beaten": "beat"}
+
+# Words that describe a counted food. Any other word beside its name may be a unit, as in "head garlic".
+DESCRIPTIONS = frozenset(
+    "small medium large big baby medium-sized fresh frozen dried ripe unripe raw cooked whole organic peeled unpeeled "
+    "boneless skinless sweet white brown red yellow green black purple".split())
 
 
 def fraction(s):
@@ -114,6 +119,12 @@ def _choice(text):
             amount.source_unit = original_unit
         if tokens and tokens[0].casefold() == "of":
             tokens.pop(0)
+    if (amount and amount.kind == "measured" and not amount.unit and len(tokens) > 1
+            and [t.casefold() for t in tokens[-2:]] in (["garlic", "clove"], ["garlic", "cloves"])
+            and all(t.casefold() in DESCRIPTIONS for t in tokens[:-2])):
+        # The unit may follow the food. Without it, "4 garlic cloves" counts four whole garlics.
+        # Any other word may be the real unit, as in "1 jar garlic cloves".
+        amount.unit, amount.source_unit = "clove", tokens.pop()
     before = bool(tokens and tokens[0].casefold() in PREPS)
     after_preparation = list(preparation)
     if before:

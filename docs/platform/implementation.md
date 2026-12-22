@@ -185,6 +185,7 @@ Recipe and evidence wording is open-ended, so a list of phrases to reject never 
   goes to a person.
 - Collect real phrases with their expected readings in one parametrized test before
   writing a pattern. Include phrases that must stay unclear.
+- Add ingredient phrases to the shared [ingredient lines](testing.md#ingredient-lines).
 - When a review finds a phrase that slips through, narrow what is accepted. Do not
   add an exception.
 

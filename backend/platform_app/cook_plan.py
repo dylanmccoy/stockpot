@@ -158,6 +158,7 @@ def package_details(package, convention):
 
 def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, recipe_factors=None):
     multiplier = factor(scale)
+    batch = recipe_factors is not None  # A batch applies its recipe's fixed lines to the selections first.
     recipe_factors = recipe_factors or {}
 
     def scaling(identity, selection):
@@ -168,9 +169,10 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
     selections = selections or {}
     graph = document.get("engineering")
     source_factors = {}
-    omitted_sources = set()
+    omitted_sources, held_lines = set(), set()
+    drawn = {} if batch else component_batches.recipe_inputs(document)
     for line in document.get("ingredients", []):
-        reqs = (line.get("interpretation") or {}).get("requirements") or []
+        reqs, selected = (line.get("interpretation") or {}).get("requirements") or [], None
         if len(reqs) == 1:
             selected = selections.get(reqs[0].get("id"))
             if selected:
@@ -178,6 +180,11 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
                 if not selected.included:
                     omitted_sources.add(line["id"])
                 source_factors[line["id"]] = scaling(reqs[0]["id"], selected)
+        if component_batches.held_scale(drawn.get(line.get("id"), [])) == "fixed":
+            # The steps and the total must agree, so this comes before either is worked out.
+            held_lines.add(line["id"])
+            if len(reqs) != 1 or not selected or selected.scale_mode == "normal":
+                source_factors[line["id"]] = Fraction(1)
     try:
         graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources) if graph else []
     except ValueError as exc:
@@ -216,6 +223,9 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
         if not selection.substitute and subfactor != 1:
             raise HTTPException(422, "A substitution factor requires a substitute")
         effective = scaling(identity, selection)
+        held = line["id"] in held_lines and selection.scale_mode == "normal"
+        if held:
+            effective = Fraction(1)
         normalized[identity] = selection.model_dump()
         food = selection.substitute or choice_label(choice)
         if graph and graph["complete"]:
@@ -227,7 +237,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
                     effective = sum((Fraction(i["resolved_quantity"]) for i in parts), Fraction()) / original
         amount = scale_amount(choice["amount"], effective * subfactor)
         display = convert_amount(amount, convention, "original")
-        details = []
+        details = ["The recipe keeps this amount at every cooking scale"] if held and multiplier != 1 else []
         if not selection.substitute:
             for field in ("size", "form_constraint", "basis"):
                 value = choice.get(field)
