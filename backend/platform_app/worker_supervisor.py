@@ -441,7 +441,8 @@ def main(argv=None):
     parser.add_argument("command", choices=("start", "run", "status", "stop"))
     parser.add_argument("--root", required=True, help="the isolated installation's directory")
     arguments = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s supervisor: %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s supervisor: %(message)s",
+                        force=True)  # A library the worker imports configures logging first.
     try:
         target = installation(arguments.root, os.environ)
         if arguments.command in ("start", "run"):

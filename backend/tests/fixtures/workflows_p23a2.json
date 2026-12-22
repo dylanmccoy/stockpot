@@ -1,0 +1,15 @@
+{
+  "version": "workflows-p23a2-1",
+  "manifest": "p09/manifest.json",
+  "answers": [
+    {"workflow": "constrained-selection", "case_id": "rep_jsonld_soup", "answer": "{\"recipes\": [{\"title\": 0, \"ingredients\": [2, 3, 4], \"steps\": [6, 7, 8]}]}"},
+    {"workflow": "constrained-selection", "case_id": "rep_jsonld_soup", "answer": "{\"recipes\": [{\"title\": 0, \"ingredients\": [2, 3], \"steps\": [6, 7, 8]}]}"},
+    {"workflow": "constrained-selection", "case_id": "chal_plain_unstructured", "answer": "{\"recipes\": []}"},
+    {"workflow": "constrained-selection", "case_id": "chal_plain_unstructured", "answer": "{\"recipes\": [{\"title\": 0, \"ingredients\": [99], \"steps\": []}]}"},
+    {"workflow": "structured-generation", "case_id": "rep_grouped_bread", "answer": "{\"title\": \"Country Bread\", \"ingredients\": [{\"text\": \"2 cups flour\", \"group\": \"Dough\"}, {\"text\": \"1 tsp salt\", \"group\": \"Dough\"}, {\"text\": \"1 tsp salt\", \"group\": \"Dough\"}, {\"text\": \"1 cup crushed tomatoes\", \"group\": \"Sauce\"}], \"steps\": [{\"text\": \"Whisk flour and salt together.\", \"group\": \"Mix\"}, {\"text\": \"Fold in tomatoes and rest 10 minutes.\", \"group\": \"Mix\"}]}"},
+    {"workflow": "structured-generation", "case_id": "chal_temp_conflict", "answer": "{\"title\": \"Roast Squash\", \"ingredients\": [{\"text\": \"1 tbsp olive oil\", \"group\": null}, {\"text\": \"2 cups squash cubes\", \"group\": null}], \"steps\": [{\"text\": \"Toss squash with oil.\", \"group\": null}, {\"text\": \"Bake at 375 degrees for 25 minutes.\", \"group\": null}]}"},
+    {"workflow": "structured-generation", "case_id": "chal_temp_conflict", "answer": "{\"title\": \"Roast Squash\", \"ingredients\": [], \"steps\": [], \"note\": \"extra\"}"},
+    {"workflow": "hybrid-verification", "case_id": "rep_jsonld_soup", "answer": "{\"recipes\": [{\"title\": 0, \"ingredients\": [2, 3, 4], \"steps\": [6, 7, 8]}]}"},
+    {"workflow": "hybrid-verification", "case_id": "rep_jsonld_soup", "answer": "{\"recipes\": [{\"title\": 0, \"ingredients\": [2, 3], \"steps\": [6, 7, 8]}]}"}
+  ]
+}

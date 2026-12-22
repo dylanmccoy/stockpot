@@ -33,6 +33,13 @@ from platform_app.cards import VERSION as CARDS_VERSION, extract_cards
 ALLOWED_SPLITS = ("representative", "challenge", "regression", "held_out")
 ALLOWED_REVIEW_LEVELS = ("unreviewed", "accepted", "verified")
 ALLOWED_CORRECTION_ORIGINS = ("source_correction", "household_preference")
+# Names the rules of `score_case`. A change to them needs a new name.
+SCORER = "recipe-lines/1"
+# What the scorer cannot say. It compares numbers only, and nothing reports page locations.
+CHECKS = {
+    "units": {"status": "unscorable", "reason": "units_not_compared"},
+    "dom_location": {"status": "missing", "reason": "not_reported"},
+}
 
 _UNICODE_FRACTIONS = {
     "¼": " 1/4 ",
@@ -208,6 +215,11 @@ def _safe_fixture_path(base_dir: pathlib.Path, rel_path: str) -> pathlib.Path:
     if not target.is_file():
         raise ValueError(f"Fixture file not found: {rel_path!r}")
     return target
+
+
+def case_input(manifest_path: pathlib.Path, case: dict[str, Any]) -> bytes:
+    """The saved page of one case in a loaded manifest."""
+    return _safe_fixture_path(manifest_path.parent, case["input_path"]).read_bytes()
 
 
 def load_manifest(
@@ -531,11 +543,13 @@ def score_case(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, An
     }
 
 
-def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
+def aggregate_split(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """Means and error counts over the scored cases. A case with no answer has no score and is only counted."""
+    split_cases = [case for case in cases if case["score"] is not None]
     if not split_cases:
         return {
             "scorable_cases": 0,
-            "unscorable_cases": 0,
+            "unscorable_cases": len(cases),
             "passed_cases": 0,
             "ingredient_precision": None,
             "ingredient_recall": None,
@@ -565,7 +579,7 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
             return None
         return round(sum(values) / len(values), 4)
 
-    timings = [c["elapsed_ms"] for c in split_cases]
+    timings = [c["elapsed_ms"] for c in split_cases if c["elapsed_ms"] is not None]
     per_family: dict[str, dict[str, int]] = {}
     for c in split_cases:
         fam = c["source_family"]
@@ -576,7 +590,7 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "scorable_cases": len(split_cases),
-        "unscorable_cases": 0,
+        "unscorable_cases": len(cases) - len(split_cases),
         "passed_cases": sum(1 for c in split_cases if c["score"]["passed"]),
         "ingredient_precision": mean_defined("ingredient_precision"),
         "ingredient_recall": mean_defined("ingredient_recall"),
@@ -590,8 +604,8 @@ def _aggregate_split(split_cases: list[dict[str, Any]]) -> dict[str, Any]:
         "step_order_violations_count": sum(c["score"]["step_order_violations"]["count"] for c in split_cases),
         "missing_ingredients_count": sum(c["score"]["missing_ingredients"]["count"] for c in split_cases),
         "missing_steps_count": sum(c["score"]["missing_steps"]["count"] for c in split_cases),
-        "median_elapsed_ms": round(statistics.median(timings), 3),
-        "max_elapsed_ms": round(max(timings), 3),
+        "median_elapsed_ms": round(statistics.median(timings), 3) if timings else None,
+        "max_elapsed_ms": round(max(timings), 3) if timings else None,
         "per_source_family": per_family,
         "denominators": {
             key: sum(c["score"]["denominators"][key] for c in split_cases)
@@ -685,17 +699,12 @@ def replay_manifest(
                     "elapsed_ms": elapsed_ms,
                     "error": actual.get("error"),
                     "score": score,
-                    # What the score above cannot say. The scorer compares numbers only,
-                    # and no baseline returns page locations.
-                    "checks": {
-                        "units": {"status": "unscorable", "reason": "units_not_compared"},
-                        "dom_location": {"status": "missing", "reason": "not_reported"},
-                    },
+                    "checks": CHECKS,
                 }
             )
 
     splits_summary = {
-        split: _aggregate_split([c for c in cases_out if c["split"] == split])
+        split: aggregate_split([c for c in cases_out if c["split"] == split])
         for split in ALLOWED_SPLITS
     }
     return {
@@ -730,13 +739,17 @@ def compare_runs(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any
         a = after_cases.get(case_id)
         b_cmp = None if b is None else {"score": b["score"], "error": b["error"], "input_sha256": b["input_sha256"]}
         a_cmp = None if a is None else {"score": a["score"], "error": a["error"], "input_sha256": a["input_sha256"]}
-        if b_cmp != a_cmp:
+        # A queued run also keeps what the model said. Only one workflow's answers compare.
+        first, second = ((case or {}).get("answer") for case in (b, a))
+        answered_otherwise = (first is not None and second is not None
+                              and first["workflow"] == second["workflow"] and first != second)
+        if b_cmp != a_cmp or answered_otherwise:
             changed.append(case_id)
             details.append(
                 {
                     "id": case_id,
-                    "before_passed": None if b is None else b["score"]["passed"],
-                    "after_passed": None if a is None else a["score"]["passed"],
+                    "before_passed": b["score"]["passed"] if b and b["score"] else None,
+                    "after_passed": a["score"]["passed"] if a and a["score"] else None,
                     "before_error": None if b is None else b["error"],
                     "after_error": None if a is None else a["error"],
                 }
