@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { register, test } from "./fixtures";
+import { pressEnter } from "./keyboard";
 
 test("history, independent variants and reversible archive", async ({ signedInPage: page }) => {
   await page.getByRole("button", { name: "New recipe" }).click();
@@ -48,8 +49,7 @@ test("phone keyboard archive preview and confirmed removal", async ({ page }) =>
   await page.getByLabel("Title").fill("Temporary soup");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await page.getByRole("button", { name: "History and lifecycle" }).click();
-  await page.getByRole("button", { name: "Archive recipe" }).focus();
-  await page.keyboard.press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Archive recipe" }));
   await page.getByRole("button", { name: "Confirm archive" }).click();
   await page.getByRole("button", { name: "History and lifecycle" }).click();
   await page.getByRole("button", { name: "Preview permanent removal" }).click();

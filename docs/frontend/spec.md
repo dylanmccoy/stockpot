@@ -4,9 +4,6 @@ This is the normative implementation contract for the **frontend v1** SPA. It
 defines the stack, the app shell, per-screen behavior, the client-owned pure
 logic (with locked oracle tables), the error model, and the accessibility bar.
 
-**Supersedes** [`informal-frontend-spec.md`](informal-frontend-spec.md). That
-file is retained only as background; where the two disagree, **this file wins**.
-
 ## Document map
 
 | Document | Authority |

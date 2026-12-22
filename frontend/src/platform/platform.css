@@ -379,6 +379,121 @@ button.reference-current {
   .engineering-table thead th { position: static; }
 }
 
+/* Kitchen view (E02A3). Settings are attributes on the root, removed on exit.
+   The media queries at the end repeat the 20rem rules for each larger text size. */
+[hidden] {
+  display: none !important;
+}
+.kitchen-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: Canvas;
+}
+html[data-kitchen] :is(.linked-recipes button, .repair-link) {
+  display: none;
+}
+html[data-kitchen-density="compact"] body {
+  line-height: 1.25;
+}
+html[data-kitchen-density="compact"] :is(li, p, h3, h4) {
+  margin-block: 0.15rem;
+}
+html[data-kitchen-density="compact"] .engineering-table :is(th, td) {
+  padding: 0.2rem;
+}
+html[data-kitchen-density="compact"] .vertical-stages .vertical-stage {
+  margin-block: 0.35rem;
+}
+html[data-kitchen-density="comfortable"] li {
+  margin-block: 0.5rem;
+}
+html[data-kitchen-theme="dark"] {
+  color-scheme: dark;
+}
+html[data-kitchen-theme="dark"] body {
+  color: #e8ece8;
+  background: #121612;
+}
+html[data-kitchen-theme="dark"] :focus-visible {
+  outline-color: #9cc4ff;
+}
+html[data-kitchen-theme="dark"] .engineering-cell.in-trace {
+  outline-color: #9cc4ff;
+}
+html[data-kitchen-theme="dark"] :is(.unresolved-tag, .optional-tag) {
+  color: #c3ccd6;
+}
+html[data-kitchen-theme="dark"] [role="alert"] {
+  color: #ffb4b4;
+}
+html[data-kitchen-monochrome="true"] body {
+  filter: grayscale(1);
+}
+html[data-kitchen] {
+  scroll-padding-top: 7rem; /* keeps scrolled and focused content below the bar */
+}
+@media (max-width: 25rem) {
+  html[data-kitchen-text="125"] .engineering-table-scroll { max-height: none; }
+  html[data-kitchen-text="125"] .engineering-table { min-width: 0; }
+  html[data-kitchen-text="125"] .engineering-table .sticky-ingredients {
+    position: static;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+  html[data-kitchen-text="125"] .engineering-table thead th { position: static; }
+}
+@media (max-width: 30rem) {
+  html[data-kitchen-text="150"] .engineering-table-scroll { max-height: none; }
+  html[data-kitchen-text="150"] .engineering-table { min-width: 0; }
+  html[data-kitchen-text="150"] .engineering-table .sticky-ingredients {
+    position: static;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+  html[data-kitchen-text="150"] .engineering-table thead th { position: static; }
+}
+@media (max-width: 40rem) {
+  html[data-kitchen-text="200"] .engineering-table-scroll { max-height: none; }
+  html[data-kitchen-text="200"] .engineering-table { min-width: 0; }
+  html[data-kitchen-text="200"] .engineering-table .sticky-ingredients {
+    position: static;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+  html[data-kitchen-text="200"] .engineering-table thead th { position: static; }
+}
+/* The picture scrolls inside its own region, so an enlarged page never widens the screen. */
+.image-view {
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid #6b7280;
+}
+.image-view img {
+  display: block;
+  max-width: 100%;
+}
+.image-view.enlarged img {
+  max-width: none;
+}
+.image-review pre {
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  border-inline-start: 4px solid #8a5a00;
+  padding-inline-start: 0.5rem;
+}
+@media (min-width: 48rem) {
+  .image-review-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+  }
+}
 /* A changed case also says so in words. */
 .evaluation-changed {
   border-inline-start: 4px solid #8a5a00;

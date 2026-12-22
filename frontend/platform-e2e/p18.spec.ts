@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 test("checked purchases are received once, leave the remainder outstanding and survive reload", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -6,7 +7,7 @@ test("checked purchases are received once, leave the remainder outstanding and s
   await page.getByLabel("Username").fill("p18_" + Date.now());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
   const headers = { Authorization: "Bearer " + token };
@@ -22,31 +23,31 @@ test("checked purchases are received once, leave the remainder outstanding and s
     ], steps: [{ text: "Mix flour." }] } } });
   expect(response.status()).toBe(201);
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Receipt check" }).press("Enter");
-  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
-  await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Receipt check" }));
+  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
+  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-  await page.getByRole("button", { name: "Create or open grocery draft" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Create or open grocery draft" }));
   const draft = page.getByLabel("Grocery draft");
   await expect(draft.getByText("Shortfall 800 g")).toBeVisible();
   await draft.getByLabel("Mark for purchase").check();
-  await draft.getByRole("button", { name: "Save grocery draft" }).press("Enter");
+  await pressEnter(draft.getByRole("button", { name: "Save grocery draft" }));
   await expect(draft.getByText("Grocery draft saved.")).toBeVisible();
   const packages = draft.getByLabel(/Packages received/);
   await expect(packages).toHaveValue("2");
   await packages.fill("1");
-  await draft.getByRole("button", { name: "Receive checked purchases" }).press("Enter");
+  await pressEnter(draft.getByRole("button", { name: "Receive checked purchases" }));
   await expect(draft.getByText("Receipt saved. Outstanding items stay on the draft.")).toBeVisible();
   await expect(draft.getByText(/Still outstanding/)).toBeVisible();
   const history = await (await request.get("/api/stock/history/food:flour", { headers })).json();
   expect(history[0].after_value).toBe("500");
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Receipt check" }).press("Enter");
-  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
-  await page.getByRole("button", { name: "Browse grocery drafts" }).press("Enter");
-  await page.getByRole("button", { name: /Open draft/ }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Receipt check" }));
+  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
+  await pressEnter(page.getByRole("button", { name: "Browse grocery drafts" }));
+  await pressEnter(page.getByRole("button", { name: /Open draft/ }));
   const draft2 = page.getByLabel("Grocery draft");
   await expect(draft2.getByText("Still outstanding · 1 package · 500 g")).toBeVisible();
   await expect(draft2.getByLabel("Mark for purchase")).not.toBeChecked();

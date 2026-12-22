@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pressEnter } from "./keyboard";
 
 test("review ingredient fields, preserve wording and reopen on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -11,8 +12,7 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await page.getByLabel("Title").fill("Butter toast");
   await page.getByRole("button", { name: "Add ingredient" }).click();
   await page.getByLabel("Ingredient 1").fill("100 g butter, divided");
-  await page.getByRole("button", { name: "Review interpretation" }).focus();
-  await page.keyboard.press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Review interpretation" }));
   await expect(page.getByLabel("Food", { exact: true })).toHaveValue("butter");
   await expect(page.getByLabel("Divided total")).toBeChecked();
   await page.getByLabel("Food", { exact: true }).fill("Unsalted butter");

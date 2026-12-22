@@ -14,8 +14,10 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [History, forks and purge](../../docs/platform/spec.md#archive-and-restore) | [`history`](history.py), [`recipes`](recipes.py) | [P06](../tests/test_platform_p06.py) |
 | [Schema and staged restore](../../docs/platform/architecture.md#persistence-and-integrity) | [`database`](database.py) (registry, startup), [`schema`](schema.py) (create, check), `<feature>_schema`, [`backup`](backup.py) | [F03](../tests/test_platform_f03.py), [every table](../tests/test_platform_persistence_contract.py), [P05](../tests/test_platform_p05.py), [P26](../tests/test_platform_p26.py) |
 | [Paste, URL and card review](../../docs/platform/import.md#from-noisy-html-to-a-draft) | [`capture`](capture.py), [`public_url`](public_url.py), [`cards`](cards.py), [`imports`](imports.py) | [P02](../tests/test_platform_p02.py), [P03](../tests/test_platform_p03.py), [P04](../tests/test_platform_p04.py) |
+| [Image review and transcription](../../docs/platform/tickets/E03B1.md#ready-check) | [`image_source`](image_source.py) (routes, transcript, approval, release), [`image_copy`](image_copy.py) (bounded decoding, sanitized copy) | [E03B1](../tests/test_platform_e03b1.py) |
 | [Refresh and merge from source](../../docs/platform/tickets/P07.md) | [`refresh`](refresh.py) | [P07](../tests/test_platform_p07.py) |
 | [Queued verification](../../docs/platform/import.md#inference-seam) | [`stages`](stages.py), [`stage_schema`](stage_schema.py), [`selection`](selection.py), [`worker`](worker.py), [`queue_client`](queue_client.py) | [P20](../tests/test_platform_p20.py), [P21A](../tests/test_platform_p21a.py), [P21B](../tests/test_platform_p21b.py) |
+| [Isolated worker supervision](../../docs/platform/install.md#supervise-an-isolated-worker) | [`worker_supervisor`](worker_supervisor.py), [`platform-worker.sh`](../../deploy/platform-worker.sh) | [R01A](../tests/test_platform_r01a.py) |
 | [Owner-scoped durable jobs](../../docs/platform/tickets/P22A1b.md) | [`owned_jobs`](owned_jobs.py) (storage), [`owner_work`](owner_work.py) (handlers, dispatch), [`worker`](worker.py) | [P22A1a](../tests/test_platform_p22a1a.py), [P22A1b](../tests/test_platform_p22a1b.py) |
 | [Offline scoring](../../docs/platform/evaluation.md#scorecard) | [`evaluation`](evaluation.py), [`selection_benchmark`](selection_benchmark.py), [`catalog_benchmark`](catalog_benchmark.py), [`ingredient_benchmark`](ingredient_benchmark.py) | [P09](../tests/test_platform_p09.py), [P10](../tests/test_platform_p10.py), [P12](../tests/test_platform_p12.py), [P20](../tests/test_platform_p20.py) |
 | [Saved evaluation runs](../../docs/platform/tickets/P23A1.md#acceptance) | [`evaluation_runs`](evaluation_runs.py), [`evaluation_runs_schema`](evaluation_runs_schema.py), [`evaluation`](evaluation.py) (the child process) | [P23A1](../tests/test_platform_p23a1.py) |
@@ -28,8 +30,10 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Shopping and receipts](../../docs/platform/spec.md#tracking-and-purchases) | [`groceries`](groceries.py), [`grocery_schema`](grocery_schema.py) | [P17](../tests/test_platform_p17.py), [P18](../tests/test_platform_p18.py) |
 | [Actions and completion](../../docs/platform/engineering.md#active-behavior) | [`engineering`](engineering.py), [`cook_records`](cook_records.py) | [E01](../tests/test_platform_e01.py), [P19](../tests/test_platform_p19.py) |
 | [Recipe view format](../../docs/platform/tickets/E02A1.md#acceptance) | [`view_preferences`](view_preferences.py), [`view_schema`](view_schema.py) | [E02A1](../tests/test_platform_e02a1.py) |
+| [Kitchen display settings](../../docs/platform/tickets/E02A3.md#acceptance) | [`view_preferences`](view_preferences.py), [`view_schema`](view_schema.py) | [E02A3](../tests/test_platform_e02a3.py) |
 | [Conversion reviews](../../docs/platform/engineering.md#active-behavior) | [`conversion`](conversion.py), [`amount_evidence`](amount_evidence.py), [`conversion_benchmark`](conversion_benchmark.py) | [E03A1](../tests/test_platform_e03a1.py) |
 | [Recipe outputs and links](../../docs/platform/tickets/E04A1.md) | [`components`](components.py), [`recipes`](recipes.py) | [E04A1](../tests/test_platform_e04a1.py), [shared rules](../tests/test_platform_e04a1_shared.py) |
+| [Group promotion](../../docs/platform/tickets/E04A2.md) | [`promotion`](promotion.py), [`recipes`](recipes.py), [`components`](components.py) | [E04A2](../tests/test_platform_e04a2.py) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
 ## Schema owners
@@ -41,6 +45,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | Accounts in [`main`](main.py) | [`accounts_schema`](accounts_schema.py) |
 | [`recipes`](recipes.py), [`observations`](observations.py), [`history`](history.py) | [`recipes_schema`](recipes_schema.py), [`observations_schema`](observations_schema.py), [`history_schema`](history_schema.py) |
 | [`imports`](imports.py), [`stages`](stages.py), [`prompt_exchange`](prompt_exchange.py) | [`imports_schema`](imports_schema.py), [`stage_schema`](stage_schema.py), [`prompt_exchange_schema`](prompt_exchange_schema.py) |
+| [`image_source`](image_source.py) | [`image_source_schema`](image_source_schema.py) |
 | [`owned_jobs`](owned_jobs.py), [`conversion`](conversion.py) | [`owned_jobs_schema`](owned_jobs_schema.py), [`conversion_schema`](conversion_schema.py) |
 | [`measurements`](measurements.py), [`measurement_evidence`](measurement_evidence.py) | [`measurements_schema`](measurements_schema.py), [`measurement_evidence_schema`](measurement_evidence_schema.py) |
 | [`catalog`](catalog.py), [`stock`](stock.py), [`groceries`](groceries.py) | [`catalog_schema`](catalog_schema.py) with [`catalog_seed`](catalog_seed.py), [`stock_schema`](stock_schema.py), [`grocery_schema`](grocery_schema.py) |
@@ -53,11 +58,12 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 - Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. In `write_transaction` check the operation receipt before stale versions, then write effects, observations and receipt on the same connection.
 - Give each new write route a sample in the [write contract](../tests/test_platform_write_contract.py).
 - Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Follow the [schema policy](../../docs/platform/implementation.md#schema-changes). Edit the feature's `*_schema` module, import a new one in `database.py`, register it once in `FEATURES` and prove fresh creation, populated restart and same-schema restore.
+- Store and release source bytes only through `keep_bytes`, `stored_bytes` and `release_bytes` in [imports.py](imports.py). A new table that names a blob must be counted there.
 - Keep HTTP and model work outside transactions. [Worker.tick](worker.py) alternates between import stages and owner jobs. Register an owner's `Handler` in [`owner_work`](owner_work.py) and let [`owned_jobs`](owned_jobs.py) own every state change. Use the [fake queue](../tests/fake_queue.py) for tests.
 - Use [platform_browser_server.py](../tests/platform_browser_server.py) for isolated signed-in browser tests. Keep v1 data untouched.
 
 ## Verify
 
-From `backend/` run `uv run pytest tests/test_platform_p01.py` with the relevant suite substituted. Run `uv run pytest` for the backend pass.
+From `backend/` run `uv run pytest tests/test_platform_p01.py` with the relevant suite substituted. Run `uv run pytest -n 4 --dist worksteal` for the backend pass.
 
 [Implementation rules](../../docs/platform/implementation.md#ticket-conventions) · [Isolated fixtures](../../docs/platform/testing.md#fixture-rules) · [Required suites and evidence](../../docs/platform/testing.md#finish-the-ticket)

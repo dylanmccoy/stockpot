@@ -284,6 +284,7 @@ export function RecipeFormat({
           Draft graph: traditional prose is shown.{" "}
           {onRepair ? (
             <a
+              className="repair-link"
               href="#engineering-actions"
               onClick={(e) => {
                 e.preventDefault();

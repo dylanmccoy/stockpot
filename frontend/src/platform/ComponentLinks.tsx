@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type InputHTMLAttributes,
+  type ReactNode,
 } from "react";
 import {
   request,
@@ -40,7 +41,7 @@ const FLAGS: Record<string, string> = {
   incompatible: "Unit does not match the yield",
 };
 // Above zero: a whole or decimal number, or a fraction of two of them.
-const AMOUNT =
+export const AMOUNT =
   "[0-9]*[1-9][0-9]*(\\.[0-9]+)?|[0-9]+\\.[0-9]*[1-9][0-9]*|[0-9]*[1-9][0-9]*/[0-9]*[1-9][0-9]*";
 export const yieldText = (output: Pick<RecipeOutput, "yield">) =>
   output.yield
@@ -49,12 +50,12 @@ export const yieldText = (output: Pick<RecipeOutput, "yield">) =>
 const temp = () => "temp:" + crypto.randomUUID();
 
 /** True while the sign-in that asked is still the current one. */
-function sessionGuard() {
+export function sessionGuard() {
   const token = sessionStorage.getItem("platform-token");
   return () => token === sessionStorage.getItem("platform-token");
 }
 
-function AmountInput(props: InputHTMLAttributes<HTMLInputElement>) {
+export function AmountInput(props: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       pattern={AMOUNT}
@@ -66,7 +67,9 @@ function AmountInput(props: InputHTMLAttributes<HTMLInputElement>) {
 }
 
 type Fail = (error: unknown) => void;
-function useFailure(onUnauthorized?: () => void): [string, Fail, () => void] {
+export function useFailure(
+  onUnauthorized?: () => void,
+): [string, Fail, () => void] {
   const [error, setError] = useState("");
   const signOut = useRef(onUnauthorized);
   signOut.current = onUnauthorized;
@@ -417,11 +420,14 @@ export function ComponentLinks({
   recipeId,
   onChange,
   onUnauthorized,
+  promote,
 }: {
   document: Document;
   recipeId?: string;
   onChange: (doc: Document) => void;
   onUnauthorized?: () => void;
+  /** The other way to get a linked recipe, offered beside linking a saved one. */
+  promote?: ReactNode;
 }) {
   const outputs = doc.outputs ?? [];
   const uses = doc.components ?? [];
@@ -646,6 +652,7 @@ export function ComponentLinks({
       >
         Link a saved recipe
       </button>
+      {promote}
       {picking === "new" && (
         <LinkPicker
           recipeId={recipeId}

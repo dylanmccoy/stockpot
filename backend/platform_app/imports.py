@@ -101,6 +101,30 @@ def read_import(connection, actor, import_id):
             "evidence": json.loads(run["evidence"])}
 
 
+def keep_bytes(connection, household, digest, compressed, size):
+    """Store household evidence once. A record naming the digest must commit with it."""
+    execute(connection, "INSERT OR IGNORE INTO source_blobs VALUES (:household, :digest, :blob, :size)",
+            household=household, digest=digest, blob=compressed, size=size)
+
+
+def stored_bytes(connection, household, digest):
+    row = one(connection, "SELECT compressed FROM source_blobs WHERE household_id = :household AND digest = :digest",
+              household=household, digest=digest)
+    return zlib.decompress(row["compressed"])
+
+
+def release_bytes(connection, household, digest):
+    """Delete evidence once neither a text source nor an image names it. Returns the remaining references."""
+    remaining = one(connection, """SELECT
+        (SELECT count(*) FROM import_sources WHERE household_id = :household AND digest = :digest)
+        + (SELECT count(*) FROM image_sources WHERE household_id = :household AND digest = :digest) AS n""",
+        household=household, digest=digest)["n"]
+    if not remaining:
+        execute(connection, "DELETE FROM source_blobs WHERE household_id = :household AND digest = :digest",
+                household=household, digest=digest)
+    return remaining
+
+
 def extract_document(raw, media_type, origin, selected=0):
     """Deterministic extraction of one candidate, normalized as a reviewable draft."""
     document, evidence = extract_cards(raw, media_type, origin)
@@ -174,8 +198,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
                 raise HTTPException(409, {"message": "This source was imported before.", "matches": matches})
         source_id, import_id, revision = uid(), uid(), uid()
         timestamp = now().isoformat()
-        execute(connection, """INSERT OR IGNORE INTO source_blobs VALUES (:household, :digest, :blob, :size)""",
-                household=actor["household_id"], digest=digest, blob=compressed, size=len(raw))
+        keep_bytes(connection, actor["household_id"], digest, compressed, len(raw))
         execute(connection, """INSERT INTO import_sources VALUES
             (:id, :household, :digest, :origin, :method, 'utf-8', :media, :time, 'recipe-source')""",
                 id=source_id, household=actor["household_id"], digest=digest, origin=origin,
@@ -253,14 +276,12 @@ def list_imports(connection, actor):
 
 
 def source_bytes(connection, actor, import_id):
-    row = one(connection, """SELECT b.compressed FROM imports i
-        JOIN import_sources s ON s.id = i.source_id
-        JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
+    row = one(connection, """SELECT s.digest FROM imports i JOIN import_sources s ON s.id = i.source_id
         WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
         id=import_id, household=actor["household_id"])
     if not row:
         raise HTTPException(404, "Import not found")
-    return zlib.decompress(row["compressed"])
+    return stored_bytes(connection, actor["household_id"], row["digest"])
 
 
 def delete_import(engine, actor, import_id, key):
@@ -304,17 +325,8 @@ def delete_import(engine, actor, import_id, key):
                     source_id=source_id, household=actor["household_id"])
             source_deleted = True
 
-        remaining_blob_refs = one(
-            connection,
-            "SELECT count(*) AS n FROM import_sources WHERE household_id = :household AND digest = :digest",
-            household=actor["household_id"],
-            digest=digest,
-        )["n"]
-        blob_deleted = False
-        if remaining_blob_refs == 0:
-            execute(connection, "DELETE FROM source_blobs WHERE household_id = :household AND digest = :digest",
-                    household=actor["household_id"], digest=digest)
-            blob_deleted = True
+        remaining_blob_refs = release_bytes(connection, actor["household_id"], digest)
+        blob_deleted = remaining_blob_refs == 0
 
         record(connection, key, "import.deleted", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=now(),

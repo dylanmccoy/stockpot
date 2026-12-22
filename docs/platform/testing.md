@@ -86,6 +86,10 @@ def test_reopen_link(platform):
   `clock.advance(seconds)` as in [P20](../../backend/tests/test_platform_p20.py).
   The loopback queue closes at teardown.
 
+In browser tests press Enter with `pressEnter(control)` from
+[./keyboard](../../frontend/platform-e2e/keyboard.ts), never `control.press("Enter")`.
+A key press does not wait for a disabled button, so it is lost and the test fails later.
+
 In browser tests import `test` from [./fixtures](../../frontend/platform-e2e/fixtures.ts)
 and request `{ signedInPage: page }`. To set a phone viewport before registration,
 request `{ page }` and call `await register(page)` after resizing. Playwright
@@ -150,7 +154,7 @@ the web proxy and edits through `apiUrl`, checking that both reach the same API.
 
 | Scope | Working directory | Checks |
 | --- | --- | --- |
-| Backend code | `backend/` | `uv run ruff check`, `uv run pytest` |
+| Backend code | `backend/` | `uv run ruff check`, `uv run pytest -n 4 --dist worksteal` |
 | Frontend code | `frontend/` | `npm run typecheck`, `npm run lint`, `npm run test:run`, `npm run build` |
 | Platform UI or a changed journey | `frontend/` | `npx vite build --config vite.platform.config.ts` and `npx playwright test --config playwright.platform.config.ts` |
 | Shared API contract | Both | Run the affected client and server checks above, including the signed-in journey |

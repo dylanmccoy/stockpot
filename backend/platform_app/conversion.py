@@ -317,6 +317,12 @@ def _provenance(connection, actor, recipe):
     if origin:
         provenance.update(source_import_id=origin["id"], import_method=origin["method"],
                           origin=origin["origin"], captured_at=origin["captured_at"])
+    image = one(connection, """SELECT s.id AS source_image_id, s.origin, s.attribution, s.captured_at,
+        s.digest AS image_digest, t.id AS transcript_id, s.approved_version AS transcript_version, s.approved_revision
+        FROM image_sources s JOIN image_transcripts t ON t.source_id = s.id
+        WHERE s.recipe_id = :id AND s.household_id = :household""", id=recipe["id"], household=actor["household_id"])
+    if image:
+        provenance.update(image, import_method="image")
     return provenance
 
 

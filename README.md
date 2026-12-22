@@ -35,7 +35,7 @@ The per-app commands below still work directly if you prefer them.
 cd backend
 uv sync                                 # install deps into .venv
 uv run uvicorn app.main:app --reload    # http://localhost:8000  (interactive docs at /docs)
-uv run pytest                           # run tests
+uv run pytest -n 4 --dist worksteal     # run tests, 4 workers
 uv run pylint app scripts tests         # Google Python Style lint
 ```
 
@@ -61,7 +61,7 @@ npm test           # vitest (watch);  npm run test:run for one-shot
 
 Run the backend and frontend in separate terminals during development. The
 frontend is wired against the real backend at runtime (no mock layer; MSW is
-test-only, per `frontend/AGENTS.md`) for auth, recipes, inventory,
+test-only, per `docs/frontend/v1-map.md`) for auth, recipes, inventory,
 availability, cook + history, and grocery lists.
 
 **Current frontend limitation:** there is no screen for
@@ -75,7 +75,7 @@ matching the backend defaulting to registration-closed.
 `.github/workflows/ci.yml` runs on every push to `main` and every pull
 request, as parallel jobs:
 
-- **backend** — `uv run pytest`.
+- **backend** — `uv run pytest -n 4 --dist worksteal`.
 - **frontend** — `npm run lint`, `npm run test:run`, `npm run build`.
 - **integration** — `npm run test:integration`.
   - The real-backend Playwright suite: real SPA + real FastAPI process through

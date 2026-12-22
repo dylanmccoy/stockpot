@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
+import { pressEnter } from "./keyboard";
 
 const shots = process.env.E02A2_SHOTS;
 
@@ -162,24 +163,24 @@ async function signUp(page: Page, name: string) {
   await page.getByLabel("Username").fill(name);
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   return page.evaluate(() => sessionStorage.getItem("platform-token"));
 }
 
 async function openEngineering(page: Page, title = "Carbonara") {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: title }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: title }));
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Engineering", exact: true }),
   ).toBeEnabled();
-  await page
-    .getByRole("button", { name: "Engineering", exact: true })
-    .press("Enter");
+  await pressEnter(
+    page.getByRole("button", { name: "Engineering", exact: true }),
+  );
   await expect(page.getByRole("group", { name: "Layout" })).toBeVisible();
 }
 
@@ -197,10 +198,10 @@ async function createCarbonara(
 }
 
 async function saveScale2(page: Page) {
-  await page.getByRole("button", { name: "Open cooking plan" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   const panel = page.getByRole("region", { name: "Cooking plan" });
   await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
-  await page.getByRole("button", { name: "Save cooking plan" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
 }
 
@@ -250,7 +251,7 @@ test.describe("phone", () => {
       name: "[A] from Boil spaghetti",
     });
     expect(await inViewport(destination, page)).toBe(false);
-    await source.press("Enter");
+    await pressEnter(source);
     await expect(destination).toBeFocused();
     expect(await inViewport(destination, page)).toBe(true);
     await expect(destination).toHaveAttribute("aria-current", "true");
@@ -267,7 +268,7 @@ test.describe("phone", () => {
         path: `${shots}/phone-vertical-trace.png`,
         fullPage: true,
       });
-    await destination.press("Enter");
+    await pressEnter(destination);
     await expect(source).toBeFocused();
     expect(await inViewport(source, page)).toBe(true);
     if (shots)
@@ -465,9 +466,7 @@ test.describe("phone", () => {
     await panel
       .getByLabel("Boil the spaghetti. Reserve pasta water [A].")
       .check();
-    await page
-      .getByRole("button", { name: "Save cooking plan" })
-      .press("Enter");
+    await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
     await expect(page.getByText("Cooking plan saved.")).toBeVisible();
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     await page
@@ -517,9 +516,9 @@ test.describe("phone", () => {
       headers: { Authorization: "Bearer " + token },
     });
     expect((await after.json()).revision_id).toBe(recipe.revision_id);
-    await page
-      .getByRole("button", { name: "Create or open grocery draft" })
-      .press("Enter");
+    await pressEnter(
+      page.getByRole("button", { name: "Create or open grocery draft" }),
+    );
     const draft = page.getByLabel("Grocery draft");
     await expect(draft).toBeVisible();
     await expect(draft).not.toContainText("Pasta water");
@@ -607,9 +606,7 @@ test("desktop vertical override shows every action with inputs", async ({
   await createCarbonara(request, token, "e02a2-desktop");
   await openEngineering(page);
   await expect(page.getByRole("table")).toBeVisible();
-  await page
-    .getByRole("button", { name: "Vertical", exact: true })
-    .press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Vertical", exact: true }));
   const region = page.getByRole("region", { name: "Vertical stages" });
   await expect(region).toBeVisible();
   for (const label of [
@@ -738,7 +735,7 @@ test("rest instructions and waiting survive layout switches", async ({
       path: `${shots}/phone-rest-vertical.png`,
       fullPage: true,
     });
-  await page.getByRole("button", { name: "Table", exact: true }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Table", exact: true }));
   const table = page.getByRole("table");
   await expect(table).toContainText("Rest batter 5 minutes.");
   await expect(page.locator(".engineering-idle")).toHaveCount(3);

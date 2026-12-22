@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push to a pull request cancels its older run. Every push to main finishes.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -20,7 +25,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check
       - run: uv run python -m scripts.platform_tickets
-      - run: uv run pytest
+      - run: uv run pytest -n 4 --dist worksteal
 
   frontend:
     runs-on: ubuntu-latest
@@ -174,3 +179,10 @@ jobs:
         working-directory: frontend
       - run: npx playwright test --config playwright.platform.config.ts
         working-directory: frontend
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-browser-traces
+          path: frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
