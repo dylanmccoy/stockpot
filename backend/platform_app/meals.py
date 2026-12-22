@@ -6,13 +6,14 @@ from typing import Annotated
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints
 
+from platform_app import operations
 from platform_app.catalog import visible
 from platform_app.components import identify
 from platform_app.cook_plan import Selection, choice_label, factor, requirements, resolve_plan
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
-from platform_app.recipes import StrictModel, run_operation
+from platform_app.recipes import StrictModel
 
 Identity = Annotated[str, Field(min_length=1, max_length=128)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
@@ -194,8 +195,7 @@ def create(engine, actor, payload):
         meal = _planned(payload, uid(), [])
         check_links(connection, actor, payload)
         return _write(connection, actor, payload.operation_id, meal, None)
-    return run_operation(engine, actor, payload.operation_id, "meal.create",
-                         payload.model_dump(exclude={"operation_id"}), mutate)
+    return operations.run(engine, actor, payload.operation_id, "meal.create", operations.sent(payload), mutate)
 
 
 def replace(engine, actor, identity, payload):
@@ -208,5 +208,5 @@ def replace(engine, actor, identity, payload):
         meal = _planned(payload, identity, previous["dishes"])
         check_links(connection, actor, payload)
         return _write(connection, actor, payload.operation_id, {**meal, "version": previous["version"]}, previous)
-    return run_operation(engine, actor, payload.operation_id, "meal.save",
-                         {"meal_id": identity, **payload.model_dump(exclude={"operation_id"})}, mutate)
+    return operations.run(engine, actor, payload.operation_id, "meal.save",
+                          operations.sent(payload, meal_id=identity), mutate)

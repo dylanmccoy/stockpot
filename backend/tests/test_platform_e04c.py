@@ -6,6 +6,7 @@ import hashlib
 import pytest
 
 from platform_app.persistence import encode
+from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import (discard_success, fail_after_write, installation, platform,  # noqa: F401
                                      race_writes, recipe, restore_backup)
 from tests.test_platform_e04b import (batches, choice_events, confirm, edit, line, plan_url, preview,
@@ -691,12 +692,12 @@ def test_sourcing_survives_reopen_restart_and_restore(tmp_path):
 def test_old_receipts_and_lost_replies_replay(platform):
     client = platform.register()
     food_id, red, dinner, filling, top, choices = confirmed(client)
-    # A save made before sourcing existed hashed only E04B's six choice fields.
+    # A client from before sourcing existed sends only E04B's six choice fields.
     old_choices = [{**chosen(filling, red), "separate": False, "selections": {}, "measurement_context": ""}]
     body = {"operation_id": "old", "revision_id": dinner["revision_id"], "version": 0, "scale": "1",
             "selections": {}, "checked": None, "component_choices": old_choices}
-    fingerprint = hashlib.sha256(encode(["cook_plan.save", dinner["id"], {
-        key: value for key, value in body.items() if key != "checked"}]).encode()).hexdigest()
+    fingerprint = fixtures.receipt_hash("cook_plan.save", {
+        key: value for key, value in body.items() if key != "operation_id"}, recipe_id=dinner["id"])
     first = client.put(plan_url(dinner), json=body)
     assert first.status_code == 200, first.text
     assert rows(platform, "SELECT payload_hash FROM operations WHERE operation_id='old'") == [(fingerprint,)]

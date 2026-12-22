@@ -6,7 +6,6 @@ layout is a sparse override of one recipe's rows and stage widths.
 Reads are side-effect free. Writes use the shared operation receipt, so an identical
 retry replays the first response and a changed payload under the same key conflicts.
 """
-import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Annotated, Literal
@@ -14,10 +13,11 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
-from platform_app.database import one, write_transaction
+from platform_app import operations
+from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.recipes import lookup_operation, read_recipe, run_operation
+from platform_app.recipes import read_recipe
 
 ViewFormat = Literal["traditional", "engineering"]
 
@@ -53,11 +53,8 @@ def save_view(engine, actor, payload: RecipeViewWrite):
         raise HTTPException(422, "Choose a default format or a recipe override")
     if payload.recipe_id is None and payload.recipe_format is not None:
         raise HTTPException(422, "A recipe format requires a recipe_id")
-    fingerprint = hashlib.sha256(encode(["recipe_view", payload.model_dump(exclude={"operation_id"}, exclude_unset=True)]).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if prior is not None:
-            return prior
+
+    def change(connection):
         recipe = read_recipe(connection, actor, payload.recipe_id) if payload.recipe_id is not None else None
         row = one(connection, "SELECT version, format FROM recipe_view_preferences WHERE user_id = :actor",
                   actor=actor["id"])
@@ -96,11 +93,9 @@ def save_view(engine, actor, payload: RecipeViewWrite):
             VALUES (:actor, :version, :format)
             ON CONFLICT(user_id) DO UPDATE SET version = excluded.version, format = excluded.format""",
             actor=actor["id"], version=payload.version + 1, format=default)
-        result = read_view(connection, actor, payload.recipe_id)
-        execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :operation, :hash, :response)""", actor=actor["id"], operation=payload.operation_id,
-            hash=fingerprint, response=encode(result))
-        return result
+        return read_view(connection, actor, payload.recipe_id)
+
+    return operations.run(engine, actor, payload.operation_id, "recipe_view", operations.sent(payload), change)
 
 
 # Allowed values of each kitchen setting, the default first.
@@ -160,7 +155,7 @@ def save_kitchen_view(engine, actor, payload: KitchenViewWrite):
                 result=_text(data[name]), choice="deliberate"))
         return read_kitchen_view(connection, actor)
 
-    return run_operation(engine, actor, payload.operation_id, "kitchen_view", data, mutate)
+    return operations.run(engine, actor, payload.operation_id, "kitchen_view", operations.sent(payload), mutate)
 
 
 def _text(value):
@@ -240,4 +235,4 @@ def save_diagram_layout(engine, actor, payload: DiagramLayoutWrite):
                 result="custom" if data[part] else "automatic", choice="deliberate"))
         return read_diagram_layout(connection, actor, payload.recipe_id)
 
-    return run_operation(engine, actor, payload.operation_id, "diagram_layout", data, mutate)
+    return operations.run(engine, actor, payload.operation_id, "diagram_layout", operations.sent(payload), mutate)

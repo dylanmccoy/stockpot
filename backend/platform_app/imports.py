@@ -15,7 +15,7 @@ from platform_app.database import one, write_transaction
 from platform_app import components as component_links
 from platform_app.observations import Observation, record
 from platform_app.stages import queue_new_import, stop_import
-from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, save_recipe, uid
+from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, uid, write_recipe
 
 
 class Review(StrictModel):
@@ -60,6 +60,9 @@ def operation(engine, actor, key, payload, action):
         raise HTTPException(422, "A valid operation key is required")
     fingerprint = hashlib.sha256(encode(payload).encode()).hexdigest()
     with write_transaction(engine) as connection:
+        if one(connection, "SELECT 1 FROM operations WHERE actor_id = :actor AND operation_id = :key",
+               actor=actor["id"], key=key):
+            raise HTTPException(409, "Operation key was used for different input")
         prior = one(connection, """SELECT payload_hash, response FROM import_operations
             WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
         if prior:
@@ -268,8 +271,7 @@ def review(engine, actor, import_id, payload, kind):
             # The recipe, decision and observation commit together under the same write lock.
             # Saved recipes own fresh line identities. The reviewed snapshot remains immutable.
             document = Document.model_validate(fresh_copy(current["document"]))
-            saved = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
-                                                   document=document), connection=connection)
+            saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id, document=document))
             execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
                     recipe=saved["id"], id=import_id)
             record(connection, payload.operation_id, "import.approved", Observation(

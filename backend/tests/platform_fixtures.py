@@ -2,6 +2,8 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
+import hashlib
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event
@@ -60,6 +62,13 @@ def temporary_platform(tmp_path):
     with TemporaryDirectory(dir=tmp_path) as directory:
         with installation(Path(directory) / "platform.sqlite") as instance:
             yield instance
+
+
+def receipt_hash(action, fields, **target):
+    """The stored hash of a request that sent only `fields`. Independent of the app's models and encoder."""
+    request = [action, {"target": target, "fields": fields}]
+    return hashlib.sha256(json.dumps(request, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def recipe(client, operation="create", document=None):

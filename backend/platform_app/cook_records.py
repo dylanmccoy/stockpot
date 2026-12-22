@@ -1,18 +1,16 @@
 """Pinned cook reviews and atomic, retry-safe stock deductions."""
 from datetime import datetime, timezone
 from fractions import Fraction
-import hashlib
 import json
 import re
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import cook_plan, stock
+from platform_app import cook_plan, operations, stock
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
-from platform_app.recipes import lookup_operation
 
 
 class Strict(BaseModel):
@@ -46,16 +44,8 @@ class Complete(Strict):
     feedback: str = Field(default="", max_length=4000)
 
 
-def fingerprint(action, value):
-    return hashlib.sha256(encode([action, value]).encode()).hexdigest()
-
-
 def review(engine, actor, recipe_id, payload):
-    digest = fingerprint("cook.review", [recipe_id, payload.model_dump()])
-    with write_transaction(engine) as c:
-        prior = lookup_operation(c, actor, payload.operation_id, digest)
-        if prior is not None:
-            return prior
+    def change(c):
         if cook_plan.read_recipe(c, actor, recipe_id).get("archived"):
             raise HTTPException(409, "Restore the recipe before reviewing a new cook")
         plan = cook_plan.read_plan(c, actor, recipe_id)
@@ -78,8 +68,10 @@ def review(engine, actor, recipe_id, payload):
             VALUES (:id,:actor,:household,:recipe,:revision,:snapshot)""",
             id=identity, actor=actor["id"], household=actor["household_id"], recipe=recipe_id,
             revision=plan["revision_id"], snapshot=encode({"plan": plan, "review": result}))
-        cook_plan.remember(c, actor, payload.operation_id, digest, recipe_id, result)
         return result
+
+    return operations.run(engine, actor, payload.operation_id, "cook.review",
+                          operations.sent(payload, recipe_id=recipe_id), change)
 
 
 def quantity(value):
@@ -95,11 +87,7 @@ def quantity(value):
 
 
 def complete(engine, actor, payload):
-    digest = fingerprint("cook.complete", payload.model_dump())
-    with write_transaction(engine) as c:
-        prior = lookup_operation(c, actor, payload.operation_id, digest)
-        if prior is not None:
-            return prior
+    def change(c):
         review = one(c, "SELECT * FROM cook_reviews WHERE id=:id AND actor_id=:actor AND household_id=:h",
                      id=payload.review_id, actor=actor["id"], h=actor["household_id"])
         if not review:
@@ -209,8 +197,10 @@ def complete(engine, actor, payload):
         record(c, payload.operation_id, "cook.complete", Observation(actor_id=actor["id"],
             household_id=actor["household_id"], time=datetime.now(timezone.utc), action="cook.complete",
             source=review["recipe_id"], revision=review["revision_id"], result=encode(result), choice="deliberate"))
-        cook_plan.remember(c, actor, payload.operation_id, digest, review["recipe_id"], result)
         return result
+
+    return operations.run(engine, actor, payload.operation_id, "cook.complete",
+                          operations.sent(payload), change)
 
 
 def history(c, actor, recipe_id):

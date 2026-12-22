@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import import_decisions, import_limits, selection
+from platform_app import import_decisions, import_limits, operations, selection
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -272,8 +272,7 @@ def _extend(connection, actor, import_id, payload, planned, fingerprint):
 
 
 def request_check(engine, actor, import_id, payload, provider):
-    if payload.operation_id.startswith("internal:"):
-        raise HTTPException(422, "Reserved operation key")
+    operations.client_key(payload.operation_id)
     fingerprint = hashlib.sha256(encode([import_id, payload.after, payload.task, payload.continue_,
                                          payload.budget]).encode()).hexdigest()
     with write_transaction(engine) as connection:

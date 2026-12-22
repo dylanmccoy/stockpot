@@ -13,16 +13,16 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import conversion_jobs
+from platform_app import conversion_jobs, operations
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
 from platform_app.conversion_transfer import merge, placed
-from platform_app.database import one, read_transaction, write_transaction
+from platform_app.database import one, read_transaction
 from platform_app.engineering import resolved_inputs, validate_graph
 from platform_app.ingredient_parser import interpret
 from platform_app.interchange import unlinked_uses
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, canonical_document, encode, execute,
-    lookup_operation, normalize, persist_document, read_recipe, uid)
+    normalize, persist_document, read_recipe, uid)
 
 ENGINEERING_VERSION = "engineering-exchange/1"
 
@@ -388,26 +388,6 @@ def listing(connection, actor, recipe_id):
     return [read(connection, actor, identity) for identity in ids]
 
 
-def _retryable(engine, actor, payload, identity, action):
-    """Replay an identical request before looking at any version."""
-    if payload.operation_id.startswith("internal:"):
-        raise HTTPException(422, "Reserved operation key")
-    # A field added later stays out when unsent, so receipts written without it still replay.
-    later = ("exchange_id", "response_digest", "resolutions", "drafted_from")
-    unsent = {name for name in later if getattr(payload, name, None) is None}
-    fields = payload.model_dump(exclude={"operation_id"} | unsent)
-    fingerprint = hashlib.sha256(encode([*identity, fields]).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if cached is not None:
-            return cached
-        result = action(connection)
-        execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :operation, :hash, :response)""",
-            actor=actor["id"], operation=payload.operation_id, hash=fingerprint, response=encode(result))
-        return result
-
-
 def _observe(connection, actor, operation_id, name, conversion_id, revision):
     record(connection, operation_id, "conversion." + name, Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
@@ -497,7 +477,8 @@ def create(engine, actor, recipe_id, payload):
             passages=passages, source=recipe["document"], exchange_id=exchange["id"] if exchange else None)
         _observe(connection, actor, payload.operation_id, "opened", conversion_id, recipe["revision_id"])
         return read(connection, actor, conversion_id)
-    return _retryable(engine, actor, payload, ["conversion.create", recipe_id], action)
+    return operations.run(engine, actor, payload.operation_id, "conversion.create",
+                          operations.sent(payload, recipe_id=recipe_id), action)
 
 
 def _open_row(connection, actor, conversion_id, version):
@@ -539,7 +520,8 @@ def change(engine, actor, conversion_id, payload):
                 now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
             _observe(connection, actor, payload.operation_id, "corrected", conversion_id, row["base_revision"])
         return read(connection, actor, conversion_id)
-    return _retryable(engine, actor, payload, ["conversion.change", conversion_id], action)
+    return operations.run(engine, actor, payload.operation_id, "conversion.change",
+                          operations.sent(payload, conversion_id=conversion_id), action)
 
 
 def _transfer(connection, actor, conversion_id, payload):
@@ -590,7 +572,8 @@ def transfer(engine, actor, conversion_id, payload):
             passages=passages, source=recipe["document"], origin=row["id"], conflicts=conflicts)
         _observe(connection, actor, payload.operation_id, "transferred", identity, recipe["revision_id"])
         return read(connection, actor, identity)
-    return _retryable(engine, actor, payload, ["conversion.transfer", conversion_id], action)
+    return operations.run(engine, actor, payload.operation_id, "conversion.transfer",
+                          operations.sent(payload, conversion_id=conversion_id), action)
 
 
 def _close_exchange(connection, actor, operation_id, row, state, applied):
@@ -625,7 +608,7 @@ def decide(engine, actor, conversion_id, payload):
                 raise HTTPException(422, {"message": problems[0], "blockers": problems})
             saved = persist_document(connection, actor, recipe["id"], recipe,
                 normalize(Document.model_validate(document), recipe["document"]),
-                payload.operation_id, "", action="recipe.conversion_approved", record_operation=False)
+                payload.operation_id, action="recipe.conversion_approved")
             applied = saved["revision_id"]
         state = {"approve": "approved", "reject": "rejected", "cancel": "cancelled"}[payload.decision]
         execute(connection, """UPDATE conversions SET state = :state, applied_revision = :applied,
@@ -636,4 +619,5 @@ def decide(engine, actor, conversion_id, payload):
         if row["exchange_id"]:
             _close_exchange(connection, actor, payload.operation_id, row, state, applied)
         return read(connection, actor, conversion_id)
-    return _retryable(engine, actor, payload, ["conversion.decide", conversion_id], action)
+    return operations.run(engine, actor, payload.operation_id, "conversion.decide",
+                          operations.sent(payload, conversion_id=conversion_id), action)

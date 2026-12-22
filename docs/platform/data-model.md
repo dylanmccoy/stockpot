@@ -25,7 +25,7 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `sessions` | — | `main.py` | Expiring login token hash → user |
 | `recipes` | — | `recipes.py` | Household head, archive state and fork source revision |
 | `revisions` | — | `recipes.py` | Immutable numbered document, parent, author and reason |
-| `operations` | — | `recipes.py` | Shared save and feature receipts |
+| `operations` | — | `operations.py` | Shared save and feature receipts |
 | `observations` | — | `observations.py` | Versioned event per actor, operation and effect key |
 | `purge_authorizations` | — | `history.py` | Temporary revision deletion gate |
 | `lifecycle_operations` | — | `history.py` | Archive, restore, fork and removal receipts |

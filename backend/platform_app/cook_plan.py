@@ -1,7 +1,6 @@
 """Personal, revision-pinned cooking choices. Planning never changes stock or recipes."""
 from datetime import datetime, timezone
 from fractions import Fraction
-import hashlib
 import json
 import re
 import secrets
@@ -10,13 +9,13 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from platform_app import component_batches, prepared_stock
-from platform_app.database import one, write_transaction
+from platform_app import component_batches, operations, prepared_stock
+from platform_app.database import one
 from platform_app.engineering import normalize_quantity, resolved_inputs
 from platform_app.measurements import convert_amount, scale_factor
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.recipes import lookup_operation, read_recipe
+from platform_app.recipes import read_recipe
 
 
 class Strict(BaseModel):
@@ -447,18 +446,7 @@ def preview_plan(connection, actor, recipe_id, payload):
 
 
 def save_plan(engine, actor, recipe_id, payload):
-    data_for_hash = payload.model_dump()
-    if payload.component_choices is not None:
-        data_for_hash["component_choices"] = [choice.data() for choice in payload.component_choices]
-    # Saves from before a field existed must keep their fingerprint.
-    for name in ("checked", "component_choices"):
-        if data_for_hash[name] is None:
-            data_for_hash.pop(name)
-    fingerprint = hashlib.sha256(encode(["cook_plan.save", recipe_id, data_for_hash]).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if prior is not None:
-            return prior
+    def change(connection):
         current = read_recipe(connection, actor, recipe_id)
         if current.get("archived"):
             raise HTTPException(409, "Restore the recipe before changing its plan")
@@ -524,10 +512,11 @@ def save_plan(engine, actor, recipe_id, payload):
                     "substitute": selection["substitute"], "substitution_factor": selection["substitution_factor"],
                     "stock": req["stock"], "stock_food_id": selection["stock_food_id"],
                     "available_foods": available_foods}), choice="deliberate"))
-        response = {"id": recipe_id, "version": version, "revision_id": payload.revision_id, "checked": checked, "checklist": progress_lines(document),
-                    "current_revision": current["revision_id"], **result}
-        remember(connection, actor, payload.operation_id, fingerprint, recipe_id, response)
-        return response
+        return {"id": recipe_id, "version": version, "revision_id": payload.revision_id, "checked": checked, "checklist": progress_lines(document),
+                "current_revision": current["revision_id"], **result}
+
+    return operations.run(engine, actor, payload.operation_id, "cook_plan.save",
+                          operations.sent(payload, recipe_id=recipe_id), change)
 
 
 def record_component_choices(connection, actor, recipe_id, payload, document, before, after):
@@ -543,18 +532,8 @@ def record_component_choices(connection, actor, recipe_id, payload, document, be
                 context={"path": encode(list(path))}, choice="deliberate"))
 
 
-def remember(connection, actor, operation, fingerprint, recipe_id, response):
-    execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-        VALUES (:actor, :operation, :hash, :response)""", actor=actor["id"], operation=operation,
-        hash=fingerprint, response=encode({"id": recipe_id, **response}))
-
-
 def delete_plan(engine, actor, recipe_id, payload):
-    fingerprint = hashlib.sha256(encode(["cook_plan.delete", recipe_id, payload.model_dump()]).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if prior is not None:
-            return prior
+    def change(connection):
         read_recipe(connection, actor, recipe_id)
         row = one(connection, "SELECT version FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
                   actor=actor["id"], recipe=recipe_id)
@@ -562,7 +541,8 @@ def delete_plan(engine, actor, recipe_id, payload):
             raise HTTPException(409, "Plan changed. Reload before discarding.")
         execute(connection, "DELETE FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
                 actor=actor["id"], recipe=recipe_id)
-        result = {"id": recipe_id, "deleted": True}
-        remember(connection, actor, payload.operation_id, fingerprint, recipe_id, result)
-        return result
+        return {"id": recipe_id, "deleted": True}
+
+    return operations.run(engine, actor, payload.operation_id, "cook_plan.delete",
+                          operations.sent(payload, recipe_id=recipe_id), change)
 

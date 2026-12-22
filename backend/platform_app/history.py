@@ -12,7 +12,7 @@ from pydantic import Field
 from platform_app import components, conversion_jobs, food_resolution, meals
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
-from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, save_recipe, uid
+from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
 
 
 class Action(StrictModel):
@@ -246,17 +246,17 @@ def operation(engine, actor, recipe_id, action, payload):
                     archived=int(action == "archive"), id=recipe_id)
             result = read_recipe(connection, actor, recipe_id)
         elif action == "restore":
-            result = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
-                base_revision=payload.base_revision, document=Document(title="Restore")),
-                recipe_id, connection=connection, restore_revision=payload.revision_id, reason=payload.reason)
+            result = write_recipe(connection, actor, Save(operation_id=payload.operation_id,
+                base_revision=payload.base_revision, document=Document(title="Restore"), reason=payload.reason),
+                recipe_id, restore_revision=payload.revision_id)
         elif action == "fork":
             if current.get("archived"):
                 raise HTTPException(409, "Restore the archived recipe before forking")
             target = promote_group_labels(revision(connection, recipe_id, payload.revision_id)["document"])
             target["title"] = payload.title or target["title"][:290] + " (variant)"
             reidentify(target, temp_id=lambda: "temp:" + uid(), graph_id=uid)
-            result = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
-                document=Document.model_validate(target), reason=payload.reason), connection=connection, copied=True)
+            result = write_recipe(connection, actor, Save(operation_id=payload.operation_id,
+                document=Document.model_validate(target), reason=payload.reason), copied=True)
             execute(connection, "UPDATE recipes SET source_revision_id = :source WHERE id = :id",
                     source=payload.revision_id, id=result["id"])
             result = read_recipe(connection, actor, result["id"])

@@ -92,13 +92,12 @@ def seed_original_receipts(instance):
     old_pref = {**GRAMS, "food": "Café flour"}
     with instance.app.state.engine.begin() as db:
         actor = db.exec_driver_sql("SELECT id FROM users WHERE username='alice'").scalar_one()
-        for action, op, result in (("measurement.evidence", "original-e", old_evidence),
-                                    ("measurement.accounting", "original-a", old_pref)):
-            fields = {k: v for k, v in result.items() if k not in ("id", "version")}
-            encoded = json.dumps({"action": action, **fields}, ensure_ascii=False,
-                                 sort_keys=True, separators=(",", ":")).encode("utf-8")
+        for action, op, sent, result in (
+                ("measurement.evidence", "original-e", {**MEASURE, "source": "café scale"}, old_evidence),
+                ("measurement.accounting", "original-a", {**PREF, "food": "Café flour"}, old_pref)):
+            fields = {k: v for k, v in sent.items() if k != "operation_id"}
             db.exec_driver_sql("INSERT INTO operations (actor_id,operation_id,payload_hash,response) "
-                               "VALUES (?,?,?,?)", (actor, op, hashlib.sha256(encoded).hexdigest(),
+                               "VALUES (?,?,?,?)", (actor, op, fixtures.receipt_hash(action, fields),
                                                    json.dumps(result, ensure_ascii=False, sort_keys=True,
                                                               separators=(",", ":"))))
     return [(EVIDENCE, {**MEASURE, "source": "café scale", "operation_id": "original-e"}, old_evidence),

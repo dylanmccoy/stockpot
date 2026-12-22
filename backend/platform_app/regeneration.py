@@ -10,12 +10,12 @@ from typing import Literal
 from fastapi import Depends, HTTPException
 from pydantic import Field
 
-from platform_app import cards, import_decisions, refresh, stages
+from platform_app import cards, import_decisions, operations, refresh, stages
 from platform_app.database import one, read_transaction
 from platform_app.imports import (add_import, extract_document, normalized_candidate, now, read_import,
                                   source_bytes)
 from platform_app.observations import Observation, record
-from platform_app.recipes import StrictModel, read_recipe, run_operation
+from platform_app.recipes import StrictModel, read_recipe
 
 EXTRACTION = "extraction"
 # Two cards are the same recipe when their titles match or half of their wording does.
@@ -200,13 +200,11 @@ def preview(engine, actor, import_id, payload, provider):
 
 
 def submit(engine, actor, import_id, payload, provider):
-    if payload.operation_id.startswith("internal:"):
-        raise HTTPException(422, "Reserved operation key")
+    request = operations.sent(payload, import_id=import_id)
     prepared = None
     with read_transaction(engine) as connection:
         read_import(connection, actor, import_id)  # A removed or foreign import replays nothing.
-        replay = one(connection, "SELECT 1 FROM operations WHERE actor_id = :actor AND operation_id = :key",
-                     actor=actor["id"], key=payload.operation_id)
+        replay = operations.prior(connection, actor, payload.operation_id, "regenerate", request)
         if not replay and payload.stage == EXTRACTION:
             view, context = _inspect(connection, actor, import_id, payload.revision, payload.stage, provider)
             _require_current(view, payload)
@@ -225,8 +223,7 @@ def submit(engine, actor, import_id, payload, provider):
         return {"import_id": import_id, "stage": payload.stage, "outcome": "queued", "run_id": run_id,
                 "proposal_import_id": None}
 
-    result = run_operation(engine, actor, payload.operation_id, "regenerate",
-                           {"import_id": import_id, **payload.model_dump(exclude={"operation_id"})}, mutate)
+    result = operations.run(engine, actor, payload.operation_id, "regenerate", request, mutate)
     if result["proposal_import_id"]:
         with read_transaction(engine) as connection:
             read_import(connection, actor, result["proposal_import_id"])

@@ -812,9 +812,9 @@ def test_a_save_without_drafted_from_keeps_its_receipt_fingerprint(bench):
     review = bench.open()
     body = {"operation_id": "save-once", "version": 1, "document": review["document"]}
     assert bench.alice.patch(f"/api/conversions/{review['id']}", json=body).status_code == 200
-    dumped = Change.model_validate(body).model_dump(exclude={"operation_id", "resolutions", "drafted_from"})
     stored = bench.rows("SELECT payload_hash FROM operations WHERE operation_id = 'save-once'")[0]["payload_hash"]
-    assert stored == hashlib.sha256(encode(["conversion.change", review["id"], dumped]).encode()).hexdigest()
+    assert stored == fixtures.receipt_hash("conversion.change", {"version": 1, "document": review["document"]},
+                                           conversion_id=review["id"])
 
 
 def test_an_answer_that_cannot_be_combined_fails_and_changes_nothing(bench, monkeypatch):

@@ -344,16 +344,12 @@ def read_personal_units(connection, actor):
 
 
 def remember_personal_units(engine, actor, payload):
-    import hashlib
     from datetime import datetime, timezone
-    from platform_app.database import write_transaction
+    from platform_app import operations
     from platform_app.observations import Observation, record
-    from platform_app.recipes import encode, execute, lookup_operation
-    fingerprint = hashlib.sha256(encode({"action": "display.personal_units", "mode": payload.mode}).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        prior = lookup_operation(connection, actor, payload.operation_id, fingerprint)
-        if prior is not None:
-            return prior
+    from platform_app.recipes import execute
+
+    def change(connection):
         execute(connection, """INSERT INTO personal_display_preferences (user_id, mode)
             VALUES (:actor, :mode) ON CONFLICT(user_id) DO UPDATE SET mode = excluded.mode""",
             actor=actor["id"], mode=payload.mode)
@@ -362,10 +358,9 @@ def remember_personal_units(engine, actor, payload):
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action="display.personal_units", source="personal.units", revision=None,
             alternatives=["original", "metric", "us", "weight_first"], result=payload.mode, choice="deliberate"))
-        execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :operation, :hash, :response)""", actor=actor["id"], operation=payload.operation_id,
-            hash=fingerprint, response=encode(result))
         return result
+
+    return operations.run(engine, actor, payload.operation_id, "display.personal_units", operations.sent(payload), change)
 
 
 class TrustedEstimates(BaseModel):

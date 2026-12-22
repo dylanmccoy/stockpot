@@ -13,12 +13,13 @@ from fastapi import Depends, Header, HTTPException, Request, Response
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
+from platform_app import operations
 from platform_app.capture import check_secrets, extract
 from platform_app.database import one, read_transaction
 from platform_app.image_copy import MAX_UPLOAD_BYTES, ImageRefused, check_type, sanitize
 from platform_app.imports import keep_bytes, origin_url, release_bytes, stored_bytes
 from platform_app.observations import Observation, record
-from platform_app.recipes import Document, Save, StrictModel, execute, run_operation, save_recipe, uid
+from platform_app.recipes import Document, Save, StrictModel, execute, uid, write_recipe
 
 
 class Edit(StrictModel):
@@ -64,11 +65,6 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-def _own_key(operation_id):
-    if operation_id.startswith("internal:"):
-        raise HTTPException(422, "Reserved operation key")
-
-
 def _observe(connection, actor, operation_id, name, source_id, result, revision=None):
     record(connection, operation_id, "image." + name, Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=_now(), action="image." + name,
@@ -98,7 +94,7 @@ def capture(engine, actor, key, raw, media_type, attribution, origin):
         _observe(connection, actor, key, "captured", source_id, "review")
         return {"id": source_id, "transcript_id": transcript_id, "version": 1, "state": "review"}
     # The upload itself is the input. A decoder update may change the copy.
-    return run_operation(engine, actor, key, "image.capture", {
+    return operations.run(engine, actor, key, "image.capture", {
         "digest": hashlib.sha256(raw).hexdigest(), "media_type": media_type,
         "attribution": attribution, "origin": origin}, action)
 
@@ -165,8 +161,6 @@ def _current(connection, actor, source_id, version):
 
 
 def edit(engine, actor, source_id, payload):
-    _own_key(payload.operation_id)
-
     def action(connection):
         row = _current(connection, actor, source_id, payload.version)
         if row["state"] != "review":
@@ -183,14 +177,12 @@ def edit(engine, actor, source_id, payload):
                 actor=actor["id"], now=_now().isoformat(), source=source_id)
             _observe(connection, actor, payload.operation_id, "corrected", source_id, "correction")
         return {"id": row["transcript_id"], "source_id": source_id, "version": version}
-    return run_operation(engine, actor, payload.operation_id, "image.edit",
-                         {"source_id": source_id, "version": payload.version, "text": payload.text}, action)
+    return operations.run(engine, actor, payload.operation_id, "image.edit",
+                          operations.sent(payload, source_id=source_id), action)
 
 
 def approve(engine, actor, source_id, payload):
     """Save the transcript as one recipe and pin image, text version and revision to each other."""
-    _own_key(payload.operation_id)
-
     def action(connection):
         row = _current(connection, actor, source_id, payload.version)
         recipe_id, revision_id = row["recipe_id"], row["approved_revision"]
@@ -198,8 +190,8 @@ def approve(engine, actor, source_id, payload):
             if not row["text"].strip():
                 raise HTTPException(422, "Type the recipe before approving it.")
             read = reading(row["text"])
-            saved = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
-                document=Document.model_validate(read["document"])), connection=connection)
+            saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id,
+                document=Document.model_validate(read["document"])))
             recipe_id, revision_id = saved["id"], saved["revision_id"]
             execute(connection, """UPDATE image_sources SET state = 'approved', recipe_id = :recipe,
                 approved_revision = :revision, approved_version = :version, reading_rules = :rules WHERE id = :id""",
@@ -209,14 +201,12 @@ def approve(engine, actor, source_id, payload):
             raise _changed(row, "The recipe from this image was permanently removed.")
         return {"id": source_id, "state": "approved", "version": row["version"], "recipe_id": recipe_id,
                 "revision_id": revision_id}
-    return run_operation(engine, actor, payload.operation_id, "image.approve",
-                         {"source_id": source_id, "version": payload.version}, action)
+    return operations.run(engine, actor, payload.operation_id, "image.approve",
+                          operations.sent(payload, source_id=source_id), action)
 
 
 def remove(engine, actor, source_id, payload):
     """Reject a draft, or remove an image whose recipe is gone. Shared bytes stay while anything names them."""
-    _own_key(payload.operation_id)
-
     def action(connection):
         row = _current(connection, actor, source_id, payload.version)
         if row["recipe_id"] is not None:
@@ -227,8 +217,8 @@ def remove(engine, actor, source_id, payload):
         _observe(connection, actor, payload.operation_id, "rejected" if row["state"] == "review" else "removed",
                  source_id, "deleted_bytes" if deleted else "retained_shared_bytes")
         return {"id": source_id, "removed": True, "bytes_deleted": deleted}
-    return run_operation(engine, actor, payload.operation_id, "image.remove",
-                         {"source_id": source_id, "version": payload.version}, action)
+    return operations.run(engine, actor, payload.operation_id, "image.remove",
+                          operations.sent(payload, source_id=source_id), action)
 
 
 def install(app, authenticate, engine):

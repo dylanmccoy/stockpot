@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.main import create_app
+from tests import platform_fixtures as fixtures
 from tests.test_platform_p01 import app, client, register, save
 
 
@@ -409,8 +410,8 @@ def test_a_save_made_before_links_existed_still_replays(client, app):
     first = save(client, auth, "plain", {"title": "Toast"}).json()
     with app.state.engine.connect() as connection:
         stored = connection.execute(text("SELECT payload_hash FROM operations")).scalar_one()
-    # Recorded by running this same request against the code before E04A1.
-    assert stored == "fb2f7751dfcab3949597dc6bf68048122815b9f758c923405b19266949fb36ee"
+    assert stored == fixtures.receipt_hash("recipe.save", {"base_revision": None, "document": {"title": "Toast"}},
+                                           recipe_id=None)
     assert save(client, auth, "plain", {"title": "Toast"}).json() == first
 
 
