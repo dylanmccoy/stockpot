@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { Document } from "./api";
 import type { Conversion } from "./ConversionReview";
 import { usePanelRequest } from "./usePanelRequest";
+import { usePoll } from "./usePoll";
 import "./LocalConversionPanel.css";
 
 /** The review's latest request to the local queue, as the server reports it. */
@@ -59,7 +60,6 @@ type Availability = {
 
 const LIVE = ["queued", "sending", "submitted"];
 const STOPPABLE = [...LIVE, "uncertain", "needs_attention"];
-const POLL_MS = 3000;
 
 export function statusText(generation: Generation) {
   const reason = generation.reason ?? "";
@@ -156,29 +156,15 @@ export function LocalConversionPanel({
 }) {
   const [availability, setAvailability] = useState<Availability | null>(null);
   const { read, run, busy: testing, error } = usePanelRequest();
-  const polling = useRef(false);
-  const receive = useRef(onPolled);
-  receive.current = onPolled;
   const { local, generation, generated } = review;
   const open = review.state === "review";
   const live = !!generation && LIVE.includes(generation.state);
 
-  useEffect(() => {
-    if (!live) return;
-    const timer = setInterval(async () => {
-      if (polling.current) return;
-      polling.current = true;
-      try {
-        const next = await read<Conversion>("/conversions/" + review.id);
-        if (next) receive.current(next);
-      } catch {
-        // The next poll tries again, and the saved state is unchanged meanwhile.
-      } finally {
-        polling.current = false;
-      }
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [live, read, review.id]);
+  usePoll({
+    watch: live ? review.id : null,
+    ask: () => read<Conversion>("/conversions/" + review.id),
+    show: onPolled,
+  });
 
   const test = () =>
     run(async () => {

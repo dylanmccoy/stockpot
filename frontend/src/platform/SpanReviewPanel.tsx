@@ -4,6 +4,7 @@ import { sliceCodePoints } from "./codePoints";
 import type { Amount } from "./IngredientReview";
 import type { Convention, EvidenceInput } from "./measurementApi";
 import { isFinal, refusedDetail, usePanelRequest } from "./usePanelRequest";
+import { usePoll } from "./usePoll";
 import "./SpanReviewPanel.css";
 
 type Field =
@@ -73,7 +74,6 @@ const TASK = "measurement-spans";
 const DISCLOSURE =
   "Sends this line to the local AI queue on this computer, which may keep it.";
 const LIVE = ["queued", "sending", "submitted"];
-const POLL_MS = 3000;
 const FIELDS: Record<Field, string> = {
   quantity: "Amount",
   unit: "Unit",
@@ -378,26 +378,11 @@ export function SpanReviewPanel({
     setReviewed(false);
     setPreview(null);
   }, [viewId]);
-  useEffect(() => {
-    if (!live || !viewId) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const next = await read<SpanReview>("/food-proposals/" + viewId);
-        if (!active || !next) return;
-        setView(next.state === "open" ? next : null);
-      } catch {
-        // The last state stays on screen until the server answers again.
-      }
-      if (active) timer = setTimeout(poll, POLL_MS);
-    };
-    timer = setTimeout(poll, POLL_MS);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [live, read, viewId]);
+  usePoll({
+    watch: live && viewId ? viewId : null,
+    ask: () => read<SpanReview>("/food-proposals/" + viewId),
+    show: (next) => setView(next.state === "open" ? next : null),
+  });
 
   const reading = currentReading(line);
   const offered =
