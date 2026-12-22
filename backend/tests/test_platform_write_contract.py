@@ -424,6 +424,12 @@ def _(k):
             {"recipe_id": second["id"]})
 
 
+@sample("PUT /api/preferences/kitchen-view")
+def _(k):
+    return ({}, {"version": 0, "density": "compact", "text_size": 150, "theme": "dark", "monochrome": True},
+            {"density": "comfortable", "theme": "light", "text_size": 200})
+
+
 @sample("POST /api/preferences/display")
 def _(k):
     return {}, {"mode": "metric"}, {}

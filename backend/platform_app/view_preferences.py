@@ -8,12 +8,12 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.recipes import lookup_operation, read_recipe
+from platform_app.recipes import lookup_operation, read_recipe, run_operation
 
 ViewFormat = Literal["traditional", "engineering"]
 
@@ -97,3 +97,67 @@ def save_view(engine, actor, payload: RecipeViewWrite):
             VALUES (:actor, :operation, :hash, :response)""", actor=actor["id"], operation=payload.operation_id,
             hash=fingerprint, response=encode(result))
         return result
+
+
+# Allowed values of each kitchen setting, the default first.
+KITCHEN_CHOICES = {
+    "density": ("comfortable", "compact"),
+    "text_size": (100, 125, 150, 200),
+    "theme": ("light", "dark"),
+    "monochrome": (False, True),
+}
+
+
+class KitchenViewWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation_id: str = Field(min_length=1, max_length=128)
+    version: int = Field(ge=0)
+    density: Literal["comfortable", "compact"]
+    text_size: StrictInt
+    theme: Literal["light", "dark"]
+    monochrome: StrictBool
+
+    @field_validator("text_size")
+    @classmethod
+    def offered_size(cls, value):
+        if value not in KITCHEN_CHOICES["text_size"]:
+            raise ValueError("Choose a text size of 100, 125, 150 or 200")
+        return value
+
+
+def read_kitchen_view(connection, actor):
+    row = one(connection, """SELECT version, density, text_size, theme, monochrome
+        FROM kitchen_view_preferences WHERE user_id = :actor""", actor=actor["id"])
+    if not row:
+        return {"version": 0, **{name: choices[0] for name, choices in KITCHEN_CHOICES.items()}}
+    return {**row, "monochrome": bool(row["monochrome"])}
+
+
+def save_kitchen_view(engine, actor, payload: KitchenViewWrite):
+    data = payload.model_dump(exclude={"operation_id"})
+
+    def mutate(connection):
+        previous = read_kitchen_view(connection, actor)
+        if previous["version"] != payload.version:
+            raise HTTPException(409, "Kitchen settings changed. Reload before saving.")
+        execute(connection, """INSERT INTO kitchen_view_preferences
+            (user_id, version, density, text_size, theme, monochrome)
+            VALUES (:actor, :version, :density, :text_size, :theme, :monochrome)
+            ON CONFLICT(user_id) DO UPDATE SET version = excluded.version, density = excluded.density,
+                text_size = excluded.text_size, theme = excluded.theme, monochrome = excluded.monochrome""",
+            actor=actor["id"], **{**data, "version": payload.version + 1})
+        for name, choices in KITCHEN_CHOICES.items():
+            if data[name] == previous[name]:
+                continue
+            record(connection, payload.operation_id, "display.kitchen_view:" + name, Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+                action="display.kitchen_view", source="kitchen." + name, revision=None,
+                suggestion=_text(previous[name]), alternatives=[_text(value) for value in choices],
+                result=_text(data[name]), choice="deliberate"))
+        return read_kitchen_view(connection, actor)
+
+    return run_operation(engine, actor, payload.operation_id, "kitchen_view", data, mutate)
+
+
+def _text(value):
+    return str(value).lower() if isinstance(value, bool) else str(value)
