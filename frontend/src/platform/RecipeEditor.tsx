@@ -27,8 +27,22 @@ type Props = {
   onUnauthorized: () => void;
 };
 
-export function RecipeEditor({ recipe, document, latest, reason, busy, stored, promote,
-  onChange, onReason, onError, onKeepDraft, onSave, onCancel, onUnauthorized }: Props) {
+export function RecipeEditor({
+  recipe,
+  document,
+  latest,
+  reason,
+  busy,
+  stored,
+  promote,
+  onChange,
+  onReason,
+  onError,
+  onKeepDraft,
+  onSave,
+  onCancel,
+  onUnauthorized,
+}: Props) {
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [lines, setLines] = useState("");
 
@@ -45,8 +59,11 @@ export function RecipeEditor({ recipe, document, latest, reason, busy, stored, p
     });
   }
   function reviewBlocksChange() {
-    if (!window.document.querySelector("[data-ingredient-review-open]")) return false;
-    onError("Apply or cancel the open ingredient review before moving or removing lines.");
+    if (!window.document.querySelector("[data-ingredient-review-open]"))
+      return false;
+    onError(
+      "Apply or cancel the open ingredient review before moving or removing lines.",
+    );
     return true;
   }
   function move(field: "ingredients" | "steps", index: number, offset: number) {
@@ -73,33 +90,42 @@ export function RecipeEditor({ recipe, document, latest, reason, busy, stored, p
           required
           maxLength={300}
           value={document.title}
-          onChange={(e) =>
-            onChange({ ...document, title: e.target.value })
-          }
+          onChange={(e) => onChange({ ...document, title: e.target.value })}
         />
       </label>
-      <label>Source measurement convention<select value={document.convention ?? ""}
-        onChange={e => onChange({ ...document, convention: (e.target.value || null) as Document["convention"] })}>
-        <option value="">Unknown</option><option value="us_customary">US customary</option>
-        <option value="metric">Metric</option><option value="uk">UK imperial</option>
-      </select></label>
+      <label>
+        Source measurement convention
+        <select
+          value={document.convention ?? ""}
+          onChange={(e) =>
+            onChange({
+              ...document,
+              convention: (e.target.value || null) as Document["convention"],
+            })
+          }
+        >
+          <option value="">Unknown</option>
+          <option value="us_customary">US customary</option>
+          <option value="metric">Metric</option>
+          <option value="uk">UK imperial</option>
+        </select>
+      </label>
       {(["ingredients", "steps"] as const).map((field) => (
         <fieldset key={field}>
-          <legend>
-            {field === "ingredients" ? "Ingredients" : "Steps"}
-          </legend>
+          <legend>{field === "ingredients" ? "Ingredients" : "Steps"}</legend>
           {document[field].map((line, index) => (
             <div key={line.id ?? "new-" + index}>
               <label>
-                {field === "ingredients" ? "Ingredient" : "Step"}{" "}
-                {index + 1}
+                {field === "ingredients" ? "Ingredient" : "Step"} {index + 1}
                 <textarea
-                  id={field === "ingredients" ? "ingredient-edit-" + index : undefined}
+                  id={
+                    field === "ingredients"
+                      ? "ingredient-edit-" + index
+                      : undefined
+                  }
                   required
                   value={line.text}
-                  onChange={(e) =>
-                    changeLine(field, index, e.target.value)
-                  }
+                  onChange={(e) => changeLine(field, index, e.target.value)}
                 />
               </label>
               <label>
@@ -109,19 +135,24 @@ export function RecipeEditor({ recipe, document, latest, reason, busy, stored, p
                   maxLength={300}
                   onChange={(e) =>
                     onChange(
-                      updateLineGroup(
-                        document,
-                        field,
-                        index,
-                        e.target.value,
-                      ),
+                      updateLineGroup(document, field, index, e.target.value),
                     )
                   }
                 />
               </label>
-              {field === "ingredients" && <IngredientReview line={line} onApply={interpretation =>
-                onChange({ ...document, ingredients: document.ingredients.map((item, i) => i === index ? { ...item, interpretation } : item) })
-              } />}
+              {field === "ingredients" && (
+                <IngredientReview
+                  line={line}
+                  onApply={(interpretation) =>
+                    onChange({
+                      ...document,
+                      ingredients: document.ingredients.map((item, i) =>
+                        i === index ? { ...item, interpretation } : item,
+                      ),
+                    })
+                  }
+                />
+              )}
               <button
                 type="button"
                 disabled={index === 0}
@@ -142,19 +173,50 @@ export function RecipeEditor({ recipe, document, latest, reason, busy, stored, p
                   if (reviewBlocksChange()) return;
                   const removed = document[field][index].id;
                   const graph = document.engineering;
-                  const affected = graph?.actions.filter(a => field === "steps" ? a.step_id === removed
-                    : a.inputs.some(i => i.source === "ingredient" && i.source_id === removed)) ?? [];
-                  const allocations = affected.flatMap(a => a.inputs
-                    .filter(i => i.source === "ingredient" && (field === "steps" || i.source_id === removed))
-                    .map(i => a.label + " · " + (document.ingredients.find(l => l.id === i.source_id)?.text ?? "missing ingredient")));
-                  if (affected.length && !window.confirm("Affected actions: " + affected.map(a => a.label).join(", ")
-                    + (allocations.length ? "; allocations: " + allocations.join(", ") : "") + ". Keep as draft for repair?")) return;
+                  const affected =
+                    graph?.actions.filter((a) =>
+                      field === "steps"
+                        ? a.step_id === removed
+                        : a.inputs.some(
+                            (i) =>
+                              i.source === "ingredient" &&
+                              i.source_id === removed,
+                          ),
+                    ) ?? [];
+                  const allocations = affected.flatMap((a) =>
+                    a.inputs
+                      .filter(
+                        (i) =>
+                          i.source === "ingredient" &&
+                          (field === "steps" || i.source_id === removed),
+                      )
+                      .map(
+                        (i) =>
+                          a.label +
+                          " · " +
+                          (document.ingredients.find(
+                            (l) => l.id === i.source_id,
+                          )?.text ?? "missing ingredient"),
+                      ),
+                  );
+                  if (
+                    affected.length &&
+                    !window.confirm(
+                      "Affected actions: " +
+                        affected.map((a) => a.label).join(", ") +
+                        (allocations.length
+                          ? "; allocations: " + allocations.join(", ")
+                          : "") +
+                        ". Keep as draft for repair?",
+                    )
+                  )
+                    return;
                   onChange({
                     ...document,
-                    ...(graph && affected.length ? { engineering: { ...graph, complete: false } } : {}),
-                    [field]: document[field].filter(
-                      (_, i) => i !== index,
-                    ),
+                    ...(graph && affected.length
+                      ? { engineering: { ...graph, complete: false } }
+                      : {}),
+                    [field]: document[field].filter((_, i) => i !== index),
                   });
                 }}
               >
@@ -225,11 +287,7 @@ export function RecipeEditor({ recipe, document, latest, reason, busy, stored, p
           <h4>Ingredients</h4>
           <ul>
             {latest.document.ingredients.map((line) => {
-              const label = groupTitle(
-                latest.document,
-                "ingredients",
-                line,
-              );
+              const label = groupTitle(latest.document, "ingredients", line);
               return (
                 <li key={line.id}>
                   {label && <strong>{label} · </strong>}
@@ -250,23 +308,44 @@ export function RecipeEditor({ recipe, document, latest, reason, busy, stored, p
               );
             })}
           </ol>
-          <button
-            type="button"
-            onClick={onKeepDraft}
-          >
+          <button type="button" onClick={onKeepDraft}>
             Keep my draft against this revision
           </button>
         </section>
       )}
-      <DiagramConnections document={document} saved={recipe?.document} onChange={onChange} />
+      <DiagramConnections
+        document={document}
+        saved={recipe?.document}
+        onChange={onChange}
+      />
       <EngineeringEditor document={document} onChange={onChange} />
-      {recipe && <LayoutDiscards key={recipe.id} recipeId={recipe.id} document={document}
-        onUnauthorized={onUnauthorized} />}
-      <ComponentLinks key={recipe?.id ?? "new"} document={document} recipeId={recipe?.id}
-        onChange={onChange} onUnauthorized={onUnauthorized}
-        promote={promote} />
-      <label>Revision reason (optional)<input value={reason} onChange={e => onReason(e.target.value)} /></label>
-      {stored && <p role="status">{latest ? "Unsynced draft needs revision review." : "Draft changes are stored in this tab until saved."}</p>}
+      {recipe && (
+        <LayoutDiscards
+          key={recipe.id}
+          recipeId={recipe.id}
+          document={document}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+      <ComponentLinks
+        key={recipe?.id ?? "new"}
+        document={document}
+        recipeId={recipe?.id}
+        onChange={onChange}
+        onUnauthorized={onUnauthorized}
+        promote={promote}
+      />
+      <label>
+        Revision reason (optional)
+        <input value={reason} onChange={(e) => onReason(e.target.value)} />
+      </label>
+      {stored && (
+        <p role="status">
+          {latest
+            ? "Unsynced draft needs revision review."
+            : "Draft changes are stored in this tab until saved."}
+        </p>
+      )}
       <button disabled={busy || !!latest}>Save recipe</button>
       <button type="button" onClick={onCancel}>
         Cancel

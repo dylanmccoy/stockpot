@@ -768,7 +768,9 @@ describe("PreparedInventory", () => {
 
     const select = await screen.findByLabelText("Source recipe");
     await waitFor(() =>
-      expect(within(select).getByRole("option", { name: "Tomato Sauce" })).toBeInTheDocument(),
+      expect(
+        within(select).getByRole("option", { name: "Tomato Sauce" }),
+      ).toBeInTheDocument(),
     );
     await user.selectOptions(select, "7");
     await user.type(screen.getByLabelText("Actual yield"), "1.7");

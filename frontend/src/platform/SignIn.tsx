@@ -1,8 +1,18 @@
 import { useState } from "react";
 
-export type SignInInput = { username: string; password: string; /** Given only to register. */ code?: string };
+export type SignInInput = {
+  username: string;
+  password: string;
+  /** Given only to register. */ code?: string;
+};
 
-export function SignIn({ busy, onSignIn }: { busy: boolean; onSignIn: (input: SignInInput) => void }) {
+export function SignIn({
+  busy,
+  onSignIn,
+}: {
+  busy: boolean;
+  onSignIn: (input: SignInInput) => void;
+}) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");

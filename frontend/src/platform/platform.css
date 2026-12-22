@@ -118,17 +118,24 @@ select {
 }
 
 /* Contextual controls remain usable with touch, keyboard and browser zoom. */
-main, section, article, fieldset, .quick-quantity {
+main,
+section,
+article,
+fieldset,
+.quick-quantity {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-button, select, summary {
+button,
+select,
+summary {
   min-height: 2.75rem;
   max-width: 100%;
 }
 
-button, summary {
+button,
+summary {
   white-space: normal;
   text-align: start;
 }
@@ -139,11 +146,14 @@ summary {
   box-sizing: border-box;
 }
 
-input, textarea, select {
+input,
+textarea,
+select {
   max-width: 100%;
 }
 
-input[type="checkbox"], input[type="radio"] {
+input[type="checkbox"],
+input[type="radio"] {
   display: inline-block;
   width: 1.25rem;
   height: 1.25rem;
@@ -151,7 +161,8 @@ input[type="checkbox"], input[type="radio"] {
   vertical-align: middle;
 }
 
-label:has(input[type="checkbox"]), label:has(input[type="radio"]) {
+label:has(input[type="checkbox"]),
+label:has(input[type="radio"]) {
   min-height: 2.75rem;
   display: flex;
   align-items: center;
@@ -164,7 +175,9 @@ label:has(input[type="checkbox"]), label:has(input[type="radio"]) {
   outline-offset: 3px;
 }
 
-.quick-quantity section, .secondary-actions, .cooking-checklist {
+.quick-quantity section,
+.secondary-actions,
+.cooking-checklist {
   margin-block: 0.5rem;
 }
 
@@ -174,9 +187,16 @@ label:has(input[type="checkbox"]), label:has(input[type="radio"]) {
 }
 
 @media (max-width: 30rem) {
-  main { padding: 0.5rem; }
-  fieldset { padding: 0.5rem; }
-  ul, ol { padding-inline-start: 1.5rem; }
+  main {
+    padding: 0.5rem;
+  }
+  fieldset {
+    padding: 0.5rem;
+  }
+  ul,
+  ol {
+    padding-inline-start: 1.5rem;
+  }
 }
 
 .layout-switch button[aria-expanded="false"] {

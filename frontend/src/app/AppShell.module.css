@@ -226,7 +226,6 @@
   }
 }
 
-
 /* Keep navigation and the account control within tablet widths. */
 @media (min-width: 640px) and (max-width: 1000px) {
   .topbar {

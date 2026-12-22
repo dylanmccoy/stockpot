@@ -97,9 +97,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
 
   await page.getByText("⋯ More recipe actions").click();
   await page.getByRole("button", { name: "Export JSON" }).click();
-  await expect(page.getByLabel("Exported JSON")).toContainText(
-    '"version": 1',
-  );
+  await expect(page.getByLabel("Exported JSON")).toContainText('"version": 1');
   await page.getByRole("button", { name: "Close" }).click();
 
   // Unchanged YAML save creates NO revision

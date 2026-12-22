@@ -419,7 +419,11 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
             <HostedConversion
               draftId={draft.id}
               onGenerate={async (provider, token) => {
-                await aiConvert.mutateAsync({ kind: "hosted", provider, token });
+                await aiConvert.mutateAsync({
+                  kind: "hosted",
+                  provider,
+                  token,
+                });
               }}
             />
             <ManualConversionPrompt
@@ -441,7 +445,9 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
                 aria-describedby={
                   fileError ? "conversion-file-error" : undefined
                 }
-                onChange={(event) => void handleResponseFile(event.currentTarget)}
+                onChange={(event) =>
+                  void handleResponseFile(event.currentTarget)
+                }
               />
             </label>
             {fileError && (

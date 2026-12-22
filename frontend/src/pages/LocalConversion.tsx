@@ -34,7 +34,9 @@ export function LocalConversion({
       fetchPreview={api.localPreview}
       refreshLabel="Refresh preview"
       showPreviewRetry
-      destinationText={(data) => `Destination · ${data.endpoint} · ${data.model}`}
+      destinationText={(data) =>
+        `Destination · ${data.endpoint} · ${data.model}`
+      }
       materialLabel="Material to send"
       materialValue={(data) => data.prompt}
       busy={test.isPending}

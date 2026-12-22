@@ -1,19 +1,38 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { RequestError, SessionChangedError, request, requestImage, sessionFetch } from "./api";
+import {
+  RequestError,
+  SessionChangedError,
+  request,
+  requestImage,
+  sessionFetch,
+} from "./api";
 
 let answer: (value: unknown) => void;
 let refuse: (reason: unknown) => void;
 
 beforeEach(() => {
   sessionStorage.setItem("platform-token", "alice");
-  vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve, reject) => { answer = resolve; refuse = reject; })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = resolve;
+          refuse = reject;
+        }),
+    ),
+  );
 });
 afterEach(() => {
   sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
-const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+const reply = (status: number, body: unknown) => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+});
 
 test.each([
   ["signs out", () => sessionStorage.removeItem("platform-token")],
@@ -25,7 +44,9 @@ test.each([
     () => refuse(new TypeError("offline")),
   ]) {
     sessionStorage.setItem("platform-token", "alice");
-    const late = expect(request("/recipes")).rejects.toBeInstanceOf(SessionChangedError);
+    const late = expect(request("/recipes")).rejects.toBeInstanceOf(
+      SessionChangedError,
+    );
     change();
     settle();
     await late;
@@ -33,8 +54,17 @@ test.each([
 });
 
 test("a session that changes while the body is read drops the result", async () => {
-  const late = expect(sessionFetch("/recipes")).rejects.toBeInstanceOf(SessionChangedError);
-  answer({ ok: true, status: 200, json: async () => { sessionStorage.setItem("platform-token", "bob"); return {}; } });
+  const late = expect(sessionFetch("/recipes")).rejects.toBeInstanceOf(
+    SessionChangedError,
+  );
+  answer({
+    ok: true,
+    status: 200,
+    json: async () => {
+      sessionStorage.setItem("platform-token", "bob");
+      return {};
+    },
+  });
   await late;
 });
 
@@ -55,17 +85,24 @@ test("an unchanged session keeps results, refusals and network failures", async 
 });
 
 test("only the current token is sent, beside the caller's headers", async () => {
-  const sent = sessionFetch("/imports", { method: "POST", headers: { "X-Import-Key": "k" } });
+  const sent = sessionFetch("/imports", {
+    method: "POST",
+    headers: { "X-Import-Key": "k" },
+  });
   answer(reply(200, {}));
   await sent;
   expect(fetch).toHaveBeenCalledWith("/api/imports", {
-    method: "POST", headers: { "X-Import-Key": "k", Authorization: "Bearer alice" },
+    method: "POST",
+    headers: { "X-Import-Key": "k", Authorization: "Bearer alice" },
   });
   sessionStorage.clear();
   const guest = sessionFetch("/login", { method: "POST" });
   answer(reply(200, {}));
   await guest;
-  expect(fetch).toHaveBeenLastCalledWith("/api/login", { method: "POST", headers: {} });
+  expect(fetch).toHaveBeenLastCalledWith("/api/login", {
+    method: "POST",
+    headers: {},
+  });
 });
 
 test("an image keeps the same session guard and reports refusals as text", async () => {
@@ -76,9 +113,21 @@ test("an image keeps the same session guard and reports refusals as text", async
 
   const missing = requestImage("/image-sources/a/image");
   answer(reply(404, { detail: "Image source not found" }));
-  await expect(missing).rejects.toMatchObject({ status: 404, message: "Image source not found" });
+  await expect(missing).rejects.toMatchObject({
+    status: 404,
+    message: "Image source not found",
+  });
 
-  const late = expect(requestImage("/image-sources/a/image")).rejects.toBeInstanceOf(SessionChangedError);
-  answer({ ok: true, status: 200, blob: async () => { sessionStorage.setItem("platform-token", "bob"); return image; } });
+  const late = expect(
+    requestImage("/image-sources/a/image"),
+  ).rejects.toBeInstanceOf(SessionChangedError);
+  answer({
+    ok: true,
+    status: 200,
+    blob: async () => {
+      sessionStorage.setItem("platform-token", "bob");
+      return image;
+    },
+  });
   await late;
 });

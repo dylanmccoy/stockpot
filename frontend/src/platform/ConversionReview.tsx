@@ -1,10 +1,29 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { RequestError, type Document, type EngineeringAction, type EngineeringInput, type Recipe } from "./api";
+import {
+  RequestError,
+  type Document,
+  type EngineeringAction,
+  type EngineeringInput,
+  type Recipe,
+} from "./api";
 import { ConversionTransfer } from "./ConversionTransfer";
 import { actionText, amountText, type Share } from "./conversionText";
-import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
-import { EngineeringEditor, EngineeringSummary, type FieldWarning } from "./EngineeringEditor";
-import { LocalConversionPanel, type Applied, type Generation, type LocalQueue } from "./LocalConversionPanel";
+import {
+  readPrivateDraft,
+  removePrivateDraft,
+  writePrivateDraft,
+} from "./draftStorage";
+import {
+  EngineeringEditor,
+  EngineeringSummary,
+  type FieldWarning,
+} from "./EngineeringEditor";
+import {
+  LocalConversionPanel,
+  type Applied,
+  type Generation,
+  type LocalQueue,
+} from "./LocalConversionPanel";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
 import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
 import "./ConversionReview.css";
@@ -14,11 +33,20 @@ export type Passage = { ingredient_id: string; line_id: string; text: string };
 
 /** Something a transfer could not carry over on its own. */
 export type Conflict = {
-  id: string; kind: "action" | "allocation" | "passage"; label: string; reason: string;
-  previous: unknown; current: unknown; resolution: "repaired" | "discarded" | null; beside?: boolean;
+  id: string;
+  kind: "action" | "allocation" | "passage";
+  label: string;
+  reason: string;
+  previous: unknown;
+  current: unknown;
+  resolution: "repaired" | "discarded" | null;
+  beside?: boolean;
 };
 type Resolutions = Record<string, "repaired" | "discarded">;
-type Allocation = { total: { ingredient_id: string; quantity: string; unit: string } | null; shares: Share[] };
+type Allocation = {
+  total: { ingredient_id: string; quantity: string; unit: string } | null;
+  shares: Share[];
+};
 
 export type Conversion = {
   id: string;
@@ -30,10 +58,19 @@ export type Conversion = {
   stale: boolean;
   source: Document;
   provenance: {
-    method: string; revision_number: number; import_method?: string; origin?: string | null;
-    source_image_id?: string; attribution?: string | null; captured_at?: string;
-    transcript_version?: number; approved_revision?: string;
-    exchange_id?: string; prompt_version?: string; prompt_sha256?: string; response_digest?: string;
+    method: string;
+    revision_number: number;
+    import_method?: string;
+    origin?: string | null;
+    source_image_id?: string;
+    attribution?: string | null;
+    captured_at?: string;
+    transcript_version?: number;
+    approved_revision?: string;
+    exchange_id?: string;
+    prompt_version?: string;
+    prompt_sha256?: string;
+    response_digest?: string;
   };
   exchange_id?: string | null;
   origin_conversion_id?: string | null;
@@ -43,7 +80,13 @@ export type Conversion = {
   passages: Passage[];
   warnings: FieldWarning[];
   blockers: string[];
-  allocations: Array<{ action_id: string; source: string; source_id: string; remainder: boolean; quantity: string | null }>;
+  allocations: Array<{
+    action_id: string;
+    source: string;
+    source_id: string;
+    remainder: boolean;
+    quantity: string | null;
+  }>;
   applied_revision: string | null;
   generation?: Generation | null;
   generated?: Applied | null;
@@ -53,34 +96,53 @@ export type Conversion = {
 /** Marks a disagreement between the reviewer's draft and a local answer. */
 const GENERATED = /^generated:/;
 /** A conflict's subject. A generated one also names its value, so a choice cannot settle a different value. */
-const subjectOf = (id: string) => GENERATED.test(id) ? id.replace(GENERATED, "").replace(/#.*$/, "") : id;
+const subjectOf = (id: string) =>
+  GENERATED.test(id) ? id.replace(GENERATED, "").replace(/#.*$/, "") : id;
 /** What was chosen for the conflicts this review still has. */
-const stillOpen = <T,>(chosen: Record<string, T>, review: Conversion) => Object.fromEntries(Object.entries(chosen)
-  .filter(([id]) => review.conflicts?.some(conflict => conflict.id === id)));
+const stillOpen = <T,>(chosen: Record<string, T>, review: Conversion) =>
+  Object.fromEntries(
+    Object.entries(chosen).filter(([id]) =>
+      review.conflicts?.some((conflict) => conflict.id === id),
+    ),
+  );
 
 const MARKER = /\s*\[([A-Za-z0-9_-]{1,12})\]/g;
 
 /** A reference nothing links to any more is removed, keeping the source's own brackets. */
-export function dropUnlinkedReferences(document: Document, source: Document): Document {
+export function dropUnlinkedReferences(
+  document: Document,
+  source: Document,
+): Document {
   const graph = document.engineering;
-  const declared = new Set((graph?.actions ?? []).flatMap(a => [...a.inputs, ...a.outputs].map(item => item.reference)));
-  return { ...document, steps: document.steps.map(step => {
-    const original = source.steps.find(line => line.id === step.id)?.text ?? "";
-    const kept = new Map<string, number>();
-    for (const [, token] of original.matchAll(MARKER)) kept.set(token, (kept.get(token) ?? 0) + 1);
-    const text = step.text.replace(MARKER, (marker, token: string) => {
-      const left = kept.get(token) ?? 0;
-      kept.set(token, left - 1);
-      return left > 0 || declared.has(token) ? marker : "";
-    });
-    return text === step.text ? step : { ...step, text };
-  }) };
+  const declared = new Set(
+    (graph?.actions ?? []).flatMap((a) =>
+      [...a.inputs, ...a.outputs].map((item) => item.reference),
+    ),
+  );
+  return {
+    ...document,
+    steps: document.steps.map((step) => {
+      const original =
+        source.steps.find((line) => line.id === step.id)?.text ?? "";
+      const kept = new Map<string, number>();
+      for (const [, token] of original.matchAll(MARKER))
+        kept.set(token, (kept.get(token) ?? 0) + 1);
+      const text = step.text.replace(MARKER, (marker, token: string) => {
+        const left = kept.get(token) ?? 0;
+        kept.set(token, left - 1);
+        return left > 0 || declared.has(token) ? marker : "";
+      });
+      return text === step.text ? step : { ...step, text };
+    }),
+  };
 }
 
 /** The whole source line, with every marked passage highlighted where the checks read it. */
 function Highlighted({ text, passages }: { text: string; passages: string[] }) {
-  const ranges = passages.map(passage => [text.indexOf(passage), passage.length] as const)
-    .filter(([start]) => start >= 0).map(([start, length]) => [start, start + length])
+  const ranges = passages
+    .map((passage) => [text.indexOf(passage), passage.length] as const)
+    .filter(([start]) => start >= 0)
+    .map(([start, length]) => [start, start + length])
     .sort((a, b) => a[0]! - b[0]!);
   const merged: number[][] = [];
   for (const [start, end] of ranges) {
@@ -89,79 +151,197 @@ function Highlighted({ text, passages }: { text: string; passages: string[] }) {
     else merged.push([start!, end!]);
   }
   let shown = 0;
-  return <>
-    {merged.map(([start, end]) => {
-      const before = text.slice(shown, start);
-      shown = end!;
-      return <Fragment key={start}>{before}<mark>{text.slice(start, end)}</mark></Fragment>;
-    })}
-    {text.slice(shown)}
-  </>;
+  return (
+    <>
+      {merged.map(([start, end]) => {
+        const before = text.slice(shown, start);
+        shown = end!;
+        return (
+          <Fragment key={start}>
+            {before}
+            <mark>{text.slice(start, end)}</mark>
+          </Fragment>
+        );
+      })}
+      {text.slice(shown)}
+    </>
+  );
 }
 
 /** A form, not a text selection, so it works by keyboard and by tapping. */
-function PassageMarker({ source, onMark }: { source: Document; onMark: (passage: Passage) => void }) {
+function PassageMarker({
+  source,
+  onMark,
+}: {
+  source: Document;
+  onMark: (passage: Passage) => void;
+}) {
   const [ingredient, setIngredient] = useState("");
   const [line, setLine] = useState("");
   const [text, setText] = useState("");
   const lines = [
-    ...source.steps.map((item, i) => ({ id: item.id, text: item.text, name: `Step ${i + 1}: ${item.text}` })),
-    ...source.ingredients.map((item, i) => ({ id: item.id, text: item.text, name: `Ingredient ${i + 1}: ${item.text}` })),
+    ...source.steps.map((item, i) => ({
+      id: item.id,
+      text: item.text,
+      name: `Step ${i + 1}: ${item.text}`,
+    })),
+    ...source.ingredients.map((item, i) => ({
+      id: item.id,
+      text: item.text,
+      name: `Ingredient ${i + 1}: ${item.text}`,
+    })),
   ];
-  const chosen = lines.find(item => item.id === line);
+  const chosen = lines.find((item) => item.id === line);
   const copied = !!chosen && !!text && chosen.text.includes(text);
-  return <fieldset>
-    <legend>Mark the passage that states an amount</legend>
-    <p>Use this when the draft says an amount is not stated but the source does state it.</p>
-    <p>A marked amount is taken on your word: check the rest of its step, such as “for each tin”.</p>
-    <label>Amount of
-      <select value={ingredient} onChange={e => setIngredient(e.target.value)}>
-        <option value="">Choose an ingredient</option>
-        {source.ingredients.map((item, i) => <option key={item.id} value={item.id ?? ""}>{i + 1}. {item.text}</option>)}
-      </select>
-    </label>
-    <label>Source line
-      <select value={line} onChange={e => {
-        setLine(e.target.value);
-        setText(lines.find(item => item.id === e.target.value)?.text ?? "");
-      }}>
-        <option value="">Choose a line</option>
-        {lines.map(item => <option key={item.id} value={item.id ?? ""}>{item.name}</option>)}
-      </select>
-    </label>
-    <label>Passage<input value={text} maxLength={500} onChange={e => setText(e.target.value)} /></label>
-    {!!chosen && !!text && !copied && <p>Copy the words exactly as the source has them.</p>}
-    <button type="button" disabled={!ingredient || !copied} onClick={() => {
-      onMark({ ingredient_id: ingredient, line_id: line, text });
-      setLine(""); setText("");
-    }}>Mark passage</button>
-  </fieldset>;
+  return (
+    <fieldset>
+      <legend>Mark the passage that states an amount</legend>
+      <p>
+        Use this when the draft says an amount is not stated but the source does
+        state it.
+      </p>
+      <p>
+        A marked amount is taken on your word: check the rest of its step, such
+        as “for each tin”.
+      </p>
+      <label>
+        Amount of
+        <select
+          value={ingredient}
+          onChange={(e) => setIngredient(e.target.value)}
+        >
+          <option value="">Choose an ingredient</option>
+          {source.ingredients.map((item, i) => (
+            <option key={item.id} value={item.id ?? ""}>
+              {i + 1}. {item.text}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Source line
+        <select
+          value={line}
+          onChange={(e) => {
+            setLine(e.target.value);
+            setText(
+              lines.find((item) => item.id === e.target.value)?.text ?? "",
+            );
+          }}
+        >
+          <option value="">Choose a line</option>
+          {lines.map((item) => (
+            <option key={item.id} value={item.id ?? ""}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Passage
+        <input
+          value={text}
+          maxLength={500}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      {!!chosen && !!text && !copied && (
+        <p>Copy the words exactly as the source has them.</p>
+      )}
+      <button
+        type="button"
+        disabled={!ingredient || !copied}
+        onClick={() => {
+          onMark({ ingredient_id: ingredient, line_id: line, text });
+          setLine("");
+          setText("");
+        }}
+      >
+        Mark passage
+      </button>
+    </fieldset>
+  );
 }
 
 /** Whether an unfinished draft holding this graph would still save. */
-function savable(graph: NonNullable<Document["engineering"]>, source: Document) {
-  const outputs = graph.actions.flatMap(action => action.outputs);
-  const ids = [...graph.actions, ...outputs].map(item => item.id);
-  const readings = source.ingredients.flatMap(line => line.interpretation?.requirements ?? [])
-    .flatMap(requirement => [requirement, ...requirement.choices]);
-  const taken = new Set([source.ingredients, source.steps, source.ingredient_groups ?? [],
-    source.instruction_groups ?? [], readings].flat().map(item => item.id));
-  if (new Set(ids).size !== ids.length || ids.some(id => taken.has(id))) return false;
+function savable(
+  graph: NonNullable<Document["engineering"]>,
+  source: Document,
+) {
+  const outputs = graph.actions.flatMap((action) => action.outputs);
+  const ids = [...graph.actions, ...outputs].map((item) => item.id);
+  const readings = source.ingredients
+    .flatMap((line) => line.interpretation?.requirements ?? [])
+    .flatMap((requirement) => [requirement, ...requirement.choices]);
+  const taken = new Set(
+    [
+      source.ingredients,
+      source.steps,
+      source.ingredient_groups ?? [],
+      source.instruction_groups ?? [],
+      readings,
+    ]
+      .flat()
+      .map((item) => item.id),
+  );
+  if (new Set(ids).size !== ids.length || ids.some((id) => taken.has(id)))
+    return false;
   // One inline name stands for one source, and one source has one name.
-  const names = graph.actions.flatMap(action => [
-    ...action.inputs.map(input => [input.reference, input.source + ":" + input.source_id]),
-    ...action.outputs.map(output => [output.reference, "output:" + output.id])]).filter(([name]) => name);
-  if (names.some(([name, key]) => names.some(([other, otherKey]) => (name === other) !== (key === otherKey)))) return false;
-  const totalled = new Set([...graph.totals.map(total => "ingredient:" + total.ingredient_id),
-    ...outputs.filter(output => output.quantity).map(output => "output:" + output.id)]);
-  if (graph.actions.some(action => action.inputs.some(input =>
-    input.fraction && !totalled.has(input.source + ":" + input.source_id)))) return false;
-  const producer = new Map(graph.actions.flatMap(action => action.outputs.map(output => [output.id, action.id])));
-  const pending = new Map(graph.actions.map(action => [action.id, [...action.prerequisites,
-    ...action.inputs.filter(input => input.source === "output").map(input => producer.get(input.source_id) ?? "")]]));
+  const names = graph.actions
+    .flatMap((action) => [
+      ...action.inputs.map((input) => [
+        input.reference,
+        input.source + ":" + input.source_id,
+      ]),
+      ...action.outputs.map((output) => [
+        output.reference,
+        "output:" + output.id,
+      ]),
+    ])
+    .filter(([name]) => name);
+  if (
+    names.some(([name, key]) =>
+      names.some(
+        ([other, otherKey]) => (name === other) !== (key === otherKey),
+      ),
+    )
+  )
+    return false;
+  const totalled = new Set([
+    ...graph.totals.map((total) => "ingredient:" + total.ingredient_id),
+    ...outputs
+      .filter((output) => output.quantity)
+      .map((output) => "output:" + output.id),
+  ]);
+  if (
+    graph.actions.some((action) =>
+      action.inputs.some(
+        (input) =>
+          input.fraction && !totalled.has(input.source + ":" + input.source_id),
+      ),
+    )
+  )
+    return false;
+  const producer = new Map(
+    graph.actions.flatMap((action) =>
+      action.outputs.map((output) => [output.id, action.id]),
+    ),
+  );
+  const pending = new Map(
+    graph.actions.map((action) => [
+      action.id,
+      [
+        ...action.prerequisites,
+        ...action.inputs
+          .filter((input) => input.source === "output")
+          .map((input) => producer.get(input.source_id) ?? ""),
+      ],
+    ]),
+  );
   for (let size = -1; size !== pending.size;) {
     size = pending.size;
-    for (const [id, priors] of pending) if (!priors.some(prior => pending.has(prior))) pending.delete(id);
+    for (const [id, priors] of pending)
+      if (!priors.some((prior) => pending.has(prior))) pending.delete(id);
   }
   return !pending.size;
 }
@@ -171,121 +351,262 @@ function savable(graph: NonNullable<Document["engineering"]>, source: Document) 
  * there or the draft would no longer save, so nothing moves to another step or drops
  * a use without the cook seeing it.
  */
-export function putBack(conflict: Conflict, document: Document, passages: Passage[], source: Document) {
+export function putBack(
+  conflict: Conflict,
+  document: Document,
+  passages: Passage[],
+  source: Document,
+) {
   const key = subjectOf(conflict.id);
-  const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
+  const graph = document.engineering ?? {
+    complete: false,
+    totals: [],
+    actions: [],
+  };
   if (conflict.kind === "passage") {
     const passage = conflict.previous as Passage;
-    const line = [...source.steps, ...source.ingredients].find(item => item.id === passage.line_id);
-    if (!line?.text.includes(passage.text) || !source.ingredients.some(item => item.id === passage.ingredient_id)) return null;
-    const present = passages.some(item => item.ingredient_id === passage.ingredient_id
-      && item.line_id === passage.line_id && item.text === passage.text);
+    const line = [...source.steps, ...source.ingredients].find(
+      (item) => item.id === passage.line_id,
+    );
+    if (
+      !line?.text.includes(passage.text) ||
+      !source.ingredients.some((item) => item.id === passage.ingredient_id)
+    )
+      return null;
+    const present = passages.some(
+      (item) =>
+        item.ingredient_id === passage.ingredient_id &&
+        item.line_id === passage.line_id &&
+        item.text === passage.text,
+    );
     return { document, passages: present ? passages : [...passages, passage] };
   }
   const restored = (next: NonNullable<Document["engineering"]>) =>
-    savable(next, source) ? { document: { ...document, engineering: next }, passages } : null;
+    savable(next, source)
+      ? { document: { ...document, engineering: next }, passages }
+      : null;
   if (conflict.kind === "action") {
     const previous = conflict.previous as EngineeringAction | null;
     const id = key.slice("action:".length);
-    const others = graph.actions.filter(action => action.id !== id);
+    const others = graph.actions.filter((action) => action.id !== id);
     if (!previous) return restored({ ...graph, actions: others });
-    const known = new Set(source.ingredients.map(line => line.id));
-    if (!source.steps.some(line => line.id === previous.step_id)
-      || previous.inputs.some(input => input.source === "ingredient" && !known.has(input.source_id))) return null;
-    const at = graph.actions.findIndex(item => item.id === id);
-    return restored({ ...graph,
-      actions: at < 0 ? [...others, previous] : graph.actions.map(item => item.id === id ? previous : item) });
+    const known = new Set(source.ingredients.map((line) => line.id));
+    if (
+      !source.steps.some((line) => line.id === previous.step_id) ||
+      previous.inputs.some(
+        (input) => input.source === "ingredient" && !known.has(input.source_id),
+      )
+    )
+      return null;
+    const at = graph.actions.findIndex((item) => item.id === id);
+    return restored({
+      ...graph,
+      actions:
+        at < 0
+          ? [...others, previous]
+          : graph.actions.map((item) => (item.id === id ? previous : item)),
+    });
   }
   const ingredient = key.slice("allocation:".length);
   const { total, shares } = conflict.previous as Allocation;
-  if (!source.ingredients.some(line => line.id === ingredient)) return null;
-  const uses = (input: EngineeringInput) => input.source === "ingredient" && input.source_id === ingredient;
+  if (!source.ingredients.some((line) => line.id === ingredient)) return null;
+  const uses = (input: EngineeringInput) =>
+    input.source === "ingredient" && input.source_id === ingredient;
   // A link the draft lost cannot be rebuilt here, since its scaling and name are not in the conflict.
-  if (shares.some(share => (graph.actions.find(action => action.id === share.action_id)?.inputs.filter(uses).length ?? 0)
-    < shares.filter(item => item.action_id === share.action_id).length)) return null;
-  const totals = [...graph.totals.filter(item => item.ingredient_id !== ingredient), ...(total ? [total] : [])];
-  const actions = graph.actions.map(action => {
+  if (
+    shares.some(
+      (share) =>
+        (graph.actions
+          .find((action) => action.id === share.action_id)
+          ?.inputs.filter(uses).length ?? 0) <
+        shares.filter((item) => item.action_id === share.action_id).length,
+    )
+  )
+    return null;
+  const totals = [
+    ...graph.totals.filter((item) => item.ingredient_id !== ingredient),
+    ...(total ? [total] : []),
+  ];
+  const actions = graph.actions.map((action) => {
     // One action can use an ingredient twice, so its shares are handed back in order.
-    const held = shares.filter(item => item.action_id === action.id);
+    const held = shares.filter((item) => item.action_id === action.id);
     let next = 0;
-    return { ...action, inputs: action.inputs.map(input => {
-      const share = uses(input) ? held[next++] : undefined;
-      // A share with no amount was only a link, so it leaves what the draft holds.
-      if (!share || !(share.quantity || share.fraction || share.remainder)) return input;
-      return { ...input, quantity: share.quantity, fraction: share.fraction, remainder: !!share.remainder };
-    }) };
+    return {
+      ...action,
+      inputs: action.inputs.map((input) => {
+        const share = uses(input) ? held[next++] : undefined;
+        // A share with no amount was only a link, so it leaves what the draft holds.
+        if (!share || !(share.quantity || share.fraction || share.remainder))
+          return input;
+        return {
+          ...input,
+          quantity: share.quantity,
+          fraction: share.fraction,
+          remainder: !!share.remainder,
+        };
+      }),
+    };
   });
   return restored({ ...graph, totals, actions });
 }
 
-function conflictText(conflict: Conflict, source: Document, document: Document) {
+function conflictText(
+  conflict: Conflict,
+  source: Document,
+  document: Document,
+) {
   if (conflict.kind === "action") {
-    const words = (value: unknown) => typeof value === "string" ? value
-      : value ? actionText(value as EngineeringAction, document, source) : "removed";
-    return { previous: words(conflict.previous), current: words(conflict.current) };
+    const words = (value: unknown) =>
+      typeof value === "string"
+        ? value
+        : value
+          ? actionText(value as EngineeringAction, document, source)
+          : "removed";
+    return {
+      previous: words(conflict.previous),
+      current: words(conflict.current),
+    };
   }
   if (conflict.kind === "allocation") {
     const { total, shares } = conflict.previous as Allocation;
-    const amounts = (held: Allocation["total"], uses: Share[]) => [held && `Total ${held.quantity} ${held.unit}`,
-      ...uses.map(share => share.label + " " + amountText(share))].filter(Boolean).join(", ") || "no amounts";
+    const amounts = (held: Allocation["total"], uses: Share[]) =>
+      [
+        held && `Total ${held.quantity} ${held.unit}`,
+        ...uses.map((share) => share.label + " " + amountText(share)),
+      ]
+        .filter(Boolean)
+        .join(", ") || "no amounts";
     if (GENERATED.test(conflict.id)) {
       const id = subjectOf(conflict.id).slice("allocation:".length);
       const graph = document.engineering;
-      return { previous: amounts(total, shares), current: amounts(
-        graph?.totals.find(item => item.ingredient_id === id) ?? null,
-        (graph?.actions ?? []).flatMap(action => action.inputs
-          .filter(input => input.source === "ingredient" && input.source_id === id)
-          .map(input => ({ ...input, action_id: action.id, label: action.label } as Share)))) };
+      return {
+        previous: amounts(total, shares),
+        current: amounts(
+          graph?.totals.find((item) => item.ingredient_id === id) ?? null,
+          (graph?.actions ?? []).flatMap((action) =>
+            action.inputs
+              .filter(
+                (input) =>
+                  input.source === "ingredient" && input.source_id === id,
+              )
+              .map(
+                (input) =>
+                  ({
+                    ...input,
+                    action_id: action.id,
+                    label: action.label,
+                  }) as Share,
+              ),
+          ),
+        ),
+      };
     }
     return {
-      previous: [total && `Total ${total.quantity} ${total.unit}`,
-        ...shares.map(share => share.label + " " + amountText(share))].filter(Boolean).join(", "),
-      current: typeof conflict.current === "string" ? conflict.current : "removed",
+      previous: [
+        total && `Total ${total.quantity} ${total.unit}`,
+        ...shares.map((share) => share.label + " " + amountText(share)),
+      ]
+        .filter(Boolean)
+        .join(", "),
+      current:
+        typeof conflict.current === "string" ? conflict.current : "removed",
     };
   }
-  return { previous: "“" + (conflict.previous as Passage).text + "”",
-    current: typeof conflict.current === "string" ? conflict.current : "removed" };
+  return {
+    previous: "“" + (conflict.previous as Passage).text + "”",
+    current:
+      typeof conflict.current === "string" ? conflict.current : "removed",
+  };
 }
 
 /** What the draft holds for a generated disagreement's subject, so taking the generated value can be undone. */
-type Held = { action: EngineeringAction | null }
-  | { total: NonNullable<Document["engineering"]>["totals"][number] | null; inputs: Record<string, EngineeringInput[]> };
+type Held =
+  | { action: EngineeringAction | null }
+  | {
+      total: NonNullable<Document["engineering"]>["totals"][number] | null;
+      inputs: Record<string, EngineeringInput[]>;
+    };
 
 function heldBy(conflict: Conflict, document: Document): Held {
-  const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
+  const graph = document.engineering ?? {
+    complete: false,
+    totals: [],
+    actions: [],
+  };
   const subject = subjectOf(conflict.id);
   if (conflict.kind === "action")
-    return { action: graph.actions.find(action => action.id === subject.slice("action:".length)) ?? null };
+    return {
+      action:
+        graph.actions.find(
+          (action) => action.id === subject.slice("action:".length),
+        ) ?? null,
+    };
   const ingredient = subject.slice("allocation:".length);
-  return { total: graph.totals.find(total => total.ingredient_id === ingredient) ?? null,
-    inputs: Object.fromEntries(graph.actions.map(action => [action.id,
-      action.inputs.filter(input => input.source === "ingredient" && input.source_id === ingredient)])) };
+  return {
+    total:
+      graph.totals.find((total) => total.ingredient_id === ingredient) ?? null,
+    inputs: Object.fromEntries(
+      graph.actions.map((action) => [
+        action.id,
+        action.inputs.filter(
+          (input) =>
+            input.source === "ingredient" && input.source_id === ingredient,
+        ),
+      ]),
+    ),
+  };
 }
 
-function giveBack(conflict: Conflict, held: Held, document: Document): Document {
-  const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
+function giveBack(
+  conflict: Conflict,
+  held: Held,
+  document: Document,
+): Document {
+  const graph = document.engineering ?? {
+    complete: false,
+    totals: [],
+    actions: [],
+  };
   const subject = subjectOf(conflict.id);
   if ("action" in held) {
     const id = subject.slice("action:".length);
     const { action } = held;
-    const actions = !action ? graph.actions.filter(item => item.id !== id)
-      : graph.actions.some(item => item.id === id) ? graph.actions.map(item => item.id === id ? action : item)
+    const actions = !action
+      ? graph.actions.filter((item) => item.id !== id)
+      : graph.actions.some((item) => item.id === id)
+        ? graph.actions.map((item) => (item.id === id ? action : item))
         : [...graph.actions, action];
     return { ...document, engineering: { ...graph, actions } };
   }
   const ingredient = subject.slice("allocation:".length);
-  const totals = [...graph.totals.filter(total => total.ingredient_id !== ingredient),
-    ...(held.total ? [held.total] : [])];
-  const actions = graph.actions.map(action => {
+  const totals = [
+    ...graph.totals.filter((total) => total.ingredient_id !== ingredient),
+    ...(held.total ? [held.total] : []),
+  ];
+  const actions = graph.actions.map((action) => {
     const own = [...(held.inputs[action.id] ?? [])];
-    return { ...action, inputs: action.inputs.map(input =>
-      input.source === "ingredient" && input.source_id === ingredient ? own.shift() ?? input : input) };
+    return {
+      ...action,
+      inputs: action.inputs.map((input) =>
+        input.source === "ingredient" && input.source_id === ingredient
+          ? (own.shift() ?? input)
+          : input,
+      ),
+    };
   });
   return { ...document, engineering: { ...graph, totals, actions } };
 }
 
-export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }: {
-  recipe: Recipe; onClose: () => void; onApproved: (recipe: Recipe) => void; onUnauthorized: () => void;
+export function ConversionReview({
+  recipe,
+  onClose,
+  onApproved,
+  onUnauthorized,
+}: {
+  recipe: Recipe;
+  onClose: () => void;
+  onApproved: (recipe: Recipe) => void;
+  onUnauthorized: () => void;
 }) {
   const [review, setReview] = useState<Conversion | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
@@ -306,27 +627,49 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   const { send, write, mounted } = useGuardedRequest(onUnauthorized);
   const token = sessionStorage.getItem("platform-token");
   const closed = !!review && review.state !== "review";
-  const dirty = !!review && !closed && !!document && (Object.keys(resolutions).length > 0
-    || JSON.stringify([document, passages]) !== JSON.stringify([review.document, review.passages]));
+  const dirty =
+    !!review &&
+    !closed &&
+    !!document &&
+    (Object.keys(resolutions).length > 0 ||
+      JSON.stringify([document, passages]) !==
+        JSON.stringify([review.document, review.passages]));
 
   async function run(action: () => Promise<void>) {
     if (running.current) return;
     running.current = true;
-    setBusy(true); setError(""); setStatus("");
-    try { await action(); }
-    catch (e) {
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      await action();
+    } catch (e) {
       const detail = refusedDetail(e);
       if (detail?.message === "Recipe changed") {
-        setError("The recipe changed since this draft was pinned. Your edits are preserved here. Compare them with the latest revision to carry them into a new draft.");
+        setError(
+          "The recipe changed since this draft was pinned. Your edits are preserved here. Compare them with the latest revision to carry them into a new draft.",
+        );
         if (review) {
-          const latest = await send<Conversion>("/conversions/" + review.id).catch(() => null);
-          if (latest) setReview(current => current?.id === latest.id
-            ? { ...current, stale: true, current_revision: latest.current_revision } : current);
+          const latest = await send<Conversion>(
+            "/conversions/" + review.id,
+          ).catch(() => null);
+          if (latest)
+            setReview((current) =>
+              current?.id === latest.id
+                ? {
+                    ...current,
+                    stale: true,
+                    current_revision: latest.current_revision,
+                  }
+                : current,
+            );
         }
       } else {
         setError(e instanceof Error ? e.message : "Request failed");
         if (detail?.version && review) {
-          const latest = await send<Conversion>("/conversions/" + review.id).catch(() => null);
+          const latest = await send<Conversion>(
+            "/conversions/" + review.id,
+          ).catch(() => null);
           // A closed review offers no choice to keep edits, so `receive` leaves them on screen.
           if (latest && dirty && latest.state !== review.state) receive(latest);
           else if (latest) setElsewhere(latest);
@@ -339,22 +682,37 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   }
 
   function open(next: Conversion | null) {
-    const cached = next?.state === "review" ? readPrivateDraft<{
-      document: Document; passages?: Passage[]; resolutions?: Resolutions; version: number;
-      taken?: Record<string, Held>; draftedFrom?: number | null;
-    }>("conversion:" + next.id, "draft", token) : null;
+    const cached =
+      next?.state === "review"
+        ? readPrivateDraft<{
+            document: Document;
+            passages?: Passage[];
+            resolutions?: Resolutions;
+            version: number;
+            taken?: Record<string, Held>;
+            draftedFrom?: number | null;
+          }>("conversion:" + next.id, "draft", token)
+        : null;
     const behind = !!cached && cached.value.version !== next!.version;
     // Edits keep the version they started from until the cook chooses, so a reload asks again.
-    setReview(next && behind ? { ...next, version: cached.value.version } : next);
+    setReview(
+      next && behind ? { ...next, version: cached.value.version } : next,
+    );
     setDocument(cached?.value.document ?? next?.document ?? null);
     setPassages(cached?.value.passages ?? next?.passages ?? []);
-    setResolutions(next ? stillOpen(cached?.value.resolutions ?? {}, next) : {});
+    setResolutions(
+      next ? stillOpen(cached?.value.resolutions ?? {}, next) : {},
+    );
     setTaken(next ? stillOpen(cached?.value.taken ?? {}, next) : {});
     setDraftedFrom(cached?.value.draftedFrom ?? null);
     setElsewhere(behind ? next : null);
     setComparing(false);
-    if (next) setReviews(items => items.some(item => item.id === next.id)
-      ? items.map(item => item.id === next.id ? next : item) : [next, ...items]);
+    if (next)
+      setReviews((items) =>
+        items.some((item) => item.id === next.id)
+          ? items.map((item) => (item.id === next.id ? next : item))
+          : [next, ...items],
+      );
   }
 
   /** A newer copy of the open review. Unsaved edits are never replaced without a choice. */
@@ -363,56 +721,110 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     if (next.state !== review.state && dirty) {
       // A closed review shows its saved draft, which would hide what was typed here.
       setReview({ ...review, generation: next.generation, local: next.local });
-      setError(`This review was ${next.state} elsewhere. Your unsaved edits are still shown. Copy what you need, `
-        + "then open the recipe again.");
+      setError(
+        `This review was ${next.state} elsewhere. Your unsaved edits are still shown. Copy what you need, ` +
+          "then open the recipe again.",
+      );
       return;
     }
-    const reported = { generation: next.generation, local: next.local, stale: next.stale,
-      current_revision: next.current_revision, state: next.state };
-    if (next.version === review.version) { setReview({ ...review, ...reported }); return; }
+    const reported = {
+      generation: next.generation,
+      local: next.local,
+      stale: next.stale,
+      current_revision: next.current_revision,
+      state: next.state,
+    };
+    if (next.version === review.version) {
+      setReview({ ...review, ...reported });
+      return;
+    }
     if (dirty || elsewhere) {
       setReview({ ...review, generation: next.generation, local: next.local });
       setElsewhere(next);
       return;
     }
     open(next);
-    if (next.generation?.outcome === "applied") setStatus("The local answer updated this draft.");
+    if (next.generation?.outcome === "applied")
+      setStatus("The local answer updated this draft.");
   }
 
   useEffect(() => {
     void run(async () => {
-      const items = await send<Conversion[]>("/recipes/" + recipe.id + "/conversions");
+      const items = await send<Conversion[]>(
+        "/recipes/" + recipe.id + "/conversions",
+      );
       if (!items) return;
-      const unfinished = items.find(item => item.state === "review") ?? null;
+      const unfinished = items.find((item) => item.state === "review") ?? null;
       setReviews(items);
-      setEnded(unfinished ? "" : items[0]?.state ?? "");
+      setEnded(unfinished ? "" : (items[0]?.state ?? ""));
       open(unfinished);
       setLoaded(true);
     });
-    return () => { running.current = false; };
+    return () => {
+      running.current = false;
+    };
     // Load once per recipe. The helpers only close over refs and state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe.id]);
 
   useEffect(() => {
     if (!review || closed || !document) return;
-    if (dirty) writePrivateDraft("conversion:" + review.id, "draft", token,
-      { document, passages, resolutions, taken, draftedFrom, version: review.version });
-    else { removePrivateDraft("conversion:" + review.id, "draft"); setDraftedFrom(null); }
-  }, [review, closed, document, passages, resolutions, taken, draftedFrom, dirty, token]);
+    if (dirty)
+      writePrivateDraft("conversion:" + review.id, "draft", token, {
+        document,
+        passages,
+        resolutions,
+        taken,
+        draftedFrom,
+        version: review.version,
+      });
+    else {
+      removePrivateDraft("conversion:" + review.id, "draft");
+      setDraftedFrom(null);
+    }
+  }, [
+    review,
+    closed,
+    document,
+    passages,
+    resolutions,
+    taken,
+    draftedFrom,
+    dirty,
+    token,
+  ]);
 
   async function start() {
-    const next = await write<Conversion>("/recipes/" + recipe.id + "/conversions", "POST", {
-      base_revision: recipe.revision_id,
-      document: { ...recipe.document, engineering: recipe.document.engineering ?? { complete: false, totals: [], actions: [] } },
-    });
+    const next = await write<Conversion>(
+      "/recipes/" + recipe.id + "/conversions",
+      "POST",
+      {
+        base_revision: recipe.revision_id,
+        document: {
+          ...recipe.document,
+          engineering: recipe.document.engineering ?? {
+            complete: false,
+            totals: [],
+            actions: [],
+          },
+        },
+      },
+    );
     if (next) open(next);
   }
 
   async function save() {
-    const next = await write<Conversion>("/conversions/" + review!.id, "PATCH", { version: review!.version, document, passages,
-      ...(Object.keys(resolutions).length ? { resolutions } : {}),
-      ...(draftedFrom ? { drafted_from: draftedFrom } : {}) });
+    const next = await write<Conversion>(
+      "/conversions/" + review!.id,
+      "PATCH",
+      {
+        version: review!.version,
+        document,
+        passages,
+        ...(Object.keys(resolutions).length ? { resolutions } : {}),
+        ...(draftedFrom ? { drafted_from: draftedFrom } : {}),
+      },
+    );
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");
     open(next);
@@ -420,16 +832,26 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
   }
 
   async function decide(decision: "approve" | "reject" | "cancel") {
-    if (dirty && !window.confirm("Unsaved edits will be discarded. Continue?")) return;
-    const next = await write<Conversion>("/conversions/" + review!.id + "/decision", "POST",
-      { version: review!.version, decision });
+    if (dirty && !window.confirm("Unsaved edits will be discarded. Continue?"))
+      return;
+    const next = await write<Conversion>(
+      "/conversions/" + review!.id + "/decision",
+      "POST",
+      { version: review!.version, decision },
+    );
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");
-    setReviews(items => items.map(item => item.id === next.id ? next : item));
+    setReviews((items) =>
+      items.map((item) => (item.id === next.id ? next : item)),
+    );
     open(null);
     setEnded(next.state);
     if (decision !== "approve") {
-      setStatus(decision === "reject" ? "Proposal rejected. The recipe is unchanged." : "Draft cancelled. The recipe is unchanged.");
+      setStatus(
+        decision === "reject"
+          ? "Proposal rejected. The recipe is unchanged."
+          : "Draft cancelled. The recipe is unchanged.",
+      );
       return;
     }
     setStatus("Approved and saved.");
@@ -438,232 +860,628 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
       const saved = await send<Recipe>("/recipes/" + recipe.id);
       if (saved) onApproved(saved);
     } catch {
-      setError("The recipe was saved but could not be reloaded. Close the review to reload it.");
+      setError(
+        "The recipe was saved but could not be reloaded. Close the review to reload it.",
+      );
     }
   }
 
   const source = review?.source;
-  const flagged = (field: string) => review?.warnings.filter(w => w.field === field) ?? [];
-  const marks = (lineId: string) => passages.filter(mark => mark.line_id === lineId).map(mark => {
-    const number = (source?.ingredients.findIndex(item => item.id === mark.ingredient_id) ?? -1) + 1;
-    return <p key={mark.ingredient_id + mark.text}>
-      Marked for ingredient {number}, {source?.ingredients[number - 1]?.text}: “{mark.text}”{" "}
-      <button type="button" aria-label={`Remove marked passage “${mark.text}”`}
-        onClick={() => setPassages(passages.filter(item => item !== mark))}>Remove</button>
-    </p>;
-  });
-  const highlighted = (line: Document["steps"][number] | Document["ingredients"][number]) => <Highlighted text={line.text}
-    passages={passages.filter(mark => mark.line_id === line.id).map(mark => mark.text)} />;
-  const total = (id: string) => document?.engineering?.totals.find(t => t.ingredient_id === id)?.unit ?? "";
-  const originOf = (item: Conversion) => reviews.find(other => other.id === item.origin_conversion_id);
-  const reviewName = (item: Conversion) => `Revision ${item.provenance.revision_number} · ${item.state}`
-    + (item.provenance.exchange_id ? " · from a pasted response" : "")
-    + (item.origin_conversion_id ? ` · carried from revision ${originOf(item)?.provenance.revision_number ?? "?"}` : "");
+  const flagged = (field: string) =>
+    review?.warnings.filter((w) => w.field === field) ?? [];
+  const marks = (lineId: string) =>
+    passages
+      .filter((mark) => mark.line_id === lineId)
+      .map((mark) => {
+        const number =
+          (source?.ingredients.findIndex(
+            (item) => item.id === mark.ingredient_id,
+          ) ?? -1) + 1;
+        return (
+          <p key={mark.ingredient_id + mark.text}>
+            Marked for ingredient {number},{" "}
+            {source?.ingredients[number - 1]?.text}: “{mark.text}”{" "}
+            <button
+              type="button"
+              aria-label={`Remove marked passage “${mark.text}”`}
+              onClick={() =>
+                setPassages(passages.filter((item) => item !== mark))
+              }
+            >
+              Remove
+            </button>
+          </p>
+        );
+      });
+  const highlighted = (
+    line: Document["steps"][number] | Document["ingredients"][number],
+  ) => (
+    <Highlighted
+      text={line.text}
+      passages={passages
+        .filter((mark) => mark.line_id === line.id)
+        .map((mark) => mark.text)}
+    />
+  );
+  const total = (id: string) =>
+    document?.engineering?.totals.find((t) => t.ingredient_id === id)?.unit ??
+    "";
+  const originOf = (item: Conversion) =>
+    reviews.find((other) => other.id === item.origin_conversion_id);
+  const reviewName = (item: Conversion) =>
+    `Revision ${item.provenance.revision_number} · ${item.state}` +
+    (item.provenance.exchange_id ? " · from a pasted response" : "") +
+    (item.origin_conversion_id
+      ? ` · carried from revision ${originOf(item)?.provenance.revision_number ?? "?"}`
+      : "");
   const conflicts = review?.conflicts ?? [];
-  const generatedElsewhere = !!elsewhere?.generated
-    && elsewhere.generated.input_version >= (review?.version ?? 0);
-  const whyNotApproved = !review ? "" : elsewhere ? "Choose which saved draft to keep first."
-    : review.stale ? "The recipe changed after this draft was pinned."
-      : dirty ? "Save the draft first." : review.blockers.length ? "Fix what is listed before approval." : "";
-  return <section aria-label="Engineering conversion" className="conversion-review">
-    <h2>Convert {recipe.document.title}</h2>
-    <button type="button" onClick={onClose}>Close review</button>
-    {error && <p role="alert">{error}</p>}
-    {status && <p role="status">{status}</p>}
-    {(reviews.length > 1 || !review && reviews.length > 0) && <nav aria-label="Reviews of this recipe">
-      <h3>Reviews of this recipe</h3>
-      <ul>{reviews.map(item => <li key={item.id}>
-        <button type="button" disabled={busy} aria-current={item.id === review?.id ? "true" : undefined}
-          onClick={() => void run(async () => {
-            const next = await send<Conversion>("/conversions/" + item.id);
-            if (next) open(next);
-          })}>{reviewName(item)}</button>
-        {item.id === review?.id && " (open)"}
-      </li>)}</ul>
-    </nav>}
-    {loaded && !review && <>
-      {ended && <p>The last review was {ended}.</p>}
-      <p>Draft engineering actions against revision {recipe.number}. The recipe changes only when you approve.</p>
-      <button type="button" disabled={busy} onClick={() => void run(start)}>Start conversion draft</button>
-      <PromptExchangePanel key={recipe.id} recipe={recipe} onUnauthorized={onUnauthorized}
-        onOpened={next => { setError(""); open(next); }} />
-    </>}
-    {review && source && document && <fieldset disabled={busy} className="session">
-      {elsewhere && <div role="group" aria-label="Draft changed elsewhere">
-        <p>{generatedElsewhere ? "The local answer updated the saved draft." : "This draft was saved elsewhere."} Your
-          edits are still here.</p>
-        <button type="button" onClick={() => {
-          setReview(elsewhere); setResolutions(stillOpen(resolutions, elsewhere));
-          setTaken(stillOpen(taken, elsewhere)); setElsewhere(null); setError("");
-          setDraftedFrom(draftedFrom ?? review!.version);
-        }}>Keep my edits</button>
-        <button type="button" onClick={() => {
-          removePrivateDraft("conversion:" + elsewhere.id, "draft");
-          setReview(elsewhere); setDocument(elsewhere.document); setPassages(elsewhere.passages);
-          setTaken({}); setDraftedFrom(null);
-          setResolutions({}); setElsewhere(null); setError("");
-        }}>Use the saved draft</button>
-      </div>}
-      <p>{closed ? "Review " + review.state + " · read only" : "Draft in review · saved version " + review.version}</p>
-      {closed && <button type="button" onClick={() => open(null)}>Back to new draft</button>}
-      {review.provenance.exchange_id && <dl aria-label="Response provenance" className="source-digest">
-        <dt>Prompt version</dt><dd>{review.provenance.prompt_version}</dd>
-        <dt>Prompt digest</dt><dd>{review.provenance.prompt_sha256}</dd>
-        <dt>Response digest</dt><dd>{review.provenance.response_digest}</dd>
-      </dl>}
-      {review.origin_conversion_id && <p>Corrections carried from the review of revision {
-        originOf(review)?.provenance.revision_number ?? "unknown"}.{" "}
-        <button type="button" onClick={() => void run(async () => {
-          const next = await send<Conversion>("/conversions/" + review.origin_conversion_id);
-          if (next) open(next);
-        })}>Open the original review</button></p>}
-      {!closed && review.stale && <p role="status">Warning: the recipe changed after this draft was pinned, so it cannot be approved. Your edits stay here.</p>}
-      {!closed && review.stale && !comparing && <>
-        <button type="button" disabled={dirty || !!elsewhere} onClick={() => setComparing(true)}>Compare with latest revision</button>
-        {(dirty || !!elsewhere) && <p>Save your edits before comparing.</p>}
-      </>}
-      {comparing && <ConversionTransfer key={review.id} review={review} onUnauthorized={onUnauthorized}
-        onCancel={() => setComparing(false)}
-        onTransferred={next => { open(next); setError(""); setStatus("Opened a new draft on the latest revision. The earlier review is unchanged."); }} />}
-      <LocalConversionPanel key={"local:" + review.id} review={review} dirty={dirty} choosing={!!elsewhere}
-        onUnauthorized={onUnauthorized}
-        onPolled={next => { if (!running.current) receive(next); }}
-        onRequest={() => void run(async () => {
-          try {
-            const next = await write<Conversion>("/conversions/" + review.id + "/generate", "POST",
-              { version: review.version });
-            if (next) receive(next);
-          } catch (e) {
-            // Another tab or device may have asked first. Show its request, which can be cancelled here.
-            const detail = refusedDetail(e);
-            if (e instanceof RequestError && e.status === 409 && !detail?.version && detail?.message !== "Recipe changed") {
-              const latest = await send<Conversion>("/conversions/" + review.id).catch(() => null);
-              if (latest) receive(latest);
-            }
-            throw e;
-          }
-        })}
-        onCancel={jobId => void run(async () => {
-          const next = await write<Conversion>("/conversions/" + review.id + "/generate/cancel", "POST",
-            { job_id: jobId });
-          if (next) receive(next);
-        })} />
-      <section aria-label="Source">
-        <h3>Source · revision {review.provenance.revision_number}</h3>
-        {review.provenance.import_method && <p>Imported by {review.provenance.import_method}
-          {review.provenance.origin && <> from <span className="source-digest">{review.provenance.origin}</span></>}</p>}
-        {review.provenance.source_image_id && <dl aria-label="Image provenance" className="source-digest">
-          <dt>Attribution</dt><dd>{review.provenance.attribution ?? "None recorded"}</dd>
-          <dt>Captured</dt><dd>{new Date(review.provenance.captured_at!).toLocaleString()}</dd>
-          <dt>Image</dt><dd>{review.provenance.source_image_id}</dd>
-          <dt>Transcript version</dt><dd>{review.provenance.transcript_version}</dd>
-          <dt>Approved revision</dt><dd>{review.provenance.approved_revision}</dd>
-        </dl>}
-        <h4>Ingredients</h4>
-        <ul>{source.ingredients.map(line => <li key={line.id}>{highlighted(line)}
-          {flagged("ingredients." + line.id).map(w => <p className="conversion-flag" key={w.message}>Check: {w.message}</p>)}
-          {marks(line.id!)}
-        </li>)}</ul>
-        <h4>Steps</h4>
-        <ol>{source.steps.map(line => <li key={line.id}>{highlighted(line)}
-          {flagged("steps." + line.id).map(w => <p className="conversion-flag" key={w.message}>Check: {w.message}</p>)}
-          {marks(line.id!)}
-        </li>)}</ol>
-      </section>
-      {!!conflicts.length && <section aria-label="Conflicts">
-        <h3>Conflicts</h3>
-        <ul>{conflicts.map(conflict => {
-          const words = conflictText(conflict, source, document);
-          const repaired = putBack(conflict, document, passages, source);
-          const resolution = resolutions[conflict.id] ?? conflict.resolution;
-          const settle = (value: "repaired" | "discarded") => setResolutions({ ...resolutions, [conflict.id]: value });
-          const generated = GENERATED.test(conflict.id);
-          // Each choice holds what stood just before it, so choices that share a value come back newest first.
-          const later = taken[conflict.id] && conflicts.find(other =>
-            other.id === Object.keys(taken)[Object.keys(taken).indexOf(conflict.id) + 1]);
-          // Saved as used: the draft holds the generated value, and nothing here remembers what it replaced.
-          const settled = resolution === "repaired" && !taken[conflict.id];
-          const whyNotMine = later ? "Press “Keep mine” for " + later.label + " first, since it was chosen later."
-            : settled
-              ? "The generated value is saved. Change the draft by hand to take it out." : "";
-          return <li key={conflict.id}>
-            <p><strong>{resolution ? "Resolved" : "Conflict"} · {conflict.label}</strong>: {conflict.reason}</p>
-            <p>{generated ? "Your version: " + words.current : "Your correction: " + words.previous}</p>
-            <p>{!generated ? "Latest version: " + words.current
-              : (conflict.beside ? "Also generated: " : "Generated version: ") + words.previous}</p>
-            {resolution && <p>Marked {resolution}.</p>}
-            {!closed && generated && <>
-              <button type="button" disabled={!!whyNotMine}
-                aria-label={"Keep mine for " + conflict.label}
-                onClick={() => {
-                  const held = taken[conflict.id];
-                  if (held) {
-                    setDocument(giveBack(conflict, held, document));
-                    setTaken(Object.fromEntries(Object.entries(taken).filter(([id]) => id !== conflict.id)));
+  const generatedElsewhere =
+    !!elsewhere?.generated &&
+    elsewhere.generated.input_version >= (review?.version ?? 0);
+  const whyNotApproved = !review
+    ? ""
+    : elsewhere
+      ? "Choose which saved draft to keep first."
+      : review.stale
+        ? "The recipe changed after this draft was pinned."
+        : dirty
+          ? "Save the draft first."
+          : review.blockers.length
+            ? "Fix what is listed before approval."
+            : "";
+  return (
+    <section aria-label="Engineering conversion" className="conversion-review">
+      <h2>Convert {recipe.document.title}</h2>
+      <button type="button" onClick={onClose}>
+        Close review
+      </button>
+      {error && <p role="alert">{error}</p>}
+      {status && <p role="status">{status}</p>}
+      {(reviews.length > 1 || (!review && reviews.length > 0)) && (
+        <nav aria-label="Reviews of this recipe">
+          <h3>Reviews of this recipe</h3>
+          <ul>
+            {reviews.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-current={item.id === review?.id ? "true" : undefined}
+                  onClick={() =>
+                    void run(async () => {
+                      const next = await send<Conversion>(
+                        "/conversions/" + item.id,
+                      );
+                      if (next) open(next);
+                    })
                   }
-                  settle("discarded");
-                }}>Keep mine</button>
-              <button type="button" disabled={!repaired || settled} aria-label={conflict.beside
-                ? "Add " + conflict.label + " as well" : "Use generated for " + conflict.label}
+                >
+                  {reviewName(item)}
+                </button>
+                {item.id === review?.id && " (open)"}
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      {loaded && !review && (
+        <>
+          {ended && <p>The last review was {ended}.</p>}
+          <p>
+            Draft engineering actions against revision {recipe.number}. The
+            recipe changes only when you approve.
+          </p>
+          <button type="button" disabled={busy} onClick={() => void run(start)}>
+            Start conversion draft
+          </button>
+          <PromptExchangePanel
+            key={recipe.id}
+            recipe={recipe}
+            onUnauthorized={onUnauthorized}
+            onOpened={(next) => {
+              setError("");
+              open(next);
+            }}
+          />
+        </>
+      )}
+      {review && source && document && (
+        <fieldset disabled={busy} className="session">
+          {elsewhere && (
+            <div role="group" aria-label="Draft changed elsewhere">
+              <p>
+                {generatedElsewhere
+                  ? "The local answer updated the saved draft."
+                  : "This draft was saved elsewhere."}{" "}
+                Your edits are still here.
+              </p>
+              <button
+                type="button"
                 onClick={() => {
-                  if (!taken[conflict.id]) setTaken({ ...taken, [conflict.id]: heldBy(conflict, document) });
-                  setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired");
-                }}>
-                {conflict.beside ? "Add as well" : "Use generated"}</button>
-              {whyNotMine && <p>{whyNotMine}</p>}
-              {!repaired && <p>The generated value cannot be put into this draft as it stands. Keep yours, or change
-                the draft by hand first.</p>}
-            </>}
-            {!closed && !generated && <>
-              <button type="button" disabled={!repaired} aria-label={"Put back " + conflict.label}
-                onClick={() => { setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired"); }}>Put it back</button>
-              <button type="button" aria-label={"Mark repaired " + conflict.label} onClick={() => settle("repaired")}>Mark repaired</button>
-              <button type="button" aria-label={"Discard " + conflict.label} onClick={() => settle("discarded")}>Discard</button>
-              {!repaired && <p>It cannot be put back exactly in this draft. Put back what it relies on first, or repair it
-                by hand and mark it, or discard it.</p>}
-            </>}
-          </li>;
-        })}</ul>
-      </section>}
-      <RelinkWarnings uses={review.unlinked_components} />
-      {closed ? <section aria-label="Proposal">
-        <h3>Proposal</h3>
-        <EngineeringSummary document={review.document} />
-      </section> : <>
-        <PassageMarker key={review.id} source={source} onMark={mark => setPassages([
-          ...passages.filter(item => JSON.stringify(item) !== JSON.stringify(mark)), mark])} />
-        <section aria-label="Proposal">
-          <h3>Proposal</h3>
-          <EngineeringEditor document={document} flags={dirty ? [] : review.warnings}
-            onChange={next => setDocument(dropUnlinkedReferences(next, source))} />
-          <EngineeringSummary document={document} />
-        </section>
-      </>}
-      {dirty && <p>Save the draft to refresh the checks below.</p>}
-      {!!review.allocations.length && <section aria-label="Resolved amounts">
-        <h3>Resolved amounts</h3>
-        <ul>{review.allocations.filter(a => a.quantity !== null && a.source === "ingredient").map((a, i) => <li key={i}>
-          {review.document.engineering?.actions.find(v => v.id === a.action_id)?.label}
-          {" · "}{review.document.ingredients.find(line => line.id === a.source_id)?.text}
-          {": "}{a.remainder ? "remainder " : ""}{a.quantity} {total(a.source_id)}
-        </li>)}</ul>
-      </section>}
-      {!closed && !!review.warnings.length && <section aria-label="Uncertain fields">
-        <h3>Uncertain fields</h3>
-        <ul>{review.warnings.map((w, i) => <li key={i}>{w.kind} · {w.subject}: {w.message}</li>)}</ul>
-      </section>}
-      {!!review.blockers.length && <section aria-label="Before approval">
-        <h3>Before approval</h3>
-        <ul>{review.blockers.map(reason => <li key={reason}>{reason}</li>)}</ul>
-      </section>}
-      {!closed && <>
-        <button type="button" disabled={!dirty || !!elsewhere} onClick={() => void run(save)}>Save draft</button>
-        <button type="button" disabled={!!whyNotApproved}
-          onClick={() => void run(() => decide("approve"))}>Approve and save recipe</button>
-        <button type="button" onClick={() => void run(() => decide("reject"))}>Reject proposal</button>
-        <button type="button" onClick={() => void run(() => decide("cancel"))}>Cancel draft</button>
-        {whyNotApproved && <p>Approval unavailable: {whyNotApproved}</p>}
-      </>}
-    </fieldset>}
-  </section>;
+                  setReview(elsewhere);
+                  setResolutions(stillOpen(resolutions, elsewhere));
+                  setTaken(stillOpen(taken, elsewhere));
+                  setElsewhere(null);
+                  setError("");
+                  setDraftedFrom(draftedFrom ?? review!.version);
+                }}
+              >
+                Keep my edits
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  removePrivateDraft("conversion:" + elsewhere.id, "draft");
+                  setReview(elsewhere);
+                  setDocument(elsewhere.document);
+                  setPassages(elsewhere.passages);
+                  setTaken({});
+                  setDraftedFrom(null);
+                  setResolutions({});
+                  setElsewhere(null);
+                  setError("");
+                }}
+              >
+                Use the saved draft
+              </button>
+            </div>
+          )}
+          <p>
+            {closed
+              ? "Review " + review.state + " · read only"
+              : "Draft in review · saved version " + review.version}
+          </p>
+          {closed && (
+            <button type="button" onClick={() => open(null)}>
+              Back to new draft
+            </button>
+          )}
+          {review.provenance.exchange_id && (
+            <dl aria-label="Response provenance" className="source-digest">
+              <dt>Prompt version</dt>
+              <dd>{review.provenance.prompt_version}</dd>
+              <dt>Prompt digest</dt>
+              <dd>{review.provenance.prompt_sha256}</dd>
+              <dt>Response digest</dt>
+              <dd>{review.provenance.response_digest}</dd>
+            </dl>
+          )}
+          {review.origin_conversion_id && (
+            <p>
+              Corrections carried from the review of revision{" "}
+              {originOf(review)?.provenance.revision_number ?? "unknown"}.{" "}
+              <button
+                type="button"
+                onClick={() =>
+                  void run(async () => {
+                    const next = await send<Conversion>(
+                      "/conversions/" + review.origin_conversion_id,
+                    );
+                    if (next) open(next);
+                  })
+                }
+              >
+                Open the original review
+              </button>
+            </p>
+          )}
+          {!closed && review.stale && (
+            <p role="status">
+              Warning: the recipe changed after this draft was pinned, so it
+              cannot be approved. Your edits stay here.
+            </p>
+          )}
+          {!closed && review.stale && !comparing && (
+            <>
+              <button
+                type="button"
+                disabled={dirty || !!elsewhere}
+                onClick={() => setComparing(true)}
+              >
+                Compare with latest revision
+              </button>
+              {(dirty || !!elsewhere) && (
+                <p>Save your edits before comparing.</p>
+              )}
+            </>
+          )}
+          {comparing && (
+            <ConversionTransfer
+              key={review.id}
+              review={review}
+              onUnauthorized={onUnauthorized}
+              onCancel={() => setComparing(false)}
+              onTransferred={(next) => {
+                open(next);
+                setError("");
+                setStatus(
+                  "Opened a new draft on the latest revision. The earlier review is unchanged.",
+                );
+              }}
+            />
+          )}
+          <LocalConversionPanel
+            key={"local:" + review.id}
+            review={review}
+            dirty={dirty}
+            choosing={!!elsewhere}
+            onUnauthorized={onUnauthorized}
+            onPolled={(next) => {
+              if (!running.current) receive(next);
+            }}
+            onRequest={() =>
+              void run(async () => {
+                try {
+                  const next = await write<Conversion>(
+                    "/conversions/" + review.id + "/generate",
+                    "POST",
+                    { version: review.version },
+                  );
+                  if (next) receive(next);
+                } catch (e) {
+                  // Another tab or device may have asked first. Show its request, which can be cancelled here.
+                  const detail = refusedDetail(e);
+                  if (
+                    e instanceof RequestError &&
+                    e.status === 409 &&
+                    !detail?.version &&
+                    detail?.message !== "Recipe changed"
+                  ) {
+                    const latest = await send<Conversion>(
+                      "/conversions/" + review.id,
+                    ).catch(() => null);
+                    if (latest) receive(latest);
+                  }
+                  throw e;
+                }
+              })
+            }
+            onCancel={(jobId) =>
+              void run(async () => {
+                const next = await write<Conversion>(
+                  "/conversions/" + review.id + "/generate/cancel",
+                  "POST",
+                  { job_id: jobId },
+                );
+                if (next) receive(next);
+              })
+            }
+          />
+          <section aria-label="Source">
+            <h3>Source · revision {review.provenance.revision_number}</h3>
+            {review.provenance.import_method && (
+              <p>
+                Imported by {review.provenance.import_method}
+                {review.provenance.origin && (
+                  <>
+                    {" "}
+                    from{" "}
+                    <span className="source-digest">
+                      {review.provenance.origin}
+                    </span>
+                  </>
+                )}
+              </p>
+            )}
+            {review.provenance.source_image_id && (
+              <dl aria-label="Image provenance" className="source-digest">
+                <dt>Attribution</dt>
+                <dd>{review.provenance.attribution ?? "None recorded"}</dd>
+                <dt>Captured</dt>
+                <dd>
+                  {new Date(review.provenance.captured_at!).toLocaleString()}
+                </dd>
+                <dt>Image</dt>
+                <dd>{review.provenance.source_image_id}</dd>
+                <dt>Transcript version</dt>
+                <dd>{review.provenance.transcript_version}</dd>
+                <dt>Approved revision</dt>
+                <dd>{review.provenance.approved_revision}</dd>
+              </dl>
+            )}
+            <h4>Ingredients</h4>
+            <ul>
+              {source.ingredients.map((line) => (
+                <li key={line.id}>
+                  {highlighted(line)}
+                  {flagged("ingredients." + line.id).map((w) => (
+                    <p className="conversion-flag" key={w.message}>
+                      Check: {w.message}
+                    </p>
+                  ))}
+                  {marks(line.id!)}
+                </li>
+              ))}
+            </ul>
+            <h4>Steps</h4>
+            <ol>
+              {source.steps.map((line) => (
+                <li key={line.id}>
+                  {highlighted(line)}
+                  {flagged("steps." + line.id).map((w) => (
+                    <p className="conversion-flag" key={w.message}>
+                      Check: {w.message}
+                    </p>
+                  ))}
+                  {marks(line.id!)}
+                </li>
+              ))}
+            </ol>
+          </section>
+          {!!conflicts.length && (
+            <section aria-label="Conflicts">
+              <h3>Conflicts</h3>
+              <ul>
+                {conflicts.map((conflict) => {
+                  const words = conflictText(conflict, source, document);
+                  const repaired = putBack(
+                    conflict,
+                    document,
+                    passages,
+                    source,
+                  );
+                  const resolution =
+                    resolutions[conflict.id] ?? conflict.resolution;
+                  const settle = (value: "repaired" | "discarded") =>
+                    setResolutions({ ...resolutions, [conflict.id]: value });
+                  const generated = GENERATED.test(conflict.id);
+                  // Each choice holds what stood just before it, so choices that share a value come back newest first.
+                  const later =
+                    taken[conflict.id] &&
+                    conflicts.find(
+                      (other) =>
+                        other.id ===
+                        Object.keys(taken)[
+                          Object.keys(taken).indexOf(conflict.id) + 1
+                        ],
+                    );
+                  // Saved as used: the draft holds the generated value, and nothing here remembers what it replaced.
+                  const settled =
+                    resolution === "repaired" && !taken[conflict.id];
+                  const whyNotMine = later
+                    ? "Press “Keep mine” for " +
+                      later.label +
+                      " first, since it was chosen later."
+                    : settled
+                      ? "The generated value is saved. Change the draft by hand to take it out."
+                      : "";
+                  return (
+                    <li key={conflict.id}>
+                      <p>
+                        <strong>
+                          {resolution ? "Resolved" : "Conflict"} ·{" "}
+                          {conflict.label}
+                        </strong>
+                        : {conflict.reason}
+                      </p>
+                      <p>
+                        {generated
+                          ? "Your version: " + words.current
+                          : "Your correction: " + words.previous}
+                      </p>
+                      <p>
+                        {!generated
+                          ? "Latest version: " + words.current
+                          : (conflict.beside
+                              ? "Also generated: "
+                              : "Generated version: ") + words.previous}
+                      </p>
+                      {resolution && <p>Marked {resolution}.</p>}
+                      {!closed && generated && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!!whyNotMine}
+                            aria-label={"Keep mine for " + conflict.label}
+                            onClick={() => {
+                              const held = taken[conflict.id];
+                              if (held) {
+                                setDocument(giveBack(conflict, held, document));
+                                setTaken(
+                                  Object.fromEntries(
+                                    Object.entries(taken).filter(
+                                      ([id]) => id !== conflict.id,
+                                    ),
+                                  ),
+                                );
+                              }
+                              settle("discarded");
+                            }}
+                          >
+                            Keep mine
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!repaired || settled}
+                            aria-label={
+                              conflict.beside
+                                ? "Add " + conflict.label + " as well"
+                                : "Use generated for " + conflict.label
+                            }
+                            onClick={() => {
+                              if (!taken[conflict.id])
+                                setTaken({
+                                  ...taken,
+                                  [conflict.id]: heldBy(conflict, document),
+                                });
+                              setDocument(repaired!.document);
+                              setPassages(repaired!.passages);
+                              settle("repaired");
+                            }}
+                          >
+                            {conflict.beside ? "Add as well" : "Use generated"}
+                          </button>
+                          {whyNotMine && <p>{whyNotMine}</p>}
+                          {!repaired && (
+                            <p>
+                              The generated value cannot be put into this draft
+                              as it stands. Keep yours, or change the draft by
+                              hand first.
+                            </p>
+                          )}
+                        </>
+                      )}
+                      {!closed && !generated && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!repaired}
+                            aria-label={"Put back " + conflict.label}
+                            onClick={() => {
+                              setDocument(repaired!.document);
+                              setPassages(repaired!.passages);
+                              settle("repaired");
+                            }}
+                          >
+                            Put it back
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={"Mark repaired " + conflict.label}
+                            onClick={() => settle("repaired")}
+                          >
+                            Mark repaired
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={"Discard " + conflict.label}
+                            onClick={() => settle("discarded")}
+                          >
+                            Discard
+                          </button>
+                          {!repaired && (
+                            <p>
+                              It cannot be put back exactly in this draft. Put
+                              back what it relies on first, or repair it by hand
+                              and mark it, or discard it.
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+          <RelinkWarnings uses={review.unlinked_components} />
+          {closed ? (
+            <section aria-label="Proposal">
+              <h3>Proposal</h3>
+              <EngineeringSummary document={review.document} />
+            </section>
+          ) : (
+            <>
+              <PassageMarker
+                key={review.id}
+                source={source}
+                onMark={(mark) =>
+                  setPassages([
+                    ...passages.filter(
+                      (item) => JSON.stringify(item) !== JSON.stringify(mark),
+                    ),
+                    mark,
+                  ])
+                }
+              />
+              <section aria-label="Proposal">
+                <h3>Proposal</h3>
+                <EngineeringEditor
+                  document={document}
+                  flags={dirty ? [] : review.warnings}
+                  onChange={(next) =>
+                    setDocument(dropUnlinkedReferences(next, source))
+                  }
+                />
+                <EngineeringSummary document={document} />
+              </section>
+            </>
+          )}
+          {dirty && <p>Save the draft to refresh the checks below.</p>}
+          {!!review.allocations.length && (
+            <section aria-label="Resolved amounts">
+              <h3>Resolved amounts</h3>
+              <ul>
+                {review.allocations
+                  .filter(
+                    (a) => a.quantity !== null && a.source === "ingredient",
+                  )
+                  .map((a, i) => (
+                    <li key={i}>
+                      {
+                        review.document.engineering?.actions.find(
+                          (v) => v.id === a.action_id,
+                        )?.label
+                      }
+                      {" · "}
+                      {
+                        review.document.ingredients.find(
+                          (line) => line.id === a.source_id,
+                        )?.text
+                      }
+                      {": "}
+                      {a.remainder ? "remainder " : ""}
+                      {a.quantity} {total(a.source_id)}
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          )}
+          {!closed && !!review.warnings.length && (
+            <section aria-label="Uncertain fields">
+              <h3>Uncertain fields</h3>
+              <ul>
+                {review.warnings.map((w, i) => (
+                  <li key={i}>
+                    {w.kind} · {w.subject}: {w.message}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {!!review.blockers.length && (
+            <section aria-label="Before approval">
+              <h3>Before approval</h3>
+              <ul>
+                {review.blockers.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {!closed && (
+            <>
+              <button
+                type="button"
+                disabled={!dirty || !!elsewhere}
+                onClick={() => void run(save)}
+              >
+                Save draft
+              </button>
+              <button
+                type="button"
+                disabled={!!whyNotApproved}
+                onClick={() => void run(() => decide("approve"))}
+              >
+                Approve and save recipe
+              </button>
+              <button
+                type="button"
+                onClick={() => void run(() => decide("reject"))}
+              >
+                Reject proposal
+              </button>
+              <button
+                type="button"
+                onClick={() => void run(() => decide("cancel"))}
+              >
+                Cancel draft
+              </button>
+              {whyNotApproved && <p>Approval unavailable: {whyNotApproved}</p>}
+            </>
+          )}
+        </fieldset>
+      )}
+    </section>
+  );
 }

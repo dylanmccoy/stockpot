@@ -239,7 +239,12 @@ function availabilityOptions(
   selections?: IngredientSelections,
 ) {
   return {
-    queryKey: ["availability", id, multiplier, ...(selections ? [selections] : [])],
+    queryKey: [
+      "availability",
+      id,
+      multiplier,
+      ...(selections ? [selections] : []),
+    ],
     queryFn: () =>
       selections
         ? recipesApi.selectedAvailability(id, multiplier, selections)
@@ -297,12 +302,17 @@ function AvailabilityPanel({
             </span>
             {availabilityBanner(query.data)}
           </p>
-          {!!query.data.components?.length && <ul aria-label="Prepared components">
-            {query.data.components.map((line) => <li key={line.key}>
-              {line.title} · Use {line.used} {line.unit} · Make {line.make}
-              {line.incompatible_stock && " · Stored yield uses an incompatible unit"}
-            </li>)}
-          </ul>}
+          {!!query.data.components?.length && (
+            <ul aria-label="Prepared components">
+              {query.data.components.map((line) => (
+                <li key={line.key}>
+                  {line.title} · Use {line.used} {line.unit} · Make {line.make}
+                  {line.incompatible_stock &&
+                    " · Stored yield uses an incompatible unit"}
+                </li>
+              ))}
+            </ul>
+          )}
           <DataTable
             caption="Per-ingredient availability at the current multiplier"
             columns={availabilityColumns}
@@ -483,7 +493,9 @@ function RecipeDetailView({ id }: { id: number }) {
   const user = useContext(AuthContext)?.user;
   const selections = parseIngredientSelections(searchParams.get("selections"));
   const [showActions, setShowActions] = useState(false);
-  const [traceSelection, setTraceSelection] = useState<TraceSelection | null>(null);
+  const [traceSelection, setTraceSelection] = useState<TraceSelection | null>(
+    null,
+  );
   const [showInventory, setShowInventory] = useState(false);
   const [recipeLayout, setRecipeLayout] = useState<RecipeLayoutChoice>("auto");
   const setSelections = (next: IngredientSelections) => {
@@ -542,12 +554,16 @@ function RecipeDetailView({ id }: { id: number }) {
   });
 
   const componentPrint = useComponentPrintSheets(
-    componentPlan.data, multiplier, format === "engineering" ? "engineering" : "traditional",
+    componentPlan.data,
+    multiplier,
+    format === "engineering" ? "engineering" : "traditional",
   );
-  const hasScaling = !!query.data && (
-    query.data.ingredients.some((row) => row.scaling && row.scaling.mode !== "linear") ||
-    query.data.step_actions.some((action) => action?.scaling)
-  );
+  const hasScaling =
+    !!query.data &&
+    (query.data.ingredients.some(
+      (row) => row.scaling && row.scaling.mode !== "linear",
+    ) ||
+      query.data.step_actions.some((action) => action?.scaling));
   const hasChoices =
     Object.keys(selections).length > 0 ||
     !!query.data?.ingredients.some(
@@ -555,14 +571,16 @@ function RecipeDetailView({ id }: { id: number }) {
     );
   const resolved = useQuery({
     queryKey: ["recipe-resolved", id, selections, hasScaling ? multiplier : 1],
-    queryFn: () => recipesApi.resolve(id, selections, hasScaling ? multiplier : 1),
+    queryFn: () =>
+      recipesApi.resolve(id, selections, hasScaling ? multiplier : 1),
     enabled: hasChoices || hasScaling,
   });
   const inventory = useQuery({
     ...availabilityOptions(id, multiplier, hasChoices ? selections : undefined),
     enabled:
       format === "engineering" &&
-      (!!query.data?.step_actions.some(Boolean) || !!query.data?.components?.length) &&
+      (!!query.data?.step_actions.some(Boolean) ||
+        !!query.data?.components?.length) &&
       showInventory &&
       (!(hasChoices || hasScaling) || resolved.isSuccess),
   });
@@ -644,15 +662,20 @@ function RecipeDetailView({ id }: { id: number }) {
   }
 
   const recipe: RecipeRead = query.data;
-  const hasEngineering = recipe.step_actions.some(Boolean) || Boolean(recipe.components?.length);
+  const hasEngineering =
+    recipe.step_actions.some(Boolean) || Boolean(recipe.components?.length);
   const showEngineering = format === "engineering" && hasEngineering;
-  const printReady = (!(hasChoices || hasScaling) || resolved.isSuccess) &&
-    (!recipe.components?.length || (componentPlan.isSuccess && componentPrint.ready));
+  const printReady =
+    (!(hasChoices || hasScaling) || resolved.isSuccess) &&
+    (!recipe.components?.length ||
+      (componentPlan.isSuccess && componentPrint.ready));
   const openUrl = asOpenableUrl(recipe.source_url);
   // The API returns ingredients ordered by position; sort defensively so the
   // screen still reads top-to-bottom if that ever slips (ticket: "in order").
   const ingredients = [
-    ...((hasChoices || hasScaling) ? (resolved.data?.ingredients ?? []) : recipe.ingredients),
+    ...(hasChoices || hasScaling
+      ? (resolved.data?.ingredients ?? [])
+      : recipe.ingredients),
   ].sort((a, b) => a.position - b.position);
   // The resolved response keeps the original step and ingredient identities,
   // even when an optional step is omitted or an ingredient is substituted.
@@ -666,13 +689,23 @@ function RecipeDetailView({ id }: { id: number }) {
               if (!resolved.data.step_ids.includes(balance.step_id)) return [];
               if (balance.source === "result") {
                 return resolved.data.step_ids.includes(balance.source_id)
-                  ? [hasScaling ? {
-                      ...balance,
-                      remaining: balance.remaining * (
-                        (resolved.data.step_actions[resolved.data.step_ids.indexOf(balance.source_id)]?.output_quantity ?? 0) /
-                        (recipe.step_actions[recipe.step_ids.indexOf(balance.source_id)]?.output_quantity || 1)
-                      ),
-                    } : balance]
+                  ? [
+                      hasScaling
+                        ? {
+                            ...balance,
+                            remaining:
+                              balance.remaining *
+                              ((resolved.data.step_actions[
+                                resolved.data.step_ids.indexOf(
+                                  balance.source_id,
+                                )
+                              ]?.output_quantity ?? 0) /
+                                (recipe.step_actions[
+                                  recipe.step_ids.indexOf(balance.source_id)
+                                ]?.output_quantity || 1)),
+                          }
+                        : balance,
+                    ]
                   : [];
               }
               const original = recipe.ingredients.find(
@@ -716,96 +749,190 @@ function RecipeDetailView({ id }: { id: number }) {
   return (
     <section className={cx(styles.page, showEngineering && styles.widePage)}>
       {printReady && (
-        <RecipePrintSheet sheets={[...componentPrint.sheets, {
-          recipe: displayRecipe,
-          multiplier: hasScaling ? 1 : multiplier,
-          servings: recipe.servings === null ? null : recipe.servings * multiplier,
-          format: showEngineering ? "engineering" : "traditional",
-          referenceScope: recipe.components?.length ? "A" : undefined,
-          heading: recipe.components?.length ? "Final assembly · " + recipe.title : undefined,
-        }]} />
+        <RecipePrintSheet
+          sheets={[
+            ...componentPrint.sheets,
+            {
+              recipe: displayRecipe,
+              multiplier: hasScaling ? 1 : multiplier,
+              servings:
+                recipe.servings === null ? null : recipe.servings * multiplier,
+              format: showEngineering ? "engineering" : "traditional",
+              referenceScope: recipe.components?.length ? "A" : undefined,
+              heading: recipe.components?.length
+                ? "Final assembly · " + recipe.title
+                : undefined,
+            },
+          ]}
+        />
       )}
       <header className={styles.head}>
         <h1>{recipe.title}</h1>
-        <Button variant="secondary" disabled={!printReady}
-          onClick={() => window.print()}>Print or save PDF</Button>
-        {Boolean(recipe.components?.length) && !printReady && !componentPrint.failed &&
-          !componentPlan.isError && !componentPlan.data?.repairs.length &&
+        <Button
+          variant="secondary"
+          disabled={!printReady}
+          onClick={() => window.print()}
+        >
+          Print or save PDF
+        </Button>
+        {Boolean(recipe.components?.length) &&
+          !printReady &&
+          !componentPrint.failed &&
+          !componentPlan.isError &&
+          !componentPlan.data?.repairs.length &&
           (!(hasChoices || hasScaling) || !resolved.isError) && (
-          <p role="status">Preparing linked methods for printing…</p>
+            <p role="status">Preparing linked methods for printing…</p>
+          )}
+        {componentPrint.failed && (
+          <p role="alert">
+            Could not load linked methods for printing.{" "}
+            <Button variant="secondary" onClick={componentPrint.retry}>
+              Retry
+            </Button>
+          </p>
         )}
-        {componentPrint.failed && <p role="alert">
-          Could not load linked methods for printing.{" "}
-          <Button variant="secondary" onClick={componentPrint.retry}>Retry</Button>
-        </p>}
         {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
           <KitchenReference title={recipe.title}>
-            {(monochrome) => <>
-              {showEngineering ? (
-                <>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={showInventory}
-                    onChange={(event) => setShowInventory(event.target.checked)}
-                  />{" "}
-                  Show inventory availability
-                </label>
-                {showInventory && inventory.isLoading && <p role="status">Checking inventory...</p>}
-                {showInventory && inventory.isError && (
-                  <p role="alert">Could not check inventory. <Button variant="secondary" onClick={() => inventory.refetch()}>Retry</Button></p>
+            {(monochrome) => (
+              <>
+                {showEngineering ? (
+                  <>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={showInventory}
+                        onChange={(event) =>
+                          setShowInventory(event.target.checked)
+                        }
+                      />{" "}
+                      Show inventory availability
+                    </label>
+                    {showInventory && inventory.isLoading && (
+                      <p role="status">Checking inventory...</p>
+                    )}
+                    {showInventory && inventory.isError && (
+                      <p role="alert">
+                        Could not check inventory.{" "}
+                        <Button
+                          variant="secondary"
+                          onClick={() => inventory.refetch()}
+                        >
+                          Retry
+                        </Button>
+                      </p>
+                    )}
+                    {componentPlan.data?.batches.length ? (
+                      <ComponentEngineeringView
+                        recipe={recipe}
+                        plan={componentPlan.data}
+                        multiplier={multiplier}
+                        selections={selections}
+                        referenceMode
+                        monochrome={monochrome}
+                        layout={recipeLayout}
+                        onLayoutChange={setRecipeLayout}
+                        inventoryLines={
+                          showInventory && inventory.isSuccess
+                            ? inventory.data.lines
+                            : undefined
+                        }
+                      />
+                    ) : (
+                      <RecipeLayout
+                        inventoryLines={
+                          showInventory && inventory.isSuccess
+                            ? inventory.data.lines
+                            : undefined
+                        }
+                        referenceMode
+                        monochrome={monochrome}
+                        layout={recipeLayout}
+                        onLayoutChange={setRecipeLayout}
+                        recipe={displayRecipe}
+                        selection={traceSelection}
+                        onSelectionChange={setTraceSelection}
+                        multiplier={hasScaling ? 1 : multiplier}
+                        quantityLabel={scaledQuantityLabel}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <section aria-label="Recipe instructions">
+                    <h2>Ingredients</h2>
+                    <ul>
+                      {ingredients.map((ing) => (
+                        <li key={ing.id}>
+                          {[
+                            scaledQuantityLabel(
+                              ing,
+                              hasScaling ? 1 : multiplier,
+                            ) || "To taste",
+                            ing.item,
+                            ing.note?.trim().toLowerCase() !== "to taste"
+                              ? ing.note
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </li>
+                      ))}
+                    </ul>
+                    <h2>Steps</h2>
+                    <ol>
+                      {displayRecipe.steps.map((step, index) => {
+                        const action = displayRecipe.step_actions[index];
+                        return (
+                          <li key={displayRecipe.step_ids[index] ?? index}>
+                            {step}
+                            {action && (
+                              <p>
+                                {[
+                                  action.label,
+                                  ...action.equipment,
+                                  action.temperature,
+                                  action.active_minutes === null
+                                    ? null
+                                    : `${action.active_minutes} min active`,
+                                  action.passive_minutes === null
+                                    ? null
+                                    : `${action.passive_minutes} min waiting`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </p>
+                            )}
+                            {(displayRecipe.allocation_balances ?? [])
+                              .filter(
+                                (balance) =>
+                                  balance.step_id ===
+                                  displayRecipe.step_ids[index],
+                              )
+                              .map((balance) => (
+                                <small key={balance.source + balance.source_id}>
+                                  {" "}
+                                  ·{" "}
+                                  {amountLabel(
+                                    balance.remaining *
+                                      (hasScaling ? 1 : multiplier),
+                                    balance.unit,
+                                  ) || "0 units"}{" "}
+                                  remaining
+                                </small>
+                              ))}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </section>
                 )}
-                {componentPlan.data?.batches.length ? (
-                  <ComponentEngineeringView recipe={recipe} plan={componentPlan.data} multiplier={multiplier}
-                    selections={selections} referenceMode monochrome={monochrome}
-                    layout={recipeLayout} onLayoutChange={setRecipeLayout}
-                    inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined} />
-                ) : <RecipeLayout
-                  inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined}
-                  referenceMode
-                  monochrome={monochrome}
-                  layout={recipeLayout}
-                  onLayoutChange={setRecipeLayout}
-                  recipe={displayRecipe}
-                  selection={traceSelection}
-                  onSelectionChange={setTraceSelection}
-                  multiplier={hasScaling ? 1 : multiplier}
-                  quantityLabel={scaledQuantityLabel}
-                />}
-                </>
-              ) : (
-                <section aria-label="Recipe instructions">
-                  <h2>Ingredients</h2>
-                  <ul>{ingredients.map((ing) => (
-                    <li key={ing.id}>
-                      {[scaledQuantityLabel(ing, hasScaling ? 1 : multiplier) || "To taste", ing.item, ing.note?.trim().toLowerCase() !== "to taste" ? ing.note : null].filter(Boolean).join(" · ")}
-                    </li>
-                  ))}</ul>
-                  <h2>Steps</h2>
-                  <ol>{displayRecipe.steps.map((step, index) => {
-                    const action = displayRecipe.step_actions[index];
-                    return (
-                      <li key={displayRecipe.step_ids[index] ?? index}>
-                        {step}
-                        {action && <p>{[
-                          action.label, ...action.equipment, action.temperature,
-                          action.active_minutes === null ? null : `${action.active_minutes} min active`,
-                          action.passive_minutes === null ? null : `${action.passive_minutes} min waiting`,
-                        ].filter(Boolean).join(" · ")}</p>}
-                        {(displayRecipe.allocation_balances ?? [])
-                          .filter(balance => balance.step_id === displayRecipe.step_ids[index])
-                          .map(balance => (
-                            <small key={balance.source + balance.source_id}> · {amountLabel(
-                              balance.remaining * (hasScaling ? 1 : multiplier), balance.unit
-                            ) || "0 units"} remaining</small>
-                          ))}
-                      </li>
-                    );
-                  })}</ol>
-                </section>
-              )}
-              {recipe.notes.trim() && <section><h2>Notes</h2><p>{recipe.notes}</p></section>}
-            </>}
+                {recipe.notes.trim() && (
+                  <section>
+                    <h2>Notes</h2>
+                    <p>{recipe.notes}</p>
+                  </section>
+                )}
+              </>
+            )}
           </KitchenReference>
         )}
         {recipe.step_actions?.some(
@@ -898,21 +1025,58 @@ function RecipeDetailView({ id }: { id: number }) {
           </Button>
         </p>
       )}
-      {!!recipe.components?.length && (!showEngineering || componentPlan.isError || !!componentPlan.data?.repairs.length) && (
-        <section className={styles.section} aria-label="Linked recipes">
-          <h2>Linked recipes</h2>
-          {componentPlan.isError && <p role="alert">Could not load linked recipes. <Button variant="secondary" onClick={() => void componentPlan.refetch()}>Retry</Button></p>}
-          {componentPlan.data?.repairs.map((repair) => <p role="alert" key={repair.message}>{repair.message} <Link to={`/recipes/${repair.recipe_id}/edit`}>Repair recipe</Link></p>)}
-          {!showEngineering && componentPlan.data?.batches.map((batch) => (
-            <details key={batch.path}>
-              <summary>{batch.path} · {batch.title} · {Number((batch.required_amount * multiplier).toPrecision(6))} {batch.yield_unit} required</summary>
-              <p>Recipe yield: {batch.yield_quantity} {batch.yield_unit}</p>
-              <Link to={`/recipes/${batch.recipe_id}?multiplier=${batch.multiplier * multiplier}`}>Open linked method</Link>
-              <ol>{batch.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
-            </details>
-          ))}
-        </section>
-      )}
+      {!!recipe.components?.length &&
+        (!showEngineering ||
+          componentPlan.isError ||
+          !!componentPlan.data?.repairs.length) && (
+          <section className={styles.section} aria-label="Linked recipes">
+            <h2>Linked recipes</h2>
+            {componentPlan.isError && (
+              <p role="alert">
+                Could not load linked recipes.{" "}
+                <Button
+                  variant="secondary"
+                  onClick={() => void componentPlan.refetch()}
+                >
+                  Retry
+                </Button>
+              </p>
+            )}
+            {componentPlan.data?.repairs.map((repair) => (
+              <p role="alert" key={repair.message}>
+                {repair.message}{" "}
+                <Link to={`/recipes/${repair.recipe_id}/edit`}>
+                  Repair recipe
+                </Link>
+              </p>
+            ))}
+            {!showEngineering &&
+              componentPlan.data?.batches.map((batch) => (
+                <details key={batch.path}>
+                  <summary>
+                    {batch.path} · {batch.title} ·{" "}
+                    {Number(
+                      (batch.required_amount * multiplier).toPrecision(6),
+                    )}{" "}
+                    {batch.yield_unit} required
+                  </summary>
+                  <p>
+                    Recipe yield: {batch.yield_quantity} {batch.yield_unit}
+                  </p>
+                  <Link
+                    to={`/recipes/${batch.recipe_id}?multiplier=${batch.multiplier * multiplier}`}
+                  >
+                    Open linked method
+                  </Link>
+                  <ol>
+                    {batch.steps.map((step, index) => (
+                      <li key={index}>{step}</li>
+                    ))}
+                  </ol>
+                </details>
+              ))}
+          </section>
+        )}
       {format === "engineering" && !hasEngineering && (
         <section
           className={styles.section}
@@ -970,29 +1134,48 @@ function RecipeDetailView({ id }: { id: number }) {
             />{" "}
             Show inventory availability
           </label>
-          {showInventory && inventory.isLoading && <p role="status">Checking inventory...</p>}
+          {showInventory && inventory.isLoading && (
+            <p role="status">Checking inventory...</p>
+          )}
           {showInventory && inventory.isError && (
             <p role="alert">
               Could not check inventory.{" "}
-              <Button variant="secondary" onClick={() => inventory.refetch()}>Retry</Button>
+              <Button variant="secondary" onClick={() => inventory.refetch()}>
+                Retry
+              </Button>
             </p>
           )}
-          {(!(hasChoices || hasScaling) || resolved.isSuccess) && (
-            componentPlan.data?.batches.length ? (
-              <ComponentEngineeringView recipe={recipe} plan={componentPlan.data} multiplier={multiplier}
-                selections={selections} layout={recipeLayout} onLayoutChange={setRecipeLayout}
-                inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined} />
-            ) : <RecipeLayout
-              inventoryLines={showInventory && inventory.isSuccess ? inventory.data.lines : undefined}
-              layout={recipeLayout}
-              onLayoutChange={setRecipeLayout}
-              recipe={displayRecipe}
-              selection={traceSelection}
-              onSelectionChange={setTraceSelection}
-              multiplier={hasScaling ? 1 : multiplier}
-              quantityLabel={scaledQuantityLabel}
-            />
-          )}
+          {(!(hasChoices || hasScaling) || resolved.isSuccess) &&
+            (componentPlan.data?.batches.length ? (
+              <ComponentEngineeringView
+                recipe={recipe}
+                plan={componentPlan.data}
+                multiplier={multiplier}
+                selections={selections}
+                layout={recipeLayout}
+                onLayoutChange={setRecipeLayout}
+                inventoryLines={
+                  showInventory && inventory.isSuccess
+                    ? inventory.data.lines
+                    : undefined
+                }
+              />
+            ) : (
+              <RecipeLayout
+                inventoryLines={
+                  showInventory && inventory.isSuccess
+                    ? inventory.data.lines
+                    : undefined
+                }
+                layout={recipeLayout}
+                onLayoutChange={setRecipeLayout}
+                recipe={displayRecipe}
+                selection={traceSelection}
+                onSelectionChange={setTraceSelection}
+                multiplier={hasScaling ? 1 : multiplier}
+                quantityLabel={scaledQuantityLabel}
+              />
+            ))}
         </div>
       ) : (
         <section
@@ -1066,73 +1249,72 @@ function RecipeDetailView({ id }: { id: number }) {
           </ul>
         </section>
       )}
-      {!showEngineering &&
-        Boolean(displayRecipe.steps.length) && (
-          <section className={styles.section} aria-labelledby="steps-heading">
-            <h2 id="steps-heading">Steps</h2>
-            {displayRecipe.step_actions?.some(Boolean) && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={showActions}
-                  onChange={(e) => setShowActions(e.target.checked)}
-                />
-                Show action details
-              </label>
-            )}
-            <ol className={styles.steps}>
-              {displayRecipe.steps.map(
-                (step, i) => {
-                  const action = displayRecipe.step_actions?.[i];
-                  return (
-                    <li key={i}>
-                      {step}
-                      {(displayRecipe.allocation_balances ?? [])
-                        .filter(
-                          (balance) =>
-                            balance.step_id === displayRecipe.step_ids[i],
-                        )
-                        .map((balance) => (
-                          <small key={balance.source + balance.source_id}>
-                            {" · "}
-                            {amountLabel(
-                              balance.remaining * (hasScaling ? 1 : multiplier),
-                              balance.unit,
-                            ) || "0 units"}{" "}
-                            remaining
-                          </small>
-                        ))}
-                      {showActions && action && (
-                        <p>
-                          {[
-                            action.label,
-                            ...action.ingredient_ids.flatMap((identity) => {
-                              const ingredient = ingredients.find(
-                                (row) => row.id === identity,
-                              );
-                              return ingredient ? [ingredient.item] : [];
-                            }),
-                            ...action.equipment,
-                            action.temperature,
-                            (action.batch_count ?? 1) > 1 ? `${action.batch_count} batches` : null,
-                            action.active_minutes === null
-                              ? null
-                              : `${action.active_minutes} min active`,
-                            action.passive_minutes === null
-                              ? null
-                              : `${action.passive_minutes} min waiting`,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      )}
-                    </li>
-                  );
-                },
-              )}
-            </ol>
-          </section>
-        )}
+      {!showEngineering && Boolean(displayRecipe.steps.length) && (
+        <section className={styles.section} aria-labelledby="steps-heading">
+          <h2 id="steps-heading">Steps</h2>
+          {displayRecipe.step_actions?.some(Boolean) && (
+            <label>
+              <input
+                type="checkbox"
+                checked={showActions}
+                onChange={(e) => setShowActions(e.target.checked)}
+              />
+              Show action details
+            </label>
+          )}
+          <ol className={styles.steps}>
+            {displayRecipe.steps.map((step, i) => {
+              const action = displayRecipe.step_actions?.[i];
+              return (
+                <li key={i}>
+                  {step}
+                  {(displayRecipe.allocation_balances ?? [])
+                    .filter(
+                      (balance) =>
+                        balance.step_id === displayRecipe.step_ids[i],
+                    )
+                    .map((balance) => (
+                      <small key={balance.source + balance.source_id}>
+                        {" · "}
+                        {amountLabel(
+                          balance.remaining * (hasScaling ? 1 : multiplier),
+                          balance.unit,
+                        ) || "0 units"}{" "}
+                        remaining
+                      </small>
+                    ))}
+                  {showActions && action && (
+                    <p>
+                      {[
+                        action.label,
+                        ...action.ingredient_ids.flatMap((identity) => {
+                          const ingredient = ingredients.find(
+                            (row) => row.id === identity,
+                          );
+                          return ingredient ? [ingredient.item] : [];
+                        }),
+                        ...action.equipment,
+                        action.temperature,
+                        (action.batch_count ?? 1) > 1
+                          ? `${action.batch_count} batches`
+                          : null,
+                        action.active_minutes === null
+                          ? null
+                          : `${action.active_minutes} min active`,
+                        action.passive_minutes === null
+                          ? null
+                          : `${action.passive_minutes} min waiting`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
 
       {recipe.notes.trim() && (
         <section className={styles.section} aria-labelledby="notes-heading">

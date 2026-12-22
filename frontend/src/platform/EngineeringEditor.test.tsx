@@ -9,35 +9,78 @@ afterEach(() => vi.restoreAllMocks());
 
 test("links a prose step and an ingredient with accessible selectors", async () => {
   function Editor() {
-    const [doc, setDoc] = useState<Document>({ version: 1, title: "Pancakes",
-      ingredients: [{ id: null, text: "100 g flour" }], steps: [{ id: null, text: "Mix flour" }] });
-    return <><EngineeringEditor document={doc} onChange={setDoc} /><EngineeringSummary document={doc} /></>;
+    const [doc, setDoc] = useState<Document>({
+      version: 1,
+      title: "Pancakes",
+      ingredients: [{ id: null, text: "100 g flour" }],
+      steps: [{ id: null, text: "Mix flour" }],
+    });
+    return (
+      <>
+        <EngineeringEditor document={doc} onChange={setDoc} />
+        <EngineeringSummary document={doc} />
+      </>
+    );
   }
   const user = userEvent.setup();
   render(<Editor />);
-  await user.click(screen.getByRole("button", { name: "Add engineering actions" }));
+  await user.click(
+    screen.getByRole("button", { name: "Add engineering actions" }),
+  );
   await user.click(screen.getByRole("button", { name: "Add action" }));
   await user.selectOptions(screen.getByLabelText("Add input"), "0");
   await user.click(screen.getByRole("button", { name: "Add result" }));
-  expect(screen.getByLabelText("Engineering actions")).toHaveTextContent("New action — Mix flour");
-  expect(screen.getByLabelText("Engineering actions")).toHaveTextContent("100 g flour");
+  expect(screen.getByLabelText("Engineering actions")).toHaveTextContent(
+    "New action — Mix flour",
+  );
+  expect(screen.getByLabelText("Engineering actions")).toHaveTextContent(
+    "100 g flour",
+  );
 });
 
 test("renaming an inline reference updates its prose and linked inputs", async () => {
-  const doc: Document = { version: 1, title: "Carbonara",
+  const doc: Document = {
+    version: 1,
+    title: "Carbonara",
     ingredients: [{ id: "water", text: "Pasta water" }],
-    steps: [{ id: "s", text: "Reserve [A]." }, { id: "t", text: "Use [A]." },
-      { id: "unrelated", text: "See literal [A]." }],
-    engineering: { complete: true, totals: [], actions: [
-      { id: "reserve", step_id: "s", label: "Reserve", prerequisites: [], inputs: [],
-        outputs: [{ id: "water-out", label: "Water", reference: "A" }] },
-      { id: "use", step_id: "t", label: "Use", prerequisites: [],
-        inputs: [{ source: "output", source_id: "water-out", reference: "A" }], outputs: [] },
-    ] } };
+    steps: [
+      { id: "s", text: "Reserve [A]." },
+      { id: "t", text: "Use [A]." },
+      { id: "unrelated", text: "See literal [A]." },
+    ],
+    engineering: {
+      complete: true,
+      totals: [],
+      actions: [
+        {
+          id: "reserve",
+          step_id: "s",
+          label: "Reserve",
+          prerequisites: [],
+          inputs: [],
+          outputs: [{ id: "water-out", label: "Water", reference: "A" }],
+        },
+        {
+          id: "use",
+          step_id: "t",
+          label: "Use",
+          prerequisites: [],
+          inputs: [
+            { source: "output", source_id: "water-out", reference: "A" },
+          ],
+          outputs: [],
+        },
+      ],
+    },
+  };
   function Editor() {
     const [value, setValue] = useState(doc);
-    return <><EngineeringEditor document={value} onChange={setValue} />
-      <p data-testid="prose">{value.steps.map(s => s.text).join(" ")}</p></>;
+    return (
+      <>
+        <EngineeringEditor document={value} onChange={setValue} />
+        <p data-testid="prose">{value.steps.map((s) => s.text).join(" ")}</p>
+      </>
+    );
   }
   const user = userEvent.setup();
   render(<Editor />);
@@ -45,25 +88,68 @@ test("renaming an inline reference updates its prose and linked inputs", async (
   await user.clear(reference);
   await user.type(reference, "B");
   await user.tab();
-  expect(screen.getByTestId("prose")).toHaveTextContent("Reserve [B]. Use [B]. See literal [A].");
+  expect(screen.getByTestId("prose")).toHaveTextContent(
+    "Reserve [B]. Use [B]. See literal [A].",
+  );
 });
 
 test.each([
   ["Remove total", ["allocations: Stir · 100 g butter (remainder)"]],
-  ["Remove result", ["actions: Stir", "allocations: Stir · Melted butter", "outputs: Melted butter"]],
-  ["Remove action", ["actions: Stir", "allocations: Stir · Melted butter", "outputs: Melted butter"]],
-  ["Remove engineering graph", ["actions: Melt, Stir", "outputs: Melted butter"]],
+  [
+    "Remove result",
+    [
+      "actions: Stir",
+      "allocations: Stir · Melted butter",
+      "outputs: Melted butter",
+    ],
+  ],
+  [
+    "Remove action",
+    [
+      "actions: Stir",
+      "allocations: Stir · Melted butter",
+      "outputs: Melted butter",
+    ],
+  ],
+  [
+    "Remove engineering graph",
+    ["actions: Melt, Stir", "outputs: Melted butter"],
+  ],
 ])("%s names what would break before applying it", async (button, named) => {
-  const doc: Document = { version: 1, title: "Butter",
+  const doc: Document = {
+    version: 1,
+    title: "Butter",
     ingredients: [{ id: "butter", text: "100 g butter" }],
-    steps: [{ id: "s", text: "Melt." }, { id: "t", text: "Stir." }],
-    engineering: { complete: true, totals: [{ ingredient_id: "butter", quantity: "100", unit: "g" }], actions: [
-      { id: "melt", step_id: "s", label: "Melt", prerequisites: [], inputs: [],
-        outputs: [{ id: "melted", label: "Melted butter" }] },
-      { id: "stir", step_id: "t", label: "Stir", prerequisites: ["melt"], outputs: [], inputs: [
-        { source: "output", source_id: "melted" },
-        { source: "ingredient", source_id: "butter", remainder: true }] },
-    ] } };
+    steps: [
+      { id: "s", text: "Melt." },
+      { id: "t", text: "Stir." },
+    ],
+    engineering: {
+      complete: true,
+      totals: [{ ingredient_id: "butter", quantity: "100", unit: "g" }],
+      actions: [
+        {
+          id: "melt",
+          step_id: "s",
+          label: "Melt",
+          prerequisites: [],
+          inputs: [],
+          outputs: [{ id: "melted", label: "Melted butter" }],
+        },
+        {
+          id: "stir",
+          step_id: "t",
+          label: "Stir",
+          prerequisites: ["melt"],
+          outputs: [],
+          inputs: [
+            { source: "output", source_id: "melted" },
+            { source: "ingredient", source_id: "butter", remainder: true },
+          ],
+        },
+      ],
+    },
+  };
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   const onChange = vi.fn();
   const user = userEvent.setup();
@@ -74,10 +160,34 @@ test.each([
 });
 
 test("removing an action that uses a linked recipe keeps the link for repair", async () => {
-  const link = { id: "u", label: "Sauce", amount: "100", unit: "g", action_id: "layer" };
-  const doc: Document = { version: 1, title: "Lasagna", ingredients: [], steps: [{ id: "s", text: "Layer." }],
-    components: [link], engineering: { complete: true, totals: [], actions: [
-      { id: "layer", step_id: "s", label: "Layer sheets", prerequisites: [], inputs: [], outputs: [] }] } };
+  const link = {
+    id: "u",
+    label: "Sauce",
+    amount: "100",
+    unit: "g",
+    action_id: "layer",
+  };
+  const doc: Document = {
+    version: 1,
+    title: "Lasagna",
+    ingredients: [],
+    steps: [{ id: "s", text: "Layer." }],
+    components: [link],
+    engineering: {
+      complete: true,
+      totals: [],
+      actions: [
+        {
+          id: "layer",
+          step_id: "s",
+          label: "Layer sheets",
+          prerequisites: [],
+          inputs: [],
+          outputs: [],
+        },
+      ],
+    },
+  };
   let latest = doc;
   function Editor() {
     const [value, setValue] = useState(doc);
@@ -93,7 +203,11 @@ test("removing an action that uses a linked recipe keeps the link for repair", a
   expect(latest.components).toEqual([link]);
   view.unmount();
   render(<Editor />);
-  await user.click(screen.getByRole("button", { name: "Remove engineering graph" }));
-  expect(latest.components).toEqual([{ id: "u", label: "Sauce", amount: "100", unit: "g" }]);
+  await user.click(
+    screen.getByRole("button", { name: "Remove engineering graph" }),
+  );
+  expect(latest.components).toEqual([
+    { id: "u", label: "Sauce", amount: "100", unit: "g" },
+  ]);
   confirm.mockRestore();
 });

@@ -276,11 +276,13 @@ export function recipeToState(recipe: RecipeRead): RecipeFormState {
   return {
     revision: recipe.updated_at,
     recipeId: recipe.id,
-    ...(recipe.components !== undefined ? {
-      yieldQuantity: numToField(recipe.yield_quantity ?? null),
-      yieldUnit: recipe.yield_unit ?? "",
-      components: recipe.components,
-    } : {}),
+    ...(recipe.components !== undefined
+      ? {
+          yieldQuantity: numToField(recipe.yield_quantity ?? null),
+          yieldUnit: recipe.yield_unit ?? "",
+          components: recipe.components,
+        }
+      : {}),
     title: recipe.title,
     cuisine: recipe.cuisine ?? "",
     servings: numToField(recipe.servings),
@@ -421,7 +423,8 @@ function toIngredientElement(row: IngredientDraft): RecipeIngredientElement {
     row.origin === "paste" &&
     row.pristine &&
     row.serverId === null &&
-    !row.choices && !row.scaling
+    !row.choices &&
+    !row.scaling
   ) {
     return row.raw;
   }
@@ -455,11 +458,13 @@ function toIngredientElement(row: IngredientDraft): RecipeIngredientElement {
 export function buildRecipeCreate(state: RecipeFormState): RecipeUpdate {
   return {
     ...(state.revision ? { expected_updated_at: state.revision } : {}),
-    ...(state.components !== undefined ? {
-      yield_quantity: numOrNull(state.yieldQuantity ?? ""),
-      yield_unit: state.yieldUnit?.trim() || null,
-      components: state.components,
-    } : {}),
+    ...(state.components !== undefined
+      ? {
+          yield_quantity: numOrNull(state.yieldQuantity ?? ""),
+          yield_unit: state.yieldUnit?.trim() || null,
+          components: state.components,
+        }
+      : {}),
     title: state.title.trim(),
     notes: state.notes,
     cuisine: state.cuisine.trim() || null,
@@ -668,7 +673,9 @@ function RecipeEditor({
   function scalingError(rowUid: string) {
     const index = submittedUidsRef.current.indexOf(rowUid);
     const prefix = `ingredients.${index}.scaling`;
-    return Object.entries(fieldErrors).find(([key]) => index >= 0 && key.startsWith(prefix))?.[1];
+    return Object.entries(fieldErrors).find(
+      ([key]) => index >= 0 && key.startsWith(prefix),
+    )?.[1];
   }
 
   function alternativeError(
@@ -943,9 +950,14 @@ function RecipeEditor({
               : action!.inputStepUids.includes(m.uid),
           );
           const allocations = action?.allocations?.filter((a) =>
-            a.source === "ingredient" ? action.ingredientUids.includes(a.uid) : action.inputStepUids.includes(a.uid),
+            a.source === "ingredient"
+              ? action.ingredientUids.includes(a.uid)
+              : action.inputStepUids.includes(a.uid),
           );
-          return { ...step, action: action ? { ...action, mentions, allocations } : null };
+          return {
+            ...step,
+            action: action ? { ...action, mentions, allocations } : null,
+          };
         }
         return action &&
           old?.outputName !== action.outputName &&
@@ -1137,7 +1149,12 @@ function RecipeEditor({
           yieldUnit={state.yieldUnit ?? ""}
           components={state.components ?? []}
           onChange={(next) => patch(next)}
-          errors={Object.entries(fieldErrors).filter(([key]) => key.startsWith("components.") || key.startsWith("yield_")).map(([key, message]) => `${key}: ${message}`)}
+          errors={Object.entries(fieldErrors)
+            .filter(
+              ([key]) =>
+                key.startsWith("components.") || key.startsWith("yield_"),
+            )
+            .map(([key, message]) => `${key}: ${message}`)}
         />
 
         <div className={styles.scalars}>
@@ -1232,7 +1249,9 @@ function RecipeEditor({
 
         <DiagramConnections
           state={state}
-          onConnect={(source, target) => setState((current) => connectDiagram(current, source, target))}
+          onConnect={(source, target) =>
+            setState((current) => connectDiagram(current, source, target))
+          }
         />
 
         {/* ── Steps ── */}
@@ -1486,7 +1505,14 @@ function RecipeEditor({
                   Options for ingredient {i + 1}
                   {row.item ? ` · ${row.item}` : ""}
                 </summary>
-                <ScalingEditor label={`Scaling for ingredient ${i + 1}`} error={scalingError(row.uid)} value={row.scaling} onChange={(scaling) => setRow(row.uid, { scaling, scalingChanged: true })} />
+                <ScalingEditor
+                  label={`Scaling for ingredient ${i + 1}`}
+                  error={scalingError(row.uid)}
+                  value={row.scaling}
+                  onChange={(scaling) =>
+                    setRow(row.uid, { scaling, scalingChanged: true })
+                  }
+                />
                 <label>
                   <input
                     type="checkbox"

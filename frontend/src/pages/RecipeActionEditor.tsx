@@ -75,9 +75,22 @@ export function RecipeActionEditor({
   onRemove,
   errors,
 }: ActionEditorProps) {
-  const scalingError = (prefix: string) => Object.entries(errors).find(([key]) => key.startsWith(`scaling.${prefix}`))?.[1];
-  const patchChange = (index: number, next: Partial<NonNullable<ActionScaling["changes"]>[number]>) =>
-    patch({ scaling: { ...action.scaling, changes: action.scaling?.changes?.map((change, i) => i === index ? { ...change, ...next } : change) } });
+  const scalingError = (prefix: string) =>
+    Object.entries(errors).find(([key]) =>
+      key.startsWith(`scaling.${prefix}`),
+    )?.[1];
+  const patchChange = (
+    index: number,
+    next: Partial<NonNullable<ActionScaling["changes"]>[number]>,
+  ) =>
+    patch({
+      scaling: {
+        ...action.scaling,
+        changes: action.scaling?.changes?.map((change, i) =>
+          i === index ? { ...change, ...next } : change,
+        ),
+      },
+    });
   const patch = (next: Partial<ActionDraft>) =>
     onChange({ ...action, ...next });
   return (
@@ -147,37 +160,134 @@ export function RecipeActionEditor({
         ))}
       <details>
         <summary>Scaling rules for step {number}</summary>
-        <Field label="Batch capacity in original recipes" error={scalingError("batch_capacity")}>
-          <Input aria-label={`Batch capacity for step ${number}`} type="number" min="0.01" step="any"
+        <Field
+          label="Batch capacity in original recipes"
+          error={scalingError("batch_capacity")}
+        >
+          <Input
+            aria-label={`Batch capacity for step ${number}`}
+            type="number"
+            min="0.01"
+            step="any"
             value={action.scaling?.batch_capacity ?? ""}
-            onChange={(e) => patch({ scaling: { ...action.scaling, batch_capacity: e.target.value ? Number(e.target.value) : null } })} />
+            onChange={(e) =>
+              patch({
+                scaling: {
+                  ...action.scaling,
+                  batch_capacity: e.target.value
+                    ? Number(e.target.value)
+                    : null,
+                },
+              })
+            }
+          />
         </Field>
-        <ScalingEditor label={`Result quantity scaling for step ${number}`} error={scalingError("output")} value={action.scaling?.output ?? { mode: "linear" }}
-          onChange={(output) => patch({ scaling: { ...action.scaling, output } })} />
-        <ScalingEditor label={`Active time scaling for step ${number}`} error={scalingError("active")} value={action.scaling?.active ?? { mode: "fixed" }}
-          onChange={(active) => patch({ scaling: { ...action.scaling, active: active ?? { mode: "linear" } } })} />
-        <ScalingEditor label={`Passive time scaling for step ${number}`} error={scalingError("passive")} value={action.scaling?.passive ?? { mode: "fixed" }}
-          onChange={(passive) => patch({ scaling: { ...action.scaling, passive: passive ?? { mode: "linear" } } })} />
+        <ScalingEditor
+          label={`Result quantity scaling for step ${number}`}
+          error={scalingError("output")}
+          value={action.scaling?.output ?? { mode: "linear" }}
+          onChange={(output) =>
+            patch({ scaling: { ...action.scaling, output } })
+          }
+        />
+        <ScalingEditor
+          label={`Active time scaling for step ${number}`}
+          error={scalingError("active")}
+          value={action.scaling?.active ?? { mode: "fixed" }}
+          onChange={(active) =>
+            patch({
+              scaling: {
+                ...action.scaling,
+                active: active ?? { mode: "linear" },
+              },
+            })
+          }
+        />
+        <ScalingEditor
+          label={`Passive time scaling for step ${number}`}
+          error={scalingError("passive")}
+          value={action.scaling?.passive ?? { mode: "fixed" }}
+          onChange={(passive) =>
+            patch({
+              scaling: {
+                ...action.scaling,
+                passive: passive ?? { mode: "linear" },
+              },
+            })
+          }
+        />
         {(action.scaling?.changes ?? []).map((change, index) => (
           <fieldset key={index}>
             <legend>Change {index + 1}</legend>
             <Field label="From multiplier">
-              <Input type="number" min="0.01" step="any" value={change.from_multiplier}
-                onChange={(e) => patchChange(index, { from_multiplier: Number(e.target.value) })} />
+              <Input
+                type="number"
+                min="0.01"
+                step="any"
+                value={change.from_multiplier}
+                onChange={(e) =>
+                  patchChange(index, {
+                    from_multiplier: Number(e.target.value),
+                  })
+                }
+              />
             </Field>
             <Field label="Temperature override">
-              <Input value={change.temperature ?? ""} onChange={(e) => patchChange(index, { temperature: e.target.value || null })} />
+              <Input
+                value={change.temperature ?? ""}
+                onChange={(e) =>
+                  patchChange(index, { temperature: e.target.value || null })
+                }
+              />
             </Field>
             <Field label="Equipment override (comma separated)">
-              <Input defaultValue={change.equipment?.join(", ") ?? ""} onBlur={(e) => patchChange(index, {
-                equipment: e.target.value.trim() ? e.target.value.split(",").map((s) => s.trim()).filter(Boolean) : null
-              })} />
+              <Input
+                defaultValue={change.equipment?.join(", ") ?? ""}
+                onBlur={(e) =>
+                  patchChange(index, {
+                    equipment: e.target.value.trim()
+                      ? e.target.value
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                      : null,
+                  })
+                }
+              />
             </Field>
-            <Button variant="ghost" onClick={() => patch({ scaling: { ...action.scaling, changes: action.scaling?.changes?.filter((_, i) => i !== index) } })}>Remove change</Button>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                patch({
+                  scaling: {
+                    ...action.scaling,
+                    changes: action.scaling?.changes?.filter(
+                      (_, i) => i !== index,
+                    ),
+                  },
+                })
+              }
+            >
+              Remove change
+            </Button>
           </fieldset>
         ))}
-        <Button variant="secondary" onClick={() => patch({ scaling: { ...action.scaling,
-          changes: [...(action.scaling?.changes ?? []), { from_multiplier: 2 }] } })}>Add temperature or equipment change</Button>
+        <Button
+          variant="secondary"
+          onClick={() =>
+            patch({
+              scaling: {
+                ...action.scaling,
+                changes: [
+                  ...(action.scaling?.changes ?? []),
+                  { from_multiplier: 2 },
+                ],
+              },
+            })
+          }
+        >
+          Add temperature or equipment change
+        </Button>
       </details>
       <Field label="Named result (optional)">
         <Input
@@ -198,7 +308,10 @@ export function RecipeActionEditor({
                 type="checkbox"
                 aria-label={`Use result ${step.action.outputName} from step ${index + 1} in step ${number}`}
                 checked={action.inputStepUids.includes(step.uid)}
-                disabled={!action.inputStepUids.includes(step.uid) && !canAddDependency(steps, step.uid, stepUid)}
+                disabled={
+                  !action.inputStepUids.includes(step.uid) &&
+                  !canAddDependency(steps, step.uid, stepUid)
+                }
                 onChange={(e) =>
                   patch({
                     inputStepUids: e.target.checked
@@ -221,7 +334,10 @@ export function RecipeActionEditor({
                 type="checkbox"
                 aria-label={`Step ${index + 1} must precede step ${number}`}
                 checked={action.prerequisiteUids.includes(step.uid)}
-                disabled={!action.prerequisiteUids.includes(step.uid) && !canAddDependency(steps, step.uid, stepUid)}
+                disabled={
+                  !action.prerequisiteUids.includes(step.uid) &&
+                  !canAddDependency(steps, step.uid, stepUid)
+                }
                 onChange={(e) =>
                   patch({
                     prerequisiteUids: e.target.checked

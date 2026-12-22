@@ -1,6 +1,12 @@
 import { foodSources } from "./foodSources";
 import { DiagramRefinement } from "./DiagramRefinement";
-import { arrangeBranches, orderedRows, readDiagramLayout, saveDiagramLayout, type DiagramLayout } from "./diagramLayout";
+import {
+  arrangeBranches,
+  orderedRows,
+  readDiagramLayout,
+  saveDiagramLayout,
+  type DiagramLayout,
+} from "./diagramLayout";
 import { InventoryOverlay } from "./InventoryOverlay";
 import type { AvailabilityLine } from "../types";
 import { useEffect, useId, useRef, useState } from "react";
@@ -84,11 +90,19 @@ function sourceRows(
 }
 
 // Merge adjacent ingredient rows and mark later, nonadjacent uses as references.
-export function actionRowSpan(rows: Array<{ id: number }>, index: number, actionRows: Set<number>) {
+export function actionRowSpan(
+  rows: Array<{ id: number }>,
+  index: number,
+  actionRows: Set<number>,
+) {
   if (index > 0 && actionRows.has(rows[index - 1].id)) return null;
   let span = 1;
-  while (index + span < rows.length && actionRows.has(rows[index + span].id)) span++;
-  return { span, continued: rows.slice(0, index).some((row) => actionRows.has(row.id)) };
+  while (index + span < rows.length && actionRows.has(rows[index + span].id))
+    span++;
+  return {
+    span,
+    continued: rows.slice(0, index).some((row) => actionRows.has(row.id)),
+  };
 }
 
 // Group independent actions into stages. Each action has its own column within
@@ -156,7 +170,10 @@ export function buildStages(
   return stages;
 }
 
-export function mealStepReference(dishNumber: number, stepIndex: number): string {
+export function mealStepReference(
+  dishNumber: number,
+  stepIndex: number,
+): string {
   return "[D" + dishNumber + "-" + (stepIndex + 1) + "]";
 }
 
@@ -334,7 +351,9 @@ export function EngineeringTable({
 }) {
   const headingId = useId();
   const layoutKey = `recipe.diagram-layout.${recipe.id}`;
-  const [refinements, setRefinements] = useState(() => readDiagramLayout(layoutKey));
+  const [refinements, setRefinements] = useState(() =>
+    readDiagramLayout(layoutKey),
+  );
   useEffect(() => setRefinements(readDiagramLayout(layoutKey)), [layoutKey]);
   const updateRefinements = (next: DiagramLayout) => {
     setRefinements(next);
@@ -407,7 +426,10 @@ export function EngineeringTable({
   const original = [...recipe.ingredients].sort(
     (a, b) => a.position - b.position,
   );
-  const stages = arrangeBranches(buildStages(recipe, new Set(original.map((i) => i.id))), refinements);
+  const stages = arrangeBranches(
+    buildStages(recipe, new Set(original.map((i) => i.id))),
+    refinements,
+  );
   const actions = stages.flat();
   // Place ingredients used together near each other, retaining their saved
   // order for ties. Remaining noncontiguous inputs use a matching reference.
@@ -458,32 +480,35 @@ export function EngineeringTable({
   const needsMethod = actions.some((action) => action.rows.has(-1));
   const arrangedIngredients = orderedRows(ingredients, refinements.rows);
   const rows = [
-    ...arrangedIngredients.map((ingredient) => ({ id: ingredient.id, ingredient })),
+    ...arrangedIngredients.map((ingredient) => ({
+      id: ingredient.id,
+      ingredient,
+    })),
     ...(needsMethod ? [{ id: -1, ingredient: null }] : []),
   ];
   return (
-    <section
-      ref={root}
-      aria-labelledby={headingId}
-      className={styles.section}
-    >
+    <section ref={root} aria-labelledby={headingId} className={styles.section}>
       <div className={styles.controls}>
         <h2 id={headingId}>Engineering table</h2>
-        {!referenceMode && <label>
-          <input
-            type="checkbox"
-            checked={monochrome}
-            onChange={(e) => setMonochrome(e.target.checked)}
-          />{" "}
-          Monochrome
-        </label>}
+        {!referenceMode && (
+          <label>
+            <input
+              type="checkbox"
+              checked={monochrome}
+              onChange={(e) => setMonochrome(e.target.checked)}
+            />{" "}
+            Monochrome
+          </label>
+        )}
       </div>
-      {!referenceMode && <DiagramRefinement
-        rows={arrangedIngredients}
-        stages={stages}
-        layout={refinements}
-        onChange={updateRefinements}
-      />}
+      {!referenceMode && (
+        <DiagramRefinement
+          rows={arrangedIngredients}
+          stages={stages}
+          layout={refinements}
+          onChange={updateRefinements}
+        />
+      )}
       {selection && (
         <section
           ref={panel}
@@ -546,7 +571,16 @@ export function EngineeringTable({
                 Ingredient / amount
               </th>
               {stages.map((stage, index) => (
-                <th scope="colgroup" colSpan={stage.length} key={index} data-width={stage.length === 1 ? refinements.widths[stage[0].id] : undefined}>
+                <th
+                  scope="colgroup"
+                  colSpan={stage.length}
+                  key={index}
+                  data-width={
+                    stage.length === 1
+                      ? refinements.widths[stage[0].id]
+                      : undefined
+                  }
+                >
                   Stage {index + 1}
                 </th>
               ))}
@@ -582,7 +616,10 @@ export function EngineeringTable({
                           "To taste"}
                       </small>
                       {inventoryLines && (
-                        <InventoryOverlay ingredientId={row.id} lines={inventoryLines} />
+                        <InventoryOverlay
+                          ingredientId={row.id}
+                          lines={inventoryLines}
+                        />
                       )}
                       {row.ingredient.note && (
                         <small>{row.ingredient.note}</small>
@@ -598,7 +635,11 @@ export function EngineeringTable({
                       .slice(actionIndex + 1)
                       .some((a) => a.rows.has(row.id));
                     return (
-                      <td key={action.id} className={styles.waiting} data-width={refinements.widths[action.id]}>
+                      <td
+                        key={action.id}
+                        className={styles.waiting}
+                        data-width={refinements.widths[action.id]}
+                      >
                         {future ? (
                           <span className="sr-only">Waiting</span>
                         ) : (
@@ -638,7 +679,9 @@ export function EngineeringTable({
                           : ""}
                       </strong>
                       <small>{action.category}</small>
-                      {(action.action?.batch_count ?? 1) > 1 && <small>{action.action?.batch_count} batches</small>}
+                      {(action.action?.batch_count ?? 1) > 1 && (
+                        <small>{action.action?.batch_count} batches</small>
+                      )}
                       {traced.has(action.id) && (
                         <small>In selected trace</small>
                       )}
@@ -704,7 +747,12 @@ export function EngineeringTable({
                         </small>
                       )}
                       {action.action &&
-                        allocationLabels(recipe, action.action, multiplier, quantityLabel).map((allocation) => (
+                        allocationLabels(
+                          recipe,
+                          action.action,
+                          multiplier,
+                          quantityLabel,
+                        ).map((allocation) => (
                           <small key={allocation.key}>
                             {allocation.name}: {allocation.portion}
                           </small>

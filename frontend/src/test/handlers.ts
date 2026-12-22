@@ -262,7 +262,9 @@ export const handlers = [
 
   // prepared stock
   http.get("/api/prepared-stock", () => HttpResponse.json([])),
-  http.post("/api/prepared-stock/yield", () => HttpResponse.json({ event_id: 1 }, { status: 201 })),
+  http.post("/api/prepared-stock/yield", () =>
+    HttpResponse.json({ event_id: 1 }, { status: 201 }),
+  ),
 
   // inventory
   http.get("/api/inventory", () => HttpResponse.json([sampleInventoryItem])),

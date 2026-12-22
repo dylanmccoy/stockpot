@@ -57,7 +57,10 @@ function VerticalStages({
   referenceMode?: boolean;
 }) {
   const stepPrefix = useId();
-  const stepAnchor = (id: number) => referenceMode || referenceScope ? `${stepPrefix}-step-${id}` : `vertical-step-${id}`;
+  const stepAnchor = (id: number) =>
+    referenceMode || referenceScope
+      ? `${stepPrefix}-step-${id}`
+      : `vertical-step-${id}`;
   const root = useRef<HTMLElement>(null);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -125,7 +128,12 @@ function VerticalStages({
               </button>{" "}
               {quantityLabel(row, multiplier) || "To taste"}
               {inventoryLines && (
-                <div><InventoryOverlay ingredientId={row.id} lines={inventoryLines} /></div>
+                <div>
+                  <InventoryOverlay
+                    ingredientId={row.id}
+                    lines={inventoryLines}
+                  />
+                </div>
               )}
               {row.note && <small>{row.note}</small>}
             </li>
@@ -357,26 +365,28 @@ export function RecipeLayout({
   const vertical = layout === "vertical" || (layout === "auto" && narrow);
   return (
     <div className={styles.layout}>
-      {!referenceMode && !hideControls && <div
-        className={styles.controls}
-        role="group"
-        aria-label="Engineering layout"
-      >
-        {(["auto", "table", "vertical"] as const).map((choice) => (
-          <button
-            key={choice}
-            type="button"
-            aria-pressed={layout === choice}
-            onClick={() => setLayout(choice)}
-          >
-            {choice === "auto"
-              ? "Auto"
-              : choice === "table"
-                ? "Table"
-                : "Vertical"}
-          </button>
-        ))}
-      </div>}
+      {!referenceMode && !hideControls && (
+        <div
+          className={styles.controls}
+          role="group"
+          aria-label="Engineering layout"
+        >
+          {(["auto", "table", "vertical"] as const).map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              aria-pressed={layout === choice}
+              onClick={() => setLayout(choice)}
+            >
+              {choice === "auto"
+                ? "Auto"
+                : choice === "table"
+                  ? "Table"
+                  : "Vertical"}
+            </button>
+          ))}
+        </div>
+      )}
       {vertical ? (
         <VerticalStages
           recipe={recipe}

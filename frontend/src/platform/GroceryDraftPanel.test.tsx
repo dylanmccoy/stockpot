@@ -5,19 +5,61 @@ import * as Api from "./api";
 import { GroceryDraftPanel, type GroceryDraft } from "./GroceryDraftPanel";
 import { clearPrivateDrafts } from "./draftStorage";
 
-vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof Api>(), request: vi.fn() }));
-const draft: GroceryDraft = { id: "draft", recipe_id: "recipe", revision_id: "rev", plan_version: 7, version: 1,
-  lines: [{ id: "line", food_id: "food:flour", food: "Wheat flour", original: "800 g flour", unit: "g",
-    default_version: 3, remembered_size: "500", shortfall: "800", package_size: "500", packages: 2, purchase_amount: "1000", selected: false,
-    optional: false, estimated: false, uncertain: false }] };
-beforeEach(() => { vi.resetAllMocks(); sessionStorage.setItem("platform-token", "test"); });
-afterEach(() => { clearPrivateDrafts(); sessionStorage.clear(); });
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  request: vi.fn(),
+}));
+const draft: GroceryDraft = {
+  id: "draft",
+  recipe_id: "recipe",
+  revision_id: "rev",
+  plan_version: 7,
+  version: 1,
+  lines: [
+    {
+      id: "line",
+      food_id: "food:flour",
+      food: "Wheat flour",
+      original: "800 g flour",
+      unit: "g",
+      default_version: 3,
+      remembered_size: "500",
+      shortfall: "800",
+      package_size: "500",
+      packages: 2,
+      purchase_amount: "1000",
+      selected: false,
+      optional: false,
+      estimated: false,
+      uncertain: false,
+    },
+  ],
+};
+beforeEach(() => {
+  vi.resetAllMocks();
+  sessionStorage.setItem("platform-token", "test");
+});
+afterEach(() => {
+  clearPrivateDrafts();
+  sessionStorage.clear();
+});
 
 test("edits purchase packages separately from the checked shortfall", async () => {
   const user = userEvent.setup();
-  vi.mocked(Api.request).mockResolvedValueOnce({ ...draft, version: 2,
-    lines: [{ ...draft.lines[0], package_size: "1000", packages: 1, selected: true }] });
-  render(<GroceryDraftPanel initial={draft} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  vi.mocked(Api.request).mockResolvedValueOnce({
+    ...draft,
+    version: 2,
+    lines: [
+      { ...draft.lines[0], package_size: "1000", packages: 1, selected: true },
+    ],
+  });
+  render(
+    <GroceryDraftPanel
+      initial={draft}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
   expect(screen.getByText(/Shortfall 800 g/)).toBeVisible();
   expect(screen.getByText(/Remembered package/)).toBeVisible();
   await user.click(screen.getByLabelText("Mark for purchase"));
@@ -25,66 +67,188 @@ test("edits purchase packages separately from the checked shortfall", async () =
   await user.type(screen.getByLabelText("Package size (g)"), "1000");
   await user.clear(screen.getByLabelText("Package count"));
   await user.type(screen.getByLabelText("Package count"), "1");
-  await user.click(screen.getByLabelText("Remember package size for this food"));
+  await user.click(
+    screen.getByLabelText("Remember package size for this food"),
+  );
   await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
   await screen.findByText("Grocery draft saved.");
-  await waitFor(() => expect(Api.request).toHaveBeenCalledWith("/groceries/draft", "PUT", expect.objectContaining({
-    version: 1, lines: [expect.objectContaining({ id: "line", selected: true, package_size: "1000", packages: 1, remember_size: true, expected_default_version: 3 })],
-  })));
+  await waitFor(() =>
+    expect(Api.request).toHaveBeenCalledWith(
+      "/groceries/draft",
+      "PUT",
+      expect.objectContaining({
+        version: 1,
+        lines: [
+          expect.objectContaining({
+            id: "line",
+            selected: true,
+            package_size: "1000",
+            packages: 1,
+            remember_size: true,
+            expected_default_version: 3,
+          }),
+        ],
+      }),
+    ),
+  );
   expect(screen.getByText(/Shortfall 800 g/)).toBeVisible();
 });
 test("receives checked lines and reuses operation id", async () => {
   const user = userEvent.setup();
-  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2, outstanding_amount: "1000", outstanding: true, received_packages: 0 }] };
-  const received: GroceryDraft = { ...checked, version: 2, lines: [{ ...checked.lines[0], selected: false, outstanding_packages: 0, outstanding_amount: "0", outstanding: false, received_packages: 2,
-    receipts: [{ receipt_id: "r1", packages: 2, amount: "1000" }] }] };
+  const checked: GroceryDraft = {
+    ...draft,
+    lines: [
+      {
+        ...draft.lines[0],
+        selected: true,
+        outstanding_packages: 2,
+        outstanding_amount: "1000",
+        outstanding: true,
+        received_packages: 0,
+      },
+    ],
+  };
+  const received: GroceryDraft = {
+    ...checked,
+    version: 2,
+    lines: [
+      {
+        ...checked.lines[0],
+        selected: false,
+        outstanding_packages: 0,
+        outstanding_amount: "0",
+        outstanding: false,
+        received_packages: 2,
+        receipts: [{ receipt_id: "r1", packages: 2, amount: "1000" }],
+      },
+    ],
+  };
   vi.mocked(Api.request)
     .mockRejectedValueOnce(new Error("Network down"))
     .mockResolvedValueOnce({ ...received, receipt_id: "r1" });
-  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
-  await user.click(screen.getByRole("button", { name: "Receive checked purchases" }));
+  render(
+    <GroceryDraftPanel
+      initial={checked}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
   await screen.findByText("Network down");
-  await user.click(screen.getByRole("button", { name: "Receive checked purchases" }));
-  await screen.findByText("Receipt saved. Outstanding items stay on the draft.");
-  const calls = vi.mocked(Api.request).mock.calls.filter(([path]) => path === "/groceries/draft/receive");
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  await screen.findByText(
+    "Receipt saved. Outstanding items stay on the draft.",
+  );
+  const calls = vi
+    .mocked(Api.request)
+    .mock.calls.filter(([path]) => path === "/groceries/draft/receive");
   expect(calls).toHaveLength(2);
-  expect(calls[0][2]).toEqual(expect.objectContaining({ version: 1, lines: [{ id: "line", packages: 2 }] }));
+  expect(calls[0][2]).toEqual(
+    expect.objectContaining({
+      version: 1,
+      lines: [{ id: "line", packages: 2 }],
+    }),
+  );
   expect(calls[1][2]).toEqual(calls[0][2]);
   expect(screen.getByText("Received in full")).toBeVisible();
 });
 
 test("blocks receipt until an unsaved selection change is saved", async () => {
   const user = userEvent.setup();
-  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2, outstanding: true }] };
-  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  const checked: GroceryDraft = {
+    ...draft,
+    lines: [
+      {
+        ...draft.lines[0],
+        selected: true,
+        outstanding_packages: 2,
+        outstanding: true,
+      },
+    ],
+  };
+  render(
+    <GroceryDraftPanel
+      initial={checked}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
   await user.click(screen.getByLabelText("Mark for purchase"));
-  expect(screen.getByText("Save the selection before receiving.")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Receive checked purchases" })).toBeDisabled();
+  expect(
+    screen.getByText("Save the selection before receiving."),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  ).toBeDisabled();
   expect(Api.request).not.toHaveBeenCalled();
 });
 
 test("receipt inputs survive remount and unsaved purchase edits block receiving", async () => {
   const user = userEvent.setup();
-  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }] };
-  const view = render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  const checked: GroceryDraft = {
+    ...draft,
+    lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }],
+  };
+  const view = render(
+    <GroceryDraftPanel
+      initial={checked}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
   const received = screen.getByLabelText(/Packages received/);
-  await user.clear(received); await user.type(received, "1");
+  await user.clear(received);
+  await user.type(received, "1");
   view.unmount();
-  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  render(
+    <GroceryDraftPanel
+      initial={checked}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
   expect(screen.getByLabelText(/Packages received/)).toHaveValue(1);
   await user.clear(screen.getByLabelText("Package size (g)"));
   await user.type(screen.getByLabelText("Package size (g)"), "1000");
-  expect(screen.getByText("Save purchase edits before receiving.")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Receive checked purchases" })).toBeDisabled();
+  expect(
+    screen.getByText("Save purchase edits before receiving."),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  ).toBeDisabled();
   expect(Api.request).not.toHaveBeenCalled();
 });
 
 test("saving a different purchase size clears the previous receipt entry", async () => {
   const user = userEvent.setup();
-  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }] };
-  const next: GroceryDraft = { ...checked, version: 2, lines: [{ ...checked.lines[0], package_size: "1000", packages: 1, outstanding_packages: 1 }] };
+  const checked: GroceryDraft = {
+    ...draft,
+    lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }],
+  };
+  const next: GroceryDraft = {
+    ...checked,
+    version: 2,
+    lines: [
+      {
+        ...checked.lines[0],
+        package_size: "1000",
+        packages: 1,
+        outstanding_packages: 1,
+      },
+    ],
+  };
   vi.mocked(Api.request).mockResolvedValueOnce(next);
-  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  render(
+    <GroceryDraftPanel
+      initial={checked}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
   await user.clear(screen.getByLabelText(/Packages received/));
   await user.type(screen.getByLabelText(/Packages received/), "2");
   await user.clear(screen.getByLabelText("Package size (g)"));
@@ -95,53 +259,179 @@ test("saving a different purchase size clears the previous receipt entry", async
 });
 
 test.each(["Keep my edits against latest draft", "Use latest draft"])(
-  "adopting a changed draft clears receipt quantities with %s", async action => {
-  const user = userEvent.setup();
-  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }] };
-  const next: GroceryDraft = { ...checked, version: 2, lines: [{ ...checked.lines[0], package_size: null, packages: null,
-    purchase_amount: "800", outstanding_amount: "800" }] };
-  vi.mocked(Api.request).mockRejectedValueOnce(new Api.RequestError("Draft changed", 409)).mockResolvedValueOnce(next);
-  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
-  await user.clear(screen.getByLabelText(/Packages received/));
-  await user.type(screen.getByLabelText(/Packages received/), "1");
-  await user.click(screen.getByRole("button", { name: "Save grocery draft" }));
-  await screen.findByText("Draft changed");
-  await user.click(screen.getByRole("button", { name: "Compare latest draft" }));
-  await user.click(await screen.findByRole("button", { name: action }));
-  expect(screen.getByLabelText(/Amount received g/)).toHaveValue("800");
-});
+  "adopting a changed draft clears receipt quantities with %s",
+  async (action) => {
+    const user = userEvent.setup();
+    const checked: GroceryDraft = {
+      ...draft,
+      lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }],
+    };
+    const next: GroceryDraft = {
+      ...checked,
+      version: 2,
+      lines: [
+        {
+          ...checked.lines[0],
+          package_size: null,
+          packages: null,
+          purchase_amount: "800",
+          outstanding_amount: "800",
+        },
+      ],
+    };
+    vi.mocked(Api.request)
+      .mockRejectedValueOnce(new Api.RequestError("Draft changed", 409))
+      .mockResolvedValueOnce(next);
+    render(
+      <GroceryDraftPanel
+        initial={checked}
+        onClose={vi.fn()}
+        onUnauthorized={vi.fn()}
+      />,
+    );
+    await user.clear(screen.getByLabelText(/Packages received/));
+    await user.type(screen.getByLabelText(/Packages received/), "1");
+    await user.click(
+      screen.getByRole("button", { name: "Save grocery draft" }),
+    );
+    await screen.findByText("Draft changed");
+    await user.click(
+      screen.getByRole("button", { name: "Compare latest draft" }),
+    );
+    await user.click(await screen.findByRole("button", { name: action }));
+    expect(screen.getByLabelText(/Amount received g/)).toHaveValue("800");
+  },
+);
 
 test("presence lines receive availability without quantities", async () => {
   const user = userEvent.setup();
-  const salt: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], id: "salt", food_id: "food:salt", food: "Salt", unit: null,
-    package_size: null, packages: null, purchase_amount: null, shortfall: null, tracking: "presence", selected: true, optional: true }] };
-  vi.mocked(Api.request).mockResolvedValueOnce({ ...salt, version: 2, lines: [{ ...salt.lines[0], selected: false }] });
-  render(<GroceryDraftPanel initial={salt} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  const salt: GroceryDraft = {
+    ...draft,
+    lines: [
+      {
+        ...draft.lines[0],
+        id: "salt",
+        food_id: "food:salt",
+        food: "Salt",
+        unit: null,
+        package_size: null,
+        packages: null,
+        purchase_amount: null,
+        shortfall: null,
+        tracking: "presence",
+        selected: true,
+        optional: true,
+      },
+    ],
+  };
+  vi.mocked(Api.request).mockResolvedValueOnce({
+    ...salt,
+    version: 2,
+    lines: [{ ...salt.lines[0], selected: false }],
+  });
+  render(
+    <GroceryDraftPanel
+      initial={salt}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
   expect(screen.getByText("Salt · marks available")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Receive checked purchases" }));
-  await screen.findByText("Receipt saved. Outstanding items stay on the draft.");
-  expect(Api.request).toHaveBeenCalledWith("/groceries/draft/receive", "POST", expect.objectContaining({
-    version: 1, lines: [{ id: "salt" }] }));
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  await screen.findByText(
+    "Receipt saved. Outstanding items stay on the draft.",
+  );
+  expect(Api.request).toHaveBeenCalledWith(
+    "/groceries/draft/receive",
+    "POST",
+    expect.objectContaining({
+      version: 1,
+      lines: [{ id: "salt" }],
+    }),
+  );
 });
 
 test("names lines the receipt left outstanding and why", async () => {
   const user = userEvent.setup();
-  const checked: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2, outstanding_amount: "1000", outstanding: true }] };
-  vi.mocked(Api.request).mockResolvedValueOnce({ ...checked, version: 2, skipped: [{ id: "line", food: "Wheat flour", reason: "Not stock-tracked; no balance changed" }],
-    lines: [{ ...checked.lines[0], selected: true }] });
-  render(<GroceryDraftPanel initial={checked} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
-  await user.click(screen.getByRole("button", { name: "Receive checked purchases" }));
-  expect(await screen.findByText("Receipt saved. Left outstanding: Wheat flour (Not stock-tracked; no balance changed)")).toBeVisible();
+  const checked: GroceryDraft = {
+    ...draft,
+    lines: [
+      {
+        ...draft.lines[0],
+        selected: true,
+        outstanding_packages: 2,
+        outstanding_amount: "1000",
+        outstanding: true,
+      },
+    ],
+  };
+  vi.mocked(Api.request).mockResolvedValueOnce({
+    ...checked,
+    version: 2,
+    skipped: [
+      {
+        id: "line",
+        food: "Wheat flour",
+        reason: "Not stock-tracked; no balance changed",
+      },
+    ],
+    lines: [{ ...checked.lines[0], selected: true }],
+  });
+  render(
+    <GroceryDraftPanel
+      initial={checked}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  expect(
+    await screen.findByText(
+      "Receipt saved. Left outstanding: Wheat flour (Not stock-tracked; no balance changed)",
+    ),
+  ).toBeVisible();
 });
 
 test("hides removal once receipts exist and flags a line whose tracking changed", async () => {
-  const received: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], selected: false, receipts: [{ receipt_id: "r1", packages: 1, amount: "500" }] }] };
-  const { unmount } = render(<GroceryDraftPanel initial={received} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
-  expect(screen.queryByRole("button", { name: "Remove grocery draft" })).not.toBeInTheDocument();
-  expect(screen.getByText("Received purchases keep this draft as stock history.")).toBeVisible();
+  const received: GroceryDraft = {
+    ...draft,
+    lines: [
+      {
+        ...draft.lines[0],
+        selected: false,
+        receipts: [{ receipt_id: "r1", packages: 1, amount: "500" }],
+      },
+    ],
+  };
+  const { unmount } = render(
+    <GroceryDraftPanel
+      initial={received}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Remove grocery draft" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Received purchases keep this draft as stock history."),
+  ).toBeVisible();
   unmount();
-  const changed: GroceryDraft = { ...draft, lines: [{ ...draft.lines[0], tracking: "presence", selected: true }] };
-  render(<GroceryDraftPanel initial={changed} onClose={vi.fn()} onUnauthorized={vi.fn()} />);
+  const changed: GroceryDraft = {
+    ...draft,
+    lines: [{ ...draft.lines[0], tracking: "presence", selected: true }],
+  };
+  render(
+    <GroceryDraftPanel
+      initial={changed}
+      onClose={vi.fn()}
+      onUnauthorized={vi.fn()}
+    />,
+  );
   expect(screen.getByText(/tracking changed; reload the draft/)).toBeVisible();
   expect(screen.queryByText(/marks available/)).not.toBeInTheDocument();
 });

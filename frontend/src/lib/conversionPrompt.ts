@@ -56,8 +56,12 @@ export function recipePromptSource(recipe: RecipeRead): string {
   return [
     recipe.title,
     ...(recipe.servings ? [`Serves ${recipe.servings}`] : []),
-    ...(typeof recipe.prep_time === "number" ? [`Prep ${recipe.prep_time} minutes`] : []),
-    ...(typeof recipe.cook_time === "number" ? [`Cook ${recipe.cook_time} minutes`] : []),
+    ...(typeof recipe.prep_time === "number"
+      ? [`Prep ${recipe.prep_time} minutes`]
+      : []),
+    ...(typeof recipe.cook_time === "number"
+      ? [`Cook ${recipe.cook_time} minutes`]
+      : []),
     ...ingredients,
     ...recipe.steps.map((step, index) =>
       recipe.step_ids[index]

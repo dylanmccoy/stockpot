@@ -8,24 +8,75 @@
   color: var(--color-text);
   overflow-wrap: anywhere;
 }
-.panel[hidden] { display: none; }
-.header, .content { max-width: 100%; }
-.header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.header h1, .header p { margin: 0; }
-.controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.controls label { display: flex; align-items: center; gap: var(--space-2); }
-.panel button, .panel select { font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-2); }
-.panel :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.content { margin-top: var(--space-4); }
-.content li { margin-block: var(--space-3); }
-.panel[data-density="compact"] .content li { margin-block: var(--space-1); }
+.panel[hidden] {
+  display: none;
+}
+.header,
+.content {
+  max-width: 100%;
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.header h1,
+.header p {
+  margin: 0;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.controls label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.panel button,
+.panel select {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+}
+.panel :focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.content {
+  margin-top: var(--space-4);
+}
+.content li {
+  margin-block: var(--space-3);
+}
+.panel[data-density="compact"] .content li {
+  margin-block: var(--space-1);
+}
 .panel[data-density="compact"] .content :global(td),
-.panel[data-density="compact"] .content :global(th) { padding: var(--space-1); }
-.panel[data-size="large"] .content { font-size: 1.25rem; --font-size-sm: 1.125rem; }
-.panel[data-size="extra"] .content { font-size: 1.5rem; --font-size-sm: 1.35rem; }
+.panel[data-density="compact"] .content :global(th) {
+  padding: var(--space-1);
+}
+.panel[data-size="large"] .content {
+  font-size: 1.25rem;
+  --font-size-sm: 1.125rem;
+}
+.panel[data-size="extra"] .content {
+  font-size: 1.5rem;
+  --font-size-sm: 1.35rem;
+}
 .panel[data-mono="true"] {
   --color-accent: var(--color-text);
   --color-ok: var(--color-muted);
   --color-warn: var(--color-muted);
 }
-@media print { .panel { display: none; } }
+@media print {
+  .panel {
+    display: none;
+  }
+}

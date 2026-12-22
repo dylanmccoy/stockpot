@@ -6,59 +6,212 @@ import { request, RequestError, type Recipe } from "./api";
 import type * as Api from "./api";
 import { clearPrivateDrafts } from "./draftStorage";
 
-vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof Api>(), request: vi.fn() }));
-const recipe: Recipe = { id: "recipe", revision_id: "rev", number: 1,
-  document: { version: 1, title: "Omelette", ingredients: [], steps: [] } };
-const selection = { choice_id: "fresh", included: true, inclusion_explicit: false, explicit: false, substitute: null,
-  substitution_factor: "1", scale_mode: "normal", custom_factor: "1" };
-const plan = { version: 0, revision_id: "rev", current_revision: "rev", scale: "1",
-  selections: { herb: selection }, requirements: [{ id: "herb", line_id: "line", original: "oregano",
-    food: "fresh oregano", choices: [{ id: "fresh", food: "fresh oregano" }, { id: "dried", food: "dried oregano" }],
-    optional: true, included: true, explicit: false, stock: "unknown", display: "1 tsp", estimated: false,
-    practical: null, selection }], steps: [{ id: "step", text: "Add oregano", planned_text: "Add oregano" }], unresolved: [] };
-beforeEach(() => { vi.resetAllMocks(); sessionStorage.clear(); sessionStorage.setItem("platform-token", "test"); });
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof Api>()),
+  request: vi.fn(),
+}));
+const recipe: Recipe = {
+  id: "recipe",
+  revision_id: "rev",
+  number: 1,
+  document: { version: 1, title: "Omelette", ingredients: [], steps: [] },
+};
+const selection = {
+  choice_id: "fresh",
+  included: true,
+  inclusion_explicit: false,
+  explicit: false,
+  substitute: null,
+  substitution_factor: "1",
+  scale_mode: "normal",
+  custom_factor: "1",
+};
+const plan = {
+  version: 0,
+  revision_id: "rev",
+  current_revision: "rev",
+  scale: "1",
+  selections: { herb: selection },
+  requirements: [
+    {
+      id: "herb",
+      line_id: "line",
+      original: "oregano",
+      food: "fresh oregano",
+      choices: [
+        { id: "fresh", food: "fresh oregano" },
+        { id: "dried", food: "dried oregano" },
+      ],
+      optional: true,
+      included: true,
+      explicit: false,
+      stock: "unknown",
+      display: "1 tsp",
+      estimated: false,
+      practical: null,
+      selection,
+    },
+  ],
+  steps: [{ id: "step", text: "Add oregano", planned_text: "Add oregano" }],
+  unresolved: [],
+};
+beforeEach(() => {
+  vi.resetAllMocks();
+  sessionStorage.clear();
+  sessionStorage.setItem("platform-token", "test");
+});
 
 test("explicit choices and scaling are submitted separately from the recipe", async () => {
   const user = userEvent.setup();
-  vi.mocked(request).mockResolvedValueOnce(plan).mockResolvedValueOnce({ ...plan, version: 1 });
+  vi.mocked(request)
+    .mockResolvedValueOnce(plan)
+    .mockResolvedValueOnce({ ...plan, version: 1 });
   render(<CookPlanPanel recipe={recipe} onUnauthorized={vi.fn()} />);
   await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
   await screen.findByText("Provisional plan");
-  await user.selectOptions(screen.getByLabelText("Choice for requirement 1"), "dried");
+  await user.selectOptions(
+    screen.getByLabelText("Choice for requirement 1"),
+    "dried",
+  );
   await user.click(screen.getByLabelText("Include optional fresh oregano"));
   await user.clear(screen.getByLabelText("Cooking scale"));
   await user.type(screen.getByLabelText("Cooking scale"), "3/2");
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
   await screen.findByText("Cooking plan saved.");
-  await waitFor(() => expect(request).toHaveBeenLastCalledWith("/recipes/recipe/cook-plan", "PUT",
-    expect.objectContaining({ scale: "3/2", revision_id: "rev", version: 0,
-      selections: { herb: expect.objectContaining({ choice_id: "dried", included: false, inclusion_explicit: true, explicit: true }) } })));
+  await waitFor(() =>
+    expect(request).toHaveBeenLastCalledWith(
+      "/recipes/recipe/cook-plan",
+      "PUT",
+      expect.objectContaining({
+        scale: "3/2",
+        revision_id: "rev",
+        version: 0,
+        selections: {
+          herb: expect.objectContaining({
+            choice_id: "dried",
+            included: false,
+            inclusion_explicit: true,
+            explicit: true,
+          }),
+        },
+      }),
+    ),
+  );
 });
 
-
-const sauceOutput = (amount: string) => ({ id: "red", label: "Red sauce", yield: { amount, unit: "g" } });
-const snapshot = (id: string, number: number, amount: string) =>
-  ({ revision_id: id, number, title: "Sauce", output: sauceOutput(amount) });
-const linkedUse = (path: string[], over: Record<string, unknown> = {}) => ({ path, label: "Left", title: "Sauce",
-  recipe_id: "sauce", pinned_revision_id: "r1", revision_id: "r1", output_id: "red", amount: "120", unit: "g",
-  demand: "120", demand_unit: "g", separate: false, flags: [] as string[], reviewed: snapshot("r1", 1, "400"),
-  current: snapshot("r1", 1, "400"), batch_id: "shared" as string | null, ...over });
-const uses = [linkedUse(["left"]),
-  linkedUse(["pie"], { title: "Pie", label: "Pie", recipe_id: "pie", amount: "1", unit: "unit", demand: "1",
-    demand_unit: "unit", batch_id: "pies", reviewed: null, current: null }),
-  linkedUse(["pie", "filling"], { label: "Filling", amount: "2/25", unit: "kg", demand: "80" })];
-const input = (id: string, food: string, display: string, over: Record<string, unknown> = {}) => ({
-  requirement_id: id, food, included: true, optional: false, display, estimated: false,
-  selection: { ...selection, choice_id: id + "-choice" }, set_by_recipe: false, pending: null, proposed: null, ...over });
-const batch = { batch_id: "shared", revision_id: "r1", output_id: "red", title: "Sauce", output_label: "Red sauce",
-  paths: [["left"], ["pie", "filling"]], total: "200", unit: "g", yield: { amount: "400", unit: "g" }, scale: "1/2",
-  problem: null, unresolved: [],
-  inputs: [input("tomato", "tomatoes", "100 g"), input("leaf", "bay leaf", "1 unit", { set_by_recipe: true })] };
-const linked = { ...plan, component_choices: [], uses, batches: [batch], expansion: { complete: true, problem: null } };
-const changed = (path: string[], over: Record<string, unknown> = {}) => linkedUse(path, {
-  flags: ["changed"], demand: null, demand_unit: null, batch_id: null, current: snapshot("r2", 2, "200"), ...over });
-const blocked = { ...linked, uses: [changed(["left"]), uses[1], changed(["pie", "filling"], { label: "Filling" })],
-  batches: [], expansion: { complete: false, problem: null } };
+const sauceOutput = (amount: string) => ({
+  id: "red",
+  label: "Red sauce",
+  yield: { amount, unit: "g" },
+});
+const snapshot = (id: string, number: number, amount: string) => ({
+  revision_id: id,
+  number,
+  title: "Sauce",
+  output: sauceOutput(amount),
+});
+const linkedUse = (path: string[], over: Record<string, unknown> = {}) => ({
+  path,
+  label: "Left",
+  title: "Sauce",
+  recipe_id: "sauce",
+  pinned_revision_id: "r1",
+  revision_id: "r1",
+  output_id: "red",
+  amount: "120",
+  unit: "g",
+  demand: "120",
+  demand_unit: "g",
+  separate: false,
+  flags: [] as string[],
+  reviewed: snapshot("r1", 1, "400"),
+  current: snapshot("r1", 1, "400"),
+  batch_id: "shared" as string | null,
+  ...over,
+});
+const uses = [
+  linkedUse(["left"]),
+  linkedUse(["pie"], {
+    title: "Pie",
+    label: "Pie",
+    recipe_id: "pie",
+    amount: "1",
+    unit: "unit",
+    demand: "1",
+    demand_unit: "unit",
+    batch_id: "pies",
+    reviewed: null,
+    current: null,
+  }),
+  linkedUse(["pie", "filling"], {
+    label: "Filling",
+    amount: "2/25",
+    unit: "kg",
+    demand: "80",
+  }),
+];
+const input = (
+  id: string,
+  food: string,
+  display: string,
+  over: Record<string, unknown> = {},
+) => ({
+  requirement_id: id,
+  food,
+  included: true,
+  optional: false,
+  display,
+  estimated: false,
+  selection: { ...selection, choice_id: id + "-choice" },
+  set_by_recipe: false,
+  pending: null,
+  proposed: null,
+  ...over,
+});
+const batch = {
+  batch_id: "shared",
+  revision_id: "r1",
+  output_id: "red",
+  title: "Sauce",
+  output_label: "Red sauce",
+  paths: [["left"], ["pie", "filling"]],
+  total: "200",
+  unit: "g",
+  yield: { amount: "400", unit: "g" },
+  scale: "1/2",
+  problem: null,
+  unresolved: [],
+  inputs: [
+    input("tomato", "tomatoes", "100 g"),
+    input("leaf", "bay leaf", "1 unit", { set_by_recipe: true }),
+  ],
+};
+const linked = {
+  ...plan,
+  component_choices: [],
+  uses,
+  batches: [batch],
+  expansion: { complete: true, problem: null },
+};
+const changed = (path: string[], over: Record<string, unknown> = {}) =>
+  linkedUse(path, {
+    flags: ["changed"],
+    demand: null,
+    demand_unit: null,
+    batch_id: null,
+    current: snapshot("r2", 2, "200"),
+    ...over,
+  });
+const blocked = {
+  ...linked,
+  uses: [
+    changed(["left"]),
+    uses[1],
+    changed(["pie", "filling"], { label: "Filling" }),
+  ],
+  batches: [],
+  expansion: { complete: false, problem: null },
+};
 
 async function open(first: unknown) {
   const user = userEvent.setup();
@@ -68,24 +221,51 @@ async function open(first: unknown) {
   await screen.findByRole("region", { name: "Linked recipes" });
   return user;
 }
-const lastBody = () => vi.mocked(request).mock.lastCall![2] as { component_choices: unknown[] };
+const lastBody = () =>
+  vi.mocked(request).mock.lastCall![2] as { component_choices: unknown[] };
 
-test.each([[true, "No purchases suggested for this recipe’s own lines."], [undefined, "No purchases suggested."]])(
-  "readiness says when linked ingredients are unchecked: %s", async (linked_unchecked, purchases) => {
+test.each([
+  [true, "No purchases suggested for this recipe’s own lines."],
+  [undefined, "No purchases suggested."],
+])(
+  "readiness says when linked ingredients are unchecked: %s",
+  async (linked_unchecked, purchases) => {
     vi.mocked(request).mockResolvedValue([]);
-    await open({ ...linked, stock_check: { required: linked_unchecked ? "uncertain" : "ready", optional: "ready", rows: [],
-      search_limited: false, suggestions: [], linked_unchecked } });
-    const section = within(screen.getByRole("region", { name: "Stock readiness" }));
+    await open({
+      ...linked,
+      stock_check: {
+        required: linked_unchecked ? "uncertain" : "ready",
+        optional: "ready",
+        rows: [],
+        search_limited: false,
+        suggestions: [],
+        linked_unchecked,
+      },
+    });
+    const section = within(
+      screen.getByRole("region", { name: "Stock readiness" }),
+    );
     expect(section.getByText(purchases)).toBeVisible();
-    expect(section.queryAllByText(/Ingredients of linked recipes are not checked here/)).toHaveLength(linked_unchecked ? 1 : 0);
-  });
+    expect(
+      section.queryAllByText(
+        /Ingredients of linked recipes are not checked here/,
+      ),
+    ).toHaveLength(linked_unchecked ? 1 : 0);
+  },
+);
 
 test("a shared batch names both paths, keeps the fixed leaf and says what linked needs are left out of", async () => {
   await open(linked);
   const section = screen.getByRole("region", { name: "Linked recipes" });
-  expect(section).toHaveTextContent("Linked ingredients are not yet in stock readiness, grocery drafts or cook recording.");
-  const shared = screen.getByRole("group", { name: "Sauce batch for Sauce, Pie › Sauce" });
-  expect(shared).toHaveTextContent("Red sauce made here, not something to get · 200 g · Scale 1/2 of a 400 g batch");
+  expect(section).toHaveTextContent(
+    "Linked ingredients are not yet in stock readiness, grocery drafts or cook recording.",
+  );
+  const shared = screen.getByRole("group", {
+    name: "Sauce batch for Sauce, Pie › Sauce",
+  });
+  expect(shared).toHaveTextContent(
+    "Red sauce made here, not something to get · 200 g · Scale 1/2 of a 400 g batch",
+  );
   expect(shared).toHaveTextContent("100 g tomatoes");
   expect(shared).toHaveTextContent("1 unit bay leaf · Set by the recipe");
   expect(within(shared).queryByLabelText("Scaling for bay leaf")).toBeNull();
@@ -93,19 +273,45 @@ test("a shared batch names both paths, keeps the fixed leaf and says what linked
 
 test("a changed child shows both revisions and approval previews without saving", async () => {
   const user = await open(blocked);
-  expect(screen.getAllByText("Not expanded · Changed since last review")).toHaveLength(2);
+  expect(
+    screen.getAllByText("Not expanded · Changed since last review"),
+  ).toHaveLength(2);
   expect(screen.getAllByText("Red sauce — 400 g")).toHaveLength(2);
   expect(screen.getAllByText("Red sauce — 200 g")).toHaveLength(2);
-  await user.click(screen.getByRole("button", { name: "Keep reviewed revision for Sauce" }));
-  expect(screen.getByText("Kept the reviewed revision for Sauce. It stays unexpanded.")).toBeInTheDocument();
+  await user.click(
+    screen.getByRole("button", { name: "Keep reviewed revision for Sauce" }),
+  );
+  expect(
+    screen.getByText(
+      "Kept the reviewed revision for Sauce. It stays unexpanded.",
+    ),
+  ).toBeInTheDocument();
   expect(request).toHaveBeenCalledTimes(1);
 
   vi.mocked(request).mockResolvedValueOnce(linked);
-  await user.click(screen.getByRole("button", { name: "Use current revision for Pie › Sauce" }));
+  await user.click(
+    screen.getByRole("button", {
+      name: "Use current revision for Pie › Sauce",
+    }),
+  );
 
-  await waitFor(() => expect(request).toHaveBeenLastCalledWith("/recipes/recipe/cook-plan/preview", "POST", expect.anything()));
-  expect(lastBody().component_choices).toEqual([{ path: ["pie", "filling"], revision_id: "r2", output_id: "red",
-    separate: false, selections: {}, measurement_context: "" }]);
+  await waitFor(() =>
+    expect(request).toHaveBeenLastCalledWith(
+      "/recipes/recipe/cook-plan/preview",
+      "POST",
+      expect.anything(),
+    ),
+  );
+  expect(lastBody().component_choices).toEqual([
+    {
+      path: ["pie", "filling"],
+      revision_id: "r2",
+      output_id: "red",
+      separate: false,
+      selections: {},
+      measurement_context: "",
+    },
+  ]);
 });
 
 test("separating a use previews at once and a batch control writes to every path that shares it", async () => {
@@ -113,84 +319,217 @@ test("separating a use previews at once and a batch control writes to every path
   vi.mocked(request).mockResolvedValueOnce(linked);
   await user.click(screen.getByLabelText("Make a separate batch for Sauce"));
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-  expect(lastBody().component_choices).toEqual([expect.objectContaining({ path: ["left"], separate: true, revision_id: "r1" })]);
+  expect(lastBody().component_choices).toEqual([
+    expect.objectContaining({
+      path: ["left"],
+      separate: true,
+      revision_id: "r1",
+    }),
+  ]);
 
   vi.mocked(request).mockResolvedValueOnce({ ...linked, version: 1 });
   await screen.findByText("Preview updated. Save to keep these choices.");
-  await user.selectOptions(screen.getByLabelText("Scaling for tomatoes"), "fixed");
+  await user.selectOptions(
+    screen.getByLabelText("Scaling for tomatoes"),
+    "fixed",
+  );
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
   await screen.findByText("Cooking plan saved.");
-  expect(lastBody().component_choices).toEqual([["left"], ["pie", "filling"]].map(path =>
-    expect.objectContaining({ path, selections: { tomato: expect.objectContaining({ scale_mode: "fixed" }) } })));
+  expect(lastBody().component_choices).toEqual(
+    [["left"], ["pie", "filling"]].map((path) =>
+      expect.objectContaining({
+        path,
+        selections: {
+          tomato: expect.objectContaining({ scale_mode: "fixed" }),
+        },
+      }),
+    ),
+  );
 });
 
 test("a custom allocation waits until it is confirmed by name", async () => {
-  const waiting = { ...linked, batches: [{ ...batch, inputs: [input("leaf", "bay leaf", "", { display: null,
-    set_by_recipe: true, pending: "custom_scale", proposed: { display: "3 unit", estimated: false } })] }] };
+  const waiting = {
+    ...linked,
+    batches: [
+      {
+        ...batch,
+        inputs: [
+          input("leaf", "bay leaf", "", {
+            display: null,
+            set_by_recipe: true,
+            pending: "custom_scale",
+            proposed: { display: "3 unit", estimated: false },
+          }),
+        ],
+      },
+    ],
+  };
   const user = await open(waiting);
   expect(screen.getByText("Waiting for your confirmation")).toBeInTheDocument();
   vi.mocked(request).mockResolvedValueOnce(linked);
-  await user.click(screen.getByRole("button", { name: "Confirm 3 unit bay leaf" }));
+  await user.click(
+    screen.getByRole("button", { name: "Confirm 3 unit bay leaf" }),
+  );
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-  expect(lastBody().component_choices).toEqual([["left"], ["pie", "filling"]].map(path =>
-    expect.objectContaining({ path, selections: { leaf: expect.objectContaining({ choice_id: "leaf-choice" }) } })));
+  expect(lastBody().component_choices).toEqual(
+    [["left"], ["pie", "filling"]].map((path) =>
+      expect.objectContaining({
+        path,
+        selections: {
+          leaf: expect.objectContaining({ choice_id: "leaf-choice" }),
+        },
+      }),
+    ),
+  );
 });
 
 test("a child that moved again keeps the approvals and preview stays available", async () => {
   const user = await open(blocked);
-  const approved = { ...linked, component_choices: [{ path: ["left"], revision_id: "r2", output_id: "red",
-    separate: true, selections: {}, measurement_context: "" }] };
+  const approved = {
+    ...linked,
+    component_choices: [
+      {
+        path: ["left"],
+        revision_id: "r2",
+        output_id: "red",
+        separate: true,
+        selections: {},
+        measurement_context: "",
+      },
+    ],
+  };
   vi.mocked(request).mockResolvedValueOnce(approved);
-  await user.click(screen.getByRole("button", { name: "Use current revision for Sauce" }));
+  await user.click(
+    screen.getByRole("button", { name: "Use current revision for Sauce" }),
+  );
   await screen.findByText("Preview updated. Save to keep these choices.");
-  vi.mocked(request).mockRejectedValueOnce(new RequestError("A linked recipe changed again. Preview and review it.",
-    409, { message: "A linked recipe changed again. Preview and review it.", paths: [["left"]] }));
+  vi.mocked(request).mockRejectedValueOnce(
+    new RequestError(
+      "A linked recipe changed again. Preview and review it.",
+      409,
+      {
+        message: "A linked recipe changed again. Preview and review it.",
+        paths: [["left"]],
+      },
+    ),
+  );
 
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("A linked recipe changed again. Preview and review it.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "A linked recipe changed again. Preview and review it.",
+  );
   expect(screen.queryByRole("region", { name: "Plan conflict" })).toBeNull();
   expect(screen.getByRole("button", { name: "Preview plan" })).toBeEnabled();
   vi.mocked(request).mockResolvedValueOnce(approved);
   await user.click(screen.getByRole("button", { name: "Preview plan" }));
-  await waitFor(() => expect(lastBody().component_choices).toEqual(approved.component_choices));
+  await waitFor(() =>
+    expect(lastBody().component_choices).toEqual(approved.component_choices),
+  );
 });
 
 test("batches and plans that cannot expand say why", async () => {
-  await open({ ...linked, uses: [linkedUse(["left"], { flags: ["incompatible"], demand: null, demand_unit: null }),
-    linkedUse(["pie", "filling"])], batches: [{ ...batch, problem: "incompatible", total: null, scale: null, inputs: [] }] });
-  expect(screen.getByText("Not expanded · Unit does not match the yield")).toBeInTheDocument();
-  expect(screen.getByText("Not expanded · Another use in its batch is blocked.")).toBeInTheDocument();
-  expect(screen.getByText("Not expanded · A use in this batch cannot be converted to the yield unit.")).toBeInTheDocument();
+  await open({
+    ...linked,
+    uses: [
+      linkedUse(["left"], {
+        flags: ["incompatible"],
+        demand: null,
+        demand_unit: null,
+      }),
+      linkedUse(["pie", "filling"]),
+    ],
+    batches: [
+      {
+        ...batch,
+        problem: "incompatible",
+        total: null,
+        scale: null,
+        inputs: [],
+      },
+    ],
+  });
+  expect(
+    screen.getByText("Not expanded · Unit does not match the yield"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Not expanded · Another use in its batch is blocked."),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Not expanded · A use in this batch cannot be converted to the yield unit.",
+    ),
+  ).toBeInTheDocument();
 });
 
 test.each([
   ["scale_limit", "This needs more than 1000 batches.", "2500"],
-  ["scale_conflict", "The recipe's fixed amounts exceed this batch size.", "1/2"],
-])("a use in a %s batch says that reason, not that another use is blocked", async (problem, reason, scale) => {
-  await open({ ...linked, batches: [{ ...batch, problem, scale, inputs: [] }] });
-  expect(screen.getAllByText("Not expanded · " + reason).length).toBeGreaterThan(1);
-  expect(screen.queryByText("Not expanded · Another use in its batch is blocked.")).toBeNull();
-});
+  [
+    "scale_conflict",
+    "The recipe's fixed amounts exceed this batch size.",
+    "1/2",
+  ],
+])(
+  "a use in a %s batch says that reason, not that another use is blocked",
+  async (problem, reason, scale) => {
+    await open({
+      ...linked,
+      batches: [{ ...batch, problem, scale, inputs: [] }],
+    });
+    expect(
+      screen.getAllByText("Not expanded · " + reason).length,
+    ).toBeGreaterThan(1);
+    expect(
+      screen.queryByText("Not expanded · Another use in its batch is blocked."),
+    ).toBeNull();
+  },
+);
 
 test("a batch too precise to total does not claim it needs too many batches", async () => {
-  await open({ ...linked, batches: [{ ...batch, problem: "scale_limit", total: null, scale: null, inputs: [] }] });
-  expect(screen.getAllByText("Not expanded · This batch's amount is too precise to calculate.").length)
-    .toBeGreaterThan(1);
+  await open({
+    ...linked,
+    batches: [
+      {
+        ...batch,
+        problem: "scale_limit",
+        total: null,
+        scale: null,
+        inputs: [],
+      },
+    ],
+  });
+  expect(
+    screen.getAllByText(
+      "Not expanded · This batch's amount is too precise to calculate.",
+    ).length,
+  ).toBeGreaterThan(1);
   expect(screen.queryByText(/more than 1000 batches/)).toBeNull();
 });
 
 test("a separate-batch choice stays ticked when its preview fails", async () => {
   const user = await open(linked);
-  vi.mocked(request).mockRejectedValueOnce(new RequestError("Server is busy", 500, null));
+  vi.mocked(request).mockRejectedValueOnce(
+    new RequestError("Server is busy", 500, null),
+  );
   await user.click(screen.getByLabelText("Make a separate batch for Sauce"));
   await screen.findByRole("alert");
-  expect(screen.getByLabelText("Make a separate batch for Sauce")).toBeChecked();
+  expect(
+    screen.getByLabelText("Make a separate batch for Sauce"),
+  ).toBeChecked();
 });
 
 test("a plan over the path limit shows a notice and saves without replacing the choices", async () => {
-  const user = await open({ ...linked, uses: [], batches: [], expansion: { complete: false, problem: "too_many_paths" } });
-  expect(screen.getByText("This plan links too many paths to expand, so no linked batches are shown.")).toBeInTheDocument();
+  const user = await open({
+    ...linked,
+    uses: [],
+    batches: [],
+    expansion: { complete: false, problem: "too_many_paths" },
+  });
+  expect(
+    screen.getByText(
+      "This plan links too many paths to expand, so no linked batches are shown.",
+    ),
+  ).toBeInTheDocument();
   vi.mocked(request).mockResolvedValueOnce(linked);
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
   await screen.findByText("Cooking plan saved.");
@@ -199,30 +538,58 @@ test("a plan over the path limit shows a notice and saves without replacing the 
 
 test("a private draft keeps component choices until sign-out clears it", async () => {
   const user = await open(linked);
-  await user.type(screen.getByLabelText("Measurement context for Sauce (optional)"), "warm");
-  const drafts = () => Object.keys(sessionStorage).filter(k => k.startsWith("stockpot.private-draft."));
-  await waitFor(() => expect(sessionStorage.getItem(drafts()[0])).toContain('"measurement_context":"warm"'));
+  await user.type(
+    screen.getByLabelText("Measurement context for Sauce (optional)"),
+    "warm",
+  );
+  const drafts = () =>
+    Object.keys(sessionStorage).filter((k) =>
+      k.startsWith("stockpot.private-draft."),
+    );
+  await waitFor(() =>
+    expect(sessionStorage.getItem(drafts()[0])).toContain(
+      '"measurement_context":"warm"',
+    ),
+  );
   clearPrivateDrafts();
   expect(drafts()).toEqual([]);
 });
 
-test.each(["account", "revision"])("a late preview cannot update a different %s", async change => {
-  const user = userEvent.setup();
-  const onPlan = vi.fn();
-  let answer: (value: unknown) => void = () => {};
-  vi.mocked(request).mockResolvedValueOnce(linked)
-    .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
-  const panel = (shown: Recipe) => <CookPlanPanel key={shown.revision_id} recipe={shown} onUnauthorized={vi.fn()} onPlan={onPlan} />;
-  const view = render(panel(recipe));
-  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
-  await screen.findByRole("region", { name: "Linked recipes" });
-  await user.click(screen.getByRole("button", { name: "Preview plan" }));
+test.each(["account", "revision"])(
+  "a late preview cannot update a different %s",
+  async (change) => {
+    const user = userEvent.setup();
+    const onPlan = vi.fn();
+    let answer: (value: unknown) => void = () => {};
+    vi.mocked(request)
+      .mockResolvedValueOnce(linked)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+    const panel = (shown: Recipe) => (
+      <CookPlanPanel
+        key={shown.revision_id}
+        recipe={shown}
+        onUnauthorized={vi.fn()}
+        onPlan={onPlan}
+      />
+    );
+    const view = render(panel(recipe));
+    await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+    await screen.findByRole("region", { name: "Linked recipes" });
+    await user.click(screen.getByRole("button", { name: "Preview plan" }));
 
-  if (change === "account") sessionStorage.setItem("platform-token", "other");
-  else view.rerender(panel({ ...recipe, revision_id: "next" }));
-  onPlan.mockClear();
-  await act(async () => answer({ ...linked, scale: "7" }));
+    if (change === "account") sessionStorage.setItem("platform-token", "other");
+    else view.rerender(panel({ ...recipe, revision_id: "next" }));
+    onPlan.mockClear();
+    await act(async () => answer({ ...linked, scale: "7" }));
 
-  expect(onPlan).not.toHaveBeenCalledWith(expect.objectContaining({ scale: "7" }));
-  expect(screen.queryByDisplayValue("7")).toBeNull();
-});
+    expect(onPlan).not.toHaveBeenCalledWith(
+      expect.objectContaining({ scale: "7" }),
+    );
+    expect(screen.queryByDisplayValue("7")).toBeNull();
+  },
+);
