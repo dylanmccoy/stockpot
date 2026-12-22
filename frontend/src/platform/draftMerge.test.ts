@@ -104,6 +104,8 @@ test("the order of an object's keys is not an edit", () => {
   const base = { path: ["a"], output_id: "o", sourcing: "make" };
   const local = { sourcing: "make", output_id: "o", path: ["a"] };
   const remote = { output_id: "o", path: ["a"], sourcing: "buy" };
-  expect(mergeValue(base, local, remote, "Linked recipe", conflicts)).toBe(remote);
+  expect(mergeValue(base, local, remote, "Linked recipe", conflicts)).toBe(
+    remote,
+  );
   expect(conflicts).toEqual([]);
 });
