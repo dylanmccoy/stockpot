@@ -1,13 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import type { Recipe } from "./api";
+import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 import { RefreshPanel } from "./RefreshPanel";
-import type * as ApiModule from "./api";
-import { request, RequestError, type Recipe } from "./api";
 
-vi.mock("./api", async (importOriginal) => ({
-  ...(await importOriginal<typeof ApiModule>()),
-  request: vi.fn(),
-}));
+const LOAD = "GET /recipes/r/refresh";
+const CHECK = "POST /recipes/r/refresh";
+const MERGE = "POST /imports/p/merge";
 
 const recipe: Recipe = {
   id: "r",
@@ -17,6 +16,10 @@ const recipe: Recipe = {
   document: { version: 1, title: "Cake", ingredients: [], steps: [] },
 };
 
+const merged = {
+  outcome: "merged",
+  recipe: { ...recipe, revision_id: "v2" },
+};
 const proposal = {
   import: { id: "p", revision: "pv", state: "review" },
   preview: {
@@ -51,19 +54,13 @@ const proposal = {
   },
 };
 
-beforeEach(() => {
-  vi.mocked(request).mockReset();
-  sessionStorage.setItem("platform-token", "alice");
-});
-
 it("requires a choice for competing edits before applying", async () => {
-  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
-  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  serve({
+    [LOAD]: { proposal: null },
+    [CHECK]: { outcome: "proposed", ...proposal },
+  });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
   await screen.findByRole("button", { name: "Check source" });
-  vi.mocked(request).mockResolvedValueOnce({
-    outcome: "proposed",
-    ...proposal,
-  } as never);
   fireEvent.click(screen.getByRole("button", { name: "Check source" }));
 
   const apply = await screen.findByRole("button", {
@@ -79,19 +76,15 @@ it("requires a choice for competing edits before applying", async () => {
 
 it("applies the chosen fields with the reviewed head and base revision", async () => {
   const onChange = vi.fn();
-  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
-  render(<RefreshPanel recipe={recipe} onChange={onChange} />);
-  vi.mocked(request).mockResolvedValueOnce({
-    outcome: "proposed",
-    ...proposal,
-  } as never);
+  const calls = serve({
+    [LOAD]: { proposal: null },
+    [CHECK]: { outcome: "proposed", ...proposal },
+    [MERGE]: merged,
+  });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={onChange} />);
   fireEvent.click(await screen.findByRole("button", { name: "Check source" }));
   await screen.findByRole("form", { name: "Source changes" });
   fireEvent.click(screen.getAllByLabelText("Use source")[0]);
-  vi.mocked(request).mockResolvedValueOnce({
-    outcome: "merged",
-    recipe: { ...recipe, revision_id: "v2" },
-  } as never);
   fireEvent.click(
     screen.getByRole("button", { name: "Apply selected changes" }),
   );
@@ -101,11 +94,7 @@ it("applies the chosen fields with the reviewed head and base revision", async (
       expect.objectContaining({ revision_id: "v2" }),
     ),
   );
-  const [path, method, body] =
-    vi.mocked(request).mock.calls[vi.mocked(request).mock.calls.length - 1]!;
-  expect(path).toBe("/imports/p/merge");
-  expect(method).toBe("POST");
-  expect(body).toMatchObject({
+  expect(sent(calls, MERGE)[0].body).toMatchObject({
     revision: "pv",
     base_revision: "v",
     choices: { ingredients: "incoming", steps: "incoming" },
@@ -114,38 +103,34 @@ it("applies the chosen fields with the reviewed head and base revision", async (
 
 it("cancels a proposal without changing the saved recipe", async () => {
   const onChange = vi.fn();
-  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
-  render(<RefreshPanel recipe={recipe} onChange={onChange} />);
+  const calls = serve({ [LOAD]: { proposal }, "POST /imports/p/reject": {} });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={onChange} />);
   fireEvent.click(
     await screen.findByRole("button", { name: "Cancel proposal" }),
   );
   await screen.findByText("Proposal cancelled. Saved recipe unchanged.");
-  expect(request).toHaveBeenLastCalledWith(
-    "/imports/p/reject",
-    "POST",
-    expect.objectContaining({ revision: "pv" }),
-  );
+  expect(sent(calls, "POST /imports/p/reject")[0].body).toMatchObject({
+    revision: "pv",
+  });
   expect(onChange).not.toHaveBeenCalled();
 });
 
 it("reports an unchanged source without showing a proposal", async () => {
-  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
-  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
-  vi.mocked(request).mockResolvedValueOnce({ outcome: "unchanged" } as never);
+  serve({ [LOAD]: { proposal: null }, [CHECK]: { outcome: "unchanged" } });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Check source" }));
   await screen.findByText("Source unchanged.");
   expect(screen.queryByRole("form", { name: "Source changes" })).toBeNull();
 });
 
 it("recovers from a 409 by reloading the latest proposal", async () => {
-  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
-  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  const calls = serve({
+    [LOAD]: inTurn({ proposal }, { proposal: null }),
+    [MERGE]: refuse(409, "This recipe changed. Your edits are preserved."),
+  });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
   await screen.findByRole("form", { name: "Source changes" });
   fireEvent.click(screen.getAllByLabelText("Keep household")[0]);
-  vi.mocked(request).mockRejectedValueOnce(
-    new RequestError("This recipe changed. Your edits are preserved.", 409),
-  );
-  vi.mocked(request).mockResolvedValueOnce({ proposal: null } as never);
   fireEvent.click(
     screen.getByRole("button", { name: "Apply selected changes" }),
   );
@@ -154,33 +139,24 @@ it("recovers from a 409 by reloading the latest proposal", async () => {
   await waitFor(() =>
     expect(screen.queryByRole("form", { name: "Source changes" })).toBeNull(),
   );
-  expect(request).toHaveBeenLastCalledWith("/recipes/r/refresh");
+  expect(sent(calls, LOAD)).toHaveLength(2);
 });
 
-const mergeKeys = () =>
-  vi
-    .mocked(request)
-    .mock.calls.filter(([path]) => path === "/imports/p/merge")
-    .map(([, , body]) => (body as { operation_id: string }).operation_id);
-
 it.each([
-  ["a lost reply", new TypeError("Failed to fetch")],
-  ["a server fault", new RequestError("Request failed", 503)],
+  ["a lost reply", lost],
+  ["a server fault", refuse(503)],
 ])("finishes a merge on retry after %s", async (_, failure) => {
   const onChange = vi.fn();
-  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
-  render(<RefreshPanel recipe={recipe} onChange={onChange} />);
+  // The merge was saved, so only the same key can replay its answer.
+  const calls = serve({
+    [LOAD]: { proposal },
+    [MERGE]: inTurn(failure, merged),
+  });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={onChange} />);
   fireEvent.click((await screen.findAllByLabelText("Use source"))[0]);
   const apply = screen.getByRole("button", { name: "Apply selected changes" });
-
-  // The merge was saved, so only the same key can replay its answer.
-  vi.mocked(request).mockRejectedValueOnce(failure);
   fireEvent.click(apply);
   await screen.findByRole("alert");
-  vi.mocked(request).mockResolvedValueOnce({
-    outcome: "merged",
-    recipe: { ...recipe, revision_id: "v2" },
-  } as never);
   fireEvent.click(apply);
 
   await waitFor(() =>
@@ -188,28 +164,34 @@ it.each([
       expect.objectContaining({ revision_id: "v2" }),
     ),
   );
-  const keys = mergeKeys();
-  expect(keys).toHaveLength(2);
-  expect(keys[1]).toBe(keys[0]);
+  const [first, second] = sent(calls, MERGE);
+  expect(second.body).toEqual(first.body);
 });
 
 it("starts a new merge after a refusal", async () => {
-  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
-  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  const calls = serve({ [LOAD]: { proposal }, [MERGE]: refuse(422) });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
   fireEvent.click((await screen.findAllByLabelText("Use source"))[0]);
   const apply = screen.getByRole("button", { name: "Apply selected changes" });
-  vi.mocked(request).mockRejectedValue(new RequestError("Refused", 422));
   fireEvent.click(apply);
   await screen.findByRole("alert");
   fireEvent.click(apply);
-  await waitFor(() => expect(mergeKeys()).toHaveLength(2));
-  const [first, second] = mergeKeys();
-  expect(second).not.toBe(first);
+  await waitFor(() => expect(sent(calls, MERGE)).toHaveLength(2));
+  const [first, second] = sent(calls, MERGE);
+  expect(second.body.operation_id).not.toBe(first.body.operation_id);
+});
+
+it("signs out when the session has ended", async () => {
+  serve({ [LOAD]: refuse(401, "Sign in again") });
+  const { signOut } = renderPanel(
+    <RefreshPanel recipe={recipe} onChange={vi.fn()} />,
+  );
+  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
 });
 
 it("keeps competing choices exclusive and enables apply once resolved", async () => {
-  vi.mocked(request).mockResolvedValueOnce({ proposal } as never);
-  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  serve({ [LOAD]: { proposal } });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
   const keep = (await screen.findAllByLabelText("Keep household"))[0];
   const use = screen.getAllByLabelText("Use source")[0];
   keep.focus();
@@ -243,11 +225,8 @@ const regenerated = {
 };
 
 it("compares previous, proposed and household values", async () => {
-  vi.mocked(request).mockResolvedValueOnce({
-    proposal: null,
-    regenerated,
-  } as never);
-  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  serve({ [LOAD]: { proposal: null, regenerated } });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
   const form = await screen.findByRole("form", {
     name: "Regenerated extraction",
   });
@@ -265,19 +244,18 @@ it("compares previous, proposed and household values", async () => {
 });
 
 it("a conflict keeps the field choices", async () => {
-  vi.mocked(request)
-    .mockResolvedValueOnce({ proposal: null, regenerated } as never)
-    .mockRejectedValueOnce(
-      new RequestError("A newer source was applied to this recipe.", 409),
-    )
-    .mockResolvedValueOnce({
-      proposal: null,
-      regenerated: {
-        ...regenerated,
-        blocked_reason: "A newer source was applied to this recipe.",
+  const reason = "A newer source was applied to this recipe.";
+  serve({
+    [LOAD]: inTurn(
+      { proposal: null, regenerated },
+      {
+        proposal: null,
+        regenerated: { ...regenerated, blocked_reason: reason },
       },
-    } as never);
-  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+    ),
+    "POST /imports/g/merge": refuse(409, reason),
+  });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
   const kept = await screen.findByRole("radio", {
     name: "Keep household Ingredients",
   });
@@ -291,16 +269,15 @@ it("a conflict keeps the field choices", async () => {
     ).toBeDisabled(),
   );
   expect(kept).toBeChecked();
-  expect(
-    screen.getAllByText("A newer source was applied to this recipe.").length,
-  ).toBeGreaterThan(0);
+  expect(screen.getAllByText(reason).length).toBeGreaterThan(0);
 });
 
 it("a removed source disables regeneration with its reason", async () => {
-  vi.mocked(request)
-    .mockResolvedValueOnce({ proposal: null } as never)
-    .mockRejectedValueOnce(new RequestError("Import not found", 404));
-  render(
+  serve({
+    [LOAD]: { proposal: null },
+    "GET /imports/s": refuse(404, "Import not found"),
+  });
+  renderPanel(
     <RefreshPanel
       recipe={{ ...recipe, source_import_id: "s" }}
       onChange={vi.fn()}
@@ -313,14 +290,16 @@ it("a removed source disables regeneration with its reason", async () => {
 });
 
 it("states, reasons and names are text", async () => {
-  vi.mocked(request).mockResolvedValueOnce({
-    proposal: null,
-    regenerated: {
-      ...regenerated,
-      blocked_reason: "The recipe is archived. Restore it first.",
+  serve({
+    [LOAD]: {
+      proposal: null,
+      regenerated: {
+        ...regenerated,
+        blocked_reason: "The recipe is archived. Restore it first.",
+      },
     },
-  } as never);
-  render(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
   expect(
     await screen.findByRole("button", { name: "Apply regenerated fields" }),
   ).toBeDisabled();
@@ -337,11 +316,10 @@ it("states, reasons and names are text", async () => {
 });
 
 it("a refused regeneration keeps the field choices", async () => {
-  sessionStorage.setItem("platform-token", "alice");
-  vi.mocked(request)
-    .mockResolvedValueOnce({ proposal: null, regenerated } as never)
-    .mockResolvedValueOnce({ revision: "r" } as never)
-    .mockResolvedValueOnce({
+  serve({
+    [LOAD]: { proposal: null, regenerated },
+    "GET /imports/s": { revision: "r" },
+    "POST /imports/s/regenerate/preview": {
       selected: { index: 0, title: "Glaze" },
       input_digest: "d",
       previous_id: null,
@@ -350,11 +328,13 @@ it("a refused regeneration keeps the field choices", async () => {
       current_version: { extractor: "recipe-cards/2" },
       base_revision: "v",
       blocked_reason: null,
-    } as never)
-    .mockRejectedValueOnce(
-      new RequestError("The saved source or recipe changed.", 409),
-    );
-  render(
+    },
+    "POST /imports/s/regenerate": refuse(
+      409,
+      "The saved source or recipe changed.",
+    ),
+  });
+  renderPanel(
     <RefreshPanel
       recipe={{ ...recipe, source_import_id: "s" }}
       onChange={vi.fn()}

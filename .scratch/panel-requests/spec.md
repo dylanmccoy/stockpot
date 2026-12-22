@@ -22,11 +22,13 @@ Traced in code at `61a5521`.
 ## Interface
 
 ```ts
-const { read, write, run, busy, error } = usePanelRequest();
+const { read, write, run, busy, error, setError } = usePanelRequest();
 ```
 
 - `read(path)` and `write(path, method, body)` send one request. `write` adds the idempotency key as `operation_id`.
+- `read(path, body)` asks for a preview. It is a POST that saves nothing, so it has no key.
 - `run(action)` takes the submit lock, sets `busy`, and shows the error text if the action throws.
+- `setError` shows an error from a read outside `run`, such as the first load or browsing where the latest choice wins. Added in PR 2.
 - It replaces `useGuardedRequest`, `useWrite`, `useMeasurementSession`, `useFailure` and `sessionGuard`.
 
 It is our own module because TanStack Query, which only v1 uses, has no retry keys,

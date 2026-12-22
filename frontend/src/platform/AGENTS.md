@@ -44,7 +44,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 
 ## Boundaries
 
-- Keep operation IDs for identical retries. Call the API through `request`, `requestImage` or `sessionFetch` in [api.ts](api.ts), which guard late responses by session. Guard them by revision and request yourself, or with [useGuardedRequest](useGuardedRequest.ts). Retain edits on conflict. Clear private drafts on sign-out. Tab storage can be unavailable.
+- Keep operation IDs for identical retries. Call the API through `request`, `requestImage` or `sessionFetch` in [api.ts](api.ts), which guard late responses by session. In a panel use [usePanelRequest](usePanelRequest.ts), which owns idempotency keys, the submit lock, late replies and sign-out on 401. Test it through [fakeServer](fakeServer.tsx). Panels not moved yet follow the [rollout](../../../.scratch/panel-requests/spec.md#rollout). Guard replies by revision yourself. Retain edits on conflict. Clear private drafts on sign-out. Tab storage can be unavailable.
 - Use stable occurrence IDs for links and reordering. Server responses own quantities, authorization and persisted effects. Keep reading, editing, starting a cook and recording stock changes separate.
 - New panel names in tickets describe future work.
 - [Platform Playwright](../../playwright.platform.config.ts) boots a disposable API and Vite. Use [apiUrl](../../platform-e2e/api-url.ts) for direct calls. The default v1 browser suite targets a different app.

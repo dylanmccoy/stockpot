@@ -1,10 +1,11 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
-import { RequestError } from "./api";
+import { expect, test, vi } from "vitest";
+import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 import { RegenerateStage, type Stage } from "./RegenerateStage";
 
-beforeEach(() => sessionStorage.setItem("platform-token", "alice"));
+const PREVIEW = "POST /imports/imp/regenerate/preview";
+const CONFIRM = "POST /imports/imp/regenerate";
 
 const preview = (over: Record<string, unknown> = {}) => ({
   selected: { index: 1, title: "Glaze" },
@@ -23,7 +24,7 @@ const preview = (over: Record<string, unknown> = {}) => ({
 });
 
 function stage(
-  requestFn: ReturnType<typeof vi.fn>,
+  routes: Record<string, unknown>,
   name: Stage = "extraction",
   onRegenerated = vi.fn(),
   revision: string | undefined = "r1",
@@ -33,12 +34,16 @@ function stage(
       importId="imp"
       revision={head}
       stage={name}
-      requestFn={requestFn}
       onRegenerated={onRegenerated}
     />
   );
-  const view = render(element(revision));
-  return { ...view, move: (head: string) => view.rerender(element(head)) };
+  const calls = serve(routes);
+  const view = renderPanel(element(revision));
+  return {
+    ...view,
+    calls,
+    move: (head: string) => view.rerender(element(head)),
+  };
 }
 
 const open = async (name: string) =>
@@ -47,7 +52,7 @@ const open = async (name: string) =>
   );
 
 test("shows digest, versions and previous result", async () => {
-  stage(vi.fn().mockResolvedValue(preview()));
+  stage({ [PREVIEW]: preview() });
   await open("extraction");
   const panel = screen.getByRole("region", { name: "Regenerate extraction" });
   for (const text of [
@@ -62,24 +67,25 @@ test("shows digest, versions and previous result", async () => {
 });
 
 test("cancel sends nothing", async () => {
-  const requestFn = vi.fn().mockResolvedValue(preview());
-  stage(requestFn);
+  const { calls } = stage({ [PREVIEW]: preview() });
   await open("extraction");
   await userEvent.click(
     screen.getByRole("button", { name: "Cancel extraction regeneration" }),
   );
-  expect(requestFn).toHaveBeenCalledTimes(1);
+  expect(calls).toHaveLength(1);
   expect(screen.queryByRole("region")).toBeNull();
 });
 
 test("says what is sent and confirms with what was previewed", async () => {
   const onRegenerated = vi.fn();
-  const requestFn = vi
-    .fn()
-    .mockResolvedValueOnce(preview())
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValue({ outcome: "queued", proposal_import_id: null });
-  stage(requestFn, "source-selection", onRegenerated);
+  const { calls } = stage(
+    {
+      [PREVIEW]: preview(),
+      [CONFIRM]: inTurn(lost, { outcome: "queued", proposal_import_id: null }),
+    },
+    "source-selection",
+    onRegenerated,
+  );
   await open("source selection");
   expect(screen.getByText(/local AI queue/)).toHaveTextContent("“Glaze” card");
 
@@ -87,34 +93,28 @@ test("says what is sent and confirms with what was previewed", async () => {
     name: "Regenerate source selection",
   });
   await userEvent.click(confirm);
-  expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Failed to fetch");
   await userEvent.click(confirm);
 
-  const [first, second] = requestFn.mock.calls.slice(1);
+  const [first, second] = sent(calls, CONFIRM);
   expect(second).toEqual(first);
-  expect(first).toEqual([
-    "/imports/imp/regenerate",
-    "POST",
-    {
-      operation_id: expect.any(String),
-      revision: "r1",
-      stage: "source-selection",
-      input_digest: "abc123",
-      previous_id: "run-1",
-      base_revision: "head",
-    },
-  ]);
+  expect(first.body).toEqual({
+    operation_id: expect.any(String),
+    revision: "r1",
+    stage: "source-selection",
+    input_digest: "abc123",
+    previous_id: "run-1",
+    base_revision: "head",
+  });
   expect(onRegenerated).toHaveBeenCalledOnce();
 });
 
 test("a blocked reason disables the action and stands beside it", async () => {
-  stage(
-    vi.fn().mockResolvedValue(
-      preview({
-        blocked_reason: "A newer source was applied to this recipe.",
-      }),
-    ),
-  );
+  stage({
+    [PREVIEW]: preview({
+      blocked_reason: "A newer source was applied to this recipe.",
+    }),
+  });
   await open("extraction");
   expect(
     screen.getByRole("button", { name: "Regenerate extraction" }),
@@ -123,12 +123,7 @@ test("a blocked reason disables the action and stands beside it", async () => {
 });
 
 test("a removed source disables regeneration with its reason", async () => {
-  stage(
-    vi.fn().mockRejectedValue(new RequestError("Import not found", 404)),
-    "extraction",
-    vi.fn(),
-    undefined,
-  );
+  stage({ [PREVIEW]: refuse(404, "Import not found") });
   await open("extraction");
   expect(
     await screen.findByRole("button", {
@@ -142,8 +137,9 @@ test("a removed source disables regeneration with its reason", async () => {
 
 test("late replies are dropped", async () => {
   let reply: (value: unknown) => void = () => undefined;
-  const requestFn = vi.fn(() => new Promise((resolve) => (reply = resolve)));
-  const view = stage(requestFn);
+  const view = stage({
+    [PREVIEW]: () => new Promise((resolve) => (reply = resolve)),
+  });
   await open("extraction");
   view.move("r2");
   await act(async () => reply(preview()));
@@ -157,7 +153,7 @@ test("late replies are dropped", async () => {
 
 test("states, reasons and names are text", async () => {
   stage(
-    vi.fn().mockResolvedValue(preview({ blocked_reason: "Restore it first." })),
+    { [PREVIEW]: preview({ blocked_reason: "Restore it first." }) },
     "supplemental-notes",
   );
   await open("notes");
@@ -170,11 +166,14 @@ test("states, reasons and names are text", async () => {
 test("a late confirmation reply changes nothing", async () => {
   let reply: (value: unknown) => void = () => undefined;
   const onRegenerated = vi.fn();
-  const requestFn = vi
-    .fn()
-    .mockResolvedValueOnce(preview())
-    .mockImplementation(() => new Promise((resolve) => (reply = resolve)));
-  const view = stage(requestFn, "extraction", onRegenerated);
+  const view = stage(
+    {
+      [PREVIEW]: preview(),
+      [CONFIRM]: () => new Promise((resolve) => (reply = resolve)),
+    },
+    "extraction",
+    onRegenerated,
+  );
   await open("extraction");
   await userEvent.click(
     screen.getByRole("button", { name: "Regenerate extraction" }),
@@ -189,17 +188,19 @@ test("a late confirmation reply changes nothing", async () => {
 
 test("another import drops the open preview and its late reply", async () => {
   let reply: (value: unknown) => void = () => undefined;
-  const requestFn = vi.fn(() => new Promise((resolve) => (reply = resolve)));
+  serve({
+    "POST /imports/one/regenerate/preview": () =>
+      new Promise((resolve) => (reply = resolve)),
+  });
   const element = (importId: string) => (
     <RegenerateStage
       importId={importId}
       revision="r1"
       stage="extraction"
-      requestFn={requestFn as never}
       onRegenerated={vi.fn()}
     />
   );
-  const view = render(element("one"));
+  const view = renderPanel(element("one"));
   await open("extraction");
   view.rerender(element("two"));
   await act(async () => reply(preview()));

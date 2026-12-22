@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { request, type Recipe } from "./api";
+import { useEffect, useState } from "react";
+import type { Recipe } from "./api";
 import { yieldText } from "./ComponentLinks";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 
 type Revision = {
   id: string;
@@ -62,66 +63,30 @@ export function HistoryPanel({
   );
   const [deps, setDeps] = useState<Dependencies | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const running = useRef(false);
-  const mounted = useRef(false);
-  const pending = useRef<{ signature: string; id: string } | null>(null);
+  const { read, write, run, busy, error, setError } = usePanelRequest();
   const base = "/recipes/" + recipe.id;
 
   useEffect(() => {
-    mounted.current = true;
     let active = true;
-    request<History>(base + "/history")
+    read<History>(base + "/history")
       .then((data) => {
-        if (active) setHistory(data);
+        if (active && data) setHistory(data);
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) setError(errorText(e));
       });
     return () => {
       active = false;
-      mounted.current = false;
     };
-  }, [base, recipe.revision_id]);
-
-  async function run(fn: () => Promise<void>) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await fn();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed");
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
+  }, [base, read, setError, recipe.revision_id]);
 
   async function act(action: string, fields: object = {}) {
-    const signature = JSON.stringify([
-      recipe.id,
-      action,
-      recipe.revision_id,
-      fields,
-    ]);
-    if (pending.current?.signature !== signature)
-      pending.current = { signature, id: crypto.randomUUID() };
-    const token = sessionStorage.getItem("platform-token");
-    const result = await request<Recipe | { removed: string }>(
+    const result = await write<Recipe | { removed: string }>(
       base + "/" + action,
       "POST",
-      {
-        operation_id: pending.current.id,
-        base_revision: recipe.revision_id,
-        ...fields,
-      },
+      { base_revision: recipe.revision_id, ...fields },
     );
-    if (!mounted.current || token !== sessionStorage.getItem("platform-token"))
-      return;
-    pending.current = null;
+    if (!result) return;
     if ("removed" in result) onRemoved();
     else onChange(result);
   }
@@ -264,13 +229,8 @@ export function HistoryPanel({
           <button
             onClick={() =>
               void run(async () => {
-                const token = sessionStorage.getItem("platform-token");
-                const latest = await request<Recipe>(base);
-                if (
-                  mounted.current &&
-                  token === sessionStorage.getItem("platform-token")
-                )
-                  onChange(latest);
+                const latest = await read<Recipe>(base);
+                if (latest) onChange(latest);
               })
             }
           >
@@ -326,7 +286,7 @@ export function HistoryPanel({
               onClick={() =>
                 void run(async () =>
                   setChanges(
-                    await request<Change[]>(
+                    await read<Change[]>(
                       base +
                         "/compare?before=" +
                         encodeURIComponent(before) +
@@ -405,7 +365,7 @@ export function HistoryPanel({
               onClick={() =>
                 void run(async () =>
                   setArchivePreview(
-                    await request<Dependencies>(base + "/dependencies"),
+                    await read<Dependencies>(base + "/dependencies"),
                   ),
                 )
               }
@@ -460,7 +420,7 @@ export function HistoryPanel({
             <button
               onClick={() =>
                 void run(async () => {
-                  setDeps(await request<Dependencies>(base + "/dependencies"));
+                  setDeps(await read<Dependencies>(base + "/dependencies"));
                   setConfirmed(false);
                 })
               }

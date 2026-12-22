@@ -1,0 +1,77 @@
+import { render } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { afterEach, beforeEach, vi } from "vitest";
+import { SignOutContext } from "./usePanelRequest";
+
+type Body = Record<string, unknown>;
+type Handler = (body: Body) => unknown;
+export type Call = { method: string; path: string; body: Body };
+
+/** The server's refusal. Return it from a route. */
+export const refuse = (status: number, detail: unknown = "Refused") =>
+  new Response(JSON.stringify({ detail }), { status });
+
+/** The request may have arrived, but its reply never did. */
+export const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+
+/** One reply per call. The last one repeats. A function is called for its reply. */
+export function inTurn(...replies: unknown[]): Handler {
+  let next = 0;
+  return (body) => {
+    const reply = replies[Math.min(next++, replies.length - 1)];
+    return typeof reply === "function" ? reply(body) : reply;
+  };
+}
+
+/**
+ * Answers `fetch`, so a test runs the real `api.ts`. Routes are keyed like
+ * "GET /recipes/r". A route is a reply, or a function of the request body.
+ * Returns the calls received, in order.
+ */
+export function serve(routes: Record<string, unknown>) {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      const path = url.replace(/^\/api/, "");
+      const body =
+        typeof init.body === "string" ? (JSON.parse(init.body) as Body) : {};
+      calls.push({ method, path, body });
+      const key = method + " " + path;
+      if (!(key in routes)) return refuse(500, "Unexpected request " + key);
+      const route = routes[key];
+      const reply = await (typeof route === "function"
+        ? (route as Handler)(body)
+        : route);
+      // A copy, because a body can be read once and a route may answer again.
+      return reply instanceof Response
+        ? reply.clone()
+        : new Response(JSON.stringify(reply));
+    }),
+  );
+  return calls;
+}
+
+/** The calls to one route, such as "POST /stock/change". */
+export const sent = (calls: Call[], route: string) =>
+  calls.filter((call) => call.method + " " + call.path === route);
+
+/** Renders a panel for a signed-in cook. */
+export function renderPanel(panel: ReactElement, signOut = vi.fn()) {
+  const wrap = (child: ReactElement) => (
+    <SignOutContext.Provider value={signOut}>{child}</SignOutContext.Provider>
+  );
+  const view = render(wrap(panel));
+  return {
+    ...view,
+    signOut,
+    rerender: (next: ReactElement) => view.rerender(wrap(next)),
+  };
+}
+
+beforeEach(() => sessionStorage.setItem("platform-token", "alice"));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});

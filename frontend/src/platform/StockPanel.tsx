@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { request, RequestError } from "./api";
+import { RequestError } from "./api";
 import { readable } from "./readableAmount";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 
 type View = "available" | "low" | "out" | "unknown" | "all";
 type Mode = "quantity" | "presence" | "always" | "untracked";
@@ -76,22 +77,20 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   const historyRequest = useRef(0);
   const inventoryRequest = useRef(0);
   const selection = useRef<string | null>(null);
-  const pending = useRef(new Map<string, string>());
-  const key = (payload: unknown) => {
-    const signature = JSON.stringify(payload);
-    if (!pending.current.has(signature))
-      pending.current.set(signature, crypto.randomUUID());
-    return pending.current.get(signature)!;
-  };
+  const {
+    read,
+    write,
+    run: save,
+    busy: saving,
+    error,
+    setError,
+  } = usePanelRequest();
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("available");
   const [foods, setFoods] = useState<Food[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [history, setHistory] = useState<Change[]>([]);
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
   const [stale, setStale] = useState(false);
   const [action, setAction] = useState<"add" | "remove" | "recalibrate">(
     "recalibrate",
@@ -112,27 +111,21 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   const food = foods.find((f) => f.id === selected);
   async function load(q = query, filter = view) {
     const serial = ++inventoryRequest.current;
-    const rows = await request<Food[]>(
+    const rows = await read<Food[]>(
       "/stock?q=" + encodeURIComponent(q) + "&view=" + filter,
     );
-    if (serial === inventoryRequest.current) setFoods(rows);
+    if (rows && serial === inventoryRequest.current) setFoods(rows);
   }
   useEffect(() => {
-    const inventory = inventoryRequest;
-    const histories = historyRequest;
-    const serial = ++inventory.current;
-    void request<Food[]>("/stock?q=&view=available")
+    const serial = ++inventoryRequest.current;
+    read<Food[]>("/stock?q=&view=available")
       .then((rows) => {
-        if (serial === inventoryRequest.current) setFoods(rows);
+        if (rows && serial === inventoryRequest.current) setFoods(rows);
       })
       .catch((e) => {
-        if (serial === inventoryRequest.current) setError(String(e));
+        if (serial === inventoryRequest.current) setError(errorText(e));
       });
-    return () => {
-      inventory.current++;
-      histories.current++;
-    };
-  }, []);
+  }, [read, setError]);
   function resetDraft() {
     setAction("recalibrate");
     setAmount("");
@@ -162,30 +155,25 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setStale(false);
     setNotice("");
     resetDraft();
+    await loadHistory(id);
+  }
+  async function loadHistory(id: string) {
     const serial = ++historyRequest.current;
-    const rows = await request<Change[]>(
+    const rows = await read<Change[]>(
       "/stock/history/" + encodeURIComponent(id),
     );
-    if (serial === historyRequest.current && selection.current === id)
+    if (rows && serial === historyRequest.current && selection.current === id)
       setHistory(rows);
   }
-  async function run(fn: () => Promise<void>) {
+  /** Looking around never waits for a save. The latest choice wins. */
+  async function browse(fn: () => Promise<void>) {
     setError("");
     setNotice("");
     try {
       await fn();
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
-  }
-  async function post(path: string, data: object) {
-    const operation_id = key([path, data]);
-    const result = await request<unknown>(path, "POST", {
-      ...data,
-      operation_id,
-    });
-    pending.current.delete(JSON.stringify([path, data]));
-    return result;
   }
   function balanceVersion(u: string, s: string, b: string) {
     return (
@@ -212,20 +200,49 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       return u;
     return "ml";
   }
-  async function change(reverse?: Change) {
-    if (!food || selection.current !== food.id || savingRef.current || stale)
-      return;
-    savingRef.current = true;
-    setSaving(true);
-    let confirmed = false;
-    try {
-      const u =
-        reverse?.unit ??
-        (food.mode === "presence" ? "presence" : baseUnit(unit));
-      const s = reverse?.state ?? (food.mode === "presence" ? "" : state);
-      const b = reverse?.basis ?? (food.mode === "presence" ? "" : basis);
-      await post("/stock/change", {
-        food_id: food.id,
+  /** Saves one change to the food on screen, then shows its new balance and history. */
+  const saveStock = (path: string, body: object, saved: string) =>
+    save(async () => {
+      if (!food || selection.current !== food.id || stale) return;
+      const shown = () => selection.current === food.id;
+      setNotice("");
+      let confirmed = false;
+      try {
+        const result = await write(path, "POST", { food_id: food.id, ...body });
+        if (!result) return;
+        confirmed = true;
+        if (shown()) {
+          setNotice(saved);
+          resetDraft();
+        }
+        await load();
+        if (shown()) await loadHistory(food.id);
+      } catch (e) {
+        if (confirmed) throw e;
+        if (e instanceof RequestError && e.status === 409 && shown()) {
+          setStale(true);
+          throw new Error(
+            e.message +
+              " Refresh the balance and review your entry before retrying.",
+          );
+        }
+        if (!(e instanceof RequestError))
+          throw new Error(
+            "Stock change unconfirmed. Retry safely after reconnecting. " +
+              errorText(e),
+          );
+        throw e;
+      }
+    });
+  function change(reverse?: Change) {
+    if (!food) return;
+    const u =
+      reverse?.unit ?? (food.mode === "presence" ? "presence" : baseUnit(unit));
+    const s = reverse?.state ?? (food.mode === "presence" ? "" : state);
+    const b = reverse?.basis ?? (food.mode === "presence" ? "" : basis);
+    void saveStock(
+      "/stock/change",
+      {
         action: reverse ? "reverse" : action,
         expected_version: balanceVersion(u, s, b),
         unit: reverse ? u : unit,
@@ -239,104 +256,25 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         estimated: reverse ? false : estimated,
         reason,
         reverse_id: reverse?.id ?? null,
-      });
-      confirmed = true;
-      if (selection.current === food.id) {
-        setNotice("Stock change saved.");
-        resetDraft();
-      }
-      await load();
-      if (selection.current === food.id) {
-        const serial = ++historyRequest.current;
-        const rows = await request<Change[]>(
-          "/stock/history/" + encodeURIComponent(food.id),
-        );
-        if (serial === historyRequest.current && selection.current === food.id)
-          setHistory(rows);
-      }
-    } catch (e) {
-      if (
-        e instanceof RequestError &&
-        e.status === 409 &&
-        selection.current === food.id
-      ) {
-        setStale(true);
-        throw new Error(
-          e.message +
-            " Refresh the balance and review your entry before retrying.",
-        );
-      }
-      if (!confirmed && !(e instanceof RequestError))
-        throw new Error(
-          "Stock change unconfirmed. Retry safely after reconnecting. " +
-            String(e),
-        );
-      throw e;
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+      },
+      "Stock change saved.",
+    );
   }
-  async function recalibratePackage(fraction: string, label: string) {
-    if (
-      !food ||
-      selection.current !== food.id ||
-      savingRef.current ||
-      stale ||
-      !remembered
-    )
-      return;
-    savingRef.current = true;
-    setSaving(true);
-    let confirmed = false;
-    try {
-      const u = baseUnit(unit);
-      await post("/stock/recalibrate-package", {
-        food_id: food.id,
+  function recalibratePackage(fraction: string, label: string) {
+    if (!remembered) return;
+    const u = baseUnit(unit);
+    void saveStock(
+      "/stock/recalibrate-package",
+      {
         unit: u,
         state,
         basis,
         fraction,
         expected_version: balanceVersion(u, state, basis),
         expected_default_version: remembered.version,
-      });
-      confirmed = true;
-      if (selection.current === food.id) {
-        setNotice(label + " package check saved.");
-        resetDraft();
-      }
-      await load();
-      if (selection.current === food.id) {
-        const serial = ++historyRequest.current;
-        const rows = await request<Change[]>(
-          "/stock/history/" + encodeURIComponent(food.id),
-        );
-        if (serial === historyRequest.current && selection.current === food.id)
-          setHistory(rows);
-      }
-    } catch (e) {
-      if (
-        !confirmed &&
-        e instanceof RequestError &&
-        e.status === 409 &&
-        selection.current === food.id
-      ) {
-        setStale(true);
-        throw new Error(
-          e.message +
-            " Refresh the balance and review your entry before retrying.",
-        );
-      }
-      if (!confirmed && !(e instanceof RequestError))
-        throw new Error(
-          "Stock change unconfirmed. Retry safely after reconnecting. " +
-            String(e),
-        );
-      throw e;
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+      },
+      label + " package check saved.",
+    );
   }
   const remembered = food?.package_sizes?.find(
     (p) => p.unit === baseUnit(unit) && p.state === state && p.basis === basis,
@@ -360,7 +298,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         onSubmit={(e) => {
           e.preventDefault();
           clearSelection();
-          void run(() => load());
+          void browse(() => load());
         }}
       >
         <label>
@@ -385,12 +323,14 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       <button
         type="button"
         onClick={() =>
-          void run(async () => {
+          void browse(async () => {
             setView("all");
             setQuery("");
             clearSelection();
             await load("", "all");
-            setCategories(await request<Category[]>("/catalog/categories"));
+            setCategories(
+              (await read<Category[]>("/catalog/categories")) ?? [],
+            );
           })
         }
       >
@@ -399,7 +339,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       <ul>
         {foods.map((f) => (
           <li key={f.id}>
-            <button type="button" onClick={() => void run(() => show(f.id))}>
+            <button type="button" onClick={() => void browse(() => show(f.id))}>
               {f.name} {f.form} · {f.mode}
             </button>
             {f.balances.map((b) => (
@@ -439,7 +379,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void run(() => change());
+                  change();
                 }}
               >
                 <label>
@@ -481,11 +421,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                             type="button"
                             key={fraction}
                             disabled={saving || stale}
-                            onClick={() =>
-                              void run(() =>
-                                recalibratePackage(fraction, label),
-                              )
-                            }
+                            onClick={() => recalibratePackage(fraction, label)}
                           >
                             {label} package
                           </button>
@@ -615,7 +551,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                     <button
                       type="button"
                       onClick={() =>
-                        void run(async () => {
+                        void browse(async () => {
                           await load();
                           setStale(false);
                         })
@@ -642,7 +578,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                     <button
                       type="button"
                       disabled={!reason.trim() || saving || stale}
-                      onClick={() => void run(() => change(h))}
+                      onClick={() => change(h)}
                     >
                       Reverse change
                     </button>
@@ -672,9 +608,9 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               onClick={() =>
-                void run(async () =>
+                void browse(async () =>
                   setCategories(
-                    await request<Category[]>("/catalog/categories"),
+                    (await read<Category[]>("/catalog/categories")) ?? [],
                   ),
                 )
               }
@@ -719,9 +655,9 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
           type="button"
           disabled={!target}
           onClick={() =>
-            void run(async () => {
+            void browse(async () => {
               setPreview(
-                await request<Preview>("/stock/settings/preview", "POST", {
+                await read<Preview>("/stock/settings/preview", {
                   operation_id: crypto.randomUUID(),
                   scope,
                   target,
@@ -746,14 +682,17 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             </ul>
             <button
               type="button"
+              disabled={saving}
               onClick={() =>
-                void run(async () => {
-                  await post("/stock/settings", {
+                void save(async () => {
+                  setNotice("");
+                  const saved = await write("/stock/settings", "POST", {
                     scope,
                     target,
                     mode: mode === "default" ? null : mode,
                     preview_token: preview.token,
                   });
+                  if (!saved) return;
                   setPreview(null);
                   await load();
                   setNotice(

@@ -36,6 +36,7 @@ import { RecipeLibrary, type LibraryPanel } from "./RecipeLibrary";
 import { RecipePage } from "./RecipePage";
 import { SignIn, type SignInInput } from "./SignIn";
 import { StockPanel } from "./StockPanel";
+import { SignOutContext } from "./usePanelRequest";
 
 type RecipeSavePayload = {
   operation_id: string;
@@ -468,7 +469,7 @@ export function App() {
           onSignIn={(input) => void run(() => login(input))}
         />
       ) : (
-        <>
+        <SignOutContext.Provider value={clearSession}>
           {/* Outside the fieldset, so exit works while a request is pending. */}
           {reading && current && (
             <KitchenControls
@@ -707,7 +708,7 @@ export function App() {
               />
             )}
           </fieldset>
-        </>
+        </SignOutContext.Provider>
       )}
     </main>
   );
