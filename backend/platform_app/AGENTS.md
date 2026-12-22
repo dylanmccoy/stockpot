@@ -17,6 +17,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Image review and transcription](../../docs/platform/tickets/E03B1.md#ready-check) | [`image_source`](image_source.py) (routes, transcript, approval, release), [`image_copy`](image_copy.py) (bounded decoding, sanitized copy) | [E03B1](../tests/test_platform_e03b1.py) |
 | [Refresh and merge from source](../../docs/platform/tickets/P07.md) | [`import_routes`](import_routes.py), [`refresh`](refresh.py) | [P07](../tests/test_platform_p07.py) |
 | [Queued verification](../../docs/platform/import.md#inference-seam) | [`import_routes`](import_routes.py), [`stages`](stages.py), [`stage_schema`](stage_schema.py), [`selection`](selection.py), [`worker`](worker.py), [`queue_client`](queue_client.py) | [P20](../tests/test_platform_p20.py), [P21A](../tests/test_platform_p21a.py), [P21B](../tests/test_platform_p21b.py) |
+| [Regeneration, card checks and limits](../../docs/platform/tickets/P07B.md) | [`regeneration`](regeneration.py) (routes), [`import_decisions`](import_decisions.py) (what is sent and judged), [`import_limits`](import_limits.py) (calls, time, extensions), [`stages`](stages.py), [`refresh`](refresh.py) (extraction proposals) | [P07B](../tests/test_platform_p07b.py) |
 | [Isolated worker supervision](../../docs/platform/install.md#supervise-an-isolated-worker) | [`worker_supervisor`](worker_supervisor.py), [`platform-worker.sh`](../../deploy/platform-worker.sh) | [R01A](../tests/test_platform_r01a.py) |
 | [Owner-scoped durable jobs](../../docs/platform/tickets/P22A1b.md) | [`owned_jobs`](owned_jobs.py) (storage), [`owner_work`](owner_work.py) (handlers, dispatch), [`worker`](worker.py) | [P22A1a](../tests/test_platform_p22a1a.py), [P22A1b](../tests/test_platform_p22a1b.py) |
 | [Food choice for one line](../../docs/platform/tickets/P22A2.md#routes) | [`food_resolution`](food_resolution.py) (routes, eligibility, handler), [`food_resolution_benchmark`](food_resolution_benchmark.py) | [P22A2](../tests/test_platform_p22a2.py) |
@@ -39,6 +40,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Group promotion](../../docs/platform/tickets/E04A2.md) | [`promotion`](promotion.py), [`recipes`](recipes.py), [`components`](components.py) | [E04A2](../tests/test_platform_e04a2.py) |
 | [Linked batches in a plan](../../docs/platform/tickets/E04B.md) | [`component_batches`](component_batches.py), [`cook_plan`](cook_plan.py) | [E04B](../tests/test_platform_e04b.py) |
 | [Prepared stock for linked uses](../../docs/platform/tickets/E04C.md) | [`prepared_stock`](prepared_stock.py), [`component_batches`](component_batches.py), [`stock_check`](stock_check.py) | [E04C](../tests/test_platform_e04c.py) |
+| [Named and one-off meals](../../docs/platform/tickets/E05A.md) | [`meals`](meals.py), [`meals_routes`](meals_routes.py), [`meals_schema`](meals_schema.py) | [E05A](../tests/test_platform_e05a.py) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
 ## Schema owners
@@ -55,6 +57,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`measurements`](measurements.py), [`measurement_evidence`](measurement_evidence.py) | [`measurements_schema`](measurements_schema.py), [`measurement_evidence_schema`](measurement_evidence_schema.py) |
 | [`catalog`](catalog.py), [`stock`](stock.py), [`groceries`](groceries.py) | [`catalog_schema`](catalog_schema.py) with [`catalog_seed`](catalog_seed.py), [`stock_schema`](stock_schema.py), [`grocery_schema`](grocery_schema.py) |
 | [`cook_plan`](cook_plan.py), [`cook_records`](cook_records.py) | [`cook_plan_schema`](cook_plan_schema.py), [`cook_records_schema`](cook_records_schema.py) |
+| [`meals`](meals.py) | [`meals_schema`](meals_schema.py) |
 | [`food_resolution`](food_resolution.py), [`span_resolution`](span_resolution.py) | [`food_resolution_schema`](food_resolution_schema.py), [`span_resolution_schema`](span_resolution_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
 | [`evaluation_runs`](evaluation_runs.py) | [`evaluation_runs_schema`](evaluation_runs_schema.py) |

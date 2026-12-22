@@ -1,0 +1,8 @@
+.regenerate-stage {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.regenerate-stage dd {
+  margin: 0 0 0.5rem;
+}

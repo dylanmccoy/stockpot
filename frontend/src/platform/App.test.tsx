@@ -549,6 +549,23 @@ test("signing out clears the pasted response", async () => {
   expect(JSON.stringify({ ...sessionStorage })).toBe("{}");
 });
 
+test("signing out from food stock signs back in to the library", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
+    ok: true, status: 200,
+    json: async () => url === "/api/login" ? { token: "bob" } : url === "/api/logout" ? { ok: true } : [],
+  })));
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(await screen.findByRole("button", { name: "Food stock" }));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await user.type(await screen.findByLabelText("Username"), "bob");
+  await user.type(screen.getByLabelText("Password"), "password123");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("button", { name: "Food stock" });
+});
+
 test("signing out discards an unsaved diagram arrangement", async () => {
   const recipe = { id: "r1", revision_id: "rev1", number: 1, document: pancakes() };
   const writes: string[] = [];

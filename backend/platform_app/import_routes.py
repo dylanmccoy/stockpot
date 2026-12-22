@@ -117,7 +117,7 @@ def install(app, authenticate, engine, path, inference):
 
     def check_view(actor, import_id):
         with read_transaction(engine) as connection:
-            view = stages.read_check(connection, actor, import_id)
+            view = stages.read_check(connection, actor, import_id, inference)
         return {**view, "configured": inference is not None and inference.verification != "disabled",
                 "verification": inference.verification if inference else None, "worker": worker_status(path)}
 

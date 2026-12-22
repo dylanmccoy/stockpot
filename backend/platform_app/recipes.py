@@ -267,6 +267,13 @@ def normalize(document, previous):
     return result
 
 
+def latest_source(connection, actor, recipe_id):
+    """The newest capture approved into a recipe. A regeneration keeps its source's capture time."""
+    return one(connection, """SELECT i.id FROM imports i JOIN import_sources s ON s.id = i.source_id
+        WHERE i.recipe_id = :id AND i.state = 'approved' AND i.household_id = :household
+        ORDER BY s.captured_at DESC, i.rowid DESC LIMIT 1""", id=recipe_id, household=actor["household_id"])
+
+
 def read_recipe(connection, actor, recipe_id):
     row = one(connection, """SELECT r.id, r.archived, r.source_revision_id, v.id AS revision_id, v.number, v.document
         FROM recipes r JOIN revisions v ON v.id = r.head_id
@@ -276,8 +283,7 @@ def read_recipe(connection, actor, recipe_id):
         raise HTTPException(404, "Recipe not found")
     result = {"id": row["id"], "revision_id": row["revision_id"],
               "number": row["number"], "document": json.loads(row["document"])}
-    origin = one(connection, """SELECT id FROM imports WHERE recipe_id = :id
-        AND household_id = :household ORDER BY rowid DESC LIMIT 1""", id=recipe_id, household=actor["household_id"])
+    origin = latest_source(connection, actor, recipe_id)
     if row["archived"]:
         result["archived"] = True
     if row["source_revision_id"]:

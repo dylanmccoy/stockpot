@@ -153,6 +153,9 @@ export function RecipePage({ recipe, kitchen, plan, onPlan, onChange, onReload, 
         onPropose={(draft, reason) => onEdit({ draft, reason })} />
       <MeasurementPanel key={"measure:" + recipe.id + ":" + recipe.revision_id} recipe={recipe} onUnauthorized={onUnauthorized}
         onRefresh={onReload} />
+      {!recipe.source_import_id && (
+        <p>No saved source, so nothing can be regenerated.</p>
+      )}
       {recipe.source_import_id && !recipe.archived && (
         <RefreshPanel key={"refresh:" + recipe.id} recipe={recipe}
           onChange={onChange} />
