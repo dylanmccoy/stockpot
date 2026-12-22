@@ -45,20 +45,25 @@ _Avoid_: unknown unit, custom unit
 
 **Accounting unit**:
 The household's preferred way of tracking a particular food when a suitable
-measurement exists. An accounting preference supplies no conversion evidence.
+measurement exists. An accounting preference supplies no measurement evidence.
+
+**Unit conversion**:
+Expressing the same amount in another unit, such as cups of flour in grams.
+_Avoid_: conversion (unqualified)
 
 ### Recipes
 
 **Recipe core**:
-The title, ingredient lines, complete ordered instructions, headings and available
+The title, ingredients, complete ordered instructions, headings and available
 metadata that let someone read a recipe independently of structured cooking guidance.
 
-**Ingredient occurrence**:
-One appearance in the ingredient list. Two mentions of butter in different
-groups are distinct occurrences even when they refer to the same food.
+**Ingredient**:
+One entry in a recipe's ingredient list. Butter listed in two groups is two
+ingredients and one food.
+_Avoid_: ingredient occurrence, ingredient line
 
 **Requirement**:
-One food need implied by an occurrence. Salt and pepper imply two needs.
+One food need implied by an ingredient. Salt and pepper imply two needs.
 Butter or oil offers two choices for a single need.
 
 **Allocation**:
@@ -67,9 +72,19 @@ a reserved amount or the remainder.
 
 **Revision**:
 A saved state of one recipe, including its approved interpretations.
+_Avoid_: revision for an import draft
+
+**Restore**:
+To make an earlier revision's content the recipe's current state.
+_Avoid_: restore for bringing back an archived recipe
+
+**Unarchive**:
+To return an archived recipe to the library.
+_Avoid_: restore
 
 **Variant**:
 An independently editable recipe descended from a particular revision.
+_Avoid_: fork
 
 **Recipe output**:
 A named thing one batch of a recipe makes, with an optional yield, that other
@@ -80,8 +95,66 @@ and from a prepared output, which is what a cook actually produced.
 The child recipe whose output another household recipe uses. The parent keeps
 the amount it needs and the child revision it last reviewed.
 
-**Working plan**:
-The chosen dishes, scaled amounts, substitutions and sourcing decisions for one cook.
+**Engineering conversion**:
+Turning a recipe's written steps into linked actions for the engineering view.
+_Avoid_: conversion (unqualified)
+
+**Cooking phase**:
+One part of the engineering view, holding actions that sit at the same point in
+the method, such as mixing, resting or baking.
+_Avoid_: stage, column
+
+### Changes awaiting approval
+
+**Proposal**:
+A suggested change that takes effect only when someone approves it.
+_Avoid_: draft, review
+
+**Draft**:
+Saved work that is still being edited.
+_Avoid_: proposal, review
+
+**Review**:
+The act of checking a proposal or draft before approving it. A cook review is
+the one saved review: the planned stock changes checked before a cook record is made.
+_Avoid_: review for the proposal or draft itself
+
+### Importing recipes
+
+**Import draft**:
+One saved state of a recipe being imported, before it is approved.
+_Avoid_: import revision
+
+**Import task**:
+One job in turning a source into a recipe, such as extracting it or finding
+extra notes. Each can be rerun without the others.
+_Avoid_: import stage, import step
+
+### Cooking
+
+**Cook**:
+A person preparing food.
+_Avoid_: cook for the occasion or its saved result
+
+**Meal**:
+A set of dishes planned together, which can be cooked many times.
+
+**One-off meal**:
+A meal used without being saved.
+_Avoid_: working plan
+
+**Cooking plan**:
+The scaled amounts, substitutions and sourcing decisions for cooking one recipe
+or meal.
+_Avoid_: working plan, cook plan
+
+**Cook session**:
+One occasion of cooking a recipe or meal, with its progress and timers.
+_Avoid_: session (unqualified)
+
+**Cook record**:
+The saved result of cooking, including what was taken from stock.
+_Avoid_: completion, a cook
 
 ### Food and stock
 
@@ -96,3 +169,31 @@ A physical check that establishes the new working balance or presence state.
 **Prepared output**:
 A result of cooking that can be consumed in the same plan or explicitly retained
 as food on hand.
+
+### Shopping
+
+**Grocery list**:
+Foods to buy, with what has been bought and what is still outstanding.
+_Avoid_: grocery draft
+
+**Received purchase**:
+Groceries marked as bought and added to stock.
+_Avoid_: receipt
+
+**Receipt**:
+The proof of purchase a shop gives.
+_Avoid_: receipt for a received purchase or a saved reply
+
+### Signing in and saving
+
+**Session**:
+A signed-in period on one device. Cooking progress is a cook session.
+
+**Idempotency key**:
+The identifier that marks repeated attempts at one change as the same attempt.
+_Avoid_: operation key, retry key
+
+**Saved reply**:
+The stored answer to a change, returned when the same change is sent again so it
+takes effect only once.
+_Avoid_: receipt, operation receipt
