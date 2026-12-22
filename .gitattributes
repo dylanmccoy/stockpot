@@ -1,0 +1,2 @@
+# Tickets add rows at the same spot. Keep both sides instead of conflicting.
+docs/platform/followups.md merge=union
