@@ -7,11 +7,12 @@ from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.measurements import unit_info
 
-VERSION = "ingredient-rules-3"
+VERSION = "ingredient-rules-4"
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
 NUMBER = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"
-PREFIX = re.compile(rf"^(?P<low>{NUMBER})(?:\s*[–—-]\s*(?P<high>{NUMBER}))?\s*")
+# "3 to 4 cups" is a range, but the 4 in "3 to 4-pound" is a size.
+PREFIX = re.compile(rf"^(?P<low>{NUMBER})(?:\s*[–—-]\s*(?P<high>{NUMBER})|\s+to\s+(?P<to>{NUMBER})(?=\s)(?!\s+(?:\d+/|-)))?\s*", re.I)
 UNITS = {
     "tsp": "tsp", "teaspoon": "tsp", "teaspoons": "tsp",
     "tbsp": "tbsp", "tablespoon": "tbsp", "tablespoons": "tbsp",
@@ -28,6 +29,10 @@ UNITS = {
     "millilitre": "ml", "millilitres": "ml", "liter": "l", "liters": "l", "litre": "l", "litres": "l",
     "ounce": "oz", "ounces": "oz", "pound": "lb", "pounds": "lb", "lbs": "lb", "tbs": "tbsp",
 }
+# Things a cook counts, with their plurals. The two must agree with the number: "2 stick pretzels" is two pretzels.
+COUNTED = {"bag": "bags", "bulb": "bulbs", "bunch": "bunches", "handful": "handfuls", "head": "heads", "jar": "jars",
+           "knob": "knobs", "package": "packages", "pinch": "pinches", "sprig": "sprigs", "stalk": "stalks",
+           "stick": "sticks"}
 PREPS = {"minced": "mince", "chopped": "chop", "diced": "dice", "drained": "drain",
          "sliced": "slice", "grated": "grate", "beaten": "beat"}
 
@@ -36,15 +41,80 @@ DESCRIPTIONS = frozenset(
     "small medium large big baby medium-sized fresh frozen dried ripe unripe raw cooked whole organic peeled unpeeled "
     "boneless skinless sweet white brown red yellow green black purple".split())
 
+WORDS = {word: str(n) for n, word in enumerate(
+    "one two three four five six seven eight nine ten eleven twelve".split(), 1)}
+SPELLED = re.compile(rf"^(?:(?P<half>half(?:\s+an?)?)|(?P<one>an?)|(?P<low>{'|'.join(WORDS)})"
+                     rf"(?:\s+to\s+(?P<high>{'|'.join(WORDS)}))?)\s+(?P<rest>.+)$", re.I | re.S)
+# The size of one container, as in "2 (15-ounce) cans", "2 x 400 g cans" or "1 14-ounce can".
+SIZE_UNIT = r"(g|grams?|kg|ml|oz|ounces?)\.?"
+CONTAINER = r"((?:can|jar|package|bag|block)s?|box(?:es)?)"
+SIZED = [re.compile(rf"^({NUMBER})\s*\(\s*({NUMBER})[\s-]*{SIZE_UNIT}\s*\)\s*{CONTAINER}\s+(.*)$", re.I | re.S),
+         re.compile(rf"^({NUMBER})\s*[×x]\s*({NUMBER})[\s-]*{SIZE_UNIT}\s+{CONTAINER}\s+(.*)$", re.I | re.S),
+         re.compile(rf"^(\d+)\s+(\d+(?:\.\d+)?)-{SIZE_UNIT}\s+{CONTAINER}\s+(.*)$", re.I | re.S)]
+SEASONING = r"(?:(?:kosher|sea|table|flaky|coarse|coarsely|fine|finely|black|white|fresh|freshly|ground|cracked)\s+)*(?:salt|pepper)"
+SEASONINGS = re.compile(rf"({SEASONING})\s+(?:and|&)\s+({SEASONING})(\s+to\s+taste|\s+as\s+needed)?", re.I)
+# Signs of a second amount or food, as in "a pound and a half of beef" or "1 bag of 6 lemons".
+ANOTHER = re.compile(rf"\b(?:and|with|minus|less|per|apiece|half|an?|{'|'.join(WORDS)})\b|[&/\d]", re.I)
+HEDGE = re.compile(r"^(?:about|approximately)\s+", re.I)
+
 
 def fraction(s):
     return str(sum((Fraction(x) for x in s.split()), Fraction()))
 
 
+def _counted(word, several):
+    """The unit a counted word names, when it agrees with the number beside it."""
+    return next((unit for unit, plural in COUNTED.items() if word == (plural if several else unit)), None)
+
+
+def _in_digits(text):
+    """Write a spelled amount in digits, if what follows proves that it is one.
+
+    A unit does, as in "two cups flour". So does one plain food, as in "two large eggs". Anything
+    else stays as written, because "five spice powder" and "two percent milk" are names.
+    """
+    if re.match(r"(?:(?:small|medium|large)\s+)?(?:pinch|handful)\s+\S", text, re.I):
+        return text if ANOTHER.search(text.split(",")[0]) else "1 " + text
+    said = SPELLED.match(text)
+    if not said:
+        return text
+    low, high = (WORDS.get((said[name] or "").casefold()) for name in ("low", "high"))
+    number = f"{low} to {high}" if high else "1/2" if said["half"] else low or "1"
+    several = number not in ("1", "1/2")
+    words = said["rest"].casefold().split(",")[0].split()
+    named = [word for word in words if word not in DESCRIPTIONS]
+    measured = words[1:] if words[:1] and words[0] in ("small", "medium", "large") else words
+    unit = measured[0].rstrip(".") if measured else ""
+    article = (said["half"] or "").casefold() != "half"
+    plural = bool(named) and named[-1].endswith("s") and not named[-1].endswith(("ss", "us"))
+    sized = re.match(rf"\(?\s*\d+(?:\.\d+)?[\s-]*{SIZE_UNIT}\s*\)?\s*{CONTAINER}\s", said["rest"], re.I)
+    if ANOTHER.search(said["rest"].split(",")[0], sized.end() if sized else 0) or re.match(r"pounds? cakes?\b", " ".join(named)):
+        return text
+    if (sized or unit in UNITS or _counted(unit, several)
+            or (article and len(named) == 1 and named[0].isalpha() and plural == several)
+            or named == ["garlic", "cloves" if several else "clove"]):
+        return f"{number} {said['rest']}"
+    return text
+
+
+def _or_so(parts):
+    """Whether "or" may join two amounts of one food, as in "1 egg or two" or "a lemon or 2 for serving".
+
+    A spelled amount beside "or" is one of two foods only when every part spells its own, as in
+    "an onion or two shallots".
+    """
+    if len(parts) < 2:
+        return False
+    parts = [HEDGE.sub("", part.strip(" ,")) for part in parts]
+    spelled = [_in_digits(part) != part for part in parts]
+    return (spelled[0] and not all(spelled)) or any(
+        part.split(",")[0].strip().casefold() in {*WORDS, "so", "more"} for part in parts)
+
+
 def _choice(text):
     text = text.strip(" ,")
-    approximate = bool(re.match(r"^(?:about|approximately)\s+", text, re.I))
-    text = re.sub(r"^(?:about|approximately)\s+", "", text, flags=re.I)
+    approximate = bool(HEDGE.match(text))
+    text = HEDGE.sub("", text)
     if re.search(r"\s*\+\s*|\s+plus\s+", text, re.I):
         pieces = re.split(r"\s*\+\s*|\s+plus\s+", text, flags=re.I)
         if not 2 <= len(pieces) <= 20:
@@ -59,19 +129,21 @@ def _choice(text):
             return None
         last.amount = Amount(sum=amounts, approximate=approximate)
         return last
+    text = _in_digits(text)
     package = None
-    text = re.sub(rf"^({NUMBER})\s*\(\s*({NUMBER})\s*(g|kg|ml|oz)\s*\)\s*(can|box|block)s?\s+", r"\1 × \2 \3 \4 ", text, flags=re.I)
-    packed = re.match(rf"^({NUMBER})\s*[×x]\s*({NUMBER})\s*(g|kg|ml|oz)\s+(can|box|block)s?\s+(.*)$", text, re.I)
+    packed = next(filter(None, (pattern.match(text) for pattern in SIZED)), None)
     if packed:
+        if ANOTHER.search(packed[5].split(",")[0]) and (packed.re is SIZED[2] or _counted(packed[4].casefold(), packed[4][-1] in "sS")):
+            return None
         try:
-            package = Amount(value=fraction(packed[2]), unit=packed[3].lower())
+            package = Amount(value=fraction(packed[2]), unit=UNITS[packed[3].casefold()])
             text = f"{packed[1]} {packed[4]} {packed[5]}"
         except (ValueError, ZeroDivisionError):
             return None
     amount = None
     match = PREFIX.match(text)
     if match:
-        low, high = match.group("low", "high")
+        low, high = match["low"], match["high"] or match["to"]
         try:
             amount = Amount(min=fraction(low), max=fraction(high), approximate=approximate) if high else Amount(value=fraction(low), approximate=approximate)
         except (ValueError, ZeroDivisionError):
@@ -119,6 +191,13 @@ def _choice(text):
             amount.source_unit = original_unit
         if tokens and tokens[0].casefold() == "of":
             tokens.pop(0)
+    if amount and amount.kind == "measured" and not amount.unit and len(tokens) > 1:
+        unit = _counted(tokens[0].casefold(), Fraction(amount.value or amount.max or 1) > 1)
+        if unit and not ANOTHER.search(" ".join(tokens[1:])):
+            written = tokens.pop(0)
+            amount.unit, amount.source_unit = unit, written if written != unit else None
+            if len(tokens) > 1 and tokens[0].casefold() == "of":
+                tokens.pop(0)
     if (amount and amount.kind == "measured" and not amount.unit and len(tokens) > 1
             and [t.casefold() for t in tokens[-2:]] in (["garlic", "clove"], ["garlic", "cloves"])
             and all(t.casefold() in DESCRIPTIONS for t in tokens[:-2])):
@@ -150,18 +229,27 @@ def _interpret(text: str) -> Interpretation:
     divided = bool(re.search(r"\bdivided\b", working, re.I))
     working = re.sub(r"\s*\((?:optional|divided)\)", "", working, flags=re.I)
     working = re.sub(r",\s*(?:optional|divided)\b", "", working, flags=re.I)
+    seasoned = re.fullmatch(r"([^,]+),\s*(to\s+taste|as\s+needed)", working, re.I)
+    if seasoned:
+        # "1 tsp salt, to taste" keeps its teaspoon, and two foods are not one.
+        plain = _choice(seasoned[1])
+        if plain and plain.amount.kind == "unspecified" and (
+                SEASONINGS.fullmatch(seasoned[1]) or not ANOTHER.search(seasoned[1])):
+            working = f"{seasoned[1]} {seasoned[2]}"
+    seasonings = SEASONINGS.fullmatch(working)
     each = re.fullmatch(rf"({NUMBER})\s+(\w+)\s+each\s+(.+)", working, re.I)
     requirements = []
     if each:
         chunks = [f"{each[1]} {each[2]} {food.strip()}" for food in re.split(r"\s+and\s+", each[3], flags=re.I)]
         alternatives = [[chunk] for chunk in chunks]
-    elif re.search(r"\b(?:salt|pepper)\s+and\s+(?:salt|pepper)\b", working, re.I):
-        match = re.fullmatch(r"(salt|pepper)\s+and\s+(salt|pepper)(\s+to\s+taste|\s+as\s+needed)?", working, re.I)
-        if not match:
-            return Interpretation(unresolved=[text])
-        alternatives = [[match[1] + (match[3] or "")], [match[2] + (match[3] or "")]]
+    elif seasonings:
+        alternatives = [[seasonings[1] + (seasonings[3] or "")], [seasonings[2] + (seasonings[3] or "")]]
+    elif re.search(r"\b(?:salt|pepper)\s+(?:and|&)\s+(?:salt|pepper)\b", working, re.I):
+        return Interpretation(unresolved=[text])
     else:
         alternatives = [re.split(r"\s+or\s+", working, flags=re.I)]
+    if any(_or_so(parts) for parts in alternatives):
+        return Interpretation(unresolved=[text])
     if len(alternatives) > 30 or any(len(parts) > 30 for parts in alternatives):
         return Interpretation(unresolved=[text])
     unresolved = []

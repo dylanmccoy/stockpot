@@ -23,7 +23,7 @@ SIZES = {"tsp": ("ml", "4.92892159375"), "tbsp": ("ml", "14.78676478125"), "cup"
          "oz": ("g", "28.349523125"), "lb": ("g", "453.59237"), "dozen": ("unit", "12"), "": ("unit", "1")}
 
 
-COUNTED = {"clove", "can", "bunch"}  # Named units that stock can count. It lists the rest without an amount.
+COUNTED = {"clove", "can", "bunch", "jar", "package"}  # Named units that stock can count. It lists the rest without an amount.
 
 
 def parts(amount):
