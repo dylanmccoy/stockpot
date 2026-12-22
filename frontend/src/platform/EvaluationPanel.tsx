@@ -1,17 +1,46 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { request, RequestError } from "./api";
+import {
+  awaitingCancel,
+  LiveRunForm,
+  policyNames,
+  QueuedRunDetails,
+  ran,
+  workflowNames,
+  type Identity,
+  type LiveSelection,
+  type PolicyChoice,
+  type Queued,
+  type WorkflowChoice,
+} from "./QueuedRun";
 import "./EvaluationPanel.css";
 
-type State = "running" | "complete" | "failed";
+type State = "pending" | "running" | "complete" | "failed" | "cancelled";
 type Summary = {
   run_id: string;
+  kind: "offline" | "queued";
   manifest_id: string;
   baseline: string;
   state: State;
   started_at: string;
   finished_at: string | null;
 };
-type Listing = { manifest_ids: string[]; baselines: string[]; runs: Summary[] };
+type Listing = {
+  manifest_ids: string[];
+  baselines: string[];
+  runs: Summary[];
+  workflows: WorkflowChoice[];
+  model_policies: PolicyChoice[];
+  eligible_cases: Record<string, number | null>;
+  configured: boolean;
+  worker: { alive: boolean };
+};
 type Check = { status: string; reason: string };
 type Checks = { units: Check; dom_location: Check };
 type Metric = { hits: number; total: number; value: number | null };
@@ -36,10 +65,16 @@ type ReportCase = {
   checks: Checks;
 };
 type CaseSide = Metrics & {
-  passed: boolean;
+  passed: boolean | null;
   error: string | null;
-  elapsed_ms: number;
+  elapsed_ms: number | null;
   checks: Checks;
+};
+type Provenance = {
+  kind: "offline" | "queued";
+  workflow: string;
+  versions: Record<string, string>;
+  identity: Identity | null;
 };
 type Comparison = {
   prior_run_id: string;
@@ -50,10 +85,13 @@ type Comparison = {
     id: string;
     split: string;
     changed: boolean;
+    repetition?: number;
     prior: CaseSide | null;
     current: CaseSide | null;
   }>;
   splits: Record<string, { prior: Metrics; current: Metrics }>;
+  passes_compared?: number;
+  provenance?: { prior: Provenance; current: Provenance };
 };
 type Run = Summary & {
   manifest: {
@@ -67,16 +105,29 @@ type Run = Summary & {
   report: { code_version: string; cases: ReportCase[] } | null;
   error: { code: string; message: string } | null;
   comparison?: Comparison;
+  queued?: Queued;
 };
 
 const stateWords: Record<State, string> = {
+  pending: "Waiting to start",
   running: "Running",
   complete: "Complete",
   failed: "Failed",
+  cancelled: "Cancelled",
 };
+const POLL_MS = 3000;
+
+const workflowName = (id: string) => workflowNames[id] ?? id;
 
 const runName = (run: Summary) =>
-  `${run.baseline} on ${run.manifest_id}, ${run.run_id.slice(0, 8)}`;
+  `${workflowName(run.baseline)} on ${run.manifest_id}, ${run.run_id.slice(0, 8)}`;
+
+/** A run that will change by itself, or a queue that has not yet answered a cancel. */
+const moving = (run: Run) =>
+  !!run.queued &&
+  (run.state === "pending" ||
+    run.state === "running" ||
+    awaitingCancel(run.queued));
 
 // Each scored ratio beside the denominator it was divided by.
 const denominators: Record<MetricName, string> = {
@@ -95,7 +146,13 @@ const checkWords = (check: Check) =>
   ` (${check.reason.replace(/_/g, " ")})`;
 
 const casePassed = (side: CaseSide | null) =>
-  !side ? "Not run" : side.passed ? "Passed" : "Not passed";
+  !side
+    ? "Not run"
+    : side.passed === null
+      ? "No answer"
+      : side.passed
+        ? "Passed"
+        : "Not passed";
 
 function Evidence({ checks }: { checks: Checks }) {
   return (
@@ -113,7 +170,9 @@ function CaseSideDetails({ label, side }: { label: string; side: CaseSide }) {
       <ul>
         <li>{casePassed(side)}</li>
         <li>Error: {side.error ?? "None"}</li>
-        <li>Time: {side.elapsed_ms} ms</li>
+        <li>
+          Time: {side.elapsed_ms === null ? "Unknown" : `${side.elapsed_ms} ms`}
+        </li>
         <Evidence checks={side.checks} />
       </ul>
     </>
@@ -141,6 +200,13 @@ function ComparisonView({ comparison }: { comparison: Comparison }) {
       <p role="status">
         {changed} of {comparison.cases.length} cases changed
       </p>
+      {comparison.provenance && (
+        <ProvenanceView
+          prior={comparison.provenance.prior}
+          current={comparison.provenance.current}
+          passes={comparison.passes_compared ?? 1}
+        />
+      )}
       <ul>
         {comparison.cases.map((item) => (
           <li
@@ -150,6 +216,8 @@ function ComparisonView({ comparison }: { comparison: Comparison }) {
           >
             <strong>{item.id}</strong> · {item.split} ·{" "}
             {item.changed ? "Changed" : "Unchanged"}
+            {(comparison.passes_compared ?? 1) > 1 &&
+              `, shown for pass ${item.repetition}`}
             <p>
               Earlier: {casePassed(item.prior)} · Opened:{" "}
               {casePassed(item.current)}
@@ -196,12 +264,59 @@ function ComparisonView({ comparison }: { comparison: Comparison }) {
   );
 }
 
+function ProvenanceView({
+  prior,
+  current,
+  passes,
+}: {
+  prior: Provenance;
+  current: Provenance;
+  passes: number;
+}) {
+  const versions = (run: Provenance) =>
+    Object.entries(run.versions)
+      .map(([name, version]) => `${name} ${version}`)
+      .join(", ");
+  const rows: Array<[string, (run: Provenance) => string]> = [
+    ["Workflow", (run) => workflowName(run.workflow)],
+    ["Versions", versions],
+    [
+      "Requested",
+      (run) =>
+        run.identity
+          ? policyNames[run.identity.requested.model_policy]
+          : "No model, offline replay",
+    ],
+    [
+      "Models",
+      (run) => (run.identity ? ran(run.identity) : "No model, offline replay"),
+    ],
+  ];
+  return (
+    <>
+      <p>Passes compared: {passes}</p>
+      <ul>
+        {rows.map(([label, read]) => (
+          <li key={label}>
+            {label}: Earlier: {read(prior)} · Opened: {read(current)}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 const splitValue = (metric: Metric) =>
   metric.value === null
     ? "Unavailable"
     : `${counted(metric)} (${Math.round(metric.value * 100)}% mean per case)`;
 
-function RunDetails({ run }: { run: Run }) {
+const runPath = (runId: string, compareTo?: string) =>
+  "/evaluation-runs/" +
+  encodeURIComponent(runId) +
+  (compareTo ? "?compare_to=" + encodeURIComponent(compareTo) : "");
+
+function RunDetails({ run, children }: { run: Run; children?: ReactNode }) {
   const { manifest } = run;
   return (
     <>
@@ -210,6 +325,7 @@ function RunDetails({ run }: { run: Run }) {
         <p>Synthetic fixture measurement, not household accuracy.</p>
       )}
       {run.error && <p role="alert">{run.error.message}</p>}
+      {children}
       <details>
         <summary>Frozen manifest and versions</summary>
         <ul>
@@ -291,7 +407,9 @@ export function EvaluationPanel({
   const [run, setRun] = useState<Run | null>(null);
   const [prior, setPrior] = useState("");
   const [starting, setStarting] = useState(false);
+  const [deciding, setDeciding] = useState(false);
   const [error, setError] = useState("");
+  const stateLine = useRef<HTMLHeadingElement>(null);
   const pending = useRef(new Map<string, string>());
   const latest = useRef(0);
   const requested = useRef<{ runId: string; compareTo?: string }>();
@@ -347,11 +465,7 @@ export function EvaluationPanel({
     const ticket = ++latest.current;
     requested.current = { runId, compareTo };
     try {
-      const result = await request<Run>(
-        "/evaluation-runs/" +
-          encodeURIComponent(runId) +
-          (compareTo ? "?compare_to=" + encodeURIComponent(compareTo) : ""),
-      );
+      const result = await request<Run>(runPath(runId, compareTo));
       if (isCurrent() && ticket === latest.current) setRun(result);
     } catch (e) {
       if (ticket === latest.current)
@@ -362,6 +476,105 @@ export function EvaluationPanel({
             : "The run could not be opened.",
         );
     }
+  }
+
+  // Poll while the opened run can still change. A newer open or comparison wins.
+  const live = run !== null && moving(run);
+  const liveId = live ? run.run_id : null;
+  useEffect(() => {
+    if (!liveId) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      const last = requested.current;
+      const ticket = latest.current;
+      if (last) {
+        try {
+          const next = await request<Run>(runPath(last.runId, last.compareTo));
+          if (active && isCurrent() && ticket === latest.current) {
+            setRun(next);
+            if (!moving(next)) void load();
+          }
+        } catch (e) {
+          if (e instanceof RequestError && e.status === 401 && isCurrent())
+            unauthorized.current();
+          // Otherwise the last state stays on screen until the server answers.
+        }
+      }
+      if (active) timer = setTimeout(poll, POLL_MS);
+    };
+    timer = setTimeout(poll, POLL_MS);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [liveId, isCurrent, load]);
+
+  /** One key per request until a reply arrives, so a retry is not sent twice. */
+  async function send<T>(path: string, body: object): Promise<T> {
+    const signature = path + JSON.stringify(body);
+    const operation = pending.current.get(signature) ?? crypto.randomUUID();
+    pending.current.set(signature, operation);
+    try {
+      const result = await request<T>(path, "POST", {
+        operation_id: operation,
+        ...body,
+      });
+      pending.current.delete(signature);
+      return result;
+    } catch (e) {
+      if (e instanceof RequestError && e.status < 500)
+        pending.current.delete(signature);
+      throw e;
+    }
+  }
+
+  async function startLive(selection: LiveSelection) {
+    setStarting(true);
+    setError("");
+    try {
+      const { run_id } = await send<{ run_id: string }>(
+        "/evaluation-runs/live",
+        selection,
+      );
+      if (!isCurrent()) return;
+      setPrior("");
+      await load();
+      await show(run_id);
+    } catch (e) {
+      fail(e, "The live run could not be started.");
+    } finally {
+      if (isCurrent()) setStarting(false);
+    }
+  }
+
+  async function decide(
+    runId: string,
+    action: "cancel" | "resolve",
+    body: object,
+    context: string,
+  ) {
+    setDeciding(true);
+    setError("");
+    try {
+      await send(
+        `/evaluation-runs/${encodeURIComponent(runId)}/${action}`,
+        body,
+      );
+      if (!isCurrent()) return;
+    } catch (e) {
+      fail(e, context);
+    }
+    // Also after a refusal, because the run may have moved on.
+    if (!isCurrent()) return;
+    await load();
+    const last = requested.current;
+    if (last?.runId === runId) {
+      await show(last.runId, last.compareTo);
+      // The button that was used has gone, so focus moves to the run.
+      stateLine.current?.focus();
+    }
+    if (isCurrent()) setDeciding(false);
   }
 
   async function start() {
@@ -388,8 +601,11 @@ export function EvaluationPanel({
     }
   }
 
+  // A live run has its own limit on the server, so it does not block an offline one.
   const inProgress =
-    starting || (listing?.runs.some((r) => r.state === "running") ?? false);
+    starting ||
+    (listing?.runs.some((r) => r.kind !== "queued" && r.state === "running") ??
+      false);
   const startBlocked = inProgress
     ? "A run is in progress. Refresh the runs to see when it ends."
     : "";
@@ -469,6 +685,15 @@ export function EvaluationPanel({
             Start run
           </button>
           {startBlocked && <p role="status">{startBlocked}</p>}
+          <LiveRunForm
+            manifests={listing.manifest_ids}
+            workflows={listing.workflows}
+            policies={listing.model_policies}
+            eligible={listing.eligible_cases}
+            workerAlive={listing.worker.alive}
+            starting={starting}
+            onStart={(selection) => void startLive(selection)}
+          />
           <h3>Saved runs</h3>
           <button
             type="button"
@@ -504,7 +729,9 @@ export function EvaluationPanel({
           </ul>
           {run && (
             <section aria-label="Opened run">
-              <h3>{runName(run)}</h3>
+              <h3 ref={stateLine} tabIndex={-1}>
+                {runName(run)}
+              </h3>
               <label>
                 Compare with
                 <select
@@ -541,7 +768,33 @@ export function EvaluationPanel({
                   <ComparisonView comparison={run.comparison} />
                 </section>
               )}
-              <RunDetails run={run} />
+              <RunDetails run={run}>
+                {run.queued && (
+                  <QueuedRunDetails
+                    name={runName(run)}
+                    state={run.state}
+                    queued={run.queued}
+                    workerAlive={listing.worker.alive}
+                    busy={deciding}
+                    onCancel={() =>
+                      void decide(
+                        run.run_id,
+                        "cancel",
+                        {},
+                        "The run could not be cancelled.",
+                      )
+                    }
+                    onResolve={(attempt_id, action) =>
+                      void decide(
+                        run.run_id,
+                        "resolve",
+                        { attempt_id, action },
+                        "The request could not be resolved.",
+                      )
+                    }
+                  />
+                )}
+              </RunDetails>
             </section>
           )}
         </>

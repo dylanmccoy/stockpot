@@ -21,6 +21,7 @@ const checks = {
 
 const summary = (run_id: string, state = "complete") => ({
   run_id,
+  kind: "offline",
   manifest_id: "p09",
   baseline: "platform_cards",
   state,
@@ -31,10 +32,40 @@ const summary = (run_id: string, state = "complete") => ({
   finished_at: state === "running" ? null : "2026-12-21T10:00:01+00:00",
 });
 
+const workflows = [
+  ["constrained-selection", "Constrained selection"],
+  ["structured-generation", "Validated generation"],
+  ["hybrid-verification", "Hybrid verification"],
+].map(([id, label]) => ({
+  id,
+  label,
+  available: true,
+  reason: null as string | null,
+}));
+const refusals = [
+  {
+    code: "selection_not_enforced",
+    message: "The local queue cannot be made to run one chosen model.",
+  },
+  {
+    code: "fingerprint_unverified",
+    message: "No model fingerprint can be verified.",
+  },
+];
+
 const listing = (...runs: Array<ReturnType<typeof summary>>) => ({
   manifest_ids: ["p09"],
   baselines: ["library_recipe_scrapers", "platform_cards"],
   runs,
+  workflows,
+  model_policies: [
+    { id: "default", available: true, reasons: [] },
+    { id: "auto", available: true, reasons: [] },
+    { id: "exact", available: false, reasons: refusals },
+  ],
+  eligible_cases: { p09: 5 } as Record<string, number | null>,
+  configured: true,
+  worker: { alive: true },
 });
 
 const reportCase = (id: string) => ({
@@ -520,4 +551,548 @@ test("keeps a pending open when the list is refreshed", async () => {
       { level: 3 },
     ),
   ).toHaveTextContent("before00");
+});
+
+// Live runs on the local queue.
+
+const spread = (median: number | null, p95: number | null, known: number) => ({
+  known,
+  unknown: 6 - known,
+  median,
+  p95,
+});
+
+const identity = (models: string[] = []) => ({
+  requested: { model_policy: "default", priority: 0 },
+  reported_models: models,
+  executed_model: null,
+  exact: { supported: false, reasons: refusals },
+});
+
+const attempt = (case_id: string, repetition: number, extra: object = {}) => ({
+  id: `${case_id}-${repetition}`,
+  case_id,
+  repetition,
+  state: "complete",
+  outcome: "answered",
+  raw: "{}",
+  output: {},
+  review: null,
+  score: { passed: true, ingredient_recall: 1, step_recall: 1 },
+  error: null,
+  cached_from: null,
+  job: { state: "complete", problem: null, remote_id: "job-1", calls: 1 },
+  active_seconds: 12,
+  queue_seconds: 300,
+  ...extra,
+});
+
+const queuedCase = (id: string, consistency = "same") => ({
+  id,
+  split: "challenge",
+  versions: { workflow: "constrained-selection/1" },
+  messages: [{ role: "system", content: "You locate recipes" }],
+  blocked: null,
+  independent: 2,
+  consistency,
+});
+
+const queued = (extra: object = {}) => ({
+  settings: {
+    workflow: "constrained-selection",
+    repetitions: 2,
+    uncached: true,
+    model_policy: "default",
+  },
+  progress: {
+    total: 2,
+    pending: 0,
+    active: 0,
+    complete: 2,
+    failed: 0,
+    cancelled: 0,
+  },
+  attention: null,
+  cases: [queuedCase("eggs")],
+  attempts: [attempt("eggs", 1), attempt("eggs", 2)],
+  measurements: {
+    independent: 2,
+    calls: 3,
+    failures: 1,
+    active: spread(35, 60, 6),
+    queue: spread(3500, 6000, 6),
+  },
+  identity: identity(),
+  ...extra,
+});
+
+const liveSummary = (run_id: string, state = "complete") => ({
+  ...summary(run_id, state),
+  kind: "queued",
+  baseline: "constrained-selection",
+});
+
+const liveRun = (run_id: string, state = "complete", extra: object = {}) =>
+  run(run_id, {
+    ...liveSummary(run_id, state),
+    report: null,
+    queued: queued(extra),
+  });
+
+/** Serves a list with one live run, which the test can change between reads. */
+function serveLive(state = "complete", extra: object = {}, base: object = {}) {
+  const served = { run: liveRun("live0000", state, extra) };
+  vi.mocked(request).mockImplementation(async (path, method) => {
+    if (method === "POST") return { run_id: "live0000" };
+    if (path === "/evaluation-runs")
+      return { ...listing(liveSummary("live0000", state)), ...base };
+    return served.run;
+  });
+  return served;
+}
+
+const posts = () =>
+  vi.mocked(request).mock.calls.filter(([, method]) => method === "POST");
+
+async function openLive(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", {
+      name: /Open Constrained selection on p09, live0000/,
+    }),
+  );
+  return screen.findByRole("region", { name: "Opened run" });
+}
+
+test("says what a live run sends", async () => {
+  const user = userEvent.setup();
+  serveLive();
+  mount();
+
+  expect(
+    await screen.findByText(
+      "Sends up to 5 requests with synthetic fixture pages to the local queue. Nothing leaves this machine.",
+    ),
+  ).toBeInTheDocument();
+  const passes = screen.getByLabelText("Passes for the live run (1 to 10)");
+  await user.clear(passes);
+  await user.type(passes, "10");
+  expect(screen.getByText(/Sends up to 50 requests/)).toBeInTheDocument();
+
+  await user.clear(passes);
+  await user.type(passes, "11");
+  expect(screen.getByText("Choose 1 to 10 passes.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start live run" })).toBeDisabled();
+});
+
+test("only the live button starts a live run", async () => {
+  const user = userEvent.setup();
+  serveLive();
+  mount();
+
+  await user.selectOptions(
+    await screen.findByLabelText("Workflow for the live run"),
+    "hybrid-verification",
+  );
+  await openLive(user);
+  await user.click(screen.getByRole("button", { name: "Refresh runs" }));
+  expect(posts()).toEqual([]);
+
+  await user.click(screen.getByRole("button", { name: "Start live run" }));
+  expect(posts()).toEqual([
+    [
+      "/evaluation-runs/live",
+      "POST",
+      {
+        operation_id: expect.any(String),
+        manifest_id: "p09",
+        workflow: "hybrid-verification",
+        repetitions: 1,
+        uncached: true,
+        model_policy: "default",
+      },
+    ],
+  ]);
+});
+
+test("explains unavailable workflows and exact mode", async () => {
+  const user = userEvent.setup();
+  serveLive();
+  mount();
+  await user.selectOptions(
+    await screen.findByLabelText("Model policy for the live run"),
+    "exact",
+  );
+  for (const reason of refusals)
+    expect(screen.getByText(reason.message)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start live run" })).toBeDisabled();
+});
+
+test("says why no live workflow is available", async () => {
+  serveLive(
+    "complete",
+    {},
+    {
+      workflows: workflows.map((w) => ({
+        ...w,
+        available: false,
+        reason: "Local AI is not configured",
+      })),
+    },
+  );
+  mount();
+
+  expect(
+    await screen.findByText("Local AI is not configured"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("option", { name: "Validated generation (unavailable)" }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start live run" })).toBeDisabled();
+});
+
+test("shows requested and unknown execution apart", async () => {
+  const user = userEvent.setup();
+  serveLive("complete", { identity: identity(["Qwen"]) });
+  mount();
+  const opened = await openLive(user);
+
+  expect(within(opened).getByText("Requested: default model")).toBeVisible();
+  expect(
+    within(opened).getByText(
+      "Ran: unknown. The queue reported Qwen, which is not verified.",
+    ),
+  ).toBeVisible();
+});
+
+test("separates active time, queue delay and calls", async () => {
+  const user = userEvent.setup();
+  serveLive();
+  mount();
+  const opened = await openLive(user);
+
+  for (const line of [
+    "Independent answers: 2",
+    "Provider calls: 3",
+    "Failed attempts: 1",
+    "Active time: median 35 s, p95 60 s (6 known, 0 unknown)",
+    "Queue delay: median 3500 s, p95 6000 s (6 known, 0 unknown)",
+  ])
+    expect(within(opened).getByText(line)).toBeVisible();
+});
+
+test("writes unknown time in words", async () => {
+  const user = userEvent.setup();
+  serveLive("complete", {
+    measurements: {
+      independent: 0,
+      calls: 0,
+      failures: 0,
+      active: spread(null, null, 0),
+      queue: spread(null, null, 0),
+    },
+  });
+  mount();
+  const opened = await openLive(user);
+
+  expect(
+    within(opened).getByText("Active time: Unknown (0 known, 6 unknown)"),
+  ).toBeVisible();
+});
+
+test("labels a saved answer and shows why a case failed", async () => {
+  const user = userEvent.setup();
+  serveLive("complete", {
+    attempts: [
+      attempt("eggs", 1, {
+        state: "failed",
+        error: {
+          code: "unknown_job",
+          message: "The local queue has no record of this job.",
+        },
+      }),
+      attempt("eggs", 2, {
+        cached_from: { run_id: "ab12cd3456", attempt_id: "a" },
+        job: null,
+      }),
+    ],
+  });
+  mount();
+  const eggs = within(await openLive(user)).getByRole("listitem", {
+    name: "Case eggs",
+  });
+
+  expect(eggs).toHaveTextContent(
+    "Pass 1: Failed: The local queue has no record of this job.",
+  );
+  expect(eggs).toHaveTextContent(
+    "Pass 2: Passed. Saved answer from run ab12cd34, not an independent repeat",
+  );
+});
+
+test("highlights the case that changed between passes", async () => {
+  const user = userEvent.setup();
+  serveLive("complete", {
+    cases: [queuedCase("eggs", "changed"), queuedCase("soup")],
+  });
+  mount();
+  const opened = await openLive(user);
+
+  const eggs = within(opened).getByRole("listitem", { name: "Case eggs" });
+  expect(eggs).toHaveTextContent("Changed between passes");
+  expect(eggs).toHaveClass("queued-changed");
+  const soup = within(opened).getByRole("listitem", { name: "Case soup" });
+  expect(soup).toHaveTextContent("Same in every pass");
+  expect(soup).not.toHaveClass("queued-changed");
+});
+
+const uncertain = {
+  progress: {
+    total: 2,
+    pending: 1,
+    active: 1,
+    complete: 0,
+    failed: 0,
+    cancelled: 0,
+  },
+  attention: {
+    attempt_id: "eggs-1",
+    case_id: "eggs",
+    repetition: 1,
+    message: "The queue may already hold this request.",
+  },
+  attempts: [attempt("eggs", 1, { state: "active", score: null, raw: null })],
+};
+
+test("resolves an uncertain request with a key kept until it is answered", async () => {
+  const user = userEvent.setup();
+  serveLive("running", uncertain);
+  mount();
+  await openLive(user);
+  const name = "Send again for eggs, pass 1";
+  vi.mocked(request).mockImplementationOnce(async () => {
+    throw new TypeError("network down");
+  });
+
+  await user.click(screen.getByRole("button", { name }));
+  expect(
+    await screen.findByText("The request could not be resolved. network down"),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name }));
+  await user.click(
+    screen.getByRole("button", { name: "Mark as failed for eggs, pass 1" }),
+  );
+
+  const [lost, again, failed] = posts().map(
+    ([path, , body]) => [path, body] as const,
+  );
+  expect(lost).toEqual(again);
+  expect(lost).toEqual([
+    "/evaluation-runs/live0000/resolve",
+    {
+      operation_id: expect.any(String),
+      attempt_id: "eggs-1",
+      action: "resubmit",
+    },
+  ]);
+  expect(failed[1]).toMatchObject({ action: "fail" });
+});
+
+test("names each control by run and case", async () => {
+  const user = userEvent.setup();
+  serveLive("running", uncertain);
+  mount();
+  await openLive(user);
+
+  for (const name of [
+    "Start live run",
+    "Cancel run Constrained selection on p09, live0000",
+    "Send again for eggs, pass 1",
+    "Mark as failed for eggs, pass 1",
+  ])
+    expect(screen.getByRole("button", { name })).toBeEnabled();
+});
+
+test("cancels and says what the queue did", async () => {
+  const user = userEvent.setup();
+  const served = serveLive("running");
+  mount();
+  await openLive(user);
+  const cancelled = (problem: string | null, state = "cancelled") =>
+    liveRun("live0000", "cancelled", {
+      attempts: [
+        attempt("eggs", 1, {
+          state: "cancelled",
+          job: { state, problem, remote_id: "job-1", calls: 1 },
+        }),
+      ],
+    });
+  served.run = cancelled(null, "submitted");
+
+  await user.click(
+    screen.getByRole("button", {
+      name: "Cancel run Constrained selection on p09, live0000",
+    }),
+  );
+
+  expect(
+    await screen.findByText("Cancelled. Asking the queue to stop."),
+  ).toBeInTheDocument();
+  expect(posts()[0][0]).toBe("/evaluation-runs/live0000/cancel");
+  expect(
+    screen.getByRole("heading", {
+      name: "Constrained selection on p09, live0000",
+    }),
+  ).toHaveFocus();
+
+  for (const [problem, words] of [
+    ["remote_cancelled", "Cancelled. The queue confirmed it."],
+    ["remote_unconfirmed", "Cancelled, but the queue may still run it."],
+  ]) {
+    served.run = cancelled(problem);
+    await user.click(screen.getByRole("button", { name: "Refresh runs" }));
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  }
+});
+
+test("says the worker is not running", async () => {
+  const user = userEvent.setup();
+  serveLive(
+    "pending",
+    {
+      progress: {
+        total: 2,
+        pending: 2,
+        active: 0,
+        complete: 0,
+        failed: 0,
+        cancelled: 0,
+      },
+    },
+    { worker: { alive: false } },
+  );
+  mount();
+  const opened = await openLive(user);
+
+  expect(within(opened).getByText("State: Waiting to start")).toBeVisible();
+  expect(within(opened).getByText("0 of 2 done")).toBeVisible();
+  expect(within(opened).getByText("The worker is not running.")).toBeVisible();
+});
+
+test("polls a running run until it ends", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const served = serveLive("running");
+  mount();
+  const opened = await openLive(user);
+  served.run = liveRun("live0000");
+
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(within(opened).getByText("State: Complete")).toBeVisible();
+  const reads = vi.mocked(request).mock.calls.length;
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(vi.mocked(request).mock.calls.length).toBe(reads);
+  vi.useRealTimers();
+});
+
+test("a late poll does not replace the opened run", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  let finishPoll: (value: unknown) => void = () => {};
+  let reads = 0;
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path === "/evaluation-runs")
+      return listing(
+        liveSummary("live0000", "running"),
+        liveSummary("other000"),
+      );
+    if (path.includes("other000")) return liveRun("other000");
+    if (++reads === 1) return liveRun("live0000", "running");
+    return new Promise((resolve) => (finishPoll = resolve));
+  });
+  mount();
+  await openLive(user);
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+
+  await user.click(screen.getByRole("button", { name: /Open .*other000/ }));
+  await act(async () => finishPoll(liveRun("live0000", "running")));
+
+  expect(
+    screen.getByRole("heading", { name: /on p09, other000/ }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("State: Running")).not.toBeInTheDocument();
+  vi.useRealTimers();
+});
+
+test("drops a late live reply after the account changes", async () => {
+  const user = userEvent.setup();
+  sessionStorage.setItem("platform-token", "alice");
+  let reply: (value: unknown) => void = () => {};
+  serveLive();
+  mount();
+  await screen.findByRole("button", { name: "Start live run" });
+  vi.mocked(request).mockImplementationOnce(
+    () => new Promise((resolve) => (reply = resolve)),
+  );
+  await user.click(screen.getByRole("button", { name: "Start live run" }));
+  sessionStorage.setItem("platform-token", "bob");
+  const before = vi.mocked(request).mock.calls.length;
+
+  await act(async () => reply({ run_id: "live0000" }));
+
+  expect(vi.mocked(request).mock.calls.length).toBe(before);
+  expect(
+    screen.queryByRole("region", { name: "Opened run" }),
+  ).not.toBeInTheDocument();
+});
+
+test("compares provenance", async () => {
+  const user = userEvent.setup();
+  const provenance = {
+    prior: {
+      kind: "queued",
+      workflow: "constrained-selection",
+      versions: { prompt: "1" },
+      identity: identity(),
+    },
+    current: {
+      kind: "queued",
+      workflow: "hybrid-verification",
+      versions: { prompt: "2" },
+      identity: identity(["Qwen"]),
+    },
+  };
+  serve(
+    {
+      ...compared,
+      passes_compared: 2,
+      provenance,
+      cases: [
+        {
+          id: "eggs",
+          split: "challenge",
+          changed: true,
+          repetition: 2,
+          prior: side(2),
+          current: { ...side(1), passed: null, elapsed_ms: null },
+        },
+      ],
+    },
+    summary("after000"),
+    summary("before00"),
+  );
+  mount();
+  await compare(user);
+  const view = await screen.findByRole("region", { name: "Comparison" });
+
+  for (const line of [
+    "Passes compared: 2",
+    "Workflow: Earlier: Constrained selection · Opened: Hybrid verification",
+    "Versions: Earlier: prompt 1 · Opened: prompt 2",
+    "Requested: Earlier: default model · Opened: default model",
+    "Models: Earlier: Ran: unknown. The queue reported no model. · Opened: Ran: unknown. The queue reported Qwen, which is not verified.",
+  ])
+    expect(view).toHaveTextContent(line);
+  expect(view).toHaveTextContent("Changed, shown for pass 2");
+  expect(view).toHaveTextContent("Earlier: Passed · Opened: No answer");
+  expect(view).toHaveTextContent("Time: Unknown");
 });

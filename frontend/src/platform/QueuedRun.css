@@ -1,0 +1,11 @@
+/* A case whose passes differ also says so in words. */
+.queued-changed {
+  border-inline-start: 4px solid #8a5a00;
+  padding-inline-start: 0.5rem;
+}
+
+/* Prompts and answers are long single lines. */
+.queued-case pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
