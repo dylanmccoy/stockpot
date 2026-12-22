@@ -1,6 +1,11 @@
 import type { RecipeOutput } from "./api";
 import { FLAGS, yieldText } from "./ComponentLinks";
-import { readable } from "./readableAmount";
+import {
+  readable,
+  readableFraction,
+  readableText,
+  typedAmount,
+} from "./readableAmount";
 import {
   PreparedBalances,
   UseSupply,
@@ -266,7 +271,7 @@ export function PlanBatches({
               <strong>{at}</strong> · Needs{" "}
               {use.demand
                 ? readable(use.demand, use.demand_unit) + " " + use.demand_unit
-                : use.amount + " " + use.unit}
+                : typedAmount(use.amount) + " " + use.unit}
               {!settled &&
                 use.flags.map((flag) => (
                   <p key={flag}>Not expanded · {FLAGS[flag] ?? flag}</p>
@@ -400,8 +405,8 @@ export function PlanBatches({
               <p>
                 {batch.output_label} made here, not something to get ·{" "}
                 {batch.total && readable(batch.total, batch.unit)} {batch.unit}{" "}
-                · Scale {batch.scale} of a {batch.yield.amount}{" "}
-                {batch.yield.unit} batch
+                · Scale {batch.scale && readableFraction(batch.scale)} of a{" "}
+                {typedAmount(batch.yield.amount)} {batch.yield.unit} batch
               </p>
             )}
             {!batch.problem && batch.extra && batch.extra !== "0" && (
@@ -433,7 +438,7 @@ export function PlanBatches({
                   <li key={input.requirement_id}>
                     {!input.included && "Omitted · "}
                     {shown?.estimated && "Approximately "}
-                    {shown?.display} {input.food}
+                    {shown?.display && readableText(shown.display)} {input.food}
                     {input.optional && " · Optional"}
                     {input.set_by_recipe && " · Set by the recipe"}
                     {input.pending && (
@@ -447,7 +452,10 @@ export function PlanBatches({
                             )
                           }
                         >
-                          Confirm {input.proposed?.display} {input.food}
+                          Confirm{" "}
+                          {input.proposed &&
+                            readableText(input.proposed.display)}{" "}
+                          {input.food}
                         </button>
                       </p>
                     )}

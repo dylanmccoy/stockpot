@@ -1,5 +1,5 @@
 import type { ComponentChoice } from "./PlanBatches";
-import { readable } from "./readableAmount";
+import { readable, typedAmount } from "./readableAmount";
 import "./PreparedStock.css";
 
 export type Sourcing = "make" | "buy" | "make_all";
@@ -63,7 +63,16 @@ const REVIEW: Record<string, string> = {
   measure: "A balance cannot be converted to this unit",
 };
 
-/** A choice's source in words, for a merge conflict. */
+/** Saved choices with long fractions as the decimals the cook typed. */
+export function typedChoices(choices: ComponentChoice[] = []) {
+  return choices.map((c) => ({
+    ...c,
+    ...(c.stock_amount && { stock_amount: typedAmount(c.stock_amount) }),
+    ...(c.extra_amount && { extra_amount: typedAmount(c.extra_amount) }),
+  }));
+}
+
+/** A choice's source in words, for a merge conflict. Amounts stay exact, so two sides never look alike. */
 export function describeSupply(choice: ComponentChoice) {
   return [
     choice.sourcing && SOURCES[choice.sourcing],

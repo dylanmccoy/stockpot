@@ -19,8 +19,14 @@ import {
   type PlanExpansion,
   type PlanSelection as Selection,
 } from "./PlanBatches";
-import { describeSupply } from "./PreparedStock";
-import { readable } from "./readableAmount";
+import { describeSupply, typedChoices } from "./PreparedStock";
+import {
+  readable,
+  readableAdjustment,
+  readableDetail,
+  readableFraction,
+  readableText,
+} from "./readableAmount";
 
 function mergeSelection(
   base: Selection,
@@ -275,7 +281,7 @@ export function CookPlanPanel({
     setSelections(next.selections);
     setChecked(next.checked ?? []);
     setDirty(false);
-    setChoices(next.component_choices ?? []);
+    setChoices(typedChoices(next.component_choices));
     setStale(false);
     setLatest(null);
     setDraft(null);
@@ -355,7 +361,9 @@ export function CookPlanPanel({
       setChecked(cached.value.checked);
       setDirty(true);
       setChoices(
-        cached.value.choices ?? cached.value.plan.component_choices ?? [],
+        typedChoices(
+          cached.value.choices ?? cached.value.plan.component_choices,
+        ),
       );
       if (cached.revision !== revisionKey(next)) {
         setStale(true);
@@ -483,9 +491,9 @@ export function CookPlanPanel({
     }
     setChoices(
       mergeChoices(
-        base.component_choices ?? [],
+        typedChoices(base.component_choices),
         choices,
-        latest.component_choices ?? [],
+        typedChoices(latest.component_choices),
         plan,
         conflicts,
       ),
@@ -551,7 +559,9 @@ export function CookPlanPanel({
                         {item.action_label} · {item.source_label}{" "}
                         {item.omitted
                           ? "Omitted"
-                          : (item.resolved_quantity ?? "Unknown quantity")}
+                          : readableFraction(
+                              item.resolved_quantity ?? "Unknown quantity",
+                            )}
                       </p>
                     ))}
                   </section>
@@ -1034,7 +1044,7 @@ export function CookPlanPanel({
                   .map((r) => (
                     <li key={r.id}>
                       {r.food} · {r.estimated ? "Approximately " : ""}
-                      {r.display}
+                      {readableText(r.display)}
                       {r.practical && (
                         <span> · Practical suggestion · {r.practical}</span>
                       )}
@@ -1042,7 +1052,7 @@ export function CookPlanPanel({
                       {!!r.details?.length && (
                         <ul>
                           {r.details.map((detail, i) => (
-                            <li key={i}>{detail}</li>
+                            <li key={i}>{readableDetail(detail)}</li>
                           ))}
                         </ul>
                       )}
@@ -1072,7 +1082,9 @@ export function CookPlanPanel({
                     {!!s.adjustments?.length && (
                       <ul>
                         {s.adjustments.map((a, i) => (
-                          <li key={i}>Plan adjustment · {a}</li>
+                          <li key={i}>
+                            Plan adjustment · {readableAdjustment(a)}
+                          </li>
                         ))}
                       </ul>
                     )}
@@ -1084,7 +1096,7 @@ export function CookPlanPanel({
                   <h4>Plan adjustments</h4>
                   <ul>
                     {plan.adjustments.map((a, i) => (
-                      <li key={i}>{a}</li>
+                      <li key={i}>{readableAdjustment(a)}</li>
                     ))}
                   </ul>
                 </>

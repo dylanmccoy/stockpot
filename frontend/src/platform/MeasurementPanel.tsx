@@ -5,6 +5,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { readableText } from "./readableAmount";
 import { request, RequestError, type Recipe } from "./api";
 import { useMeasurementSession } from "./measurementApi";
 import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
@@ -383,13 +384,13 @@ export function MeasurementPanel({
                     </span>
                     <span>
                       {v.estimated ? "Approximately " : ""}
-                      {v.text}
+                      {readableText(v.text)}
                     </span>
                     {v.additional?.map((a, i) => (
                       <span key={i}>
                         {" "}
                         · Additional {a.estimated ? "approximately " : ""}
-                        {a.text} for {a.purpose}
+                        {readableText(a.text)} for {a.purpose}
                       </span>
                     ))}
                     {v.resolution && (
@@ -403,22 +404,27 @@ export function MeasurementPanel({
                             <li key={i}>
                               {e.source} ·{" "}
                               {e.from_amount &&
-                                [
-                                  e.from_amount.value ??
-                                    [e.from_amount.min, e.from_amount.max].join(
-                                      "–",
-                                    ),
-                                  e.from_amount.unit,
-                                ].join(" ")}
+                                readableText(
+                                  [
+                                    e.from_amount.value ??
+                                      [
+                                        e.from_amount.min,
+                                        e.from_amount.max,
+                                      ].join("–"),
+                                    e.from_amount.unit,
+                                  ].join(" "),
+                                )}
                               {" = "}
                               {e.to_amount &&
-                                [
-                                  e.to_amount.value ??
-                                    [e.to_amount.min, e.to_amount.max].join(
-                                      "–",
-                                    ),
-                                  e.to_amount.unit,
-                                ].join(" ")}
+                                readableText(
+                                  [
+                                    e.to_amount.value ??
+                                      [e.to_amount.min, e.to_amount.max].join(
+                                        "–",
+                                      ),
+                                    e.to_amount.unit,
+                                  ].join(" "),
+                                )}
                               {" · "}
                               {e.certainty}
                               {e.context ? " · " + e.context : ""}
@@ -429,8 +435,8 @@ export function MeasurementPanel({
                     )}
                     {!!v.units.length && (
                       <label>
-                        Unit for {v.food} {v.text} (ingredient {lineIndex + 1},
-                        choice {index + 1})
+                        Unit for {v.food} {readableText(v.text)} (ingredient{" "}
+                        {lineIndex + 1}, choice {index + 1})
                         <select
                           disabled={
                             busy || (mode === "personal" && !personalLoaded)
