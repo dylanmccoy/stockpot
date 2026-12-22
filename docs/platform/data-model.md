@@ -139,7 +139,8 @@ and the review `version` as `input_version`. POST
 `/api/conversions/{id}/generate`, `/generate/cancel` and `/availability` drive
 it. A review view adds `generation` and, outside the stored receipt, `local`.
 An answer applies only while the review, its version, its source and the recipe
-head are unchanged. A disagreement is a conflict whose ID starts `generated:`
+head are unchanged. `generated` also keeps the record it replaced, and a save
+naming `declined_job` puts that one back. A disagreement is a conflict whose ID starts `generated:`
 and ends with `#` and a digest of the generated value.
 It is not transferred to a later revision. Permanent removal forgets the
 wording the jobs carry.
