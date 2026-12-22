@@ -1,5 +1,12 @@
 import type { RecipeOutput } from "./api";
 import { FLAGS, yieldText } from "./ComponentLinks";
+import {
+  PreparedBalances,
+  UseSupply,
+  type PreparedBalance,
+  type Sourcing,
+  type Supply,
+} from "./PreparedStock";
 
 export type PlanSelection = {
   choice_id: string;
@@ -20,6 +27,11 @@ export type ComponentChoice = {
   separate: boolean;
   selections: Record<string, PlanSelection>;
   measurement_context: string;
+  // Where the portion comes from. Each is left out while it holds its default.
+  sourcing?: Sourcing;
+  stock_amount?: string;
+  extra_amount?: string;
+  retained_food_id?: string;
 };
 type Snapshot = {
   revision_id: string;
@@ -42,6 +54,7 @@ type PlanUse = {
   reviewed: Snapshot | null;
   current: Snapshot | null;
   batch_id: string | null;
+  supply?: Supply;
 };
 type Amount = {
   display: string;
@@ -71,6 +84,8 @@ type PlanBatch = {
   yield: { amount: string; unit: string };
   scale: string | null;
   problem: "incompatible" | "scale_conflict" | "scale_limit" | null;
+  extra?: string | null;
+  retained?: Array<{ path: string[]; amount: string; food: string }>;
   inputs: BatchInput[];
   unresolved: Array<{ line_id: string; text: string; fragments?: string[] }>;
 };
@@ -78,6 +93,7 @@ export type PlanExpansion = {
   component_choices?: ComponentChoice[];
   uses?: PlanUse[];
   batches?: PlanBatch[];
+  prepared_stock?: PreparedBalance[];
   expansion?: { complete: boolean; problem: "too_many_paths" | null };
 };
 
@@ -180,10 +196,19 @@ export function PlanBatches({
     // Choices made against the old revision may not exist in the new one.
     const kept = choices.filter((c) => !within(c.path, use.path));
     onPreview(
-      changed(kept, { ...pin(use), revision_id: revision }, () => ({
-        separate: isSeparate(use),
-        measurement_context: chosen(use.path)?.measurement_context ?? "",
-      })),
+      changed(kept, { ...pin(use), revision_id: revision }, () => {
+        const old = chosen(use.path);
+        // The source and amount still mean the same. Extra yield belongs to the
+        // old output, and only a linked food can be bought.
+        const buyable = !!use.current?.output?.food_id;
+        return {
+          separate: isSeparate(use),
+          measurement_context: old?.measurement_context ?? "",
+          sourcing:
+            old?.sourcing === "buy" && !buyable ? undefined : old?.sourcing,
+          stock_amount: old?.stock_amount,
+        };
+      }),
     );
   }
   /** A batch control writes to every path that shares the batch. */
@@ -213,7 +238,8 @@ export function PlanBatches({
       <h4>Linked recipes</h4>
       <p>
         Linked ingredients are not yet in stock readiness, grocery drafts or
-        cook recording.
+        cook recording. Portions you choose to buy are added to the grocery
+        draft.
       </p>
       {plan.expansion?.problem && (
         <p role="status">
@@ -226,16 +252,25 @@ export function PlanBatches({
           const at = name(use.path);
           const changedHead = use.flags.includes("changed");
           const batch = batches.find((b) => b.batch_id === use.batch_id);
+          // Stock can supply a use whose amount or yield cannot be expanded.
+          const suppliable =
+            !!use.revision_id &&
+            !!use.output_id &&
+            use.flags.every(
+              (f) => f === "incompatible" || f === "unknown_yield",
+            );
+          const settled = use.supply?.unresolved === "0";
           return (
             <li key={key(use.path)}>
               <strong>{at}</strong> · Needs{" "}
               {use.demand
                 ? use.demand + " " + use.demand_unit
                 : use.amount + " " + use.unit}
-              {use.flags.map((flag) => (
-                <p key={flag}>Not expanded · {FLAGS[flag] ?? flag}</p>
-              ))}
-              {batch?.problem && !use.flags.length && (
+              {!settled &&
+                use.flags.map((flag) => (
+                  <p key={flag}>Not expanded · {FLAGS[flag] ?? flag}</p>
+                ))}
+              {batch?.problem && !use.flags.length && !settled && (
                 <p>
                   Not expanded ·{" "}
                   {batch.problem === "incompatible"
@@ -291,42 +326,66 @@ export function PlanBatches({
                   </button>
                 </div>
               )}
+              {use.supply && (
+                <UseSupply
+                  name={at}
+                  recipe={use.title ?? use.label}
+                  supply={use.supply}
+                  choice={chosen(use.path)}
+                  usable={plan.prepared_stock ?? []}
+                  yieldUnit={
+                    suppliable
+                      ? (use.reviewed?.output?.yield?.unit ?? null)
+                      : null
+                  }
+                  editable={suppliable}
+                  onChange={(patch) =>
+                    onChange(changed(choices, pin(use), () => patch))
+                  }
+                  onPreview={(patch) =>
+                    onPreview(changed(choices, pin(use), () => patch))
+                  }
+                />
+              )}
               {use.batch_id && (
-                <>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={isSeparate(use)}
-                      onChange={(e) =>
-                        onPreview(
-                          changed(choices, pin(use), () => ({
-                            separate: e.target.checked,
-                          })),
-                        )
-                      }
-                    />{" "}
-                    Make a separate batch for {at}
-                  </label>
-                  <label>
-                    Measurement context for {at} (optional)
-                    <input
-                      value={chosen(use.path)?.measurement_context ?? ""}
-                      maxLength={300}
-                      onChange={(e) =>
-                        onChange(
-                          changed(choices, pin(use), () => ({
-                            measurement_context: e.target.value,
-                          })),
-                        )
-                      }
-                    />
-                  </label>
-                </>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isSeparate(use)}
+                    onChange={(e) =>
+                      onPreview(
+                        changed(choices, pin(use), () => ({
+                          separate: e.target.checked,
+                        })),
+                      )
+                    }
+                  />{" "}
+                  Make a separate batch for {at}
+                </label>
+              )}
+              {(use.batch_id || (use.supply && suppliable)) && (
+                <label>
+                  Measurement context for {at} (optional)
+                  <input
+                    value={chosen(use.path)?.measurement_context ?? ""}
+                    maxLength={300}
+                    onChange={(e) =>
+                      onChange(
+                        changed(choices, pin(use), () => ({
+                          measurement_context: e.target.value,
+                        })),
+                      )
+                    }
+                  />
+                </label>
               )}
             </li>
           );
         })}
       </ul>
+      {!!plan.prepared_stock?.length && (
+        <PreparedBalances balances={plan.prepared_stock} />
+      )}
       {batches.map((batch) => {
         const used = batch.paths.map(name).join(", ");
         return (
@@ -343,6 +402,16 @@ export function PlanBatches({
                 {batch.yield.amount} {batch.yield.unit} batch
               </p>
             )}
+            {!batch.problem && batch.extra && batch.extra !== "0" && (
+              <p>
+                Includes {batch.extra} {batch.unit} planned extra
+              </p>
+            )}
+            {batch.retained?.map((kept) => (
+              <p key={key(kept.path)}>
+                Plan to keep {kept.amount} {batch.unit} as {kept.food}
+              </p>
+            ))}
             <ul>
               {batch.inputs.map((input) => {
                 const selection =

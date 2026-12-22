@@ -5,6 +5,7 @@ import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
 import { CookReviewPanel } from "./CookReviewPanel";
 import { GroceryDraftPanel, type GroceryDraft, type GrocerySummary } from "./GroceryDraftPanel";
 import { PlanBatches, pathNames, type ComponentChoice, type PlanExpansion, type PlanSelection as Selection } from "./PlanBatches";
+import { describeSupply } from "./PreparedStock";
 
 function mergeSelection(base: Selection, local: Selection, remote: Selection, req: Requirement,
   conflicts: DraftConflict[]): Selection {
@@ -36,7 +37,7 @@ function mergeChoices(base: ComponentChoice[], local: ComponentChoice[], remote:
   const [was, mine, theirs] = [at(base), at(local), at(remote)];
   const describe = (c: ComponentChoice | null) => !c ? "Recipe default" : [
     "Revision " + c.revision_id, c.separate && "Separate batch", c.measurement_context,
-    Object.keys(c.selections).length && "Ingredient choices"].filter(Boolean).join(" · ");
+    Object.keys(c.selections).length && "Ingredient choices", describeSupply(c)].filter(Boolean).join(" · ");
   return [...new Set([...was.keys(), ...mine.keys(), ...theirs.keys()])].flatMap(path => {
     const merged = mergeValue(was.get(path) ?? null, mine.get(path) ?? null, theirs.get(path) ?? null,
       "Linked recipe " + (names.get(path) ?? path), conflicts, describe);
