@@ -136,6 +136,16 @@ links and keeps the image. Recipe reads carry `source_image_id`. Conversion
 [E03B2](tickets/E03B2.md) binds to `transcript_id`, `version` and `digest` and
 writes text only through the same PATCH.
 
+**Food proposals.** [P22A2](tickets/P22A2.md) adds `food_proposals` in
+[food_resolution_schema.py](../../backend/platform_app/food_resolution_schema.py).
+One row compares one ingredient choice at a pinned revision and freezes the line,
+the eligible catalog foods and the import evidence. One proposal stays open per
+occurrence, requirement and choice. A ranking job only orders frozen food IDs.
+Approval is the only write. It rechecks the pinned revision, the food and its
+relationship, then saves `selection_evidence` on a new revision. Purge forgets the
+proposals and their job text. Routes and states are in the
+[ticket](tickets/P22A2.md#routes).
+
 **Reader and cook.** GET/PUT `/api/preferences/recipe-view` uses a private
 user default (`format`, initially traditional at `version` 0). For a recipe,
 GET returns nullable `recipe_override` and the resulting `effective` format.
@@ -159,7 +169,7 @@ exists. The owner must authorize the actor via its own record and verify the
 current version before publishing. An ID in payload text grants no access.
 Import stages still use `external_id`. [Owner work](../../backend/platform_app/owner_work.py)
 dispatches owned jobs in turn with imports. Each owner kind registers one handler
-with its tasks and `load`, `validate` and `apply`. None is registered yet.
+with its tasks and `load`, `validate` and `apply`. [P22A2](tickets/P22A2.md) registers `food_proposal` with task `food-rank`.
 
 Same key and frozen text replay the row. Different bytes under that key or a
 second digest at the same owner version conflict. Commit the 120-second claim

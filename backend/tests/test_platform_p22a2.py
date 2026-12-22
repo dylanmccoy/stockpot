@@ -16,7 +16,7 @@ import time
 import pytest
 from sqlalchemy import text
 
-from platform_app import food_resolution_benchmark, owned_jobs
+from platform_app import food_resolution, food_resolution_benchmark, owned_jobs
 from platform_app.database import read_transaction, write_transaction
 from platform_app.queue_client import Provider
 from platform_app.worker import Worker
@@ -202,6 +202,9 @@ def test_empty_shortlist(bench):
     assert view["ranking"]["reason"] == "No catalog food matches this wording."
     assert view["ranking"]["can_rank"] is False
     assert bench.count("owned_jobs") == 0
+    job = {"frozen_input": bench.rows("SELECT frozen FROM food_proposals")[0]["frozen"]}
+    for decision in ("none", "unknown"):
+        assert food_resolution.validate(job, json.dumps({"decision": decision})) == {"decision": decision}
 
 
 @pytest.mark.parametrize("line,classes,excluded", [
@@ -217,6 +220,25 @@ def test_eligibility(bench, line, classes, excluded):
     assert {identity: found.get(identity) for identity in classes} == classes
     assert set(found) == set(classes)
     assert {identity: rejected.get(identity) for identity in excluded} == excluded
+
+
+def test_generic_never_satisfies_specific(bench):
+    recipe, view = bench.propose(LINES["red"])
+    assert refused(view)[ONION] == "broader" and ONION not in offered(view)
+    reason = "Onion is broader than the food this line names."
+    assert bench.ranked(view, ONION)["ranking"]["reason"] == reason
+    response = bench.approve(view, ONION)
+    assert response.status_code == 422 and response.json()["detail"] == reason
+    assert bench.read(recipe)["revision_id"] == recipe["revision_id"]
+
+
+def test_comparison_groups(bench):
+    _, view = bench.propose(LINES["alt"], rank=False, choice={"requirement": 0, "choice": 0})
+    frozen = view["frozen"]
+    assert [other["food"] for other in frozen["alternatives"]] == ["shallots"]
+    assert {food["name"] for food in frozen["candidates"] if food["match"] == "satisfies"} == {
+        "Red onion", "Yellow onion"}
+    assert not {food["name"].lower() for food in frozen["candidates"]} & {"shallot", "shallots"}
 
 
 def test_request_picks_one_choice(bench):
@@ -264,6 +286,8 @@ def test_request_refusals(bench):
     for body in ({"choice": {"requirement": -1, "choice": 0}}, {"choice": {"requirement": 0, "choice": 4}},
                  {"operation_id": "internal:1"}, {"operation_id": ""}, {"extra": 1}):
         assert bench.post(recipe, **body).status_code == 422, body
+    keyless = {"revision_id": recipe["revision_id"], "occurrence_id": recipe["document"]["ingredients"][0]["id"]}
+    assert bench.alice.post(f"/api/recipes/{recipe['id']}/food-proposals", json=keyless).status_code == 422
     assert bench.count("food_proposals") == 0
 
 
@@ -435,10 +459,15 @@ def test_rank_refusals(bench):
     assert bench.rank(view, 1).json()["detail"] == "The ranking changed. Reload it."
     assert bench.rank(view, 0).status_code == 200
     worker = bench.worker()
-    for _ in ("queued", "submitted"):
+
+    def refused_while(state):
+        assert bench.job(view)[0] == state
         refusal = bench.rank(view, 1)
         assert refusal.status_code == 409 and refusal.json()["detail"] == "A ranking is already running."
-        bench.submit(worker) if bench.job(view)[0] == "queued" else None
+
+    refused_while("queued")
+    held_call(bench, worker, lambda _: refused_while("sending"))
+    refused_while("submitted")
     assert len(bench.jobs(view)) == 1
     bench.answer({"decision": "none"}, worker)
     assert bench.rank(view, 1).json()["detail"] == "This comparison already has a ranking."
@@ -594,8 +623,25 @@ def test_approval_replays(bench):
         "document": {**later["document"], "title": "Stew"}})
     again = bench.alice.post(url, json=body)
     assert again.status_code == 200 and again.json() == first
+    assert again.json()["applied_revision"] == later["revision_id"] and later["number"] == 2
     assert bench.count("revisions") == 3
     assert bench.approve(view, ONION).status_code == 409
+
+
+def test_writes_replay_after_the_recipe_moved_on(bench):
+    recipe = bench.recipe()
+    create = {"operation_id": "create", "revision_id": recipe["revision_id"], "rank": False,
+              "occurrence_id": recipe["document"]["ingredients"][0]["id"]}
+    made = bench.alice.post(f"/api/recipes/{recipe['id']}/food-proposals", json=create)
+    base = f"/api/food-proposals/{made.json()['id']}"
+    writes = [(f"/api/recipes/{recipe['id']}/food-proposals", create, made)]
+    for action, body in (("rank", {"operation_id": "rank", "after_attempt": 0}), ("cancel", {"operation_id": "cancel"})):
+        writes.append((f"{base}/{action}", body, bench.alice.post(f"{base}/{action}", json=body)))
+    edit(bench, recipe, title="Stew")
+    for url, body, first in writes:
+        again = bench.alice.post(url, json=body)
+        assert (again.status_code, again.json()) == (first.status_code, first.json()), url
+    assert bench.count("food_proposals") == 1 and bench.count("owned_jobs") == 1
 
 
 def test_closed_proposals_refuse(bench):
@@ -636,8 +682,9 @@ def test_archived_recipe(bench):
 
 def test_approval_side_effects(bench):
     fixtures.stock(bench.alice, ONION, "600")
-    before = {table: bench.rows(f"SELECT * FROM {table}") for table in (
-        "food_aliases", "stock_balances", "stock_changes")}
+    stock = [row["name"] for row in bench.rows(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'stock%'")]
+    before = {table: bench.rows(f"SELECT * FROM {table}") for table in ("food_aliases", *stock)}
     for line, food_id in (("1 onion", YELLOW_ONION), ("2 scallions", GREEN_ONION)):
         _, view = bench.propose(line, rank=False)
         assert bench.approve(view, food_id).status_code == 200
@@ -646,7 +693,7 @@ def test_approval_side_effects(bench):
 
 def test_unapproved_work_changes_nothing(bench):
     recipe = bench.recipe()
-    tables = ("recipes", "revisions", "foods", "food_aliases", "food_relations")
+    tables = ("recipes", "revisions", "food_categories", "foods", "food_aliases", "food_relations")
     before = {table: bench.rows(f"SELECT * FROM {table}") for table in tables}
     view = bench.post(recipe).json()
     bench.ranked(view, ONION)
@@ -655,14 +702,20 @@ def test_unapproved_work_changes_nothing(bench):
 
 
 def test_observations(bench):
-    _, view = bench.propose(rank=False)
-    assert bench.rank(view, 0).status_code == 200
+    def twice(url, **body):
+        first, again = bench.alice.post(url, json=body), bench.alice.post(url, json=body)
+        assert first.is_success and again.json() == first.json(), first.text
+        return first.json()
+
+    recipe = bench.recipe()
+    view = twice(f"/api/recipes/{recipe['id']}/food-proposals", operation_id="request", rank=False,
+                 revision_id=recipe["revision_id"], occurrence_id=recipe["document"]["ingredients"][0]["id"])
+    twice(f"/api/food-proposals/{view['id']}/rank", operation_id="rank", after_attempt=0)
     ranked = bench.ranked(view, YELLOW_ONION, ONION)
     body = {"operation_id": "approve", "base_revision": view["revision_id"], "food_id": ONION}
-    for _ in range(2):
-        assert bench.alice.post(f"/api/food-proposals/{view['id']}/approve", json=body).status_code == 200
+    twice(f"/api/food-proposals/{view['id']}/approve", **body)
     _, other = bench.propose()
-    assert bench.cancel(other).status_code == 200
+    twice(f"/api/food-proposals/{other['id']}/cancel", operation_id="cancel")
     names = [event["action"] for event in events(bench)]
     assert names == ["recipe.saved", "food_proposal.requested", "food_proposal.rank_requested", "recipe.saved",
                      "food.selected", "recipe.saved", "food_proposal.requested", "food_proposal.cancelled"]
@@ -821,6 +874,7 @@ def test_approval_races(bench):
     after = bench.view(view)
     assert bench.job(view) == ("complete", None)
     assert after["ranking"]["result"]["food_ids"] == [YELLOW_ONION] and after["decision"]["food_id"] == RED_ONION
+    assert (after["decision"]["origin"], after["decision"]["rank"]) == ("manual", None)
     assert outcome(bench, view)[3:] == (2, RED_ONION)
 
     # The worker dies while sending: the claim is committed and nothing comes back.
@@ -1063,10 +1117,6 @@ def test_restart_and_restore(bench, tmp_path):
     assert bench.post(edit(bench, recipe, title="Stew"), rank=False).status_code == 201
     _, states["open"] = bench.propose()
     bench.submit(worker)
-    body = {"operation_id": "replayed", "base_revision": states["approved"]["revision_id"], "food_id": ONION}
-    url = f"/api/food-proposals/{states['approved']['id']}/approve"
-    first = bench.alice.post(url, json={**body, "operation_id": "replayed-early"})
-    assert first.status_code == 409
     _, last = bench.propose(rank=False)
     body = {"operation_id": "replayed", "base_revision": last["revision_id"], "food_id": ONION}
     url = f"/api/food-proposals/{last['id']}/approve"
@@ -1136,6 +1186,7 @@ def test_replay(monkeypatch, capsys):
         raise AssertionError("Replay must not open a database")
 
     monkeypatch.setattr(sqlite3, "connect", refuse)
+    monkeypatch.setattr(sqlite3.dbapi2, "connect", refuse)
     path = Path(__file__).parent / "fixtures" / "food_rank_p22a2.json"
     corpus = json.loads(path.read_text(encoding="utf-8"))
     first = food_resolution_benchmark.replay(corpus)

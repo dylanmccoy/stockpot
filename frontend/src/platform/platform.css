@@ -407,3 +407,8 @@ button.reference-current {
     align-items: start;
   }
 }
+
+.food-resolution {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

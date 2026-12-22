@@ -19,6 +19,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Queued verification](../../docs/platform/import.md#inference-seam) | [`stages`](stages.py), [`stage_schema`](stage_schema.py), [`selection`](selection.py), [`worker`](worker.py), [`queue_client`](queue_client.py) | [P20](../tests/test_platform_p20.py), [P21A](../tests/test_platform_p21a.py), [P21B](../tests/test_platform_p21b.py) |
 | [Isolated worker supervision](../../docs/platform/install.md#supervise-an-isolated-worker) | [`worker_supervisor`](worker_supervisor.py), [`platform-worker.sh`](../../deploy/platform-worker.sh) | [R01A](../tests/test_platform_r01a.py) |
 | [Owner-scoped durable jobs](../../docs/platform/tickets/P22A1b.md) | [`owned_jobs`](owned_jobs.py) (storage), [`owner_work`](owner_work.py) (handlers, dispatch), [`worker`](worker.py) | [P22A1a](../tests/test_platform_p22a1a.py), [P22A1b](../tests/test_platform_p22a1b.py) |
+| [Food choice for one line](../../docs/platform/tickets/P22A2.md#routes) | [`food_resolution`](food_resolution.py) (routes, eligibility, handler), [`food_resolution_benchmark`](food_resolution_benchmark.py) | [P22A2](../tests/test_platform_p22a2.py) |
 | [Offline scoring](../../docs/platform/evaluation.md#scorecard) | [`evaluation`](evaluation.py), [`selection_benchmark`](selection_benchmark.py), [`catalog_benchmark`](catalog_benchmark.py), [`ingredient_benchmark`](ingredient_benchmark.py) | [P09](../tests/test_platform_p09.py), [P10](../tests/test_platform_p10.py), [P12](../tests/test_platform_p12.py), [P20](../tests/test_platform_p20.py) |
 | [Interchange and manual prompts](../../docs/platform/measurements.md#interchange-v1) | [`interchange`](interchange.py), [`prompt_exchange`](prompt_exchange.py) | [P08](../tests/test_platform_p08.py), [P28](../tests/test_platform_p28.py) |
 | [Ingredient choices](../../docs/platform/measurements.md#required-examples) | [`ingredient_models`](ingredient_models.py), [`ingredient_parser`](ingredient_parser.py) | [P10](../tests/test_platform_p10.py) |
@@ -48,6 +49,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`measurements`](measurements.py), [`measurement_evidence`](measurement_evidence.py) | [`measurements_schema`](measurements_schema.py), [`measurement_evidence_schema`](measurement_evidence_schema.py) |
 | [`catalog`](catalog.py), [`stock`](stock.py), [`groceries`](groceries.py) | [`catalog_schema`](catalog_schema.py) with [`catalog_seed`](catalog_seed.py), [`stock_schema`](stock_schema.py), [`grocery_schema`](grocery_schema.py) |
 | [`cook_plan`](cook_plan.py), [`cook_records`](cook_records.py) | [`cook_plan_schema`](cook_plan_schema.py), [`cook_records_schema`](cook_records_schema.py) |
+| [`food_resolution`](food_resolution.py) | [`food_resolution_schema`](food_resolution_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
 
 ## Boundaries
