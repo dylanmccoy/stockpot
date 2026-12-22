@@ -6,6 +6,7 @@ import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draft
 import { EngineeringEditor, EngineeringSummary, type FieldWarning } from "./EngineeringEditor";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
 import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
+import "./ConversionReview.css";
 
 /** Words in the pinned source that the cook says give one ingredient's amount. */
 export type Passage = { ingredient_id: string; line_id: string; text: string };

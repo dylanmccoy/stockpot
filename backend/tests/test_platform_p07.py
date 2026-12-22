@@ -34,7 +34,7 @@ class Remote:
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     remote = Remote()
-    monkeypatch.setattr("platform_app.main.fetch_public", remote.fetch)
+    monkeypatch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
     app = create_app(tmp_path / "refresh.sqlite", "fixture-code")
     try:
         with TestClient(app) as client:
@@ -381,7 +381,7 @@ def test_proposal_queues_only_its_own_verification(tmp_path, monkeypatch):
     from platform_app.queue_client import Provider
 
     remote = Remote()
-    monkeypatch.setattr("platform_app.main.fetch_public", remote.fetch)
+    monkeypatch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
     queue = FakeQueue()
     app = create_app(tmp_path / "stages.sqlite", "fixture-code", inference=Provider(queue.url))
     try:

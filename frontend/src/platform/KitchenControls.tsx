@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useKitchenSettings, type KitchenSettings } from "./useKitchenSettings";
 import { useWakeLock } from "./useWakeLock";
+import "./KitchenControls.css";
 
 const session = () => sessionStorage.getItem("platform-token");
 const fullscreenSupported = () =>

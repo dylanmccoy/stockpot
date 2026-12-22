@@ -156,7 +156,7 @@ def test_url_review_duplicates_retry_and_household_isolation(tmp_path, monkeypat
     def fetch(url):
         calls.append(url)
         return PAGE, "text/html", url
-    monkeypatch.setattr("platform_app.main.fetch_public", fetch)
+    monkeypatch.setattr("platform_app.import_routes.fetch_public", fetch)
     app = create_app(tmp_path / "urls.sqlite", "fixture-code")
     try:
         with TestClient(app) as client:
@@ -190,7 +190,7 @@ def test_url_review_duplicates_retry_and_household_isolation(tmp_path, monkeypat
 def test_fetch_failure_offers_paste_without_mutation(tmp_path, monkeypatch):
     def fail(url):
         raise public_url.FetchError("The page is blocked. Paste it instead.")
-    monkeypatch.setattr("platform_app.main.fetch_public", fail)
+    monkeypatch.setattr("platform_app.import_routes.fetch_public", fail)
     app = create_app(tmp_path / "blocked.sqlite", "fixture-code")
     try:
         with TestClient(app) as client:
@@ -235,7 +235,7 @@ def test_known_redirect_recovery_and_failure_receipts(tmp_path, monkeypatch):
         if len(calls) > 1:
             raise public_url.FetchError("The page is blocked. Paste it instead.")
         return PAGE, "text/html", "https://example.org/final"
-    monkeypatch.setattr("platform_app.main.fetch_public", fetch)
+    monkeypatch.setattr("platform_app.import_routes.fetch_public", fetch)
     app = create_app(tmp_path / "redirect.sqlite", "fixture-code")
     try:
         with TestClient(app) as client:
@@ -262,7 +262,7 @@ def test_known_redirect_recovery_and_failure_receipts(tmp_path, monkeypatch):
 
 
 def test_challenge_page_offers_paste(tmp_path, monkeypatch):
-    monkeypatch.setattr("platform_app.main.fetch_public",
+    monkeypatch.setattr("platform_app.import_routes.fetch_public",
                         lambda url: (b"<h1>Access denied</h1><p>Enable Javascript</p>", "text/html", url))
     app = create_app(tmp_path / "challenge.sqlite", "fixture-code")
     try:
@@ -319,7 +319,7 @@ def test_interrupt_targets_tls_during_handshake(monkeypatch):
 def test_pasted_origin_and_approved_review_preferred(tmp_path, monkeypatch):
     from tests.test_platform_p02 import capture, decision
 
-    monkeypatch.setattr("platform_app.main.fetch_public",
+    monkeypatch.setattr("platform_app.import_routes.fetch_public",
                         lambda url: (PAGE, "text/html", url))
     app = create_app(tmp_path / "origin.sqlite", "fixture-code")
     try:

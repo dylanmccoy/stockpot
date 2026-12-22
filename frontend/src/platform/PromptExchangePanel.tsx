@@ -3,6 +3,7 @@ import { type Recipe } from "./api";
 import type { Conversion } from "./ConversionReview";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
+import "./PromptExchangePanel.css";
 
 /** The server's own size limit reports no path, so a larger paste is refused here. */
 const MAX_BYTES = 256_000;

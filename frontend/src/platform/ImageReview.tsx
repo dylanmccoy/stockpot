@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { refusal, request, requestImage, RequestError, sessionFetch } from "./api";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { ImageRefusal, readImageFile, type ImageFile } from "./imageFile";
+import "./ImageReview.css";
 
 type Item = {
   id: string; state: "review" | "approved"; version: number; attribution: string | null; captured_at: string;

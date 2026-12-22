@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { request, RequestError } from "./api";
+import "./EvaluationPanel.css";
 
 type State = "running" | "complete" | "failed";
 type Summary = {

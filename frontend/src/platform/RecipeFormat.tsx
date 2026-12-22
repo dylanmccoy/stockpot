@@ -11,6 +11,7 @@ import {
 import { VerticalStages } from "./VerticalStages";
 import { QuickQuantity } from "./QuickQuantity";
 import { traceIngredient, type Selection } from "./diagram";
+import "./RecipeFormat.css";
 
 type Format = "traditional" | "engineering";
 type ViewPreference = {

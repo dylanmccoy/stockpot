@@ -1,0 +1,100 @@
+"""Recipe, revision history, link review and ingredient reading routes."""
+from fastapi import Depends, HTTPException
+from pydantic import Field
+
+from platform_app import components
+from platform_app import history as lifecycle
+from platform_app.database import read_transaction
+from platform_app.ingredient_parser import interpret
+from platform_app.recipes import Save, StrictModel, execute, read_recipe, save_recipe
+
+
+class IngredientPreview(StrictModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+def install(app, authenticate, engine):
+    @app.post("/api/ingredients/interpret")
+    def ingredient_preview(payload: IngredientPreview, actor=Depends(authenticate)):
+        return interpret(payload.text).model_copy(update={"source_text": payload.text}).model_dump()
+
+    @app.get("/api/recipes")
+    def list_recipes(include_archived: bool = False, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            rows = execute(connection, """SELECT r.id FROM recipes r
+                WHERE household_id = :household AND (r.archived = 0 OR :include)
+                ORDER BY r.id""", household=actor["household_id"], include=int(include_archived)).all()
+            families = execute(connection, """WITH RECURSIVE family(id, root) AS (
+                SELECT id, id FROM recipes WHERE household_id = :household AND source_revision_id IS NULL
+                UNION ALL SELECT r.id, f.root FROM family f JOIN revisions v ON v.recipe_id = f.id
+                JOIN recipes r ON r.source_revision_id = v.id WHERE r.household_id = :household
+            ) SELECT id, root FROM family""", household=actor["household_id"]).mappings().all()
+            roots = {row["id"]: row["root"] for row in families}
+            result = []
+            for row in rows:
+                recipe = read_recipe(connection, actor, row[0])
+                root = roots[row[0]]
+                recipe["family_id"] = root
+                recipe["family_title"] = read_recipe(connection, actor, root)["document"]["title"]
+                result.append(recipe)
+            return result
+
+    @app.get("/api/recipes/{recipe_id}")
+    def get_recipe(recipe_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return read_recipe(connection, actor, recipe_id)
+
+    @app.post("/api/recipes", status_code=201)
+    def create_recipe(payload: Save, actor=Depends(authenticate)):
+        if payload.operation_id.startswith("internal:"):
+            raise HTTPException(422, "Reserved operation key")
+        return save_recipe(engine, actor, payload)
+
+    @app.put("/api/recipes/{recipe_id}")
+    def edit_recipe(recipe_id: str, payload: Save, actor=Depends(authenticate)):
+        if payload.operation_id.startswith("internal:"):
+            raise HTTPException(422, "Reserved operation key")
+        return save_recipe(engine, actor, payload, recipe_id)
+
+    @app.get("/api/recipes/{recipe_id}/history")
+    def recipe_history(recipe_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return lifecycle.history(connection, actor, recipe_id)
+
+    @app.get("/api/recipes/{recipe_id}/compare")
+    def compare_revisions(recipe_id: str, before: str, after: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            read_recipe(connection, actor, recipe_id)
+            a = lifecycle.revision(connection, recipe_id, before)
+            b = lifecycle.revision(connection, recipe_id, after)
+            return lifecycle.compare(a["document"], b["document"])
+
+    @app.get("/api/recipes/{recipe_id}/dependencies")
+    def recipe_dependencies(recipe_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return lifecycle.dependencies(connection, actor, recipe_id)
+
+    @app.post("/api/recipes/{recipe_id}/archive")
+    def archive_recipe(recipe_id: str, payload: lifecycle.Action, actor=Depends(authenticate)):
+        return lifecycle.operation(engine, actor, recipe_id, "archive", payload)
+
+    @app.post("/api/recipes/{recipe_id}/unarchive")
+    def unarchive_recipe(recipe_id: str, payload: lifecycle.Action, actor=Depends(authenticate)):
+        return lifecycle.operation(engine, actor, recipe_id, "unarchive", payload)
+
+    @app.post("/api/recipes/{recipe_id}/restore")
+    def restore_revision(recipe_id: str, payload: lifecycle.Restore, actor=Depends(authenticate)):
+        return lifecycle.operation(engine, actor, recipe_id, "restore", payload)
+
+    @app.post("/api/recipes/{recipe_id}/fork", status_code=201)
+    def fork_revision(recipe_id: str, payload: lifecycle.Fork, actor=Depends(authenticate)):
+        return lifecycle.operation(engine, actor, recipe_id, "fork", payload)
+
+    @app.post("/api/recipes/{recipe_id}/purge")
+    def purge_recipe(recipe_id: str, payload: lifecycle.Purge, actor=Depends(authenticate)):
+        return lifecycle.operation(engine, actor, recipe_id, "purge", payload)
+
+    @app.post("/api/components/review")
+    def review_components(payload: components.Review, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return components.review(connection, actor["household_id"], payload.components)

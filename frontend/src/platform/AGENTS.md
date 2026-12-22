@@ -2,7 +2,7 @@
 
 Use the assigned [roadmap row](../../../docs/platform/tickets/README.md), its handoff and the [platform contracts](../../../docs/platform/README.md#shared-requirements-for-every-ticket). The parent app’s v1 file map and phase rules apply only to v1.
 
-Open `/platform.html`. [main.tsx](main.tsx) mounts `App`, owns the session, recipe list and editor, and connects panels. [api.ts](api.ts) supplies the session token and `/api` prefix, and drops responses that arrive after the session changes. Use [platform.css](platform.css) for this entry point.
+Open `/platform.html`. [main.tsx](main.tsx) mounts `App`, which owns the session, the open recipe and its draft, and chooses the screen. [SignIn](SignIn.tsx), [RecipeLibrary](RecipeLibrary.tsx), [RecipePage](RecipePage.tsx) and [RecipeEditor](RecipeEditor.tsx) render the screens and report back through props. [api.ts](api.ts) supplies the session token and `/api` prefix, and drops responses that arrive after the session changes. Put styles in a `.css` file named after the component and import it there. [platform.css](platform.css) holds element defaults and classes that several components share.
 
 ## Find a change
 
@@ -10,7 +10,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 
 | Requirement | Components and helpers | Tests |
 | --- | --- | --- |
-| [Sign-in, editing and recovery](../../../docs/platform/spec.md#capture-and-edit) | [`main`](main.tsx), [`draftStorage.ts`](draftStorage.ts), [`draftMerge.ts`](draftMerge.ts) | [App](App.test.tsx), [draftMerge](draftMerge.test.ts) · [p01](../../platform-e2e/p01.spec.ts), [p29-recovery](../../platform-e2e/p29-recovery.spec.ts), [isolation](../../platform-e2e/isolation.spec.ts) |
+| [Sign-in, editing and recovery](../../../docs/platform/spec.md#capture-and-edit) | [`main`](main.tsx), [`SignIn`](SignIn.tsx), [`RecipeLibrary`](RecipeLibrary.tsx), [`RecipePage`](RecipePage.tsx), [`RecipeEditor`](RecipeEditor.tsx), [`draftStorage.ts`](draftStorage.ts), [`draftMerge.ts`](draftMerge.ts) | [App](App.test.tsx), [draftMerge](draftMerge.test.ts) · [p01](../../platform-e2e/p01.spec.ts), [p29-recovery](../../platform-e2e/p29-recovery.spec.ts), [isolation](../../platform-e2e/isolation.spec.ts) |
 | [Archive, restore and fork](../../../docs/platform/spec.md#archive-and-restore) | [`HistoryPanel`](HistoryPanel.tsx) | [HistoryPanel](HistoryPanel.test.tsx) · [p06](../../platform-e2e/p06.spec.ts) |
 | [Import and selection](../../../docs/platform/import.md#from-noisy-html-to-a-draft) | [`ImportWorkspace`](ImportWorkspace.tsx) | [ImportWorkspace](ImportWorkspace.test.tsx) · [p02](../../platform-e2e/p02.spec.ts), [p03](../../platform-e2e/p03.spec.ts), [p04](../../platform-e2e/p04.spec.ts), [p29-import-recovery](../../platform-e2e/p29-import-recovery.spec.ts) |
 | [Food choice for one line](../../../docs/platform/tickets/P22A2.md#panel) | [`FoodResolutionPanel`](FoodResolutionPanel.tsx) | [FoodResolutionPanel](FoodResolutionPanel.test.tsx) · [p22a2](../../platform-e2e/p22a2.spec.ts) |
