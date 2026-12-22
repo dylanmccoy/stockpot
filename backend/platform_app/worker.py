@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from threading import Event
 
+from platform_app import food_resolution  # noqa: F401  registers the food-rank handler
 from platform_app import owner_work, queue_client, selection, stages
 from platform_app.database import IncompatibleDatabase, one, open_database, read_transaction, write_transaction
 from platform_app.persistence import encode, execute, uid

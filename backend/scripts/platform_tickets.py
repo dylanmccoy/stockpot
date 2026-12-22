@@ -310,10 +310,13 @@ class Roadmap:
                     )
 
     def _check_register(self) -> None:
-        """Decision and gap IDs a ticket cites must have a row in the register."""
+        """Each decision and gap ID has one row, and every ID a ticket cites has one."""
         register = self.folder.parent / REGISTER
         text = register.read_text(encoding="utf-8") if register.exists() else ""
-        entries = set(re.findall(rf"^\| ({ID}-[DG]\d+) \|", text, re.M))
+        entries = Counter(re.findall(rf"^\| ({ID}-[DG]\d+) \|", text, re.M))
+        for entry, count in entries.items():
+            if count > 1:
+                self.invalid.append(f"{REGISTER} has {count} rows for {entry}")
         for file in self.files.values():
             for entry in dict.fromkeys(re.findall(rf"\b{ID}-[DG]\d+\b", file.text)):
                 if entry not in entries:

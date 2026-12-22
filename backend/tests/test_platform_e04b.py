@@ -1,0 +1,1001 @@
+"""E04B expands linked recipes into one batch per sauce and keeps each use."""
+
+from copy import deepcopy
+from fractions import Fraction
+import hashlib
+import json
+import tracemalloc
+
+import pytest
+
+from platform_app.ingredient_parser import interpret
+from platform_app.persistence import encode
+from tests.platform_fixtures import (fail_after_write, food, installation, platform, race_writes,  # noqa: F401
+                                     recipe, restore_backup)
+from tests.test_platform_e04a2 import lasagna, promoted
+
+
+def line(text, identity, **changes):
+    """One interpreted ingredient line. `changes` adjust the parsed amount."""
+    reading = interpret(text).model_dump(exclude_none=True)
+    reading["requirements"][0]["choices"][0]["amount"].update(changes)
+    return {"id": identity, "text": text, "interpretation": reading}
+
+
+def sauce(leaf=None, yield_=None):
+    """400 g of sauce from 200 g tomatoes and one bay leaf that does not scale."""
+    leaf = {"scale_mode": "fixed", "quantity": "1"} if leaf is None else leaf
+    totals = ([{"ingredient_id": "temp:leaf", "quantity": "1", "unit": "unit"}]
+              if "quantity" in leaf else [])
+    return {"title": "Sauce",
+            "outputs": [{"id": "temp:red", "label": "Sauce",
+                         "yield": yield_ or {"amount": "400", "unit": "g"}}],
+            "ingredients": [line("200 g tomatoes", "temp:tomatoes"), line("1 bay leaf", "temp:leaf", unit="unit")],
+            "steps": [{"id": "temp:stir", "text": "Stir until smooth."}],
+            "engineering": {"complete": True, "totals": totals, "actions": [
+                {"id": "mix", "step_id": "temp:stir", "label": "Stir", "inputs": [
+                    {"source": "ingredient", "source_id": "temp:tomatoes"},
+                    {"source": "ingredient", "source_id": "temp:leaf", **leaf}]}]}}
+
+
+def use(child, amount, unit="g", identity="temp:use", label=None, **fields):
+    output = child["document"]["outputs"][0]
+    return {"id": identity, "label": label or output["label"], "recipe_id": child["id"],
+            "revision_id": child["revision_id"], "output_id": output["id"],
+            "amount": amount, "unit": unit, **fields}
+
+
+def pie(client, child, key="pie", yield_="1"):
+    return recipe(client, key, {"title": "Pie",
+        "outputs": [{"label": "Pie", "yield": {"amount": yield_, "unit": "unit"}}],
+        "ingredients": [line("250 g flour", "temp:flour")],
+        "components": [use(child, "0.08", "kg", label="Filling")]})
+
+
+def dinner(client, leaf=None):
+    """Sauce twice: 120 g directly, and 0.08 kg inside a pie."""
+    red = recipe(client, "sauce", sauce(leaf))
+    tart = pie(client, red)
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(red, "120", identity="temp:left", label="Left"),
+        use(tart, "1", "unit", identity="temp:pie", label="Pie")]})
+    return red, tart, meal
+
+
+def paths(meal, tart):
+    """The use IDs of the direct sauce, the pie and the sauce inside the pie."""
+    left, baked = (entry["id"] for entry in meal["document"]["components"])
+    return (left,), (baked,), (baked, tart["document"]["components"][0]["id"])
+
+
+def plan_url(meal):
+    return f"/api/recipes/{meal['id']}/cook-plan"
+
+
+def preview(client, meal, version=0, scale="1", **body):
+    response = client.post(plan_url(meal) + "/preview", json={
+        "revision_id": meal["revision_id"], "version": version, "scale": scale, "selections": {}, **body})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def view(client, meal):
+    response = client.get(plan_url(meal))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def batches(plan, child):
+    """Each batch of one child as its use paths, total, scale and planned amounts."""
+    found = {}
+    for batch in plan["batches"]:
+        if batch["recipe_id"] != child["id"]:
+            continue
+        found[tuple(sorted(tuple(path) for path in batch["paths"]))] = (
+            batch["total"], batch["unit"], batch["scale"],
+            {item["food"]: item["amount"] and item["amount"].get("value") for item in batch["inputs"]})
+    return found
+
+
+def test_nested_and_direct_uses_share_one_batch(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, baked, filling = paths(meal, tart)
+
+    plan = view(client, meal)
+
+    assert batches(plan, red) == {
+        tuple(sorted([left, filling])): ("200", "g", "1/2", {"tomatoes": "100", "bay leaf": "1"})}
+    assert batches(plan, tart) == {(baked,): ("1", "unit", "1", {"flour": "250"})}
+    uses = {tuple(entry["path"]): entry for entry in plan["uses"]}
+    assert set(uses) == {left, baked, filling}
+    assert [uses[path]["demand"] for path in (left, baked, filling)] == ["120", "1", "80"]
+    assert uses[filling]["demand_unit"] == "g" and uses[filling]["flags"] == []
+    shared = uses[left]["batch_id"]
+    assert shared == uses[filling]["batch_id"] != uses[baked]["batch_id"]
+    batch = next(entry for entry in plan["batches"] if entry["batch_id"] == shared)
+    assert batch["revision_id"] == red["revision_id"]
+    assert batch["output_id"] == red["document"]["outputs"][0]["id"]
+    assert batch["yield"] == {"amount": "400", "unit": "g"} and batch["problem"] is None
+    # Listed as the recipe lists them, whatever their IDs sort like.
+    assert batch["paths"] == [list(left), list(filling)]
+    assert batch["use_ids"] == [left[-1], filling[-1]]
+    # The prepared sauce is a handoff. It never appears as something to get.
+    everything = [item["food"] for entry in plan["batches"] for item in entry["inputs"]]
+    assert sorted(everything) == ["bay leaf", "flour", "tomatoes"]
+    assert plan["requirements"] == [] and plan["expansion"] == {"complete": True, "problem": None}
+
+
+def custom_sauce():
+    return sauce({"scale_mode": "custom", "custom_factor": "3", "quantity": "1"})
+
+
+def requirement(recipe_, text):
+    """The requirement and choice IDs of one ingredient line."""
+    entry = next(item for item in recipe_["document"]["ingredients"] if item["text"] == text)
+    found = entry["interpretation"]["requirements"][0]
+    return found["id"], found["choices"][0]["id"]
+
+
+def scaled(recipe_, text, mode, **changes):
+    identity, choice_id = requirement(recipe_, text)
+    return {identity: {"choice_id": choice_id, "scale_mode": mode, **changes}}
+
+
+def choice(path, child, output=None, **changes):
+    """A reviewed pin for one path, at the child's revision as given."""
+    return {"path": list(path), "revision_id": child["revision_id"],
+            "output_id": output or child["document"]["outputs"][0]["id"], **changes}
+
+
+def used(plan, path):
+    return next(entry for entry in plan["uses"] if tuple(entry["path"]) == tuple(path))
+
+
+def confirm(client, meal, version, choices=None, operation="confirm", scale="1", **body):
+    extra = {} if choices is None else {"component_choices": choices}
+    return client.put(plan_url(meal), json={"operation_id": operation, "revision_id": meal["revision_id"],
+                                            "version": version, "scale": scale, "selections": {},
+                                            **extra, **body})
+
+
+def saved(client, meal, version, choices=None, operation="confirm", **body):
+    response = confirm(client, meal, version, choices, operation, **body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def edit(client, current, operation, change):
+    document = deepcopy(current["document"])
+    change(document)
+    response = client.put("/api/recipes/" + current["id"], json={
+        "operation_id": operation, "document": document, "base_revision": current["revision_id"]})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def reyield(client, current, amount, unit="g", operation=None):
+    def change(document):
+        document["outputs"][0]["yield"] = {"amount": amount, "unit": unit}
+    return edit(client, current, operation or "yield-" + amount + unit, change)
+
+
+def lifecycle(client, current, action, operation=None):
+    response = client.post(f"/api/recipes/{current['id']}/{action}", json={
+        "operation_id": operation or action, "base_revision": current["revision_id"]})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def rows(platform, sql):
+    with platform.app.state.engine.connect() as db:
+        return [tuple(row) for row in db.exec_driver_sql(sql)]
+
+
+def stored(platform):
+    """Everything a preview or a refused save must leave alone."""
+    return [rows(platform, "SELECT * FROM " + table) for table in (
+        "cook_plans", "operations", "observations", "recipes", "revisions", "stock_balances", "cook_records",
+        "cook_reviews", "grocery_lists")]
+
+
+def choice_events(platform):
+    return [json.loads(envelope) for (envelope,) in rows(
+        platform, "SELECT envelope FROM observations WHERE event_key LIKE 'cook.component.%' ORDER BY rowid")]
+
+
+def test_batch_ids_are_stable(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    first = view(client, meal)
+    ids = [batch["batch_id"] for batch in first["batches"]]
+    assert len(set(ids)) == 2 and [b["batch_id"] for b in preview(client, meal)["batches"]] == ids
+    assert [b["batch_id"] for b in preview(client, meal, scale="2")["batches"]] == ids
+
+    def relabel(document):
+        document["components"] = list(reversed(document["components"]))
+        for entry in document["components"]:
+            entry["label"] = "Renamed " + entry["label"]
+    renamed = edit(client, meal, "relabel", relabel)
+    assert sorted(b["batch_id"] for b in view(client, renamed)["batches"]) == sorted(ids)
+
+
+def test_different_outputs_or_choices_stay_apart(platform):
+    client = platform.register()
+    document = sauce()
+    document["outputs"].append({"id": "temp:green", "label": "Green", "yield": {"amount": "400", "unit": "g"}})
+    red = recipe(client, "sauce", document)
+    green = red["document"]["outputs"][1]["id"]
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(red, "200", identity="temp:a"), use(red, "200", identity="temp:b", output_id=green),
+        use(red, "200", identity="temp:c")]})
+    a, b, c = ((entry["id"],) for entry in meal["document"]["components"])
+
+    assert set(batches(view(client, meal), red)) == {tuple(sorted([a, c])), (b,)}
+    apart = preview(client, meal, component_choices=[
+        choice(c, red, selections=scaled(red, "200 g tomatoes", "fixed"))])
+    assert batches(apart, red)[(a,)][3] == {"tomatoes": "100", "bay leaf": "1"}
+    assert batches(apart, red)[(c,)][3] == {"tomatoes": "200", "bay leaf": "1"}
+    assert set(batches(apart, red)) == {(a,), (b,), (c,)}
+
+
+def test_separate_batches_each_need_a_leaf(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, baked, filling = paths(meal, tart)
+
+    plan = preview(client, meal, component_choices=[choice(left, red, separate=True)])
+
+    assert batches(plan, red) == {
+        (left,): ("120", "g", "3/10", {"tomatoes": "60", "bay leaf": "1"}),
+        (filling,): ("80", "g", "1/5", {"tomatoes": "40", "bay leaf": "1"})}
+    assert batches(plan, tart) == {(baked,): ("1", "unit", "1", {"flour": "250"})}
+    assert used(plan, left)["separate"] and not used(plan, filling)["separate"]
+
+    double = preview(client, meal, scale="2")
+    assert batches(double, tart) == {(baked,): ("2", "unit", "2", {"flour": "500"})}
+    assert batches(double, red) == {
+        tuple(sorted([left, filling])): ("400", "g", "1", {"tomatoes": "200", "bay leaf": "1"})}
+
+
+@pytest.mark.parametrize("leaf, complete, chosen, shared, apart", [
+    ({"scale_mode": "fixed", "quantity": "1"}, True, False, "1", ("1", "1")),
+    ({"scale_mode": "fixed"}, True, False, "1", ("1", "1")),
+    ({"scale_mode": "fixed", "quantity": "1"}, False, False, "1", ("1", "1")),
+    (None, True, True, "1", ("1", "1")),
+    (None, True, False, "1/2", ("3/10", "1/5")),
+])
+def test_fixed_leaf_counts_once_per_batch(platform, leaf, complete, chosen, shared, apart):
+    client = platform.register()
+    document = sauce(leaf)
+    document["engineering"]["complete"] = complete
+    if leaf is None:
+        del document["engineering"]
+    red = recipe(client, "sauce", document)
+    tart = pie(client, red)
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(red, "120", identity="temp:left"), use(tart, "1", "unit", identity="temp:pie")]})
+    left, baked, filling = paths(meal, tart)
+    fixed = {"selections": scaled(red, "1 bay leaf", "fixed")} if chosen else {}
+
+    together = preview(client, meal, component_choices=[choice(p, red, **fixed) for p in (left, filling)])
+    split = preview(client, meal, component_choices=[
+        choice(left, red, separate=True, **fixed), choice(filling, red, **fixed)])
+
+    assert batches(together, red)[tuple(sorted([left, filling]))][3] == {"tomatoes": "100", "bay leaf": shared}
+    assert [batches(split, red)[(path,)][3]["bay leaf"] for path in (left, filling)] == list(apart)
+
+
+def test_a_fixed_choice_on_one_path_splits_the_batch(platform):
+    client = platform.register()
+    document = sauce({})
+    del document["engineering"]
+    red = recipe(client, "sauce", document)
+    tart = pie(client, red)
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(red, "120", identity="temp:left"), use(tart, "1", "unit", identity="temp:pie")]})
+    left, _, filling = paths(meal, tart)
+
+    plan = preview(client, meal, component_choices=[
+        choice(left, red, selections=scaled(red, "1 bay leaf", "fixed"))])
+
+    assert batches(plan, red) == {(left,): ("120", "g", "3/10", {"tomatoes": "60", "bay leaf": "1"}),
+                                  (filling,): ("80", "g", "1/5", {"tomatoes": "40", "bay leaf": "1/5"})}
+
+
+def custom_dinner(client, factor, quantity, complete):
+    """A sauce whose bay leaf is scaled by the recipe's own factor, used directly and in a pie."""
+    document = sauce({"scale_mode": "custom", "custom_factor": factor, **({"quantity": quantity} if quantity else {})})
+    document["engineering"]["complete"] = complete
+    red = recipe(client, "sauce", document)
+    tart = pie(client, red)
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(red, "120", identity="temp:left"), use(tart, "1", "unit", identity="temp:pie")]})
+    left, _, filling = paths(meal, tart)
+    return red, meal, (left, filling)
+
+
+# A recipe may hold a factor that a cook could not type: 0, above 1000 or over 20 characters.
+@pytest.mark.parametrize("factor, counted", [("3", "3"), ("0", "0"), ("1001", "1001"),
+                                             ("1.000000001", "1000000001/1000000000")])
+@pytest.mark.parametrize("quantity, complete", [("1", True), (None, True), ("1", False), (None, False)])
+def test_custom_scale_waits_for_review(platform, quantity, complete, factor, counted):
+    client = platform.register()
+    red, meal, both = custom_dinner(client, factor, quantity, complete)
+
+    waiting = view(client, meal)
+    leaf = next(i for b in waiting["batches"] for i in b["inputs"] if i["food"] == "bay leaf")
+    assert leaf["pending"] == "custom_scale" and leaf["amount"] is None and leaf["display"] is None
+    assert leaf["proposed"]["amount"]["value"] == counted and leaf["set_by_recipe"]
+    assert waiting["expansion"] == {"complete": False, "problem": None}
+
+    # The panel confirms the selection it was shown.
+    selection = {leaf["requirement_id"]: leaf["selection"]}
+    plan = saved(client, meal, 0, [choice(p, red, selections=selection) for p in both])
+    together = tuple(sorted(both))
+    assert batches(plan, red)[together][3] == {"tomatoes": "100", "bay leaf": counted}
+    assert plan["expansion"]["complete"]
+    assert batches(view(client, meal), red)[together][3]["bay leaf"] == counted
+
+
+@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("mode, changes", [("normal", {}), ("fixed", {}), ("custom", {"custom_factor": "5"})])
+def test_naming_a_custom_line_keeps_the_recipes_factor(platform, complete, mode, changes):
+    client = platform.register()
+    red, meal, both = custom_dinner(client, "3", None, complete)
+
+    plan = preview(client, meal, component_choices=[
+        choice(p, red, selections=scaled(red, "1 bay leaf", mode, **changes)) for p in both])
+
+    assert batches(plan, red)[tuple(sorted(both))][3]["bay leaf"] == "3"
+
+
+def primes_below(limit):
+    for n in range(limit, 1, -1):
+        if all(n % d for d in range(2, int(n ** 0.5) + 1)):
+            yield n
+
+
+# The second case is also far over 1000 batches, which must not be checked first.
+@pytest.mark.parametrize("numerator, extra", [("1", []), ("999999999", ["500000"])])
+def test_a_total_too_precise_to_write_is_a_batch_problem(platform, numerator, extra):
+    client = platform.register()
+    red = recipe(client, "sauce", sauce())
+    primes = primes_below(999_999_999)
+    parts = []
+    for n in range(5):
+        tart = recipe(client, f"pie-{n}", {"title": "Pie",
+            "outputs": [{"label": "Pie", "yield": {"amount": "1", "unit": "unit"}}],
+            "components": [use(red, f"{numerator}/{next(primes)}", identity=f"temp:{i}") for i in range(100)]})
+        parts.append(use(tart, "1", "unit", identity=f"temp:{n}"))
+    parts += [use(red, amount, identity=f"temp:extra-{n}") for n, amount in enumerate(extra)]
+    meal = recipe(client, "dinner", {"title": "Dinner", "ingredients": [line("250 g flour", "temp:flour")],
+                                     "components": parts})
+
+    plan = view(client, meal)
+
+    batch = next(b for b in plan["batches"] if b["recipe_id"] == red["id"])
+    assert (batch["problem"], batch["total"], batch["scale"], batch["inputs"]) == ("scale_limit", None, None, [])
+    assert [item["food"] for item in plan["requirements"]] == ["flour"]
+    assert saved(client, meal, 0, [])["expansion"] == {"complete": False, "problem": None}
+
+
+def two_pies(client):
+    red = recipe(client, "sauce", sauce())
+    tart = pie(client, red, yield_="2")
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(tart, "1", "unit", identity="temp:a"), use(tart, "1", "unit", identity="temp:b")]})
+    a, b = ((entry["id"],) for entry in meal["document"]["components"])
+    inner = tart["document"]["components"][0]["id"]
+    return red, tart, meal, a, b, (*a, inner), (*b, inner)
+
+
+def test_a_shared_parent_batch_passes_its_need_on_once(platform):
+    client = platform.register()
+    red, tart, meal, a, b, a_sauce, b_sauce = two_pies(client)
+    once = ("80", "g", "1/5", {"tomatoes": "40", "bay leaf": "1"})
+
+    plan = view(client, meal)
+    assert batches(plan, tart) == {tuple(sorted([a, b])): ("2", "unit", "1", {"flour": "250"})}
+    assert batches(plan, red) == {tuple(sorted([a_sauce, b_sauce])): once}
+
+    plan = preview(client, meal, component_choices=[choice(a, tart, separate=True)])
+    assert batches(plan, tart) == {(p,): ("1", "unit", "1/2", {"flour": "125"}) for p in (a, b)}
+    assert batches(plan, red) == {tuple(sorted([a_sauce, b_sauce])): once}
+
+    plan = preview(client, meal, component_choices=[choice(a_sauce, red, separate=True)])
+    assert batches(plan, tart) == {(p,): ("1", "unit", "1/2", {"flour": "125"}) for p in (a, b)}
+    assert batches(plan, red) == {
+        (p,): ("40", "g", "1/10", {"tomatoes": "20", "bay leaf": "1"}) for p in (a_sauce, b_sauce)}
+
+
+def needs(plan):
+    """The plan's own requirements and every batch input, added by food."""
+    found = {}
+    for item in [*plan["requirements"], *(i for b in plan["batches"] for i in b["inputs"])]:
+        found[item["food"]] = found.get(item["food"], 0) + Fraction(item["amount"]["value"])
+    return found
+
+
+def test_a_promoted_child_expands_like_a_linked_one(platform):
+    client = platform.register()
+    document = lasagna()
+    for index, entry in enumerate(document["ingredients"]):
+        document["ingredients"][index] = {**line(entry["text"], entry["id"]), "group": entry["group"]}
+    parent = recipe(client, document=document)
+    before = needs(view(client, parent))
+
+    _, parent, child = promoted(client, parent)
+    plan = view(client, parent)
+
+    assert needs(plan) == before == {"butter": 100, "tomatoes": 400, "pasta": 250}
+    assert [batch["recipe_id"] for batch in plan["batches"]] == [child["id"]]
+    assert plan["expansion"]["complete"]
+
+
+def test_linked_needs_stay_out_of_stock_and_groceries(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", sauce())
+    meal = recipe(client, "dinner", {"title": "Dinner", "ingredients": [line("250 g pasta", "temp:pasta")],
+                                     "components": [use(red, "200")]})
+    before = rows(platform, "SELECT * FROM stock_balances"), rows(platform, "SELECT * FROM stock_changes")
+
+    plan = saved(client, meal, 0, [])
+    draft = client.post(plan_url(meal) + "/groceries", json={"operation_id": "draft", "version": plan["version"]})
+
+    assert draft.status_code == 201, draft.text
+    assert [r["food"] for r in plan["requirements"]] == ["pasta"]
+    assert [r["food"] for r in plan["stock_check"]["rows"]] == ["pasta"]
+    assert [entry["food"] for entry in draft.json()["lines"]] == ["pasta"]
+    assert [i["food"] for i in plan["batches"][0]["inputs"]] == ["tomatoes", "bay leaf"]
+    assert (rows(platform, "SELECT * FROM stock_balances"), rows(platform, "SELECT * FROM stock_changes")) == before
+
+
+def test_changed_child_blocks_until_approved(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, baked, filling = paths(meal, tart)
+    newer = reyield(client, red, "200")
+    before = stored(platform)
+
+    for plan in (view(client, meal), preview(client, meal)):
+        for path in (left, filling):
+            entry = used(plan, path)
+            assert entry["flags"] == ["changed"] and entry["batch_id"] is None and entry["demand"] is None
+            assert entry["revision_id"] == entry["pinned_revision_id"] == red["revision_id"]
+            assert entry["reviewed"]["output"]["yield"] == {"amount": "400", "unit": "g"}
+            assert entry["current"]["output"]["yield"] == {"amount": "200", "unit": "g"}
+        assert batches(plan, red) == {} and batches(plan, tart) == {(baked,): ("1", "unit", "1", {"flour": "250"})}
+        assert not plan["expansion"]["complete"]
+
+    one = preview(client, meal, component_choices=[choice(left, newer)])
+    assert batches(one, red) == {(left,): ("120", "g", "3/5", {"tomatoes": "120", "bay leaf": "1"})}
+    assert used(one, filling)["flags"] == ["changed"]
+
+    both = preview(client, meal, component_choices=[choice(left, newer), choice(filling, newer)])
+    assert batches(both, red) == {
+        tuple(sorted([left, filling])): ("200", "g", "1", {"tomatoes": "200", "bay leaf": "1"})}
+    assert used(both, left)["flags"] == [] and used(both, left)["revision_id"] == newer["revision_id"]
+
+    later = view(client, meal)
+    assert later["version"] == 0 and later["component_choices"] == [] and batches(later, red) == {}
+    assert stored(platform) == before
+
+
+def test_confirmed_choice_survives_reopen(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, _, filling = paths(meal, tart)
+    newer = reyield(client, red, "200")
+
+    plan = saved(client, meal, 0, [choice(left, newer), choice(filling, newer)])
+
+    expected = [{"path": list(p), "revision_id": newer["revision_id"], "output_id": "", "separate": False,
+                 "selections": {}, "measurement_context": ""} for p in sorted([left, filling])]
+    for entry in expected:
+        entry["output_id"] = red["document"]["outputs"][0]["id"]
+    data = json.loads(rows(platform, "SELECT data FROM cook_plans")[0][0])
+    assert data == {"scale": "1", "selections": {}, "checked": [], "component_choices": expected}
+    for reader in (client, platform.login()):
+        reopened = view(reader, meal)
+        assert reopened["version"] == plan["version"] and reopened["revision_id"] == meal["revision_id"]
+        assert reopened["component_choices"] == expected
+        entry = used(reopened, left)
+        assert (entry["pinned_revision_id"], entry["revision_id"]) == (red["revision_id"], newer["revision_id"])
+        assert entry["demand"] == "120" and entry["flags"] == []
+        assert entry["batch_id"] == used(reopened, filling)["batch_id"] is not None
+        assert batches(reopened, red)[tuple(sorted([left, filling]))][3]["tomatoes"] == "200"
+        assert reopened["batches"] == plan["batches"]
+
+
+def test_child_changes_again_before_plan_save(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, _, filling = paths(meal, tart)
+    r2 = reyield(client, red, "200")
+    working = [choice(left, r2), choice(filling, r2)]
+    assert preview(client, meal, component_choices=working)["expansion"]["complete"]
+    r3 = reyield(client, r2, "100")
+    before = stored(platform)
+
+    response = confirm(client, meal, 0, working)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["paths"] == [list(p) for p in sorted([left, filling])]
+    assert stored(platform) == before
+    again = preview(client, meal, component_choices=working)
+    entry = used(again, left)
+    assert entry["flags"] == ["changed"] and batches(again, red) == {}
+    assert entry["reviewed"]["output"]["yield"]["amount"] == "200"
+    assert entry["current"]["output"]["yield"]["amount"] == "100"
+
+    plan = saved(client, meal, 0, [choice(left, r3), choice(filling, r3)])
+    assert batches(plan, red) == {
+        tuple(sorted([left, filling])): ("200", "g", "2", {"tomatoes": "400", "bay leaf": "1"})}
+
+
+def test_a_confirmed_pin_stays_saveable_after_the_child_moves_on(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, _, filling = paths(meal, tart)
+    r2 = reyield(client, red, "200")
+    working = [choice(left, r2), choice(filling, r2)]
+    first = saved(client, meal, 0, working)
+    reyield(client, r2, "100")
+
+    assert used(view(client, meal), left)["flags"] == ["changed"]
+    second = saved(client, meal, first["version"], operation="checks", checked=[])
+    third = saved(client, meal, second["version"], working, operation="repeat")
+
+    assert second["component_choices"] == third["component_choices"] == first["component_choices"]
+    assert used(third, left)["revision_id"] == r2["revision_id"] and used(third, left)["flags"] == ["changed"]
+
+
+def test_failed_confirmation_leaves_nothing(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, _, filling = paths(meal, tart)
+    newer = reyield(client, red, "200")
+    working = [choice(left, newer), choice(filling, newer)]
+    before = stored(platform)
+
+    with fail_after_write(platform.app.state.engine), pytest.raises(Exception):
+        confirm(client, meal, 0, working)
+
+    assert stored(platform) == before
+    assert saved(client, meal, 0, working)["expansion"]["complete"]
+
+
+def test_review_leaves_parent_and_cooks_unchanged(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", sauce())
+    meal = recipe(client, "dinner", {"title": "Dinner", "ingredients": [line("250 g pasta", "temp:pasta")],
+                                     "components": [use(red, "200")]})
+    path = (meal["document"]["components"][0]["id"],)
+    plan = saved(client, meal, 0, [], operation="plan")
+    body = {"version": plan["version"], "revision_id": plan["revision_id"],
+            "choices": {r["requirement_id"]: [r["choice_id"], r["food_id"]] for r in plan["stock_check"]["rows"]}}
+    reviews = [client.post(f"/api/recipes/{meal['id']}/cook-reviews", json={"operation_id": name, **body})
+               for name in ("finished", "pending")]
+    assert [r.status_code for r in reviews] == [201, 201], reviews[0].text
+    done = client.post("/api/cooks", json={
+        "operation_id": "cooked", "review_id": reviews[0].json()["id"], "deduct": False})
+    assert done.status_code in (200, 201), done.text
+    cooks = rows(platform, "SELECT * FROM cook_records"), rows(platform, "SELECT * FROM cook_reviews")
+    newer = reyield(client, red, "200")
+
+    preview(client, meal, plan["version"], component_choices=[choice(path, newer)])
+    saved(client, meal, plan["version"], [choice(path, newer)])
+
+    assert (rows(platform, "SELECT * FROM cook_records"), rows(platform, "SELECT * FROM cook_reviews")) == cooks
+    assert client.get("/api/recipes/" + meal["id"]).json() == meal
+    old = client.get(f"/api/recipes/{red['id']}/history").json()["revisions"][-1]
+    assert old["id"] == red["revision_id"] and old["document"] == red["document"]
+
+
+def test_omitted_choices_keep_saved_ones_and_old_receipts(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, _, filling = paths(meal, tart)
+    body = {"operation_id": "old", "revision_id": meal["revision_id"], "version": 0, "scale": "1",
+            "selections": {}, "checked": None}
+    first = client.put(plan_url(meal), json=body)
+    assert first.status_code == 200, first.text
+    # The fingerprint a save had before the field existed.
+    fingerprint = hashlib.sha256(encode(["cook_plan.save", meal["id"], {
+        key: value for key, value in body.items() if key != "checked"}]).encode()).hexdigest()
+    assert rows(platform, "SELECT payload_hash FROM operations WHERE operation_id='old'") == [(fingerprint,)]
+    assert client.put(plan_url(meal), json=body).json() == first.json()
+
+    newer = reyield(client, red, "200")
+    chosen = saved(client, meal, first.json()["version"], [choice(left, newer), choice(filling, newer)], "choose")
+    kept = saved(client, meal, chosen["version"], operation="omit", scale="2")
+    assert kept["component_choices"] == chosen["component_choices"]
+    assert batches(kept, red)[tuple(sorted([left, filling]))][3]["tomatoes"] == "400"
+
+    cleared = saved(client, meal, kept["version"], [], "clear")
+    assert cleared["component_choices"] == [] and used(cleared, left)["flags"] == ["changed"]
+    assert "component_choices" not in json.loads(rows(platform, "SELECT data FROM cook_plans")[0][0])
+
+
+def test_lost_confirmation_replays(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, _, filling = paths(meal, tart)
+    r2 = reyield(client, red, "200")
+    working = [choice(left, r2), choice(filling, r2)]
+    first = saved(client, meal, 0, working)
+    saved(client, meal, first["version"], [], "clear")
+    reyield(client, r2, "100")
+
+    replay = saved(client, meal, 0, working)
+    assert replay == {**first, "id": meal["id"]}
+    assert confirm(client, meal, 0, [choice(left, r2)]).status_code == 409
+
+
+def test_discard_and_other_actors_do_not_share_approval(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, _, filling = paths(meal, tart)
+    newer = reyield(client, red, "200")
+    other = platform.register("bob")
+    with platform.app.state.engine.begin() as db:
+        db.exec_driver_sql("""UPDATE users SET household_id =
+            (SELECT household_id FROM users WHERE username='alice') WHERE username='bob'""")
+    plan = saved(client, meal, 0, [choice(left, newer), choice(filling, newer)])
+
+    theirs = view(other, meal)
+    assert theirs["component_choices"] == [] and used(theirs, left)["flags"] == ["changed"]
+    discarded = client.request("DELETE", plan_url(meal), json={"operation_id": "discard", "version": plan["version"]})
+    assert discarded.status_code == 200, discarded.text
+    mine = view(client, meal)
+    assert mine["component_choices"] == [] and used(mine, left)["flags"] == ["changed"]
+
+
+def test_confirmed_revision_blocks_purge(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", sauce())
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200")]})
+    path = (meal["document"]["components"][0]["id"],)
+    url = f"/api/recipes/{red['id']}/dependencies"
+    assert "dependent_cook_plans" not in client.get(url).json()
+    saved(client, meal, 0, [choice(path, red, separate=True)])
+
+    found = client.get(url).json()
+
+    assert found["dependent_cook_plans"] == 1
+    gone = lifecycle(client, red, "archive")
+    refused = client.post(f"/api/recipes/{red['id']}/purge", json={
+        "operation_id": "purge", "base_revision": gone["revision_id"],
+        "confirmation": client.get(url).json()["confirmation"]})
+    assert refused.status_code == 409, refused.text
+
+
+def test_foreign_and_invalid_choices_change_nothing(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, baked, filling = paths(meal, tart)
+    other = platform.register("bob")
+    theirs = recipe(other, "theirs", sauce())
+    their_food = food(other)["id"]
+    tomatoes = requirement(red, "200 g tomatoes")
+    before = stored(platform)
+
+    def selecting(**changes):
+        return choice(left, red, selections={tomatoes[0]: {"choice_id": tomatoes[1], **changes}})
+
+    refused = {
+        422: [[choice(["nope"], red)], [choice([*left, "nope"], red)], [choice(left, red)] * 2,
+              [choice(left, red, output="nope")], [choice(left, red, selections={"nope": {"choice_id": "x"}})],
+              [selecting(choice_id="nope")], [choice((*left, *filling), red)], [choice([], red)],
+              [choice(["x"] * 21, red)], [choice(left, red, measurement_context="x" * 301)]],
+        404: [[choice(left, theirs)], [choice(left, tart)],
+              [selecting(explicit=True, stock_food_id=their_food)]],
+    }
+    for status, cases in refused.items():
+        for case in cases:
+            for response in (confirm(client, meal, 0, case), client.post(plan_url(meal) + "/preview", json={
+                    "revision_id": meal["revision_id"], "version": 0, "component_choices": case})):
+                assert response.status_code == status, (case, response.text)
+    assert other.get(plan_url(meal)).status_code == 404
+    assert confirm(other, meal, 0, []).status_code == 404
+    signed_out = platform.client()
+    assert signed_out.get(plan_url(meal)).status_code == 401
+    assert confirm(signed_out, meal, 0, []).status_code == 401
+    assert signed_out.post(plan_url(meal) + "/preview", json={}).status_code == 401
+    assert stored(platform) == before
+
+
+def test_stale_plan_version_is_refused(platform):
+    client = platform.register()
+    _, _, meal = dinner(client)
+    saved(client, meal, 0, [])
+
+    assert confirm(client, meal, 0, [], "stale").status_code == 409
+
+
+def test_two_devices_confirm_once(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, _, filling = paths(meal, tart)
+    newer = reyield(client, red, "200")
+    working = [choice(left, newer), choice(filling, newer)]
+    second = platform.login()
+
+    a, b = race_writes(platform.app.state.engine,
+                       lambda: confirm(client, meal, 0, working), lambda: confirm(second, meal, 0, working))
+
+    assert [a.status_code, b.status_code] == [200, 200] and a.json() == b.json()
+    assert len(rows(platform, "SELECT * FROM cook_plans")) == 1 and len(choice_events(platform)) == 2
+
+
+def test_confirmation_is_observed_once_per_path(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, _, filling = paths(meal, tart)
+    first = saved(client, meal, 0, [choice(left, red), choice(filling, red)], "defaults")
+    assert choice_events(platform) == []
+    newer = reyield(client, red, "200")
+    preview(client, meal, first["version"], component_choices=[choice(left, newer)])
+    assert choice_events(platform) == []
+
+    working = [choice(left, newer), choice(filling, red)]
+    second = saved(client, meal, first["version"], working, "approve")
+    saved(client, meal, first["version"], working, "approve")
+    third = saved(client, meal, second["version"], working, "again")
+    saved(client, meal, third["version"], [], "clear")
+
+    events = choice_events(platform)
+    assert [(e["action"], e["choice"], e["source"], e["revision"]) for e in events] == [
+        ("cook.component", "deliberate", meal["id"], meal["revision_id"])] * 2
+    assert [json.loads(e["context"]["path"]) for e in events] == [list(left)] * 2
+    assert json.loads(events[0]["result"])["revision_id"] == newer["revision_id"]
+    assert events[1]["result"] == "default"
+
+
+def test_confirmed_choices_survive_restart_and_staged_restore(tmp_path):
+    source = tmp_path / "platform.sqlite"
+    with installation(source) as first:
+        client = first.register()
+        red, tart, meal = dinner(client)
+        left, _, filling = paths(meal, tart)
+        newer = reyield(client, red, "200")
+        plan = saved(client, meal, 0, [choice(left, newer), choice(filling, newer)])
+    target = tmp_path / "restored.sqlite"
+    restore_backup(source, target)
+    for path in (source, target):
+        with installation(path) as again:
+            reopened = view(again.login(), meal)
+            assert reopened["component_choices"] == plan["component_choices"]
+            assert reopened["batches"] == plan["batches"]
+            assert len(rows(again, "SELECT * FROM cook_plans")) == 1
+
+
+def test_unlinked_and_unknown_yields_stay_unresolved(platform):
+    client = platform.register()
+    unknown = sauce()
+    del unknown["outputs"][0]["yield"]
+    vague = recipe(client, "vague", unknown)
+    red = recipe(client, "sauce", sauce())
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(vague, "100", identity="temp:vague"), {"id": "temp:loose", "label": "Loose", "amount": "1", "unit": "g"},
+        use(red, "100", identity="temp:zero")]})
+    no_yield, loose, zero = ((entry["id"],) for entry in meal["document"]["components"])
+    # A save refuses a zero yield, so only SQL can leave one behind.
+    document = deepcopy(red["document"])
+    document["outputs"][0]["yield"]["amount"] = "0"
+    with platform.app.state.engine.begin() as db:
+        db.exec_driver_sql("DROP TRIGGER immutable_revision_update")
+        db.exec_driver_sql("UPDATE revisions SET document=? WHERE id=?", (json.dumps(document), red["revision_id"]))
+
+    plan = view(client, meal)
+
+    assert [used(plan, p)["flags"] for p in (no_yield, loose, zero)] == [
+        ["unknown_yield"], ["unlinked"], ["unknown_yield"]]
+    assert plan["batches"] == [] and not plan["expansion"]["complete"]
+    assert all(used(plan, p)["demand"] is None and used(plan, p)["batch_id"] is None for p in (no_yield, loose, zero))
+
+
+def mixed(client, unit="ml", yield_unit="g", food_id=None):
+    """200 g of sauce and a second use measured in another unit."""
+    document = sauce()
+    document["outputs"][0]["yield"]["unit"] = yield_unit
+    if food_id:
+        document["outputs"][0]["food_id"] = food_id
+    red = recipe(client, "sauce", document)
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(red, "120", yield_unit, identity="temp:a"), use(red, "80", unit, identity="temp:b")]})
+    a, b = ((entry["id"],) for entry in meal["document"]["components"])
+    return red, meal, a, b
+
+
+def evidence(client, item, operation="evidence", basis="consumption", source="1", target="1.05", context="warm"):
+    response = client.post("/api/measurements/evidence", json={
+        "operation_id": operation, "food": item["name"], "food_id": item["id"], "basis": basis,
+        "from_amount": {"value": source, "unit": "ml"}, "to_amount": {"value": target, "unit": "g"},
+        "convention": "us_customary", "context": context, "source": "kitchen scale",
+        "certainty": "exact", "provenance": "measured"})
+    assert response.status_code == 200, response.text
+
+
+def test_incompatible_units_block_the_batch(platform):
+    client = platform.register()
+    item = food(client, "Fixture sauce")
+    red, meal, a, b = mixed(client, food_id=item["id"])
+
+    plan = view(client, meal)
+
+    assert used(plan, b)["flags"] == ["incompatible"] and used(plan, b)["demand"] is None
+    assert used(plan, a)["flags"] == [] and used(plan, a)["demand"] == "120"
+    batch = plan["batches"][0]
+    assert batch["batch_id"] == used(plan, a)["batch_id"] == used(plan, b)["batch_id"]
+    assert (batch["problem"], batch["total"], batch["scale"], batch["inputs"]) == ("incompatible", None, None, [])
+    assert not plan["expansion"]["complete"]
+    # A substitution factor on a child ingredient never converts the sum.
+    tomatoes = scaled(red, "200 g tomatoes", "normal", substitute="passata", substitution_factor="2", explicit=True)
+    plan = preview(client, meal, component_choices=[choice(p, red, selections=tomatoes) for p in (a, b)])
+    assert plan["batches"][0]["problem"] == "incompatible"
+    # Separating the use that cannot convert releases the other.
+    plan = preview(client, meal, component_choices=[choice(b, red, separate=True)])
+    assert batches(plan, red)[(a,)][2] == "3/10" and batches(plan, red)[(b,)][0] is None
+
+
+@pytest.mark.parametrize("unit, yield_unit", [("g", "ml"), ("ml", "g")])
+def test_one_way_evidence_is_not_reversed(platform, unit, yield_unit):
+    client = platform.register()
+    item = food(client, "Fixture sauce")
+    evidence(client, item, basis="usable", source="1000", target="900")
+    red, meal, a, b = mixed(client, unit, yield_unit, item["id"])
+
+    plan = preview(client, meal, component_choices=[choice(b, red, measurement_context="warm")])
+
+    assert used(plan, b)["flags"] == ["incompatible"] and plan["batches"][0]["total"] is None
+
+
+def test_approving_a_revision_without_compatible_units_stays_unresolved(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", sauce())
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200")]})
+    path = (meal["document"]["components"][0]["id"],)
+    newer = reyield(client, red, "200", "ml")
+
+    plan = preview(client, meal, component_choices=[choice(path, newer)])
+
+    assert used(plan, path)["flags"] == ["incompatible"]
+    assert plan["batches"][0]["problem"] == "incompatible" and plan["batches"][0]["inputs"] == []
+
+
+def test_measured_evidence_converts_a_demand(platform):
+    client = platform.register()
+    item = food(client, "Fixture sauce")
+    evidence(client, item)
+    red, meal, a, b = mixed(client, food_id=item["id"])
+    assert view(client, meal)["batches"][0]["problem"] == "incompatible"
+
+    plan = preview(client, meal, component_choices=[choice(b, red, measurement_context="warm")])
+
+    assert used(plan, b)["demand"] == "84" and used(plan, b)["flags"] == []
+    assert batches(plan, red) == {tuple(sorted([a, b])): ("204", "g", "51/100", {"tomatoes": "102", "bay leaf": "1"})}
+
+
+def test_archived_child_is_readable_but_cannot_expand(platform):
+    client = platform.register()
+    red, tart, meal = dinner(client)
+    left, baked, filling = paths(meal, tart)
+    original = view(client, meal)
+    lifecycle(client, red, "archive")
+
+    plan = view(client, meal)
+
+    for path in (left, filling):
+        entry = used(plan, path)
+        assert entry["flags"] == ["archived"] and entry["batch_id"] is None
+        assert entry["reviewed"]["output"] == red["document"]["outputs"][0]
+    review = client.post("/api/components/review", json={"components": [meal["document"]["components"][0]]})
+    assert review.json()[0]["reviewed"]["steps"] == ["Stir until smooth."]
+    assert batches(plan, red) == {} and batches(plan, tart) == {(baked,): ("1", "unit", "1", {"flour": "250"})}
+
+    lifecycle(client, red, "unarchive")
+    restored = view(client, meal)
+    assert restored["batches"] == original["batches"]
+    assert used(restored, left)["revision_id"] == red["revision_id"]
+
+
+def test_scale_problems_cycles_and_limits_leave_the_plan_open(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", sauce())
+    document = sauce()
+    document["engineering"]["totals"].append({"ingredient_id": "temp:tomatoes", "quantity": "200", "unit": "g"})
+    document["engineering"]["actions"][0]["inputs"][0].update(quantity="150", scale_mode="fixed")
+    document["engineering"]["actions"][0]["inputs"].append(
+        {"source": "ingredient", "source_id": "temp:tomatoes", "remainder": True})
+    stuck = recipe(client, "stuck", document)
+    meal = recipe(client, "dinner", {"title": "Dinner", "ingredients": [line("250 g pasta", "temp:pasta")],
+                                     "components": [use(stuck, "200", identity="temp:stuck"),
+                                                    use(red, "500000", identity="temp:huge")]})
+
+    plan = saved(client, meal, 0, [])
+
+    assert sorted(b["problem"] for b in plan["batches"]) == ["scale_conflict", "scale_limit"]
+    assert all(b["inputs"] == [] for b in plan["batches"])
+    assert [r["food"] for r in plan["requirements"]] == ["pasta"] and not plan["expansion"]["complete"]
+
+
+def test_a_path_back_to_an_ancestor_is_not_expanded(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", sauce())
+    meal = recipe(client, "dinner", {"title": "Dinner", "outputs": [
+        {"label": "Dinner", "yield": {"amount": "1", "unit": "unit"}}], "components": [use(red, "200")]})
+    path = (meal["document"]["components"][0]["id"],)
+    saved(client, meal, 0, [])
+
+    def drop(document):
+        del document["components"]
+    bare = edit(client, meal, "drop", drop)
+
+    def back(document):
+        document["components"] = [use(bare, "1", "unit")]
+    looping = edit(client, red, "back", back)
+    inner = (*path, looping["document"]["components"][0]["id"])
+
+    plan = preview(client, meal, view(client, meal)["version"], component_choices=[choice(path, looping)])
+
+    assert used(plan, inner)["flags"] == ["cycle"] and used(plan, inner)["batch_id"] is None
+    assert [b["recipe_id"] for b in plan["batches"]] == [red["id"]]
+
+
+@pytest.mark.parametrize("shape", ["paths", "depth"])
+def test_a_plan_over_the_limit_opens_without_batches(platform, shape):
+    client = platform.register()
+    child = recipe(client, "leaf", sauce())
+    if shape == "paths":
+        child = recipe(client, "middle", {"title": "Middle", "outputs": [
+            {"label": "Middle", "yield": {"amount": "1", "unit": "unit"}}],
+            "components": [use(child, "1", identity=f"temp:{n}") for n in range(10)]})
+        parts = [use(child, "1", "unit", identity=f"temp:{n}") for n in range(100)]
+    else:
+        for level in range(20):
+            unit = "g" if level == 0 else "unit"
+            child = recipe(client, f"level-{level}", {"title": "Level", "outputs": [
+                {"label": "Level", "yield": {"amount": "1", "unit": "unit"}}],
+                "components": [use(child, "1", unit)]})
+        parts = [use(child, "1", "unit")]
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": parts})
+
+    plan = view(client, meal)
+
+    assert plan["expansion"] == {"complete": False, "problem": "too_many_paths"}
+    assert plan["uses"] == [] and plan["batches"] == []
+    assert saved(client, meal, 0, [])["expansion"]["problem"] == "too_many_paths"
+
+
+def test_a_chain_at_the_depth_limit_expands_cheaply(platform):
+    client = platform.register()
+    child = recipe(client, "level-0", {"title": "Level", "outputs": [
+        {"label": "Level", "yield": {"amount": "1", "unit": "unit"}}]})
+    for level in range(1, 20):
+        child = recipe(client, f"level-{level}", {"title": "Level", "outputs": [
+            {"label": "Level", "yield": {"amount": "1", "unit": "unit"}}],
+            "components": [use(child, "1", "unit")]})
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(child, "1", "unit")]})
+
+    tracemalloc.start()
+    try:
+        plan = view(client, meal)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert plan["expansion"] == {"complete": True, "problem": None} and len(plan["batches"]) == 20
+    # Grouping keys that carried their children's text doubled at every level.
+    assert peak < 4_000_000, peak
+
+
+def test_a_recipe_without_links_has_an_empty_expansion(platform):
+    client = platform.register()
+    plain = recipe(client, "plain", {"title": "Plain"})
+
+    plan = view(client, plain)
+
+    assert (plan["component_choices"], plan["uses"], plan["batches"]) == ([], [], [])
+    assert plan["expansion"] == {"complete": True, "problem": None}

@@ -50,7 +50,7 @@ class Handler:
     apply: Callable
 
 
-# Owner kind to handler. P22A2, P23A2 and E03A3 each add their own.
+# Owner kind to handler. `food_resolution` adds its own. P23A2 and E03A3 will add theirs.
 HANDLERS: dict[str, Handler] = {}
 
 

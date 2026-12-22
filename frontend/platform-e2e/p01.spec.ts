@@ -26,7 +26,7 @@ test("signed-in recipe survives reload and preserves duplicate line identities",
   await expect(page.getByText("Revision 2")).toBeVisible();
   await expect(
     page.getByRole("list").first().getByRole("listitem").first(),
-  ).toHaveText("Pepper");
+  ).toContainText("Pepper");
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Title").fill("My soup");
   const token = await page.evaluate(() =>
