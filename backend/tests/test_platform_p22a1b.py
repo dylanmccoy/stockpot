@@ -533,10 +533,8 @@ def test_queue_refusal_is_final(bench, queue):
     assert [method for method, _ in queue.requests] == ["POST"]
 
 
-def cancel_during(bench, failure):
+def cancel_during(bench, job, worker, failure):
     """Cancel while a submission that will end in `failure` is still out."""
-    job, worker = bench.start(), bench.worker()
-
     def submit(*_):
         bench.cancel(job)
         raise failure
@@ -544,14 +542,14 @@ def cancel_during(bench, failure):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(queue_client, "submit", submit)
         bench.drain(worker)
-    return job, worker
 
 
 @pytest.mark.parametrize("failure, problem, calls", [
     (queue_client.NotSent("down"), None, 0), (queue_client.Rejected("no"), None, 1),
     (queue_client.Uncertain("lost"), "remote_unconfirmed", 1)])
 def test_cancelled_send_ends_cancelled(bench, queue, failure, problem, calls):
-    job, worker = cancel_during(bench, failure)
+    job, worker = bench.start(), bench.worker()
+    cancel_during(bench, job, worker, failure)
     assert (bench.state(job), bench.job(job)["calls"]) == (("cancelled", problem), calls)
     bench.drain(worker, 3)
     assert queue.requests == []
@@ -570,7 +568,19 @@ def test_cancel_after_a_retry_keeps_the_doubt_visible(bench, queue):
     bench.drain(worker)
     bench.retry(job)
     bench.cancel(job)  # nothing new was sent, but the first submission may still run
-    assert bench.state(job) == ("cancelled", "remote_unconfirmed")
+    assert bench.state(job) == ("cancelled", "uncertain_submission")
+
+
+@pytest.mark.parametrize("failure, calls", [(queue_client.NotSent("down"), 1), (queue_client.Rejected("no"), 2)])
+def test_cancel_during_a_retry_keeps_the_doubt_visible(bench, queue, failure, calls):
+    job, worker = bench.start(), bench.worker()
+    queue.lose_acknowledgement = True
+    bench.drain(worker)
+    bench.retry(job)
+    cancel_during(bench, job, worker, failure)
+    assert (bench.state(job), bench.job(job)["calls"]) == (("cancelled", "uncertain_submission"), calls)
+    bench.drain(worker, 3)
+    assert len(queue.requests) == 1
 
 
 def test_cancel_during_submit_uses_the_returned_id(bench, queue):

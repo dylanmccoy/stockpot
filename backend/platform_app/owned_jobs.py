@@ -251,13 +251,21 @@ def acknowledge(conn, *, household_id, token, remote_id, now, next_due=None):
         WHERE id = :id"""), {"remote": remote_id, "due": later, "now": now, "id": row["id"]})
 
 
+def _earlier_doubt(calls):
+    """The problem of a cancelled attempt that holds nothing new at the queue, given its earlier calls.
+
+    Only a lost acknowledgement leaves a counted call behind, and that submission may still be running.
+    """
+    return "uncertain_submission" if calls else None
+
+
 def not_sent(conn, *, household_id, token, now, next_due):
     """Nothing reached the queue. Give the call back and try again later, or finish a cancelled send."""
     row = _live(conn, token, now, household_id)
     if row["state"] != "sending":
         raise StaleClaim("Only a submission in flight can be returned.")
     if row["cancel_requested"]:
-        _finish(conn, row, "cancelled", None, now, unsent=True)
+        _finish(conn, row, "cancelled", _earlier_doubt(row["calls"] - 1), now, unsent=True)
         return
     conn.execute(text("""UPDATE owned_jobs SET state = 'queued', problem = 'queue_unreachable', calls = calls - 1,
         backoff = backoff + 1, next_due = :due, claim_token = NULL, claim_expires = NULL, updated_at = :now
@@ -356,13 +364,13 @@ def record_cancelled(conn, *, household_id, token, now, problem="remote_cancelle
     """End an attempt whose cancellation was requested. A final state, also for a superseded attempt.
 
     `problem` says how it ended: `remote_cancelled` when the queue confirmed it, `remote_unconfirmed`
-    when the queue would not, `finished_after_cancel` when the remote job ended first, None when the
-    queue refused the submission and holds nothing.
+    when the queue would not, `finished_after_cancel` when the remote job ended first. None means the
+    queue refused this submission, which leaves only the doubt about an earlier one.
     """
     row = _live(conn, token, now, household_id)
     if row["state"] not in ("sending", "submitted") or not row["cancel_requested"]:
         raise StaleClaim("Only a requested cancellation can be recorded.")
-    _finish(conn, row, "cancelled", problem, now)
+    _finish(conn, row, "cancelled", problem or _earlier_doubt(row["calls"] - 1), now)
 
 
 def record_failed(conn, *, household_id, token, now, detail, problem="remote_failed", unsent=False):
@@ -407,11 +415,10 @@ def cancel(conn, *, household_id, job_id, now):
     if row is None:
         raise NotFound("No such job.")
     if row["state"] in ("queued", "uncertain", "needs_attention"):
-        # A call counted here had a lost acknowledgement, even after a retry was asked for. It may still run.
         conn.execute(text("""UPDATE owned_jobs SET state = 'cancelled', cancel_requested = 1,
-            problem = CASE WHEN calls > 0 THEN 'remote_unconfirmed' ELSE problem END,
+            problem = CASE WHEN state = 'uncertain' THEN 'remote_unconfirmed' ELSE COALESCE(:doubt, problem) END,
             claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
-                     {"now": now, "id": job_id})
+                     {"doubt": _earlier_doubt(row["calls"]), "now": now, "id": job_id})
     elif row["state"] in ("sending", "submitted"):
         conn.execute(text("""UPDATE owned_jobs SET cancel_requested = 1, next_due = :now, backoff = 0,
             updated_at = :now WHERE id = :id"""), {"now": now, "id": job_id})
