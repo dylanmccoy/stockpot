@@ -1,0 +1,93 @@
+# API conventions
+
+[Plan](README.md) · [Glossary](../../CONTEXT.md) · [Implementation guide](implementation.md) · [Google AIPs](https://google.aip.dev/general)
+
+New platform routes follow these rules. They adapt Google's API Improvement Proposals (AIPs) to a JSON API with one client.
+Change an existing route only in a PR made for that purpose, with its frontend caller and tests.
+
+## Rules
+
+### Names
+
+Based on [AIP-190](https://google.aip.dev/190) and [AIP-140](https://google.aip.dev/140).
+
+- Use the [glossary](../../CONTEXT.md) term in routes, fields and messages.
+- Use one name per concept and one concept per name.
+
+### Errors
+
+Based on [AIP-193](https://google.aip.dev/193).
+
+- Return `detail` as an object with a `code` and a `message`, plus any values the client needs.
+- Write `code` in lower snake case and never change it once shipped. The wording of `message` can change.
+- The client checks `code` or the HTTP status, never the text of `message`.
+
+```json
+{"detail": {"code": "recipe_changed", "message": "Recipe changed", "current_revision": "…"}}
+```
+
+### Stale edits
+
+Based on [AIP-154](https://google.aip.dev/154). Send what the edit started from. If it is no longer current, return 409 with the current value.
+
+| Started from | Request field | Returned on 409 |
+| --- | --- | --- |
+| A recipe revision | `base_revision` | `current_revision` |
+| An import draft | `draft_id` | `current_draft_id` |
+| Any other versioned record | `version` | `version` |
+| A preview the user confirmed | `preview_digest` | None. The user previews again |
+
+When one request covers a second record, prefix its field with that record's name, as in `default_version`.
+
+### Approvals and states
+
+Based on [AIP-136](https://google.aip.dev/136) and [AIP-216](https://google.aip.dev/216).
+
+- Give each decision its own route: `POST …/approve`, `…/reject` or `…/cancel`.
+- Call a stored record's place in its lifecycle `state`. Only these action routes and background work change it, never a general edit.
+- Keep `status` for a computed answer, such as whether an amount is exact or estimated.
+
+### Lists
+
+Based on [AIP-158](https://google.aip.dev/158).
+
+- Return an object with a named list, such as `{"recipes": [...]}`, never a bare array.
+- If the server caps a list, say so in the reply. Add paging when a list needs it.
+
+### Retried writes
+
+Based on [AIP-155](https://google.aip.dev/155).
+
+- Send the idempotency key as `operation_id` in the body.
+- When the body is raw bytes, as in an upload, send it in the `X-Operation-Key` header.
+
+## Where we differ from Google
+
+| Google's rule | Ours | Why |
+| --- | --- | --- |
+| Error code in `reason`, upper case | `code`, lower case | `reason` already holds free text, and evaluation errors already use `code` |
+| `request_id` | `operation_id` | Same behavior, already on almost every write |
+| `etag` | `base_revision` or `version` | Names what the edit started from |
+| `/recipes/{id}:archive` | `/recipes/{id}/archive` | No benefit for one client |
+| Full resource names such as `recipes/123` | Plain IDs | No benefit for one client |
+| Times end in `_time` | Times end in `_at` | Already consistent |
+| 403 for a record the user cannot see | 404 | Hides that another household's record exists |
+| 400 for invalid input | 422 | FastAPI's default |
+| Version in the path | None | The only client ships with the API |
+
+Revisit the version rule before anything outside this repository calls the API.
+
+## Existing routes that differ
+
+| Where | Now | Rule |
+| --- | --- | --- |
+| Error replies | No `code`, and many send `detail` as plain text. The client compares the text "Recipe changed" | [Errors](#errors) |
+| Import routes | `revision` holds an import draft ID | [Stale edits](#stale-edits) |
+| Stock changes and package counts | `expected_version`, `expected_default_version` | [Stale edits](#stale-edits) |
+| Stock settings, permanent removal, import regeneration | `preview_token`, `confirmation`, `input_digest` | [Stale edits](#stale-edits) |
+| `/conversions/{id}/decision` | One route with the decision in the body | [Approvals and states](#approvals-and-states) |
+| Foods | Lifecycle called `status` | [Approvals and states](#approvals-and-states) |
+| Most lists, including recipes, meals and groceries | Bare arrays | [Lists](#lists) |
+| Evaluation runs | Stops at 50 without saying so | [Lists](#lists) |
+| Starting an import | Key sent as `X-Import-Key` | [Retried writes](#retried-writes) |
+| Deleting an import | Key sent as a header with no upload | [Retried writes](#retried-writes) |
