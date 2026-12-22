@@ -18,7 +18,7 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
 }) {
   const [meals, setMeals] = useState<MealSummary[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const { works, stored } = useSyncExternalStore(drafts.subscribe, drafts.mealDrafts);
+  const { works, stored, saves } = useSyncExternalStore(drafts.subscribe, drafts.mealDrafts);
   const [openKey, setOpenKey] = useState(() => {
     const kept = drafts.oneOff();
     return kept && (kept.saving || drafts.isUnsaved(kept)) ? kept.key : undefined;
@@ -61,9 +61,15 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
   }
   useEffect(() => {
     mounted.current = true;
-    void load().catch(e => fail(e));
     return () => { mounted.current = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
+  const seen = useRef(saves);
+  // Whichever screen sent it, an acknowledged save can change the list.
+  useEffect(() => {
+    const after = saves !== seen.current;
+    seen.current = saves;
+    void load().catch(e => fail(e, after ? () => setError("The meal was saved, but the list could not reload.") : setError));
+  }, [saves]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Shows a meal from the start, or the list. */
   function show(key?: string) {
@@ -158,7 +164,6 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
       show(openKey);
       setMessage("Meal saved.");
     }
-    await load().catch(e => fail(e, () => setError("The meal was saved, but the list could not reload.")));
   }
   async function open(id: string) {
     const key = await drafts.open(id);

@@ -21,7 +21,9 @@ export type Work = {
   /** Why the last save failed. Kept here so it is still shown after leaving. */
   problem: string;
 };
-type State = { owner: string | null; works: Work[]; stored: boolean };
+type State = { owner: string | null; works: Work[]; stored: boolean;
+  /** Counts acknowledged saves, so whichever list is showing can reload. */
+  saves: number };
 
 const blank: MealPlan = { name: "", multiplier: "1", dishes: [] };
 const same = (a: MealPlan, b: MealPlan) => JSON.stringify(planOf(a)) === JSON.stringify(planOf(b));
@@ -39,18 +41,18 @@ export function forgetMealDrafts() { state = null; listeners.forEach(tell => tel
 export function subscribe(tell: () => void) { listeners.add(tell); return () => { listeners.delete(tell); }; }
 export function mealDrafts(): State {
   const owner = tokenNow();
-  if (state?.owner !== owner) state = { owner, stored: true,
+  if (state?.owner !== owner) state = { owner, stored: true, saves: 0,
     works: readPrivateDraft<Work[]>("meals", "all", owner)?.value ?? [] };
   return state!;
 }
 
 /** The only writer. Tab storage ends up holding exactly this, or nothing. */
 function set(works: Work[]) {
-  const { owner } = mealDrafts();
+  const { owner, saves } = mealDrafts();
   const kept = works.filter(isUnsaved).map(w => ({ ...w, saving: false, newer: null, problem: "" }));
   const stored = !kept.length || writePrivateDraft("meals", "all", owner, kept);
   if (!kept.length || !stored) removePrivateDraft("meals", "all");
-  state = { owner, works, stored };
+  state = { owner, works, stored, saves };
   listeners.forEach(tell => tell());
 }
 const find = (key: string) => mealDrafts().works.find(w => w.key === key);
@@ -101,6 +103,7 @@ async function deliver(key: string, aside = false) {
   }
   const work = find(key);
   if (!work) return;
+  state = { ...mealDrafts(), saves: mealDrafts().saves + 1 };
   if (aside) return patch(key, { sent: null });
   const other = mealDrafts().works.find(w => w.key !== key && w.base?.id === result.id);
   if (other && isUnsaved(other)) {

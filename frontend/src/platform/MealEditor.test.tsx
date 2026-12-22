@@ -963,3 +963,16 @@ test("a meal saved while the list is showing appears on it", async () => {
   await wait(100);
   expect(screen.getByRole("button", { name: /^Supper/ })).toBeVisible();
 });
+
+test("a save that lands after leaving and returning reaches the list", async () => {
+  const first = await supper();
+  const release = holdCreate();
+  await click(first, "Save meal");
+  first.unmount();
+  const second = mount();
+  await screen.findByLabelText("Meal name");
+  await click(second, "All meals");
+  await wait();
+  await release();
+  expect(screen.getByRole("button", { name: /^Supper/ })).toBeVisible();
+});
