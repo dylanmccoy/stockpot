@@ -966,13 +966,25 @@ test("a meal saved while the list is showing appears on it", async () => {
 
 test("a save that lands after leaving and returning reaches the list", async () => {
   const first = await supper();
-  const release = holdCreate();
+  let release = () => {};
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  vi.mocked(request).mockImplementation((async (
+    path: string,
+    method?: string,
+    body?: unknown,
+  ) => {
+    if (path === "/meals" && method === "POST") await gate;
+    return fake(path, method, body);
+  }) as typeof request);
   await click(first, "Save meal");
   first.unmount();
   const second = mount();
   await screen.findByLabelText("Meal name");
   await click(second, "All meals");
   await wait();
-  await release();
+  await act(async () => release());
+  await wait(100);
   expect(screen.getByRole("button", { name: /^Supper/ })).toBeVisible();
 });
