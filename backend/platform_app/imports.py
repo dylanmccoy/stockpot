@@ -163,6 +163,25 @@ def fresh_copy(document):
     return copied
 
 
+def normalized_candidate(candidate):
+    return normalize(Document.model_validate(promote_group_labels(candidate["document"])), None)
+
+
+def add_import(connection, actor, source_id, document, evidence):
+    """Another review draft over retained source bytes, with its own extraction run."""
+    import_id, revision, run_id, timestamp = uid(), uid(), uid(), now().isoformat()
+    execute(connection, """INSERT INTO imports (id, household_id, source_id, state)
+        VALUES (:id, :household, :source, 'review')""", id=import_id,
+        household=actor["household_id"], source=source_id)
+    execute(connection, """INSERT INTO import_drafts VALUES
+        (:id, :import, NULL, :doc, :actor, :time, 'extraction')""",
+        id=revision, **{"import": import_id}, doc=encode(document), actor=actor["id"], time=timestamp)
+    execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=import_id)
+    execute(connection, "INSERT INTO import_runs VALUES (:id, :import, :version, :evidence)",
+            id=run_id, **{"import": import_id}, version=evidence["version"], evidence=encode(evidence))
+    return import_id, revision, run_id
+
+
 def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None, inference=None,
             refresh_of=None, selected=0):
     if not raw or len(raw) > MAX_BYTES:
@@ -359,25 +378,16 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
         source = one(connection, "SELECT source_id FROM imports WHERE id = :id", id=import_id)
         existing = one(connection, """SELECT i.id FROM imports i JOIN import_runs r ON r.import_id = i.id
             WHERE i.source_id = :source AND i.household_id = :household
-            AND json_extract(r.evidence, '$.selected') = :selected ORDER BY i.rowid LIMIT 1""",
+            AND json_extract(r.evidence, '$.selected') = :selected
+            AND json_extract(r.evidence, '$.regeneration') IS NULL ORDER BY i.rowid LIMIT 1""",
             source=source["source_id"], household=actor["household_id"], selected=payload.index)
         if existing:
             return read_import(connection, actor, existing["id"])
-        new_id, revision, timestamp = uid(), uid(), now().isoformat()
-        selected = {**evidence, "selected": payload.index}
-        document = normalize(
-            Document.model_validate(promote_group_labels(candidates[payload.index]["document"])),
-            None,
-        )
-        execute(connection, """INSERT INTO imports (id, household_id, source_id, state)
-            VALUES (:id, :household, :source, 'review')""", id=new_id,
-            household=actor["household_id"], source=source["source_id"])
-        execute(connection, """INSERT INTO import_drafts VALUES
-            (:id, :import, NULL, :doc, :actor, :time, 'extraction')""",
-            id=revision, **{"import": new_id}, doc=encode(document), actor=actor["id"], time=timestamp)
-        execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=new_id)
-        execute(connection, "INSERT INTO import_runs VALUES (:id, :import, :version, :evidence)",
-                id=uid(), **{"import": new_id}, version=selected["version"], evidence=encode(selected))
+        # A different card of a regeneration is an ordinary import with none of its links.
+        dropped = ("regeneration", "refresh_of") if "regeneration" in evidence else ()
+        selected = {**{k: v for k, v in evidence.items() if k not in dropped}, "selected": payload.index}
+        document = normalized_candidate(candidates[payload.index])
+        new_id, _, _ = add_import(connection, actor, source["source_id"], document, selected)
         queue_new_import(connection, actor, new_id, inference)
         return read_import(connection, actor, new_id)
     receipt = operation(engine, actor, payload.operation_id,

@@ -1,0 +1,35 @@
+{
+  "version": "selection-card-v1",
+  "cases": [
+    {
+      "name": "single-decision-retry",
+      "spans": ["Glaze", "Ingredients", "20 g sugar", "1 egg", "Steps", "Whisk"],
+      "fields": ["steps"],
+      "kept": {"title": [0], "ingredients": [2, 3]},
+      "response": {"recipes": [{"steps": [5]}]},
+      "expected": {"outcome": "selected", "ingredients": [2, 3], "steps": [5]}
+    },
+    {
+      "name": "retry-names-a-kept-line",
+      "spans": ["Glaze", "Ingredients", "20 g sugar", "1 egg", "Steps", "Whisk"],
+      "fields": ["steps"],
+      "kept": {"title": [0], "ingredients": [2, 3]},
+      "response": {"recipes": [{"steps": [2]}]},
+      "expected": {"outcome": "rejected", "ingredients": [2, 3], "steps": []}
+    },
+    {
+      "name": "card-abstains",
+      "spans": ["Glaze", "Keeps two days."],
+      "fields": ["title", "ingredients", "steps"],
+      "response": {"recipes": []},
+      "expected": {"outcome": "abstained", "ingredients": [], "steps": []}
+    },
+    {
+      "name": "card-invented-line",
+      "spans": ["Glaze", "20 g sugar", "Whisk"],
+      "fields": ["title", "ingredients", "steps"],
+      "response": {"recipes": [{"title": 0, "ingredients": [1, 9], "steps": [2]}]},
+      "expected": {"outcome": "rejected", "ingredients": [], "steps": [2]}
+    }
+  ]
+}

@@ -35,7 +35,8 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `import_drafts` | — | `imports.py` | Immutable parented document and actor |
 | `import_runs` | — | `imports.py` | Versioned extraction evidence |
 | `import_operations` | — | `imports.py` | Capture and review receipts |
-| `import_stages` | `import_stages_due`, `import_stages_import` | `stage_schema.py` | Selection and notes attempts, lease and external_id |
+| `import_stages` | `import_stages_due`, `import_stages_import`, `import_stages_budget` | `stage_schema.py` | Selection and notes attempts, lease, external_id, frozen scope, decisions and active time |
+| `import_stage_grants` | — | `stage_schema.py` | One row per confirmed extension. Raises one limit for one original import and task |
 | `prompt_exchanges` | — | `prompt_exchange.py` | Actor, base, prompt digest, draft and applied revision |
 | `owned_jobs` | `owned_jobs_due`, `owned_jobs_owner` | `owned_jobs.py` | Owner attempts and provider acknowledgement |
 | `owned_job_grants` | — | `owned_jobs.py` | One row per continuation, keyed by household and operation. Raises one limit for one owner and task |

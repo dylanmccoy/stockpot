@@ -18,7 +18,7 @@ from threading import Event
 
 from platform_app import conversion_generate  # noqa: F401  registers the graph-conversion handler
 from platform_app import food_resolution  # noqa: F401  registers the food-rank handler
-from platform_app import owner_work, queue_client, selection, stages
+from platform_app import import_decisions, import_limits, owner_work, queue_client, selection, stages
 from platform_app.database import IncompatibleDatabase, one, open_database, read_transaction, write_transaction
 from platform_app.persistence import encode, execute, uid
 
@@ -109,11 +109,10 @@ class Worker:
                 kind, work = "cancel", None
             else:
                 kind = "submit"
-                reason = stages.limit_reason(connection, stage["household_id"], stage["import_id"], stage["task"],
-                                             new_attempt=False)
+                reason = stages.limit_reason(connection, stage)
                 if reason:
                     self._finish(connection, stage, "needs_attention", problem="limit_reached",
-                                 detail=f"Inference limit reached: {reason}. Continue to allow more.")
+                                 detail=stages.limit_message(reason))
                     return None
                 try:
                     work = self._request(connection, stage)
@@ -135,36 +134,37 @@ class Worker:
             self._update(connection, stage["id"], **values)
         return kind, stage, work
 
-    def _spans(self, connection, stage):
+    def _evidence(self, connection, stage):
         row = one(connection, "SELECT evidence FROM import_runs WHERE import_id = :import",
                   **{"import": stage["import_id"]})
-        return json.loads(row["evidence"])["spans"] if row else []
+        return json.loads(row["evidence"]) if row else {"spans": []}
 
     def _request(self, connection, stage):
         task = stage["task"]
         if task not in (selection.TASK, selection.NOTES_TASK):
             return None
-        requested = json.loads(stage["requested"])
-        spans = self._spans(connection, stage)
-        if task == selection.NOTES_TASK:
-            build = selection.notes_messages
-        else:
-            build = selection.messages
-            selection.require_sendable(spans)
-            if requested.get("context_level", 0) == 0:
-                spans = selection.narrow(spans)
-        return queue_client.submission(
-            build(spans, feedback=self._feedback(connection, stage)), requested, task=task,
-            group_id=stage["import_id"], idempotency_key=stage["client_key"])
+        messages = import_decisions.prompt(task, self._evidence(connection, stage)["spans"],
+                                           json.loads(stage["scope"]), feedback=self._feedback(connection, stage))
+        return queue_client.submission(messages, json.loads(stage["requested"]), task=task,
+                                       group_id=stage["import_id"], idempotency_key=stage["client_key"])
 
     def _feedback(self, connection, stage):
-        """A retry, or the wider pass after an invalid narrow answer, carries the validation message back."""
-        if not stage["request_after"]:
-            return None
-        previous = one(connection, "SELECT problem, detail FROM import_stages WHERE id = :id",
-                       id=stage["request_after"])
-        if previous and previous["problem"] in ("invalid_result", "expanded"):
-            return previous["detail"]
+        """A retry, or the wider pass after an invalid narrow answer, carries the validation message back.
+
+        It looks back past requests for the same scope that judged no answer, such as one that
+        was cancelled or may not have arrived: a queue refuses one key with other content.
+        A regeneration starts clean.
+        """
+        scope = stage["scope"]
+        while stage["request_after"] and not stage["request_key"].startswith("internal:regenerate:"):
+            stage = one(connection, """SELECT state, problem, detail, scope, request_after, request_key
+                FROM import_stages WHERE id = :id""", id=stage["request_after"])
+            if not stage:
+                return None
+            if stage["problem"] in ("invalid_result", "expanded"):
+                return stage["detail"]
+            if stage["state"] == "complete" or stage["scope"] != scope:
+                return None
         return None
 
     def _held(self, connection, stage):
@@ -191,8 +191,11 @@ class Worker:
             if current["state"] == "cancelled":
                 if job_id:
                     self._release(connection, current, external_id=job_id, next_at=0)
+                elif isinstance(failure, queue_client.Rejected):
+                    # The queue holds no job, and the submission still costs its call.
+                    self._release(connection, current, remote_cancel="confirmed", problem="rejected")
                 else:
-                    unsent = isinstance(failure, (queue_client.NotSent, queue_client.Rejected))
+                    unsent = isinstance(failure, queue_client.NotSent)
                     self._release(connection, current, remote_cancel=None if unsent else "unconfirmed")
             elif job_id:
                 self._release(connection, current, state="submitted", external_id=job_id,
@@ -227,6 +230,7 @@ class Worker:
     def _apply(self, connection, stage, view):
         status = view["status"]
         execution = encode(queue_client.execution(view))
+        self._update(connection, stage["id"], **import_limits.timing(stage, view))
         if status == "completed":
             self._complete(connection, stage, view, execution)
         elif status in ("failed", "cancelled"):
@@ -250,34 +254,17 @@ class Worker:
         except ValueError as error:
             return self._finish(connection, stage, "failed", problem="invalid_result", detail=str(error), **values)
         values["raw_output"] = content[:RAW_LIMIT]
-        spans = self._spans(connection, stage)
-        # An answer may cite only the spans the request carried, so a narrow answer is checked against the narrow set.
-        sent = selection.narrow(spans) if self._narrow(stage) else spans
-        parse = selection.parse_notes if stage["task"] == selection.NOTES_TASK else selection.parse
-        try:
-            result = parse(content, sent)
-        except selection.Invalid as error:
-            if self._expands(stage, spans):
-                # An id outside the narrow pass may be valid at level 1, so it is not fed back.
-                feedback = None if str(error) == selection.UNKNOWN_ID_ERROR else str(error)
-                return self._expand(connection, stage, values, feedback)
-            return self._finish(connection, stage, "failed", problem="invalid_result", detail=str(error), **values)
-        if result.get("abstained") and self._expands(stage, spans):
-            return self._expand(connection, stage, values, None)
-        self._finish(connection, stage, "complete", result=encode(result), **values)
-
-    def _narrow(self, stage):
-        """Level 0 of the source-selection ladder: the request carried headings and items only."""
-        return stage["task"] == selection.TASK and json.loads(stage["requested"]).get("context_level", 0) == 0
-
-    def _expands(self, stage, spans):
-        """A narrow source-selection answer that abstains or fails widens to every span, once."""
-        return self._narrow(stage) and len(selection.narrow(spans)) < len(spans)
-
-    def _expand(self, connection, stage, values, detail):
-        """The narrow pass is superseded. Its validation message, if any, carries into the wider request."""
-        self._finish(connection, stage, "skipped", problem="expanded", detail=detail, **values)
-        stages.expand(connection, stage)
+        outcome = import_decisions.evaluate(stage["task"], content, self._evidence(connection, stage),
+                                            json.loads(stage["scope"]))
+        if outcome.decisions:
+            values["decisions"] = encode(outcome.decisions)
+        if outcome.widened:
+            # The narrow pass is superseded. Its validation message, if any, carries into the wider request.
+            self._finish(connection, stage, "skipped", problem="expanded", detail=outcome.feedback, **values)
+            return stages.expand(connection, stage, outcome.widened)
+        if outcome.error:
+            return self._finish(connection, stage, "failed", problem="invalid_result", detail=outcome.error, **values)
+        self._finish(connection, stage, "complete", result=encode(outcome.result), **values)
 
     def _cancel(self, stage, _):
         try:

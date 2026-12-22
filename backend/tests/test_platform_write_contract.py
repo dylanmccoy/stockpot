@@ -36,6 +36,7 @@ UNKEYED = {
     "POST /api/meals/review": "read only",
     "POST /api/recipes/{recipe_id}/promote-group/preview": "read only",
     "POST /api/interchange/preview": "read only",
+    "POST /api/imports/{import_id}/regenerate/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
     "POST /api/conversions/{conversion_id}/transfer/preview": "read only",
     "POST /api/conversions/{conversion_id}/availability": "read only, one question to the local queue",
@@ -275,6 +276,16 @@ def _(k):
     stage = k.client.get(f"/api/imports/{draft['id']}/check").json()["stage"]
     k.send("POST", f"/api/imports/{draft['id']}/check/cancel", {"stage_id": stage["id"]}, keyed=False)
     return {"import_id": draft["id"]}, {"after": stage["id"]}, {}
+
+
+@sample("POST /api/imports/{import_id}/regenerate")
+def _(k):
+    identity = k.sourced()["source_import_id"]
+    revision = k.client.get(f"/api/imports/{identity}").json()["revision"]
+    view = k.client.post(f"/api/imports/{identity}/regenerate/preview",
+                         json={"revision": revision, "stage": "extraction"}).json()
+    previewed = {name: view[name] for name in ("input_digest", "previous_id", "base_revision")}
+    return {"import_id": identity}, {"revision": revision, "stage": "extraction", **previewed}, {}
 
 
 # Images

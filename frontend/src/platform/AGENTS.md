@@ -18,6 +18,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 | [Image review and transcription](../../../docs/platform/tickets/E03B1.md#ready-check) | [`ImageReview`](ImageReview.tsx), [`imageFile.ts`](imageFile.ts) | [ImageReview](ImageReview.test.tsx), [imageFile](imageFile.test.ts) · [e03b1](../../platform-e2e/e03b1.spec.ts) |
 | [Refresh from source](../../../docs/platform/tickets/P07.md) | [`RefreshPanel`](RefreshPanel.tsx) | [RefreshPanel](RefreshPanel.test.tsx) · [p07](../../platform-e2e/p07.spec.ts) |
 | [Local checks](../../../docs/platform/import.md#inference-seam) | [`LocalCheckPanel`](LocalCheckPanel.tsx) | [LocalCheckPanel](LocalCheckPanel.test.tsx) · [p20](../../platform-e2e/p20.spec.ts) |
+| [Regeneration, limits and notes](../../../docs/platform/tickets/P07B.md) | [`RegenerateStage`](RegenerateStage.tsx), [`LocalCheckPanel`](LocalCheckPanel.tsx), [`RefreshPanel`](RefreshPanel.tsx) | [RegenerateStage](RegenerateStage.test.tsx), [LocalCheckPanel](LocalCheckPanel.test.tsx), [RefreshPanel](RefreshPanel.test.tsx) · [p07b](../../platform-e2e/p07b.spec.ts) |
 | [YAML and JSON](../../../docs/platform/measurements.md#interchange-v1) | [`InterchangePanel`](InterchangePanel.tsx) | [InterchangePanel](InterchangePanel.test.tsx) · [p08](../../platform-e2e/p08.spec.ts) |
 | [Ingredients, scaling and sums](../../../docs/platform/measurements.md#calculation-rules) | [`IngredientReview`](IngredientReview.tsx), [`MeasurementPanel`](MeasurementPanel.tsx), [`measurementApi.ts`](measurementApi.ts), [`QuickQuantity`](QuickQuantity.tsx) | [IngredientReview](IngredientReview.test.tsx), [MeasurementPanel](MeasurementPanel.test.tsx), [IngredientSum](IngredientSum.test.tsx), [P29Interactions](P29Interactions.test.tsx) · [p10](../../platform-e2e/p10.spec.ts), [p11](../../platform-e2e/p11.spec.ts), [p29](../../platform-e2e/p29.spec.ts) |
 | [Catalog and evidence](../../../docs/platform/spec.md#household-catalog) | [`Catalog`](Catalog.tsx), [`MeasurementEvidencePanel`](MeasurementEvidencePanel.tsx) | [Catalog](Catalog.test.tsx), [CatalogEvidence](CatalogEvidence.test.tsx), [MeasurementEvidencePanel](MeasurementEvidencePanel.test.tsx) · [p12](../../platform-e2e/p12.spec.ts), [p14](../../platform-e2e/p14.spec.ts) |
@@ -45,7 +46,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 
 - Keep operation IDs for identical retries. Call the API through `request`, `requestImage` or `sessionFetch` in [api.ts](api.ts), which guard late responses by session. Guard them by revision and request yourself, or with [useGuardedRequest](useGuardedRequest.ts). Retain edits on conflict. Clear private drafts on sign-out. Tab storage can be unavailable.
 - Use stable occurrence IDs for links and reordering. Server responses own quantities, authorization and persisted effects. Keep reading, editing, starting a cook and recording stock changes separate.
-- [P07B](../../../docs/platform/tickets/P07B.md) owns the missing comparison, limits and notes UI. New panel names in tickets describe future work.
+- New panel names in tickets describe future work.
 - [Platform Playwright](../../playwright.platform.config.ts) boots a disposable API and Vite. Use [apiUrl](../../platform-e2e/api-url.ts) for direct calls. The default v1 browser suite targets a different app.
 
 ## Verify
