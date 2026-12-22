@@ -282,7 +282,7 @@ test("an expired session during a poll signs out", async () => {
 const conflicted: Conversion = { ...applied,
   document: { ...saved, engineering: { complete: true, totals: [], actions: [{ ...melt, label: "Brown" }] } },
   blockers: ["Resolve the conflict in Melt slowly: You changed this and the new answer differs."],
-  conflicts: [{ id: "generated:action:a", kind: "action", label: "Melt slowly",
+  conflicts: [{ id: "generated:action:a#0000aaaa", kind: "action", label: "Melt slowly",
     reason: "You changed this and the new answer differs.", resolution: null,
     previous: { ...melt, label: "Melt slowly" }, current: { ...melt, label: "Brown" } }] };
 
@@ -302,8 +302,55 @@ test.each([
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await screen.findByText("Draft saved.");
   const sent = calls("PATCH")[0][2] as { document: Document; resolutions: unknown };
-  expect(sent.resolutions).toEqual({ "generated:action:a": resolution });
+  expect(sent.resolutions).toEqual({ "generated:action:a#0000aaaa": resolution });
   expect(sent.document.engineering!.actions.map(action => action.label)).toEqual([label]);
+});
+
+test("a choice does not carry to a newer disagreement", async () => {
+  const newer: Conversion = { ...conflicted, version: 3, generation: generation({ state: "complete", outcome: "applied" }),
+    conflicts: [{ ...conflicted.conflicts![0], id: "generated:action:a#1111bbbb",
+      previous: { ...melt, label: "Melt fast" } }] };
+  const open = { ...conflicted, generation: generation({ state: "submitted", input_version: 2 }) };
+  serve({ ...opening(open), "GET /conversions/c": () => newer });
+  const user = fakeClock();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Keep mine for Melt slowly" }));
+  await poll();
+  await user.click(await screen.findByRole("button", { name: "Keep my edits" }));
+  const conflicts = screen.getByRole("region", { name: "Conflicts" });
+  expect(conflicts).toHaveTextContent("Generated version: Melt fast");
+  expect(conflicts).not.toHaveTextContent("Marked discarded");
+  // Nothing is left to save: the draft matches, and the old choice is gone.
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+});
+
+test("a withheld action is added beside the cook's own only when asked by that name", async () => {
+  serve(opening({ ...conflicted, conflicts: [{ id: "generated:action:n#2222cccc", kind: "action", label: "Melt",
+    reason: "This step already has your own action or correction, so the new one was not added.", resolution: null,
+    previous: { ...melt, id: "n" }, current: "“Brown”", beside: true }] }));
+  const user = userEvent.setup();
+  show();
+  const conflicts = await screen.findByRole("region", { name: "Conflicts" });
+  expect(conflicts).toHaveTextContent("Also generated: Melt");
+  expect(within(conflicts).queryByRole("button", { name: /^Use generated/ })).not.toBeInTheDocument();
+  await user.click(within(conflicts).getByRole("button", { name: "Add Melt as well" }));
+  expect(conflicts).toHaveTextContent("Marked repaired.");
+  expect(screen.getAllByLabelText("label").map(field => (field as HTMLInputElement).value))
+    .toEqual(["Brown", "Melt"]);
+});
+
+test("a request another tab already sent is shown with its cancel button", async () => {
+  const running = { ...conversion, generation: generation({ state: "submitted" }) };
+  serve({ ...opening(conversion), "GET /conversions/c": () => running,
+    "POST /conversions/c/generate": () => {
+      throw new RequestError("A request is already running.", 409, { message: "A request is already running." });
+    } });
+  const user = userEvent.setup();
+  show();
+  await panel();
+  await user.click(ask());
+  expect(await screen.findByRole("button", { name: "Cancel the local request" })).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("A request is already running.");
 });
 
 test("a generated amount disagreement shows the draft's own amounts", async () => {

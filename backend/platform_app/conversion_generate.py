@@ -369,30 +369,96 @@ def _keep_order(document, held):
         steps.get(action["step_id"], len(steps)), place.get(action["id"], len(place))))
 
 
-def regenerate(source, draft, previous, answer):
-    """The draft after one more answer, and what the reviewer must settle.
+def _words(item):
+    return " ".join(item["label"].split()).casefold()
 
-    `previous` is the graph of the last applied answer, or None. The draft is the winning side of the
-    transfer merge, so a correction survives. A disagreement's `previous` is the generated value.
+
+def _pairs(new, old):
+    """Which earlier item each new one restates: the same label first, the rest in order."""
+    found, left = {}, list(old)
+    for item in new:
+        same = next((earlier for earlier in left if _words(earlier) == _words(item)), None)
+        if same:
+            found[item["id"]] = same
+            left.remove(same)
+    found.update({item["id"]: earlier for item, earlier in
+                  zip((item for item in new if item["id"] not in found), left)})
+    return found
+
+
+def _align(answer, earlier):
+    """Name each action as the one it restates, so an inserted or reordered one takes nobody's ID."""
+    restated = {}
+    for step in {action["step_id"] for action in answer["actions"]}:
+        restated.update(_pairs([action for action in answer["actions"] if action["step_id"] == step],
+                               [action for action in earlier if action["step_id"] == step]))
+    taken = {item["id"] for action in earlier for item in [action, *action["outputs"]]}
+
+    def name(identity, same):
+        if same:
+            return same["id"]
+        while identity in taken:
+            identity = str(uuid5(NAMESPACE_URL, f"stockpot/{identity}/next"))
+        taken.add(identity)
+        return identity
+
+    actions, outputs = {}, {}
+    for action in answer["actions"]:
+        same = restated.get(action["id"])
+        actions[action["id"]] = name(action["id"], same)
+        results = _pairs(action["outputs"], same["outputs"] if same else [])
+        for output in action["outputs"]:
+            outputs[output["id"]] = name(output["id"], results.get(output["id"]))
+    return {**answer, "actions": [{
+        **action, "id": actions[action["id"]],
+        "prerequisites": [actions[prior] for prior in action["prerequisites"]],
+        "outputs": [{**output, "id": outputs[output["id"]]} for output in action["outputs"]],
+        "inputs": [{**item, "source_id": outputs[item["source_id"]]} if item["source"] == "output" else item
+                   for item in action["inputs"]],
+    } for action in answer["actions"]]}
+
+
+def _without_links(action, actions, outputs):
+    return {**action, "prerequisites": [prior for prior in action["prerequisites"] if prior not in actions],
+            "inputs": [item for item in action["inputs"]
+                       if item["source"] != "output" or item["source_id"] not in outputs]}
+
+
+def regenerate(source, draft, previous, answer):
+    """The draft after one more answer, the graph to merge the next one from, and what to settle.
+
+    `previous` is that graph from the last applied answer, or None. The draft is the winning side of
+    the transfer merge, so a correction survives. A disagreement's `previous` is the generated value.
     """
     held = (draft.get("engineering") or {"actions": []})["actions"]
-    generated = {action["id"] for action in (previous or {"actions": []})["actions"]}
-    # A step where someone else's action stands takes no new one, which would use the ingredient twice.
-    theirs = {action["step_id"] for action in held if action["id"] not in generated}
-    known = generated | {action["id"] for action in held}
+    earlier = (previous or {"actions": []})["actions"]
+    answer = _align(answer, earlier)
+    mine, generated = ({action["id"]: action for action in side} for side in (held, earlier))
+    # A step where the user added, changed or removed an action takes no new one, which could repeat work
+    # or use an ingredient twice.
+    theirs = {side["step_id"] for identity in {*mine, *generated} if mine.get(identity) != generated.get(identity)
+              for side in (mine.get(identity), generated.get(identity)) if side}
     withheld = [action for action in answer["actions"]
-                if action["id"] not in known and action["step_id"] in theirs]
-    offered = {**answer, "actions": [action for action in answer["actions"] if action not in withheld]}
+                if action["id"] not in mine and action["id"] not in generated and action["step_id"] in theirs]
+    gone = {action["id"] for action in withheld}
+    lost = {output["id"] for action in withheld for output in action["outputs"]}
+    kept = [action for action in answer["actions"] if action["id"] not in gone]
+    offered = {**answer, "actions": [_without_links(action, gone, lost) for action in kept]}
 
     base = {**source, "engineering": previous} if previous else _without(source)
     document, _, _, conflicts = merge(base, {**source, "engineering": offered}, [], draft)
     _keep_order(document, held)
     for item in conflicts:
         item["reason"] = REASONS.get(item["reason"], item["reason"])
-    conflicts += [_flag(action, "This step already has your own action, so the new one was not added.", ", ".join(
-        f"“{own['label']}”" for own in held if own["step_id"] == action["step_id"] and own["id"] not in generated))
-        for action in withheld]
-    return document, [{**item, "id": "generated:" + item["id"]} for item in conflicts]
+    for action in withheld:
+        own = ", ".join(f"“{other['label']}”" for other in held if other["step_id"] == action["step_id"])
+        linked = any(_without_links(other, {action["id"]}, {o["id"] for o in action["outputs"]}) != other
+                     for other in kept)
+        reason = "This step already has your own action or correction, so the new one was not added."
+        conflicts.append({**_flag(action, reason + (" Links to it were left out." if linked else ""), own or None),
+                          "beside": True})
+    return document, offered, [{**item, "id": f"generated:{item['id']}#{_digest(encode(item['previous']))[:8]}"}
+                               for item in conflicts]
 
 
 def _owned(connection, job):
@@ -436,24 +502,25 @@ def apply(connection, job, result):
     source, draft = frozen["source"], json.loads(row["document"])
     generated = json.loads(row["generated"]) if row["generated"] else None
     answer = result["engineering"]
-    merged, found = regenerate(source, draft, generated and generated["graph"], answer)
+    merged, offered, found = regenerate(source, draft, generated and generated["graph"], answer)
+    record = {"graph": offered, "job_id": job["id"], "attempt": job["attempt"],
+              "input_version": job["input_version"], "source_digest": frozen["source_digest"],
+              "versions": frozen["versions"], "requested": json.loads(job["requested"])}
     try:
         document = conversion._proposal(Document.model_validate(merged), source)
     except (HTTPException, ValueError):
-        document = draft
-        found = [{**_flag(action, "The new answer could not be combined with your draft.",
-                          None), "id": "generated:action:" + action["id"]} for action in answer["actions"]]
-    replaced = {item["id"] for item in found}
+        # Nothing of it entered the draft, so the next merge still starts from the last answer that did.
+        document, record = draft, generated
+        found = [{**_flag(action, "The new answer could not be combined with your draft.", None),
+                  "id": "generated:action:" + action["id"], "beside": True} for action in answer["actions"]]
+    replaced = {item["id"].partition("#")[0] for item in found}
     conflicts = [item for item in json.loads(row["conflicts"])
-                 if not item["resolution"] and item["id"] not in replaced] + found
+                 if not item["resolution"] and item["id"].partition("#")[0] not in replaced] + found
     passages = json.loads(row["passages"])
-    record = {"graph": answer, "job_id": job["id"], "attempt": job["attempt"],
-              "input_version": job["input_version"], "source_digest": frozen["source_digest"],
-              "versions": frozen["versions"], "requested": json.loads(job["requested"])}
     execute(connection, """UPDATE conversions SET document = :document, warnings = :warnings,
         conflicts = :conflicts, generated = :generated, version = version + 1, updated_at = :now WHERE id = :id""",
         document=encode(document), warnings=encode(conversion.field_warnings(source, document, passages)),
-        conflicts=encode(conflicts), generated=encode(record), now=datetime.now(timezone.utc).isoformat(),
+        conflicts=encode(conflicts), generated=encode(record) if record else None, now=datetime.now(timezone.utc).isoformat(),
         id=row["id"])
 
 

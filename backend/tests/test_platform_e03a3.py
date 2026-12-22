@@ -514,6 +514,11 @@ def correct(bench, review, change):
     return bench.edit(current, document)
 
 
+def subject(conflict):
+    """The conflict ID without the part that names the generated value."""
+    return conflict["id"].partition("#")[0]
+
+
 def test_regeneration(bench):
     review = bench.open()
     first = bench.proposed(review, graph(review))
@@ -534,7 +539,7 @@ def test_regeneration(bench):
     fourth = bench.proposed(review, graph(review, minutes=None))
     assert actions(fourth)["Rest"]["passive_minutes"] == "10"
     conflict, = fourth["conflicts"]
-    assert (conflict["id"], conflict["kind"], conflict["reason"], conflict["resolution"]) == (
+    assert (subject(conflict), conflict["kind"], conflict["reason"], conflict["resolution"]) == (
         "generated:action:" + kept["Rest"], "action", "You changed this and the new answer differs.", None)
     assert (conflict["previous"].get("passive_minutes"), conflict["current"]["passive_minutes"]) == (None, "10")
 
@@ -544,7 +549,7 @@ def test_regeneration(bench):
     changed["engineering"]["actions"][0]["label"] = "Melt slowly"
     fifth = bench.proposed(review, changed)
     assert set(actions(fifth)) == {"Brown", "Stir", "Rest"}
-    assert sorted(item["id"] for item in fifth["conflicts"]) == sorted(
+    assert sorted(subject(item) for item in fifth["conflicts"]) == sorted(
         ["generated:action:" + kept["Melt"], "generated:action:" + kept["Rest"]])
 
 
@@ -587,7 +592,8 @@ def test_user_actions_are_kept(bench):
     assert set(actions(first)) == {"My melt", "Stir", "Rest"}
     conflict, = first["conflicts"]
     assert (conflict["label"], conflict["reason"]) == (
-        "Melt", "This step already has your own action, so the new one was not added.")
+        "Melt", "This step already has your own action or correction, so the new one was not added."
+        " Links to it were left out.")
     assert conflict["id"].startswith("generated:action:") and conflict["previous"]["label"] == "Melt"
 
     # An action added in the review wins its step the same way.
@@ -600,6 +606,90 @@ def test_user_actions_are_kept(bench):
     later["engineering"]["actions"].insert(2, {"id": "d", "step_id": ids(review)[2], "label": "Cover"})
     second = bench.proposed(review, later)
     assert set(actions(second)) == {"My melt", "Stir", "Stand"}
+
+
+def act(identity, step, label, **more):
+    return {"id": identity, "step_id": step, "label": label, **more}
+
+
+def answered(*found):
+    return {"decision": "graph", "engineering": {"actions": list(found)}}
+
+
+def labels(review):
+    return [action["label"] for action in review["document"]["engineering"]["actions"]]
+
+
+def kneading(bench):
+    """A draft of one step with two actions, the first renamed by the reviewer."""
+    review = bench.open(bench.recipe(steps=("Knead the dough, then shape it.",)))
+    step, = ids(review)
+    bench.proposed(review, answered(act("a", step, "Knead"), act("b", step, "Shape")))
+    correct(bench, review, lambda found, _: found["Knead"].update(label="Knead well"))
+    return review, step
+
+
+def test_an_inserted_action_does_not_duplicate_a_correction(bench):
+    review, step = kneading(bench)
+    after = bench.proposed(review, answered(
+        act("p", step, "Flour the board"), act("a", step, "Knead"), act("b", step, "Shape")))
+    assert labels(after) == ["Knead well", "Shape"]
+    conflict, = after["conflicts"]
+    assert (conflict["label"], conflict["beside"]) == ("Flour the board", True)
+
+
+def test_a_reordered_answer_keeps_each_action(bench):
+    review, step = kneading(bench)
+    after = bench.proposed(review, answered(act("b", step, "Shape"), act("a", step, "Knead")))
+    assert labels(after) == ["Knead well", "Shape"] and after["conflicts"] == []
+
+
+def test_a_newer_disagreement_has_a_new_id(bench):
+    """A choice made for one generated value cannot settle a different one."""
+    review, step = kneading(bench)
+
+    def renamed(label):
+        return bench.proposed(review, answered(act("a", step, label), act("b", step, "Shape")))
+
+    first, = renamed("Work")["conflicts"]
+    second = renamed("Fold")
+    conflict, = second["conflicts"]
+    assert conflict["id"] != first["id"] and conflict["previous"]["label"] == "Fold"
+    refused = bench.alice.patch(f"/api/conversions/{second['id']}", json={
+        "operation_id": bench.key(), "version": second["version"], "document": second["document"],
+        "resolutions": {first["id"]: "discarded"}})
+    assert (refused.status_code, refused.json()["detail"]) == (422, "That conflict is not part of this draft")
+
+
+def test_a_withheld_result_keeps_the_rest_of_the_answer(bench):
+    def own(document):
+        return {"totals": [], "actions": [act("own", document["steps"][0]["id"], "My dough")]}
+
+    review = bench.open(bench.recipe(steps=("Make the dough.", "Use half of the dough.", "Bake."), engineering=own))
+    one, two, three = ids(review)
+    after = bench.proposed(review, answered(
+        act("a", one, "Make", outputs=[{"id": "d", "label": "dough", "quantity": "2", "unit": "pieces"}]),
+        act("b", two, "Halve", prerequisites=["a"],
+            inputs=[{"source": "output", "source_id": "d", "fraction": "1/2"}]),
+        act("c", three, "Bake")))
+    assert labels(after) == ["My dough", "Halve", "Bake"]
+    assert (actions(after)["Halve"]["inputs"], actions(after)["Halve"]["prerequisites"]) == ([], [])
+    conflict, = after["conflicts"]
+    assert conflict["label"] == "Make" and "Links to it were left out." in conflict["reason"]
+
+
+def test_a_withheld_action_is_offered_again(bench):
+    def own(document):
+        return {"totals": [], "actions": [act("own", document["steps"][0]["id"], "My melt")]}
+
+    review = bench.open(bench.recipe(engineering=own))
+    one, two, _ = ids(review)
+    answer = answered(act("a", one, "Melt"), act("b", two, "Stir"))
+    first = bench.proposed(review, answer)
+    document = first["document"]
+    document["engineering"]["actions"] = [a for a in document["engineering"]["actions"] if a["label"] != "My melt"]
+    bench.edit(first, document, resolutions={item["id"]: "discarded" for item in first["conflicts"]})
+    assert labels(bench.proposed(review, answer)) == ["Melt", "Stir"]
 
 
 def test_disagreement_blocks_approval(bench):

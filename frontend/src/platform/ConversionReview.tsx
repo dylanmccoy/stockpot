@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { type Document, type EngineeringAction, type EngineeringInput, type Recipe } from "./api";
+import { RequestError, type Document, type EngineeringAction, type EngineeringInput, type Recipe } from "./api";
 import { ConversionTransfer } from "./ConversionTransfer";
 import { actionText, amountText, type Share } from "./conversionText";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
@@ -15,7 +15,7 @@ export type Passage = { ingredient_id: string; line_id: string; text: string };
 /** Something a transfer could not carry over on its own. */
 export type Conflict = {
   id: string; kind: "action" | "allocation" | "passage"; label: string; reason: string;
-  previous: unknown; current: unknown; resolution: "repaired" | "discarded" | null;
+  previous: unknown; current: unknown; resolution: "repaired" | "discarded" | null; beside?: boolean;
 };
 type Resolutions = Record<string, "repaired" | "discarded">;
 type Allocation = { total: { ingredient_id: string; quantity: string; unit: string } | null; shares: Share[] };
@@ -52,6 +52,11 @@ export type Conversion = {
 
 /** Marks a disagreement between the reviewer's draft and a local answer. */
 const GENERATED = /^generated:/;
+/** A conflict's subject. A generated one also names its value, so a choice cannot settle a different value. */
+const subjectOf = (id: string) => GENERATED.test(id) ? id.replace(GENERATED, "").replace(/#.*$/, "") : id;
+/** The choices that still name one of these conflicts. */
+const stillOpen = (chosen: Resolutions, review: Conversion) => Object.fromEntries(Object.entries(chosen)
+  .filter(([id]) => review.conflicts?.some(conflict => conflict.id === id)));
 
 const MARKER = /\s*\[([A-Za-z0-9_-]{1,12})\]/g;
 
@@ -167,7 +172,7 @@ function savable(graph: NonNullable<Document["engineering"]>, source: Document) 
  * a use without the cook seeing it.
  */
 export function putBack(conflict: Conflict, document: Document, passages: Passage[], source: Document) {
-  const key = conflict.id.replace(GENERATED, "");
+  const key = subjectOf(conflict.id);
   const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
   if (conflict.kind === "passage") {
     const passage = conflict.previous as Passage;
@@ -224,7 +229,7 @@ function conflictText(conflict: Conflict, source: Document, document: Document) 
     const amounts = (held: Allocation["total"], uses: Share[]) => [held && `Total ${held.quantity} ${held.unit}`,
       ...uses.map(share => share.label + " " + amountText(share))].filter(Boolean).join(", ") || "no amounts";
     if (GENERATED.test(conflict.id)) {
-      const id = conflict.id.replace(GENERATED, "").slice("allocation:".length);
+      const id = subjectOf(conflict.id).slice("allocation:".length);
       const graph = document.engineering;
       return { previous: amounts(total, shares), current: amounts(
         graph?.totals.find(item => item.ingredient_id === id) ?? null,
@@ -300,7 +305,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     setReview(next && behind ? { ...next, version: cached.value.version } : next);
     setDocument(cached?.value.document ?? next?.document ?? null);
     setPassages(cached?.value.passages ?? next?.passages ?? []);
-    setResolutions(cached?.value.resolutions ?? {});
+    setResolutions(next ? stillOpen(cached?.value.resolutions ?? {}, next) : {});
     setElsewhere(behind ? next : null);
     setComparing(false);
     if (next) setReviews(items => items.some(item => item.id === next.id)
@@ -434,7 +439,9 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
       {elsewhere && <div role="group" aria-label="Draft changed elsewhere">
         <p>{generatedElsewhere ? "The local answer updated the saved draft." : "This draft was saved elsewhere."} Your
           edits are still here.</p>
-        <button type="button" onClick={() => { setReview(elsewhere); setElsewhere(null); setError(""); }}>Keep my edits</button>
+        <button type="button" onClick={() => {
+          setReview(elsewhere); setResolutions(stillOpen(resolutions, elsewhere)); setElsewhere(null); setError("");
+        }}>Keep my edits</button>
         <button type="button" onClick={() => {
           removePrivateDraft("conversion:" + elsewhere.id, "draft");
           setReview(elsewhere); setDocument(elsewhere.document); setPassages(elsewhere.passages);
@@ -466,9 +473,19 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         onUnauthorized={onUnauthorized}
         onPolled={next => { if (!running.current) receive(next); }}
         onRequest={() => void run(async () => {
-          const next = await write<Conversion>("/conversions/" + review.id + "/generate", "POST",
-            { version: review.version });
-          if (next) receive(next);
+          try {
+            const next = await write<Conversion>("/conversions/" + review.id + "/generate", "POST",
+              { version: review.version });
+            if (next) receive(next);
+          } catch (e) {
+            // Another tab or device may have asked first. Show its request, which can be cancelled here.
+            const detail = refusedDetail(e);
+            if (e instanceof RequestError && e.status === 409 && !detail?.version && detail?.message !== "Recipe changed") {
+              const latest = await send<Conversion>("/conversions/" + review.id).catch(() => null);
+              if (latest) receive(latest);
+            }
+            throw e;
+          }
         })}
         onCancel={jobId => void run(async () => {
           const next = await write<Conversion>("/conversions/" + review.id + "/generate/cancel", "POST",
@@ -508,14 +525,16 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
           return <li key={conflict.id}>
             <p><strong>{resolution ? "Resolved" : "Conflict"} · {conflict.label}</strong>: {conflict.reason}</p>
             <p>{generated ? "Your version: " + words.current : "Your correction: " + words.previous}</p>
-            <p>{generated ? "Generated version: " + words.previous : "Latest version: " + words.current}</p>
+            <p>{!generated ? "Latest version: " + words.current
+              : (conflict.beside ? "Also generated: " : "Generated version: ") + words.previous}</p>
             {resolution && <p>Marked {resolution}.</p>}
             {!closed && generated && <>
               <button type="button" aria-label={"Keep mine for " + conflict.label}
                 onClick={() => settle("discarded")}>Keep mine</button>
-              <button type="button" disabled={!repaired} aria-label={"Use generated for " + conflict.label}
+              <button type="button" disabled={!repaired} aria-label={conflict.beside
+                ? "Add " + conflict.label + " as well" : "Use generated for " + conflict.label}
                 onClick={() => { setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired"); }}>
-                Use generated</button>
+                {conflict.beside ? "Add as well" : "Use generated"}</button>
               {!repaired && <p>The generated value cannot be put into this draft as it stands. Keep yours, or change
                 the draft by hand first.</p>}
             </>}
