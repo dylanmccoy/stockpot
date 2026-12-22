@@ -23,7 +23,8 @@ compare later edits with that commit. Add this line under the ticket's
    handoffs and [shared requirements](README.md#shared-requirements-for-every-ticket).
    Keep every requirement already in the ticket. Log open choices with a
    default in the [register](followups.md). Ask Dylan only when requirements
-   contradict each other. If the ticket already has such criteria, check them
+   contradict each other. Find every contradiction now and ask about all of
+   them in one message, with a recommended answer for each. If the ticket already has such criteria, check them
    instead of rewriting them. Add one unticked box for each
    [shared criterion](acceptance.md#shared-criteria) that applies, such as
    `P07B-S3`. List the IDs that do not apply on one line with the reason.

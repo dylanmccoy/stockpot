@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `84d9595`, **42 of 90 tickets merged**. None is in progress, 42 tickets are planned and six are deferred. **[P07B](P07B.md), [P22A2](P22A2.md), [P23A1](P23A1.md), [E02A4](E02A4.md), [E02B1](E02B1.md), [E03A2](E03A2.md), [E03A3](E03A3.md), [E04B](E04B.md) and [E05A](E05A.md) are ready.**
+At `origin/main` `eae961f`, **43 of 90 tickets merged**. None is in progress, 41 tickets are planned and six are deferred. **[P07B](P07B.md), [P22A2](P22A2.md), [P23A2](P23A2.md), [E02A4](E02A4.md), [E02B1](E02B1.md), [E03A2](E03A2.md), [E03A3](E03A3.md), [E04B](E04B.md) and [E05A](E05A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -101,7 +101,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P22A1b — Run owned jobs alongside imports](P22A1b.md) | P22A1a, F04, F05 | Merged · #208 · `61befe9` |
 | [P22A2 — Review ranked food candidates](P22A2.md) | P22A1b, P14 | Planned |
 | [P22B — Review measurement spans and unknowns](P22B.md) | P22A2, P16 | Planned |
-| [P23A1 — Compare frozen offline runs](P23A1.md) | P21B, P05, F04, F05 | Planned |
+| [P23A1 — Compare frozen offline runs](P23A1.md) | P21B, P05, F04, F05 | Merged · #216 · `eae961f` |
 | [P23A2 — Replay sequential queued evaluations](P23A2.md) | P23A1, P22A1b | Planned |
 | [P28 — Review portable manual prompt exchanges](P28.md) | P09 | Merged · #169 · `95f460e` |
 | [P23B1a — Preview and export redacted bundles](P23B1a.md) | P23A2, P28 | Planned |

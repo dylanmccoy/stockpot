@@ -7,7 +7,7 @@ See docs/platform/testing.md "Ticket workflow commands".
     uv run python -m scripts.ticket_workflow draft F05      # push criteria, open the PR
     uv run python -m scripts.ticket_workflow criteria F05   # compare acceptance wording
     uv run python -m scripts.ticket_workflow preflight F05  # before each review round
-    uv run python -m scripts.ticket_workflow ready F05 --reviewed <sha> --mark
+    uv run python -m scripts.ticket_workflow ready F05 --reviewed <sha> --mark --wait
     uv run python -m scripts.ticket_workflow cleanup        # list merged worktrees
 
 Exits 0 when the step holds, 1 when it does not and 2 for unusable input. It uses Git
@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -69,8 +70,10 @@ STARTER_BODY = "Draft. The ticket is not finished."
 # Folders and files a build or test run makes again.
 REBUILT = re.compile(
     r"(?:\.venv|node_modules|__pycache__|\.(?:pytest|ruff|mypy)_cache|\.vite|dist"
-    r"|dist-platform|test-results|playwright-report|.*\.tsbuildinfo)"
+    r"|dist-platform|test-results|playwright-report|shots|.*\.tsbuildinfo)"
 )
+# How often, and for how long, `ready --wait` asks GitHub about checks.
+POLL_SECONDS, WAIT_SECONDS = 30, 45 * 60
 
 
 TEST_FOLDERS = ("backend/tests", "frontend/src", "frontend/platform-e2e", "frontend/e2e")
@@ -280,12 +283,14 @@ def start(root: Path, ticket: str, agent: str, trigger_met: bool) -> int:
 
     row = roadmap.rows[ticket]
     has_pr = any(p["state"] == "OPEN" and p["headRefName"] == branch for p in prs)
+    progress = review_folder(tree) / "progress.md"
     print(f"{ticket} — {row.title}")
     print(f"Worktree · {tree}")
     print(
         f"Branch · {branch} · {how}, {count(ahead, 'commit')} ahead of {MAIN} {short_sha(tree, MAIN)}"
     )
     print(f"Prerequisites merged · {', '.join(row.needs) or 'none needed'}")
+    print(f"Progress · {progress} · {'read it first' if progress.exists() else 'not started'}")
     if behind:
         print(
             f"Behind · {count(behind, 'commit')} behind {MAIN}. Merge it before editing"
@@ -647,13 +652,21 @@ def step_problem(done: subprocess.CompletedProcess) -> str | None:
 # Ready
 
 
-def ready(root: Path, ticket: str, reviewed: str | None, mark: bool) -> int:
+def ready(root: Path, ticket: str, reviewed: str | None, mark: bool, wait: bool = False) -> int:
     branch = on_branch(root)
     git(root, "fetch", "-q", "origin")
-    fields = f"{SNAPSHOT},body,mergeable,statusCheckRollup"
-    [pr] = pull_requests(root, "--state", "open", "--head", branch, fields=fields) or [
-        None
-    ]
+    pr = open_pull(root, branch)
+    # Only CI is worth waiting for. Report anything else at once.
+    if wait and pr and unsettled(pr):
+        others = [
+            commit_problem(root, pr),
+            pr_problem({**pr, "mergeable": "MERGEABLE"}, ticket),
+            *record_gates(root, ticket, guard(root, ticket)).values(),
+            review_problem(root, reviewed),
+        ]
+        if not any(others):
+            pr = settle(root, branch, pr)
+            git(root, "fetch", "-q", "origin")
     found = guard(root, ticket)
     gates = {
         "Commits": commit_problem(root, pr),
@@ -689,6 +702,32 @@ def ready(root: Path, ticket: str, reviewed: str | None, mark: bool) -> int:
     return 1 if failed else 0
 
 
+def open_pull(root: Path, branch: str) -> dict | None:
+    fields = f"{SNAPSHOT},body,mergeable,statusCheckRollup"
+    found = pull_requests(root, "--state", "open", "--head", branch, fields=fields)
+    return found[0] if found else None
+
+
+def unsettled(pr: dict) -> bool:
+    """Whether GitHub may still change its answer. A conflict or a failed check is final."""
+    failed, waiting = check_states(pr)
+    if failed or pr["mergeable"] == "CONFLICTING":
+        return False
+    return bool(waiting) or not pr["statusCheckRollup"] or pr["mergeable"] != "MERGEABLE"
+
+
+def settle(root: Path, branch: str, pr: dict) -> dict | None:
+    """Ask GitHub again until the checks finish, one fails or the time runs out."""
+    print(f"Waiting for checks · {pr['url']}", flush=True)
+    stop = time.monotonic() + WAIT_SECONDS
+    while pr and unsettled(pr) and time.monotonic() < stop:
+        time.sleep(POLL_SECONDS)
+        # One failed request must not end a long wait.
+        with contextlib.suppress(UnusableInput):
+            pr = open_pull(root, branch)
+    return pr
+
+
 def record_gates(root: Path, ticket: str, found: Guard) -> dict[str, str | None]:
     """What the ticket's own files must hold, before review and at the end."""
     return {
@@ -714,6 +753,8 @@ def commit_problem(root: Path, pr: dict | None) -> str | None:
         return f"uncommitted: {short([line[3:] for line in changed])}"
     if pr and pr["headRefOid"] != git(root, "rev-parse", "HEAD"):
         return f"push first, the PR is at {pr['headRefOid'][:7]}"
+    if generated := lines(git(root, "ls-files", "-ci", "--exclude-standard")):
+        return f"committed although .gitignore lists it: {short(generated)}"
     return None
 
 
@@ -739,6 +780,14 @@ def pr_problem(pr: dict | None, ticket: str) -> str | None:
 def ci_problem(pr: dict | None) -> str | None:
     if pr is None or not pr["statusCheckRollup"]:
         return "no checks reported"
+    failed, waiting = check_states(pr)
+    said = [f"failed: {short(failed)}"] if failed else []
+    said += [f"still running: {short(waiting)}"] if waiting else []
+    return "; ".join(said) or None
+
+
+def check_states(pr: dict) -> tuple[list[str], list[str]]:
+    """The failed and the unfinished checks, from the latest run of each."""
     latest = {}
     for item in pr["statusCheckRollup"]:
         state = item.get("state") or item.get("conclusion") or "PENDING"
@@ -752,9 +801,7 @@ def ci_problem(pr: dict | None) -> str | None:
         for n, (_, s) in latest.items()
         if s not in ("SUCCESS", "NEUTRAL", "SKIPPED") and n not in waiting
     ]
-    said = [f"failed: {short(failed)}"] if failed else []
-    said += [f"still running: {short(waiting)}"] if waiting else []
-    return "; ".join(said) or None
+    return failed, waiting
 
 
 def evidence_problem(root: Path, ticket: str) -> str | None:
@@ -874,9 +921,14 @@ def roadmap_problem(root: Path) -> str | None:
     return short([line.strip() for line in lines(findings)], 5)
 
 
+def review_folder(tree: Path) -> Path:
+    """Progress and review records, in the worktree's own Git folder so none is committed."""
+    return Path(git(tree, "rev-parse", "--absolute-git-dir")) / "stockpot"
+
+
 def review_problem(root: Path, reviewed: str | None) -> str | None:
     """Whether both reviews cover the code. Pi's rounds are read from its records."""
-    folder = Path(git(root, "rev-parse", "--absolute-git-dir")) / "stockpot"
+    folder = review_folder(root)
     records = {role: folder / f"{role}.json" for role in ("spec", "standards")}
     shas = {"reviewed commit": reviewed} if reviewed else {}
     if any(path.exists() for path in records.values()):
@@ -1022,7 +1074,7 @@ def label(tree: Worktree) -> str:
 
 def save_reviews(tree: Worktree, home: Path) -> None:
     """Copy Pi's review records, which Git deletes with the worktree."""
-    records = Path(git(tree.path, "rev-parse", "--absolute-git-dir")) / "stockpot"
+    records = review_folder(tree.path)
     if records.is_dir():
         common = git(home, "rev-parse", "--path-format=absolute", "--git-common-dir")
         shutil.copytree(records, Path(common) / "stockpot-reviews" / label(tree))
@@ -1047,6 +1099,9 @@ def main(argv: list[str] | None = None) -> int:
     steps.choices["ready"].add_argument(
         "--mark", action="store_true", help="Mark the PR ready if every gate holds."
     )
+    steps.choices["ready"].add_argument(
+        "--wait", action="store_true", help="Wait for CI if every other gate holds."
+    )
     clean = steps.add_parser("cleanup")
     clean.add_argument("--apply", action="store_true", help="Remove what is listed.")
     clean.add_argument("names", nargs="*", help="Only these worktrees.")
@@ -1060,7 +1115,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.step == "start":
             return start(root, args.ticket, args.agent, args.trigger_met)
         if args.step == "ready":
-            return ready(root, args.ticket, args.reviewed, args.mark)
+            return ready(root, args.ticket, args.reviewed, args.mark, args.wait)
         step = {"draft": draft, "criteria": criteria, "preflight": preflight}[args.step]
         return step(root, args.ticket)
     except UnusableInput as error:
