@@ -80,6 +80,8 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     setReviewRound(n => n + 1);
   }
   const dirty = !!work && (drafts.isDirty(work) || !!work.unconfirmed);
+  // A save that went through is not reported as unsaved while it waits to be read again.
+  const unsaved = !!work && (drafts.isDirty(work) || !!work.newer || !work.base);
 
   const plan = draft ? JSON.stringify([draft.multiplier, draft.dishes]) : "";
   useEffect(() => {
@@ -215,7 +217,9 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
         </li>)}</ul> : <p>No saved meals.</p>}
       </> : <>
         <h3>{work?.base ? "Saved meal" : "One-off meal"}</h3>
-        {(dirty || !work?.base) && <p>Not saved to the household{dirty ? " · unsaved changes" : ""}.</p>}
+        {unsaved && (
+          <p>Not saved to the household{work && drafts.isDirty(work) ? " · unsaved changes" : ""}.</p>
+        )}
         {!stored && work && drafts.isUnsaved(work) && <p role="alert">This tab cannot keep a copy. The plan is unsaved and will be lost if you leave.</p>}
         {conflict && <section aria-label="Saved version" className="meal-conflict">
           <p>This meal was saved elsewhere. Your draft is unchanged. The saved version is:</p>

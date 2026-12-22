@@ -297,6 +297,8 @@ export async function open(id: string) {
     patch(key, { saving: true });
     try {
       await deliver(key);
+      // The receipt may be older than the meal, so the draft stays until the versions are compared.
+      patch(key, { unconfirmed: true });
     } catch (e) {
       if (
         e instanceof SessionChangedError ||
@@ -317,7 +319,7 @@ export async function open(id: string) {
   const work = find(key);
   if (!work) return key;
   if (work.base!.version >= stored.version) {
-    patch(key, { unconfirmed: false });
+    if (work.unconfirmed) patch(key, { unconfirmed: false, problem: "" });
     return key;
   }
   patch(

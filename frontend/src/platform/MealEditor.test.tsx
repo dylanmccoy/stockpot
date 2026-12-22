@@ -1078,3 +1078,42 @@ test.each([false, true])(
     else expect(screen.queryByText(/Not saved to|saved elsewhere/)).toBeNull();
   },
 );
+
+test.each(["All meals", "reload"])(
+  "a lost save replayed by reopening keeps the draft when saved since (%s)",
+  async (way) => {
+    let view = await openDinner();
+    await view.user.type(screen.getByLabelText("Meal name"), "!");
+    await lose(view, "Save meal");
+    meals = meals.map((m) => ({ ...m, version: 3, name: "Lunch" }));
+    if (way === "reload") {
+      view.unmount();
+      view = reload();
+    } else await click(view, "All meals");
+    await click(view, /^Lunch/);
+    expect(await screen.findByText(/saved elsewhere/)).toBeVisible();
+    expect(screen.getByLabelText("Meal name")).toHaveValue("Steak dinner!");
+  },
+);
+
+test("a failed re-read is not reported as unsaved, and reopening clears it", async () => {
+  const view = await supper();
+  await lose(view, "Save meal");
+  vi.mocked(request).mockImplementation((async (
+    path: string,
+    method?: string,
+    body?: unknown,
+  ) => {
+    if (path.startsWith("/meals/meal-") && (method ?? "GET") === "GET")
+      throw new TypeError("Failed to fetch");
+    return fake(path, method, body);
+  }) as typeof request);
+  await click(view, "Save meal");
+  await screen.findByText(/went through, but the meal could not be read/);
+  expect(screen.queryByText(/Not saved to/)).toBeNull();
+  vi.mocked(request).mockImplementation(fake as typeof request);
+  await click(view, "All meals");
+  await click(view, /^Supper/);
+  await screen.findByLabelText("Meal name");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
