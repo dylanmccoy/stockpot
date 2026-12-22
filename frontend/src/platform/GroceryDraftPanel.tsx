@@ -6,6 +6,7 @@ import {
 } from "./draftStorage";
 import { request, RequestError } from "./api";
 import { mergeValue, type DraftConflict } from "./draftMerge";
+import { exact, readable } from "./readableAmount";
 
 export type GroceryLine = {
   id: string;
@@ -70,9 +71,9 @@ function editsFor(draft: GroceryDraft): Record<string, Edit> {
       {
         selected: line.selected,
         mode: line.package_size ? "package" : "amount",
-        size: line.package_size ?? "",
+        size: readable(line.package_size ?? "", line.unit),
         count: line.packages ? String(line.packages) : "",
-        amount: line.purchase_amount ?? "",
+        amount: readable(line.purchase_amount ?? "", line.unit),
         unit: line.unit ?? "",
         remember: false,
       },
@@ -176,9 +177,15 @@ export function GroceryDraftPanel({
         id: line.id,
         selected: e.selected,
         unit: e.unit || null,
-        package_size: e.mode === "package" ? e.size || null : null,
+        package_size:
+          e.mode === "package"
+            ? exact(e.size, line.package_size, line.unit) || null
+            : null,
         packages: e.mode === "package" && e.count ? Number(e.count) : null,
-        purchase_amount: e.mode === "amount" ? e.amount || null : null,
+        purchase_amount:
+          e.mode === "amount"
+            ? exact(e.amount, line.purchase_amount, line.unit) || null
+            : null,
         remember_size: e.mode === "package" && e.remember,
         expected_default_version:
           e.mode === "package" && e.remember
@@ -211,10 +218,13 @@ export function GroceryDraftPanel({
   );
   const unsavedEdits =
     JSON.stringify(edits) !== JSON.stringify(editsFor(draft));
+  function outstandingAmount(line: GroceryLine) {
+    return line.outstanding_amount ?? line.purchase_amount ?? "";
+  }
   function receiveDefault(line: GroceryLine) {
     if (line.package_size)
       return String(line.outstanding_packages ?? line.packages ?? 0);
-    return line.outstanding_amount ?? line.purchase_amount ?? "";
+    return readable(outstandingAmount(line), line.unit);
   }
   // Presence lines carry no unit or amount. A line whose tracking changed since it was drafted is flagged, not shown as presence.
   function isPresence(line: GroceryLine) {
@@ -231,13 +241,15 @@ export function GroceryDraftPanel({
   function outstandingLabel(line: GroceryLine) {
     if (!line.package_size)
       return (
-        (line.outstanding_amount ?? "unspecified") + " " + (line.unit ?? "")
+        readable(line.outstanding_amount ?? "unspecified", line.unit) +
+        " " +
+        (line.unit ?? "")
       );
     const packages = line.outstanding_packages ?? 0;
     return (
       packages +
       (packages === 1 ? " package · " : " packages · ") +
-      (line.outstanding_amount ?? "0") +
+      readable(line.outstanding_amount ?? "0", line.unit) +
       " " +
       (line.unit ?? "")
     );
@@ -249,7 +261,10 @@ export function GroceryDraftPanel({
       const value = received[line.id] ?? receiveDefault(line);
       return line.package_size
         ? { id: line.id, packages: Number(value) }
-        : { id: line.id, amount: value };
+        : {
+            id: line.id,
+            amount: exact(value, outstandingAmount(line), line.unit),
+          };
     });
     const body = { version: draft.version, lines };
     const next = await request<
@@ -330,7 +345,11 @@ export function GroceryDraftPanel({
           <ul>
             {latest.lines.map((line) => (
               <li key={line.id}>
-                {line.food} · {line.purchase_amount ?? "No purchase amount"}{" "}
+                {line.food} ·{" "}
+                {readable(
+                  line.purchase_amount ?? "No purchase amount",
+                  line.unit,
+                )}{" "}
                 {line.unit}
               </li>
             ))}
@@ -445,7 +464,10 @@ export function GroceryDraftPanel({
               </label>
               <p>
                 {line.shortfall
-                  ? "Shortfall " + line.shortfall + " " + (line.unit ?? "")
+                  ? "Shortfall " +
+                    readable(line.shortfall, line.unit) +
+                    " " +
+                    (line.unit ?? "")
                   : "Quantity unresolved"}
                 {line.optional && " · Optional"}
                 {line.estimated && " · Estimated"}
@@ -456,8 +478,9 @@ export function GroceryDraftPanel({
                 line.required_shortfall !== "0" &&
                 line.optional_shortfall !== "0" && (
                   <p>
-                    Required {line.required_shortfall} {line.unit} · Optional{" "}
-                    {line.optional_shortfall} {line.unit}
+                    Required {readable(line.required_shortfall, line.unit)}{" "}
+                    {line.unit} · Optional{" "}
+                    {readable(line.optional_shortfall, line.unit)} {line.unit}
                   </p>
                 )}
               {line.package_reason && (
@@ -465,7 +488,7 @@ export function GroceryDraftPanel({
               )}
               {remembered && (
                 <p>
-                  Remembered package · {remembered} {e.unit}
+                  Remembered package · {readable(remembered, e.unit)} {e.unit}
                 </p>
               )}
               <p>Source · {line.original}</p>
@@ -558,7 +581,8 @@ export function GroceryDraftPanel({
               )}
               {line.purchase_amount && (
                 <p>
-                  Saved purchase · {line.purchase_amount} {line.unit}
+                  Saved purchase · {readable(line.purchase_amount, line.unit)}{" "}
+                  {line.unit}
                   {line.packages && " · " + line.packages + " packages"}
                 </p>
               )}

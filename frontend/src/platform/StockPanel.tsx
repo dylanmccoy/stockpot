@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { request, RequestError } from "./api";
+import { readable } from "./readableAmount";
 
 type View = "available" | "low" | "out" | "unknown" | "all";
 type Mode = "quantity" | "presence" | "always" | "untracked";
@@ -404,7 +405,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             {f.balances.map((b) => (
               <span key={JSON.stringify([b.unit, b.state, b.basis])}>
                 {" "}
-                · {b.value} {b.unit} {b.state} {b.basis}{" "}
+                · {readable(b.value, b.unit)} {b.unit} {b.state} {b.basis}{" "}
                 {b.stale
                   ? "(count required)"
                   : b.estimated
@@ -431,7 +432,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                   key={JSON.stringify([b.unit, b.state, b.basis])}
                   onClick={() => selectBalance(b)}
                 >
-                  Edit {b.value} {b.unit} {b.state} {b.basis}{" "}
+                  Edit {readable(b.value, b.unit)} {b.unit} {b.state} {b.basis}{" "}
                   {b.stale ? "(count required)" : ""}
                 </button>
               ))}
@@ -465,7 +466,8 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                     {action === "recalibrate" && remembered && (
                       <fieldset>
                         <legend>
-                          Remembered package · {remembered.size}{" "}
+                          Remembered package ·{" "}
+                          {readable(remembered.size, remembered.unit)}{" "}
                           {remembered.unit}
                         </legend>
                         {[
@@ -631,8 +633,9 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
           <ul>
             {history.map((h) => (
               <li key={h.id}>
-                {h.action} · {h.before_value} → {h.after_value} {h.unit}{" "}
-                {h.state} {h.basis} · {h.actor} · {h.created_at} · {h.reason}{" "}
+                {h.action} · {readable(h.before_value, h.unit)} →{" "}
+                {readable(h.after_value, h.unit)} {h.unit} {h.state} {h.basis} ·{" "}
+                {h.actor} · {h.created_at} · {h.reason}{" "}
                 {h.estimated ? "(estimated)" : ""}
                 {!h.reversed_by &&
                   ["add", "remove", "recalibrate"].includes(h.action) && (

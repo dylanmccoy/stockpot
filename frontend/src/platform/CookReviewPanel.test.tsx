@@ -219,3 +219,45 @@ test("surfaces non-401 history load error", async () => {
   );
   expect(await screen.findByRole("alert")).toHaveTextContent("Network down");
 });
+
+test("a rounded amount left alone records the exact one", async () => {
+  const cups = "473176473/1000000";
+  const row = { ...review.rows[0], unit: "ml", requested: cups };
+  vi.mocked(request)
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce({ ...review, rows: [row] })
+    .mockResolvedValueOnce({
+      ...result,
+      effects: [
+        { ...result.effects[0], unit: "ml", requested: cups, actual: cups },
+      ],
+    });
+  const user = userEvent.setup();
+  render(
+    <CookReviewPanel
+      recipeId="recipe"
+      revision="revision"
+      currentRevision="revision"
+      version={0}
+      choices={{}}
+      disabled={false}
+      onUnauthorized={vi.fn()}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Mark as cooked" }));
+  expect(
+    await screen.findByLabelText("Actual requested amount (ml)"),
+  ).toHaveValue("473");
+  await user.click(screen.getByRole("button", { name: "Confirm cook" }));
+  expect(
+    await screen.findByText(/Requested 473 · Actual 473 ml/),
+  ).toBeVisible();
+  expect(request).toHaveBeenLastCalledWith(
+    "/cooks",
+    "POST",
+    expect.objectContaining({
+      edits: [expect.objectContaining({ amount: cups })],
+    }),
+  );
+});

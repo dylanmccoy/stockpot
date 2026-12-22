@@ -1,4 +1,5 @@
 import type { ComponentChoice } from "./PlanBatches";
+import { readable } from "./readableAmount";
 import "./PreparedStock.css";
 
 export type Sourcing = "make" | "buy" | "make_all";
@@ -116,10 +117,14 @@ export function UseSupply({
   return (
     <div className="prepared-use">
       <p>
-        Stored {supply.stored} {supply.unit} · Buy {supply.bought} {supply.unit}{" "}
-        · Make {supply.made} {supply.unit}
+        Stored {readable(supply.stored, supply.unit)} {supply.unit} · Buy{" "}
+        {readable(supply.bought, supply.unit)} {supply.unit} · Make{" "}
+        {readable(supply.made, supply.unit)} {supply.unit}
         {supply.unresolved !== "0" &&
-          " · Unresolved " + supply.unresolved + " " + supply.unit}
+          " · Unresolved " +
+            readable(supply.unresolved, supply.unit) +
+            " " +
+            supply.unit}
       </p>
       <p>
         {COVERAGE[supply.coverage]}
@@ -127,13 +132,15 @@ export function UseSupply({
       </p>
       {unused.map((row, i) => (
         <p key={i}>
-          Not counted: {row.value} {row.unit} {row.state} {row.basis}
+          Not counted: {readable(row.value, row.unit)} {row.unit} {row.state}{" "}
+          {row.basis}
           {!!row.stale && " · Count required"}
         </p>
       ))}
       {supply.held !== "0" && (
         <p>
-          {supply.held} {supply.unit} is held for this use but not needed.{" "}
+          {readable(supply.held, supply.unit)} {supply.unit} is held for this
+          use but not needed.{" "}
           <button
             type="button"
             onClick={() => onPreview({ stock_amount: undefined })}
@@ -234,10 +241,13 @@ export function PreparedBalances({
       <ul>
         {balances.map((b) => (
           <li key={[b.food_id, b.unit, b.state, b.basis].join("\n")}>
-            {b.food} · {b.recorded} {b.unit} {b.basis} recorded
-            {b.estimated && " (estimated)"} · {b.allocated} {b.unit} planned
-            here · {b.remaining} {b.unit} left
-            {b.held !== "0" && " · " + b.held + " " + b.unit + " held"}
+            {b.food} · {readable(b.recorded, b.unit)} {b.unit} {b.basis}{" "}
+            recorded
+            {b.estimated && " (estimated)"} · {readable(b.allocated, b.unit)}{" "}
+            {b.unit} planned here · {readable(b.remaining, b.unit)} {b.unit}{" "}
+            left
+            {b.held !== "0" &&
+              " · " + readable(b.held, b.unit) + " " + b.unit + " held"}
           </li>
         ))}
       </ul>
