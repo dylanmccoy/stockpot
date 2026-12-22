@@ -379,3 +379,58 @@ test("its fields neither block nor submit the recipe form", async () => {
   for (const element of within(form).getAllByRole("textbox"))
     expect((element as HTMLInputElement).form).toBeNull();
 });
+
+test("a yield the user cleared stays cleared and is sent as unknown", async () => {
+  const user = userEvent.setup();
+  panel();
+  await choose(user);
+  await user.clear(screen.getByLabelText("Promoted yield amount"));
+  await user.clear(screen.getByLabelText("Promoted yield unit"));
+  expect(screen.getByLabelText("Promoted yield amount")).toHaveValue("");
+  expect(screen.getByLabelText("Promoted yield unit")).toHaveValue("");
+
+  await user.click(button("Preview promotion"));
+  expect(sent[0].body.output).toEqual({ label: "Sauce" });
+});
+
+test("a preview conflict offers the latest revision", async () => {
+  const user = userEvent.setup();
+  const { onReload } = panel();
+  await choose(user);
+  vi.mocked(request).mockRejectedValue(new RequestError("Recipe changed", 409));
+  await user.click(button("Preview promotion"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Recipe changed");
+  await user.click(button("Load the latest revision"));
+  expect(onReload).toHaveBeenCalled();
+});
+
+test("new groups that saving merges are selected once", async () => {
+  const user = userEvent.setup();
+  const draft: Document = {
+    ...lasagna,
+    instruction_groups: [
+      { id: "temp:a", title: "Make the sauce" },
+      { id: "temp:b", title: "Make the sauce " },
+    ],
+    steps: [
+      { ...lasagna.steps[0], group: "temp:a" },
+      { ...lasagna.steps[1], group: "temp:b" },
+    ],
+  };
+  const stored: Recipe = { ...recipe, revision_id: "r2", number: 2 };
+  const { onSave, update } = panel({ document: draft, dirty: true });
+  onSave.mockImplementation(async () => {
+    update({ document: stored.document, recipe: stored, dirty: false });
+    return stored;
+  });
+  await user.click(button("Promote a group"));
+  for (const box of screen.getAllByLabelText(/^Steps: Make the sauce/))
+    await user.click(box);
+  await user.type(screen.getByLabelText("Amount this recipe takes"), "400");
+  await user.type(screen.getByLabelText("Unit this recipe takes"), "g");
+
+  await user.click(button("Save changes and preview"));
+
+  await screen.findByRole("region", { name: "References to repair" });
+  expect(sent[0].body.instruction_group_ids).toEqual(["s-sauce"]);
+});

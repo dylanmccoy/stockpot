@@ -385,3 +385,56 @@ test("promotion saves an unsaved draft first and previews that revision", async 
   expect(screen.getByRole("heading", { name: "Edit recipe" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Preview promotion" })).toBeEnabled();
 });
+
+test.each([
+  ["another account signs in", async () => {
+    sessionStorage.setItem("platform-token", "bob");
+    return { ok: true, json: async () => [] };
+  }],
+  ["the session is refused", async () => ({
+    ok: false, status: 401, json: async () => ({ detail: "Sign in required" }),
+  })],
+])("save-first stops before the preview when %s during the reload", async (_, reload) => {
+  sessionStorage.setItem("platform-token", "alice");
+  const document = {
+    version: 1,
+    title: "Lasagna",
+    ingredients: [],
+    instruction_groups: [{ id: "g", title: "Make the sauce" }],
+    steps: [{ id: "step", text: "Simmer.", group: "g" }],
+  };
+  let recipe = { id: "r", revision_id: "r1", number: 1, document };
+  let saved = false;
+  const paths: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init: RequestInit) => {
+      paths.push(path);
+      let data: unknown = [recipe];
+      if (init.method === "PUT") {
+        saved = true;
+        recipe = { ...recipe, revision_id: "r2", number: 2 };
+        data = recipe;
+      } else if (path === "/api/recipes" && saved) return reload();
+      else if (path === "/api/recipes/r") data = recipe;
+      else if (path.endsWith("/dependencies")) data = {};
+      return { ok: true, json: async () => data };
+    }),
+  );
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(await screen.findByRole("button", { name: "Lasagna" }));
+  await user.click(await screen.findByRole("button", { name: /Edit recipe/ }));
+  await user.type(screen.getByLabelText("Title"), " bake");
+  await user.click(screen.getByRole("button", { name: "Promote a group" }));
+  await user.click(screen.getByLabelText("Steps: Make the sauce"));
+  await user.type(screen.getByLabelText("Amount this recipe takes"), "400");
+  await user.type(screen.getByLabelText("Unit this recipe takes"), "g");
+
+  await user.click(screen.getByRole("button", { name: "Save changes and preview" }));
+  await act(async () => {});
+
+  expect(paths.filter((path) => path.endsWith("/preview"))).toEqual([]);
+  expect(screen.queryByText(/library could not reload/)).toBeNull();
+});

@@ -59,6 +59,10 @@ function groupRecipes(recipes: Recipe[]) {
   return [...groups.entries()];
 }
 
+/** The sign-in that started a request is over, so its outcome is not this page's to report. */
+const sessionEnded = (e: unknown) =>
+  e instanceof SessionChangedError || (e instanceof RequestError && e.status === 401);
+
 export function App() {
   const [signedIn, setSignedIn] = useState(
     !!sessionStorage.getItem("platform-token"),
@@ -300,7 +304,7 @@ export function App() {
       setDocument(null);
     }
     await list().catch(failed => {
-      if (!stay) throw failed;
+      if (!stay || sessionEnded(failed)) throw failed;
       setError("The recipe was saved, but the library could not reload.");
     });
     return stay ? saved : undefined;
@@ -320,7 +324,7 @@ export function App() {
       setCurrent(await request<Recipe>("/recipes/" + id));
       await list();
     } catch (e) {
-      if (e instanceof SessionChangedError || (e instanceof RequestError && e.status === 401)) throw e;
+      if (sessionEnded(e)) throw e;
       setError("The group was promoted, but this page could not reload it.");
     }
   }

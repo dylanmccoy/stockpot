@@ -18,9 +18,6 @@ from platform_app.engineering import resolved_inputs
 from platform_app.recipes import (Document, StrictModel, encode, normalize, persist_document, read_recipe,
                                   reidentify, run_operation, uid)
 
-Identity = str | None
-
-
 class Output(components.ComponentModel):
     """What one batch of the child makes. No yield means the amount is unknown."""
 

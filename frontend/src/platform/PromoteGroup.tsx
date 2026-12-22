@@ -126,7 +126,7 @@ export function PromoteGroup({
   // Null shows the suggestion taken from the selection.
   const [title, setTitle] = useState<string | null>(null);
   const [label, setLabel] = useState<string | null>(null);
-  const [made, setMade] = useState<Measure>({ amount: "", unit: "" });
+  const [made, setMade] = useState<Measure | null>(null);
   const [taken, setTaken] = useState<Measure | null>(null);
   const [repairs, setRepairs] = useState<Repairs>(NO_REPAIRS);
   const [edits, setEdits] = useState<Record<string, Measure>>({});
@@ -164,7 +164,7 @@ export function PromoteGroup({
       amount: found.result?.quantity ?? "",
       unit: found.result?.unit ?? "",
     };
-    const yielded = made.amount || made.unit ? made : suggestion;
+    const yielded = made ?? suggestion;
     const needs = taken ?? suggestion;
     const childTitle = title ?? group?.title ?? "";
     const outputLabel = label ?? found.result?.label ?? group?.title ?? "";
@@ -236,7 +236,9 @@ export function PromoteGroup({
       );
       if (asked === sequence.current && same()) setShown({ body, result });
     } catch (e) {
-      if (asked === sequence.current && same()) fail(e);
+      if (asked !== sequence.current || !same()) return;
+      if (e instanceof RequestError && e.status === 409) setConflict(true);
+      fail(e);
     }
   }
 
@@ -257,15 +259,19 @@ export function PromoteGroup({
     const carried = (
       groups: "ingredient_groups" | "instruction_groups",
       ids: string[],
-    ) =>
-      ids.flatMap((id) => {
-        const stored = saved.document[groups] ?? [];
-        const title = doc[groups]?.find((g) => g.id === id)?.title.trim();
-        const match =
-          stored.find((g) => g.id === id) ??
-          stored.find((g) => g.title === title);
-        return match?.id ? [match.id] : [];
-      });
+    ) => [
+      // Saving can merge two new groups into one.
+      ...new Set(
+        ids.flatMap((id) => {
+          const stored = saved.document[groups] ?? [];
+          const title = doc[groups]?.find((g) => g.id === id)?.title.trim();
+          const match =
+            stored.find((g) => g.id === id) ??
+            stored.find((g) => g.title === title);
+          return match?.id ? [match.id] : [];
+        }),
+      ),
+    ];
     const next = {
       ingredients: carried("ingredient_groups", chosen.ingredients),
       steps: carried("instruction_groups", chosen.steps),
