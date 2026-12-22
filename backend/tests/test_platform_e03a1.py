@@ -123,8 +123,8 @@ def test_provenance_from_paste_and_url(client, monkeypatch):
     pasted = client.post("/api/imports", content=html, headers={
         **auth, "Content-Type": "text/html", "X-Import-Key": "paste",
         "X-Source-Origin": "https://example.org/paste?token=private"}).json()
-    monkeypatch.setattr("platform_app.main.destination", lambda url: (url, None, None))
-    monkeypatch.setattr("platform_app.main.fetch_public",
+    monkeypatch.setattr("platform_app.import_routes.destination", lambda url: (url, None, None))
+    monkeypatch.setattr("platform_app.import_routes.fetch_public",
                         lambda url: (html.replace(b"Soup", b"Fetched soup"), "text/html", url))
     fetched = client.post("/api/imports/url", headers=auth, json={
         "operation_id": "url", "url": "https://example.net/soup"}).json()

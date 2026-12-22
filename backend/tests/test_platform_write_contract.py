@@ -556,7 +556,7 @@ class Installed:
 def installed(tmp_path, signed_up, monkeypatch):
     template, alice, bob = signed_up
     remote = Remote()
-    monkeypatch.setattr("platform_app.main.fetch_public", remote.fetch)
+    monkeypatch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
     path = tmp_path / "platform.sqlite"
     shutil.copy(template, path)
     app = create_app(path, "fixture-code", inference=PROVIDER)

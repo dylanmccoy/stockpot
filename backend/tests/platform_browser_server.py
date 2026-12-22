@@ -9,11 +9,11 @@ from threading import Event, Thread
 
 import uvicorn
 
+from platform_app import import_routes
 from platform_app.main import create_app
 from platform_app.public_url import FetchError
 from platform_app.queue_client import Provider
 from platform_app.worker import Worker, run
-import platform_app.main as platform_main
 from tests.fake_queue import FakeQueue
 
 
@@ -52,7 +52,7 @@ def answer(queue, job):
 
 
 def main():
-    platform_main.fetch_public = fixture_fetch
+    import_routes.fetch_public = fixture_fetch
     with TemporaryDirectory(prefix="stockpot-platform-browser-") as directory:
         database = Path(directory).resolve() / "platform.sqlite"
         queue, stop = FakeQueue(), Event()

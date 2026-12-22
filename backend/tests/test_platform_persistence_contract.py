@@ -36,7 +36,7 @@ def full(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch, fixtures.installation(path, PROVIDER) as instance:
         for number, (route, build) in enumerate(SAMPLES.items()):
             remote = Remote()
-            patch.setattr("platform_app.main.fetch_public", remote.fetch)
+            patch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
             client = instance.register(f"cook-{number}")
             tokens.append(client.headers["Authorization"])
             values, body, _ = build(Kitchen(client, remote))
