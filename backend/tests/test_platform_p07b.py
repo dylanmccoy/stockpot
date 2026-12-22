@@ -550,6 +550,26 @@ def test_regeneration_without_provider(tmp_path, monkeypatch):
         application.state.engine.dispose()
 
 
+def test_queued_request_is_cancelled_after_checks_are_turned_off(tmp_path, app, client, auth, queue):
+    draft = capture(client, auth)
+    queued = latest(client, auth, draft)
+    off = create_app(tmp_path / "platform.sqlite", "fixture-code",
+                     inference=Provider(queue.url, verification="disabled"))
+    try:
+        with TestClient(off) as again:
+            session = again.post("/api/login", json={"username": "alice", "password": "password123"})
+            headers = {"Authorization": "Bearer " + session.json()["token"]}
+            seen = check(again, headers, draft)
+            assert (seen["verification"], seen["stage"]["state"]) == ("disabled", "pending")
+
+            cancelled = post(again, headers, f"/api/imports/{draft['id']}/check/cancel", stage_id=queued["id"])
+
+            assert cancelled.status_code == 200, cancelled.text
+            assert cancelled.json()["stage"]["state"] == "cancelled"
+    finally:
+        off.state.engine.dispose()
+
+
 def test_check_explains_policy_skip(tmp_path, queue):
     application = create_app(tmp_path / "policy.sqlite", "fixture-code",
                              inference=Provider(queue.url, verification="uncertain"))
