@@ -1,42 +1,40 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
-import { FoodPicker } from "./Catalog";
-import { request } from "./api";
-
-vi.mock("./api", () => ({ request: vi.fn() }));
-const mocked = vi.mocked(request);
-beforeEach(() => mocked.mockReset());
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { CatalogPanel, FoodPicker } from "./Catalog";
+import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 
 test("shows satisfaction and substitution separately with distinguishable names", async () => {
-  mocked.mockResolvedValueOnce([
-    {
-      id: "yellow",
-      name: "Onion",
-      form: "yellow",
-      status: "curated",
-      relationships: [
-        {
-          id: "s",
-          kind: "satisfies",
-          target_name: "Onion",
-          target_form: "fresh",
-          note: "Specific",
-        },
-        {
-          id: "t",
-          kind: "substitute",
-          target_name: "Onion",
-          target_form: "fresh",
-          quantity_factor: "1",
-          requested_unit: "g",
-          substitute_unit: "g",
-          note: "Choice",
-        },
-      ],
-    },
-  ]);
+  serve({
+    "GET /catalog/search?q=onion": [
+      {
+        id: "yellow",
+        name: "Onion",
+        form: "yellow",
+        status: "curated",
+        relationships: [
+          {
+            id: "s",
+            kind: "satisfies",
+            target_name: "Onion",
+            target_form: "fresh",
+            note: "Specific",
+          },
+          {
+            id: "t",
+            kind: "substitute",
+            target_name: "Onion",
+            target_form: "fresh",
+            quantity_factor: "1",
+            requested_unit: "g",
+            substitute_unit: "g",
+            note: "Choice",
+          },
+        ],
+      },
+    ],
+  });
   const select = vi.fn();
-  render(<FoodPicker initial="onion" onSelect={select} />);
+  renderPanel(<FoodPicker initial="onion" onSelect={select} />);
   fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
   const direct = await screen.findByRole("button", {
     name: "Select Onion yellow for Onion (fresh)",
@@ -59,61 +57,68 @@ test("shows satisfaction and substitution separately with distinguishable names"
   expect(select.mock.calls[1][0].relationship.kind).toBe("substitute");
 });
 
-test("retries a draft creation with the same operation key", async () => {
-  mocked.mockRejectedValueOnce(new Error("Connection lost"));
-  mocked.mockResolvedValueOnce({ id: "draft", name: "Mint", form: "" });
-  render(<FoodPicker initial="Mint" onSelect={vi.fn()} />);
+test("retries a draft creation with the same idempotency key", async () => {
+  const calls = serve({
+    "POST /catalog/foods": inTurn(lost, {
+      id: "draft",
+      name: "Mint",
+      form: "",
+    }),
+  });
+  renderPanel(<FoodPicker initial="Mint" onSelect={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Create draft food" }));
   fireEvent.click(screen.getByRole("button", { name: "Save draft food" }));
   await screen.findByRole("alert");
   fireEvent.click(screen.getByRole("button", { name: "Save draft food" }));
-  await waitFor(() => expect(mocked).toHaveBeenCalledTimes(2));
-  expect(mocked.mock.calls[0][2]).toEqual(mocked.mock.calls[1][2]);
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[0].body).toEqual(calls[1].body);
 });
 
 test("offers each relationship to a distinct target form", async () => {
-  mocked.mockResolvedValueOnce([
-    {
-      id: "blend",
-      name: "Mint blend",
-      form: "",
-      status: "draft",
-      relationships: [
-        {
-          id: "fresh-s",
-          kind: "satisfies",
-          target_name: "Mint",
-          target_form: "fresh",
-          note: "Fresh",
-        },
-        {
-          id: "dried-s",
-          kind: "satisfies",
-          target_name: "Mint",
-          target_form: "dried",
-          note: "Dried",
-        },
-        {
-          id: "fresh-t",
-          kind: "substitute",
-          target_name: "Mint",
-          target_form: "fresh",
-          note: "Fresh",
-          quantity_factor: "1",
-        },
-        {
-          id: "dried-t",
-          kind: "substitute",
-          target_name: "Mint",
-          target_form: "dried",
-          note: "Dried",
-          quantity_factor: "2",
-        },
-      ],
-    },
-  ]);
+  serve({
+    "GET /catalog/search?q=mint": [
+      {
+        id: "blend",
+        name: "Mint blend",
+        form: "",
+        status: "draft",
+        relationships: [
+          {
+            id: "fresh-s",
+            kind: "satisfies",
+            target_name: "Mint",
+            target_form: "fresh",
+            note: "Fresh",
+          },
+          {
+            id: "dried-s",
+            kind: "satisfies",
+            target_name: "Mint",
+            target_form: "dried",
+            note: "Dried",
+          },
+          {
+            id: "fresh-t",
+            kind: "substitute",
+            target_name: "Mint",
+            target_form: "fresh",
+            note: "Fresh",
+            quantity_factor: "1",
+          },
+          {
+            id: "dried-t",
+            kind: "substitute",
+            target_name: "Mint",
+            target_form: "dried",
+            note: "Dried",
+            quantity_factor: "2",
+          },
+        ],
+      },
+    ],
+  });
   const select = vi.fn();
-  render(<FoodPicker initial="mint" onSelect={select} />);
+  renderPanel(<FoodPicker initial="mint" onSelect={select} />);
   fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
   fireEvent.click(
     await screen.findByRole("button", {
@@ -135,4 +140,61 @@ test("offers each relationship to a distinct target form", async () => {
       name: "Substitute Mint blend for Mint (dried)",
     }),
   ).toBeTruthy();
+});
+
+const mint = {
+  id: "mint",
+  name: "Mint",
+  form: "",
+  status: "draft",
+  aliases: [],
+  relations: [],
+  recipes: [],
+  knowledge: {
+    evidence: [],
+    accounting: [],
+    purchase_defaults: [],
+    stock: [],
+    history: [],
+  },
+};
+
+test("approving a food shows its new state, and a refusal gets a new key", async () => {
+  const approve = "POST /catalog/foods/mint/approve";
+  const calls = serve({
+    "GET /catalog/search?q=mint": [mint],
+    "GET /catalog/foods/mint": inTurn(mint, { ...mint, status: "curated" }),
+    [approve]: inTurn(refuse(409, "Food changed"), {}),
+  });
+  renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Food name"), {
+    target: { value: "mint" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Search catalog" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mint" }));
+  const button = await screen.findByRole("button", { name: "Approve food" });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Food changed$/);
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(await screen.findByText("Status · curated")).toBeVisible();
+  const [first, second] = sent(calls, approve);
+  expect(second.body.operation_id).not.toBe(first.body.operation_id);
+});
+
+test("an ended session signs out from the catalog and from a food search", async () => {
+  serve({
+    "GET /catalog/categories": refuse(401, "Sign in again"),
+    "GET /catalog/search?q=mint": refuse(401, "Sign in again"),
+  });
+  const panel = renderPanel(
+    <CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Show categories" }));
+  await waitFor(() => expect(panel.signOut).toHaveBeenCalledOnce());
+  panel.unmount();
+  const picker = renderPanel(<FoodPicker initial="mint" onSelect={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
+  await waitFor(() => expect(picker.signOut).toHaveBeenCalledOnce());
 });

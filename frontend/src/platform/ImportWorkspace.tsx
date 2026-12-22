@@ -11,12 +11,13 @@ import {
   groupTitle,
   originHeader,
   reconcileDraftWithLatest,
-  request,
+  refusal,
   RequestError,
   sessionFetch,
   updateLineGroup,
   type Document,
 } from "./api";
+import { isFinal, usePanelRequest } from "./usePanelRequest";
 
 type PendingCorrection = { id: string; revision: string; document: Document };
 type CachedImport = { document: Document; pending: PendingCorrection | null };
@@ -61,6 +62,7 @@ export function ImportWorkspace({
   onClose: () => void;
   initialId?: string | null;
 }) {
+  const { read, write, run, busy, error, setError } = usePanelRequest();
   const [items, setItems] = useState<ImportItem[] | null>(null);
   const [draft, setDraft] = useState<ImportDraft | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
@@ -72,19 +74,13 @@ export function ImportWorkspace({
   const [origin, setOrigin] = useState("");
   const [url, setUrl] = useState("");
   const [matches, setMatches] = useState<ImportItem[]>([]);
-  const [error, setError] = useState("");
   const [reviewedConflicts, setReviewedConflicts] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
+  // Captures and corrections send their own keys; see the request module.
   const keys = useRef(new Map<string, string>());
   const pending = useRef<PendingCorrection | null>(null);
   const [previous, setPrevious] = useState<ImportDraft | null>(null);
   const [latest, setLatest] = useState<ImportDraft | null>(null);
   const [token] = useState(() => sessionStorage.getItem("platform-token"));
-  function requireCurrentSession() {
-    if (token !== sessionStorage.getItem("platform-token"))
-      throw new Error("Sign-in changed.");
-  }
   const adopt = useCallback(
     async (value: ImportDraft) => {
       const scope = "import:" + value.id;
@@ -96,7 +92,7 @@ export function ImportWorkspace({
       if (cached && cached.revision !== value.revision && pending.current) {
         const sent = pending.current;
         try {
-          const receipt = await request<ImportDraft>(
+          const receipt = await write<ImportDraft>(
             "/imports/" + value.id,
             "PUT",
             {
@@ -105,7 +101,7 @@ export function ImportWorkspace({
               document: sent.document,
             },
           );
-          if (token !== sessionStorage.getItem("platform-token")) return;
+          if (!receipt) return;
           if (
             receipt.revision === value.revision &&
             JSON.stringify(canonicalizeDraftGroups(cached.value.document)) ===
@@ -128,7 +124,7 @@ export function ImportWorkspace({
       setDocument(cached?.value.document ?? value.document);
       setLatest(cached && cached.revision !== value.revision ? value : null);
     },
-    [token],
+    [token, write],
   );
   useEffect(() => {
     if (
@@ -161,30 +157,19 @@ export function ImportWorkspace({
     }
     return value;
   }
-  async function run(action: () => Promise<void>) {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Import failed");
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
-  }
   async function list() {
     pending.current = null;
     setReviewedConflicts(false);
-    setItems(await request<ImportItem[]>("/imports"));
+    const found = await read<ImportItem[]>("/imports");
+    if (!found) return;
+    setItems(found);
     setDraft(null);
     setDocument(null);
     setLatest(null);
   }
   async function open(id: string) {
-    const value = await request<ImportDraft>("/imports/" + id);
+    const value = await read<ImportDraft>("/imports/" + id);
+    if (!value) return;
     await adopt(value);
     setReviewedConflicts(false);
     setMatches([]);
@@ -192,9 +177,9 @@ export function ImportWorkspace({
   useEffect(() => {
     let active = true;
     if (initialId) {
-      request<ImportDraft>("/imports/" + initialId)
+      read<ImportDraft>("/imports/" + initialId)
         .then((value) => {
-          if (active) {
+          if (active && value) {
             void adopt(value);
           }
         })
@@ -205,13 +190,13 @@ export function ImportWorkspace({
     return () => {
       active = false;
     };
-  }, [initialId, adopt]);
+  }, [initialId, adopt, read, setError]);
   useEffect(() => {
     let active = true;
     const id = draft?.evidence.recheck_of;
     setPrevious(null);
     if (id)
-      request<ImportDraft>("/imports/" + id)
+      read<ImportDraft>("/imports/" + id)
         .then((value) => {
           if (active) setPrevious(value);
         })
@@ -219,7 +204,7 @@ export function ImportWorkspace({
     return () => {
       active = false;
     };
-  }, [draft?.evidence.recheck_of]);
+  }, [draft?.evidence.recheck_of, read]);
   async function capture() {
     const body = file ?? new Blob([source], { type: format });
     if (!body.size || body.size > 20 * 1024 * 1024)
@@ -249,10 +234,7 @@ export function ImportWorkspace({
       },
       body: bytes,
     });
-    if (!response.ok)
-      throw new Error(
-        typeof result.detail === "string" ? result.detail : "Capture failed",
-      );
+    if (!response.ok) throw refusal(response, result);
     keys.current.delete(signature);
     pending.current = null;
     setDraft(result);
@@ -279,11 +261,13 @@ export function ImportWorkspace({
     }
     if (!response.ok) {
       setMatches([]);
-      throw new Error(
-        typeof result.detail === "string"
-          ? result.detail
-          : (result.detail?.message ??
-              "URL import failed. Paste the page instead."),
+      const said =
+        typeof result.detail === "string" || !!result.detail?.message;
+      throw refusal(
+        response,
+        said
+          ? result
+          : { detail: "URL import failed. Paste the page instead." },
       );
     }
     keys.current.delete(signature);
@@ -293,6 +277,11 @@ export function ImportWorkspace({
     setDocument(result.document);
     setReviewedConflicts(false);
     setUrl("");
+  }
+  /** After a conflict, shows what the server has beside the reader's edits. */
+  async function showLatest(e: unknown, id: string) {
+    if (e instanceof RequestError && e.status === 409)
+      setLatest(await read<ImportDraft>("/imports/" + id));
   }
   async function persist() {
     if (window.document.querySelector("[data-ingredient-review-open]")) {
@@ -328,12 +317,12 @@ export function ImportWorkspace({
       pending: sent,
     });
     try {
-      const result = await request<ImportDraft>("/imports/" + draft.id, "PUT", {
+      const result = await write<ImportDraft>("/imports/" + draft.id, "PUT", {
         operation_id: sent.id,
         revision: sent.revision,
         document: sent.document,
       });
-      requireCurrentSession();
+      if (!result) return null;
       removePrivateDraft("import:" + draft.id, draft.revision);
       pending.current = null;
       setDraft(result);
@@ -348,21 +337,13 @@ export function ImportWorkspace({
       setDocument(result.document);
       return result;
     } catch (e) {
-      requireCurrentSession();
-      if (
-        e instanceof RequestError &&
-        e.status >= 400 &&
-        e.status < 500 &&
-        e.status !== 408 &&
-        e.status !== 429
-      ) {
+      if (isFinal(e)) {
         pending.current = null;
         writePrivateDraft("import:" + draft.id, draft.revision, token, {
           document,
           pending: null,
         });
-        if (e.status === 409)
-          setLatest(await request<ImportDraft>("/imports/" + draft.id));
+        await showLatest(e, draft.id);
       }
       throw e;
     }
@@ -370,15 +351,12 @@ export function ImportWorkspace({
   async function decide(kind: "approve" | "reject") {
     const current = kind === "approve" ? await persist() : draft;
     if (!current) return;
-    let result: ImportDraft;
+    let result: ImportDraft | null;
     try {
-      result = await request<ImportDraft>(
+      result = await write<ImportDraft>(
         "/imports/" + current.id + "/" + kind,
         "POST",
         {
-          operation_id: key(
-            JSON.stringify([kind, current.id, current.revision]),
-          ),
           revision: current.revision,
           ...(kind === "approve"
             ? { reviewed_conflicts: reviewedConflicts }
@@ -386,12 +364,10 @@ export function ImportWorkspace({
         },
       );
     } catch (e) {
-      requireCurrentSession();
-      if (e instanceof RequestError && e.status === 409)
-        setLatest(await request<ImportDraft>("/imports/" + current.id));
+      await showLatest(e, current.id);
       throw e;
     }
-    requireCurrentSession();
+    if (!result) return;
     removePrivateDraft("import:" + current.id, current.revision);
     setDraft(result);
     setDocument(result.document);
@@ -571,23 +547,16 @@ export function ImportWorkspace({
                   onClick={() =>
                     void run(async () => {
                       const current = await persist();
-                      const selected = await request<ImportDraft>(
+                      if (!current) return;
+                      const selected = await write<ImportDraft>(
                         "/imports/" + current.id + "/candidate",
                         "POST",
-                        {
-                          operation_id: crypto.randomUUID(),
-                          revision: current.revision,
-                          index,
-                        },
+                        { revision: current.revision, index },
                       ).catch(async (e: unknown) => {
-                        if (e instanceof RequestError && e.status === 409)
-                          setLatest(
-                            await request<ImportDraft>(
-                              "/imports/" + current.id,
-                            ),
-                          );
+                        await showLatest(e, current.id);
                         throw e;
                       });
+                      if (!selected) return;
                       pending.current = null;
                       setDraft(selected);
                       setDocument(selected.document);

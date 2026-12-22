@@ -1,12 +1,16 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { clearPrivateDrafts } from "./draftStorage";
+import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 import { LocalCheckPanel } from "./LocalCheckPanel";
+
+const LOAD = "GET /imports/imp/check";
+const CHECK = "POST /imports/imp/check";
+const CANCEL = "POST /imports/imp/check/cancel";
 
 afterEach(() => {
   vi.useRealTimers();
-  sessionStorage.clear();
 });
 
 const stage = (over: Record<string, unknown> = {}) => ({
@@ -27,60 +31,62 @@ const view = (over: Record<string, unknown> | null = {}, extra = {}) => ({
   ...extra,
 });
 
-function panel(requestFn: ReturnType<typeof vi.fn>, importState = "review") {
-  return render(
+/** `loads` answers the panel's own reads. Actions are listed apart. */
+function panel(
+  loads: unknown,
+  actions: Record<string, unknown> = {},
+  importState = "review",
+) {
+  const calls = serve({ [LOAD]: loads, ...actions });
+  const element = (revision: string) => (
     <LocalCheckPanel
       importId="imp"
-      revision="r1"
+      revision={revision}
       importState={importState}
-      requestFn={requestFn}
-    />,
+    />
   );
+  const view = renderPanel(element("r1"));
+  return { ...view, calls, move: (to: string) => view.rerender(element(to)) };
 }
 
 test("says when local AI is not configured and offers no action", async () => {
-  panel(vi.fn().mockResolvedValue(view(null, { configured: false })));
+  panel(view(null, { configured: false }));
   expect(await screen.findByText(/not configured/)).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
 });
 
 test("discloses what is sent and cancels a queued check by keyboard", async () => {
-  const requestFn = vi
-    .fn()
-    .mockResolvedValueOnce(view())
-    .mockResolvedValue(
-      view({ state: "cancelled", remote_cancel: "unconfirmed" }),
-    );
-  panel(requestFn);
+  const cancelled = view({ state: "cancelled", remote_cancel: "unconfirmed" });
+  const { calls } = panel(inTurn(view(), cancelled), { [CANCEL]: cancelled });
   expect(await screen.findByRole("status")).toHaveTextContent(
     "Waiting in the local queue",
   );
   expect(screen.getByText(/source text/)).toHaveTextContent("local AI queue");
   screen.getByRole("button", { name: "Cancel local AI check" }).focus();
   await userEvent.keyboard("{Enter}");
-  expect(requestFn).toHaveBeenCalledWith("/imports/imp/check/cancel", "POST", {
-    stage_id: "s1",
-  });
+  // The server refuses any other field.
+  expect(sent(calls, CANCEL)[0].body).toEqual({ stage_id: "s1" });
   expect(await screen.findByRole("status")).toHaveTextContent(
     "Cancelled. The queue may still run it.",
   );
 });
 
 test("an uncertain submission warns and retries against what was seen", async () => {
-  const requestFn = vi
-    .fn()
-    .mockResolvedValueOnce(
+  const queued = view({ id: "s2", state: "pending" });
+  const { calls } = panel(
+    inTurn(
       view({ state: "needs_attention", problem: "uncertain_submission" }),
-    )
-    .mockResolvedValue(view({ id: "s2", state: "pending" }));
-  panel(requestFn);
+      queued,
+    ),
+    { [CHECK]: queued },
+  );
   expect(await screen.findByRole("status")).toHaveTextContent(
     "Retrying may run it twice",
   );
   await userEvent.click(
     screen.getByRole("button", { name: "Retry local AI check" }),
   );
-  expect(requestFn).toHaveBeenCalledWith("/imports/imp/check", "POST", {
+  expect(sent(calls, CHECK)[0].body).toEqual({
     operation_id: expect.any(String),
     after: "s1",
   });
@@ -90,22 +96,20 @@ test("an uncertain submission warns and retries against what was seen", async ()
 test("shows a late comparison as a suggestion for an earlier version", async () => {
   const line = (locator: number, text: string) => ({ locator, text });
   panel(
-    vi.fn().mockResolvedValue(
-      view({
-        state: "complete",
-        stale: true,
-        result: {
-          abstained: false,
-          recipes: [
-            {
-              title: line(0, "Soup"),
-              ingredients: [line(2, "Salt")],
-              steps: [line(5, "Simmer")],
-            },
-          ],
-        },
-      }),
-    ),
+    view({
+      state: "complete",
+      stale: true,
+      result: {
+        abstained: false,
+        recipes: [
+          {
+            title: line(0, "Soup"),
+            ingredients: [line(2, "Salt")],
+            steps: [line(5, "Simmer")],
+          },
+        ],
+      },
+    }),
   );
   expect(await screen.findByText(/Your draft is unchanged/)).toBeVisible();
   expect(screen.getByText(/earlier version/)).toBeVisible();
@@ -115,38 +119,31 @@ test("shows a late comparison as a suggestion for an earlier version", async () 
 
 test("keeps checking while work is owed and stops when finished", async () => {
   vi.useFakeTimers();
-  const requestFn = vi
-    .fn()
-    .mockResolvedValueOnce(view())
-    .mockResolvedValue(
+  const { calls } = panel(
+    inTurn(
+      view(),
       view({ state: "complete", result: { abstained: true, recipes: [] } }),
-    );
-  panel(requestFn);
+    ),
+  );
   await act(() => vi.advanceTimersByTimeAsync(0));
   await act(() => vi.advanceTimersByTimeAsync(3000));
   expect(screen.getByRole("status")).toHaveTextContent("No recipe selected");
   await act(() => vi.advanceTimersByTimeAsync(30000));
-  expect(requestFn).toHaveBeenCalledTimes(2);
+  expect(calls).toHaveLength(2);
 });
 
 test("says when the worker is not running and recovers from a failed load", async () => {
   vi.useFakeTimers();
-  const requestFn = vi
-    .fn()
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValue(
-      view({ state: "pending" }, { worker: { alive: false } }),
-    );
-  panel(requestFn);
+  panel(inTurn(lost, view({ state: "pending" }, { worker: { alive: false } })));
   await act(() => vi.advanceTimersByTimeAsync(0));
-  expect(screen.getByRole("alert")).toHaveTextContent("offline");
+  expect(screen.getByRole("alert")).toHaveTextContent("Failed to fetch");
   await act(() => vi.advanceTimersByTimeAsync(3000));
   expect(screen.getByText(/worker is not running/)).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a rejected import offers no new check", async () => {
-  panel(vi.fn().mockResolvedValue(view(null)), "rejected");
+  panel(view(null), {}, "rejected");
   expect(await screen.findByRole("region")).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
 });
@@ -189,7 +186,7 @@ const atLimit = (over: Record<string, unknown> = {}) =>
   );
 
 test("shows seven active minutes", async () => {
-  panel(vi.fn().mockResolvedValue(view({}, { guards: guards() })));
+  panel(view({}, { guards: guards() }));
   expect(await screen.findByText(/Core check limits/)).toHaveTextContent(
     "active time 7 of 60 minutes",
   );
@@ -197,14 +194,10 @@ test("shows seven active minutes", async () => {
 
 test("unknown active time is said, with the measured part", async () => {
   panel(
-    vi
-      .fn()
-      .mockResolvedValue(
-        view(
-          {},
-          { guards: guards({ active_seconds: null, measured_seconds: 120 }) },
-        ),
-      ),
+    view(
+      {},
+      { guards: guards({ active_seconds: null, measured_seconds: 120 }) },
+    ),
   );
   expect(await screen.findByText(/Core check limits/)).toHaveTextContent(
     "active time unknown, at least 2 of 60 minutes measured",
@@ -212,7 +205,7 @@ test("unknown active time is said, with the measured part", async () => {
 });
 
 test("a reached limit shows partial results and the extension", async () => {
-  panel(vi.fn().mockResolvedValue(atLimit()));
+  panel(atLimit());
   expect(await screen.findByText(/Partial result/)).toBeVisible();
   expect(screen.getByText("Salt")).toBeVisible();
   expect(
@@ -225,8 +218,7 @@ test("a reached limit shows partial results and the extension", async () => {
 });
 
 test("cancelling the extension sends nothing", async () => {
-  const requestFn = vi.fn().mockResolvedValue(atLimit());
-  panel(requestFn);
+  const { calls } = panel(atLimit());
   await userEvent.click(
     await screen.findByRole("button", { name: "Extend core check calls" }),
   );
@@ -239,7 +231,7 @@ test("cancelling the extension sends nothing", async () => {
   await userEvent.click(
     screen.getByRole("button", { name: "Keep core check stopped" }),
   );
-  expect(requestFn).toHaveBeenCalledTimes(1);
+  expect(calls).toHaveLength(1);
 });
 
 const sendExtension = async () => {
@@ -254,21 +246,15 @@ const sendExtension = async () => {
 };
 
 test("a lost extension reply repeats the same request after a reload", async () => {
-  sessionStorage.setItem("platform-token", "alice");
-  const first = vi
-    .fn()
-    .mockImplementation((_path: string, method?: string) =>
-      method === "POST"
-        ? Promise.reject(new Error("offline"))
-        : Promise.resolve(atLimit()),
-    );
-  const shown = panel(first);
+  const shown = panel(atLimit(), { [CHECK]: lost });
   await sendExtension();
   // The poll that follows does not hide what happened.
-  await waitFor(() => expect(first.mock.calls.length).toBeGreaterThan(2));
-  expect(screen.getByRole("alert")).toHaveTextContent("offline");
-  const sent = first.mock.calls.find((call) => call[1] === "POST")![2];
-  expect(sent).toMatchObject({
+  await waitFor(() =>
+    expect(sent(shown.calls, LOAD).length).toBeGreaterThan(1),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent("Failed to fetch");
+  const [asked] = sent(shown.calls, CHECK);
+  expect(asked.body).toMatchObject({
     after: "s1",
     budget: "calls",
     continue: true,
@@ -276,33 +262,22 @@ test("a lost extension reply repeats the same request after a reload", async () 
   });
   shown.unmount();
 
-  const second = vi.fn().mockResolvedValue(atLimit());
-  panel(second);
+  const { calls } = panel(atLimit(), { [CHECK]: atLimit() });
   await userEvent.click(
     await screen.findByRole("button", {
       name: "Confirm core check calls extension",
     }),
   );
-  expect(second.mock.calls.find((call) => call[1] === "POST")![2]).toEqual(
-    sent,
-  );
+  expect(sent(calls, CHECK)[0].body).toEqual(asked.body);
 });
 
 test("sign-out clears the pending extension", async () => {
-  sessionStorage.setItem("platform-token", "alice");
-  const requestFn = vi
-    .fn()
-    .mockImplementation((_path: string, method?: string) =>
-      method === "POST"
-        ? Promise.reject(new Error("offline"))
-        : Promise.resolve(atLimit()),
-    );
-  const shown = panel(requestFn);
+  const shown = panel(atLimit(), { [CHECK]: lost });
   await sendExtension();
   shown.unmount();
   clearPrivateDrafts();
 
-  panel(vi.fn().mockResolvedValue(atLimit()));
+  panel(atLimit());
   expect(
     await screen.findByRole("button", { name: "Extend core check calls" }),
   ).toBeVisible();
@@ -312,16 +287,10 @@ test("sign-out clears the pending extension", async () => {
 });
 
 test("a late extension reply is dropped", async () => {
-  sessionStorage.setItem("platform-token", "alice");
   let reply: (value: unknown) => void = () => undefined;
-  const requestFn = vi
-    .fn()
-    .mockImplementation((_path: string, method?: string) =>
-      method === "POST"
-        ? new Promise((resolve) => (reply = resolve))
-        : Promise.resolve(atLimit()),
-    );
-  panel(requestFn);
+  panel(atLimit(), {
+    [CHECK]: () => new Promise((resolve) => (reply = resolve)),
+  });
   await sendExtension();
   sessionStorage.setItem("platform-token", "bob");
   await act(async () => reply(view({ state: "pending" })));
@@ -335,21 +304,19 @@ test("shows conflicting selections side by side", async () => {
     baseline_only: baseline,
   });
   panel(
-    vi.fn().mockResolvedValue(
-      view({
-        state: "complete",
-        result: { abstained: false, recipes: [] },
-        comparison: {
-          ingredients: sides([2], [], [3]),
-          steps: sides([], [5], []),
-        },
-        comparison_spans: [
-          { locator: 2, text: "Water" },
-          { locator: 3, text: "Salt" },
-          { locator: 5, text: "Simmer" },
-        ],
-      }),
-    ),
+    view({
+      state: "complete",
+      result: { abstained: false, recipes: [] },
+      comparison: {
+        ingredients: sides([2], [], [3]),
+        steps: sides([], [5], []),
+      },
+      comparison_spans: [
+        { locator: 2, text: "Water" },
+        { locator: 3, text: "Salt" },
+        { locator: 5, text: "Simmer" },
+      ],
+    }),
   );
   const table = await screen.findByRole("table", {
     name: "Conflicting selections",
@@ -363,27 +330,19 @@ test("shows conflicting selections side by side", async () => {
 });
 
 test("explains a policy skip", async () => {
-  panel(
-    vi.fn().mockResolvedValue(view(null, { skip_reason: "confident_draft" })),
-  );
+  panel(view(null, { skip_reason: "confident_draft" }));
   expect(await screen.findByText(/No check was queued/)).toBeVisible();
 });
 
 test("warns before turning verification off", async () => {
-  panel(vi.fn().mockResolvedValue(view()));
+  panel(view());
   expect(
     await screen.findByText(/requests already queued stay queued/),
   ).toHaveTextContent("Cancel them first");
 });
 
 test("turned off differs from not configured", async () => {
-  panel(
-    vi
-      .fn()
-      .mockResolvedValue(
-        view({}, { configured: false, verification: "disabled" }),
-      ),
-  );
+  panel(view({}, { configured: false, verification: "disabled" }));
   expect(await screen.findByText(/turned off/)).toBeVisible();
   expect(screen.queryByText(/not configured/)).toBeNull();
   expect(
@@ -392,20 +351,14 @@ test("turned off differs from not configured", async () => {
 });
 
 test("an unavailable check still allows approval", async () => {
-  panel(
-    vi
-      .fn()
-      .mockResolvedValue(
-        view({ state: "failed" }, { configured: false, verification: null }),
-      ),
-  );
+  panel(view({ state: "failed" }, { configured: false, verification: null }));
   expect(
     await screen.findByText(/review and save this draft without it/),
   ).toBeVisible();
 });
 
 test("notes stay apart from steps", async () => {
-  const requestFn = vi.fn().mockResolvedValue(
+  panel(
     view(
       { state: "complete", result: { abstained: true, recipes: [] } },
       {
@@ -417,7 +370,6 @@ test("notes stay apart from steps", async () => {
       },
     ),
   );
-  panel(requestFn);
   const notes = await screen.findByRole("region", {
     name: "Supplemental notes",
   });
@@ -427,26 +379,24 @@ test("notes stay apart from steps", async () => {
 
 test("states, reasons and names are text", async () => {
   panel(
-    vi.fn().mockResolvedValue(
-      view(
-        {
-          state: "complete",
-          stale: true,
-          input_changed: true,
-          decisions: {
-            title: { state: "selected" },
-            ingredients: { state: "unknown" },
-            steps: { state: "invalid" },
-          },
-          result: { abstained: false, recipes: [] },
+    view(
+      {
+        state: "complete",
+        stale: true,
+        input_changed: true,
+        decisions: {
+          title: { state: "selected" },
+          ingredients: { state: "unknown" },
+          steps: { state: "invalid" },
         },
-        {
-          guards: guards({
-            calls: { used: 100, limit: 100 },
-            exhausted: ["calls"],
-          }),
-        },
-      ),
+        result: { abstained: false, recipes: [] },
+      },
+      {
+        guards: guards({
+          calls: { used: 100, limit: 100 },
+          exhausted: ["calls"],
+        }),
+      },
     ),
   );
   expect(
@@ -468,7 +418,7 @@ test("states, reasons and names are text", async () => {
 });
 
 test("spent attempts are said before an extension is confirmed", async () => {
-  const requestFn = vi.fn().mockResolvedValue(
+  panel(
     view(
       { state: "failed", problem: "invalid_result", detail: "Unusable." },
       {
@@ -480,7 +430,6 @@ test("spent attempts are said before an extension is confirmed", async () => {
       },
     ),
   );
-  panel(requestFn);
   expect(
     await screen.findByText(/4 attempts used\. Retries cannot be extended/),
   ).toBeVisible();
@@ -495,10 +444,48 @@ test("spent attempts are said before an extension is confirmed", async () => {
 });
 
 test("notes can be requested when no core check ran", async () => {
-  panel(
-    vi.fn().mockResolvedValue(view(null, { skip_reason: "confident_draft" })),
-  );
+  panel(view(null, { skip_reason: "confident_draft" }));
   expect(
     await screen.findByRole("button", { name: "Get supplemental notes" }),
   ).toBeEnabled();
+});
+
+test("an unanswered request repeats its key and a refused one does not", async () => {
+  const { calls } = panel(view(null), {
+    [CHECK]: inTurn(lost, refuse(409, "The check changed."), refuse(409)),
+  });
+  const start = await screen.findByRole("button", {
+    name: "Run local AI check",
+  });
+  for (let count = 1; count <= 3; count++) {
+    await waitFor(() => expect(start).toBeEnabled());
+    await userEvent.click(start);
+    await waitFor(() => expect(sent(calls, CHECK)).toHaveLength(count));
+  }
+  const [lostKey, retryKey, newKey] = sent(calls, CHECK).map(
+    (call) => call.body.operation_id,
+  );
+  expect(retryKey).toBe(lostKey);
+  expect(newKey).not.toBe(lostKey);
+});
+
+test("a reply for an earlier version of the review is not shown", async () => {
+  let reply: (value: unknown) => void = () => undefined;
+  const { move } = panel(view(null), {
+    [CHECK]: () => new Promise((resolve) => (reply = resolve)),
+  });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Run local AI check" }),
+  );
+  move("r2");
+  await act(async () => reply(refuse(409, "The review changed.")));
+  expect(screen.queryByText("The review changed.")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Run local AI check" }),
+  ).toBeEnabled();
+});
+
+test("an ended session signs out", async () => {
+  const { signOut } = panel(refuse(401, "Sign in again"));
+  await waitFor(() => expect(signOut).toHaveBeenCalled());
 });

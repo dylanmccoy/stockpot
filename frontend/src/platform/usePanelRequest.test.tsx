@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
+import { RequestError } from "./api";
 import { inTurn, lost, refuse, sent, serve } from "./fakeServer";
 import { SignOutContext, usePanelRequest } from "./usePanelRequest";
 
@@ -141,4 +142,26 @@ it.each([
   wait.resolve(reply);
   expect(await answer).toBeNull();
   expect(signOut).not.toHaveBeenCalled();
+});
+
+it("signs out once when an upload inside run meets an ended session", async () => {
+  const { signOut, result } = panel();
+  const ended = new RequestError("Sign in again", 401);
+  await act(() => result.current.run(() => Promise.reject(ended)));
+  expect(signOut).toHaveBeenCalledOnce();
+
+  serve({ "POST /a": refuse(401) });
+  await act(() =>
+    result.current.run(async () => {
+      await result.current.write("/a", "POST", {});
+    }),
+  );
+  expect(signOut).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a key the caller stored", async () => {
+  const calls = serve({ "PUT /a": {} });
+  const { result } = panel();
+  await result.current.write("/a", "PUT", { operation_id: "stored" });
+  expect(calls[0].body).toEqual({ operation_id: "stored" });
 });

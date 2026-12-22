@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FoodPicker, type Food } from "./Catalog";
-import { request, type Line } from "./api";
+import type { Line } from "./api";
+import { usePanelRequest } from "./usePanelRequest";
 
 export type Amount = {
   kind: "measured" | "to_taste" | "as_needed" | "unspecified";
@@ -590,28 +591,18 @@ export function IngredientReview({
   line: Line;
   onApply: (value: Interpretation) => void;
 }) {
+  const { read, run, busy: loading, error } = usePanelRequest();
   const [draft, setDraft] = useState<Interpretation | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
   const [factorNotice, setFactorNotice] = useState(false);
-  async function preview() {
-    setLoading(true);
-    setError("");
-    try {
+  const preview = () =>
+    run(async () =>
       setDraft(
         line.interpretation ??
-          (await request<Interpretation>("/ingredients/interpret", "POST", {
+          (await read<Interpretation>("/ingredients/interpret", {
             text: line.text,
           })),
-      );
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Could not interpret ingredient",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
+      ),
+    );
   function changeRequirement(index: number, updated: Requirement) {
     if (draft)
       setDraft({

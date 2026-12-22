@@ -1,33 +1,33 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { renderPanel, serve } from "./fakeServer";
 import { IngredientReview } from "./IngredientReview";
-import { request } from "./api";
-
-vi.mock("./api", () => ({ request: vi.fn() }));
 
 test("invalid substitution amounts can be corrected and restored", async () => {
-  vi.mocked(request).mockResolvedValueOnce([
-    {
-      id: "powder",
-      name: "Garlic powder",
-      form: "dried",
-      status: "curated",
-      relationships: [
-        {
-          id: "rel",
-          kind: "substitute",
-          quantity_factor: "1/8",
-          requested_unit: "clove",
-          substitute_unit: "tsp",
-          target_name: "Garlic",
-          target_form: "fresh",
-          note: "Approved ratio",
-        },
-      ],
-    },
-  ]);
+  serve({
+    "GET /catalog/search?q=Garlic": [
+      {
+        id: "powder",
+        name: "Garlic powder",
+        form: "dried",
+        status: "curated",
+        relationships: [
+          {
+            id: "rel",
+            kind: "substitute",
+            quantity_factor: "1/8",
+            requested_unit: "clove",
+            substitute_unit: "tsp",
+            target_name: "Garlic",
+            target_form: "fresh",
+            note: "Approved ratio",
+          },
+        ],
+      },
+    ],
+  });
   const apply = vi.fn();
-  render(
+  renderPanel(
     <IngredientReview
       line={{
         id: "line",
@@ -116,7 +116,7 @@ test("invalid substitution amounts can be corrected and restored", async () => {
 
 test("restores the requested form from portable relationship evidence", () => {
   const apply = vi.fn();
-  render(
+  renderPanel(
     <IngredientReview
       line={{
         id: "line",

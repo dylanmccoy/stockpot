@@ -1,11 +1,6 @@
-import {
-  render,
-  screen,
-  fireEvent,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { refuse, renderPanel, serve } from "./fakeServer";
 import { IngredientReview } from "./IngredientReview";
 
 vi.mock("./Catalog", () => ({
@@ -23,45 +18,49 @@ vi.mock("./Catalog", () => ({
   ),
 }));
 
-vi.mock("./api", () => ({
-  request: vi.fn(async () => ({
-    source_text: "2 cloves garlic, for garnish",
-    parser_version: "ingredient-rules-1",
-    requirements: [
-      {
-        id: "r1",
-        optional: false,
-        divided: false,
-        choices: [
-          {
-            id: "c1",
-            food: "garlic",
-            amount: {
-              kind: "measured",
-              value: "2",
-              min: null,
-              max: null,
-              unit: "clove",
-              approximate: false,
+const INTERPRET = "POST /ingredients/interpret";
+
+beforeEach(() => {
+  serve({
+    [INTERPRET]: {
+      source_text: "2 cloves garlic, for garnish",
+      parser_version: "ingredient-rules-1",
+      requirements: [
+        {
+          id: "r1",
+          optional: false,
+          divided: false,
+          choices: [
+            {
+              id: "c1",
+              food: "garlic",
+              amount: {
+                kind: "measured",
+                value: "2",
+                min: null,
+                max: null,
+                unit: "clove",
+                approximate: false,
+              },
+              package: null,
+              size: null,
+              preparation: [],
+              form_constraint: null,
+              purpose: null,
+              notes: null,
             },
-            package: null,
-            size: null,
-            preparation: [],
-            form_constraint: null,
-            purpose: null,
-            notes: null,
-          },
-        ],
-      },
-    ],
-    unresolved: ["for garnish"],
-  })),
-}));
+          ],
+        },
+      ],
+      unresolved: ["for garnish"],
+    },
+  });
+});
 
 describe("ingredient review", () => {
   it("preserves unresolved evidence and identities when adding a requirement", async () => {
     const apply = vi.fn();
-    render(
+    renderPanel(
       <IngredientReview
         line={{ id: "i1", text: "2 cloves garlic, for garnish" }}
         onApply={apply}
@@ -96,7 +95,7 @@ describe("ingredient review", () => {
 
   it("cancels without applying and closes the review guard", async () => {
     const apply = vi.fn();
-    const { container } = render(
+    const { container } = renderPanel(
       <IngredientReview line={{ id: null, text: "garlic" }} onApply={apply} />,
     );
     fireEvent.click(
@@ -126,7 +125,7 @@ it("clears physical evidence when the food changes", async () => {
     unit: "cup",
     approximate: false,
   };
-  render(
+  renderPanel(
     <IngredientReview
       line={{
         id: "i",
@@ -199,7 +198,7 @@ it("preserves independent constraints when linking the same food identity", asyn
     unit: "cup",
     approximate: false,
   };
-  render(
+  renderPanel(
     <IngredientReview
       line={{
         id: "i",
@@ -269,7 +268,7 @@ it("clears absolute equivalents when the source amount changes", async () => {
     unit: "cup",
     approximate: false,
   };
-  render(
+  renderPanel(
     <IngredientReview
       line={{
         id: "i",
@@ -320,4 +319,19 @@ it("clears absolute equivalents when the source amount changes", async () => {
       ],
     }),
   );
+});
+
+it("shows a refusal and signs out when the session has ended", async () => {
+  serve({ [INTERPRET]: refuse(422, "Wording is too long") });
+  const line = { id: null, text: "garlic" };
+  const view = renderPanel(<IngredientReview line={line} onApply={vi.fn()} />);
+  const review = screen.getByRole("button", { name: "Review interpretation" });
+  fireEvent.click(review);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Wording is too long",
+  );
+  expect(view.signOut).not.toHaveBeenCalled();
+  serve({ [INTERPRET]: refuse(401, "Sign in again") });
+  fireEvent.click(review);
+  await waitFor(() => expect(view.signOut).toHaveBeenCalledOnce());
 });
