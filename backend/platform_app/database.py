@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import URL
 
 from platform_app import (
-    accounts_schema, catalog_schema, conversion_schema, cook_plan_schema, cook_records_schema,
+    accounts_schema, catalog_schema, conversion_schema, cook_plan_schema, meals_schema, cook_records_schema,
     evaluation_runs_schema, food_resolution_schema, grocery_schema, history_schema, image_source_schema, imports_schema,
     learning_schema, measurement_evidence_schema, measurements_schema,
     observations_schema, owned_jobs_schema, prompt_exchange_schema, recipes_schema, schema, span_resolution_schema,
@@ -23,7 +23,7 @@ FEATURES = tuple(module.SCHEMA for module in (
     stage_schema, prompt_exchange_schema, owned_jobs_schema, conversion_schema, food_resolution_schema,
     span_resolution_schema, measurements_schema,
     measurement_evidence_schema, view_schema, catalog_schema, stock_schema, grocery_schema,
-    cook_plan_schema, cook_records_schema, learning_schema, evaluation_runs_schema,
+    cook_plan_schema, meals_schema, cook_records_schema, learning_schema, evaluation_runs_schema,
 ))
 
 

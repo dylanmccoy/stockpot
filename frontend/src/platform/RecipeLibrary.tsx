@@ -1,6 +1,6 @@
 import type { Recipe } from "./api";
 
-export type LibraryPanel = "catalog" | "stock" | "preferences" | "evaluations";
+export type LibraryPanel = "meals" | "catalog" | "stock" | "preferences" | "evaluations";
 
 function groupRecipes(recipes: Recipe[]) {
   const groups = new Map<string, { title: string; recipes: Recipe[] }>();
@@ -30,6 +30,7 @@ export function RecipeLibrary({ recipes, includeArchived, onArchived, onPanel, o
   return (
     <section>
       <h2>Recipe library</h2>
+      <button type="button" onClick={() => onPanel("meals")}>Meals</button>
       <button type="button" onClick={() => onPanel("catalog")}>Food catalog</button>
       <button type="button" onClick={() => onPanel("stock")}>Food stock</button>
       <button type="button" onClick={() => onPanel("preferences")}>Learning preferences</button>

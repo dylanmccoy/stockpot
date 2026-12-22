@@ -111,3 +111,21 @@ it("reads link and output changes as sentences, without household identifiers", 
   expect(changes).toHaveTextContent("Crumbs — yield unknown");
   expect(changes).not.toHaveTextContent("secret");
 });
+
+it("names the meals that use a recipe in both previews and blocks its removal", async () => {
+  vi.mocked(request).mockImplementation((async (path: string) => {
+    if (path.endsWith("/history")) return history;
+    return { variants: [], preserved_imports: [], dependent_prompt_exchanges: [],
+      dependent_meals: [{ id: "m", name: "Steak dinner" }], confirmation: "c" };
+  }) as typeof request);
+  const props = { onChange: vi.fn(), onRemoved: vi.fn(), onOpen: vi.fn(), onClose: vi.fn() };
+  const view = render(<HistoryPanel recipe={recipe} {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Archive recipe" }));
+  await screen.findByText("Steak dinner");
+  view.unmount();
+  render(<HistoryPanel recipe={{ ...recipe, archived: true }} {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Preview permanent removal" }));
+  await screen.findByText("Steak dinner");
+  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
+  expect(screen.getByRole("button", { name: "Remove permanently" })).toBeDisabled();
+});

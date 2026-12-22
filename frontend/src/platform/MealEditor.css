@@ -1,0 +1,10 @@
+.meal-dishes > li {
+  border-block-start: 1px solid #c5ccc4;
+  padding-block: 0.5rem;
+}
+
+.meal-flag,
+.meal-conflict {
+  border-inline-start: 4px solid #8a5a00;
+  padding-inline-start: 0.5rem;
+}

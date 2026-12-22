@@ -1,0 +1,30 @@
+"""Saved meal routes and the read-only review of an unsaved plan."""
+from fastapi import Depends
+
+from platform_app import meals
+from platform_app.database import read_transaction
+
+
+def install(app, authenticate, engine):
+    @app.get("/api/meals")
+    def list_meals(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return meals.list_meals(connection, actor)
+
+    @app.post("/api/meals", status_code=201)
+    def create_meal(payload: meals.Create, actor=Depends(authenticate)):
+        return meals.create(engine, actor, payload)
+
+    @app.post("/api/meals/review")
+    def review_meal(payload: meals.Plan, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return meals.review(connection, actor, payload)
+
+    @app.get("/api/meals/{meal_id}")
+    def get_meal(meal_id: str, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return meals.read_meal(connection, actor, meal_id)
+
+    @app.put("/api/meals/{meal_id}")
+    def replace_meal(meal_id: str, payload: meals.Replace, actor=Depends(authenticate)):
+        return meals.replace(engine, actor, meal_id, payload)
