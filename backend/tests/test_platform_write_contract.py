@@ -302,7 +302,7 @@ def _(k):
     next(iter(chosen.values()))["explicit"] = True
     return ({"recipe_id": recipe["id"]},
             {"revision_id": view["revision_id"], "version": 0, "scale": "1", "selections": view["selections"]},
-            {"scale": "2", "selections": chosen, "checked": ["line"]})
+            {"scale": "2", "selections": chosen, "checked": ["line"], "component_choices": []})
 
 
 @sample("DELETE /api/recipes/{recipe_id}/cook-plan")
@@ -478,6 +478,41 @@ def _(k):
     return {"recipe_id": parent["id"]}, {**body, "preview_digest": digest}, {
         "ingredient_group_ids": [], "instruction_group_ids": [*steps, "other"], "output": {"label": "Gravy"},
         "handoffs": [{**handoff, "amount": "2"}], "preview_digest": "0" * 64}
+
+
+# Food comparisons
+
+
+@sample("POST /api/recipes/{recipe_id}/food-proposals")
+def _(k):
+    recipe = k.send("POST", "/api/recipes", {"document": {"title": "Soup", "ingredients": [{"text": "1 onion"}]}})
+    body = {"revision_id": recipe["revision_id"], "occurrence_id": recipe["document"]["ingredients"][0]["id"],
+            "choice": None, "rank": True}
+    return {"recipe_id": recipe["id"]}, body, {"choice": {"requirement": 0, "choice": 0}, "rank": False}
+
+
+def comparison(k, rank):
+    values, body, _ = SAMPLES["POST /api/recipes/{recipe_id}/food-proposals"](k)
+    view = k.send("POST", f"/api/recipes/{values['recipe_id']}/food-proposals", {**body, "rank": rank})
+    return {"proposal_id": view["id"]}, view
+
+
+@sample("POST /api/food-proposals/{proposal_id}/rank")
+def _(k):
+    values, _ = comparison(k, False)
+    return values, {"after_attempt": 0}, {}
+
+
+@sample("POST /api/food-proposals/{proposal_id}/approve")
+def _(k):
+    values, view = comparison(k, True)
+    body = {"base_revision": view["revision_id"], "food_id": "food:onion", "reviewed_conflict": False}
+    return values, body, {"food_id": "food:yellow-onion"}
+
+
+@sample("POST /api/food-proposals/{proposal_id}/cancel")
+def _(k):
+    return comparison(k, True)[0], {}, {}
 
 
 # Preferences and learning

@@ -617,3 +617,21 @@ test("offers promoting a group beside linking a saved recipe", () => {
     screen.getByRole("button", { name: "Promote a group" }),
   );
 });
+
+test("keeps an archived child's reviewed method readable from its parent", async () => {
+  const user = userEvent.setup();
+  states = [{ ...unchanged, flags: ["archived"] }];
+  render(
+    <ComponentSummary
+      document={{ ...parentDocument, components: [use] }}
+      onOpen={vi.fn()}
+    />,
+  );
+
+  expect(
+    await screen.findByText("Linked recipe is archived"),
+  ).toBeInTheDocument();
+  await user.click(screen.getByText("Linked method"));
+  expect(screen.getByText("Simmer briefly.")).toBeInTheDocument();
+  expect(screen.getByText("Red sauce — 400 g")).toBeInTheDocument();
+});

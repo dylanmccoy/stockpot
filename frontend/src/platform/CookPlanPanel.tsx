@@ -4,11 +4,8 @@ import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draft
 import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
 import { CookReviewPanel } from "./CookReviewPanel";
 import { GroceryDraftPanel, type GroceryDraft, type GrocerySummary } from "./GroceryDraftPanel";
+import { PlanBatches, pathNames, type ComponentChoice, type PlanExpansion, type PlanSelection as Selection } from "./PlanBatches";
 
-type Selection = {
-  choice_id: string; included: boolean; inclusion_explicit: boolean; explicit: boolean; stock_food_id?: string | null; substitute: string | null;
-  substitution_factor: string; scale_mode: "normal" | "fixed" | "custom"; custom_factor: string; measurement_context?: string;
-};
 function mergeSelection(base: Selection, local: Selection, remote: Selection, req: Requirement,
   conflicts: DraftConflict[]): Selection {
   const choice = (s: Selection) => ({ choice_id: s.choice_id, explicit: s.explicit, stock_food_id: s.stock_food_id ?? null,
@@ -31,6 +28,22 @@ function mergeSelection(base: Selection, local: Selection, remote: Selection, re
   };
 }
 
+/** Linked choices are compared by their path, so edits to different uses merge. */
+function mergeChoices(base: ComponentChoice[], local: ComponentChoice[], remote: ComponentChoice[],
+  plan: Plan, conflicts: DraftConflict[]): ComponentChoice[] {
+  const names = pathNames(plan.uses ?? []);
+  const at = (list: ComponentChoice[]) => new Map(list.map(c => [JSON.stringify(c.path), c]));
+  const [was, mine, theirs] = [at(base), at(local), at(remote)];
+  const describe = (c: ComponentChoice | null) => !c ? "Recipe default" : [
+    "Revision " + c.revision_id, c.separate && "Separate batch", c.measurement_context,
+    Object.keys(c.selections).length && "Ingredient choices"].filter(Boolean).join(" · ");
+  return [...new Set([...was.keys(), ...mine.keys(), ...theirs.keys()])].flatMap(path => {
+    const merged = mergeValue(was.get(path) ?? null, mine.get(path) ?? null, theirs.get(path) ?? null,
+      "Linked recipe " + (names.get(path) ?? path), conflicts, describe);
+    return merged ? [merged] : [];
+  });
+}
+
 type Requirement = {
   scale_factor: string;
   id: string; line_id: string; original: string; food: string;
@@ -46,7 +59,7 @@ type StockRow = {
   stock_detail: Array<{ unit: string; state: string; basis: string; value: string; estimated: number; stale: number }>;
   options: Array<{ choice_id: string; food_id: string | null; food: string; status: string; available: boolean }>;
 };
-type Plan = {
+type Plan = PlanExpansion & {
   version: number; revision_id: string; current_revision: string; scale: string; checked?: string[];
   checklist?: Record<"ingredients" | "steps", Array<{ id: string; text: string }>>;
   selections: Record<string, Selection>; requirements: Requirement[];
@@ -71,6 +84,7 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { r
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
+  const [choices, setChoices] = useState<ComponentChoice[]>([]);
   const [stale, setStale] = useState(false);
   const [latest, setLatest] = useState<Plan | null>(null);
   const [error, setError] = useState("");
@@ -87,6 +101,7 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { r
     if (token !== sessionStorage.getItem("platform-token")) return;
     if (asBase) { setBase(next); setConflicts([]); }
     setPlan(next); setScale(next.scale); setSelections(next.selections); setChecked(next.checked ?? []); setDirty(false);
+    setChoices(next.component_choices ?? []);
     setStale(false); setLatest(null);
     setDraft(null); setDrafts(null);
   }
@@ -96,24 +111,26 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { r
     try { await action(); }
     catch (e) {
       if (e instanceof RequestError && e.status === 401 && token === sessionStorage.getItem("platform-token")) onUnauthorized();
-      if (e instanceof RequestError && e.status === 409) setStale(true);
+      // A 409 that names paths means a linked recipe moved. The plan itself is still current.
+      if (e instanceof RequestError && e.status === 409 && !(e.detail as { paths?: unknown } | undefined)?.paths) setStale(true);
       setError(e instanceof Error ? e.message : "Cooking plan failed");
     } finally { running.current = false; setBusy(false); }
   }
   const scope = "plan:" + recipe.id;
   const revisionKey = (p: Plan) => p.revision_id + ":" + p.version;
   useEffect(() => {
-    if (plan && dirty) writePrivateDraft(scope, plan.revision_id + ":" + plan.version, token, { plan, base, scale, selections, checked, conflicts });
-  }, [plan, base, dirty, scope, token, scale, selections, checked, conflicts]);
+    if (plan && dirty) writePrivateDraft(scope, plan.revision_id + ":" + plan.version, token, { plan, base, scale, selections, checked, choices, conflicts });
+  }, [plan, base, dirty, scope, token, scale, selections, checked, choices, conflicts]);
   async function load() {
     const next = await request<Plan>(url);
     if (token !== sessionStorage.getItem("platform-token")) return;
-    const cached = readPrivateDraft<{ plan: Plan; base?: Plan | null; scale: string; selections: Record<string, Selection>; checked: string[]; conflicts?: DraftConflict[] }>(scope, revisionKey(next), token);
+    const cached = readPrivateDraft<{ plan: Plan; base?: Plan | null; scale: string; selections: Record<string, Selection>; checked: string[]; choices?: ComponentChoice[]; conflicts?: DraftConflict[] }>(scope, revisionKey(next), token);
     if (cached) {
       accept(cached.value.plan);
       setBase(cached.value.base ?? cached.value.plan);
       setConflicts(cached.value.conflicts ?? []);
       setScale(cached.value.scale); setSelections(cached.value.selections); setChecked(cached.value.checked); setDirty(true);
+      setChoices(cached.value.choices ?? cached.value.plan.component_choices ?? []);
       if (cached.revision !== revisionKey(next)) { setStale(true); setLatest(next); }
     } else accept(next);
     setConfirmDiscard(false);
@@ -127,8 +144,13 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { r
     setSelections(prev => ({ ...prev, [id]: { ...prev[id], ...patch } }));
     setDirty(true); setMessage("");
   }
-  function payload() {
-    return { revision_id: plan!.revision_id, version: plan!.version, scale, selections, checked };
+  function payload(linked = choices) {
+    return { revision_id: plan!.revision_id, version: plan!.version, scale, selections, checked,
+      // Leaving the field out keeps the saved choices, so send it only when the links were listed.
+      ...(plan!.uses?.length ? { component_choices: linked } : {}) };
+  }
+  function changeChoices(next: ComponentChoice[]) {
+    setChoices(next); setDirty(true); setMessage("");
   }
   function operation(value: unknown) {
     const fingerprint = JSON.stringify(value);
@@ -136,8 +158,8 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { r
       pending.current = { fingerprint, id: crypto.randomUUID() };
     return pending.current.id;
   }
-  async function preview() {
-    accept(await request<Plan>(url + "/preview", "POST", payload()), false);
+  async function preview(linked = choices) {
+    accept(await request<Plan>(url + "/preview", "POST", payload(linked)), false);
     // Preview is transient until explicitly saved.
     setDirty(true); setMessage("Preview updated. Save to keep these choices.");
   }
@@ -176,6 +198,7 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { r
       if (!base.selections[req.id] || !selections[req.id] || !latest.selections[req.id]) continue;
       mergedSelections[req.id] = mergeSelection(base.selections[req.id], selections[req.id], latest.selections[req.id], req, conflicts);
     }
+    setChoices(mergeChoices(base.component_choices ?? [], choices, latest.component_choices ?? [], plan, conflicts));
     removePrivateDraft(scope, revisionKey(plan));
     setPlan(latest); setBase(latest); setScale(mergedScale); setSelections(mergedSelections);
     setChecked(mergeChecks(base.checked ?? [], checked, latest.checked ?? []));
@@ -240,7 +263,9 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { r
               {s.scale_mode === "custom" && <label>Custom multiplier<input value={s.custom_factor} maxLength={20} onChange={e => update(req.id, { custom_factor: e.target.value })} /></label>}
             </fieldset>;
           })}
-          <button disabled={stale || !!conflicts.length} onClick={() => void perform(preview)}>Preview plan</button>
+          <PlanBatches plan={plan} choices={choices} onChange={changeChoices} onMessage={setMessage}
+            onPreview={next => { changeChoices(next); if (!stale && !conflicts.length) void perform(() => preview(next)); }} />
+          <button disabled={stale || !!conflicts.length} onClick={() => void perform(() => preview())}>Preview plan</button>
           <button disabled={stale || !!conflicts.length} onClick={() => void perform(save)}>Save cooking plan</button>
         </fieldset>
         {stale && <section aria-label="Plan conflict"><p role="alert">The saved plan changed. Your edits are unsynced.</p>
