@@ -2,9 +2,9 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `e23e108`, **36 of 90 tickets merged**. None is in progress, 48 tickets are planned and six are deferred. **[P07B](P07B.md), [P22A1b](P22A1b.md), [P23A1](P23A1.md), [E02A2](E02A2.md), [E03A2](E03A2.md), [E03B1](E03B1.md), [E04A2](E04A2.md), [E04B](E04B.md), [E05A](E05A.md) and [R01A](R01A.md) are ready.**
+At `origin/main` `ff7481e`, **38 of 90 tickets merged**. None is in progress, 46 tickets are planned and six are deferred. **[P07B](P07B.md), [P22A2](P22A2.md), [P23A1](P23A1.md), [E02A3](E02A3.md), [E02A4](E02A4.md), [E02B1](E02B1.md), [E03A2](E03A2.md), [E03A3](E03A3.md), [E03B1](E03B1.md), [E04A2](E04A2.md), [E04B](E04B.md), [E05A](E05A.md) and [R01A](R01A.md) are ready.**
 
-Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge update the ticket header, this row and the snapshot SHA above. Then run the [roadmap update](../testing.md#check-the-roadmap-and-evidence). It rewrites the counts, the ready list and the [graph data](dependency-graph.html).
+Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
 During future implementation coordination, create one clickable nested Codex session per top-level ticket under the coordinating session. Fork when available, title it with ID and short name, link it and track status there. Keep review and follow-ups in that same session. These files define work only.
 
@@ -98,7 +98,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P21B — Expand context, retries and supplemental notes](P21B.md) | P21A | Merged · #189 · `7069545` |
 | [P07B — Regenerate one import stage](P07B.md) | P07A2, P21B, F04, F05 | Planned |
 | [P22A1a — Persist and claim owned jobs](P22A1a.md) | P21B | Merged · #195 · `3bedcb0` |
-| [P22A1b — Run owned jobs alongside imports](P22A1b.md) | P22A1a, F04, F05 | Planned |
+| [P22A1b — Run owned jobs alongside imports](P22A1b.md) | P22A1a, F04, F05 | Merged · #208 · `61befe9` |
 | [P22A2 — Review ranked food candidates](P22A2.md) | P22A1b, P14 | Planned |
 | [P22B — Review measurement spans and unknowns](P22B.md) | P22A2, P16 | Planned |
 | [P23A1 — Compare frozen offline runs](P23A1.md) | P21B, P05, F04, F05 | Planned |
@@ -124,7 +124,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | --- | --- | --- |
 | [E01 — Author engineering actions and allocations](E01.md) | P15, P06 | Merged · #176 · `db51ef9` |
 | [E02A1 — Read a scaled engineering table](E02A1.md) | E01, P29 | Merged · #194 · `9a28252` |
-| [E02A2 — Trace ingredients and switch layouts](E02A2.md) | E02A1, F04, F05 | Planned |
+| [E02A2 — Trace ingredients and switch layouts](E02A2.md) | E02A1, F04, F05 | Merged · #207 · `ff7481e` |
 | [E02A3 — Use kitchen display controls](E02A3.md) | E02A2 | Planned |
 | [E02A4 — Print both recipe formats](E02A4.md) | E02A2 | Planned |
 | [E02B1 — Edit diagram connections](E02B1.md) | E02A2 | Planned |

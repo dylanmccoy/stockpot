@@ -5,11 +5,14 @@ Run from ``backend/``. See docs/platform/testing.md "Check the roadmap and evide
     uv run python -m scripts.platform_tickets                  # same as --check
     uv run python -m scripts.platform_tickets --update         # rewrite derived views
     uv run python -m scripts.platform_tickets --evidence F04   # one ticket's report
+    uv run python -m scripts.platform_tickets --sync-merged --pr-snapshot prs.json
 
-Only ``--update`` writes, and only the two derived views. No mode uses the network.
-PR state comes from an optional snapshot saved by a person:
+``--update`` writes only the two derived views. ``--sync-merged`` first records merged
+PRs in the rows and headers. .github/workflows/ticket-sync.yml runs it on main. No mode
+uses the network. PR state comes from a saved snapshot, which only the sync requires:
 
-    gh pr list --state all --limit 500 --json number,state,isDraft,mergeCommit
+    gh pr list --state all --limit 1000 \\
+      --json number,title,state,isDraft,mergeCommit,baseRefName,mergedAt
 """
 
 from __future__ import annotations
@@ -85,6 +88,9 @@ class PullRequest:
     state: str
     draft: bool
     sha: str | None
+    title: str | None = None
+    base: str | None = None
+    merged_at: str | None = None
 
     def __str__(self) -> str:
         if self.state == "MERGED":
@@ -108,7 +114,12 @@ def read_snapshot(path: Path) -> dict[int, PullRequest]:
             if sha is not None and not re.fullmatch(SHA, str(sha)):
                 raise ValueError(f"unreadable merge SHA {sha}")
             prs[int(item["number"])] = PullRequest(
-                item["state"], bool(item["isDraft"]), sha
+                item["state"],
+                bool(item["isDraft"]),
+                sha,
+                item.get("title"),
+                item.get("baseRefName"),
+                item.get("mergedAt"),
             )
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise UnusableInput(f"Cannot read the PR snapshot {path}: {error!r}") from error
@@ -387,6 +398,27 @@ def same_status(row: Status, header: Status | None) -> bool:
     return same_sha(row.sha, header.sha)
 
 
+def replace_files(writes: dict[Path, tuple[bytes, bytes]]) -> None:
+    """Replace every file, or leave them all as they were."""
+    prepared: dict[Path, Path] = {}
+    replaced: list[Path] = []
+    try:
+        for path, (_, after) in writes.items():
+            prepared[path] = path.with_name(f".{path.name}.{os.getpid()}.new")
+            prepared[path].write_bytes(after)
+            shutil.copymode(path, prepared[path])
+        for path, new in prepared.items():
+            os.replace(new, path)
+            replaced.append(path)
+    except OSError:
+        for path in replaced:
+            path.write_bytes(writes[path][0])
+        raise
+    finally:
+        for new in prepared.values():
+            new.unlink(missing_ok=True)
+
+
 # Derived views
 
 SUMMARY = re.compile(
@@ -509,24 +541,7 @@ class Views:
             )
 
     def write(self) -> None:
-        """Replace both files, or leave both as they were."""
-        prepared: dict[Path, Path] = {}
-        replaced: list[Path] = []
-        try:
-            for path, (_, after) in self.writes.items():
-                prepared[path] = path.with_name(f".{path.name}.{os.getpid()}.new")
-                prepared[path].write_bytes(after)
-                shutil.copymode(path, prepared[path])
-            for path, new in prepared.items():
-                os.replace(new, path)
-                replaced.append(path)
-        except OSError:
-            for path in replaced:
-                path.write_bytes(self.writes[path][0])
-            raise
-        finally:
-            for new in prepared.values():
-                new.unlink(missing_ok=True)
+        replace_files(self.writes)
 
     def typed_labels(self) -> list[str]:
         """Snapshot labels a person keeps. The tool never changes them."""
@@ -1186,6 +1201,190 @@ def update(root: Path, prs: dict[int, PullRequest] | None) -> int:
     return check(Roadmap(root, prs))
 
 
+# Merged pull requests
+
+MAIN = "main"
+OWNER = re.compile(rf"^({ID})\b|\(({ID})\)$")
+HEADER_LINE = re.compile(r"^(\*\*Status\*\* · )(.+)$", re.M)
+ROADMAP_LABEL = re.compile(rf"(?<=At `origin/main` `){SHA}(?=`)")
+GRAPH_LABEL = re.compile(r"(?<=<p>)\d+ tickets · [^<]*")
+
+
+class MergeSync:
+    """Status edits for tickets whose PR merged into main.
+
+    A PR belongs to the ticket whose row names it, or whose ID starts its title or
+    ends it in brackets. Anything less certain is listed in `unclear` for a person.
+    """
+
+    def __init__(self, roadmap: Roadmap):
+        self.roadmap = roadmap
+        self.recorded: dict[str, Status] = {}
+        self.unclear: list[str] = []
+        reverted = {
+            title[1]
+            for pr in roadmap.prs.values()
+            if self._landed(pr) and (title := re.fullmatch(r'Revert "(.+)"', pr.title))
+        }
+        self.landed = {
+            number: pr
+            for number, pr in roadmap.prs.items()
+            if self._landed(pr) and pr.title not in reverted
+        }
+        for row in roadmap.rows.values():
+            self._sync(row)
+
+    @staticmethod
+    def _landed(pr: PullRequest) -> bool:
+        return pr.state == "MERGED" and pr.base == MAIN
+
+    def _titled(self, ticket: str) -> list[int]:
+        """Landed PRs whose title gives this ticket as the one they finish."""
+        return [
+            number
+            for number, pr in self.landed.items()
+            if (owner := OWNER.search(pr.title.strip()))
+            and ticket in (owner[1], owner[2])
+        ]
+
+    def _sync(self, row: Row) -> None:
+        file, named = self.roadmap.files.get(row.id), row.status.pr
+        header = file.status if file else None
+        if header is None or (
+            row.status.label == MERGED and same_status(row.status, header)
+        ):
+            return
+        if named in self.landed:
+            found = [named]
+        elif named in self.roadmap.prs and self.roadmap.prs[named].state == "OPEN":
+            return
+        else:
+            found = self._titled(row.id)
+        if not found:
+            return
+        if problem := self._problem(row, header, found):
+            self.unclear.append(f"{row.id} was not marked Merged. {problem}")
+            return
+        self.recorded[row.id] = Status(MERGED, found[0], self.landed[found[0]].sha[:7])
+
+    def _problem(self, row: Row, header: Status, found: list[int]) -> str | None:
+        """Why a person has to decide this one."""
+        if len(found) > 1:
+            return f"{listed([f'#{number}' for number in found])} both name it"
+        [number] = found
+        pr = self.landed[number]
+        if not pr.sha:
+            return f"#{number} has no merge SHA yet"
+        others = [
+            ticket
+            for ticket in dict.fromkeys(re.findall(rf"\b{ID}\b", pr.title))
+            if ticket != row.id and ticket in self.roadmap.rows
+        ]
+        if others and row.status.pr != number:
+            return f"#{number} also names {listed(others)}"
+        for place, status in (("row", row.status), ("header", header)):
+            if status.label in (PLANNED, IN_PROGRESS):
+                continue
+            agrees = status.label == MERGED and status.pr in (None, number)
+            if not agrees or (status.sha and not same_sha(status.sha, pr.sha)):
+                return f"#{number} is {pr} but its {place} says {status}"
+        boxes = Record(self.roadmap.files[row.id]).criteria
+        if not boxes:
+            return f"#{number} is {pr} but it has no acceptance boxes"
+        if left := sum(not box.ticked for box in boxes):
+            are = "box is" if left == 1 else "boxes are"
+            return f"#{number} is {pr} but {left} acceptance {are} not ticked"
+        return None
+
+    def writes(self) -> dict[Path, tuple[bytes, bytes]]:
+        """The changed rows, headers and snapshot labels, by file."""
+        if not self.recorded:
+            return {}
+        folder = self.roadmap.folder
+        edited = {}
+        for ticket, status in self.recorded.items():
+            path = folder / self.roadmap.files[ticket].name
+            edited[path] = HEADER_LINE.sub(
+                lambda line, status=status: (
+                    f"{line[1]}{typed(status)}{HEADER_TAIL.search(line[2].strip())[0]}"
+                ),
+                self._text(path),
+                count=1,
+            )
+        newest = max(
+            (pr for pr in self.landed.values() if pr.sha),
+            key=lambda pr: pr.merged_at or "",
+        )
+        sha, date = newest.sha[:7], (newest.merged_at or "")[:10]
+        rows = [self._row(line) for line in self._text(folder / ROADMAP).split("\n")]
+        edited[folder / ROADMAP] = ROADMAP_LABEL.sub(sha, "\n".join(rows))
+        if (folder / GRAPH).exists():
+
+            def label(match: re.Match) -> str:
+                text = re.sub(rf"(?<=merges at ){SHA}\b", sha, match[0])
+                return re.sub(r"\b\d{4}-\d{2}-\d{2}\b", date, text) if date else text
+
+            edited[folder / GRAPH] = GRAPH_LABEL.sub(label, self._text(folder / GRAPH))
+        return {
+            path: (path.read_bytes(), text.encode("utf-8"))
+            for path, text in edited.items()
+        }
+
+    def _row(self, line: str) -> str:
+        match = ROW.match(line)
+        if not match or match[1] not in self.recorded:
+            return line
+        status = typed(self.recorded[match[1]])
+        return f"{line[: match.start(5)]}{status}{line[match.end(5) :]}"
+
+    @staticmethod
+    def _text(path: Path) -> str:
+        return path.read_bytes().decode("utf-8")  # Keeps line endings.
+
+
+def typed(status: Status) -> str:
+    """A merged status as a person would type it."""
+    return f"{status.label} · #{status.pr} · `{status.sha}`"
+
+
+def sync_merged(root: Path, prs: dict[int, PullRequest] | None) -> int:
+    """Record merged PRs, then refresh the derived views. Exits 1 if any is unclear."""
+    if prs is None or any(pr.title is None or pr.base is None for pr in prs.values()):
+        raise UnusableInput(
+            "--sync-merged needs --pr-snapshot with title, baseRefName and mergedAt"
+        )
+    sync = MergeSync(Roadmap(root, prs))
+    try:
+        writes = sync.writes()
+    except (OSError, ValueError) as error:
+        raise UnusableInput(f"Cannot read the records. {error}") from error
+    problems: list[str] = []
+    try:
+        replace_files(writes)
+        try:
+            roadmap = Roadmap(root, prs)
+            views = None if roadmap.invalid else Views(roadmap)
+            problems = roadmap.invalid or views.missing
+            if not problems:
+                views.write()
+        except (OSError, UnusableInput) as error:
+            problems = [str(error)]
+        if problems:
+            for path, (before, _) in writes.items():
+                path.write_bytes(before)
+    except OSError as error:
+        problems = [str(error)]
+    if problems:
+        section("Findings", problems + sync.unclear)
+        print("\nNothing was written. Resolve these by hand, then sync again.")
+        return 1
+    section("Marked Merged", [f"{t} · {s}" for t, s in sync.recorded.items()])
+    section("Left to a person", sync.unclear)
+    print()
+    code = check(Roadmap(root, prs))
+    return 1 if sync.unclear else code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="platform_tickets", description=__doc__.split("\n")[0]
@@ -1194,6 +1393,11 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true", help="Default. Reads only.")
     mode.add_argument(
         "--update", action="store_true", help="Rewrite the derived views."
+    )
+    mode.add_argument(
+        "--sync-merged",
+        action="store_true",
+        help="Record merged PRs, then rewrite the derived views.",
     )
     mode.add_argument("--evidence", metavar="ID", help="Print one ticket's report.")
     parser.add_argument(
@@ -1207,6 +1411,8 @@ def main(argv: list[str] | None = None) -> int:
         prs = read_snapshot(args.pr_snapshot) if args.pr_snapshot else None
         if args.update:
             return update(args.root, prs)
+        if args.sync_merged:
+            return sync_merged(args.root, prs)
         if args.evidence is not None:
             return report(Roadmap(args.root, prs), args.evidence)
         return check(Roadmap(args.root, prs))

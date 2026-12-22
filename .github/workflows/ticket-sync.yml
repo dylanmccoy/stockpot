@@ -1,0 +1,54 @@
+name: Ticket sync
+
+# Marks platform tickets Merged once their PR lands on main, then commits the
+# refreshed roadmap. See docs/platform/testing.md "After a merge".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ticket-sync
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Save pull request data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh pr list --state all --limit 1000
+          --json number,title,state,isDraft,mergeCommit,baseRefName,mergedAt
+          > "$RUNNER_TEMP/prs.json"
+      # The tool needs only the standard library. A finding fails the job after
+      # the commit, so one unclear ticket does not hold back the others.
+      - name: Record merged tickets
+        id: sync
+        continue-on-error: true
+        working-directory: backend
+        run: python3 -m scripts.platform_tickets --sync-merged --pr-snapshot "$RUNNER_TEMP/prs.json"
+      - name: Commit the roadmap
+        run: |
+          if git diff --quiet -- docs/platform/tickets; then
+            echo "No ticket changed"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: mark merged platform tickets" -- docs/platform/tickets
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: Report findings
+        if: steps.sync.outcome == 'failure'
+        run: |
+          echo "::error::The roadmap needs a person. See the findings in the step “Record merged tickets”."
+          exit 1

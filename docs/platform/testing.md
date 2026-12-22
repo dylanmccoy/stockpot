@@ -187,6 +187,7 @@ Run from `backend/`. The tool reads the [roadmap rows](tickets/README.md) and ti
 | --- | --- |
 | `uv run python -m scripts.platform_tickets` | Before review. Same as `--check`. Changes nothing |
 | `uv run python -m scripts.platform_tickets --update` | After a row changes. Rewrites the roadmap counts, ready list and graph data |
+| `uv run python -m scripts.platform_tickets --sync-merged --pr-snapshot <file>` | [After a merge](#after-a-merge). GitHub runs it for you |
 | `uv run python -m scripts.platform_tickets --evidence F04` | Before review. Prints one ticket's report to attach |
 
 | Exit | Meaning |
@@ -205,6 +206,21 @@ uv run python -m scripts.platform_tickets --check --pr-snapshot /tmp/prs.json
 **Conflicts** · Correct the row, header or PR record by hand. `--update` writes nothing until they agree. It leaves the snapshot SHA, dates and graph notes to you and lists the labels to check.
 
 **Another copy** · Add `--root <folder>` to try an update on a copy of the repository first.
+
+### After a merge
+
+The [ticket sync](../../.github/workflows/ticket-sync.yml) runs on every push to main. It marks each merged ticket in its header and row, moves the snapshot SHA and date, refreshes the derived views and commits the result. Pull main before editing a ticket by hand.
+
+- **Which ticket** · The PR its row names. Otherwise the ticket ID that starts the PR title or ends it in brackets, such as `E05A: Save meals` or `Save meals (E05A)`.
+- **Left to you** · An unticked or missing acceptance box, a Deferred row, two PRs or two tickets for one merge, or a record that disagrees. The job fails and names the ticket. Correct it by hand, or fix the PR title and rerun the job.
+- **Never recorded** · A PR into another branch, or one whose `Revert "…"` PR also merged. Undo the row and header of a reverted ticket yourself.
+
+To run it locally:
+
+```sh
+gh pr list --state all --limit 1000 --json number,title,state,isDraft,mergeCommit,baseRefName,mergedAt > /tmp/prs.json
+uv run python -m scripts.platform_tickets --sync-merged --pr-snapshot /tmp/prs.json
+```
 
 ### Record a result
 
