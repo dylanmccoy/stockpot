@@ -14,6 +14,7 @@ import {
   type Recipe,
   type RecipeOutput,
 } from "./api";
+import "./ComponentLinks.css";
 
 type Snapshot = {
   revision_id: string;

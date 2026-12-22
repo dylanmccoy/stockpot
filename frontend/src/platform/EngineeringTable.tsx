@@ -17,6 +17,7 @@ import {
   type ReferenceLink,
   type Selection,
 } from "./diagram";
+import "./EngineeringTable.css";
 
 export type ScaledInput = {
   action_id: string;

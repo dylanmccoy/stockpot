@@ -1,0 +1,6 @@
+/* Reviewed and current linked revisions sit side by side, stacked on a phone. */
+.component-revisions {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}

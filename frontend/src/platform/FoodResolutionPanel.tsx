@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { FoodPicker } from "./Catalog";
 import { request, RequestError, type Line, type Recipe } from "./api";
 import type { Interpretation } from "./IngredientReview";
+import "./FoodResolutionPanel.css";
 
 type Position = { requirement: number; choice: number };
 type OpenChoice = Position & { food: string; ranking_blocked: string | null };
