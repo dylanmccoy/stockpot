@@ -1,3 +1,4 @@
+import { pancakes } from "./placements.fixture";
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Document, EngineeringAction } from "./api";
@@ -648,4 +649,24 @@ test("an ingredient reference returns to its source and expands a collapsed grou
   expect(
     screen.getByRole("button", { name: "[C] from 50 g parmesan" }),
   ).toHaveAttribute("aria-current", "true");
+});
+
+test("saved widths size their stage's header and cells, but never paper", () => {
+  const widths = [undefined, undefined, 20];
+  const { container, rerender } = render(
+    <EngineeringTable document={pancakes()} widths={widths} />,
+  );
+  expect(container.querySelector("table")).toHaveAttribute("data-sized");
+  const sized = [...container.querySelectorAll<HTMLElement>(".sized-stage")];
+  expect(
+    sized.map((cell) => cell.style.getPropertyValue("--stage-width")),
+  ).toContain("20rem");
+  expect(screen.getByRole("columnheader", { name: "Stage 3" })).toHaveClass(
+    "sized-stage",
+  );
+  expect(screen.getByRole("columnheader", { name: "Stage 1" })).not.toHaveClass(
+    "sized-stage",
+  );
+  rerender(<EngineeringTable document={pancakes()} widths={widths} print />);
+  expect(container.querySelector(".sized-stage, [data-sized]")).toBeNull();
 });

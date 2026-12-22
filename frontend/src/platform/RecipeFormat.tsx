@@ -5,6 +5,8 @@ import { planNotes } from "./planNotes";
 import { RecipePrint } from "./RecipePrintSheet";
 import { VerticalStages } from "./VerticalStages";
 import { QuickQuantity } from "./QuickQuantity";
+import { DiagramLayout, LayoutNotice } from "./DiagramLayout";
+import { useDiagramLayout } from "./useDiagramLayout";
 import { traceIngredient, type Selection } from "./diagram";
 import "./RecipeFormat.css";
 
@@ -74,6 +76,7 @@ export function RecipeFormat({
   onUnauthorized,
   onRepair,
   onRecipeRefresh,
+  kitchen,
   children,
 }: {
   recipe: Recipe;
@@ -82,6 +85,8 @@ export function RecipeFormat({
   onUnauthorized: () => void;
   onRepair?: () => void;
   onRecipeRefresh?: () => void;
+  /** Kitchen view shows the saved layout without its controls. */
+  kitchen?: boolean;
   children: (planNote: (lineId: string) => ReactNode) => ReactNode;
 }) {
   const graph = recipe.document.engineering;
@@ -92,6 +97,8 @@ export function RecipeFormat({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const narrow = useNarrowLayout();
+  const arrangement = useDiagramLayout(recipe, onUnauthorized);
+  const [adjusting, setAdjusting] = useState(false);
   useEffect(() => {
     setSelection(null);
     setCollapsed(new Set());
@@ -143,6 +150,7 @@ export function RecipeFormat({
     setView(null);
     setTemporary(null);
     setLayoutChoice("auto");
+    setAdjusting(false);
     setSelection(null);
     setCollapsed(new Set());
     setMessage("");
@@ -199,6 +207,7 @@ export function RecipeFormat({
       plan={current}
       planFailed={planFailed}
       shown={shown}
+      rowOrder={arrangement.rows}
     />
   );
   if (!graph)
@@ -495,7 +504,24 @@ export function RecipeFormat({
                       </button>
                     ),
                   )}
+                  {!kitchen && (
+                    <button
+                      type="button"
+                      aria-expanded={adjusting}
+                      onClick={() => setAdjusting((open) => !open)}
+                    >
+                      Adjust layout
+                    </button>
+                  )}
                 </div>
+                <LayoutNotice layout={arrangement} />
+                {adjusting && !kitchen && (
+                  <DiagramLayout
+                    document={recipe.document}
+                    layout={arrangement}
+                    onRecipeRefresh={onRecipeRefresh}
+                  />
+                )}
                 {(recipe.document.ingredient_groups?.length ?? 0) > 0 && (
                   <div
                     role="group"
@@ -542,6 +568,8 @@ export function RecipeFormat({
                     collapsed={collapsed}
                     onToggleGroup={toggleGroup}
                     quantityControl={quantityControl}
+                    rowOrder={arrangement.rows}
+                    widths={arrangement.stageWidths}
                   />
                 ) : (
                   <VerticalStages
@@ -554,6 +582,7 @@ export function RecipeFormat({
                     collapsed={collapsed}
                     onToggleGroup={toggleGroup}
                     quantityControl={quantityControl}
+                    rowOrder={arrangement.rows}
                   />
                 )}
               </>

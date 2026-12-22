@@ -148,6 +148,8 @@ export type Layout = {
     ingredientId: string | null;
     shared?: boolean;
     groupId?: string;
+    /** A lane for actions that use no ingredient, named after its first action. */
+    laneId?: string;
   }>;
   actions: Span[];
   /** Participating rows that are not adjacent to their action's cell. */
@@ -218,15 +220,10 @@ export function classify(
 }
 
 /**
- * Lay out a saved graph as a classic engineering table: stage columns by longest
- * dependency path, one row per ingredient occurrence, merged cells over adjacent
- * participants only. Cycles are cut where they close.
+ * What each action depends on and uses, and the lanes for actions that use no
+ * ingredient. None of it depends on the order the rows are drawn in.
  */
-export function layoutGraph(
-  graph: Engineering,
-  ingredientIds: string[],
-  collapsedGroupOf?: Map<string, string>,
-): Layout {
+export function analyzeGraph(graph: Engineering, ingredientIds: string[]) {
   const actions = graph.actions;
   const index = new Map(actions.map((a, n) => [a.id, n]));
   const producer = new Map<string, string>();
@@ -248,29 +245,10 @@ export function layoutGraph(
     );
   }
 
-  const rowIndex = new Map<string, number>();
-  const rows: Layout["rows"] = [];
-  const seenGroups = new Set<string>();
-  for (const id of ingredientIds) {
-    const groupId = collapsedGroupOf?.get(id);
-    if (groupId) {
-      if (!seenGroups.has(groupId)) {
-        seenGroups.add(groupId);
-        rowIndex.set(id, rows.length);
-        rows.push({ ingredientId: id, groupId });
-      } else {
-        rowIndex.set(
-          id,
-          rows.findIndex((r) => r.groupId === groupId),
-        );
-      }
-    } else {
-      rowIndex.set(id, rows.length);
-      rows.push({ ingredientId: id });
-    }
-  }
+  const known = new Set(ingredientIds);
   const depth = new Map<string, number>();
-  const used = new Map<string, Set<number>>();
+  /** Ingredients each action uses, directly or through earlier results. */
+  const used = new Map<string, Set<string>>();
   const visiting = new Set<string>();
   const visit = (id: string) => {
     if (depth.has(id) || visiting.has(id)) return;
@@ -278,16 +256,16 @@ export function layoutGraph(
     const ps = parents.get(id)!;
     ps.forEach(visit);
     depth.set(id, Math.max(0, ...ps.map((p) => (depth.get(p) ?? -1) + 1)));
-    const rows = new Set<number>();
+    const mine = new Set<string>();
     for (const input of actions[index.get(id)!].inputs) {
-      const row = rowIndex.get(input.source_id);
-      if (input.source === "ingredient" && row !== undefined) rows.add(row);
+      if (input.source === "ingredient" && known.has(input.source_id))
+        mine.add(input.source_id);
       if (input.source === "output") {
         const source = producer.get(input.source_id);
-        if (source) used.get(source)?.forEach((r) => rows.add(r));
+        if (source) used.get(source)?.forEach((r) => mine.add(r));
       }
     }
-    used.set(id, rows);
+    used.set(id, mine);
     visiting.delete(id);
   };
   actions.forEach((a) => visit(a.id));
@@ -298,6 +276,79 @@ export function layoutGraph(
       index.get(x.id)! - index.get(y.id)!,
   );
 
+  // Actions that use no ingredient follow their own chain in a lane.
+  const laneOf = new Map<string, string>();
+  const laneEnd = new Map<string, number>();
+  const lanes: string[] = [];
+  for (const a of ordered) {
+    if (used.get(a.id)!.size) continue;
+    const column = depth.get(a.id)!;
+    let lane = parents
+      .get(a.id)!
+      .map((p) => laneOf.get(p))
+      .find((n) => n !== undefined && laneEnd.get(n)! < column);
+    if (lane === undefined) {
+      lane = a.id;
+      lanes.push(lane);
+    }
+    laneOf.set(a.id, lane);
+    laneEnd.set(lane, column);
+  }
+
+  return { index, parents, depth, used, ordered, lanes, laneOf };
+}
+
+/**
+ * Lay out a saved graph as a classic engineering table: stage columns by longest
+ * dependency path, one row per ingredient occurrence, merged cells over adjacent
+ * participants only. Cycles are cut where they close. A row order rearranges
+ * ingredient and lane rows before the cells are placed.
+ */
+export function layoutGraph(
+  graph: Engineering,
+  ingredientIds: string[],
+  collapsedGroupOf?: Map<string, string>,
+  rowOrder?: string[],
+): Layout {
+  const analysis = analyzeGraph(graph, ingredientIds);
+  const { index, parents, depth, ordered, lanes, laneOf } = analysis;
+
+  type Draft = { row: Layout["rows"][number]; ids: string[] };
+  const drafts: Draft[] = [];
+  const groups = new Map<string, Draft>();
+  for (const id of ingredientIds) {
+    const groupId = collapsedGroupOf?.get(id);
+    const group = groupId ? groups.get(groupId) : undefined;
+    if (group) group.ids.push(id);
+    else {
+      const draft = {
+        row: groupId ? { ingredientId: id, groupId } : { ingredientId: id },
+        ids: [id],
+      };
+      if (groupId) groups.set(groupId, draft);
+      drafts.push(draft);
+    }
+  }
+  for (const laneId of lanes)
+    drafts.push({ row: { ingredientId: null, laneId }, ids: [laneId] });
+
+  if (rowOrder?.length) {
+    const place = new Map(rowOrder.map((id, n) => [id, n]));
+    // A collapsed group sits where its highest member would.
+    const rank = (draft: Draft) =>
+      Math.min(...draft.ids.map((id) => place.get(id) ?? rowOrder.length));
+    drafts.sort((a, b) => rank(a) - rank(b));
+  }
+
+  const rows: Layout["rows"] = drafts.map((d) => d.row);
+  const rowIndex = new Map<string, number>();
+  drafts.forEach((d, n) => d.ids.forEach((id) => rowIndex.set(id, n)));
+  const used = new Map(
+    [...analysis.used].map(([actionId, ids]) => [
+      actionId,
+      new Set([...ids].map((id) => rowIndex.get(id)!)),
+    ]),
+  );
   const spans: Span[] = [];
   const connectors: Mark[] = [];
   const covering = (row: number, column: number) =>
@@ -305,9 +356,6 @@ export function layoutGraph(
       (s) => s.column === column && s.row <= row && row < s.row + s.span,
     );
 
-  // Actions that use no ingredient follow their own chain in a lane.
-  const laneOf = new Map<string, number>();
-  const laneEnd = new Map<number, number>();
   const participants = new Map<number, Array<{ id: string; rows: number[] }>>();
   for (const a of ordered) {
     const column = depth.get(a.id)!;
@@ -318,17 +366,8 @@ export function layoutGraph(
       participants.set(column, list);
       continue;
     }
-    let lane = parents
-      .get(a.id)!
-      .map((p) => laneOf.get(p))
-      .find((n) => n !== undefined && laneEnd.get(n)! < column);
-    if (lane === undefined) {
-      lane = rows.length;
-      rows.push({ ingredientId: null });
-    }
-    laneOf.set(a.id, lane);
-    laneEnd.set(lane, column);
-    spans.push({ column, row: lane, span: 1, actionIds: [a.id] });
+    const row = rowIndex.get(laneOf.get(a.id)!)!;
+    spans.push({ column, row, span: 1, actionIds: [a.id] });
   }
 
   const uses = (id: string, row: number) => used.get(id)!.has(row);

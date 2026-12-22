@@ -1,13 +1,15 @@
-"""Personal display choices: recipe view format and kitchen view settings.
+"""Personal display choices: recipe view format, kitchen settings and diagram layouts.
 
-The format has a per-user default with optional per-recipe overrides.
+The format has a per-user default with optional per-recipe overrides. A diagram
+layout is a sparse override of one recipe's rows and stage widths.
 
 Reads are side-effect free. Writes use the shared operation receipt, so an identical
 retry replays the first response and a changed payload under the same key conflicts.
 """
 import hashlib
+import json
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
@@ -163,3 +165,79 @@ def save_kitchen_view(engine, actor, payload: KitchenViewWrite):
 
 def _text(value):
     return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+class DiagramLayoutWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation_id: str = Field(min_length=1, max_length=128)
+    recipe_id: str = Field(min_length=1, max_length=128)
+    version: int = Field(ge=0)
+    revision_id: str = Field(min_length=1, max_length=128)
+    rows: list[str] = Field(max_length=1000)
+    widths: dict[str, Annotated[StrictInt, Field(ge=12, le=40)]] = Field(max_length=500)
+
+    @field_validator("rows")
+    @classmethod
+    def no_repeated_rows(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("A row is listed twice")
+        return value
+
+
+def _document(connection, revision_id):
+    return json.loads(one(connection, "SELECT document FROM revisions WHERE id = :id", id=revision_id)["document"])
+
+
+def _names(document):
+    """What each ingredient line and action of a document is called."""
+    graph = document.get("engineering") or {}
+    return {**{line["id"]: line["text"] for line in document["ingredients"]},
+            **{action["id"]: action["label"] for action in graph.get("actions", [])}}
+
+
+def read_diagram_layout(connection, actor, recipe_id):
+    """The stored entries, unfiltered. The browser decides which still apply."""
+    read_recipe(connection, actor, recipe_id)
+    row = one(connection, """SELECT version, source_revision, rows, widths FROM recipe_diagram_layouts
+        WHERE user_id = :actor AND recipe_id = :recipe""", actor=actor["id"], recipe=recipe_id)
+    if not row:
+        return {"recipe_id": recipe_id, "version": 0, "source_revision": None, "rows": [], "widths": {},
+                "labels": {}}
+    rows, widths = json.loads(row["rows"]), json.loads(row["widths"])
+    saved = {*rows, *widths}
+    names = _names(_document(connection, row["source_revision"])) if saved else {}
+    return {"recipe_id": recipe_id, "version": row["version"], "source_revision": row["source_revision"],
+            "rows": rows, "widths": widths,
+            "labels": {key: name for key, name in names.items() if key in saved}}
+
+
+def save_diagram_layout(engine, actor, payload: DiagramLayoutWrite):
+    data = payload.model_dump(exclude={"operation_id"})
+
+    def mutate(connection):
+        recipe = read_recipe(connection, actor, payload.recipe_id)
+        previous = read_diagram_layout(connection, actor, payload.recipe_id)
+        if previous["version"] != payload.version:
+            raise HTTPException(409, {"message": "Layout changed", "version": previous["version"]})
+        if recipe["revision_id"] != payload.revision_id:
+            raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+        if not {*payload.rows, *payload.widths} <= set(_names(recipe["document"])):
+            raise HTTPException(422, "This layout names an item that is not in the recipe")
+        execute(connection, """INSERT INTO recipe_diagram_layouts
+            (user_id, recipe_id, version, source_revision, rows, widths)
+            VALUES (:actor, :recipe, :version, :revision, :rows, :widths)
+            ON CONFLICT(user_id, recipe_id) DO UPDATE SET version = excluded.version,
+                source_revision = excluded.source_revision, rows = excluded.rows, widths = excluded.widths""",
+            actor=actor["id"], recipe=payload.recipe_id, version=payload.version + 1,
+            revision=payload.revision_id, rows=encode(payload.rows), widths=encode(payload.widths))
+        for part in ("rows", "widths"):
+            if data[part] == previous[part]:
+                continue
+            record(connection, payload.operation_id, "display.diagram_layout:" + part, Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+                action="display.diagram_layout", source=payload.recipe_id, revision=payload.revision_id,
+                suggestion="custom" if previous[part] else "automatic", alternatives=["automatic", "custom"],
+                result="custom" if data[part] else "automatic", choice="deliberate"))
+        return read_diagram_layout(connection, actor, payload.recipe_id)
+
+    return run_operation(engine, actor, payload.operation_id, "diagram_layout", data, mutate)
