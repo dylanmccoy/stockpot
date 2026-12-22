@@ -413,6 +413,8 @@ export function EvaluationPanel({
   const pending = useRef(new Map<string, string>());
   const latest = useRef(0);
   const requested = useRef<{ runId: string; compareTo?: string }>();
+  // What is on screen. A failed open goes back to it, so it keeps being polled.
+  const shown = useRef<{ runId: string; compareTo?: string }>();
   const latestList = useRef(0);
   const owner = useRef(sessionStorage.getItem("platform-token"));
   const mounted = useRef(false);
@@ -466,15 +468,20 @@ export function EvaluationPanel({
     requested.current = { runId, compareTo };
     try {
       const result = await request<Run>(runPath(runId, compareTo));
-      if (isCurrent() && ticket === latest.current) setRun(result);
+      if (isCurrent() && ticket === latest.current) {
+        shown.current = { runId, compareTo };
+        setRun(result);
+      }
     } catch (e) {
-      if (ticket === latest.current)
+      if (ticket === latest.current) {
+        requested.current = shown.current;
         fail(
           e,
           compareTo
             ? "The runs could not be compared."
             : "The run could not be opened.",
         );
+      }
     }
   }
 
@@ -493,9 +500,10 @@ export function EvaluationPanel({
         try {
           const next = await request<Run>(runPath(last.runId, last.compareTo));
           if (active && isCurrent() && ticket === latest.current) {
+            shown.current = last;
             setRun(next);
-            // The saved list shows the state too.
-            if (next.state !== liveState) void load();
+            // The list has the worker's state, and shows the run's state too.
+            void load();
           }
         } catch (e) {
           if (e instanceof RequestError && e.status === 401 && isCurrent())
@@ -512,9 +520,16 @@ export function EvaluationPanel({
     };
   }, [liveId, liveState, isCurrent, load]);
 
-  /** One key per request until a reply arrives, so a retry is not sent twice. */
-  async function send<T>(path: string, body: object): Promise<T> {
-    const signature = path + JSON.stringify(body);
+  /**
+   * One key per request until a reply arrives, so a retry is not sent twice.
+   * `round` changes when the same words mean a new decision.
+   */
+  async function send<T>(
+    path: string,
+    body: object,
+    round?: number,
+  ): Promise<T> {
+    const signature = path + JSON.stringify([body, round]);
     const operation = pending.current.get(signature) ?? crypto.randomUUID();
     pending.current.set(signature, operation);
     try {
@@ -555,6 +570,7 @@ export function EvaluationPanel({
     action: "cancel" | "resolve",
     body: object,
     context: string,
+    round?: number,
   ) {
     setDeciding(true);
     setError("");
@@ -562,6 +578,7 @@ export function EvaluationPanel({
       await send(
         `/evaluation-runs/${encodeURIComponent(runId)}/${action}`,
         body,
+        round,
       );
       if (!isCurrent()) return;
     } catch (e) {
@@ -792,6 +809,10 @@ export function EvaluationPanel({
                         "resolve",
                         { attempt_id, action },
                         "The request could not be resolved.",
+                        // Each submission of an attempt adds a call.
+                        run.queued?.attempts.find(
+                          (item) => item.id === attempt_id,
+                        )?.job?.calls,
                       )
                     }
                   />

@@ -1065,6 +1065,84 @@ test("drops a late live reply after the account changes", async () => {
   ).not.toBeInTheDocument();
 });
 
+test("keeps polling the run on screen after another run cannot be opened", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  let state = "running";
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path === "/evaluation-runs")
+      return listing(liveSummary("live0000", state), liveSummary("other000"));
+    if (path.includes("other000")) throw new TypeError("network down");
+    return liveRun("live0000", state);
+  });
+  mount();
+  const opened = await openLive(user);
+  await user.click(screen.getByRole("button", { name: /Open .*other000/ }));
+  state = "complete";
+
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+
+  expect(within(opened).getByText("State: Complete")).toBeVisible();
+  vi.useRealTimers();
+});
+
+test("follows the worker coming back while a run is open", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  let alive = false;
+  vi.mocked(request).mockImplementation(async (path) =>
+    path === "/evaluation-runs"
+      ? { ...listing(liveSummary("live0000", "running")), worker: { alive } }
+      : liveRun("live0000", "running"),
+  );
+  mount();
+  const opened = await openLive(user);
+  alive = true;
+
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+
+  expect(
+    within(opened).queryByText("The worker is not running."),
+  ).not.toBeInTheDocument();
+  vi.useRealTimers();
+});
+
+test("sends a new decision when the same request is uncertain again", async () => {
+  const user = userEvent.setup();
+  const served = serveLive("running", uncertain);
+  mount();
+  await openLive(user);
+  const name = "Send again for eggs, pass 1";
+  vi.mocked(request).mockImplementationOnce(async () => {
+    throw new TypeError("network down");
+  });
+  await user.click(screen.getByRole("button", { name }));
+  await screen.findByText("The request could not be resolved. network down");
+
+  // The first decision was saved, and the second submission went uncertain too.
+  served.run = liveRun("live0000", "running", {
+    ...uncertain,
+    attempts: [
+      attempt("eggs", 1, {
+        state: "active",
+        score: null,
+        raw: null,
+        job: {
+          state: "uncertain",
+          problem: null,
+          remote_id: null,
+          calls: 2,
+        },
+      }),
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Refresh runs" }));
+  await user.click(screen.getByRole("button", { name }));
+
+  const [lost, next] = posts().map(([, , body]) => body as object);
+  expect(next).not.toEqual(lost);
+});
+
 test("compares provenance", async () => {
   const user = userEvent.setup();
   const provenance = {
