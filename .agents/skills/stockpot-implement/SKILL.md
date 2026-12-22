@@ -13,13 +13,14 @@ that host's column and skip the rest of this file.
 
 You are the implementer. Stronger read-only agents write the criteria, review
 and diagnose through `scripts/review.py` (paths relative to this skill). This
-section replaces the host column and steps 3–5 of "Verify and review". Every
+section replaces the host column and steps 3–7 of "Verify and review". Every
 gate still applies.
 
 | Role | Runs as | How |
 | --- | --- | --- |
 | Code, tests, browser runs, fixes | You | |
 | Criteria, Ready check, Guided plan | Opus high | `ask criteria` |
+| Attack before the first round | Sonnet high | `ask attack` |
 | Final check of visual criteria | Sonnet high | `ask visual` |
 | Diagnosis after two failed fixes | Opus high | `ask diagnosis` |
 | Spec and Standards review | Opus high, Sonnet high | `round` |
@@ -36,10 +37,8 @@ Dylan runs `scripts/start-ticket.sh <ID>`, which checks the local model, runs
 `start` and opens Pi in the worktree. If `git rev-parse --show-toplevel` is not the
 ticket's worktree, give Dylan that command and stop.
 
-Keep `progress.md` in `$(git rev-parse --absolute-git-dir)/stockpot/`, outside
-the commit. Record the criteria commit, the current acceptance group, the last
-test result, and each failing test with the fixes tried. Update it after every
-commit. Read it first after a compaction or a restart.
+In `progress.md` also record the criteria commit, the current acceptance group
+and the last test result.
 
 ### Build one acceptance group at a time
 
@@ -51,7 +50,7 @@ commit. Read it first after a compaction or a restart.
 
 A group is done when each of its criteria has a passing test or a named
 inspection. Visual criteria stay unticked until `ask visual` passes them.
-Save its screenshots under `frontend/test-results/`.
+Save its screenshots under `frontend/shots/`, which Playwright does not empty.
 
 ### Packet
 
@@ -67,9 +66,14 @@ commits, diff command and changed files.
 - Test commands with results and the commit they ran on, including failures
 - Rule files that apply to the changed paths
 - Known gaps, and evidence for any finding you dispute
-- Screenshot paths with their criteria, for `ask visual`
+- Each visual criterion with its screenshot path from the repository root, for
+  `ask visual`. It refuses to start while a file is missing
 
 ### Review
+
+Only if the branch adds or changes concurrent writes, merging of saved state,
+recovery or process control, run `ask attack` once before round 1. Write each
+credible scenario as a test, and fix the ones that fail.
 
 Commit everything, then run this with a 50-minute timeout:
 
@@ -83,7 +87,7 @@ the changes since, and the script widens that when a small diff would mislead.
 | Exit | Do this |
 | --- | --- |
 | 0 | Both reviews are clean at this commit. Continue to Deliver |
-| 1 | Fix every blocking finding in one batch, reverify, commit, run `round` again |
+| 1 | Fix every blocking finding in one batch, reverify, commit, run `round` again. If a fix caused a new one, run `ask diagnosis` before editing |
 | 2 | A review is pending. Resolve the reported cause and run it again |
 | 10 | Stop and wait for Dylan |
 

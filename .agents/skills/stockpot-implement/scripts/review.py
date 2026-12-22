@@ -4,8 +4,9 @@
 review.py round --worktree DIR --packet FILE [--codex ROLE] [--human-ok]
     Spec and Standards in parallel. The first round covers the whole branch.
     Later rounds resume the same agents with only the changes since.
-review.py ask {criteria,visual,diagnosis} --worktree DIR --packet FILE [--codex ROLE]
-    One fresh agent. Prints its answer.
+review.py ask {criteria,attack,visual,diagnosis} --worktree DIR --packet FILE [--codex ROLE]
+    One fresh agent. Prints its answer. `visual` first checks that every image
+    the packet names exists.
 
 Exit codes: 0 clean or answered, 1 blocking findings open, 2 no valid result,
 10 stop and wait for Dylan.
@@ -26,9 +27,10 @@ SCRIPTS = Path(__file__).resolve().parent
 BRIEFS = SCRIPTS.parent / "briefs"
 SCHEMA = SCRIPTS / "review-schema.json"
 REVIEWERS = ("spec", "standards")
-CLAUDE_MODELS = {"spec": "opus", "standards": "sonnet", "criteria": "opus", "visual": "sonnet", "diagnosis": "opus"}
+CLAUDE_MODELS = {"spec": "opus", "standards": "sonnet", "criteria": "opus", "attack": "sonnet", "visual": "sonnet", "diagnosis": "opus"}
 CODEX_MODEL = "gpt-6.2-sol"
 MAX_BLOCKED_ROUNDS = 2
+IMAGE = re.compile(r"[\w./-]+\.(?:png|jpe?g|webp)\b")
 TIMEOUT_SECONDS = 45 * 60
 
 
@@ -265,7 +267,19 @@ def run_round(args):
     return 1 if any(s["open"] for s in states.values()) else 0
 
 
+def image_problem(worktree, packet):
+    """Why a visual check would only report missing proof."""
+    named = sorted(set(IMAGE.findall(packet)))
+    if not named:
+        return "The packet names no screenshot."
+    missing = [name for name in named if not (worktree / name).is_file()]
+    return f"No such file under {worktree}: {', '.join(missing)}" if missing else None
+
+
 def run_ask(args):
+    if args.role == "visual" and (problem := image_problem(args.worktree, args.packet.read_text())):
+        print(f"visual is PENDING, not started\n{problem}")
+        return 2
     folder = state_dir(args.worktree)
     provider = "codex" if args.role in args.codex else "claude"
     model = CLAUDE_MODELS[args.role] if provider == "claude" else CODEX_MODEL

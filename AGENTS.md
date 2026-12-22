@@ -89,6 +89,15 @@ and phase rules for this initiative. Use isolated fixtures and leave v1 data alo
 - `docs/frontend/` covers the frontend only and is never a backend requirement source.
 - `docs/decisions.md` and `docs/features.md` hold v1 rationale and backlog.
 
+## GitHub CLI
+
+- `gh pr checks` exits non-zero while checks are **pending**. Never read that as
+  failed or missing. Read the states: `gh pr view <n> --json statusCheckRollup`.
+- For a ticket PR, use `ticket_workflow ready <ID> --wait` instead of a watcher.
+- If `gh pr edit` fails on a GraphQL deprecation, run
+  `gh api -X PATCH "repos/{owner}/{repo}/pulls/<n>" -F body=@<file>`.
+- Before opening a PR, check that no open PR already has the change.
+
 ## Active efforts
 
 | Effort (`.scratch/<slug>/`) | Status |
@@ -108,6 +117,7 @@ git history: `git show 647fc5a:<path>`.
   It supersedes personal implement defaults for this repository. In Claude,
   `/stockpot-implement` selects it directly if a personal command shadows it.
 
+- **Behind or conflicting PR** — follow [refresh-pr](.agents/skills/refresh-pr/SKILL.md).
 - **Issue tracker** — issues and specs as markdown files under
   `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
 - **Triage labels** — five canonical roles, each label string equal to its name.
