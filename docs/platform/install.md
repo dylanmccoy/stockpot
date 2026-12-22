@@ -57,8 +57,9 @@ uv run python -m platform_app.worker
 - `STOCKPOT_PLATFORM_INFERENCE_VERIFICATION` is `always` (default), `uncertain` (only incomplete
   or conflicting drafts) or `disabled`. Set it for the API and the worker. If verification is
   turned off, requests already queued stay queued. Cancel them first.
-- One import may use 100 queue calls and 60 minutes of active time for each task, and one check
-  4 attempts. The import review shows the counts and can extend calls or active time.
+- One import may use 100 queue calls and 60 minutes of active time, shared by its checks, notes
+  and regenerations. One check may use 4 attempts. The import review shows the counts. It can
+  extend calls or active time for one task at a time, never attempts.
 - The queue keeps its own history of prompts and results. Deleting an import does
   not delete that history.
 - The queue and the worker must share a loopback address. From WSL this needs

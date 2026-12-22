@@ -285,3 +285,41 @@ it("states, reasons and names are text", async () => {
       screen.getByRole("radio", { name: `${choice} Ingredients` }),
     ).toBeInTheDocument();
 });
+
+it("a refused regeneration keeps the field choices", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  vi.mocked(request)
+    .mockResolvedValueOnce({ proposal: null, regenerated } as never)
+    .mockResolvedValueOnce({ revision: "r" } as never)
+    .mockResolvedValueOnce({
+      selected: { index: 0, title: "Glaze" },
+      input_digest: "d",
+      previous_id: null,
+      previous_version: null,
+      previous_result: null,
+      current_version: { extractor: "recipe-cards/2" },
+      base_revision: "v",
+      blocked_reason: null,
+    } as never)
+    .mockRejectedValueOnce(
+      new RequestError("The saved source or recipe changed.", 409),
+    );
+  render(
+    <RefreshPanel
+      recipe={{ ...recipe, source_import_id: "s" }}
+      onChange={vi.fn()}
+    />,
+  );
+  const kept = await screen.findByRole("radio", {
+    name: "Keep household Ingredients",
+  });
+  fireEvent.click(kept);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Preview extraction regeneration" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Regenerate extraction" }),
+  );
+  await screen.findByText("The saved source or recipe changed.");
+  expect(kept).toBeChecked();
+});

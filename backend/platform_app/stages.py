@@ -51,7 +51,7 @@ def observe(connection, stage, action, result, choice, actor_id=None):
 
 
 def _import(connection, actor, import_id):
-    row = one(connection, """SELECT i.id, i.state, i.head_id, i.recipe_id, s.digest FROM imports i
+    row = one(connection, """SELECT i.id, i.state, i.head_id, s.digest FROM imports i
         JOIN import_sources s ON s.id = i.source_id
         WHERE i.id = :id AND i.household_id = :household""", id=import_id, household=actor["household_id"])
     if not row:
@@ -231,6 +231,11 @@ def _refusal(window, allowed, attempt):
     return import_limits.describe(spent[0], allowed) if spent else None
 
 
+def limit_message(reason):
+    advice = "Retries cannot be extended" if "attempts" in reason else "Continue to allow more"
+    return f"Inference limit reached: {reason}. {advice}."
+
+
 def limit_reason(connection, stage):
     """Why a queued or planned request must stop, or None."""
     window, allowed = _window(connection, stage["household_id"], stage["budget_import_id"], stage["task"],
@@ -309,7 +314,7 @@ def request_check(engine, actor, import_id, payload, provider):
             reason = limit_reason(connection, {**planned, "household_id": actor["household_id"],
                                                "task": payload.task})
             if reason:
-                raise HTTPException(409, f"Inference limit reached: {reason}. Continue to allow more.")
+                raise HTTPException(409, limit_message(reason))
         queue_check(connection, actor, import_id, provider, request_key=payload.operation_id,
                     # The extension above is the one deliberate event of a continuation.
                     choice="automatic" if payload.continue_ else "deliberate", previous=previous,

@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const POLICY = process.env.PLATFORM_TEST_VERIFICATION || "always";
@@ -9,12 +10,8 @@ const source = (title: string, ingredients: string[], after = "") =>
     .map((line) => `<li>${line}</li>`)
     .join("")}</ul><h2>Steps</h2><ol><li>Whisk</li></ol>${after}`;
 
-async function register(page: Page, name: string) {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(name + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
+async function openImports(page: Page) {
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
 }
 
@@ -67,7 +64,7 @@ test.describe("with automatic checks", () => {
 
   test("regenerate and merge", async ({ page }) => {
     const title = "Glaze " + Date.now();
-    await register(page, "p07b_merge_");
+    await openImports(page);
     await capture(page, source(title, ["20 g sugar"]));
     await saveAndCorrect(page, title);
 
@@ -111,7 +108,7 @@ test.describe("with automatic checks", () => {
   });
 
   test("check, notes and policy", async ({ page }) => {
-    await register(page, "p07b_notes_");
+    await openImports(page);
     await capture(
       page,
       source(
@@ -157,6 +154,9 @@ test.describe("with automatic checks", () => {
     });
     await expect(table).toContainText("DIFFER 2 g salt (only here)");
     await page.screenshot({ path: "shots/p07b-check.png", fullPage: true });
+    await reopenImport(page);
+    await expect(notes).toContainText("Dough keeps two days.");
+    await expect(notes).toContainText("calls 3 of 100");
 
     // A queued request made while checks were on stays queued when they are off.
     await page.getByRole("button", { name: "Back to library" }).click();
@@ -183,10 +183,12 @@ test.describe("with automatic checks", () => {
     await expect(check.getByText(/not configured/)).toHaveCount(0);
     await check.getByRole("button", { name: "Cancel local AI check" }).click();
     await expect(check.getByRole("status").first()).toContainText("Cancelled");
+    // A poll may still be inside the handler when the journey ends.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 
   test("extend after reload", async ({ page }) => {
-    await register(page, "p07b_extend_");
+    await openImports(page);
     await capture(page, source("Stock " + Date.now(), ["SLOW 1 l water"]));
     const check = checkRegion(page);
     await expect(check).toContainText("active time 60 of 60 minutes", {
@@ -244,7 +246,7 @@ test.describe("with automatic checks", () => {
   });
 
   test("sign-out removes a pending extension", async ({ page }) => {
-    await register(page, "p07b_out_");
+    await openImports(page);
     await capture(page, source("Broth " + Date.now(), ["SLOW 2 l water"]));
     const check = checkRegion(page);
     await expect(check).toContainText("active time 60 of 60 minutes", {
@@ -283,7 +285,7 @@ test.describe("with automatic checks", () => {
     choose: (radio: Locator) => Promise<void>,
   ) {
     const title = "Syrup " + name + Date.now();
-    await register(page, "p07b_" + name + "_");
+    await openImports(page);
     await capture(page, source(title, ["20 g sugar", "SLOW " + name]));
     const check = checkRegion(page);
     await expect(check).toContainText("active time 60 of 60 minutes", {
@@ -372,7 +374,7 @@ test("policy skip", async ({ page }) => {
     POLICY !== "uncertain",
     "Run with PLATFORM_TEST_VERIFICATION=uncertain.",
   );
-  await register(page, "p07b_skip_");
+  await openImports(page);
   await capture(page, source("Toast " + Date.now(), ["1 slice bread"]));
   await expect(checkRegion(page)).toContainText(
     "No check was queued: the policy checks only uncertain drafts",

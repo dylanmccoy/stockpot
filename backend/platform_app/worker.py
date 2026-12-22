@@ -111,7 +111,7 @@ class Worker:
                 reason = stages.limit_reason(connection, stage)
                 if reason:
                     self._finish(connection, stage, "needs_attention", problem="limit_reached",
-                                 detail=f"Inference limit reached: {reason}. Continue to allow more.")
+                                 detail=stages.limit_message(reason))
                     return None
                 try:
                     work = self._request(connection, stage)
@@ -150,17 +150,19 @@ class Worker:
     def _feedback(self, connection, stage):
         """A retry, or the wider pass after an invalid narrow answer, carries the validation message back.
 
-        A request sent again after one that never reached the queue, or may have, keeps the
-        same message, because a queue refuses one key with other content. A regeneration starts clean.
+        It looks back past requests for the same scope that judged no answer, such as one that
+        was cancelled or may not have arrived: a queue refuses one key with other content.
+        A regeneration starts clean.
         """
+        scope = stage["scope"]
         while stage["request_after"] and not stage["request_key"].startswith("internal:regenerate:"):
-            stage = one(connection, """SELECT problem, detail, request_after, request_key FROM import_stages
-                WHERE id = :id""", id=stage["request_after"])
+            stage = one(connection, """SELECT state, problem, detail, scope, request_after, request_key
+                FROM import_stages WHERE id = :id""", id=stage["request_after"])
             if not stage:
                 return None
             if stage["problem"] in ("invalid_result", "expanded"):
                 return stage["detail"]
-            if stage["problem"] not in ("uncertain_submission", "limit_reached"):
+            if stage["state"] == "complete" or stage["scope"] != scope:
                 return None
         return None
 
@@ -188,8 +190,11 @@ class Worker:
             if current["state"] == "cancelled":
                 if job_id:
                     self._release(connection, current, external_id=job_id, next_at=0)
+                elif isinstance(failure, queue_client.Rejected):
+                    # The queue holds no job, and the submission still costs its call.
+                    self._release(connection, current, remote_cancel="confirmed", problem="rejected")
                 else:
-                    unsent = isinstance(failure, (queue_client.NotSent, queue_client.Rejected))
+                    unsent = isinstance(failure, queue_client.NotSent)
                     self._release(connection, current, remote_cancel=None if unsent else "unconfirmed")
             elif job_id:
                 self._release(connection, current, state="submitted", external_id=job_id,

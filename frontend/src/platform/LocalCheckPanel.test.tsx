@@ -466,3 +466,39 @@ test("states, reasons and names are text", async () => {
   ])
     expect(screen.getByRole("button", { name })).toBeEnabled();
 });
+
+test("spent attempts are said before an extension is confirmed", async () => {
+  const requestFn = vi.fn().mockResolvedValue(
+    view(
+      { state: "failed", problem: "invalid_result", detail: "Unusable." },
+      {
+        guards: guards({
+          calls: { used: 100, limit: 100 },
+          attempts: { used: 4, limit: 4 },
+          exhausted: ["calls"],
+        }),
+      },
+    ),
+  );
+  panel(requestFn);
+  expect(
+    await screen.findByText(/4 attempts used\. Retries cannot be extended/),
+  ).toBeVisible();
+  expect(screen.queryByText(/Extend it to continue/)).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Extend core check calls" }),
+  );
+  expect(screen.getByText(/Nothing is sent/)).toHaveTextContent(
+    "retries cannot be extended",
+  );
+  expect(screen.queryByText(/Confirming also queues/)).toBeNull();
+});
+
+test("notes can be requested when no core check ran", async () => {
+  panel(
+    vi.fn().mockResolvedValue(view(null, { skip_reason: "confident_draft" })),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Get supplemental notes" }),
+  ).toBeEnabled();
+});

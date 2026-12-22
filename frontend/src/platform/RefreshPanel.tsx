@@ -333,6 +333,8 @@ export function RefreshPanel({
       )}
       {recipe.source_import_id && (
         <RegenerateStage
+          // A preview of an earlier recipe revision, and its late replies, are dropped.
+          key={recipe.revision_id}
           importId={recipe.source_import_id}
           stage="extraction"
           onRegenerated={(result) => void regeneratedResult(result)}

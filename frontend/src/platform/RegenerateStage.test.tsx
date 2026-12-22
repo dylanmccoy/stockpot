@@ -166,3 +166,42 @@ test("states, reasons and names are text", async () => {
   ).toEqual(["Regenerate notes", "Cancel notes regeneration"]);
   expect(screen.getByRole("status")).toHaveTextContent("Restore it first.");
 });
+
+test("a late confirmation reply changes nothing", async () => {
+  let reply: (value: unknown) => void = () => undefined;
+  const onRegenerated = vi.fn();
+  const requestFn = vi
+    .fn()
+    .mockResolvedValueOnce(preview())
+    .mockImplementation(() => new Promise((resolve) => (reply = resolve)));
+  const view = stage(requestFn, "extraction", onRegenerated);
+  await open("extraction");
+  await userEvent.click(
+    screen.getByRole("button", { name: "Regenerate extraction" }),
+  );
+  view.move("r2");
+  await act(async () =>
+    reply({ outcome: "proposed", proposal_import_id: "p" }),
+  );
+  expect(onRegenerated).not.toHaveBeenCalled();
+  expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("another import drops the open preview and its late reply", async () => {
+  let reply: (value: unknown) => void = () => undefined;
+  const requestFn = vi.fn(() => new Promise((resolve) => (reply = resolve)));
+  const element = (importId: string) => (
+    <RegenerateStage
+      importId={importId}
+      revision="r1"
+      stage="extraction"
+      requestFn={requestFn as never}
+      onRegenerated={vi.fn()}
+    />
+  );
+  const view = render(element("one"));
+  await open("extraction");
+  view.rerender(element("two"));
+  await act(async () => reply(preview()));
+  expect(screen.queryByRole("region")).toBeNull();
+});

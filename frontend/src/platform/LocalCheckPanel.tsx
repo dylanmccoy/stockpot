@@ -130,19 +130,27 @@ function amount(budget: Budget, value: number) {
     : `${minutes(value)} minutes of active time`;
 }
 
-/** Why a further request for this task would be refused, or null. */
-function stopped(guards: Guards | undefined, stage: Stage | Notes | null) {
-  if (!guards) return null;
-  if (guards.exhausted.length)
-    return `Limit reached: ${guards.exhausted.map(budgetName).join(" and ")}. Extend it to continue.`;
-  if (
-    stage &&
+/** Whether a further request would be a retry that no extension allows. */
+function outOfRetries(guards: Guards, stage: Stage | Notes | null) {
+  return (
+    !!stage &&
     stage.state !== "complete" &&
+    // Changed inputs start a new set of attempts.
+    !stage.input_changed &&
+    // An unsent or uncertain request is sent again under its own attempt.
     stage.problem !== "uncertain_submission" &&
     stage.problem !== "limit_reached" &&
     guards.attempts.used >= guards.attempts.limit
-  )
+  );
+}
+
+/** Why a further request for this task would be refused, or null. */
+function stopped(guards: Guards | undefined, stage: Stage | Notes | null) {
+  if (!guards) return null;
+  if (outOfRetries(guards, stage))
     return `${guards.attempts.limit} attempts used. Retries cannot be extended.`;
+  if (guards.exhausted.length)
+    return `Limit reached: ${guards.exhausted.map(budgetName).join(" and ")}. Extend it to continue.`;
   return null;
 }
 
@@ -410,9 +418,11 @@ export function LocalCheckPanel({
               kept.
             </p>
             <p>
-              {guards.exhausted.length > 1
-                ? "Nothing is sent while another limit is reached."
-                : `Confirming also queues the ${LABELS[task]} again, which sends ${typeof current?.card === "number" ? "saved text of this recipe card, and the text around it if needed," : "this source text"} to the local AI queue on this computer.`}
+              {outOfRetries(guards, current)
+                ? "Nothing is sent: the attempts for this check are used up, and retries cannot be extended."
+                : guards.exhausted.length > 1
+                  ? "Nothing is sent while another limit is reached."
+                  : `Confirming also queues the ${LABELS[task]} again, which sends ${typeof current?.card === "number" ? "saved text of this recipe card, and the text around it if needed," : "this source text"} to the local AI queue on this computer.`}
             </p>
             <button
               type="button"
@@ -518,7 +528,7 @@ export function LocalCheckPanel({
           <Comparison stage={stage} />
         </section>
       )}
-      {check && (check.configured || notes) && (stage || notes) && (
+      {check && (check.configured || notes) && (
         <section aria-label="Supplemental notes">
           <h4>Supplemental notes</h4>
           <p>

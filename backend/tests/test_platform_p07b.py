@@ -6,6 +6,7 @@ Nothing may be fetched: any attempt to reach a public URL fails the test.
 
 import json
 from pathlib import Path
+from threading import Event, Thread
 
 import pytest
 from fastapi.testclient import TestClient
@@ -509,6 +510,21 @@ def test_metadata_only_card_sends_nothing(app, client, auth, queue):
     assert snapshot(app, "import_stages") == before
 
 
+def test_missing_excerpt_stays_unknown(client, auth, queue, clock, worker):
+    # The one card of this page already holds every block, so there is no wider excerpt.
+    draft = capture(client, auth)
+    answer(queue, clock, worker, {"recipes": [{"title": 0, "ingredients": [2, 3], "steps": [5]}]})
+    regenerate(client, auth, draft, stage="source-selection")
+    answer(queue, clock, worker, {"recipes": [{"title": 0, "ingredients": [2, 3], "steps": []}]})
+    submissions = len(queue.submissions)
+    drain(worker, clock, ticks=3)
+
+    stage = latest(client, auth, draft)
+
+    assert (stage["state"], stage["decisions"]["steps"]["state"]) == ("complete", "unknown")
+    assert len(queue.submissions) == submissions
+
+
 def test_cancelled_attempt_ignores_late_reply(client, auth, queue, clock, worker):
     draft = checked(client, auth, queue, clock, worker)
     result = regenerate(client, auth, draft, stage="source-selection")
@@ -536,6 +552,20 @@ def test_late_result_keeps_corrected_draft(client, auth, queue, clock, worker):
     assert client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"] == edited["document"]
 
 
+def test_late_notes_keep_corrected_draft(client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    check_post(client, auth, draft, None, "notes", task="supplemental-notes")
+    drain(worker, clock)
+    edited = correct(client, auth, draft, "20 g sugar", "25 g sugar")
+
+    queue.complete({"notes": [6]})
+    drain(worker, clock)
+
+    notes = latest(client, auth, draft, "notes")
+    assert (notes["state"], notes["stale"]) == ("complete", True)
+    assert client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"] == edited["document"]
+
+
 def test_regeneration_without_provider(tmp_path, monkeypatch):
     application = create_app(tmp_path / "plain.sqlite", "fixture-code")
     try:
@@ -544,6 +574,9 @@ def test_regeneration_without_provider(tmp_path, monkeypatch):
             saved = approve(client, auth, card(client, auth))
             view = preview(client, auth, saved, "source-selection")
             assert view["blocked_reason"] == "Local AI is not configured."
+            # Editing and approval of an open draft need no provider either.
+            other = correct(client, auth, card(client, auth, key="open"), "20 g sugar", "22 g sugar")
+            assert lines(approve(client, auth, other, key="approve-open")["document"])[0] == "22 g sugar"
             newer_extractor(monkeypatch)
             assert regenerate(client, auth, saved)["outcome"] == "proposed"
     finally:
@@ -709,8 +742,81 @@ def test_extension_never_restores_retries(monkeypatch, app, client, auth, queue,
     assert view["stage"]["id"] == after
     assert view["guards"]["calls"] == {"used": 4, "limit": 8}
     assert view["guards"]["attempts"] == {"used": 4, "limit": 4}
-    check_post(client, auth, draft, after, "still", status=409)
+    refused = check_post(client, auth, draft, after, "still", status=409)
+    assert "cannot be extended" in refused["detail"]
     assert len(queue.submissions) == 4
+
+
+def test_time_extension_permits_no_fourth_retry(client, auth, queue, clock, worker):
+    draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 3600)))
+    check_post(client, auth, draft, latest(client, auth, draft)["id"], "time",
+               budget="active_seconds", **{"continue": True})
+    answer(queue, clock, worker, "not json", attempt_history=ran((0, 1)))
+    for number in range(2):
+        retry(client, auth, queue, clock, worker, draft, f"retry-{number}", attempt_history=ran((0, 1800)))
+    after = latest(client, auth, draft)["id"]
+    assert check(client, auth, draft)["guards"]["exhausted"] == ["active_seconds"]
+
+    view = check_post(client, auth, draft, after, "more-time", budget="active_seconds", **{"continue": True})
+
+    assert view["stage"]["id"] == after
+    check_post(client, auth, draft, after, "fourth", status=409)
+    drain(worker, clock, ticks=3)
+    assert len(queue.submissions) == 4
+
+
+def test_retry_at_call_99_counts_as_100(monkeypatch, client, auth, queue, clock, worker):
+    draft = failed_check(client, auth, queue, clock, worker)
+    monkeypatch.setattr(stages, "MAX_CALLS", 2)
+
+    retry(client, auth, queue, clock, worker, draft, "last")
+
+    assert check(client, auth, draft)["guards"]["calls"] == {"used": 2, "limit": 2}
+    refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "over", status=409)
+    assert "queue calls" in refused["detail"]
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_refused_submission_costs_one_call(client, auth, queue, clock, worker, cancelled):
+    draft = capture(client, auth)
+    stage = latest(client, auth, draft)
+    if cancelled:
+        queue.on_submit = lambda job: None
+        queue.gate = Event()
+        queue.submit_status = 400
+        thread = Thread(target=drain, args=(worker, clock))
+        thread.start()
+        assert queue.entered.wait(5)
+        response = post(client, auth, f"/api/imports/{draft['id']}/check/cancel", stage_id=stage["id"])
+        assert response.status_code == 200, response.text
+        queue.gate.set()
+        thread.join(10)
+    else:
+        queue.submit_status = 400
+        drain(worker, clock)
+
+    view = check(client, auth, draft)
+
+    assert view["stage"]["state"] == ("cancelled" if cancelled else "failed")
+    assert (view["guards"]["calls"]["used"], view["guards"]["active_seconds"]) == (1, 0)
+
+
+@pytest.mark.parametrize("ending", ["cancelled", "provider_failed"])
+def test_retry_keeps_feedback_past_a_row_that_judged_nothing(client, auth, queue, clock, worker, ending):
+    draft = failed_steps(client, auth, queue, clock, worker)
+    queued = check_post(client, auth, draft, latest(client, auth, draft)["id"], "retry")["stage"]
+    if ending == "cancelled":
+        response = post(client, auth, f"/api/imports/{draft['id']}/check/cancel", stage_id=queued["id"])
+        assert response.status_code == 200, response.text
+    else:
+        drain(worker, clock)
+        queue.job().update(status="failed", error="boom")
+        drain(worker, clock)
+
+    check_post(client, auth, draft, queued["id"], "again")
+    drain(worker, clock)
+
+    assert "previous answer was rejected" in system_prompt(queue)
 
 
 def test_notes_grant_replay_preserves_core_limits(monkeypatch, app, client, auth, queue, clock, worker):
@@ -830,6 +936,14 @@ def test_complete_result_starts_new_lineage(client, auth, queue, clock, worker):
     assert (view["stage"]["attempt"], view["guards"]["attempts"]["used"]) == (3, 1)
     assert len({body["idempotency_key"] for body in queue.submissions}) == len(queue.submissions)
 
+    regenerate(client, auth, draft, stage="source-selection", key="failing")
+    answer(queue, clock, worker, BAD_STEPS)
+    answer(queue, clock, worker, BAD_STEPS)
+    for number in range(3):
+        retry(client, auth, queue, clock, worker, draft, f"retry-{number}")
+    assert check(client, auth, draft)["guards"]["attempts"] == {"used": 4, "limit": 4}
+    check_post(client, auth, draft, latest(client, auth, draft)["id"], "fifth", status=409)
+
 
 def test_restart_and_restore_keep_limits(tmp_path, app, client, auth, queue, clock, worker, monkeypatch):
     other = checked(client, auth, queue, clock, worker)
@@ -928,6 +1042,48 @@ def test_removed_recipe_and_deleted_original(app, client, auth, monkeypatch):
     orphaned = refreshes(client, auth, glaze["recipe_id"])["regenerated"]
     assert "removed" in orphaned["blocked_reason"]
     merge(client, auth, proposal, {"ingredients": "incoming"}, status=409)
+
+
+def purge(client, auth, recipe_id):
+    current = recipe(client, auth, recipe_id)
+    archived = post(client, auth, f"/api/recipes/{recipe_id}/archive", operation_id="archive",
+                    base_revision=current["revision_id"])
+    assert archived.status_code == 200, archived.text
+    review = client.get(f"/api/recipes/{recipe_id}/dependencies", headers=auth).json()
+    removed = post(client, auth, f"/api/recipes/{recipe_id}/purge", operation_id="purge",
+                   base_revision=recipe(client, auth, recipe_id)["revision_id"], confirmation=review["confirmation"])
+    assert removed.status_code == 200, removed.text
+
+
+def test_purged_recipe_blocks_its_regeneration(client, auth, monkeypatch):
+    glaze = approve(client, auth, card(client, auth))
+    newer_extractor(monkeypatch)
+    regenerate(client, auth, glaze)
+    proposal = refreshes(client, auth, glaze["recipe_id"])["regenerated"]
+
+    purge(client, auth, glaze["recipe_id"])
+
+    merge(client, auth, proposal, {"ingredients": "incoming"}, status=404)
+    original = client.get(f"/api/imports/{glaze['id']}", headers=auth).json()
+    assert preview(client, auth, original)["blocked_reason"] == "The recipe was removed."
+
+
+def test_merge_and_proposal_deletion_keep_the_first_evidence(client, auth, monkeypatch):
+    glaze = approve(client, auth, card(client, auth))
+    newer_extractor(monkeypatch)
+    view = preview(client, auth, glaze)
+    first = regenerate(client, auth, glaze, view=view)
+    merge(client, auth, refreshes(client, auth, glaze["recipe_id"])["regenerated"], {})
+
+    # The recipe moved on, and the same request still returns its first result.
+    assert regenerate(client, auth, glaze, view=view) == first
+    deleted = client.delete(f"/api/imports/{first['proposal_import_id']}",
+                            headers={**auth, "X-Operation-Key": "drop-proposal"})
+
+    assert deleted.status_code == 200, deleted.text
+    assert client.get(f"/api/imports/{glaze['id']}/source", headers=auth).content == TWO_CARDS
+    original = client.get(f"/api/imports/{glaze['id']}", headers=auth).json()["original_document"]
+    assert lines(original)[0] == "20 g sugar"
 
 
 def test_regeneration_keeps_recipe_and_evidence(app, client, auth, monkeypatch):
