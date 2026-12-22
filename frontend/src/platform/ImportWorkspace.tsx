@@ -9,6 +9,7 @@ import { LocalCheckPanel } from "./LocalCheckPanel";
 import {
   canonicalizeDraftGroups,
   groupTitle,
+  originHeader,
   reconcileDraftWithLatest,
   request,
   RequestError,
@@ -244,7 +245,7 @@ export function ImportWorkspace({
         "Content-Type": media,
         "X-Import-Key": key(signature),
         "X-Source-Method": method,
-        ...(origin ? { "X-Source-Origin": origin } : {}),
+        ...originHeader(origin),
       },
       body: bytes,
     });

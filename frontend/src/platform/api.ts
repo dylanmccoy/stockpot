@@ -407,3 +407,15 @@ export function refusal(response: Response, data: { detail?: unknown }) {
     detail,
   );
 }
+
+/** A header holds Latin characters only, so an address such as https://example.com/寿司 is sent encoded. */
+export function originHeader(origin: string): Record<string, string> {
+  if (!origin.trim()) return {};
+  try {
+    return { "X-Source-Origin": new URL(origin.trim()).href };
+  } catch {
+    throw new Error(
+      "Enter the full web address, such as https://example.com/recipe.",
+    );
+  }
+}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  originHeader,
   refusal,
   request,
   requestImage,
@@ -355,9 +356,7 @@ export function ImageReview({
           ...(attribution.trim()
             ? { "X-Source-Attribution": encodeURIComponent(attribution.trim()) }
             : {}),
-          ...(origin.trim()
-            ? { "X-Source-Origin": new URL(origin.trim()).href }
-            : {}),
+          ...originHeader(origin),
         },
         body: chosen.file,
       }),

@@ -1,5 +1,6 @@
 """Engineering actions remain revision-owned and validate their connections."""
 from fastapi.testclient import TestClient
+import pytest
 
 from platform_app.main import create_app
 
@@ -264,3 +265,25 @@ def test_stale_measurement_and_omitted_optional_allocation(tmp_path):
         updated = client.put("/api/recipes/" + recipe["id"], headers=headers, json={
             "operation_id": "stale", "base_revision": recipe["revision_id"], "document": current})
         assert updated.status_code == 422
+
+
+@pytest.mark.parametrize("share", [{"quantity": "60"}, {"fraction": "3/5"}])
+@pytest.mark.parametrize("factor, saves", [("3/2", True), ("2", False)])
+def test_a_saved_complete_recipe_opens_its_plan(tmp_path, share, factor, saves):
+    """E04B-G3. A custom share that outgrows the total is refused at save, not when the plan opens."""
+    doc = document()
+    inputs = doc["engineering"]["actions"][0]["inputs"]
+    inputs[0] = {"source": "ingredient", "source_id": "temp:flour", **share,
+                 "scale_mode": "custom", "custom_factor": factor}
+    with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
+        token = client.post("/api/register", json={"username": "alice", "password": "password123"},
+                            headers={"X-Registration-Code": "fixture"}).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+        saved = client.post("/api/recipes", headers=headers, json={"operation_id": "save", "document": doc})
+        if not saves:
+            assert saved.status_code == 422 and "nothing is left for the remainder" in saved.text
+            doc["engineering"]["complete"] = False
+            saved = client.post("/api/recipes", headers=headers, json={"operation_id": "draft", "document": doc})
+        assert saved.status_code == 201, saved.text
+        plan = client.get(f"/api/recipes/{saved.json()['id']}/cook-plan", headers=headers)
+        assert plan.status_code == 200, plan.text

@@ -16,7 +16,13 @@ test("capture, correct, resume and approve inert pasted HTML", async ({
     .fill(
       "<script>window.evil=true</script><h1>Soup</h1><h2>Ingredients</h2><ul><li>Salt</li><li>Salt</li></ul><h2>Directions</h2><ol><li>Simmer</li></ol>",
     );
+  await page
+    .getByLabel("Origin URL (optional)")
+    .fill("https://example.com/寿司");
   await page.getByRole("button", { name: "Capture for review" }).click();
+  await expect(
+    page.getByText("Origin · https://example.com/%E5%AF%BF%E5%8F%B8"),
+  ).toBeVisible();
   await page.getByLabel("Ingredient 1").fill("Sea salt");
   await page.getByRole("button", { name: "Save review corrections" }).click();
   await expect(page.getByLabel("Ingredient 1")).toHaveValue("Sea salt");

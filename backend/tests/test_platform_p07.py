@@ -132,6 +132,55 @@ def test_competing_field_requires_resolution(world):
     assert saved["document"]["ingredients"][0]["text"] == "150 g sugar"
 
 
+def corrected_import(client, auth, remote):
+    """Import 20 g sugar, correct it to 25 g during review, then approve."""
+    remote.body = page(sugar="20 g sugar")
+    draft = client.post("/api/imports/url", headers=auth, json={"operation_id": "first", "url": URL}).json()
+    document = draft["document"]
+    set_text("20 g sugar", "25 g sugar")(document)
+    corrected = client.put(f"/api/imports/{draft['id']}", headers=auth, json={
+        "operation_id": "correct", "revision": draft["revision"], "document": document})
+    assert corrected.status_code == 200, corrected.text
+    approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth, json={
+        "operation_id": "approve", "revision": corrected.json()["revision"]})
+    assert approved.status_code == 200, approved.text
+    return client.get(f"/api/recipes/{approved.json()['recipe_id']}", headers=auth).json()
+
+
+def test_review_correction_conflicts_with_a_changed_line(world):
+    """P07B-G2. The household never saw 30 g, so it must not replace 25 g by default."""
+    client, _, remote, people = world
+    recipe = corrected_import(client, people["alice"], remote)
+    remote.body = page(sugar="30 g sugar")
+    proposal = refresh(client, people["alice"], recipe).json()
+    field = next(f for f in proposal["preview"]["fields"] if f["field"] == "ingredients")
+    assert (field["status"], field["default"]) == ("conflict", None)
+    assert field["previous"][0] == "20 g sugar"
+    assert merge(client, people["alice"], proposal).status_code == 422
+    assert merge(client, people["alice"], proposal, {"ingredients": "household"}, key="keep").status_code == 200
+    saved = client.get("/api/recipes/" + recipe["id"], headers=people["alice"]).json()
+    assert saved["document"]["ingredients"][0]["text"] == "25 g sugar"
+    # The declined value is the baseline now, so the same page does not ask again.
+    remote.body = page(sugar="30 g sugar", minutes="40 minutes")
+    again = refresh(client, people["alice"], saved, key="again").json()
+    assert {f["field"]: f["status"] for f in again["preview"]["fields"]}["ingredients"] == "household"
+
+
+def test_review_correction_survives_another_change_on_the_page(world):
+    client, _, remote, people = world
+    recipe = corrected_import(client, people["alice"], remote)
+    remote.body = page(sugar="20 g sugar", extra="<p>New comment</p>")
+    assert refresh(client, people["alice"], recipe, key="comment").json() == {"outcome": "no_source_change"}
+    remote.body = page(sugar="20 g sugar", minutes="40 minutes")
+    proposal = refresh(client, people["alice"], recipe).json()
+    statuses = {f["field"]: f["status"] for f in proposal["preview"]["fields"]}
+    assert (statuses["ingredients"], statuses["steps"]) == ("household", "incoming")
+    assert merge(client, people["alice"], proposal).status_code == 200
+    saved = client.get("/api/recipes/" + recipe["id"], headers=people["alice"]).json()
+    assert saved["document"]["ingredients"][0]["text"] == "25 g sugar"
+    assert saved["document"]["steps"][0]["text"] == "Bake for 40 minutes"
+
+
 def test_incoming_choice_refused_without_upstream_change(world):
     client, _, remote, people = world
     alice = people["alice"]

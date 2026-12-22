@@ -242,6 +242,19 @@ def validate_graph(graph, ingredients, steps, document=None):
             raise ValueError("A remainder requires a known total")
         if complete and key in totals and remainders and amounts == totals[key]:
             raise ValueError("Remainder must be positive")
+        if complete and key in totals and remainders:
+            # A custom share ignores the recipe's scale, so it can outgrow the total before anyone scales.
+            planned = sum((amount * Fraction(item["custom_factor"] if item.get("scale_mode") == "custom" else 1)
+                           for item in items if (amount := _allocated(item, totals[key])) is not None), Fraction())
+            if planned > totals[key]:
+                raise ValueError("Custom scaling uses more than the total, so nothing is left for the remainder")
+
+
+def _allocated(item, total):
+    """The amount a share names before scaling, or None for a remainder or an unmeasured share."""
+    if item.get("quantity") is not None:
+        return Fraction(item["quantity"])
+    return Fraction(item["fraction"]) * total if item.get("fraction") is not None else None
 
 
 def resolved_inputs(graph, multiplier="1", source_factors=None, omitted_sources=None):
