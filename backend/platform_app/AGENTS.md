@@ -18,6 +18,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Queued verification](../../docs/platform/import.md#inference-seam) | [`stages`](stages.py), [`stage_schema`](stage_schema.py), [`selection`](selection.py), [`worker`](worker.py), [`queue_client`](queue_client.py) | [P20](../tests/test_platform_p20.py), [P21A](../tests/test_platform_p21a.py), [P21B](../tests/test_platform_p21b.py) |
 | [Owner-scoped durable jobs](../../docs/platform/tickets/P22A1b.md) | [`owned_jobs`](owned_jobs.py) (storage), [`owner_work`](owner_work.py) (handlers, dispatch), [`worker`](worker.py) | [P22A1a](../tests/test_platform_p22a1a.py), [P22A1b](../tests/test_platform_p22a1b.py) |
 | [Offline scoring](../../docs/platform/evaluation.md#scorecard) | [`evaluation`](evaluation.py), [`selection_benchmark`](selection_benchmark.py), [`catalog_benchmark`](catalog_benchmark.py), [`ingredient_benchmark`](ingredient_benchmark.py) | [P09](../tests/test_platform_p09.py), [P10](../tests/test_platform_p10.py), [P12](../tests/test_platform_p12.py), [P20](../tests/test_platform_p20.py) |
+| [Saved evaluation runs](../../docs/platform/tickets/P23A1.md#acceptance) | [`evaluation_runs`](evaluation_runs.py), [`evaluation_runs_schema`](evaluation_runs_schema.py), [`evaluation`](evaluation.py) (the child process) | [P23A1](../tests/test_platform_p23a1.py) |
 | [Interchange and manual prompts](../../docs/platform/measurements.md#interchange-v1) | [`interchange`](interchange.py), [`prompt_exchange`](prompt_exchange.py) | [P08](../tests/test_platform_p08.py), [P28](../tests/test_platform_p28.py) |
 | [Ingredient choices](../../docs/platform/measurements.md#required-examples) | [`ingredient_models`](ingredient_models.py), [`ingredient_parser`](ingredient_parser.py) | [P10](../tests/test_platform_p10.py) |
 | [Units and evidence](../../docs/platform/measurements.md#calculation-rules) | [`measurement_routes`](measurement_routes.py), [`measurements`](measurements.py), [`measurement_evidence`](measurement_evidence.py) | [F05](../tests/test_platform_f05.py), [P11](../tests/test_platform_p11.py), [P11_review](../tests/test_platform_p11_review.py), [P12_evidence](../tests/test_platform_p12_evidence.py), [P14](../tests/test_platform_p14.py) |
@@ -45,6 +46,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`catalog`](catalog.py), [`stock`](stock.py), [`groceries`](groceries.py) | [`catalog_schema`](catalog_schema.py) with [`catalog_seed`](catalog_seed.py), [`stock_schema`](stock_schema.py), [`grocery_schema`](grocery_schema.py) |
 | [`cook_plan`](cook_plan.py), [`cook_records`](cook_records.py) | [`cook_plan_schema`](cook_plan_schema.py), [`cook_records_schema`](cook_records_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
+| [`evaluation_runs`](evaluation_runs.py) | [`evaluation_runs_schema`](evaluation_runs_schema.py) |
 
 ## Boundaries
 

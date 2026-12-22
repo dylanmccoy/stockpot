@@ -472,3 +472,14 @@ def test_cli_replay_and_compare_smoke(tmp_path):
     report = json.loads(cmp_proc.stdout)
     assert report["deterministic"] is True
     assert report["changed_cases"] == []
+
+
+def test_replay_reports_evidence_limits():
+    """The scorer compares numbers, not units, and no baseline returns page locations."""
+    report = replay_manifest(MANIFEST_PATH, baseline="platform_cards")
+
+    assert [case["checks"] for case in report["cases"]] == [{
+        "units": {"status": "unscorable", "reason": "units_not_compared"},
+        "dom_location": {"status": "missing", "reason": "not_reported"},
+    }] * 5
+    assert all("checks" not in case["score"] for case in report["cases"])
