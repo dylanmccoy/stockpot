@@ -20,6 +20,7 @@ import {
   type Line,
 } from "./api";
 import { ImportWorkspace } from "./ImportWorkspace";
+import { ImageOrigin, ImageReview } from "./ImageReview";
 import { HistoryPanel } from "./HistoryPanel";
 import { RefreshPanel } from "./RefreshPanel";
 import { MeasurementPanel } from "./MeasurementPanel";
@@ -31,6 +32,7 @@ import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 import { ConversionReview } from "./ConversionReview";
 import { ComponentLinks, ComponentSummary } from "./ComponentLinks";
 import { KitchenControls } from "./KitchenControls";
+import { PromoteGroup } from "./PromoteGroup";
 
 type RecipeSavePayload = { operation_id: string; document: Document | null; base_revision: string | null; reason?: string };
 type PendingSave = { signature: string; id: string; payload?: RecipeSavePayload };
@@ -59,6 +61,10 @@ function groupRecipes(recipes: Recipe[]) {
   return [...groups.entries()];
 }
 
+/** The sign-in that started a request is over, so its outcome is not this page's to report. */
+const sessionEnded = (e: unknown) =>
+  e instanceof SessionChangedError || (e instanceof RequestError && e.status === 401);
+
 export function App() {
   const [signedIn, setSignedIn] = useState(
     !!sessionStorage.getItem("platform-token"),
@@ -72,6 +78,7 @@ export function App() {
   const [current, setCurrent] = useState<Recipe | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [latest, setLatest] = useState<Recipe | null>(null);
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(() => !navigator.onLine);
@@ -111,6 +118,8 @@ export function App() {
   const draftBase = useRef<Document | undefined>(undefined);
   const [importing, setImporting] = useState(false);
   const [importId, setImportId] = useState<string | null>(null);
+  // An image source to open, or null for the list.
+  const [images, setImages] = useState<{ id: string | null } | null>(null);
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [kitchenView, setKitchenView] = useState(false);
   const [lines, setLines] = useState("");
@@ -127,11 +136,13 @@ export function App() {
     setDocument(null);
     setImporting(false);
     setImportId(null);
+    setImages(null);
     setLatest(null);
     setPaste(null);
     setLines("");
     setInterchange(null);
     setError("");
+    setNotice("");
     pending.current = null;
     draftBase.current = undefined;
   }
@@ -234,7 +245,8 @@ export function App() {
     if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
     clearDraft();
   }
-  async function save() {
+  /** Resolves to the saved recipe only when `stay` kept the editor open on it. */
+  async function save(stay = false) {
     if (latest) throw new Error("Review the latest revision before saving your draft.");
     if (window.document.querySelector("[data-ingredient-review-open]")) {
       throw new Error("Apply or cancel the open ingredient review before saving.");
@@ -286,13 +298,54 @@ export function App() {
       await list();
       return;
     }
-    setCacheRevision(null);
     pending.current = null;
     setSaveReason("");
     setLatest(null);
     setCurrent(saved);
-    setDocument(null);
-    await list();
+    if (stay) {
+      draftBase.current = saved.document;
+      setDocument(saved.document);
+      setCacheRevision(saved.revision_id);
+    } else {
+      setCacheRevision(null);
+      setDocument(null);
+    }
+    await list().catch(failed => {
+      if (!stay || sessionEnded(failed)) throw failed;
+      setError("The recipe was saved, but the library could not reload.");
+    });
+    return stay ? saved : undefined;
+  }
+  async function saveAndStay() {
+    let saved: Recipe | null = null;
+    await run(async () => { saved = (await save(true)) ?? null; });
+    return saved;
+  }
+  const unsaved = !!document && !!current &&
+    (!!saveReason || JSON.stringify(document) !== JSON.stringify(current.document));
+  async function promoted(id: string) {
+    discardEditor();
+    setCurrent(null);
+    setNotice("Group promoted into a linked recipe.");
+    try {
+      setCurrent(await request<Recipe>("/recipes/" + id));
+      await list();
+    } catch (e) {
+      if (sessionEnded(e)) throw e;
+      setError("The group was promoted, but this page could not reload it.");
+    }
+  }
+  async function reloadParent() {
+    if (!current) return;
+    const saved = await request<Recipe>("/recipes/" + current.id);
+    if (unsaved) {
+      setLatest(saved);
+      return;
+    }
+    draftBase.current = saved.document;
+    setCurrent(saved);
+    setDocument(saved.document);
+    setCacheRevision(saved.revision_id);
   }
   function changeLine(
     field: "ingredients" | "steps",
@@ -324,7 +377,7 @@ export function App() {
   }
   // The recipe itself is on screen, not an editor or another panel.
   const reading = signedIn && !!current && !preferencesOpen && !stockOpen && !catalogOpen
-    && !importing && !interchange && !document && !converting && !historyOpen;
+    && !images && !importing && !interchange && !document && !converting && !historyOpen;
   // Kitchen view hides these rather than unmounting them, so unsaved work stays.
   const kitchen = reading && kitchenView;
   useEffect(() => {
@@ -334,6 +387,7 @@ export function App() {
     <main>
       <h1 hidden={kitchen}>Stockpot</h1>
       {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       {signedIn && (offline || connectionFailed) && <p role="status">Connection interrupted. Loaded content remains available. Unsaved changes are unsynced.{" "}
         <button type="button" onClick={() => void run(list)}>Retry connection</button></p>}
       {!signedIn ? (
@@ -408,6 +462,19 @@ export function App() {
                 void run(list);
               }}
             />
+          ) : images ? (
+            <ImageReview
+              key={images.id ?? "all"}
+              initialId={images.id}
+              onUnauthorized={clearSession}
+              onClose={() => { setImages(null); void run(list); }}
+              onManual={() => openEditor(null)}
+              onRecipe={(id, convert) => void run(async () => {
+                setCurrent(await request<Recipe>("/recipes/" + id));
+                setImages(null);
+                setConverting(convert);
+              })}
+            />
           ) : interchange ? (
             <InterchangePanel<Recipe>
               mode={interchange.mode}
@@ -428,7 +495,7 @@ export function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(save);
+                void run(async () => { await save(); });
               }}
             >
               <h2>{current ? "Edit recipe" : "New recipe"}</h2>
@@ -636,7 +703,10 @@ export function App() {
               )}
               <EngineeringEditor document={document} onChange={setDocument} />
               <ComponentLinks key={current?.id ?? "new"} document={document} recipeId={current?.id}
-                onChange={setDocument} onUnauthorized={clearSession} />
+                onChange={setDocument} onUnauthorized={clearSession}
+                promote={<PromoteGroup document={document} recipe={current} dirty={unsaved} awaitingReview={!!latest}
+                  onSave={saveAndStay} onRun={run} onPromoted={promoted} onReload={() => void run(reloadParent)}
+                  onUnauthorized={clearSession} />} />
               <label>Revision reason (optional)<input value={saveReason} onChange={e => setSaveReason(e.target.value)} /></label>
               {cacheRevision && <p role="status">{latest ? "Unsynced draft needs revision review." : "Draft changes are stored in this tab until saved."}</p>}
               <button disabled={busy || !!latest}>Save recipe</button>
@@ -789,6 +859,13 @@ export function App() {
                   View import evidence
                 </button>
               )}
+              {current.source_image_id && <ImageOrigin key={current.source_image_id} id={current.source_image_id}
+                onUnauthorized={clearSession} onOpen={() => {
+                  const id = current.source_image_id ?? null;
+                  clearDraft();
+                  setCurrent(null);
+                  setImages({ id });
+                }} />}
               <button disabled={!!current.archived} onClick={() => setConverting(true)}>Convert to engineering</button>
               <button onClick={() => setHistoryOpen(true)}>History and lifecycle</button>
               <button
@@ -892,6 +969,7 @@ export function App() {
               >
                 Import recipe
               </button>
+              <button type="button" onClick={() => { clearDraft(); setImages({ id: null }); }}>Recipe from an image</button>
               <details className="secondary-actions"><summary>⋯ Advanced import</summary>
               <button onClick={() => {
                 clearDraft();

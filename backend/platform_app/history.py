@@ -12,7 +12,7 @@ from pydantic import Field
 from platform_app import components
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
-from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, save_recipe, uid
+from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, save_recipe, uid
 
 
 class Action(StrictModel):
@@ -182,6 +182,8 @@ def dependencies(connection, actor, recipe_id):
         id=recipe_id, household=actor["household_id"]).scalars().all()
     imports = execute(connection, """SELECT id FROM imports WHERE recipe_id = :id
         AND household_id = :household ORDER BY id""", id=recipe_id, household=actor["household_id"]).scalars().all()
+    images = execute(connection, """SELECT id FROM image_sources WHERE recipe_id = :id
+        AND household_id = :household ORDER BY id""", id=recipe_id, household=actor["household_id"]).scalars().all()
     exchanges = [dict(row) for row in execute(connection, """SELECT id, state FROM prompt_exchanges
         WHERE recipe_id = :id AND household_id = :household ORDER BY id""",
         id=recipe_id, household=actor["household_id"]).mappings()]
@@ -200,6 +202,7 @@ def dependencies(connection, actor, recipe_id):
             **({"dependent_cook_plans": plans} if plans else {}), **({"dependent_cooks": cooks} if cooks else {}),
             **({"dependent_cook_reviews": reviews} if reviews else {}),
             **({"dependent_grocery_drafts": drafts} if drafts else {}),
+            **({"preserved_images": images} if images else {}),
             "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
     data["confirmation"] = hashlib.sha256(encode(data).encode()).hexdigest()
     return data
@@ -239,43 +242,7 @@ def operation(engine, actor, recipe_id, action, payload):
                 raise HTTPException(409, "Restore the archived recipe before forking")
             target = promote_group_labels(revision(connection, recipe_id, payload.revision_id)["document"])
             target["title"] = payload.title or target["title"][:290] + " (variant)"
-            line_ids = {}
-            for field, groups in (("ingredients", "ingredient_groups"), ("steps", "instruction_groups")):
-                mapping = {}
-                for group in target.get(groups, []):
-                    old_id = group["id"]
-                    group["id"] = "temp:" + uid()
-                    mapping[old_id] = group["id"]
-                for line in target[field]:
-                    old_id = line["id"]
-                    line["id"] = "temp:" + uid()
-                    line_ids[old_id] = line["id"]
-                    if line.get("interpretation"):
-                        for requirement in line["interpretation"]["requirements"]:
-                            requirement["id"] = None
-                            for choice in requirement["choices"]:
-                                choice["id"] = None
-                    if line.get("group") is not None:
-                        line["group"] = mapping[line["group"]]
-            components.reissue(target)
-            graph = target.get("engineering")
-            if graph:
-                action_ids = {a["id"]: uid() for a in graph["actions"]}
-                for entry in target.get("components", []):
-                    if entry.get("action_id"):
-                        entry["action_id"] = action_ids.get(entry["action_id"], entry["action_id"])
-                output_ids = {o["id"]: uid() for a in graph["actions"] for o in a["outputs"]}
-                for total in graph["totals"]:
-                    total["ingredient_id"] = line_ids.get(total["ingredient_id"], total["ingredient_id"])
-                for graph_action in graph["actions"]:
-                    graph_action["step_id"] = line_ids.get(graph_action["step_id"], graph_action["step_id"])
-                    graph_action["id"] = action_ids[graph_action["id"]]
-                    graph_action["prerequisites"] = [action_ids.get(i, i) for i in graph_action["prerequisites"]]
-                    for output in graph_action["outputs"]:
-                        output["id"] = output_ids[output["id"]]
-                    for item in graph_action["inputs"]:
-                        mapping = line_ids if item["source"] == "ingredient" else output_ids
-                        item["source_id"] = mapping.get(item["source_id"], item["source_id"])
+            reidentify(target, temp_id=lambda: "temp:" + uid(), graph_id=uid)
             result = save_recipe(engine, actor, Save(operation_id="internal:" + uid(),
                 document=Document.model_validate(target), reason=payload.reason), connection=connection, copied=True)
             execute(connection, "UPDATE recipes SET source_revision_id = :source WHERE id = :id",
@@ -306,6 +273,8 @@ def operation(engine, actor, recipe_id, action, payload):
             execute(connection, "INSERT INTO purge_authorizations VALUES (:id)", id=recipe_id)
             execute(connection, "UPDATE recipes SET head_id = NULL WHERE id = :id", id=recipe_id)
             execute(connection, "UPDATE imports SET recipe_id = NULL WHERE recipe_id = :id", id=recipe_id)
+            execute(connection, "UPDATE image_sources SET recipe_id = NULL, approved_revision = NULL WHERE recipe_id = :id",
+                    id=recipe_id)
             execute(connection, """UPDATE operations SET response = :removed
                 WHERE json_extract(response, '$.id') = :id""", id=recipe_id, removed=encode({"_removed": True}))
             execute(connection, """UPDATE lifecycle_operations SET response = :removed

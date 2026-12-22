@@ -22,8 +22,13 @@ set -euo pipefail
 # shellcheck source=deploy/lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-# Whether anything accepts connections on the deployment's port.
-_port_in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$RECIPE_DEPLOY_PORT") 2>/dev/null; }
+# Whether anything accepts connections on the deployment's port. Bounded: WSL
+# with mirrored networking can leave a connection to a closed port hanging for
+# over two minutes, while a real listener's kernel accepts at once.
+_port_in_use() {
+  # shellcheck disable=SC2016  # $1 is the inner shell's
+  timeout 1 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' _ "$RECIPE_DEPLOY_PORT" 2>/dev/null
+}
 
 # Refuse a port another process holds: its /api/health would pass for ours.
 # Allow a moment for an app that was just killed to let go of it.

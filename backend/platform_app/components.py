@@ -95,11 +95,11 @@ def keep_local(field, entries, previous):
             entry.update({key: prior[key] for key in keys if key in prior})
 
 
-def reissue(document):
+def reissue(document, temp_id=lambda: "temp:" + uid()):
     """Mark every output and use for a new identity, for a copy that becomes its own recipe."""
     for field in FIELDS:
         for entry in document.get(field, []):
-            entry["id"] = "temp:" + uid()
+            entry["id"] = temp_id()
 
 
 def identify(entries, previous):
@@ -252,8 +252,11 @@ def dependents(connection, household, child):
              "current": bool(row["current"])} for row in rows]
 
 
-def reject_cycle(connection, household, parent, title, children):
-    """Follow current links along the active path. Two paths to one child are fine."""
+def reject_cycle(connection, household, parent, title, children, unsaved=None):
+    """Follow current links along the active path. Two paths to one child are fine.
+
+    `unsaved` maps the ID of a child that is only being previewed to its document.
+    """
     titles = {parent: title}
     trail, pending, cleared = [parent], [iter(children)], set()
     while pending:
@@ -266,9 +269,11 @@ def reject_cycle(connection, household, parent, title, children):
             raise HTTPException(422, {"path": path, "message": "Recipe links form a cycle: "
                                       + " → ".join(node["title"] for node in path)})
         elif child not in cleared and child not in trail:
-            row = one(connection, """SELECT v.document FROM recipes r JOIN revisions v ON v.id = r.head_id
-                WHERE r.id = :id AND r.household_id = :household""", id=child, household=household)
-            current = json.loads(row["document"])
+            current = (unsaved or {}).get(child)
+            if current is None:
+                row = one(connection, """SELECT v.document FROM recipes r JOIN revisions v ON v.id = r.head_id
+                    WHERE r.id = :id AND r.household_id = :household""", id=child, household=household)
+                current = json.loads(row["document"])
             titles[child] = current["title"]
             trail.append(child)
             pending.append(iter([use["recipe_id"] for use in current.get("components", []) if use.get("recipe_id")]))

@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `ff7481e`, **38 of 90 tickets merged**. None is in progress, 46 tickets are planned and six are deferred. **[P07B](P07B.md), [P22A2](P22A2.md), [P23A1](P23A1.md), [E02A3](E02A3.md), [E02A4](E02A4.md), [E02B1](E02B1.md), [E03A2](E03A2.md), [E03A3](E03A3.md), [E03B1](E03B1.md), [E04A2](E04A2.md), [E04B](E04B.md), [E05A](E05A.md) and [R01A](R01A.md) are ready.**
+At `origin/main` `beb668c`, **40 of 90 tickets merged**. None is in progress, 44 tickets are planned and six are deferred. **[P07B](P07B.md), [P22A2](P22A2.md), [P23A1](P23A1.md), [E02A3](E02A3.md), [E02A4](E02A4.md), [E02B1](E02B1.md), [E03A2](E03A2.md), [E03A3](E03A3.md), [E04B](E04B.md), [E05A](E05A.md) and [R01A](R01A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P20 C42](R01A.md#handoff) and [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -132,10 +132,10 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E03A1 — Review an engineering proposal](E03A1.md) | E01, P08 | Merged · #197 · `a47bfdb` |
 | [E03A2 — Exchange engineering prompts manually](E03A2.md) | E03A1, P28, F04, F05 | Planned |
 | [E03A3 — Request a local graph conversion](E03A3.md) | E03A1, P22A1b | Planned |
-| [E03B1 — Review images with manual transcription](E03B1.md) | E03A1, P05, F04, F05 | Planned |
+| [E03B1 — Review images with manual transcription](E03B1.md) | E03A1, P05, F04, F05 | Merged · #218 · `e7bcdd8` |
 | [E03B2 — Review local image recognition](E03B2.md) | E03B1, E03A3 | Planned |
 | [E04A1 — Link existing recipe outputs](E04A1.md) | E01, P19 | Merged · #196 · `640456c` |
-| [E04A2 — Promote a group into a linked child](E04A2.md) | E04A1, F04, F05 | Planned |
+| [E04A2 — Promote a group into a linked child](E04A2.md) | E04A1, F04, F05 | Merged · #219 · `beb668c` |
 | [E04B — Scale linked batches by yield](E04B.md) | E04A1, F04, F05 | Planned |
 | [E04C — Allocate prepared stock before expansion](E04C.md) | E04B | Planned |
 | [E05A — Save named and temporary meals](E05A.md) | E04A1, P18, F04, F05 | Planned |

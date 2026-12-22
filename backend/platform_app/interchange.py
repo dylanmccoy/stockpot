@@ -460,6 +460,7 @@ class InterchangeIngredient(StrictInterchangeModel):
     original: str | None = Field(default=None, min_length=1, max_length=MAX_TEXT_LENGTH)
     text: str | None = Field(default=None, min_length=1, max_length=MAX_TEXT_LENGTH)
     unresolved: bool = Field(default=False, strict=True)
+    optional: bool = Field(default=False, strict=True)
     interpretation: Interpretation | None = None
     requirements: list[Requirement] | None = Field(default=None, max_length=30)
 
@@ -701,6 +702,7 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
             "text": i.text,
             "group": id_map[i.group] if i.group is not None else None,
             "unresolved": i.unresolved,
+            **({"optional": True} if i.optional else {}),
             **remap_interpretation(i),
         }
         for i in doc.ingredients
@@ -852,6 +854,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
                 "text": item.text,
                 "group": group_id,
                 extra_key: getattr(item, extra_key),
+                **({"optional": True} if field == "ingredients" and item.optional else {}),
                 **({"interpretation": interpretation} if interpretation else {}),
             }
             out_items.append(entry)
@@ -913,10 +916,8 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
 
 
 def broken_links(doc: InterchangeDocument, previous: dict[str, Any]) -> list[str]:
-    """Name each saved action, allocation and output an edit would disconnect."""
-    before = previous.get("engineering")
-    if not before:
-        return []
+    """Name each saved link, action, allocation and output an edit would disconnect."""
+    before = previous.get("engineering") or {"totals": [], "actions": []}
     after = doc.engineering.model_dump(exclude_none=True) if doc.engineering else {"totals": [], "actions": []}
     ingredients = {item.id for item in doc.ingredients}
     steps = {item.id for item in doc.steps}
@@ -926,7 +927,16 @@ def broken_links(doc: InterchangeDocument, previous: dict[str, Any]) -> list[str
     labels = {a["id"]: a["label"] for a in before["actions"]}
     results = {o["id"]: o["label"] for a in before["actions"] for o in a["outputs"]}
     lines = {line["id"]: line["text"] for field in ("ingredients", "steps") for line in previous.get(field, [])}
-    found = [f"Action {label} is removed" for identity, label in labels.items() if identity not in actions]
+    uses = {use.id: use for use in doc.components}
+    found = []
+    for use in previous.get("components", []):
+        kept = uses.get(use["id"])
+        if not kept:
+            if use.get("recipe_id"):
+                found.append(f"{use['label']} loses its linked recipe")
+        elif use.get("action_id") in labels and kept.action_id not in actions:
+            found.append(f"{use['label']} loses its consuming action")
+    found += [f"Action {label} is removed" for identity, label in labels.items() if identity not in actions]
     found += [f"Output {label} is removed" for identity, label in results.items() if identity not in outputs]
     for action in before["actions"]:
         if action["id"] not in actions:
@@ -1007,6 +1017,8 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
             entry["interpretation"] = {k: v for k, v in interpretation.items() if k != "requirements"}
         if item.get("unresolved"):
             entry["unresolved"] = True
+        if item.get("optional"):
+            entry["optional"] = True
         ingredients.append(entry)
     payload["ingredients"] = ingredients
 

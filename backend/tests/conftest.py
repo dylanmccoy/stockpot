@@ -21,7 +21,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy.engine import Engine
+
+# Production hashing costs about 60 ms and 64 MB per password, and most tests register a
+# user. Both apps build their hasher at import, so this must run before they are imported.
+# Subprocesses keep the production hasher. See `test_password_hashing.py`.
+PasswordHash.recommended = classmethod(
+    lambda cls: cls((Argon2Hasher(time_cost=1, memory_cost=8, parallelism=1),))
+)
 
 from app.config import Settings
 from app.database import make_engine

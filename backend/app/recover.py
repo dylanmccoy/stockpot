@@ -61,7 +61,7 @@ def recover_password(
     # The register endpoint's username + password rules without the HTTP layer.
     # A real stored username always satisfies the charset rule, so in practice
     # this guards the 8-128 password length; kept inline as a deliberate mirror
-    # of routers/auth.py (backend/AGENTS.md: a boundary change, not a refactor).
+    # of routers/auth.py (backend/app/AGENTS.md: a boundary change, not a refactor).
     try:
         RegisterRequest(username=username, password=new_password)
     except ValidationError as exc:

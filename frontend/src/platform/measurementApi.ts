@@ -32,7 +32,7 @@ export function useMeasurementSession() {
 }
 
 // Each form owns its pending submission. Only an acknowledged save consumes its key.
-function useWrite<Input, Result>(path: string) {
+export function useWrite<Input, Result>(path: string) {
   const pending = useRef<{ signature: string; id: string } | null>(null);
   return async (data: Input) => {
     const signature = JSON.stringify(data);
