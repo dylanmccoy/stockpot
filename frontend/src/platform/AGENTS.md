@@ -27,6 +27,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 | [Trace and layouts](../../../docs/platform/tickets/E02A2.md#acceptance) | [`RecipeFormat`](RecipeFormat.tsx), [`EngineeringTable`](EngineeringTable.tsx), [`VerticalStages`](VerticalStages.tsx), [`diagram`](diagram.ts) | [VerticalStages](VerticalStages.test.tsx), [EngineeringTable](EngineeringTable.test.tsx), [diagram](diagram.test.ts) · [e02a2](../../platform-e2e/e02a2.spec.ts) |
 | [Kitchen view and screen wake](../../../docs/platform/tickets/E02A3.md#acceptance) | [`KitchenControls`](KitchenControls.tsx), [`useKitchenSettings`](useKitchenSettings.ts), [`useWakeLock`](useWakeLock.ts), [`main`](main.tsx) | [KitchenControls](KitchenControls.test.tsx), [App](App.test.tsx) · [e02a3](../../platform-e2e/e02a3.spec.ts) |
 | [Conversion review](../../../docs/platform/engineering.md#active-behavior) | [`ConversionReview`](ConversionReview.tsx), [`EngineeringEditor`](EngineeringEditor.tsx) | [ConversionReview](ConversionReview.test.tsx) · [e03a1](../../platform-e2e/e03a1.spec.ts) |
+| [Manual prompt exchange and correction transfer](../../../docs/platform/tickets/E03A2.md#acceptance) | [`PromptExchangePanel`](PromptExchangePanel.tsx), [`ConversionTransfer`](ConversionTransfer.tsx), [`conversionText.ts`](conversionText.ts), [`useGuardedRequest.ts`](useGuardedRequest.ts) | [PromptExchangePanel](PromptExchangePanel.test.tsx), [ConversionReview](ConversionReview.test.tsx), [App](App.test.tsx) · [e03a2](../../platform-e2e/e03a2.spec.ts) |
 | [Recipe outputs and linked recipes](../../../docs/platform/tickets/E04A1.md) | [`ComponentLinks`](ComponentLinks.tsx) | [ComponentLinks](ComponentLinks.test.tsx) · [e04a1](../../platform-e2e/e04a1.spec.ts) |
 | [Group promotion](../../../docs/platform/tickets/E04A2.md) | [`PromoteGroup`](PromoteGroup.tsx) | [PromoteGroup](PromoteGroup.test.tsx) · [e04a2](../../platform-e2e/e04a2.spec.ts) |
 | [Evaluation runs](../../../docs/platform/tickets/P23A1.md#acceptance) | [`EvaluationPanel`](EvaluationPanel.tsx) | [EvaluationPanel](EvaluationPanel.test.tsx) · [p23a1](../../platform-e2e/p23a1.spec.ts) |
@@ -34,9 +35,9 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 
 ## Boundaries
 
-- Keep operation IDs for identical retries. Call the API through `request`, `requestImage` or `sessionFetch` in [api.ts](api.ts), which guard late responses by session. Guard them by revision and request yourself. Retain edits on conflict. Clear private drafts on sign-out. Tab storage can be unavailable.
+- Keep operation IDs for identical retries. Call the API through `request`, `requestImage` or `sessionFetch` in [api.ts](api.ts), which guard late responses by session. Guard them by revision and request yourself, or with [useGuardedRequest](useGuardedRequest.ts). Retain edits on conflict. Clear private drafts on sign-out. Tab storage can be unavailable.
 - Use stable occurrence IDs for links and reordering. Server responses own quantities, authorization and persisted effects. Keep reading, editing, starting a cook and recording stock changes separate.
-- [P07B](../../../docs/platform/tickets/P07B.md) owns the missing comparison, limits and notes UI. [E03A2](../../../docs/platform/tickets/E03A2.md) connects the manual exchange API. New panel names in tickets describe future work.
+- [P07B](../../../docs/platform/tickets/P07B.md) owns the missing comparison, limits and notes UI. New panel names in tickets describe future work.
 - [Platform Playwright](../../playwright.platform.config.ts) boots a disposable API and Vite. Use [apiUrl](../../platform-e2e/api-url.ts) for direct calls. The default v1 browser suite targets a different app.
 
 ## Verify

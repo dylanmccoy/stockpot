@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from platform_app.conversion import MARKER, keeps_wording
+from platform_app.interchange import InterchangeError, parse_interchange, validate_for_edit
 
 VERSION = "conversion-graph/1"
 
@@ -107,8 +108,18 @@ def score(case):
     return {**result, "failures": failures, "passed": not failures}
 
 
+def score_response(case):
+    """A pasted answer is read the way an exchange reads it, then scored as a proposal."""
+    try:
+        proposal, _ = validate_for_edit(parse_interchange(case["format"], case["response"]), case["source"])
+    except InterchangeError as exc:
+        return {"id": case["id"], "paths": [error["path"] for error in exc.errors],
+                "failures": ["malformed"], "passed": False}
+    return score({**case, "proposal": proposal})
+
+
 def replay(corpus):
-    cases = [score(case) for case in corpus["cases"]]
+    cases = [score_response(case) if "response" in case else score(case) for case in corpus["cases"]]
     return {"dataset": corpus["version"], "scorer_version": VERSION, "cases": cases,
             "passed": sum(case["passed"] for case in cases), "total": len(cases),
             "failures": dict(sorted(Counter(name for case in cases for name in case["failures"]).items()))}
