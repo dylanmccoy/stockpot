@@ -162,6 +162,8 @@ def _step(connection, run, at):
                  run=run_id)
     if active:
         job = owned_jobs.get(connection, household_id=household, job_id=active["job_id"])
+        if job is None:
+            raise LookupError("The job of an active attempt is gone.")
         if job["state"] in OPEN:
             return
         # A published job settles its attempt in the same transaction, so `complete` here is a fault.

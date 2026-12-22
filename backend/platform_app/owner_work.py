@@ -250,11 +250,11 @@ def _active_seconds(view, execution):
     if isinstance(history, list) and history:
         total = 0.0
         for entry in history:
-            start, end = (entry.get(name) if isinstance(entry, dict) else None
-                          for name in ("started_at", "ended_at"))
+            if not isinstance(entry, dict):
+                return None
             try:
-                seconds = float(end) - float(start)
-            except (TypeError, ValueError, OverflowError):
+                seconds = float(entry["ended_at"]) - float(entry["started_at"])
+            except (KeyError, TypeError, ValueError, OverflowError):
                 return None
             if not math.isfinite(seconds) or seconds < 0:
                 return None
