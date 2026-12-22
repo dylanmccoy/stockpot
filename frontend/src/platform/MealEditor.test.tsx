@@ -988,3 +988,36 @@ test("a save that lands after leaving and returning reaches the list", async () 
   await wait(100);
   expect(screen.getByRole("button", { name: /^Supper/ })).toBeVisible();
 });
+
+test("a replayed create does not report a meal saved since as current", async () => {
+  const view = await supper();
+  await lose(view, "Save meal");
+  await click(view, "All meals");
+  await click(view, /^Supper/);
+  await view.user.clear(await screen.findByLabelText("Meal name"));
+  await view.user.type(screen.getByLabelText("Meal name"), "Lunch");
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  await click(view, "All meals");
+  await click(view, "New meal");
+  await click(view, "Save meal");
+  expect(await screen.findByText(/saved again since/)).toBeVisible();
+  expect(screen.queryByText("Meal saved.")).toBeNull();
+  expect(screen.getByLabelText("Meal name")).toHaveValue("Supper");
+  await click(view, "Keep my draft");
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  expect(meals.map((m) => m.name)).toEqual(["Steak dinner", "Supper"]);
+});
+
+test("reopening an unedited meal drops the answered conflict", async () => {
+  const view = await openDinner();
+  meals = meals.map((m) => ({ ...m, version: 2, name: "Sunday" }));
+  await click(view, "Save meal");
+  expect(await screen.findByText(/saved elsewhere/)).toBeVisible();
+  await click(view, "All meals");
+  await click(view, /Sunday/);
+  expect(await screen.findByLabelText("Meal name")).toHaveValue("Sunday");
+  expect(screen.queryByText(/saved elsewhere/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
