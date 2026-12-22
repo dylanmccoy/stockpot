@@ -84,6 +84,11 @@ class Installation:
         lines = dict(line.split(":", 1) for line in result.stdout.splitlines())
         return {"code": result.returncode, **{name.strip(): value.strip() for name, value in lines.items()}}
 
+    def recorded(self):
+        """The state file. It is quicker to read than `status`, which a short delay can outrun."""
+        path = self.file(".supervisor.json")
+        return json.loads(path.read_text()) if path.exists() else {}
+
     def log(self):
         path = self.file(".supervisor.log")
         return path.read_text() if path.exists() else ""
@@ -418,8 +423,8 @@ def test_parent_loss_leaves_one_consumer(installation, queue, app, client, auth)
     os.kill(parent, signal.SIGKILL)
     until(lambda: not alive(parent) and not alive(child), message="the old group to end")
     mark = installation.beat()
-    until(lambda: installation.status()["next delay"] == "2s", message="the backoff")
-    assert installation.status()["restarts"] == "0 (last exit -9)"
+    waiting = until(lambda: (state := installation.recorded()).get("next_delay") and state, message="the backoff")
+    assert (waiting["next_delay"], waiting["restarts"], waiting["last_exit"]) == (2, 0, -9)
     until(lambda: installation.processes()["parent"] not in ([], [parent]))
     supervisor_after, parent_after, child_after = installation.running()
     assert supervisor_after == supervisor and parent_after != parent and child_after != child
@@ -514,14 +519,15 @@ def test_restart_delay_is_capped():
 
 def test_stop_interrupts_backoff(installation):
     installation.start()
-    for delay in ("2s", "4s", "8s"):
+    for delay in (2, 4, 8):
         _, parent, _ = installation.running()
         os.kill(parent, signal.SIGKILL)
-        until(lambda: installation.status()["next delay"] == delay, message=f"a {delay} delay")
-        if delay != "8s":
+        until(lambda: installation.recorded()["next_delay"] == delay, message=f"a {delay} s delay")
+        if delay != 8:
             until(lambda: installation.processes()["parent"] not in ([], [parent]))
-    status = installation.status()
-    assert (status["code"], status["worker"], status["restarts"]) == (0, "stopped", "2 (last exit -9)")
+    status = installation.status()  # Well inside the 8 s delay.
+    assert (status["code"], status["worker"], status["restarts"], status["next delay"]) == (
+        0, "stopped", "2 (last exit -9)", "8s")
     began = time.monotonic()
     assert installation.stop() == "stopped"
     assert time.monotonic() - began < 5
@@ -561,7 +567,7 @@ def test_supervisor_loss_is_reclaimed(installation, reclaim):
         assert not installation.file(".supervisor.json").exists()
 
 
-def recorded(installation, pid, boot=None):
+def record_stranger(installation, pid, boot=None):
     """A state file that names a process this installation did not start."""
     boot = boot or Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     installation.file(".supervisor.json").write_text(json.dumps({
@@ -578,7 +584,7 @@ def stranger():
 
 
 def test_unverified_process_is_never_signalled(installation, stranger):
-    recorded(installation, stranger.pid)
+    record_stranger(installation, stranger.pid)
     for name in ("stop", "start"):
         result = installation.command(name)
         assert result.returncode == 1, (name, result.stdout, result.stderr, installation.log())
@@ -589,7 +595,7 @@ def test_unverified_process_is_never_signalled(installation, stranger):
     assert installation.file(".supervisor.json").exists() and installation.gone()
 
     # A lock held by someone the state file does not identify signals nobody either.
-    recorded(installation, stranger.pid)
+    record_stranger(installation, stranger.pid)
     with installation.file(".supervisor.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         result = installation.command("stop")
@@ -597,7 +603,7 @@ def test_unverified_process_is_never_signalled(installation, stranger):
     assert stranger.poll() is None
 
     # Nothing recorded before a reboot is still running.
-    recorded(installation, stranger.pid, boot="an-earlier-boot")
+    record_stranger(installation, stranger.pid, boot="an-earlier-boot")
     assert installation.stop() == "not running"
     assert stranger.poll() is None
     assert not installation.file(".supervisor.json").exists()
