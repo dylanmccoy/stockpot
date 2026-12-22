@@ -8,6 +8,7 @@ import {
   LineTags,
   useEngineeringRenderer,
   type PlanNote,
+  toNumber,
   type ScaledInput,
   UNRESOLVED,
 } from "./EngineeringTable";
@@ -270,20 +271,28 @@ function Traditional({ document: doc, notes, scaled, scale }: SheetProps) {
       };
     }),
   );
-  // A remainder needs a total and known sibling uses. A plan's inputs already
-  // say whether the server could work it out.
+  // As the server resolves a draft remainder: it needs a total, one remainder
+  // use, and known uses that fit inside it. A plan's inputs already say so.
   const uncountable = (lineId: string) => {
+    const total = graph?.totals.find((t) => t.ingredient_id === lineId);
+    if (!total) return true;
     const uses = actions
       .flatMap((a) => a.inputs)
       .filter((i) => i.source === "ingredient" && i.source_id === lineId);
-    return (
-      !graph?.totals.some((t) => t.ingredient_id === lineId) ||
-      uses.filter((i) => i.remainder).length > 1 ||
-      uses.some(
-        (i) =>
-          !i.remainder && i.quantity === undefined && i.fraction === undefined,
-      )
+    const whole = toNumber(total.quantity);
+    const known = uses.reduce(
+      (sum, i) =>
+        sum +
+        (i.remainder
+          ? 0
+          : i.quantity !== undefined
+            ? toNumber(i.quantity)
+            : i.fraction !== undefined
+              ? toNumber(i.fraction) * whole
+              : 0),
+      0,
     );
+    return uses.filter((i) => i.remainder).length > 1 || known > whole + 1e-9;
   };
   const unresolved = (lineId: string) =>
     actions.flatMap((a) =>

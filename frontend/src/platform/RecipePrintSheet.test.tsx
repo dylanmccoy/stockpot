@@ -365,6 +365,33 @@ test.each([
   ).toHaveTextContent("Amount unresolved · Boil pasta");
 });
 
+test("a draft remainder whose other uses exceed the total is labelled", async () => {
+  mockServer("traditional");
+  const draft = draftRemainders(1, true);
+  draft.document.engineering!.actions[1].inputs.push({
+    source: "ingredient",
+    source_id: "spaghetti",
+    quantity: "300",
+  });
+  const { sheet } = await printed(draft);
+  expect(
+    within(sheet).getByText("200 g spaghetti").closest("li"),
+  ).toHaveTextContent("Amount unresolved · Boil pasta");
+});
+
+test("a draft remainder beside an unknown use resolves, as on the server", async () => {
+  mockServer("traditional");
+  const draft = draftRemainders(1, true);
+  draft.document.engineering!.actions[1].inputs.push({
+    source: "ingredient",
+    source_id: "spaghetti",
+  });
+  const { sheet } = await printed(draft);
+  const line = within(sheet).getByText("200 g spaghetti").closest("li");
+  expect(line).toHaveTextContent("Amount unresolved · Whisk yolks");
+  expect(line).not.toHaveTextContent("Amount unresolved · Boil pasta");
+});
+
 test("a draft remainder the plan cannot resolve is labelled", async () => {
   mockServer("traditional", {
     ...scaledTwice,
