@@ -531,6 +531,15 @@ def _(k):
             {"density": "comfortable", "theme": "light", "text_size": 200})
 
 
+@sample("PUT /api/preferences/diagram-layout")
+def _(k):
+    first, second = k.recipe(), k.recipe("Stew")
+    lines = [line["id"] for line in first["document"]["ingredients"]]
+    body = {"recipe_id": first["id"], "version": 0, "revision_id": first["revision_id"], "rows": lines,
+            "widths": {}}
+    return {}, body, {"recipe_id": second["id"], "revision_id": second["revision_id"], "rows": [], "widths": {"a": 14}}
+
+
 @sample("POST /api/preferences/display")
 def _(k):
     return {}, {"mode": "metric"}, {}
