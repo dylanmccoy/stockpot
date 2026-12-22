@@ -870,7 +870,7 @@ def test_rejection_releases_bytes(platform):
     assert alice.get(f"{URL}/{first['id']}").status_code == 404
     assert edit(alice, first, "More", 2, "late").status_code == 404
     assert stored(alice, second)
-    # No table keeps the text, not even a receipt.
+    # No table keeps the text, not even a saved reply.
     assert "SECRET" not in repr(rows(platform))
     assert remove(alice, second, 1, "last").json()["bytes_deleted"] is True
     assert count(platform, "source_blobs") == 0

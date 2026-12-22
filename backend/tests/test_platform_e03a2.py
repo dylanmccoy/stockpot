@@ -1148,7 +1148,7 @@ def test_one_event_per_action(client, app):
     assert edit_review(client, auth, review, changed).json() == edited
     latest = save_revision(client, auth, recipe, lambda d: d.update(title="Brown butter"))
     replayed = open_review(client, auth, recipe, exchange["id"], digest).json()
-    # `local` reports what holds now, outside the stored receipt.
+    # `local` reports what holds now, outside the saved reply.
     assert {**replayed, "local": review["local"]} == review, "replayed after the head moved"
     shown, made = transferred(client, auth, edited, latest)
     assert carry(client, auth, edited, latest, shown["preview_digest"]).json() == made

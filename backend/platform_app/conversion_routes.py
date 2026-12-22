@@ -9,7 +9,7 @@ def install(app, authenticate, engine, provider, worker_status):
     """`worker_status()` is passed in because the worker imports the conversion handler."""
 
     def live(actor, view):
-        """Added to every review outside the stored receipt, so a replay reports what holds now."""
+        """Added to every review outside the saved reply, so a replay reports what holds now."""
         return {**view, "local": {**conversion_generate.local(engine, actor, view["id"], provider),
                                   "worker": worker_status()}}
 

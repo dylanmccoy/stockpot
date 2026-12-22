@@ -15,7 +15,7 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
 | --- | --- | --- |
 | Parser, quantity or allocation | Exact inputs and expected outputs, boundary, ambiguous and incompatible cases. Check conservation and [measurement examples](measurements.md#required-examples) where relevant | P10, P14, E01 |
 | Authenticated resource | Success through the real HTTP boundary, 401 signed out, inaccessible foreign resource, invalid nested ID, unchanged state on failure | [P01](../../backend/tests/test_platform_p01.py) |
-| Retried or concurrent write | Same key and payload replay once. Changed payload conflicts. Race two clients on a file-backed DB. Inject failure after an early write and check all affected tables, observations and receipts | P01, P18, P19 |
+| Retried or concurrent write | Same key and payload replay once. Changed payload conflicts. Race two clients on a file-backed DB. Inject failure after an early write and check all affected tables, observations and saved replies | P01, P18, P19 |
 | Persistence or references | Fresh install, populated restart and same-schema staged restore. Compare IDs, values, counts and references. Reject incompatible or damaged input before publication. Check archive and purge for new links | [F03](../../backend/tests/test_platform_f03.py), [P05](../../backend/tests/test_platform_p05.py), P06, P26 |
 | Queue, acquisition or AI | Controlled HTTP, clock and provider. Cover disabled, malformed, interrupted, cancelled and late results. Preserve edits. Include a [scorer and replay](evaluation.md#scorecard) | P04, [P20](../../backend/tests/test_platform_p20.py), P21B |
 | Interaction | Vitest with user actions. Assert visible success, error recovery, stale responses and account switching where applicable | [P29 interactions](../../frontend/src/platform/P29Interactions.test.tsx) |
@@ -82,7 +82,7 @@ def test_reopen_link(platform):
 - Use `discard_success(send)` before repeating an identical request.
   `race_writes(engine, first, second)` takes two callables using separate clients
   and waits up to ten seconds for both write transactions. The context manager
-  `fail_after_write(engine)` aborts an operation receipt insert and drops its
+  `fail_after_write(engine)` aborts the insert of a saved reply and drops its
   trigger on exit. Keep assertions about effects in the [test](../../backend/tests/test_platform_f02.py).
 - Import `queue` and `clock` for worker tests. Use `Provider(queue.url)` and
   `clock.advance(seconds)` as in [P20](../../backend/tests/test_platform_p20.py).

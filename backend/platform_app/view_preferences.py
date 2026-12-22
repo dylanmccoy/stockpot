@@ -3,7 +3,7 @@
 The format has a per-user default with optional per-recipe overrides. A diagram
 layout is a sparse override of one recipe's rows and stage widths.
 
-Reads are side-effect free. Writes use the shared operation receipt, so an identical
+Reads are side-effect free. Each write keeps a saved reply, so an identical
 retry replays the first response and a changed payload under the same key conflicts.
 """
 import json

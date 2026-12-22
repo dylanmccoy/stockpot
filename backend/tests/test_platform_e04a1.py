@@ -410,7 +410,7 @@ def test_a_save_made_before_links_existed_still_replays(client, app):
     first = save(client, auth, "plain", {"title": "Toast"}).json()
     with app.state.engine.connect() as connection:
         stored = connection.execute(text("SELECT payload_hash FROM operations")).scalar_one()
-    assert stored == fixtures.receipt_hash("recipe.save", {"base_revision": None, "document": {"title": "Toast"}},
+    assert stored == fixtures.request_hash("recipe.save", {"base_revision": None, "document": {"title": "Toast"}},
                                            recipe_id=None)
     assert save(client, auth, "plain", {"title": "Toast"}).json() == first
 

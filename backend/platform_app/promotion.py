@@ -271,7 +271,7 @@ def preview(connection, actor, recipe_id, selection):
 
 
 def promote(engine, actor, recipe_id, payload):
-    """Save the child and then the parent that links it, under one receipt."""
+    """Save the child and then the parent that links it, under one saved reply."""
     def mutate(connection):
         current = _head(connection, actor, recipe_id, payload.base_revision)
         moved = split(current["document"], payload)

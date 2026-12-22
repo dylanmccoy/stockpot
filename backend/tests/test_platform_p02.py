@@ -149,7 +149,7 @@ def test_credentials_and_invalid_upload_never_persist(client, app):
         assert c.execute(text("SELECT count(*) FROM source_blobs")).scalar_one() == 0
 
 
-def test_receipts_keep_original_state_and_recipe_links_to_review(client):
+def test_replies_keep_original_state_and_recipe_links_to_review(client):
     auth = register(client)
     first = capture(client, auth).json()
     assert first["source"]["media_type"] == "text/html"

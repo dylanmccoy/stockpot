@@ -150,7 +150,7 @@ def test_shared_artifact_deletion_isolation_and_rollback(tmp_path):
             assert body1["source_deleted"] is True
             assert body1["blob_deleted"] is False
             assert body1["remaining_blob_references"] == 1
-            # Idempotent retry returns identical receipt
+            # Idempotent retry returns identical saved reply
             retry = client.delete(
                 f"/api/imports/{imp1['id']}",
                 headers={**alice, "X-Operation-Key": "del-shared-1"},

@@ -1,7 +1,4 @@
-"""Operation receipts: the stored reply to each client write, so a repeated idempotency key gets it again.
-
-Always "operation receipt" in full. A grocery receipt is a delivery.
-"""
+"""Saved replies: the stored answer to each client write, so a repeated idempotency key gets it again."""
 import hashlib
 import json
 
@@ -32,15 +29,15 @@ def _hash(action, data):
 
 
 def prior(connection, actor, key, action, data):
-    """The stored reply to this same request, or None. Refuses a key that was used for anything else."""
+    """The saved reply to this same request, or None. Refuses a key that was used for anything else."""
     client_key(key)
-    receipt = one(connection, """SELECT payload_hash, response FROM operations
+    saved = one(connection, """SELECT payload_hash, response FROM operations
         WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
-    if not receipt:
+    if not saved:
         return None
-    if receipt["payload_hash"] != _hash(action, data):
+    if saved["payload_hash"] != _hash(action, data):
         raise HTTPException(409, REUSED)
-    response = json.loads(receipt["response"])
+    response = json.loads(saved["response"])
     if "_forgotten" in response:
         raise HTTPException(410, response["_forgotten"])
     return response
@@ -59,11 +56,11 @@ def forget(connection, record, reason):
 
 
 def run(engine, actor, key, action, data, change, *, about, rebuild=None):
-    """Return the stored reply to this same request, or commit change(connection) and its receipt together.
+    """Return the saved reply to this same request, or commit change(connection) and its reply together.
 
     `data` is what makes the request the same one, usually `sent(payload, ...)`. The feature checks
     versions and ownership and records its observations inside `change`, on the connection it is given.
-    A write made inside another one takes that write's key and stores no receipt of its own.
+    A write made inside another one takes that write's key and saves no reply of its own.
 
     `about` lists the ids of the records whose removal must erase this reply, or is a function that
     reads them from the reply. List every recipe the reply names. With `rebuild`, what `change` returns

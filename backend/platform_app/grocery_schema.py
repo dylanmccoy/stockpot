@@ -1,4 +1,4 @@
-"""Grocery drafts, purchase defaults and their receipts."""
+"""Grocery drafts and purchase defaults."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(

@@ -64,7 +64,7 @@ def temporary_platform(tmp_path):
             yield instance
 
 
-def receipt_hash(action, fields, **target):
+def request_hash(action, fields, **target):
     """The stored hash of a request that sent only `fields`. Independent of the app's models and encoder."""
     request = [action, {"target": target, "fields": fields}]
     return hashlib.sha256(json.dumps(request, ensure_ascii=False, sort_keys=True,
@@ -140,7 +140,7 @@ def race_writes(engine, first, second):
 
 @contextmanager
 def fail_after_write(engine):
-    """Fail a recipe save after its observation and receipt have both been inserted."""
+    """Fail a recipe save after its observation and saved reply have both been inserted."""
     with engine.begin() as db:
         db.exec_driver_sql("""CREATE TRIGGER fixture_failure AFTER INSERT ON operations
                              BEGIN SELECT RAISE(ABORT, 'fixture failure'); END""")

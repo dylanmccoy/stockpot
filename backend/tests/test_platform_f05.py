@@ -86,8 +86,8 @@ def test_measurement_validation_and_household_scope(platform, path, body):
     assert effects(platform) == before
 
 
-def seed_original_receipts(instance):
-    # Independent of today's request models, encoder and receipt implementation.
+def seed_original_replies(instance):
+    # Independent of today's request models, encoder and saved reply implementation.
     old_evidence = {**evidence("original-id"), "source": "café scale"}
     old_pref = {**GRAMS, "food": "Café flour"}
     with instance.app.state.engine.begin() as db:
@@ -97,16 +97,16 @@ def seed_original_receipts(instance):
                 ("measurement.accounting", "original-a", {**PREF, "food": "Café flour"}, old_pref)):
             fields = {k: v for k, v in sent.items() if k != "operation_id"}
             db.exec_driver_sql("INSERT INTO operations (actor_id,operation_id,payload_hash,response,about) "
-                               "VALUES (?,?,?,?,'[]')", (actor, op, fixtures.receipt_hash(action, fields),
+                               "VALUES (?,?,?,?,'[]')", (actor, op, fixtures.request_hash(action, fields),
                                                    json.dumps(result, ensure_ascii=False, sort_keys=True,
                                                               separators=(",", ":"))))
     return [(EVIDENCE, {**MEASURE, "source": "café scale", "operation_id": "original-e"}, old_evidence),
             (ACCOUNTING, {**PREF, "food": "Café flour", "operation_id": "original-a"}, old_pref)]
 
 
-def test_original_receipts_replay(platform):
+def test_original_replies_replay(platform):
     alice = platform.register()
-    cases = seed_original_receipts(platform)
+    cases = seed_original_replies(platform)
     before = effects(platform)
     for path, body, expected in cases:
         response = alice.post(path, json=body)
@@ -119,12 +119,12 @@ def assert_single_effect(instance, path, result):
     is_evidence = path == EVIDENCE
     assert len(rows["measurement_evidence"]) == int(is_evidence)
     assert len(rows["measurement_preferences"]) == int(not is_evidence)
-    receipt, = rows["operations"]
+    saved, = rows["operations"]
     event, = rows["observations"]
-    assert json.loads(receipt["response"]) == result
+    assert json.loads(saved["response"]) == result
     action = "measurement.evidence" if is_evidence else "measurement.accounting"
-    assert receipt["operation_id"] == event["operation_id"] == ("measure" if is_evidence else "pref")
-    assert event["event_key"] == action and event["actor_id"] == receipt["actor_id"]
+    assert saved["operation_id"] == event["operation_id"] == ("measure" if is_evidence else "pref")
+    assert event["event_key"] == action and event["actor_id"] == saved["actor_id"]
     envelope = json.loads(event["envelope"])
     assert envelope.pop("time")
     assert envelope == {
@@ -239,7 +239,7 @@ def test_measurement_restart_and_restore(tmp_path):
         saved = fixtures.measurement(alice, food)
         pref = {**PREF, "food_id": food["id"], "food": food["name"]}
         assert alice.post(ACCOUNTING, json=pref).status_code == 200
-        cases = seed_original_receipts(instance)
+        cases = seed_original_replies(instance)
         before = effects(instance)
 
     def check(path):

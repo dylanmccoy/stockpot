@@ -66,7 +66,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 
 ## Boundaries
 
-- Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. Make every new write through [operations.run](operations.py), which checks the operation receipt before the feature checks stale versions and stores it with the effects and observations.
+- Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. Make every new write through [operations.run](operations.py), which checks for a saved reply before the feature checks stale versions and stores it with the effects and observations.
 - Give each new write route a sample in the [write contract](../tests/test_platform_write_contract.py).
 - Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Recheck dependencies on purge. Follow the [schema policy](../../docs/platform/implementation.md#schema-changes). Edit the feature's `*_schema` module, import a new one in `database.py`, register it once in `FEATURES` and prove fresh creation, populated restart and same-schema restore.
 - Store and release source bytes only through `keep_bytes`, `stored_bytes` and `release_bytes` in [imports.py](imports.py). A new table that names a blob must be counted there.

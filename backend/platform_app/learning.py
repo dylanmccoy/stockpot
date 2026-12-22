@@ -481,7 +481,7 @@ def read_rule(connection, actor, capability, version):
 
 
 def topic(actor, capability, subject=None):
-    """What an operation receipt is about: one subject, or every subject of a capability."""
+    """What a saved reply is about: one subject, or every subject of a capability."""
     return "learning:" + encode([*scope(actor, capability), capability, subject])
 
 

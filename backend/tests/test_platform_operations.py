@@ -18,7 +18,7 @@ class After(Before):
     note: str | None = None
 
 
-def receipts(instance):
+def saved_keys(instance):
     with instance.app.state.engine.connect() as db:
         return db.exec_driver_sql("SELECT operation_id FROM operations ORDER BY rowid").scalars().all()
 
@@ -90,13 +90,13 @@ def test_the_record_in_the_url_is_part_of_the_request(platform):  # noqa: F811
 
 
 @pytest.mark.parametrize("route", ["restore", "fork"])
-def test_a_save_inside_another_write_has_no_receipt_of_its_own(platform, route):  # noqa: F811
+def test_a_save_inside_another_write_saves_no_reply_of_its_own(platform, route):  # noqa: F811
     alice = platform.register()
     recipe = fixtures.recipe(alice)
     body = {"operation_id": "outer", "base_revision": recipe["revision_id"], "revision_id": recipe["revision_id"]}
     done = alice.post(f"/api/recipes/{recipe['id']}/{route}", json=body)
     assert done.is_success, done.text
-    assert receipts(platform) == ["create", "outer"]
+    assert saved_keys(platform) == ["create", "outer"]
     with platform.app.state.engine.connect() as db:
         events = db.exec_driver_sql("SELECT event_key FROM observations WHERE operation_id = 'outer'").scalars().all()
         assert {"recipe.saved", f"recipe.{route}"} <= set(events)

@@ -1,4 +1,4 @@
-"""One operation receipt per client write. `about` lists the records whose removal erases the reply."""
+"""One saved reply per client write. `about` lists the records whose removal erases the reply."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(

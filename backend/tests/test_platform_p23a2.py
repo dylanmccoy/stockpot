@@ -753,7 +753,7 @@ def test_same_key_race_creates_one_run(bench):
     assert (bench.count("evaluation_runs"), bench.count("evaluation_attempts")) == (1, 6)
 
 
-def test_failed_receipt_changes_nothing(bench):
+def test_failure_saving_the_reply_changes_nothing(bench):
     # An insert the trigger aborts raises out of the test client, after rolling back.
     before = bench.dump()
     with fixtures.fail_after_write(bench.engine), pytest.raises(IntegrityError):

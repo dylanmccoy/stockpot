@@ -64,7 +64,7 @@ def operation(engine, actor, key, action, data, change):
         return {k: result[k] for k in ("id", "revision", "state", "recipe_id", "outcome") if k in result}
     # The reply drops a removed recipe by itself, so nothing needs erasing.
     return operations.run(engine, actor, key, action, data, kept, about=[],
-                          rebuild=lambda connection, receipt: _reply(connection, actor, receipt))
+                          rebuild=lambda connection, saved: _reply(connection, actor, saved))
 
 
 def valid_key(key):
@@ -72,12 +72,12 @@ def valid_key(key):
         raise HTTPException(422, "A valid operation key is required")
 
 
-def _reply(connection, actor, receipt):
-    current = read_import(connection, actor, receipt["id"])
+def _reply(connection, actor, saved):
+    current = read_import(connection, actor, saved["id"])
     snapshot = one(connection, "SELECT document FROM import_drafts WHERE id = :revision AND import_id = :id",
-                   revision=receipt["revision"], id=receipt["id"])
-    gone = {"recipe_id": None} if current["recipe_removed"] and receipt["state"] == "approved" else {}
-    return {**current, **receipt, **gone, "document": json.loads(snapshot["document"])}
+                   revision=saved["revision"], id=saved["id"])
+    gone = {"recipe_id": None} if current["recipe_removed"] and saved["state"] == "approved" else {}
+    return {**current, **saved, **gone, "document": json.loads(snapshot["document"])}
 
 
 def read_import(connection, actor, import_id):
@@ -380,10 +380,10 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
         new_id, _, _ = add_import(connection, actor, source["source_id"], document, selected)
         queue_new_import(connection, actor, new_id, inference)
         return read_import(connection, actor, new_id)
-    receipt = operation(engine, actor, payload.operation_id, "import.candidate",
-                        operations.sent(payload, import_id=import_id), action)
+    reply = operation(engine, actor, payload.operation_id, "import.candidate",
+                      operations.sent(payload, import_id=import_id), action)
     with engine.connect() as connection:
-        return read_import(connection, actor, receipt["id"])
+        return read_import(connection, actor, reply["id"])
 
 
 def url_hash(url):
@@ -417,10 +417,10 @@ def existing_url_matches(engine, actor, url):
         return url_matches(connection, actor, url_hash(url), requested_url=url)
 
 
-def url_receipt(engine, actor, key, identity):
+def saved_url_reply(engine, actor, key, identity):
     with engine.connect() as connection:
-        receipt = operations.prior(connection, actor, key, "import.capture", identity)
-        return None if receipt is None else _reply(connection, actor, receipt)
+        saved = operations.prior(connection, actor, key, "import.capture", identity)
+        return None if saved is None else _reply(connection, actor, saved)
 
 
 def record_url_failure(engine, actor, key, url, reason):

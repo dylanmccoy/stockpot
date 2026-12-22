@@ -147,7 +147,7 @@ def test_reading_settings_records_nothing(client, alice, path):
 
 def test_display_changes_create_no_other_effects(client, alice, path):
     create_recipe(client, alice)
-    # Observations and their order are the only record of a change besides the settings and receipt.
+    # Observations and their order are the only record of a change besides the settings and saved reply.
     excluded = ("kitchen_view_preferences", "observations", "learning_observation_order", "sqlite_sequence",
                 "operations")
     before = snapshot(path, excluded)
