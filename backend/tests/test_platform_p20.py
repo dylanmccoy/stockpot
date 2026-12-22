@@ -758,19 +758,20 @@ def test_supervisor_restarts_with_backoff():
 def test_heartbeat_visible_to_api(tmp_path, client, auth, app, queue):
     draft = capture(client, auth)
     assert check(client, auth, draft)["worker"] == {"alive": False}
-    stop = Event()
+    stop, queue.gate = Event(), Event()
     worker = Worker(app.state.engine, Provider(queue.url))
     thread = Thread(target=run, args=(worker, tmp_path / "platform.sqlite", stop, 0.01))
     thread.start()
     try:
-        deadline = time.monotonic() + 5
-        while stage_of(client, auth, draft)["state"] == "pending" and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert check(client, auth, draft)["worker"] == {"alive": True}
-        assert stage_of(client, auth, draft)["state"] == "submitted"
+        assert queue.entered.wait(5)
+        view = check(client, auth, draft)
+        assert (view["worker"], view["stage"]["state"]) == ({"alive": True}, "running")
     finally:
-        stop.set()
+        stop.set()  # The loop ends after the tick that is still sending.
+        queue.gate.set()
         thread.join(5)
+    assert not thread.is_alive()
+    assert stage_of(client, auth, draft)["state"] == "submitted"
 
 
 def test_worker_process_completes_a_check(tmp_path, client, auth, queue):
