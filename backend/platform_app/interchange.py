@@ -916,10 +916,8 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
 
 
 def broken_links(doc: InterchangeDocument, previous: dict[str, Any]) -> list[str]:
-    """Name each saved action, allocation and output an edit would disconnect."""
-    before = previous.get("engineering")
-    if not before:
-        return []
+    """Name each saved link, action, allocation and output an edit would disconnect."""
+    before = previous.get("engineering") or {"totals": [], "actions": []}
     after = doc.engineering.model_dump(exclude_none=True) if doc.engineering else {"totals": [], "actions": []}
     ingredients = {item.id for item in doc.ingredients}
     steps = {item.id for item in doc.steps}
@@ -929,7 +927,16 @@ def broken_links(doc: InterchangeDocument, previous: dict[str, Any]) -> list[str
     labels = {a["id"]: a["label"] for a in before["actions"]}
     results = {o["id"]: o["label"] for a in before["actions"] for o in a["outputs"]}
     lines = {line["id"]: line["text"] for field in ("ingredients", "steps") for line in previous.get(field, [])}
-    found = [f"Action {label} is removed" for identity, label in labels.items() if identity not in actions]
+    uses = {use.id: use for use in doc.components}
+    found = []
+    for use in previous.get("components", []):
+        kept = uses.get(use["id"])
+        if not kept:
+            if use.get("recipe_id"):
+                found.append(f"{use['label']} loses its linked recipe")
+        elif use.get("action_id") in labels and kept.action_id not in actions:
+            found.append(f"{use['label']} loses its consuming action")
+    found += [f"Action {label} is removed" for identity, label in labels.items() if identity not in actions]
     found += [f"Output {label} is removed" for identity, label in results.items() if identity not in outputs]
     for action in before["actions"]:
         if action["id"] not in actions:

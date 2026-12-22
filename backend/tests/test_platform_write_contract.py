@@ -29,6 +29,7 @@ UNKEYED = {
     "POST /api/recipes/{recipe_id}/measurements": "read only",
     "POST /api/recipes/{recipe_id}/cook-plan/preview": "read only",
     "POST /api/components/review": "read only",
+    "POST /api/recipes/{recipe_id}/promote-group/preview": "read only",
     "POST /api/interchange/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
     "POST /api/conversions/{conversion_id}/transfer/preview": "read only",
@@ -457,6 +458,26 @@ def _(k):
 @sample("POST /api/measurements/accounting")
 def _(k):
     return {}, {"food": "Flour", "basis": "consumption", "unit": "g"}, {}
+
+
+@sample("POST /api/recipes/{recipe_id}/promote-group")
+def _(k):
+    parent = k.send("POST", "/api/recipes", {"document": {
+        "title": "Pasta", "ingredient_groups": [{"id": "temp:i", "title": "Sauce"}],
+        "ingredients": [{"text": "400 g tomatoes", "group": "temp:i"}],
+        "instruction_groups": [{"id": "temp:s", "title": "Make"}],
+        "steps": [{"text": "Simmer", "group": "temp:s"}]}})
+    ingredients, steps = ([group["id"] for group in parent["document"][field]]
+                          for field in ("ingredient_groups", "instruction_groups"))
+    handoff = {"source_output_id": None, "action_id": None, "amount": "1", "unit": "g"}
+    body = {"base_revision": parent["revision_id"], "ingredient_group_ids": ingredients,
+            "instruction_group_ids": steps, "child_title": "Sauce", "output": {"label": "Sauce"},
+            "handoffs": [handoff]}
+    url = f"/api/recipes/{parent['id']}/promote-group/preview"
+    digest = k.client.post(url, json=body).json()["preview_digest"]
+    return {"recipe_id": parent["id"]}, {**body, "preview_digest": digest}, {
+        "ingredient_group_ids": [], "instruction_group_ids": [*steps, "other"], "output": {"label": "Gravy"},
+        "handoffs": [{**handoff, "amount": "2"}], "preview_digest": "0" * 64}
 
 
 # Preferences and learning

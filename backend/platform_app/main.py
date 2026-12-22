@@ -23,7 +23,7 @@ from platform_app.database import one, open_database, read_transaction, write_tr
 from platform_app import queue_client, stages
 from platform_app.worker import worker_status
 from platform_app import history as lifecycle
-from platform_app import components, refresh
+from platform_app import components, promotion, refresh
 from platform_app import cook_plan, cook_records
 from platform_app import view_preferences
 from platform_app import conversion
@@ -222,6 +222,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
 
     from platform_app.measurement_routes import install as install_measurements
     install_measurements(app, authenticate, engine)
+    promotion.install(app, authenticate, engine)
 
     @app.get("/api/measurements/candidates")
     def measurement_candidates(actor=Depends(authenticate)):
