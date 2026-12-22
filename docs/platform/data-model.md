@@ -46,6 +46,7 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `measurement_preferences` | — | `measurement_evidence.py` | Household unit per food key, state and basis |
 | `recipe_view_preferences` | — | `view_schema.py` | Reader format and version per user |
 | `recipe_view_overrides` | — | `view_schema.py` | Format per user and recipe |
+| `kitchen_view_preferences` | — | `view_schema.py` | Kitchen display settings and version per user |
 | `food_categories` | `category_scope_name` | `catalog_schema.py` | Scoped normalized category |
 | `foods` | `food_scope_name_form` | `catalog_schema.py` | Scoped food, form, category and status |
 | `food_aliases` | `alias_scope_name` | `catalog_schema.py` | Scoped normalized alias → food |
@@ -143,6 +144,10 @@ PUT takes `operation_id` and reader `version`. To set an override send
 `recipe_id` and `recipe_format`, null to clear. The version covers both. A temporary
 switch saves nothing. Neither format changes the recipe or another user's view.
 Keep measurement display mode separate.
+
+GET/PUT `/api/preferences/kitchen-view` holds the reader's `density`, `text_size`,
+`theme` and `monochrome` under its own `version`. PUT takes `operation_id`, `version`
+and all four. Kitchen view, fullscreen and the screen wake request are never stored.
 
 [Cook plans](../../backend/platform_app/cook_plan.py) pin actor and recipe
 choices, scale and checks to a revision. Preview is read-only. Save checks
