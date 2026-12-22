@@ -1,21 +1,11 @@
-import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { register, test } from "./fixtures";
 
 type Seeded = {
   id: string;
   revision_id: string;
   document: { outputs?: Array<{ id: string }>; [field: string]: unknown };
 };
-
-async function register(page: Page) {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("e04b_" + crypto.randomUUID().slice(0, 8));
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
-}
 
 /** Calls the API as the signed-in user, for the parts of a journey that are not under test. */
 async function call(page: Page, method: string, path: string, body: object) {
@@ -157,6 +147,7 @@ const phoneWidth = (page: Page) =>
 test("a changed sauce is approved, saved and reopened by keyboard, and archiving blocks it", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await register(page);
   const sauce = await dinner(page);
   const press = (target: Locator) => enter(page, target);
