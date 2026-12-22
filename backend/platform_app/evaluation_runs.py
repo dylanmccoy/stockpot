@@ -93,7 +93,7 @@ def _matches(report, run_id, baseline, frozen):
                 and report["offline"] is True and report["sealed_mode"] is False
                 # Comparison reads these, and a stored report can never be repaired.
                 and set(report["splits"]) == set(evaluation.ALLOWED_SPLITS)
-                and all({"score", "checks", "error", "elapsed_ms"} <= case.keys() for case in report["cases"])
+                and all({"split", "score", "checks", "error", "elapsed_ms"} <= case.keys() for case in report["cases"])
                 and [(case["id"], case["input_sha256"]) for case in report["cases"]]
                 == [(case["id"], case["input_sha256"]) for case in frozen["inputs"]]
                 and report["excluded"] == frozen["exclusions"])

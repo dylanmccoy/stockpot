@@ -279,6 +279,7 @@ output.write_text(report if isinstance(report, str) else json.dumps(report))
     "del report['cases']",
     "del report['splits']",
     "del report['cases'][0]['score']",
+    "del report['cases'][0]['split']",
     "report = []",
     "report = '{'",
     "report['padding'] = 'x' * 5_000_000",

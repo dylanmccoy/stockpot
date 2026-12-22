@@ -491,3 +491,33 @@ test("ignores an older list that arrives late", async () => {
   expect(screen.getByRole("button", { name: /Open .*after000/ })).toBeVisible();
   expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
 });
+
+test("keeps a pending open when the list is refreshed", async () => {
+  const user = userEvent.setup();
+  const replies: Array<{ path: string; resolve: (value: unknown) => void }> =
+    [];
+  vi.mocked(request).mockImplementation((path) =>
+    path === "/evaluation-runs"
+      ? Promise.resolve(listing(summary("after000"), summary("before00")))
+      : new Promise((resolve) => replies.push({ path, resolve })),
+  );
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: /Open .*after000/ }),
+  );
+  await act(async () => replies[0].resolve(run("after000")));
+
+  await user.click(screen.getByRole("button", { name: /Open .*before00/ }));
+  await user.click(screen.getByRole("button", { name: "Refresh runs" }));
+  await act(async () => {
+    for (const { path, resolve } of replies.slice(1))
+      resolve(run(path.replace("/evaluation-runs/", "")));
+  });
+
+  expect(
+    within(screen.getByRole("region", { name: "Opened run" })).getByRole(
+      "heading",
+      { level: 3 },
+    ),
+  ).toHaveTextContent("before00");
+});

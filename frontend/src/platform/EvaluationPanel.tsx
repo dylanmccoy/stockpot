@@ -293,6 +293,7 @@ export function EvaluationPanel({
   const [error, setError] = useState("");
   const pending = useRef(new Map<string, string>());
   const latest = useRef(0);
+  const requested = useRef<{ runId: string; compareTo?: string }>();
   const latestList = useRef(0);
   const owner = useRef(sessionStorage.getItem("platform-token"));
   const mounted = useRef(false);
@@ -343,6 +344,7 @@ export function EvaluationPanel({
   // Only the reply to the latest open or comparison is shown.
   async function show(runId: string, compareTo?: string) {
     const ticket = ++latest.current;
+    requested.current = { runId, compareTo };
     try {
       const result = await request<Run>(
         "/evaluation-runs/" +
@@ -472,7 +474,9 @@ export function EvaluationPanel({
             onClick={() => {
               setError("");
               void load();
-              if (run) void show(run.run_id, run.comparison?.prior_run_id);
+              // Repeat the last open or comparison, even one still loading.
+              const last = requested.current;
+              if (last) void show(last.runId, last.compareTo);
             }}
           >
             Refresh runs
