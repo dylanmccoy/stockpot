@@ -261,10 +261,11 @@ account or revision. Scope private drafts and clear them on sign-out.
 
 ### Queued inference
 
-[Worker.tick](../../backend/platform_app/worker.py) currently reads import stages.
-[P22A1a](tickets/P22A1a.md) persists owner claims.
-[P22A1b](tickets/P22A1b.md) adds a second source of work for jobs tied to a
-proposal, evaluation run or conversion. Use its owner registry for new tasks.
+[Worker.tick](../../backend/platform_app/worker.py) alternates between import stages
+and jobs tied to a proposal, evaluation run or conversion. For a new task, enqueue
+through [owned_jobs](../../backend/platform_app/owned_jobs.py) and register a `Handler`
+in `HANDLERS` of [owner_work](../../backend/platform_app/owner_work.py). Copy the
+synthetic one in [test_platform_p22a1b.py](../../backend/tests/test_platform_p22a1b.py).
 Keep selection and supplemental notes on the existing import path.
 
 Persist intent, release the transaction, perform bounded work, then verify

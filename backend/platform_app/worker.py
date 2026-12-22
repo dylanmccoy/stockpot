@@ -1,13 +1,13 @@
 """The one supervised worker: `python -m platform_app.worker`.
 
 Each tick claims one due stage in a short transaction, calls the queue with no
-transaction open, then applies the answer only if the claim still holds.
+transaction open, then applies the answer only if the claim still holds. Ticks
+alternate between import stages here and owner jobs in `owner_work`.
 """
 
 import fcntl
 import json
 import logging
-import math
 import os
 import signal
 import subprocess
@@ -16,16 +16,17 @@ import time
 from pathlib import Path
 from threading import Event
 
-from platform_app import queue_client, selection, stages
-from platform_app.database import one, open_database, read_transaction, write_transaction
+from platform_app import owner_work, queue_client, selection, stages
+from platform_app.database import IncompatibleDatabase, one, open_database, read_transaction, write_transaction
 from platform_app.persistence import encode, execute, uid
 
 log = logging.getLogger("stockpot.worker")
 
-BACKOFF_BASE, BACKOFF_CAP = 2, 60
+RESTART_CAP = 60
 LEASE_SECONDS = 120
 HEARTBEAT_STALE_SECONDS = 60
 ALREADY_RUNNING = 3
+INCOMPATIBLE = 4
 RAW_LIMIT = 20_000
 
 DUE = """SELECT * FROM import_stages
@@ -38,13 +39,22 @@ ABANDONED = """SELECT * FROM import_stages
 
 
 class Worker:
-    def __init__(self, engine, provider, clock=time.time):
+    def __init__(self, engine, provider, clock=time.time, handlers=None):
         self.engine = engine
         self.provider = provider
         self.clock = clock
+        self._paths = [self._tick_import, owner_work.OwnerWork(
+            engine, provider, clock, owner_work.HANDLERS if handlers is None else handlers).tick]
 
     def tick(self) -> bool:
-        """Advance at most one stage. False when nothing is due."""
+        """Advance at most one job, import stages and owner jobs in turn. False when nothing is due."""
+        for path in tuple(self._paths):
+            self._paths.append(self._paths.pop(0))  # Before the work, so a path that fails still yields.
+            if path():
+                return True
+        return False
+
+    def _tick_import(self) -> bool:
         self._recover()
         claim = self._claim()
         if not claim:
@@ -54,7 +64,7 @@ class Worker:
         return True
 
     def _delay(self, backoff):
-        return self.clock() + min(BACKOFF_BASE * 2 ** min(backoff, 16), BACKOFF_CAP)
+        return self.clock() + queue_client.retry_delay(backoff)
 
     def _update(self, connection, stage_id, **values):
         columns = ", ".join(f"{name} = :{name}" for name in values)
@@ -141,13 +151,9 @@ class Worker:
             selection.require_sendable(spans)
             if requested.get("context_level", 0) == 0:
                 spans = selection.narrow(spans)
-        return {
-            "payload": {"stream": False, "temperature": 0, "response_format": {"type": "json_object"},
-                        "messages": build(spans, feedback=self._feedback(connection, stage))},
-            "priority": requested["priority"], "client": "recipe", "task": stage["task"],
-            "group_id": stage["import_id"], "idempotency_key": stage["client_key"],
-            "model_policy": {"mode": requested["model_policy"]},
-        }
+        return queue_client.submission(
+            build(spans, feedback=self._feedback(connection, stage)), requested, task=task,
+            group_id=stage["import_id"], idempotency_key=stage["client_key"])
 
     def _feedback(self, connection, stage):
         """A retry, or the wider pass after an invalid narrow answer, carries the validation message back."""
@@ -218,7 +224,7 @@ class Worker:
 
     def _apply(self, connection, stage, view):
         status = view["status"]
-        execution = encode(_execution(view))
+        execution = encode(queue_client.execution(view))
         if status == "completed":
             self._complete(connection, stage, view, execution)
         elif status in ("failed", "cancelled"):
@@ -234,18 +240,14 @@ class Worker:
 
     def _complete(self, connection, stage, view, execution):
         values = {"provider_status": "completed", "execution": execution}
-        resolved, reported = view.get("resolved_model"), _reported(view).get("model_alias")
-        if json.loads(stage["requested"])["model_policy"] == "default" and resolved and reported and resolved != reported:
+        if queue_client.substituted(view, json.loads(stage["requested"])["model_policy"]):
             return self._finish(connection, stage, "failed", problem="model_substituted",
                                 detail="The queue ran a different model than it selected.", **values)
         try:
-            content = view["result"]["choices"][0]["message"]["content"]
-            if not isinstance(content, str):
-                raise TypeError("content")
-            values["raw_output"] = content[:RAW_LIMIT]
-        except (KeyError, IndexError, TypeError):
-            return self._finish(connection, stage, "failed", problem="invalid_result",
-                                detail="The queue result has no answer text.", **values)
+            content = queue_client.answer(view)
+        except ValueError as error:
+            return self._finish(connection, stage, "failed", problem="invalid_result", detail=str(error), **values)
+        values["raw_output"] = content[:RAW_LIMIT]
         spans = self._spans(connection, stage)
         # An answer may cite only the spans the request carried, so a narrow answer is checked against the narrow set.
         sent = selection.narrow(spans) if self._narrow(stage) else spans
@@ -290,32 +292,6 @@ class Worker:
                 self._release(connection, current, remote_cancel="confirmed" if confirmed else "unconfirmed")
 
 
-def _reported(view):
-    value = view.get("provenance")
-    return value if isinstance(value, dict) else {}
-
-
-def _execution(view):
-    """What the queue reports. Nothing here can verify it, so the executed model stays unknown."""
-    reported = _reported(view)
-
-    def elapsed(start, end):
-        a, b = view.get(start), view.get(end)
-        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (a, b)):
-            return None
-        return round(b - a, 3)
-
-    alias = reported.get("model_alias") if isinstance(reported.get("model_alias"), str) else None
-    fingerprint = reported.get("artifact_fingerprint")
-    return {
-        "executed_model": None,
-        "reported_model": alias,
-        "fingerprint": fingerprint if isinstance(fingerprint, str) else None,
-        "queue_seconds": elapsed("created_at", "started_at"),
-        "compute_seconds": elapsed("started_at", "finished_at"),
-    }
-
-
 def _heartbeat(database: Path):
     return database.with_name(database.name + ".worker")
 
@@ -354,14 +330,17 @@ def run(worker, database: Path, stop: Event, interval=1.0):
 
 
 def supervise(run_child, stop: Event, clock=time.monotonic):
-    """Restart the worker when it exits, doubling the delay while it keeps failing."""
+    """Restart the worker when it exits, doubling the delay while it keeps failing.
+
+    A second worker or an incompatible database stays that way, so those exits are final.
+    """
     delay = 1
     while not stop.is_set():
         started = clock()
         code = run_child()
-        if code == ALREADY_RUNNING or stop.is_set():
+        if code in (ALREADY_RUNNING, INCOMPATIBLE) or stop.is_set():
             return code
-        delay = 1 if clock() - started >= BACKOFF_CAP else min(delay * 2, BACKOFF_CAP)
+        delay = 1 if clock() - started >= RESTART_CAP else min(delay * 2, RESTART_CAP)
         log.warning("Worker exited with %s. Restarting in %ss.", code, delay)
         stop.wait(delay)
     return 0
@@ -378,7 +357,11 @@ def main(argv=None):
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     if "--child" in argv:
         database = Path(path).resolve()
-        engine = open_database(database)
+        try:
+            engine = open_database(database)
+        except IncompatibleDatabase as error:
+            log.error("%s", error)
+            return INCOMPATIBLE
         try:
             run(Worker(engine, queue_client.from_environment()), database, stop)
         except RuntimeError as error:

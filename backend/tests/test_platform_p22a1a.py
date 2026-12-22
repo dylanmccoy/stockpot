@@ -338,11 +338,11 @@ def test_continuation_is_scoped_to_owner_and_task(engine):
         assert jobs.budget(conn, household_id="h1", owner_kind=OWNER_KIND, owner_id="A",
                            task="draft.check")["exhausted"] is True
     run(engine, jobs.continue_budget, household_id="h1", owner_kind=OWNER_KIND, owner_id="A",
-        task="other.task", now=NOW)
+        task="other.task", limit="calls", operation_id="other", now=NOW)
     assert row(engine, job_a)["state"] == "needs_attention"  # a different task cannot authorize this one
 
     run(engine, jobs.continue_budget, household_id="h1", owner_kind=OWNER_KIND, owner_id="A",
-        task="draft.check", now=NOW)
+        task="draft.check", limit="calls", operation_id="draft", now=NOW)
     assert row(engine, job_a)["state"] == "queued"
     assert row(engine, job_b)["state"] == "needs_attention"  # another owner's budget untouched
 
@@ -363,14 +363,16 @@ def test_continuation_is_scoped_to_owner_and_task(engine):
     assert (grants_b["grants"], grants_b["exhausted"]) == (0, True)
 
 
-def test_retry_limit_refuses_fourth_retry(engine):
+def test_retry_limit_refuses_fourth_retry(engine, monkeypatch):
     for attempt in (1, 2, 3, 4):
         run(engine, enqueue, attempt=attempt)
     with pytest.raises(jobs.RetryLimitReached):
         run(engine, enqueue, attempt=5)
     # Continuation extends calls and active time only; the retry limit stays at three.
+    monkeypatch.setattr(jobs, "CALL_LIMIT", 1)
+    claim(engine)
     run(engine, jobs.continue_budget, household_id="h1", owner_kind=OWNER_KIND, owner_id="recipe-1",
-        task="draft.check", now=NOW)
+        task="draft.check", limit="calls", operation_id="more", now=NOW)
     with pytest.raises(jobs.RetryLimitReached):
         run(engine, enqueue, attempt=5)
 
@@ -413,7 +415,8 @@ def test_populated_current_schema_restart_keeps_rows_and_jobs(tmp_path):
         reopened.dispose()
 
 
-def test_staged_restore_keeps_attempts_and_budgets(tmp_path):
+def test_staged_restore_keeps_attempts_and_budgets(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "CALL_LIMIT", 1)
     db_path = tmp_path / "live" / "platform.sqlite"
     app = create_app(db_path, "fixture-code")
     with TestClient(app) as client:
@@ -434,7 +437,7 @@ def test_staged_restore_keeps_attempts_and_budgets(tmp_path):
     token = run(engine, jobs.claim, now=NOW + 1)["claim_token"]
     run(engine, jobs.acknowledge, household_id=household, token=token, remote_id="remote-9", now=NOW + 1)
     run(engine, jobs.continue_budget, household_id=household, owner_kind=OWNER_KIND, owner_id="O2",
-        task="draft.check", now=NOW + 2)
+        task="draft.check", limit="calls", operation_id="more", now=NOW + 2)
     engine.dispose()
 
     created = create_platform_backup(db_path, tmp_path / "backups")
@@ -636,11 +639,13 @@ def test_failure_after_claim_or_final_write_rolls_back(engine):
     assert row(engine, job)["cancel_requested"] == 0
 
 
-def test_failure_after_continuation_rolls_back_grant(engine):
+def test_failure_after_continuation_rolls_back_grant(engine, monkeypatch):
+    monkeypatch.setattr(jobs, "CALL_LIMIT", 1)
+    submitted_job(engine, owner="G")
     with pytest.raises(RuntimeError, match="injected"):
         with write_transaction(engine) as conn:
             jobs.continue_budget(conn, household_id="h1", owner_kind=OWNER_KIND, owner_id="G", task="draft.check",
-                                 now=NOW)
+                                 limit="calls", operation_id="undone", now=NOW)
             raise RuntimeError("injected")
     with read_transaction(engine) as conn:
         assert jobs.budget(conn, household_id="h1", owner_kind=OWNER_KIND, owner_id="G",
@@ -658,13 +663,16 @@ def test_completed_job_keeps_identifiers_and_frozen_input(engine):
         "h1", OWNER_KIND, "frozen", 1, "d1", "draft.check", 1, '{"spans":[1]}')
 
 
-def test_queued_jobs_and_grants_survive_reopen_and_restore(tmp_path):
+def test_queued_jobs_and_grants_survive_reopen_and_restore(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "CALL_LIMIT", 1)
     engine = open_database(tmp_path / "platform.sqlite")
     with write_transaction(engine) as conn:
         conn.execute(text("INSERT INTO households (id) VALUES ('h1')"))
     queued = run(engine, enqueue, owner="queued-kept")["id"]
+    run(engine, jobs.uncertain, household_id="h1", token=claim(engine)["claim_token"], now=NOW)
+    run(engine, jobs.retry_uncertain, household_id="h1", job_id=queued, now=NOW)
     run(engine, jobs.continue_budget, household_id="h1", owner_kind=OWNER_KIND, owner_id="queued-kept",
-        task="draft.check", now=NOW)
+        task="draft.check", limit="calls", operation_id="more", now=NOW)
     engine.dispose()
     reopened = open_database(tmp_path / "platform.sqlite")
     assert row(reopened, queued)["state"] == "queued"

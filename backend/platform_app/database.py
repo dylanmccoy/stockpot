@@ -25,6 +25,10 @@ FEATURES = tuple(module.SCHEMA for module in (
 ))
 
 
+class IncompatibleDatabase(RuntimeError):
+    """The file does not have this build's schema. Waiting or retrying cannot help."""
+
+
 def open_read_only(path: Path):
     """Open a compatible platform file for reading, or raise schema.SchemaError."""
     return schema.open_read_only(path, FEATURES)
@@ -76,7 +80,8 @@ def open_database(path: Path):
     try:
         _check_file(path)
     except (schema.SchemaError, sqlite3.Error) as exc:
-        raise RuntimeError(
+        refusal = IncompatibleDatabase if isinstance(exc, schema.SchemaError) else RuntimeError
+        raise refusal(
             f"Refusing an unrecognized or incompatible database: {path} ({exc}). The file was not changed. "
             "Choose an unused platform path, or open this file with the build that created it."
         ) from exc

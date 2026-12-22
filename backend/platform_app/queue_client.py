@@ -2,6 +2,7 @@
 
 import ipaddress
 import json
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -71,6 +72,22 @@ def from_environment():
                     verification=os.environ.get("STOCKPOT_PLATFORM_INFERENCE_VERIFICATION") or "always")
 
 
+def retry_delay(backoff):
+    """Seconds until the next poll or attempt to reach the queue: 2, doubling to 60."""
+    return min(2 * 2 ** min(backoff, 16), 60)
+
+
+def submission(messages, requested, *, task, group_id, idempotency_key):
+    """One nonstreaming submission. `requested` holds the frozen model policy and priority."""
+    return {
+        "payload": {"stream": False, "temperature": 0, "response_format": {"type": "json_object"},
+                    "messages": messages},
+        "priority": requested["priority"], "client": "recipe", "task": task,
+        "group_id": group_id, "idempotency_key": idempotency_key,
+        "model_policy": {"mode": requested["model_policy"]},
+    }
+
+
 def _exchange(provider, method, path, body=None):
     """One request. HTTPConnection ignores environment proxies and never follows redirects."""
     parsed = urlsplit(provider.url)
@@ -127,3 +144,48 @@ def cancel(provider, job_id):
     if status not in (200, 404):
         raise Uncertain("The local queue did not answer the cancellation.")
     return value.get("cancelled") is True or value.get("status") in ("completed", "failed", "cancelled")
+
+
+def answer(view):
+    """The text of a completed job, or ValueError."""
+    try:
+        content = view["result"]["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        content = None
+    if not isinstance(content, str):
+        raise ValueError("The queue result has no answer text.")
+    return content
+
+
+def _reported(view):
+    value = view.get("provenance")
+    return value if isinstance(value, dict) else {}
+
+
+def substituted(view, model_policy):
+    """Whether the queue reports another model than it selected, which only `auto` permits."""
+    resolved, reported = view.get("resolved_model"), _reported(view).get("model_alias")
+    return bool(model_policy == "default" and resolved and reported and resolved != reported)
+
+
+def execution(view):
+    """What the queue reports. Nothing here can verify it, so the executed model stays unknown."""
+    reported = _reported(view)
+
+    def elapsed(start, end):
+        a, b = view.get(start), view.get(end)
+        try:
+            seconds = round(float(b) - float(a), 3) if all(isinstance(v, (int, float)) for v in (a, b)) else None
+        except OverflowError:
+            return None
+        return seconds if seconds is not None and math.isfinite(seconds) else None
+
+    alias = reported.get("model_alias") if isinstance(reported.get("model_alias"), str) else None
+    fingerprint = reported.get("artifact_fingerprint")
+    return {
+        "executed_model": None,
+        "reported_model": alias,
+        "fingerprint": fingerprint if isinstance(fingerprint, str) else None,
+        "queue_seconds": elapsed("created_at", "started_at"),
+        "compute_seconds": elapsed("started_at", "finished_at"),
+    }

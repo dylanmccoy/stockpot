@@ -15,6 +15,7 @@ class FakeQueue:
         self.submissions = []
         self.requests = []
         self.lose_acknowledgement = False
+        self.submit_status = None        # refuse every submission with an HTTP status
         self.poll_status = None          # force an HTTP status on every poll
         self.on_submit = None            # called with each accepted body
         self.gate = None                 # threading.Event that holds submit and poll
@@ -45,6 +46,8 @@ class FakeQueue:
                 self.hold()
                 if self.path != "/queue/submit":
                     return self.reply(404, {"error": "Not found"})
+                if queue.submit_status:
+                    return self.reply(queue.submit_status, {"error": "refused"})
                 job, created = queue.accept(body)
                 if queue.lose_acknowledgement:
                     self.close_connection = True

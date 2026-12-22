@@ -5,10 +5,12 @@ Every function takes a connection from `write_transaction` (mutations) or
 A claim is committed before dispatch. Tokens are checked against lease expiry,
 owner version and cancellation before any result is published.
 
-Budgets are per owner and task. Counters live on each job row. Continuation is
-an explicit grant for one owner-task pair and never touches another.
+Calls and measured active time are capped per owner, retries per task. Counters
+live on each job row. A continuation raises one exhausted limit for one owner and
+task, and never touches another.
 """
 
+import json
 import math
 
 from sqlalchemy import text
@@ -20,11 +22,16 @@ CALL_LIMIT = 100
 RETRY_LIMIT = 3
 ACTIVE_LIMIT_SECONDS = 3600.0
 SWEEP_PROBLEM = "lost_acknowledgement"
+ENDED = ("completed", "failed", "cancelled")  # what the queue calls a finished job
 
+# An acknowledged job whose task has no handler here waits, unless only its cancellation is left.
 _CLAIMABLE = """SELECT * FROM owned_jobs
     WHERE next_due <= :now AND (claim_expires IS NULL OR claim_expires <= :now)
-    AND (state = 'queued' OR state = 'submitted')
+    AND (state = 'queued' OR (state = 'submitted' AND (cancel_requested = 1 OR :registered IS NULL
+        OR EXISTS (SELECT 1 FROM json_each(:registered) WHERE json_extract(value, '$[0]') = owner_kind
+                   AND json_extract(value, '$[1]') = task))))
     ORDER BY next_due, rowid LIMIT 1"""
+_ABANDONED = "SELECT 1 FROM owned_jobs WHERE state = 'sending' AND claim_expires <= :now LIMIT 1"
 
 
 class OwnedJobError(Exception):
@@ -61,23 +68,35 @@ def _current_version(conn, household_id, owner_kind, owner_id):
                 h=household_id, k=owner_kind, o=owner_id)["version"]
 
 
-def _grants(conn, household_id, owner_kind, owner_id, task):
-    row = _one(conn, """SELECT grants FROM owned_job_grants WHERE household_id = :h AND owner_kind = :k
-        AND owner_id = :o AND task = :t""", h=household_id, k=owner_kind, o=owner_id, t=task)
-    return row["grants"] if row else 0
+def _allowance(conn, limit, default, *, household_id, owner_kind, owner_id, task):
+    row = _one(conn, """SELECT MAX(allowance) AS allowance FROM owned_job_grants WHERE household_id = :h
+        AND owner_kind = :k AND owner_id = :o AND task = :t AND extends = :limit""",
+               h=household_id, k=owner_kind, o=owner_id, t=task, limit=limit)
+    return max(default, row["allowance"] or 0)
 
 
 def budget(conn, *, household_id, owner_kind, owner_id, task):
-    """Persisted counters for one owner and task, with the allowance their grants give."""
+    """Usage and limits that apply to the next submission of one task.
+
+    Calls and active time add up over every task of the owner. Retries count for this task.
+    `active_seconds` is None while any part of it is unknown. `measured_seconds` is the known part.
+    """
+    owner = dict(household_id=household_id, owner_kind=owner_kind, owner_id=owner_id)
     totals = _one(conn, """SELECT COALESCE(SUM(calls), 0) AS calls, COALESCE(SUM(active_seconds), 0.0) AS active,
-        COALESCE(SUM(CASE WHEN attempt > 1 THEN 1 ELSE 0 END), 0) AS retries FROM owned_jobs
-        WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND task = :t""",
+        COALESCE(MAX(active_unknown), 0) AS unknown,
+        COALESCE(SUM(CASE WHEN attempt > 1 AND task = :t THEN 1 ELSE 0 END), 0) AS retries FROM owned_jobs
+        WHERE household_id = :h AND owner_kind = :k AND owner_id = :o""",
                   h=household_id, k=owner_kind, o=owner_id, t=task)
-    grants = _grants(conn, household_id, owner_kind, owner_id, task)
-    factor = 1 + grants
-    exhausted = totals["calls"] >= CALL_LIMIT * factor or totals["active"] >= ACTIVE_LIMIT_SECONDS * factor
-    return {"calls": totals["calls"], "retries": totals["retries"], "active_seconds": totals["active"],
-            "grants": grants, "exhausted": exhausted}
+    grants = _one(conn, """SELECT count(*) AS n FROM owned_job_grants WHERE household_id = :h AND owner_kind = :k
+        AND owner_id = :o AND task = :t""", h=household_id, k=owner_kind, o=owner_id, t=task)["n"]
+    call_limit = int(_allowance(conn, "calls", CALL_LIMIT, **owner, task=task))
+    active_limit = _allowance(conn, "active_time", ACTIVE_LIMIT_SECONDS, **owner, task=task)
+    reached = [limit for limit, stop in (("calls", totals["calls"] >= call_limit),
+                                         ("active_time", totals["active"] >= active_limit)) if stop]
+    return {"calls": totals["calls"], "call_limit": call_limit, "retries": totals["retries"],
+            "active_seconds": None if totals["unknown"] else totals["active"],
+            "measured_seconds": totals["active"], "active_limit_seconds": active_limit,
+            "grants": grants, "reached": reached, "exhausted": bool(reached)}
 
 
 def enqueue(conn, *, household_id, owner_kind, owner_id, input_version, input_digest, task, frozen_input,
@@ -115,8 +134,8 @@ def enqueue(conn, *, household_id, owner_kind, owner_id, input_version, input_di
             WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND input_version < :v
             AND state IN ('queued', 'uncertain', 'needs_attention')"""), params)
         # Work at the queue keeps its state, token and remote ID so it can still be polled and cancelled.
-        conn.execute(text("""UPDATE owned_jobs SET cancel_requested = 1, updated_at = :now
-            WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND input_version < :v
+        conn.execute(text("""UPDATE owned_jobs SET cancel_requested = 1, next_due = :now, backoff = 0,
+            updated_at = :now WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND input_version < :v
             AND state IN ('sending', 'submitted')"""), params)
 
     job_id = uid()
@@ -127,42 +146,59 @@ def enqueue(conn, *, household_id, owner_kind, owner_id, input_version, input_di
     return dict(_row(conn, job_id))
 
 
-def _budget_exhausted(conn, row):
-    return budget(conn, household_id=row["household_id"], owner_kind=row["owner_kind"],
-                  owner_id=row["owner_id"], task=row["task"])["exhausted"]
+def _limit_detail(usage):
+    used = {"calls": f"{usage['call_limit']} queue calls",
+            "active_time": f"{usage['active_limit_seconds'] / 60:g} minutes of measured active time"}
+    return "Limit reached: " + " and ".join(used[limit] for limit in usage["reached"]) + "."
 
 
-def claim(conn, *, now, lease_seconds=LEASE_SECONDS):
+def due(conn, *, now, registered=None):
+    """Whether `claim` has anything to do. A read, so an idle worker takes no write lock."""
+    return bool(_one(conn, _ABANDONED, now=now)
+                or _one(conn, _CLAIMABLE, now=now, registered=_encoded(registered)))
+
+
+def _encoded(registered):
+    return None if registered is None else encode(sorted(registered))
+
+
+def claim(conn, *, now, lease_seconds=LEASE_SECONDS, registered=None):
     """Claim the next due job for dispatch, or poll an acknowledged one. Commit before sending.
 
+    `registered` holds the (owner kind, task) pairs with a handler. None accepts every task.
     An expired `sending` lease is never resubmitted. It becomes `uncertain` until an explicit retry.
     """
     conn.execute(text("""UPDATE owned_jobs SET state = CASE WHEN cancel_requested = 1 THEN 'cancelled'
         ELSE 'uncertain' END, problem = CASE WHEN cancel_requested = 1 THEN 'remote_unconfirmed' ELSE :problem END,
-        claim_token = NULL, claim_expires = NULL, updated_at = :now
+        active_unknown = 1, claim_token = NULL, claim_expires = NULL, updated_at = :now
         WHERE state = 'sending' AND claim_expires <= :now"""),
                  {"problem": SWEEP_PROBLEM, "now": now})
     while True:
-        row = _one(conn, _CLAIMABLE, now=now)
+        row = _one(conn, _CLAIMABLE, now=now, registered=_encoded(registered))
         if row is None:
             return None
-        token = uid()
         if row["state"] == "submitted":
-            kind, values = ("cancel" if row["cancel_requested"] else "poll"), {}
+            kind, state, calls = ("cancel" if row["cancel_requested"] else "poll"), "submitted", row["calls"]
         else:
-            if _budget_exhausted(conn, row):
-                conn.execute(text("""UPDATE owned_jobs SET state = 'needs_attention', problem = 'budget_exhausted',
-                    updated_at = :now WHERE id = :id"""), {"now": now, "id": row["id"]})
+            kind, state, calls = "submit", "sending", row["calls"] + 1
+            stop = None
+            if registered is not None and (row["owner_kind"], row["task"]) not in registered:
+                stop = ("unknown_task", "This version has no handler for the task.")
+            else:
+                usage = budget(conn, household_id=row["household_id"], owner_kind=row["owner_kind"],
+                               owner_id=row["owner_id"], task=row["task"])
+                if usage["exhausted"]:
+                    stop = ("budget_exhausted", _limit_detail(usage))
+            if stop:
+                conn.execute(text("""UPDATE owned_jobs SET state = 'needs_attention', problem = :problem,
+                    detail = :detail, updated_at = :now WHERE id = :id"""),
+                             {"problem": stop[0], "detail": stop[1], "now": now, "id": row["id"]})
                 continue
-            kind = "submit"
-            values = {"calls": row["calls"] + 1}
-        conn.execute(text("""UPDATE owned_jobs SET state = CASE WHEN state = 'submitted' THEN 'submitted'
-            ELSE 'sending' END, claim_token = :token, claim_expires = :expires, calls = :calls,
-            updated_at = :now WHERE id = :id"""),
-                     {"token": token, "expires": now + lease_seconds, "calls": values.get("calls", row["calls"]),
+        conn.execute(text("""UPDATE owned_jobs SET state = :state, claim_token = :token, claim_expires = :expires,
+            calls = :calls, updated_at = :now WHERE id = :id"""),
+                     {"state": state, "token": uid(), "expires": now + lease_seconds, "calls": calls,
                       "now": now, "id": row["id"]})
-        claimed = dict(_row(conn, row["id"]))
-        return {**claimed, "claim_token": token, "kind": kind}
+        return {**_row(conn, row["id"]), "kind": kind}
 
 
 def _live(conn, token, now, household_id):
@@ -178,20 +214,67 @@ def _live(conn, token, now, household_id):
     return row
 
 
+def held(conn, *, household_id, token, now):
+    """The job as it is now, if this claim still owns it. Otherwise StaleClaim or NotFound."""
+    return dict(_live(conn, token, now, household_id))
+
+
 def renew(conn, *, household_id, token, now, lease_seconds=LEASE_SECONDS):
     row = _live(conn, token, now, household_id)
     conn.execute(text("UPDATE owned_jobs SET claim_expires = :expires, updated_at = :now WHERE id = :id"),
                  {"expires": now + lease_seconds, "now": now, "id": row["id"]})
 
 
-def acknowledge(conn, *, household_id, token, remote_id, now):
-    """The queue accepted the submission. Store its ID so a restart polls it instead of resubmitting."""
+def request(conn, *, household_id, token, now, requested):
+    """Freeze the model policy and priority with the first submission. A resubmission repeats them."""
+    row = _live(conn, token, now, household_id)
+    if row["state"] != "sending":
+        raise StaleClaim("Only a submission in flight carries a request.")
+    if row["requested"] is None:
+        conn.execute(text("UPDATE owned_jobs SET requested = :r, updated_at = :now WHERE id = :id"),
+                     {"r": encode(requested), "now": now, "id": row["id"]})
+        return requested
+    return json.loads(row["requested"])
+
+
+def acknowledge(conn, *, household_id, token, remote_id, now, next_due=None):
+    """The queue accepted the submission. Store its ID so a restart polls it instead of resubmitting.
+
+    A cancellation requested meanwhile is due at once.
+    """
     row = _live(conn, token, now, household_id)
     if row["state"] != "sending":
         raise StaleClaim("Only a submission in flight can be acknowledged.")
+    later = now if next_due is None or row["cancel_requested"] else next_due
     conn.execute(text("""UPDATE owned_jobs SET state = 'submitted', remote_id = :remote, claim_token = NULL,
-        claim_expires = NULL, next_due = :now, updated_at = :now WHERE id = :id"""),
-                 {"remote": remote_id, "now": now, "id": row["id"]})
+        claim_expires = NULL, problem = NULL, detail = NULL, backoff = 0, next_due = :due, updated_at = :now
+        WHERE id = :id"""), {"remote": remote_id, "due": later, "now": now, "id": row["id"]})
+
+
+def not_sent(conn, *, household_id, token, now, next_due):
+    """Nothing reached the queue. Give the call back and try again later, or finish a cancelled send."""
+    row = _live(conn, token, now, household_id)
+    if row["state"] != "sending":
+        raise StaleClaim("Only a submission in flight can be returned.")
+    if row["cancel_requested"]:
+        _finish(conn, row, "cancelled", None, now, unsent=True)
+        return
+    conn.execute(text("""UPDATE owned_jobs SET state = 'queued', problem = 'queue_unreachable', calls = calls - 1,
+        backoff = backoff + 1, next_due = :due, claim_token = NULL, claim_expires = NULL, updated_at = :now
+        WHERE id = :id"""), {"due": next_due, "now": now, "id": row["id"]})
+
+
+def _finish(conn, row, state, problem, now, *, detail=None, result=None, unsent=False, unknown=False):
+    """Drop the claim and store an outcome. `unsent` gives back the call its claim counted.
+
+    A remote job that ends here without a final report may have run for any length of time.
+    """
+    unknown = unknown or (row["state"] == "submitted" and row["provider_status"] not in ENDED)
+    conn.execute(text("""UPDATE owned_jobs SET state = :state, problem = :problem, detail = :detail,
+        result = :result, calls = calls - :unsent, active_unknown = MAX(active_unknown, :unknown),
+        claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
+                 {"state": state, "problem": problem, "detail": detail, "result": result, "unsent": int(unsent),
+                  "unknown": int(unknown), "now": now, "id": row["id"]})
 
 
 def uncertain(conn, *, household_id, token, now):
@@ -201,22 +284,19 @@ def uncertain(conn, *, household_id, token, now):
         raise StaleClaim("Only a submission in flight can become uncertain.")
     if row["cancel_requested"]:
         # A cancelled send has no retry path: it finishes here rather than waiting unclaimed.
-        conn.execute(text("""UPDATE owned_jobs SET state = 'cancelled', problem = 'remote_unconfirmed',
-            claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
-                     {"now": now, "id": row["id"]})
-        return
-    conn.execute(text("""UPDATE owned_jobs SET state = 'uncertain', problem = 'uncertain_submission',
-        claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
-                 {"now": now, "id": row["id"]})
+        _finish(conn, row, "cancelled", "remote_unconfirmed", now, unknown=True)
+    else:
+        _finish(conn, row, "uncertain", "uncertain_submission", now, unknown=True)
 
 
-def release(conn, *, household_id, token, now, next_due):
-    """Return an acknowledged job's poll claim after a poll failure. Never applies to a submission."""
+def release(conn, *, household_id, token, now, next_due, problem=None, detail=None):
+    """Return an acknowledged job's claim until its next poll or cancel. Never applies to a submission."""
     row = _live(conn, token, now, household_id)
     if row["state"] != "submitted":
-        raise StaleClaim("Only a poll can be released.")
+        raise StaleClaim("Only a poll or a cancel can be released.")
     conn.execute(text("""UPDATE owned_jobs SET claim_token = NULL, claim_expires = NULL, next_due = :due,
-        updated_at = :now WHERE id = :id"""), {"due": next_due, "now": now, "id": row["id"]})
+        backoff = backoff + 1, problem = :problem, detail = :detail, updated_at = :now WHERE id = :id"""),
+                 {"due": next_due, "problem": problem, "detail": detail, "now": now, "id": row["id"]})
 
 
 def record_active(conn, *, household_id, token, now, seconds):
@@ -226,6 +306,30 @@ def record_active(conn, *, household_id, token, now, seconds):
     row = _live(conn, token, now, household_id)
     conn.execute(text("UPDATE owned_jobs SET active_seconds = active_seconds + :s, updated_at = :now WHERE id = :id"),
                  {"s": seconds, "now": now, "id": row["id"]})
+
+
+def record_report(conn, *, household_id, token, now, status, execution):
+    """Keep what the queue says about the job and charge its measured time once, when it has ended.
+
+    A job seen running and then queued again was preempted. Its start and finish then span an
+    interruption, so its active time is unknown. So is the time of a job that ended without both.
+    """
+    row = _live(conn, token, now, household_id)
+    if row["state"] != "submitted":
+        raise StaleClaim("Only an acknowledged job has a report.")
+    ended = status in ENDED
+    interrupted = bool(row["interrupted"]) or (row["provider_status"] == "running" and status == "queued")
+    seconds = execution["compute_seconds"]
+    if interrupted or (seconds is not None and seconds < 0):
+        seconds = None
+    conn.execute(text("""UPDATE owned_jobs SET provider_status = :status, interrupted = :interrupted,
+        execution = :execution, active_unknown = MAX(active_unknown, :unknown), updated_at = :now
+        WHERE id = :id"""),
+                 {"status": status, "interrupted": int(interrupted), "now": now, "id": row["id"],
+                  "execution": encode({**execution, "compute_seconds": seconds}),
+                  "unknown": int(ended and seconds is None)})
+    if ended and seconds is not None:
+        record_active(conn, household_id=household_id, token=token, now=now, seconds=seconds)
 
 
 def complete(conn, *, household_id, token, owner_version, result, now):
@@ -242,35 +346,47 @@ def complete(conn, *, household_id, token, owner_version, result, now):
         # A superseded attempt or a replaced owner version: a conflict, and no row changes.
         raise StaleClaim("This result no longer applies to the current job.")
     if row["cancel_requested"]:
-        conn.execute(text("""UPDATE owned_jobs SET state = 'cancelled', problem = 'finished_after_cancel',
-            claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
-                     {"now": now, "id": row["id"]})
+        _finish(conn, row, "cancelled", "finished_after_cancel", now)
         return "cancelled"
-    conn.execute(text("""UPDATE owned_jobs SET state = 'complete', result = :result, claim_token = NULL,
-        claim_expires = NULL, updated_at = :now WHERE id = :id"""),
-                 {"result": encode(result), "now": now, "id": row["id"]})
+    _finish(conn, row, "complete", None, now, result=encode(result))
     return "published"
 
 
-def record_cancelled(conn, *, household_id, token, now):
-    """The queue confirmed a cancellation that was requested. A final state."""
+def record_cancelled(conn, *, household_id, token, now, problem="remote_cancelled"):
+    """End an attempt whose cancellation was requested. A final state, also for a superseded attempt.
+
+    `problem` says how it ended: `remote_cancelled` when the queue confirmed it, `remote_unconfirmed`
+    when the queue would not, `finished_after_cancel` when the remote job ended first, None when the
+    queue refused the submission and holds nothing.
+    """
     row = _live(conn, token, now, household_id)
-    if row["state"] != "submitted" or not row["cancel_requested"]:
-        raise StaleClaim("Only a requested cancellation of an acknowledged job can be confirmed.")
-    conn.execute(text("""UPDATE owned_jobs SET state = 'cancelled', problem = 'remote_cancelled',
-        claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
-                 {"now": now, "id": row["id"]})
+    if row["state"] not in ("sending", "submitted") or not row["cancel_requested"]:
+        raise StaleClaim("Only a requested cancellation can be recorded.")
+    _finish(conn, row, "cancelled", problem, now)
 
 
-def record_failed(conn, *, household_id, token, now, detail):
-    """The queue reported that the remote job failed. A final state with no result."""
+def record_failed(conn, *, household_id, token, now, detail, problem="remote_failed", unsent=False):
+    """End the current attempt without a result. A final state. `unsent` when nothing left this process."""
     row = _live(conn, token, now, household_id)
     current = _current_version(conn, row["household_id"], row["owner_kind"], row["owner_id"])
-    if row["state"] != "submitted" or row["input_version"] != current:
-        raise StaleClaim("Only a current, acknowledged job can record a remote failure.")
-    conn.execute(text("""UPDATE owned_jobs SET state = 'failed', problem = 'remote_failed', detail = :detail,
-        claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
-                 {"detail": detail, "now": now, "id": row["id"]})
+    if row["cancel_requested"] or row["input_version"] != current:
+        raise StaleClaim("A cancelled or superseded attempt cannot fail. Record its cancellation.")
+    _finish(conn, row, "failed", problem, now, detail=detail, unsent=unsent)
+
+
+def record_superseded(conn, *, household_id, token, now, detail, unsent=False):
+    """End an attempt whose owner record moved on without a newer job. It publishes nothing."""
+    row = _live(conn, token, now, household_id)
+    _finish(conn, row, "superseded", "owner_changed", now, detail=detail, unsent=unsent)
+
+
+def feedback(conn, job):
+    """Why the previous attempt's answer was rejected, for the next request, or None."""
+    row = _one(conn, """SELECT detail FROM owned_jobs WHERE household_id = :h AND owner_kind = :k AND owner_id = :o
+        AND input_version = :v AND input_digest = :d AND task = :t AND attempt = :a
+        AND problem = 'invalid_result'""", h=job["household_id"], k=job["owner_kind"], o=job["owner_id"],
+               v=job["input_version"], d=job["input_digest"], t=job["task"], a=job["attempt"] - 1)
+    return row["detail"] if row else None
 
 
 def retry_uncertain(conn, *, household_id, job_id, now):
@@ -281,8 +397,8 @@ def retry_uncertain(conn, *, household_id, job_id, now):
         raise NotFound("No such job.")
     if row["state"] != "uncertain" or row["remote_id"] is not None or row["cancel_requested"]:
         raise Conflict("Only an uncertain submission without a remote ID can be retried.")
-    conn.execute(text("""UPDATE owned_jobs SET state = 'queued', problem = NULL, next_due = :now, updated_at = :now
-        WHERE id = :id"""), {"now": now, "id": job_id})
+    conn.execute(text("""UPDATE owned_jobs SET state = 'queued', problem = NULL, backoff = 0, next_due = :now,
+        updated_at = :now WHERE id = :id"""), {"now": now, "id": job_id})
 
 
 def cancel(conn, *, household_id, job_id, now):
@@ -296,20 +412,44 @@ def cancel(conn, *, household_id, job_id, now):
             claim_token = NULL, claim_expires = NULL, updated_at = :now WHERE id = :id"""),
                      {"now": now, "id": job_id})
     elif row["state"] in ("sending", "submitted"):
-        conn.execute(text("UPDATE owned_jobs SET cancel_requested = 1, updated_at = :now WHERE id = :id"),
-                     {"now": now, "id": job_id})
+        conn.execute(text("""UPDATE owned_jobs SET cancel_requested = 1, next_due = :now, backoff = 0,
+            updated_at = :now WHERE id = :id"""), {"now": now, "id": job_id})
     return get(conn, household_id=household_id, job_id=job_id)
 
 
-def continue_budget(conn, *, household_id, owner_kind, owner_id, task, now):
-    """Grant one more allowance to this owner and task, and resume their budget-stopped jobs only."""
-    conn.execute(text("""INSERT INTO owned_job_grants (household_id, owner_kind, owner_id, task, grants)
-        VALUES (:h, :k, :o, :t, 1) ON CONFLICT(household_id, owner_kind, owner_id, task)
-        DO UPDATE SET grants = grants + 1"""), {"h": household_id, "k": owner_kind, "o": owner_id, "t": task})
-    conn.execute(text("""UPDATE owned_jobs SET state = 'queued', problem = NULL, next_due = :now, updated_at = :now
-        WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND task = :t
+def continue_budget(conn, *, household_id, owner_kind, owner_id, task, limit, operation_id, now):
+    """Raise one exhausted limit for this owner and task, and resume its budget-stopped jobs only.
+
+    `limit` is `calls` or `active_time`. The new allowance is counted from the owner's total now.
+    Repeating an operation ID returns the first result and raises nothing. Spent retries stay spent.
+    """
+    if limit not in ("calls", "active_time"):
+        raise ValueError("A continuation extends calls or active_time.")
+    if not operation_id:
+        raise ValueError("A continuation needs an operation ID.")
+    asked = {"owner_kind": owner_kind, "owner_id": owner_id, "task": task, "extends": limit}
+    saved = _one(conn, "SELECT * FROM owned_job_grants WHERE household_id = :h AND operation_id = :op",
+                 h=household_id, op=operation_id)
+    if saved:
+        if any(saved[name] != value for name, value in asked.items()):
+            raise Conflict("This operation ID was already used for a different continuation.")
+        return dict(saved)
+    usage = budget(conn, household_id=household_id, owner_kind=owner_kind, owner_id=owner_id, task=task)
+    if limit not in usage["reached"]:
+        raise Conflict("Nothing to continue: this limit has not been reached.")
+    allowance = (usage["calls"] + CALL_LIMIT if limit == "calls"
+                 else usage["measured_seconds"] + ACTIVE_LIMIT_SECONDS)
+    grant = {"household_id": household_id, "operation_id": operation_id, **asked, "allowance": allowance,
+             "created_at": now}
+    conn.execute(text("""INSERT INTO owned_job_grants (household_id, operation_id, owner_kind, owner_id, task,
+        extends, allowance, created_at) VALUES (:household_id, :operation_id, :owner_kind, :owner_id, :task,
+        :extends, :allowance, :created_at)"""), grant)
+    conn.execute(text("""UPDATE owned_jobs SET state = 'queued', problem = NULL, detail = NULL, next_due = :now,
+        updated_at = :now WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND task = :t
         AND state = 'needs_attention' AND problem = 'budget_exhausted'"""),
                  {"now": now, "h": household_id, "k": owner_kind, "o": owner_id, "t": task})
+    return dict(_one(conn, "SELECT * FROM owned_job_grants WHERE household_id = :h AND operation_id = :op",
+                     h=household_id, op=operation_id))
 
 
 def get(conn, *, household_id, job_id):

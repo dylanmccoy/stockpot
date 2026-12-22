@@ -38,7 +38,7 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `import_stages` | `import_stages_due`, `import_stages_import` | `stage_schema.py` | Selection and notes attempts, lease and external_id |
 | `prompt_exchanges` | — | `prompt_exchange.py` | Actor, base, prompt digest, draft and applied revision |
 | `owned_jobs` | `owned_jobs_due`, `owned_jobs_owner` | `owned_jobs.py` | Owner attempts and provider acknowledgement |
-| `owned_job_grants` | — | `owned_jobs.py` | Continuation counts per household, owner and task |
+| `owned_job_grants` | — | `owned_jobs.py` | One keyed extension of one limit per household, owner and task |
 | `conversions` | — | `conversion.py` | Pinned engineering review and disposition |
 | `personal_display_preferences` | — | `measurements.py` | User's measurement display mode |
 | `household_measurement_settings` | — | `measurements.py` | Household estimate trust |
@@ -142,16 +142,20 @@ by household, owner kind and ID, input version and digest, task and attempt.
 The job ID is generated separately. No generic owner foreign key or actor column
 exists. The owner must authorize the actor via its own record and verify the
 current version before publishing. An ID in payload text grants no access.
-P22A1a supplies transitions only. Import stages still use `external_id`.
-P22A1b owns dispatch, with registered owner handlers to follow.
+Import stages still use `external_id`. [Owner work](../../backend/platform_app/owner_work.py)
+dispatches owned jobs in turn with imports. Each owner kind registers one handler
+with its tasks and `load`, `validate` and `apply`. None is registered yet.
 
 Same key and frozen text replay the row. Different bytes under that key or a
 second digest at the same owner version conflict. Commit the 120-second claim
 before I/O. An acknowledged `remote_id` resumes by poll. A lost acknowledgement
 stays uncertain pending explicit resolution. Never infer active time from waiting.
-Per owner and task, allow 100 submissions, three retries and 3600 measured active
-seconds initially. Grants extend calls and time, never retries. Resubmission
-costs a call, polling costs none. Check household, live claim, cancellation and
+Per owner, allow 100 submissions and 3600 measured active seconds across its tasks.
+Per task, allow three retries. Each `owned_job_grants` row records one continuation
+by `operation_id`. It raises `calls` or `active_time` for one task, never retries.
+Resubmission costs a call, polling costs none. A connection that fails before
+sending returns its call. Active time is unknown after a preemption, a lost
+acknowledgement or missing times, and unknown time stops nothing. Check household, live claim, cancellation and
 owner version on return. Superseded work cannot publish.
 
 ## Proposed relationships
