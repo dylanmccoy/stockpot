@@ -55,11 +55,13 @@ Local dev needs two terminals: backend and frontend.
 Two independent apps in one repo; the only contract between them is the JSON HTTP
 API under `/api`.
 
-**Per-area maps.** `backend/AGENTS.md` and `frontend/AGENTS.md` are the navigation
-maps for each app: file map, the feature-area → spec-section → test-file table, and
-the invariants agents keep re-deriving. Read the one for the app you're working in
-before opening spec files, and let each ticket's **Files:** / **Spec:** / **Tests:**
-header point you at the exact sections.
+**Per-area maps.** Each pairs features with source files, requirements and tests.
+Read only the one you need, before opening spec files.
+
+| Area | Backend | Frontend |
+| --- | --- | --- |
+| Platform | [platform_app](backend/platform_app/AGENTS.md) | [src/platform](frontend/src/platform/AGENTS.md) |
+| V1 | [app](backend/app/AGENTS.md) | [v1 map](docs/frontend/v1-map.md) |
 
 - **Backend** (`backend/app/`) — layered FastAPI, one-way imports
   `config → database → models → schemas/routers → main`. Mutating routers use
@@ -77,31 +79,27 @@ header point you at the exact sections.
 
 **Platform work** follows [the platform plan](docs/platform/README.md) and
 [ticket order](docs/platform/tickets/README.md). Use the
-[backend map](backend/platform_app/AGENTS.md), [frontend map](frontend/src/platform/AGENTS.md),
 [implementation workflow](docs/platform/implementation.md) and
 [platform test commands](docs/platform/testing.md). These supersede v1 contracts
 and phase rules for this initiative. Use isolated fixtures and leave v1 data alone.
 
-**V1 doc partition.**
+**V1 specs.** For v1 work only. Do not read them for platform tickets.
 
-- Backend v1 planning is archived under `.scratch/backend-v1/` (`spec.md`,
-  `plan.md`, `issues/phase-*.md`, `issues/issues.md`); `docs/decisions.md` and
-  `docs/features.md` remain live in `docs/`.
-- Frontend planning lives in `docs/frontend/` and is **not backend implementation
-  authority** — a backend phase must not read it as a requirement source or edit
-  it (`.scratch/backend-v1/plan.md` §"Phase scope fence").
-- Frontend work reads `.scratch/backend-v1/spec.md` as the contract.
+- `.scratch/backend-v1/spec.md` is the API contract for both apps.
+- `docs/frontend/` covers the frontend only and is never a backend requirement source.
+- `docs/decisions.md` and `docs/features.md` hold v1 rationale and backlog.
 
 ## Active efforts
 
 | Effort (`.scratch/<slug>/`) | Status |
 | --- | --- |
-| `backend-v1` | archived — shipped, spec/plan frozen |
-| `backend-v1-grilling` | archived — decisions folded into `backend-v1/spec.md` |
-| `frontend-v1` | archived — shipped, all tickets `done` |
-| `private-household-deployment` | archived — shipped, host commissioning (ticket 08) complete |
+| `engineering-recipes-and-meals` | source requirements — read only the sections a platform ticket links |
 | `post-v1-route` | active — ongoing research/backlog (wayfinder map) |
 | `design-review` | active — 23 fix tickets from the 2026-09-26 seam + cross-seam design review |
+
+`backend-v1` and `private-household-deployment` shipped. Open them only when code
+or a v1 map cites a section. Finished planning docs removed in December 2026 are in
+git history: `git show 647fc5a:<path>`.
 
 ## Agent skills
 
