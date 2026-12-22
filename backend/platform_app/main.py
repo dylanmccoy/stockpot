@@ -42,6 +42,7 @@ from platform_app.prompt_exchange import (
     cancel_exchange,
     export_exchange,
     get_exchange,
+    list_exchanges,
     reject_exchange,
     validate_exchange,
 )
@@ -330,6 +331,15 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def change_conversion(conversion_id: str, payload: conversion.Change, actor=Depends(authenticate)):
         return conversion.change(engine, actor, conversion_id, payload)
 
+    @app.post("/api/conversions/{conversion_id}/transfer/preview")
+    def preview_conversion_transfer(
+            conversion_id: str, payload: conversion.TransferPreview, actor=Depends(authenticate)):
+        return conversion.preview_transfer(engine, actor, conversion_id, payload)
+
+    @app.post("/api/conversions/{conversion_id}/transfer", status_code=201)
+    def transfer_conversion(conversion_id: str, payload: conversion.Transfer, actor=Depends(authenticate)):
+        return conversion.transfer(engine, actor, conversion_id, payload)
+
     @app.post("/api/conversions/{conversion_id}/decision")
     def decide_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
         return conversion.decide(engine, actor, conversion_id, payload)
@@ -609,7 +619,12 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             current = read_recipe(connection, actor, recipe_id)
             if current.get("archived"):
                 raise HTTPException(409, "Restore the archived recipe before previewing an edit prompt")
-        return build_prompt_preview(current["document"], current["revision_id"], payload.instructions)
+        return build_prompt_preview(
+            current["document"], current["revision_id"], payload.instructions, payload.purpose)
+
+    @app.get("/api/recipes/{recipe_id}/prompt-exchanges")
+    def list_prompt_exchanges(recipe_id: str, actor=Depends(authenticate)):
+        return list_exchanges(engine, actor, recipe_id)
 
     @app.post("/api/recipes/{recipe_id}/prompt-exchanges", status_code=201)
     def create_prompt_exchange(

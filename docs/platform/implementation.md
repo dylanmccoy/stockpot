@@ -118,7 +118,7 @@ tests in [the test map](testing.md#choose-the-test).
 | [Recipe saves and history](spec.md#capture-and-edit) | `recipes`, `history`, `interchange` | `main`, `HistoryPanel`, `InterchangePanel`, `draftStorage.ts` | P01, P06, P08 |
 | [Source capture and approval](import.md#from-noisy-html-to-a-draft) | `public_url`, `capture`, `cards`, `imports` | `ImportWorkspace`, `draftMerge.ts` | P02–P04 |
 | [Queued inference](import.md#durable-workflow) | `selection`, `stages`, `worker`, `queue_client` | `LocalCheckPanel` | P20, P21A/B |
-| [Evaluation](evaluation.md#replay-and-promotion) or manual exchange | `evaluation`, `selection_benchmark`, `prompt_exchange` | P28 provides an API. See `InterchangePanel` for editor patterns | P09, P28 |
+| [Evaluation](evaluation.md#replay-and-promotion) or manual exchange | `evaluation`, `selection_benchmark`, `prompt_exchange` | `PromptExchangePanel`, `ConversionReview` | P09, P28 |
 | [Food identity](spec.md#household-catalog) and [measurement](measurements.md#calculation-rules) | `ingredient_parser`, `catalog_routes`, `catalog`, `measurements`, `measurement_evidence` | `IngredientReview`, `Catalog`, `MeasurementPanel`, `MeasurementEvidencePanel` | P10–P12, P14 |
 | [Stock and shopping](spec.md#tracking-and-purchases) | `stock_routes`, `stock`, `stock_check`, `groceries` | `StockPanel`, `GroceryDraftPanel` | P16–P18 |
 | [Actions, plans and cooks](engineering.md#active-behavior) | `engineering`, `cook_plan`, `cook_records` | `EngineeringEditor`, `CookPlanPanel`, `CookReviewPanel` | E01, P15, P19 |
