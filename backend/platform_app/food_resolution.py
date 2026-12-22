@@ -625,7 +625,8 @@ def create(engine, actor, recipe_id, payload, provider):
         return _view(connection, actor, row, provider)
 
     return operations.run(engine, actor, payload.operation_id, "food_proposal.create",
-                          operations.sent(payload, recipe_id=recipe_id), mutate)
+                          operations.sent(payload, recipe_id=recipe_id), mutate,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def rank(engine, actor, proposal_id, payload, provider):
@@ -649,7 +650,8 @@ def rank(engine, actor, proposal_id, payload, provider):
         return _view(connection, actor, row, provider)
 
     return operations.run(engine, actor, payload.operation_id, "food_proposal.rank",
-                          operations.sent(payload, proposal_id=proposal_id), mutate)
+                          operations.sent(payload, proposal_id=proposal_id), mutate,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
@@ -720,7 +722,8 @@ def approve(engine, actor, proposal_id, payload, provider):
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
     return operations.run(engine, actor, payload.operation_id, "food_proposal.approve",
-                          operations.sent(payload, proposal_id=proposal_id), mutate)
+                          operations.sent(payload, proposal_id=proposal_id), mutate,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def retry_term(engine, actor, proposal_id, payload, provider):
@@ -744,7 +747,8 @@ def retry_term(engine, actor, proposal_id, payload, provider):
         return _view(connection, actor, row, provider)
 
     return operations.run(engine, actor, payload.operation_id, "food_proposal.retry_term",
-                          operations.sent(payload, proposal_id=proposal_id), mutate)
+                          operations.sent(payload, proposal_id=proposal_id), mutate,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def approve_terms(engine, actor, proposal_id, payload, provider):
@@ -771,7 +775,8 @@ def approve_terms(engine, actor, proposal_id, payload, provider):
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
     return operations.run(engine, actor, payload.operation_id, "food_proposal.approve_terms",
-                          operations.sent(payload, proposal_id=proposal_id), mutate)
+                          operations.sent(payload, proposal_id=proposal_id), mutate,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def cancel(engine, actor, proposal_id, payload, provider):
@@ -782,7 +787,8 @@ def cancel(engine, actor, proposal_id, payload, provider):
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
     return operations.run(engine, actor, payload.operation_id, "food_proposal.cancel",
-                          operations.sent(payload, proposal_id=proposal_id), mutate)
+                          operations.sent(payload, proposal_id=proposal_id), mutate,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def forget_recipe(connection, household, recipe_id):

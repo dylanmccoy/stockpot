@@ -96,7 +96,7 @@ def capture(engine, actor, key, raw, media_type, attribution, origin):
     # The upload itself is the input. A decoder update may change the copy.
     return operations.run(engine, actor, key, "image.capture", {
         "digest": hashlib.sha256(raw).hexdigest(), "media_type": media_type,
-        "attribution": attribution, "origin": origin}, action)
+        "attribution": attribution, "origin": origin}, action, about=[])
 
 
 def _row(connection, actor, source_id):
@@ -178,7 +178,7 @@ def edit(engine, actor, source_id, payload):
             _observe(connection, actor, payload.operation_id, "corrected", source_id, "correction")
         return {"id": row["transcript_id"], "source_id": source_id, "version": version}
     return operations.run(engine, actor, payload.operation_id, "image.edit",
-                          operations.sent(payload, source_id=source_id), action)
+                          operations.sent(payload, source_id=source_id), action, about=[])
 
 
 def approve(engine, actor, source_id, payload):
@@ -202,7 +202,8 @@ def approve(engine, actor, source_id, payload):
         return {"id": source_id, "state": "approved", "version": row["version"], "recipe_id": recipe_id,
                 "revision_id": revision_id}
     return operations.run(engine, actor, payload.operation_id, "image.approve",
-                          operations.sent(payload, source_id=source_id), action)
+                          operations.sent(payload, source_id=source_id), action,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def remove(engine, actor, source_id, payload):
@@ -218,7 +219,7 @@ def remove(engine, actor, source_id, payload):
                  source_id, "deleted_bytes" if deleted else "retained_shared_bytes")
         return {"id": source_id, "removed": True, "bytes_deleted": deleted}
     return operations.run(engine, actor, payload.operation_id, "image.remove",
-                          operations.sent(payload, source_id=source_id), action)
+                          operations.sent(payload, source_id=source_id), action, about=[])
 
 
 def install(app, authenticate, engine):

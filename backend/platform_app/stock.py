@@ -1,16 +1,15 @@
 """Household stock balances and immutable, transactional changes."""
 from datetime import datetime, timezone
 from fractions import Fraction
-import hashlib
-import json
 import re
 from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from platform_app import operations
 from platform_app.catalog import visible
-from platform_app.database import one, write_transaction
+from platform_app.database import one
 from platform_app.measurements import ALIASES, US, METRIC, UK, unit_info
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -44,24 +43,16 @@ class Change(Mutation):
     reverse_id: str | None = Field(default=None, max_length=128)
 
 
-def mutate(engine, actor, payload, action, perform, *, fingerprint_data=None):
-    data = payload.model_dump() if fingerprint_data is None else fingerprint_data
-    digest = hashlib.sha256(encode({"action": action, **data}).encode()).hexdigest()
-    with write_transaction(engine) as c:
-        previous = one(c, "SELECT * FROM stock_operations WHERE actor_id=:a AND operation_id=:o",
-                       a=actor["id"], o=payload.operation_id)
-        if previous:
-            if previous["payload_hash"] != digest:
-                raise HTTPException(409, "Operation key was used for different input")
-            return json.loads(previous["response"])
+def mutate(engine, actor, payload, action, perform):
+    def change(c):
         result = perform(c)
-        execute(c, "INSERT INTO stock_operations VALUES (:a,:o,:hash,:response)",
-                a=actor["id"], o=payload.operation_id, hash=digest, response=encode(result))
         record(c, "stock:" + payload.operation_id, action, Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action=action, source=result.get("id"), revision=None, result=encode(result), choice="deliberate",
             suggestion=result.get("suggestion"), alternatives=result.get("alternatives")))
         return result
+
+    return operations.run(engine, actor, payload.operation_id, action, operations.sent(payload), change, about=[])
 
 
 def tracking_preferences(c, household):

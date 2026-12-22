@@ -223,7 +223,8 @@ def submit(engine, actor, import_id, payload, provider):
         return {"import_id": import_id, "stage": payload.stage, "outcome": "queued", "run_id": run_id,
                 "proposal_import_id": None}
 
-    result = operations.run(engine, actor, payload.operation_id, "regenerate", request, mutate)
+    result = operations.run(engine, actor, payload.operation_id, "regenerate", request, mutate,
+                            about=[])
     if result["proposal_import_id"]:
         with read_transaction(engine) as connection:
             read_import(connection, actor, result["proposal_import_id"])

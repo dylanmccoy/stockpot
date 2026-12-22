@@ -1,13 +1,13 @@
 # One module for operation receipts
 
-Status: active · Agreed with Dylan 2026-12-22 · Scope `backend/platform_app/`
+Status: done 2026-12-22 · Agreed with Dylan 2026-12-22 · Scope `backend/platform_app/`
 
 An **operation receipt** is the stored reply to one client write. A repeated idempotency
 key (`operation_id`) gets that reply again instead of a second write. Always write
 “operation receipt” in full, because a grocery receipt is a delivery.
 
-Seven tables hold them, with 14 hand-written inserts and seven ideas of what “the same
-request” means. One module, `operations.py`, will own all of it.
+Seven tables held them, with 14 hand-written inserts and seven ideas of what “the same
+request” means. One module, `operations.py`, now owns all of it.
 
 Plain refactor PRs, not a platform ticket.
 
@@ -26,20 +26,20 @@ Checked against `5628d14`.
 ## Interface
 
 ```python
-operations.run(engine, actor, key, action, data, change)
+operations.run(engine, actor, key, action, data, change, about=…, rebuild=None)
 operations.prior(connection, actor, key, action, data)
 operations.sent(payload, recipe_id=recipe_id)
+operations.forget(connection, record, reason)
 ```
 
 - `run` returns the stored reply to the same request, or runs `change(connection)` and stores its result in the same transaction.
 - `prior` looks for that reply before slow work, such as reading an import again.
 - `sent` builds `data`: the records named in the URL and the fields the client sent.
 
-PR 2 adds:
-
-- `about=` on `run`, with no default: the records this receipt is about.
-- `operations.forget(connection, record, reason)`: a retry about that record then gets 410.
-- `rebuild=` on `run`, for imports. They store a few IDs and build the reply from the current import.
+- `about` has no default. It is a list of record IDs, or a function that reads them from the reply.
+- `forget` erases every reply about a record. A retry then gets 410 with the reason.
+- `rebuild` is for imports. They store a few IDs and build the reply from the current import.
+- Two small helpers: `client_key` refuses a reserved key before outside work such as a download, and `used` says whether a key has a receipt.
 
 ## Rules
 
@@ -63,8 +63,9 @@ PR 2 adds:
 **Removal**
 
 - Removing a recipe forgets the receipts that list it in `about`. The messages stay the same.
-- Import and meal receipts keep naming a removed recipe by ID only.
-- A guard test fails if any other receipt names a recipe without listing it.
+- A cooking plan or completed cook also lists the recipes of its linked batches, because its reply shows them.
+- Replies that hold only a removed recipe's ID keep it: imports, meals, links inside a recipe document and learning subjects.
+- The [write contract](../../backend/tests/test_platform_write_contract.py) fails if any other reply names a recipe without listing it.
 
 ## Left out
 
@@ -78,6 +79,3 @@ PR 2 adds:
 | --- | --- |
 | 1 | This spec, `operations.py` and every write already on the `operations` table. No table change |
 | 2 | Recipe history, catalog, stock, groceries, imports and learning. `about`, `forget`, `rebuild` and the guard test. Drops six tables, so the platform database is recreated once |
-
-Until PR 2, recipe history, imports and `operations` each check the others for a reused key,
-because their writes save recipes under the same key.

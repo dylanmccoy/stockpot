@@ -27,8 +27,4 @@ SCHEMA = Feature(ddl=(
         note TEXT NOT NULL, quantity_factor TEXT, requested_unit TEXT, substitute_unit TEXT, CHECK(source_id <> target_id)
     )""",
     """CREATE UNIQUE INDEX relation_scope ON food_relations(COALESCE(household_id,''),source_id,target_id,kind)""",
-    """CREATE TABLE catalog_operations (
-        actor_id TEXT NOT NULL REFERENCES users(id), operation_id TEXT NOT NULL,
-        payload_hash TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(actor_id,operation_id)
-    )""",
 ), seeds=SEEDS)

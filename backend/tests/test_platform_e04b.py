@@ -672,6 +672,9 @@ def test_omitted_choices_keep_saved_ones_and_old_receipts(platform):
     chosen = saved(client, meal, first.json()["version"], [choice(left, newer), choice(filling, newer)], "choose")
     kept = saved(client, meal, chosen["version"], operation="omit", scale="2")
     assert kept["component_choices"] == chosen["component_choices"]
+    # The reply shows the linked recipes' batches, so removing any of them must erase it.
+    about = json.loads(rows(platform, "SELECT about FROM operations WHERE operation_id='omit'")[0][0])
+    assert about == sorted({meal["id"], tart["id"], red["id"]})
     assert batches(kept, red)[tuple(sorted([left, filling]))][3]["tomatoes"] == "400"
 
     cleared = saved(client, meal, kept["version"], [], "clear")

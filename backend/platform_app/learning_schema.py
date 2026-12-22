@@ -13,10 +13,6 @@ SCHEMA = Feature(ddl=(
         capability TEXT NOT NULL, version INTEGER NOT NULL, rule TEXT NOT NULL,
         PRIMARY KEY(household_id,owner_id,capability,version)
     )""",
-    """CREATE TABLE learning_operations (
-        actor_id TEXT NOT NULL REFERENCES users(id), operation_id TEXT NOT NULL,
-        payload_hash TEXT NOT NULL, response TEXT NOT NULL, PRIMARY KEY(actor_id,operation_id)
-    )""",
     """CREATE TABLE learning_state (
         household_id TEXT NOT NULL REFERENCES households(id), owner_id TEXT NOT NULL,
         capability TEXT NOT NULL, active_version INTEGER NOT NULL, enabled INTEGER NOT NULL,

@@ -96,8 +96,8 @@ def seed_original_receipts(instance):
                 ("measurement.evidence", "original-e", {**MEASURE, "source": "café scale"}, old_evidence),
                 ("measurement.accounting", "original-a", {**PREF, "food": "Café flour"}, old_pref)):
             fields = {k: v for k, v in sent.items() if k != "operation_id"}
-            db.exec_driver_sql("INSERT INTO operations (actor_id,operation_id,payload_hash,response) "
-                               "VALUES (?,?,?,?)", (actor, op, fixtures.receipt_hash(action, fields),
+            db.exec_driver_sql("INSERT INTO operations (actor_id,operation_id,payload_hash,response,about) "
+                               "VALUES (?,?,?,?,'[]')", (actor, op, fixtures.receipt_hash(action, fields),
                                                    json.dumps(result, ensure_ascii=False, sort_keys=True,
                                                               separators=(",", ":"))))
     return [(EVIDENCE, {**MEASURE, "source": "café scale", "operation_id": "original-e"}, old_evidence),

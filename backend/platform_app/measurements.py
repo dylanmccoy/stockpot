@@ -360,7 +360,8 @@ def remember_personal_units(engine, actor, payload):
             alternatives=["original", "metric", "us", "weight_first"], result=payload.mode, choice="deliberate"))
         return result
 
-    return operations.run(engine, actor, payload.operation_id, "display.personal_units", operations.sent(payload), change)
+    return operations.run(engine, actor, payload.operation_id, "display.personal_units", operations.sent(payload), change,
+                          about=[])
 
 
 class TrustedEstimates(BaseModel):

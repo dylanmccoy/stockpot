@@ -218,7 +218,8 @@ def start(engine, actor, payload):
         reserved.append(run_id)
         return {"run_id": run_id}
 
-    result = operations.run(engine, actor, payload.operation_id, "evaluation.run", operations.sent(payload), mutate)
+    result = operations.run(engine, actor, payload.operation_id, "evaluation.run", operations.sent(payload), mutate,
+                            about=[])
     if reserved:  # The reservation committed, and no other request launches it.
         finish(engine, result["run_id"], **_replay(result["run_id"], payload.baseline, frozen))
     return result
@@ -270,7 +271,8 @@ def start_live(engine, actor, payload, provider):
             connection, actor, manifest=manifest, cases=cases,
             settings={**settings, "priority": provider.priority})}
 
-    return operations.run(engine, actor, payload.operation_id, "evaluation.live", operations.sent(payload), mutate)
+    return operations.run(engine, actor, payload.operation_id, "evaluation.live", operations.sent(payload), mutate,
+                          about=[])
 
 
 def _summary(row):
@@ -424,14 +426,14 @@ def install(app, authenticate, engine, provider, worker_status):
     def cancel_evaluation_run(run_id: str, payload: CancelRequest, actor=Depends(authenticate)):
         return operations.run(engine, actor, payload.operation_id, "evaluation.cancel",
                               operations.sent(payload, run_id=run_id),
-                              lambda connection: evaluation_queue.cancel(connection, actor, run_id))
+                              lambda connection: evaluation_queue.cancel(connection, actor, run_id), about=[])
 
     @app.post("/api/evaluation-runs/{run_id}/resolve")
     def resolve_evaluation_attempt(run_id: str, payload: ResolveRequest, actor=Depends(authenticate)):
         return operations.run(engine, actor, payload.operation_id, "evaluation.resolve",
                               operations.sent(payload, run_id=run_id),
                               lambda connection: evaluation_queue.resolve(
-                                  connection, actor, run_id, payload.attempt_id, payload.action))
+                                  connection, actor, run_id, payload.attempt_id, payload.action), about=[])
 
     @app.get("/api/evaluation-runs/{run_id}")
     def evaluation_run(run_id: str, compare_to: str | None = Query(default=None, max_length=128),

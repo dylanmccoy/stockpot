@@ -478,7 +478,8 @@ def create(engine, actor, recipe_id, payload):
         _observe(connection, actor, payload.operation_id, "opened", conversion_id, recipe["revision_id"])
         return read(connection, actor, conversion_id)
     return operations.run(engine, actor, payload.operation_id, "conversion.create",
-                          operations.sent(payload, recipe_id=recipe_id), action)
+                          operations.sent(payload, recipe_id=recipe_id), action,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def _open_row(connection, actor, conversion_id, version):
@@ -521,7 +522,8 @@ def change(engine, actor, conversion_id, payload):
             _observe(connection, actor, payload.operation_id, "corrected", conversion_id, row["base_revision"])
         return read(connection, actor, conversion_id)
     return operations.run(engine, actor, payload.operation_id, "conversion.change",
-                          operations.sent(payload, conversion_id=conversion_id), action)
+                          operations.sent(payload, conversion_id=conversion_id), action,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def _transfer(connection, actor, conversion_id, payload):
@@ -573,7 +575,8 @@ def transfer(engine, actor, conversion_id, payload):
         _observe(connection, actor, payload.operation_id, "transferred", identity, recipe["revision_id"])
         return read(connection, actor, identity)
     return operations.run(engine, actor, payload.operation_id, "conversion.transfer",
-                          operations.sent(payload, conversion_id=conversion_id), action)
+                          operations.sent(payload, conversion_id=conversion_id), action,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def _close_exchange(connection, actor, operation_id, row, state, applied):
@@ -620,4 +623,5 @@ def decide(engine, actor, conversion_id, payload):
             _close_exchange(connection, actor, payload.operation_id, row, state, applied)
         return read(connection, actor, conversion_id)
     return operations.run(engine, actor, payload.operation_id, "conversion.decide",
-                          operations.sent(payload, conversion_id=conversion_id), action)
+                          operations.sent(payload, conversion_id=conversion_id), action,
+                          about=lambda reply: [reply["recipe_id"]])

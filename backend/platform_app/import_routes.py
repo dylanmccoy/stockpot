@@ -5,7 +5,7 @@ from fastapi import Depends, Header, HTTPException, Request, Response
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from platform_app import refresh, stages
+from platform_app import operations, refresh, stages
 from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
@@ -54,6 +54,7 @@ def install(app, authenticate, engine, path, inference):
 
     @app.post("/api/imports/url", status_code=201)
     def import_url(payload: URLImport, actor=Depends(authenticate)):
+        operations.client_key(payload.operation_id)
         url = None
         try:
             url, _, _ = destination(payload.url)

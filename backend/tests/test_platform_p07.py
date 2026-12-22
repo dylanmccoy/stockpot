@@ -401,6 +401,15 @@ def test_three_way_field_comparison_statuses():
         "conflict", None, ["incoming", "household"])
 
 
+def test_a_key_used_elsewhere_is_refused_when_the_source_is_unchanged(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = approved_recipe(client, alice, remote)
+    refused = refresh(client, alice, recipe, key="approve")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Operation key was used for different input"
+
+
 def test_reused_operation_key_is_a_conflict_not_an_upstream_failure(world):
     client, _, remote, people = world
     alice = people["alice"]

@@ -34,10 +34,6 @@ def _hash(action, data):
 def prior(connection, actor, key, action, data):
     """The stored reply to this same request, or None. Refuses a key that was used for anything else."""
     client_key(key)
-    for store in ("lifecycle_operations", "import_operations"):  # Their writes save recipes under the same key.
-        if one(connection, f"SELECT 1 FROM {store} WHERE actor_id = :actor AND operation_id = :key",
-               actor=actor["id"], key=key):
-            raise HTTPException(409, REUSED)
     receipt = one(connection, """SELECT payload_hash, response FROM operations
         WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
     if not receipt:
@@ -45,26 +41,40 @@ def prior(connection, actor, key, action, data):
     if receipt["payload_hash"] != _hash(action, data):
         raise HTTPException(409, REUSED)
     response = json.loads(receipt["response"])
-    if response.get("_cancelled_review"):
-        raise HTTPException(410, "This cook review was cancelled")
-    if response.get("_removed"):
-        raise HTTPException(410, "The recipe was permanently removed")
+    if "_forgotten" in response:
+        raise HTTPException(410, response["_forgotten"])
     return response
 
 
-def run(engine, actor, key, action, data, change):
+def used(connection, actor, key):
+    return one(connection, "SELECT 1 FROM operations WHERE actor_id = :actor AND operation_id = :key",
+               actor=actor["id"], key=key) is not None
+
+
+def forget(connection, record, reason):
+    """Erase every reply about a record that is being removed. A retry then gets 410 with this reason."""
+    execute(connection, """UPDATE operations SET response = :forgotten
+        WHERE EXISTS (SELECT 1 FROM json_each(about) WHERE value = :record)
+        AND json_type(response, '$._forgotten') IS NULL""", record=record, forgotten=encode({"_forgotten": reason}))
+
+
+def run(engine, actor, key, action, data, change, *, about, rebuild=None):
     """Return the stored reply to this same request, or commit change(connection) and its receipt together.
 
     `data` is what makes the request the same one, usually `sent(payload, ...)`. The feature checks
     versions and ownership and records its observations inside `change`, on the connection it is given.
     A write made inside another one takes that write's key and stores no receipt of its own.
+
+    `about` lists the ids of the records whose removal must erase this reply, or is a function that
+    reads them from the reply. List every recipe the reply names. With `rebuild`, what `change` returns
+    is stored and rebuild(connection, stored) makes the reply, the first time and on every retry.
     """
     with write_transaction(engine) as connection:
-        replay = prior(connection, actor, key, action, data)
-        if replay is not None:
-            return replay
-        result = change(connection)
-        execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response)
-            VALUES (:actor, :key, :hash, :response)""",
-            actor=actor["id"], key=key, hash=_hash(action, data), response=encode(result))
-        return result
+        result = prior(connection, actor, key, action, data)
+        if result is None:
+            result = change(connection)
+            records = about(result) if callable(about) else about
+            execute(connection, """INSERT INTO operations (actor_id, operation_id, payload_hash, response, about)
+                VALUES (:actor, :key, :hash, :response, :about)""", actor=actor["id"], key=key,
+                hash=_hash(action, data), response=encode(result), about=encode(records))
+        return rebuild(connection, result) if rebuild else result

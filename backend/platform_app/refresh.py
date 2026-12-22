@@ -13,6 +13,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
+from platform_app import operations
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.imports import (capture, extract_document, fresh_copy, now, operation, origin_url,
                                   read_import, record_url_failure)
@@ -222,6 +223,10 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
         raise HTTPException(422, "Only a recipe saved from a public URL can be refreshed")
     url = baseline["source"]["origin"]
     selected = baseline["evidence"].get("selected", 0)
+    identity = ["url", url, "recheck"]
+    with read_transaction(engine) as connection:
+        # An unchanged source stores no operation receipt, so refuse a key used elsewhere before the download.
+        operations.prior(connection, actor, payload.operation_id, "import.capture", identity)
     try:
         raw, media, final_url = fetch(url)
         if hashlib.sha256(raw).hexdigest() == baseline["source"]["digest"]:
@@ -232,7 +237,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
                 outcome = {"outcome": "no_source_change"}
             else:
                 imported = capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
-                                   identity=["url", url, "recheck"], decision="recheck", inference=inference,
+                                   identity=identity, decision="recheck", inference=inference,
                                    refresh_of=recipe_id, selected=selected)
                 outcome = {"outcome": "proposed", "import_id": imported["id"]}
     except (HTTPException, ValueError) as exc:
@@ -292,8 +297,8 @@ def merge(engine, actor, import_id, payload):
             action="recipe.refresh_merged", source=recipe_id, revision=saved["revision_id"],
             result=outcome, choice="deliberate"))
         return {**read_import(connection, actor, import_id), "outcome": outcome}
-    receipt = operation(engine, actor, payload.operation_id,
-                        ["merge", import_id, payload.model_dump(exclude={"operation_id"})], action)
+    receipt = operation(engine, actor, payload.operation_id, "import.merge",
+                        operations.sent(payload, import_id=import_id), action)
     # Replays return the original outcome with the saved head as it stands now.
     if receipt.get("recipe_id") is None:  # permanently removed since the original response
         return receipt

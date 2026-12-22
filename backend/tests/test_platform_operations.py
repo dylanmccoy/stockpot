@@ -1,8 +1,10 @@
-"""One module stores the reply to every retryable write on the `operations` table."""
+"""One module stores the reply to every retryable write."""
+from fastapi import HTTPException
 import pytest
 from pydantic import BaseModel
 
 from platform_app import operations
+from platform_app.database import one, write_transaction
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import platform  # noqa: F401
 
@@ -41,6 +43,42 @@ def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
     assert again.status_code == 409 and again.json() == {"detail": operations.REUSED}
 
 
+def test_a_key_works_for_one_write_across_features(platform):  # noqa: F811
+    alice = platform.register()
+    fixtures.recipe(alice, "shared")
+    stock = {"operation_id": "shared", "food_id": "food:flour", "action": "add", "expected_version": 0,
+             "amount": "1", "reason": "Bought"}
+    category = {"operation_id": "shared", "name": "Tins"}
+    for path, body in (("/api/stock/change", stock), ("/api/catalog/categories", category)):
+        refused = alice.post(path, json=body)
+        assert refused.status_code == 409 and refused.json() == {"detail": operations.REUSED}, path
+
+
+def test_forgetting_a_record_erases_only_replies_about_it(platform):  # noqa: F811
+    platform.register()
+    engine = platform.app.state.engine
+    with engine.connect() as connection:
+        actor = one(connection, "SELECT * FROM users WHERE username = 'alice'")
+    change = {"both": ["a", "b"], "one": ["a"], "other": ["b"], "none": []}
+    for key, about in change.items():
+        operations.run(engine, actor, key, "test", {}, lambda _: {"name": "a"}, about=about)
+    with write_transaction(engine) as connection:
+        operations.forget(connection, "a", "First reason")
+        operations.forget(connection, "b", "Second reason")
+    found = {}
+    for key in change:
+        with engine.connect() as connection:
+            try:
+                found[key] = operations.prior(connection, actor, key, "test", {})
+            except HTTPException as exc:
+                found[key] = (exc.status_code, exc.detail)
+    assert found == {"both": (410, "First reason"), "one": (410, "First reason"), "other": (410, "Second reason"),
+                     "none": {"name": "a"}}
+    with engine.connect() as connection:
+        kept = connection.exec_driver_sql("SELECT operation_id FROM operations WHERE response LIKE '%name%'").scalars().all()
+    assert kept == ["none"]
+
+
 def test_the_record_in_the_url_is_part_of_the_request(platform):  # noqa: F811
     alice = platform.register()
     first, second = (fixtures.recipe(alice, key, {"title": key}) for key in ("one", "two"))
@@ -55,11 +93,10 @@ def test_the_record_in_the_url_is_part_of_the_request(platform):  # noqa: F811
 def test_a_save_inside_another_write_has_no_receipt_of_its_own(platform, route):  # noqa: F811
     alice = platform.register()
     recipe = fixtures.recipe(alice)
-    before = receipts(platform)
     body = {"operation_id": "outer", "base_revision": recipe["revision_id"], "revision_id": recipe["revision_id"]}
     done = alice.post(f"/api/recipes/{recipe['id']}/{route}", json=body)
     assert done.is_success, done.text
-    assert receipts(platform) == before
+    assert receipts(platform) == ["create", "outer"]
     with platform.app.state.engine.connect() as db:
         events = db.exec_driver_sql("SELECT event_key FROM observations WHERE operation_id = 'outer'").scalars().all()
         assert {"recipe.saved", f"recipe.{route}"} <= set(events)

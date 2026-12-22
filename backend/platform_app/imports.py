@@ -12,7 +12,7 @@ from pydantic import Field
 from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
-from platform_app import components as component_links
+from platform_app import components as component_links, operations
 from platform_app.observations import Observation, record
 from platform_app.stages import queue_new_import, stop_import
 from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, uid, write_recipe
@@ -55,33 +55,29 @@ def origin_url(value):
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
 
 
-def operation(engine, actor, key, payload, action):
+def operation(engine, actor, key, action, data, change):
+    """Keep only what names the result. A retry rebuilds its reply from the import as it is now."""
+    valid_key(key)
+
+    def kept(connection):
+        result = change(connection)
+        return {k: result[k] for k in ("id", "revision", "state", "recipe_id", "outcome") if k in result}
+    # The reply drops a removed recipe by itself, so nothing needs erasing.
+    return operations.run(engine, actor, key, action, data, kept, about=[],
+                          rebuild=lambda connection, receipt: _reply(connection, actor, receipt))
+
+
+def valid_key(key):
     if not key or len(key) > 128:
         raise HTTPException(422, "A valid operation key is required")
-    fingerprint = hashlib.sha256(encode(payload).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        if one(connection, "SELECT 1 FROM operations WHERE actor_id = :actor AND operation_id = :key",
-               actor=actor["id"], key=key):
-            raise HTTPException(409, "Operation key was used for different input")
-        prior = one(connection, """SELECT payload_hash, response FROM import_operations
-            WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
-        if prior:
-            if prior["payload_hash"] != fingerprint:
-                raise HTTPException(409, "Operation key was used for different input")
-            receipt = json.loads(prior["response"])
-            current = read_import(connection, actor, receipt["id"])
-            snapshot = one(connection, """SELECT document FROM import_drafts
-                WHERE id = :revision AND import_id = :id""",
-                revision=receipt["revision"], id=receipt["id"])
-            if current["recipe_removed"] and receipt["state"] == "approved":
-                receipt["recipe_id"] = None
-            return {**current, **receipt, "document": json.loads(snapshot["document"])}
-        result = action(connection)
-        execute(connection, """INSERT INTO import_operations VALUES (:actor, :key, :hash, :response)""",
-                actor=actor["id"], key=key, hash=fingerprint,
-                response=encode({k: result[k] for k in ("id", "revision", "state", "recipe_id", "outcome")
-                                 if k in result}))
-        return result
+
+
+def _reply(connection, actor, receipt):
+    current = read_import(connection, actor, receipt["id"])
+    snapshot = one(connection, "SELECT document FROM import_drafts WHERE id = :revision AND import_id = :id",
+                   revision=receipt["revision"], id=receipt["id"])
+    gone = {"recipe_id": None} if current["recipe_removed"] and receipt["state"] == "approved" else {}
+    return {**current, **receipt, **gone, "document": json.loads(snapshot["document"])}
 
 
 def read_import(connection, actor, import_id):
@@ -241,7 +237,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
                 alternatives=["existing", "recheck", "copy"], result=decision, choice="deliberate"))
         queue_new_import(connection, actor, import_id, inference)
         return read_import(connection, actor, import_id)
-    return operation(engine, actor, key, identity or ["capture", digest, media_type, method, origin], action)
+    return operation(engine, actor, key, "import.capture", identity or [digest, media_type, method, origin], action)
 
 
 def review(engine, actor, import_id, payload, kind):
@@ -286,8 +282,8 @@ def review(engine, actor, import_id, payload, kind):
                 action="import.rejected", source=import_id, revision=payload.revision,
                 result="rejected", choice="deliberate"))
         return read_import(connection, actor, import_id)
-    return operation(engine, actor, payload.operation_id,
-                     [kind, import_id, payload.model_dump(exclude={"operation_id"})], action)
+    return operation(engine, actor, payload.operation_id, "import." + kind,
+                     operations.sent(payload, import_id=import_id), action)
 
 
 def list_imports(connection, actor):
@@ -310,16 +306,9 @@ def delete_import(engine, actor, import_id, key):
 
     Never deletes approved recipes, immutable recipe revisions, or prior observations.
     """
-    if not key or len(key) > 128:
-        raise HTTPException(422, "A valid operation key is required")
-    fingerprint = hashlib.sha256(encode(["delete_import", import_id]).encode()).hexdigest()
-    with write_transaction(engine) as connection:
-        prior = one(connection, """SELECT payload_hash, response FROM import_operations
-            WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
-        if prior:
-            if prior["payload_hash"] != fingerprint:
-                raise HTTPException(409, "Operation key was used for different input")
-            return json.loads(prior["response"])
+    valid_key(key)
+
+    def change(connection):
         row = one(connection, """SELECT i.id, i.source_id, s.digest
             FROM imports i JOIN import_sources s ON s.id = i.source_id
             WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
@@ -354,15 +343,14 @@ def delete_import(engine, actor, import_id, key):
             action="import.deleted", source=import_id, revision=None,
             result="deleted_blob" if blob_deleted else "retained_shared_blob", choice="deliberate",
         ))
-        result = {
+        return {
             "deleted_import_id": import_id,
             "source_deleted": source_deleted,
             "blob_deleted": blob_deleted,
             "remaining_blob_references": remaining_blob_refs,
         }
-        execute(connection, """INSERT INTO import_operations VALUES (:actor, :key, :hash, :response)""",
-            actor=actor["id"], key=key, hash=fingerprint, response=encode(result))
-        return result
+
+    return operations.run(engine, actor, key, "import.delete", {"import_id": import_id}, change, about=[])
 
 
 
@@ -392,8 +380,8 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
         new_id, _, _ = add_import(connection, actor, source["source_id"], document, selected)
         queue_new_import(connection, actor, new_id, inference)
         return read_import(connection, actor, new_id)
-    receipt = operation(engine, actor, payload.operation_id,
-                        ["candidate", import_id, payload.revision, payload.index], action)
+    receipt = operation(engine, actor, payload.operation_id, "import.candidate",
+                        operations.sent(payload, import_id=import_id), action)
     with engine.connect() as connection:
         return read_import(connection, actor, receipt["id"])
 
@@ -430,28 +418,14 @@ def existing_url_matches(engine, actor, url):
 
 
 def url_receipt(engine, actor, key, identity):
-    if not key or len(key) > 128:
-        raise HTTPException(422, "A valid operation key is required")
-    fingerprint = hashlib.sha256(encode(identity).encode()).hexdigest()
     with engine.connect() as connection:
-        prior = one(connection, """SELECT payload_hash, response FROM import_operations
-            WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key)
-        if not prior:
-            return None
-        if prior["payload_hash"] != fingerprint:
-            raise HTTPException(409, "Operation key was used for different input")
-        receipt = json.loads(prior["response"])
-        current = read_import(connection, actor, receipt["id"])
-        snapshot = one(connection, """SELECT document FROM import_drafts
-            WHERE id = :revision AND import_id = :id""", revision=receipt["revision"], id=receipt["id"])
-        return {**current, **receipt, "document": json.loads(snapshot["document"])}
-
+        receipt = operations.prior(connection, actor, key, "import.capture", identity)
+        return None if receipt is None else _reply(connection, actor, receipt)
 
 
 def record_url_failure(engine, actor, key, url, reason):
     with write_transaction(engine) as connection:
-        if one(connection, """SELECT operation_id FROM import_operations
-            WHERE actor_id = :actor AND operation_id = :key""", actor=actor["id"], key=key):
+        if operations.used(connection, actor, key):
             return
         prior = one(connection, """SELECT id FROM observations WHERE actor_id = :actor
             AND operation_id = :key AND event_key = 'import.url_failed'""", actor=actor["id"], key=key)

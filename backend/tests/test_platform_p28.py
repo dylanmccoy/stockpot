@@ -331,7 +331,7 @@ def test_malformed_rejection_preserves_corrections_and_retry_succeeds(client, ap
     ).json()["valid"] is True
     with write_transaction(app.state.engine) as conn:
         conn.execute(
-            text("INSERT INTO operations VALUES (:actor, 'app-after-rej:save', 'h', '{}')"),
+            text("INSERT INTO operations VALUES (:actor, 'app-after-rej:save', 'h', '{}', '[]')"),
             {"actor": conn.execute(text("SELECT id FROM users WHERE username = 'alice'")).scalar_one()},
         )
     assert client.post(

@@ -2,7 +2,8 @@
 
 A route that takes `operation_id` needs a sample below. From it the test requires that a
 retry returns the first response and writes nothing, that reusing the key with any other
-input is refused, that a key reserved for the server is refused, and that signed-out and other-household callers change nothing. Any other
+input is refused, that a key reserved for the server is refused,
+that the stored reply lists each recipe it names, and that signed-out and other-household callers change nothing. Any other
 write route is listed in `UNKEYED` with the reason it needs no key.
 """
 from contextlib import closing
@@ -51,9 +52,8 @@ UNKEYED = {
     "POST /api/image-sources": "the key is the X-Operation-Key header, covered by E03B1",
     "DELETE /api/imports/{import_id}": "the key is the X-Operation-Key header, covered by P02",
 }
-# These still keep their own receipts, so they take any key until they move to `operations.run`.
-OWN_RECEIPTS = ("/api/catalog", "/api/stock", "/api/groceries", "/api/learning", "/api/imports",
-                "/api/recipes/{recipe_id}/refresh", "/api/recipes/{recipe_id}/cook-plan/groceries", "/api/preferences/trusted-estimates")
+# Their replies name a recipe by id only, and still replay after it is removed.
+ID_ONLY = ("/api/imports", "/api/meals")
 SAMPLES = {}
 # Imports queue a check only with a provider. The worker calls it, so nothing listens here.
 PROVIDER = Provider("http://127.0.0.1:9")
@@ -727,6 +727,15 @@ class Installed:
             return {name: sorted(map(repr, db.exec_driver_sql(f'SELECT * FROM "{name}"').all())) for name in names}
 
 
+    def unlisted_recipes(self, key):
+        """Recipes a stored reply names without being erased when they are removed."""
+        with self.app.state.engine.connect() as db:
+            recipes = db.exec_driver_sql("SELECT id FROM recipes").scalars().all()
+            stored = db.exec_driver_sql("SELECT response, about FROM operations WHERE operation_id = ?", (key,)).all()
+        return [identity for response, about in stored for identity in recipes
+                if identity in response and identity not in json.loads(about)]
+
+
 @pytest.fixture
 def installed(tmp_path, signed_up, monkeypatch):
     template, alice, bob = signed_up
@@ -805,15 +814,16 @@ def test_retryable_write_contract(installed, spec, route):
         assert installed.bob.request(method, url, json=body).status_code == 404
     assert installed.dump() == start
 
-    if not path.startswith(OWN_RECEIPTS):
-        reserved = installed.alice.request(method, url, json={**body, "operation_id": "internal:key"})
-        assert (reserved.status_code, reserved.json()) == (422, {"detail": "Reserved operation key"})
-        assert installed.dump() == start
+    reserved = installed.alice.request(method, url, json={**body, "operation_id": "internal:key"})
+    assert (reserved.status_code, reserved.json()) == (422, {"detail": "Reserved operation key"})
+    assert installed.dump() == start
 
     first = installed.alice.request(method, url, json=body)
     assert first.is_success, first.text
     saved = installed.dump()
     assert saved != start
+    unlisted = installed.unlisted_recipes("key")
+    assert not unlisted or path.startswith(ID_ONLY), "List every recipe the reply names in `about`"
 
     retry = installed.alice.request(method, url, json=body)
     assert (retry.status_code, retry.json()) == (first.status_code, first.json())

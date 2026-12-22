@@ -156,7 +156,8 @@ def save_evidence(engine, actor, payload):
             result=identity, choice="deliberate"))
         return result
 
-    return operations.run(engine, actor, payload.operation_id, "measurement.evidence", operations.sent(payload), mutate)
+    return operations.run(engine, actor, payload.operation_id, "measurement.evidence", operations.sent(payload), mutate,
+                          about=[])
 
 
 def multiply(amount, factor, estimated=False):
@@ -480,4 +481,5 @@ def save_accounting(engine, actor, payload):
                 "state": payload.state, "basis": payload.basis}))
         return data
 
-    return operations.run(engine, actor, payload.operation_id, "measurement.accounting", operations.sent(payload), mutate)
+    return operations.run(engine, actor, payload.operation_id, "measurement.accounting", operations.sent(payload), mutate,
+                          about=[])

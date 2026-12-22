@@ -106,7 +106,6 @@ and phase rules for this initiative. Use isolated fixtures and leave v1 data alo
 | `engineering-recipes-and-meals` | source requirements — read only the sections a platform ticket links |
 | `post-v1-route` | active — ongoing research/backlog (wayfinder map) |
 | `design-review` | active — 23 fix tickets from the 2026-09-26 seam + cross-seam design review |
-| `operation-receipts` | active — one module for operation receipts in the platform backend, in two refactor PRs |
 
 `backend-v1` and `private-household-deployment` shipped. Open them only when code
 or a v1 map cites a section. Finished planning docs removed in December 2026 are in

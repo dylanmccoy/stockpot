@@ -372,7 +372,8 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
 def save_recipe(engine, actor, payload, recipe_id=None):
     return operations.run(engine, actor, payload.operation_id, "recipe.save",
                           operations.sent(payload, recipe_id=recipe_id),
-                          lambda connection: write_recipe(connection, actor, payload, recipe_id))
+                          lambda connection: write_recipe(connection, actor, payload, recipe_id),
+                          about=lambda reply: [reply["id"]])
 
 
 def write_recipe(connection, actor, payload, recipe_id=None, *, restore_revision=None, copied=False):

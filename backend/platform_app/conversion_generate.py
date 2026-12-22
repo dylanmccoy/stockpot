@@ -156,7 +156,8 @@ def request(engine, actor, conversion_id, payload, provider):
         return conversion.read(connection, actor, conversion_id)
 
     return operations.run(engine, actor, payload.operation_id, "conversion.generate",
-                          operations.sent(payload, conversion_id=conversion_id), action)
+                          operations.sent(payload, conversion_id=conversion_id), action,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def _enqueue(connection, actor, row, source, job):
@@ -198,7 +199,8 @@ def cancel(engine, actor, conversion_id, payload):
         return conversion.read(connection, actor, conversion_id)
 
     return operations.run(engine, actor, payload.operation_id, "conversion.generate.cancel",
-                          operations.sent(payload, conversion_id=conversion_id), action)
+                          operations.sent(payload, conversion_id=conversion_id), action,
+                          about=lambda reply: [reply["recipe_id"]])
 
 
 def local(engine, actor, conversion_id, provider):

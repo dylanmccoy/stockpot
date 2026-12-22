@@ -299,7 +299,8 @@ def promote(engine, actor, recipe_id, payload):
                 "use_ids": [use["id"] for use in saved["document"]["components"][-len(uses):]]}
 
     return operations.run(engine, actor, payload.operation_id, "promote_group",
-                          operations.sent(payload, recipe_id=recipe_id), mutate)
+                          operations.sent(payload, recipe_id=recipe_id), mutate,
+                          about=lambda reply: [recipe_id, reply["child_id"]])
 
 
 def install(app, authenticate, engine):
