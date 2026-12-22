@@ -367,7 +367,12 @@ def summarize(statuses):
     return "ready"
 
 
-def check(c, actor, document, plan):
+def check(c, actor, document, plan, reserved=None, purchases=()):
+    """Allocate stock to the plan's lines.
+
+    `reserved` is what linked uses already take from each balance, and `purchases`
+    are the prepared portions the plan buys.
+    """
     from platform_app.cook_plan import scale_choice
     foods, relations, balances = snapshot(c, actor["household_id"])
     modes = {}
@@ -402,6 +407,8 @@ def check(c, actor, document, plan):
                                             convention, evidence, c, actor["household_id"],
                                             selected.get("measurement_context", ""), tracking)
             for option in options_for_choice:
+                for resource in option.get("resources", []):
+                    resource["capacity"] -= min(resource["capacity"], (reserved or {}).get(resource["key"], F(0)))
                 option = {**option, "choice_id": ch["id"]}
                 if not req["included"]:
                     option = {**option, "status": "omitted"}
@@ -472,7 +479,7 @@ def check(c, actor, document, plan):
             row["package_size"] = str(option["package_size"])
         rows[i] = row
     ordered_rows = [rows[i] for i in range(len(items))]
-    suggestions = grocery_suggestions(ordered_rows, plan["unresolved"], purchase_defaults)
+    suggestions = grocery_suggestions([*ordered_rows, *purchases], plan["unresolved"], purchase_defaults)
     def readiness_status(row):
         if row.get("quantity_unverified") or (row.get("estimated") and row["status"] == "sufficient"):
             return "unknown"
@@ -481,6 +488,7 @@ def check(c, actor, document, plan):
     optional = [readiness_status(r) for r in ordered_rows if r["included"] and r["optional"]]
     for line in plan["unresolved"]:
         (optional if line.get("optional") else required).append("unknown")
+    required += ["short"] * len(purchases)
     return choices, {"required": summarize(required), "optional": summarize(optional), "rows": ordered_rows,
                      "suggestions": suggestions, "search_limited": bool(limited)}
 

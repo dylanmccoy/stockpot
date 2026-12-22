@@ -43,6 +43,8 @@ const KIND_TEXT: Record<Kind, string> = {
   rest: "Rest",
   finish: "Finish",
 };
+/** What paper says for an allocation with no known amount. */
+export const UNRESOLVED = "Amount unresolved";
 const DURATION =
   /\d\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)\b|overnight/i;
 
@@ -115,6 +117,10 @@ export type EngineeringReadingProps = {
   collapsed?: ReadonlySet<string>;
   onToggleGroup?: (groupId: string) => void;
   quantityControl?: (line: Line, index: number) => ReactNode;
+  /** Paper has no controls, and the sheet prints full steps once, below. */
+  print?: boolean;
+  /** The stage columns to show, for a table split across pages. */
+  columns?: number[];
 };
 
 const ingredientSelector = (id: string) =>
@@ -127,6 +133,30 @@ const referenceSelector = (
     `${selection.source}:${selection.id}:${selection.actionId}:${selection.position}`,
   )}"]`;
 
+/** The labels that follow an ingredient line. */
+export function LineTags({ line }: { line: Line }) {
+  const changed =
+    line.interpretation?.source_text &&
+    line.interpretation.source_text !== line.text;
+  return (
+    <>
+      {line.optional && <span className="optional-tag"> (optional)</span>}
+      {(line.interpretation?.needs_review || changed) && (
+        <span className="unresolved-tag"> (interpretation needs review)</span>
+      )}
+      {!!line.interpretation?.unresolved.length && (
+        <span className="unresolved-tag"> (partial interpretation)</span>
+      )}
+      {line.unresolved && (
+        <span className="unresolved-tag">
+          {" "}
+          (unresolved — excluded from calculations)
+        </span>
+      )}
+    </>
+  );
+}
+
 export function useEngineeringRenderer(props: EngineeringReadingProps) {
   const {
     document: doc,
@@ -138,7 +168,9 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     collapsed,
     onToggleGroup,
     quantityControl,
+    print,
   } = props;
+  const unknown = print ? UNRESOLVED : "amount unknown";
   const graph: Engineering | undefined = doc.engineering ?? undefined;
   const pendingFocus = useRef<string | null>(null);
 
@@ -265,7 +297,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       if (input.fraction !== undefined) return input.fraction + " of total";
     }
     // Using a whole intermediate result is not an unknown allocation.
-    return input.source === "ingredient" ? "amount unknown" : null;
+    return input.source === "ingredient" ? unknown : null;
   }
 
   /** The reserve's amount at a source or use, falling back to the output's own quantity. */
@@ -275,7 +307,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     position: number,
   ): string | null {
     const shown = amount(action, input, position);
-    if (shown && shown !== "amount unknown") return shown;
+    if (shown && shown !== unknown) return shown;
     const unit =
       input.source === "ingredient"
         ? graph!.totals.find((t) => t.ingredient_id === input.source_id)?.unit
@@ -363,6 +395,12 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           : (ingredients.find((l) => l.id === link.sourceId)?.text ??
             "ingredient");
     const current = referenceSelected(link, use);
+    if (print)
+      return (
+        <span key={`${from}:${link.reference}:${use.actionId}:${use.position}`}>
+          [{link.reference}] {from === "source" ? "to" : "from"} {other}
+        </span>
+      );
     return (
       <button
         key={`${from}:${link.reference}:${use.actionId}:${use.position}`}
@@ -477,16 +515,18 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           )}
           {link &&
             referenceUseButton(link, { actionId: action.id, position }, "use")}
-          <button
-            type="button"
-            aria-pressed={
-              selection?.kind === "ingredient" && selection.id === line.id
-            }
-            aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})${vertical ? " from " + action.label : ""}`}
-            onClick={() => traceFromAction(line.id!)}
-          >
-            Trace
-          </button>
+          {!print && (
+            <button
+              type="button"
+              aria-pressed={
+                selection?.kind === "ingredient" && selection.id === line.id
+              }
+              aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})${vertical ? " from " + action.label : ""}`}
+              onClick={() => traceFromAction(line.id!)}
+            >
+              Trace
+            </button>
+          )}
         </p>,
       ];
     });
@@ -548,10 +588,12 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         )}
         {inputLines}
         {outputLines}
-        <details>
-          <summary>Full step</summary>
-          <p>{stepText(action.step_id)}</p>
-        </details>
+        {!print && (
+          <details>
+            <summary>Full step</summary>
+            <p>{stepText(action.step_id)}</p>
+          </details>
+        )}
       </article>
     );
   };
@@ -663,18 +705,23 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     return (
       <>
         <strong data-omitted={wholeLine || undefined}>
-          <button
-            type="button"
-            data-ingredient-control={line.id}
-            aria-pressed={
-              selection?.kind === "ingredient" && selection.id === line.id
-            }
-            aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})`}
-            onClick={() => selectIngredient(line.id!)}
-          >
-            {line.text}
-          </button>
+          {print ? (
+            line.text
+          ) : (
+            <button
+              type="button"
+              data-ingredient-control={line.id}
+              aria-pressed={
+                selection?.kind === "ingredient" && selection.id === line.id
+              }
+              aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})`}
+              onClick={() => selectIngredient(line.id!)}
+            >
+              {line.text}
+            </button>
+          )}
         </strong>
+        {print && <LineTags line={line} />}
         {changes.map((change) => (
           <span key={change.text} className="plan-note">
             {"Plan: " + change.text}
@@ -708,6 +755,9 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     renderAction,
     renderIngredientHeader,
     renderLoose,
+    amount,
+    reserveAmount,
+    links,
     lineText,
     labelOf,
     traced,
@@ -722,7 +772,8 @@ export function EngineeringTable(props: EngineeringReadingProps) {
   const graph = r.graph;
   if (!graph?.complete || !r.layout) return null;
   const layout = r.layout;
-  const columns = Array.from({ length: layout.columns }, (_, c) => c);
+  const columns =
+    props.columns ?? Array.from({ length: layout.columns }, (_, c) => c);
   const renderCell = (row: number, column: number) => {
     const span = layout.actions.find(
       (s) => s.column === column && s.row <= row && row < s.row + s.span,
@@ -831,7 +882,7 @@ export function EngineeringTable(props: EngineeringReadingProps) {
           </tbody>
         </table>
       </div>
-      {r.renderLoose()}
+      {!props.print && r.renderLoose()}
     </section>
   );
 }

@@ -156,6 +156,19 @@ relationship, then saves `selection_evidence` on a new revision. Purge forgets t
 proposals and their job text. Routes and states are in the
 [ticket](tickets/P22A2.md#routes).
 
+**Measurement reviews.** [P22B](tickets/P22B.md) adds task `measurement-spans` to
+`food_proposals`, with no requirement or choice and one open review per line.
+The frozen input is the raw line, the import conflict and the source family.
+The answer names spans by code-point offsets.
+[span_resolution.py](../../backend/platform_app/span_resolution.py) checks every
+span and claim against the frozen line. A term retry is a new owner input version,
+and the view folds the completed jobs. Approving saves only what the ingredient
+parser reads from the chosen parts. `challenge_candidates` in
+[span_resolution_schema.py](../../backend/platform_app/span_resolution_schema.py)
+keeps one unverified record of unfamiliar wording per household, proposal,
+occurrence and proposal digest. It is inserted with the job result and removed
+by purge. Routes are in the [ticket](tickets/P22B.md#routes).
+
 **Reader and cook.** GET/PUT `/api/preferences/recipe-view` uses a private
 user default (`format`, initially traditional at `version` 0). For a recipe,
 GET returns nullable `recipe_override` and the resulting `effective` format.
@@ -183,7 +196,7 @@ exists. The owner must authorize the actor via its own record and verify the
 current version before publishing. An ID in payload text grants no access.
 Import stages still use `external_id`. [Owner work](../../backend/platform_app/owner_work.py)
 dispatches owned jobs in turn with imports. Each owner kind registers one handler
-with its tasks and `load`, `validate` and `apply`. [P22A2](tickets/P22A2.md) registers `food_proposal` with task `food-rank`.
+with its tasks and `load`, `validate` and `apply`. `food_proposal` has tasks `food-rank` ([P22A2](tickets/P22A2.md)) and `measurement-spans` ([P22B](tickets/P22B.md)).
 
 Same key and frozen text replay the row. Different bytes under that key or a
 second digest at the same owner version conflict. Commit the 120-second claim
