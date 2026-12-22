@@ -179,8 +179,9 @@ def _amount(wording):
 
 
 def _unit(wording):
-    choice = _read(f"1 {wording} ingredient")
-    if not _plain(choice) or choice.size or choice.preparation or not choice.amount.unit:
+    # A counted unit has to agree with its number, so "sprigs" needs more than one.
+    choice = next((found for number in (1, 2) if _plain(found := _read(f"{number} {wording} ingredient"))), None)
+    if not choice or choice.size or choice.preparation or not choice.amount.unit:
         return None
     info = unit_info(choice.amount.unit, "us_customary")
     return info[0] if info else choice.amount.unit

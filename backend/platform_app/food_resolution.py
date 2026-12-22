@@ -18,7 +18,8 @@ from pydantic import Field, field_validator
 from platform_app import catalog, owned_jobs, owner_work, span_resolution
 from platform_app.catalog_values import key
 from platform_app.database import one, read_transaction
-from platform_app.ingredient_parser import DESCRIPTIONS, UNITS, VERSION as PARSER_VERSION, interpret
+from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, UNITS, VERSION as PARSER_VERSION, WORDS,
+                                            interpret)
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
     promote_group_labels, read_recipe, run_operation, uid)
@@ -32,8 +33,9 @@ ANSWER_LIMIT = 100
 LIST_LIMIT = 50
 LIVE = ("queued", "sending", "submitted")
 # Wording that states an amount the parser did not read, as in "two eggs" or "a handful of parsley".
-NUMBER_WORDS = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter"
+NUMBER_WORDS = "|".join([*WORDS, "half", "quarter"])
 MEASURES = "|".join(sorted(UNITS))
+HOLDERS = {*COUNTED, *COUNTED.values()}
 SAYS_AMOUNT = re.compile(
     rf"\d|(?<!\w)(?:{NUMBER_WORDS}|couple|few|several|{MEASURES})(?!\w)|^an?(?!\w)|(?<!\w)(?:of|an?)$")
 # A second amount after the one the parser read, as in "1 lb 2 oz". One after a slash restates the first.
@@ -307,7 +309,9 @@ def _unread_amount(foods, frozen, position):
         return None
     words = foods.unread(frozen["wanted"])
     if amount["kind"] != "measured":
-        return words if SAYS_AMOUNT.search(words) else None
+        first = next((word for word in key(frozen["wanted"]).split() if word not in DESCRIPTIONS), None)
+        # "Sprig thyme" states an amount. "Cinnamon sticks" names what the food is.
+        return words if SAYS_AMOUNT.search(words) or words and first in HOLDERS else None
     if amount.get("unit") and (not SECOND_AMOUNT.match(words) or amount["unit"] in SIZED and words[0].isdigit()):
         return None
     if not words:

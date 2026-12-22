@@ -8,10 +8,10 @@ import {
   LineTags,
   useEngineeringRenderer,
   type PlanNote,
-  toNumber,
   type ScaledInput,
   UNRESOLVED,
 } from "./EngineeringTable";
+import { toNumber } from "./readableAmount";
 import { planNotes } from "./planNotes";
 import type { CookPlanView } from "./RecipeFormat";
 import "./RecipePrintSheet.css";

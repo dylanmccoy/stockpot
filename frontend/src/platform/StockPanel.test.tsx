@@ -298,3 +298,29 @@ test("an unanswered change repeats and an ended session signs out", async () => 
   const [first, second] = sent(calls, CHANGE);
   expect(second.body).toEqual(first.body);
 });
+
+test("removing the amount shown removes the exact balance", async () => {
+  const user = userEvent.setup();
+  const pound = {
+    ...butter,
+    balances: [{ ...butter.balances[0], value: "45359237/100000" }],
+  };
+  const calls = serve({
+    [AVAILABLE]: [pound],
+    [HISTORY]: [],
+    [CHANGE]: { id: "change" },
+  });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /^Butter/ }));
+  await user.click(await screen.findByRole("button", { name: /^Edit 454 g/ }));
+  const remove = async (amount: string) => {
+    await user.selectOptions(screen.getByLabelText("Change type"), "remove");
+    await user.type(screen.getByLabelText("Quantity"), amount);
+    await user.type(screen.getByLabelText("Reason"), "Used");
+    await user.click(screen.getByRole("button", { name: "Save stock change" }));
+    await screen.findByText("Stock change saved.");
+    return sent(calls, CHANGE).pop()!.body;
+  };
+  expect(await remove("454")).toMatchObject({ amount: "45359237/100000" });
+  expect(await remove("400")).toMatchObject({ amount: "400" });
+});

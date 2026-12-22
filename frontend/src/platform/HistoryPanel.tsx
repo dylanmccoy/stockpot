@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Recipe } from "./api";
+import { typedAmount } from "./readableAmount";
 import { yieldText } from "./ComponentLinks";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
@@ -37,6 +38,18 @@ type Dependencies = {
   dependent_prompt_exchanges: Array<{ id: string; state: string }>;
   confirmation: string;
 };
+
+/** The number in an amount, or undefined for wording such as "to taste". */
+function measured(amount: {
+  value?: string | null;
+  min?: string | null;
+  max?: string | null;
+}) {
+  if (amount.value) return typedAmount(amount.value);
+  return amount.min
+    ? typedAmount(amount.min) + "–" + typedAmount(amount.max ?? "")
+    : undefined;
+}
 
 export function HistoryPanel({
   recipe,
@@ -125,16 +138,10 @@ export function HistoryPanel({
             .map((c) =>
               [
                 c.amount.sum
-                  ?.map((t) =>
-                    [t.value ?? t.min + "–" + t.max, t.unit]
-                      .filter(Boolean)
-                      .join(" "),
-                  )
+                  ?.map((t) => [measured(t), t.unit].filter(Boolean).join(" "))
                   .join(" + ") ??
-                  c.amount.value ??
-                  (c.amount.min
-                    ? c.amount.min + "–" + c.amount.max
-                    : c.amount.kind),
+                  measured(c.amount) ??
+                  c.amount.kind,
                 c.amount.unit,
                 c.food,
               ]
@@ -161,7 +168,7 @@ export function HistoryPanel({
         yield?: { amount: string; unit: string };
       };
       return entry.amount
-        ? entry.amount + " " + entry.unit + " of " + entry.label
+        ? typedAmount(entry.amount) + " " + entry.unit + " of " + entry.label
         : entry.label + " — " + yieldText(entry);
     }
     if (value && typeof value === "object" && "title" in value)

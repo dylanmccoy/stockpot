@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { typedAmount } from "./readableAmount";
 import {
   request,
   RequestError,
@@ -419,8 +420,8 @@ export function PromoteGroup({
           )}
           {Object.entries(repairs.actions).map(([id, measure]) => (
             <p key={id}>
-              {actionLabel(id)} takes {measure.amount} {measure.unit} of the
-              promoted output.{" "}
+              {actionLabel(id)} takes {typedAmount(measure.amount)}{" "}
+              {measure.unit} of the promoted output.{" "}
               <button
                 type="button"
                 onClick={() => {
@@ -548,7 +549,7 @@ export function PromoteGroup({
                       {use.action_id
                         ? actionLabel(use.action_id) + " takes "
                         : "Takes "}
-                      {use.amount} {use.unit} of {use.label} from{" "}
+                      {typedAmount(use.amount)} {use.unit} of {use.label} from{" "}
                       {current.result.child_document.title}
                     </p>
                   ))}

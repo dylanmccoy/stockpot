@@ -1,4 +1,8 @@
-import { toNumber } from "./EngineeringTable";
+/** Parse the server's exact fractions, for example "1/2". */
+export function toNumber(raw: string): number {
+  const [n, d] = raw.split("/");
+  return d ? Number(n) / Number(d) : Number(n);
+}
 
 /**
  * Round an exact stock amount for reading, such as "473176473/1000000" to
@@ -23,4 +27,64 @@ export function exact(
   unit?: string | null,
 ): string {
   return raw && shown.trim() === readable(raw, unit) ? raw : shown;
+}
+
+const METRIC =
+  /^(g|kg|mg|ml|l|grams?|kilograms?|millilit(er|re)s?|lit(er|re)s?)$/i;
+
+/**
+ * A recipe amount written as a fraction. "1/3" and "4/3 cup" read well as they
+ * are. "100/3 g" and "59147/250" do not.
+ */
+export function readableFraction(raw: string, unit = ""): string {
+  const [n, d] = raw.split("/");
+  if (!d || n === "1" || (Number(d) <= 16 && !METRIC.test(unit))) return raw;
+  return readable(raw, "g");
+}
+
+/**
+ * Round an amount the server wrote out, such as "59147/250–100 ml + 1/2 tsp".
+ * Only the number that starts each term is an amount. A size can follow it, as
+ * in "3/2 16/20 bag".
+ */
+export function readableText(amount: string): string {
+  return amount
+    .split(" + ")
+    .map((term) =>
+      term.replace(
+        /^((?:about |approximately )?)([\d./]+)(?:–([\d./]+))?(?= ([a-z]*)|$)/i,
+        (_, about: string, low: string, high?: string, unit?: string) =>
+          about +
+          [low, high]
+            .filter((n) => n !== undefined)
+            .map((n) => readableFraction(n!, unit))
+            .join("–"),
+      ),
+    )
+    .join(" + ");
+}
+
+/** Round the amount that ends a plan adjustment, such as "Use 16/20 shrimp · 500/3 g". */
+export function readableAdjustment(text: string): string {
+  const [, use, amount] = /^(Use .* · )(.*)$/.exec(text) ?? [];
+  return use ? use + readableText(amount) : text;
+}
+
+/** Round the amounts in a requirement detail. The author's own size and form wording stays. */
+export function readableDetail(text: string): string {
+  if (/^(size|form constraint|basis):/.test(text)) return text;
+  return text.replace(
+    /^(Additional |[^:]+: )(.*?)(?= · | for |$)/,
+    (_, label: string, amounts: string) =>
+      label + amounts.split(" × ").map(readableText).join(" × "),
+  );
+}
+
+/** The exact decimal behind an amount someone typed, such as "59147/250". Fractions up to sixteenths stay. */
+export function typedAmount(raw: string): string {
+  const over = Number(raw.split("/")[1]);
+  const value = toNumber(raw);
+  return over > 16 && 1e6 % over === 0 && value < 1e9
+    ? String(Number(value.toFixed(6)))
+    : raw;
 }

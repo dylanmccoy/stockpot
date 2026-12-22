@@ -1,10 +1,6 @@
+import { readableText, toNumber } from "./readableAmount";
 import type { Recipe } from "./api";
-import {
-  formatAmount,
-  sumAmounts,
-  toNumber,
-  type PlanNote,
-} from "./EngineeringTable";
+import { formatAmount, sumAmounts, type PlanNote } from "./EngineeringTable";
 import type { CookPlanView } from "./RecipeFormat";
 
 /** What the reader's plan changes, by ingredient line. Unchanged lines have no entry. */
@@ -33,7 +29,7 @@ export function planNotes(recipe: Recipe, plan: CookPlanView) {
       add(req.line_id, {
         text:
           (req.estimated ? "Approximately " : "") +
-          req.display +
+          readableText(req.display) +
           " " +
           req.food +
           (substitute ? " (substitute)" : ""),
@@ -53,14 +49,9 @@ export function planNotes(recipe: Recipe, plan: CookPlanView) {
       parts.length &&
       parts.every((i) => i.resolved_quantity !== null)
     ) {
-      const amount = formatAmount(
-        sumAmounts(parts.map((i) => i.resolved_quantity!)),
-        total.unit,
-      );
-      if (
-        toNumber(scale) !== 1 ||
-        amount !== formatAmount(total.quantity, total.unit)
-      ) {
+      const sum = sumAmounts(parts.map((i) => i.resolved_quantity!));
+      const amount = formatAmount(sum, total.unit);
+      if (toNumber(scale) !== 1 || sum !== sumAmounts([total.quantity])) {
         add(line.id, { text: amount, factor: "1" });
       }
     } else if (toNumber(scale) !== 1) {

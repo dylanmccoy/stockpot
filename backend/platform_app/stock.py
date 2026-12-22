@@ -186,8 +186,9 @@ def change(c, actor, p):
         quantity, _ = canonical(p.amount, p.unit)
         current = Fraction(before)
         value = quantity if p.action == "recalibrate" else current + (quantity if p.action == "add" else -quantity)
-        if value < 0:
-            raise HTTPException(409, "Removal exceeds available stock")
+        if value < 0 and not (row and row["stale"]):  # An uncounted balance is refused below.
+            # The version matched, so reloading cannot help.
+            raise HTTPException(422, "Removal exceeds available stock")
         after = str(value)
         estimated = p.estimated if p.action == "recalibrate" else before_est or p.estimated
     if row and row["stale"] and p.action != "recalibrate":
