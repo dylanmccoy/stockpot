@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ConversionReview, type Conversion } from "./ConversionReview";
+import { ConversionReview, putBack, type Conflict, type Conversion } from "./ConversionReview";
 import type * as api from "./api";
 import { RequestError, request, type Document, type Recipe } from "./api";
 import { clearPrivateDrafts } from "./draftStorage";
@@ -29,12 +29,15 @@ const conversion: Conversion = { id: "c", recipe_id: "r", state: "review", versi
   passages: [] };
 
 function serve(handlers: Record<string, (body?: unknown) => unknown>) {
+  const all: typeof handlers = { ...exchanges, ...handlers };
   vi.mocked(request).mockImplementation((async (path: string, method = "GET", body?: unknown) => {
-    const handler = handlers[method + " " + path];
+    const handler = all[method + " " + path];
     if (!handler) throw new Error("Unexpected request " + method + " " + path);
     return handler(body);
   }) as typeof request);
 }
+// No prompt has been exported unless a test says so.
+const exchanges = { "GET /recipes/r/prompt-exchanges": () => [] };
 const calls = (method: string) => vi.mocked(request).mock.calls.filter(c => (c[1] ?? "GET") === method);
 const show = (props: Partial<Parameters<typeof ConversionReview>[0]> = {}) => render(
   <ConversionReview recipe={recipe} onClose={vi.fn()} onApproved={vi.fn()} onUnauthorized={vi.fn()} {...props} />);
@@ -284,6 +287,7 @@ test("an approval that answers after the review closed updates nothing", async (
   await Promise.resolve();
   expect(onApproved).not.toHaveBeenCalled();
   expect(calls("GET").map(call => call[0])).toEqual(["/recipes/r/conversions"]);
+  expect(screen.queryByRole("region", { name: "Prompt exchange" })).not.toBeInTheDocument();
 });
 
 test("the last state follows the draft that was just closed", async () => {
@@ -334,4 +338,143 @@ test("a conversion from an image names its image, attribution, capture time and 
   const facts = await screen.findByLabelText("Image provenance");
   for (const value of ["image-1", "Nan’s card", new Date("2026-12-21T10:00:00Z").toLocaleString(), "4", "revision-1"])
     expect(within(facts).getByText(value)).toBeVisible();
+});
+
+const changed: Document = { ...saved, ingredients: [{ id: "butter", text: "80 g butter" }] };
+const stale: Conversion = { ...conversion, stale: true, current_revision: "w" };
+const conflict: Conflict = { id: "allocation:butter", kind: "allocation", label: "100 g butter",
+  reason: "The ingredient changed.", current: "80 g butter", resolution: null,
+  previous: { total: { ingredient_id: "butter", quantity: "100", unit: "g" },
+    shares: [{ action_id: "a", label: "Melt", quantity: "60" }, { action_id: "b", label: "Stir", remainder: true }] } };
+const unlinked: Document = { ...changed, engineering: { complete: false, totals: [],
+  actions: proposal.engineering!.actions.map(action => ({ ...action,
+    inputs: [{ source: "ingredient" as const, source_id: "butter" }] })) } };
+const transferred: Conversion = { ...conversion, id: "t", base_revision: "w", current_revision: "w", source: changed,
+  document: unlinked, origin_conversion_id: "c", conflicts: [conflict], blockers: ["Resolve every conflict."],
+  provenance: { method: "manual", revision_number: 2 } };
+const comparison = { source: saved, corrected: proposal, latest: changed, preview_digest: "p",
+  matches: [{ kind: "action", id: "a", label: "Melt" }], conflicts: [conflict] };
+
+test("a stale review is compared, cancelled, then carried to a new draft without touching the original", async () => {
+  serve({ "GET /recipes/r/conversions": () => [stale], "GET /conversions/c": () => stale,
+    "POST /conversions/c/transfer/preview": () => comparison,
+    "POST /conversions/c/transfer": () => transferred });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Compare with latest revision" }));
+  const panel = await screen.findByRole("region", { name: "Carry corrections to the latest revision" });
+  expect(await within(panel).findByRole("region", { name: "Pinned source" })).toHaveTextContent("100 g butter");
+  expect(within(panel).getByRole("region", { name: "Your corrections" })).toHaveTextContent("Melt");
+  expect(within(panel).getByRole("region", { name: "Latest revision" })).toHaveTextContent("80 g butter");
+  expect(panel).toHaveTextContent("Conflict · 100 g butter: The ingredient changed.");
+  await user.click(within(panel).getByRole("button", { name: "Keep this draft" }));
+  expect(panel).not.toBeInTheDocument();
+  expect(calls("POST")).toHaveLength(1);
+
+  await user.click(screen.getByRole("button", { name: "Compare with latest revision" }));
+  await user.click(await screen.findByRole("button", { name: "Transfer to a new draft" }));
+  expect(await screen.findByText(/Corrections carried from the review of revision 1/)).toBeInTheDocument();
+  expect(calls("POST")[2][2]).toMatchObject({ version: 1, target_revision: "w", preview_digest: "p" });
+  expect(screen.getByRole("navigation", { name: "Reviews of this recipe" }))
+    .toHaveTextContent("Revision 2 · review · carried from revision 1");
+  await user.click(screen.getByRole("button", { name: "Open the original review" }));
+  expect(await screen.findByRole("button", { name: "Compare with latest revision" })).toBeInTheDocument();
+});
+
+test("unsaved edits are saved before comparing, and a newer revision asks for a new comparison", async () => {
+  let previews = 0;
+  serve({ "GET /recipes/r/conversions": () => [stale], "GET /conversions/c": () => stale,
+    "POST /conversions/c/transfer/preview": () => {
+      if (!previews++) throw new RequestError("Recipe changed", 409, { message: "Recipe changed", current_revision: "x" });
+      return comparison;
+    } });
+  const user = userEvent.setup();
+  const view = show();
+  await screen.findByRole("region", { name: "Source" });
+  await user.type(screen.getAllByLabelText("label")[0], " gently");
+  expect(screen.getByRole("button", { name: "Compare with latest revision" })).toBeDisabled();
+  expect(screen.getByText("Save your edits before comparing.")).toBeInTheDocument();
+  view.unmount();
+  sessionStorage.clear();
+  sessionStorage.setItem("platform-token", "alice");
+  show();
+  await user.click(await screen.findByRole("button", { name: "Compare with latest revision" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The recipe changed again");
+  expect(screen.getByRole("button", { name: "Transfer to a new draft" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Compare again" }));
+  await screen.findByRole("region", { name: "Pinned source" });
+  expect(calls("POST")[1][2]).toMatchObject({ target_revision: "x" });
+});
+
+test("a transfer that answers after the account changed opens nothing", async () => {
+  let finish: (value: unknown) => void = () => {};
+  serve({ "GET /recipes/r/conversions": () => [stale], "GET /conversions/c": () => stale,
+    "POST /conversions/c/transfer/preview": () => comparison,
+    "POST /conversions/c/transfer": () => new Promise(resolve => { finish = resolve; }) });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Compare with latest revision" }));
+  await screen.findByRole("region", { name: "Pinned source" });
+  await user.click(screen.getByRole("button", { name: "Transfer to a new draft" }));
+  sessionStorage.setItem("platform-token", "bob");
+  finish(transferred);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Transfer to a new draft" })).toBeEnabled());
+  expect(screen.queryByText(/Corrections carried from/)).not.toBeInTheDocument();
+});
+
+test("a conflict is put back or discarded, survives a reload and is saved with the draft", async () => {
+  serve({ "GET /recipes/r/conversions": () => [transferred],
+    "PATCH /conversions/t": body => ({ ...transferred, version: 2, blockers: [],
+      document: (body as { document: Document }).document,
+      conflicts: [{ ...conflict, resolution: "repaired" }] }) });
+  const user = userEvent.setup();
+  const view = show();
+  const conflicts = await screen.findByRole("region", { name: "Conflicts" });
+  expect(conflicts).toHaveTextContent("Conflict · 100 g butter: The ingredient changed.");
+  expect(conflicts).toHaveTextContent("Your correction: Total 100 g, Melt 60, Stir remainder");
+  expect(conflicts).toHaveTextContent("Latest version: 80 g butter");
+  expect(screen.getByRole("button", { name: "Approve and save recipe" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Discard 100 g butter" }));
+  expect(conflicts).toHaveTextContent("Marked discarded.");
+  await user.click(screen.getByRole("button", { name: "Put back 100 g butter" }));
+  view.unmount();
+  show();
+  expect(await screen.findByRole("region", { name: "Conflicts" })).toHaveTextContent("Marked repaired.");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await screen.findByText("Draft saved.");
+  const sent = calls("PATCH")[0][2] as { document: Document; resolutions: unknown };
+  expect(sent.resolutions).toEqual({ "allocation:butter": "repaired" });
+  expect(sent.document.engineering!.totals).toEqual([{ ingredient_id: "butter", quantity: "100", unit: "g" }]);
+  expect(sent.document.engineering!.actions.map(action => action.inputs[0]))
+    .toMatchObject([{ quantity: "60", remainder: false }, { remainder: true }]);
+});
+
+test("putting back restores an action or passage only while the source still has its place", () => {
+  const rest = proposal.engineering!.actions[1];
+  const empty: Document = { ...saved, engineering: { complete: false, totals: [], actions: [] } };
+  const action = { id: "action:b", kind: "action" as const, label: "Stir", reason: "", current: "removed",
+    previous: rest, resolution: null };
+  expect(putBack(action, empty, [], saved)!.document.engineering!.actions).toEqual([rest]);
+  expect(putBack(action, empty, [], { ...saved, ingredients: [], steps: [saved.steps[0]] })!
+    .document.engineering!.actions[0]).toMatchObject({ step_id: "melt", inputs: [] });
+  expect(putBack(action, empty, [], { ...saved, steps: [] })).toBeNull();
+  const passage = { ingredient_id: "butter", line_id: "melt", text: "60 g" };
+  const marked = { ...action, id: "passage:butter:melt:0", kind: "passage" as const, previous: passage };
+  expect(putBack(marked, empty, [], saved)!.passages).toEqual([passage]);
+  expect(putBack(marked, empty, [], { ...saved, steps: [saved.steps[1]] })).toBeNull();
+});
+
+test("a closed review is listed and read only", async () => {
+  const approved: Conversion = { ...conversion, id: "old", state: "approved",
+    provenance: { method: "manual_exchange", revision_number: 1, exchange_id: "e",
+      prompt_version: "engineering-exchange/1", prompt_sha256: "sent", response_digest: "got" } };
+  serve({ "GET /recipes/r/conversions": () => [approved], "GET /conversions/old": () => approved });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Revision 1 · approved · from a pasted response" }));
+  expect(await screen.findByText("Review approved · read only")).toBeInTheDocument();
+  const facts = screen.getByLabelText("Response provenance");
+  for (const value of ["engineering-exchange/1", "sent", "got"]) expect(within(facts).getByText(value)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Engineering actions" })).not.toBeInTheDocument();
 });

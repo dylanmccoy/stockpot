@@ -355,3 +355,25 @@ test("signing out clears the transcript and the image", async () => {
   expect(revoke).toHaveBeenCalledWith("blob:private");
   expect(JSON.stringify({ ...sessionStorage })).toBe("{}");
 });
+
+test("signing out clears the pasted response", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const recipe = { id: "r", revision_id: "v", number: 1,
+    document: { version: 1, title: "Private soup", ingredients: [], steps: [] } };
+  const exchange = { id: "e", purpose: "engineering", base_revision: "v", stale: false, state: "exported",
+    draft_response: null, draft_format: null, conversion_id: null, prompt_sha256: "d" };
+  const answers: Record<string, unknown> = { "/api/recipes": [recipe], "/api/recipes/r": recipe,
+    "/api/recipes/r/conversions": [], "/api/recipes/r/prompt-exchanges": [exchange], "/api/logout": { ok: true } };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => answers[url] ?? [] })));
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(await screen.findByRole("button", { name: "Private soup" }));
+  await user.click(await screen.findByRole("button", { name: "Convert to engineering" }));
+  await user.type(await screen.findByLabelText("Pasted response"), "Private answer");
+  await user.type(screen.getByLabelText("Instructions for the tool (optional)"), "Private note");
+  expect(JSON.stringify({ ...sessionStorage })).toContain("Private answer");
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await screen.findByLabelText("Username");
+  expect(JSON.stringify({ ...sessionStorage })).toBe("{}");
+});
