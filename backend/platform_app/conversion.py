@@ -17,9 +17,18 @@ from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_sha
 from platform_app.database import one, write_transaction
 from platform_app.engineering import resolved_inputs, validate_graph
 from platform_app.ingredient_parser import interpret
+from platform_app.interchange import unlinked_uses
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, canonical_document, encode, execute,
     lookup_operation, normalize, persist_document, read_recipe, uid)
+
+ENGINEERING_VERSION = "engineering-exchange/1"
+
+
+def response_digest(format, response):
+    """Names one exact pasted answer, so a review opens on the one that was checked."""
+    return hashlib.sha256(f"{format}\n{response}".encode()).hexdigest()
+
 
 class Passage(StrictModel):
     """Words in the pinned source that the reviewer says give one ingredient's amount."""
@@ -31,7 +40,10 @@ class Passage(StrictModel):
 class Create(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     base_revision: str = Field(min_length=1, max_length=128)
-    document: Document
+    # A manual draft sends its document. A pasted answer names its exchange instead.
+    document: Document | None = None
+    exchange_id: str | None = Field(default=None, min_length=1, max_length=128)
+    response_digest: str | None = Field(default=None, min_length=1, max_length=128)
     passages: list[Passage] = Field(default_factory=list, max_length=200)
 
 
@@ -73,6 +85,72 @@ def keeps_wording(source, document):
     before, original = _wording(source)
     after, proposed = _wording(document)
     return before == after and all(not (a - b) for a, b in zip(original, proposed))
+
+
+def _changed_paths(source, document):
+    """Where a proposal stopped keeping the source wording."""
+    before, after = canonical_document(source), canonical_document(document)
+    paths = []
+    for field in sorted((before.keys() | after.keys()) - {"engineering"}):
+        old, new = before.get(field), after.get(field)
+        if field not in ("ingredients", "steps"):
+            if old != new:
+                paths.append(field)
+            continue
+        lines = {line["id"]: line for line in old}
+        if [line["id"] for line in new] != list(lines):
+            paths.append(field)
+        for index, line in enumerate(new):
+            prior = lines.get(line["id"])
+            if prior is None:
+                paths.append(f"{field}[{index}]")
+                continue
+            for name in sorted(prior.keys() | line.keys()):
+                if field == "steps" and name == "text":
+                    wording, kept = _placed(prior[name])
+                    text, placed = _placed(line[name])
+                    changed = wording != text or bool(kept - placed)
+                else:
+                    changed = prior.get(name) != line.get(name)
+                if changed:
+                    paths.append(f"{field}[{index}].{'original' if (field, name) == ('ingredients', 'text') else name}")
+    return paths
+
+
+def _foreign_paths(source, document):
+    graph = document.get("engineering") or {"totals": [], "actions": []}
+    steps = {line["id"] for line in source["steps"]}
+    ingredients = {line["id"] for line in source["ingredients"]}
+    saved = source.get("engineering") or {"totals": [], "actions": []}
+    steps |= {action["step_id"] for action in saved["actions"]}
+    ingredients |= {total["ingredient_id"] for total in saved["totals"]}
+    ingredients |= {item["source_id"] for action in saved["actions"] for item in action["inputs"]
+                    if item["source"] == "ingredient"}
+    paths = [f"engineering.totals[{index}].ingredient_id" for index, total in enumerate(graph["totals"])
+             if total["ingredient_id"] not in ingredients]
+    for number, action in enumerate(graph["actions"]):
+        base = f"engineering.actions[{number}]"
+        if action["step_id"] not in steps:
+            paths.append(base + ".step_id")
+        paths += [f"{base}.inputs[{index}].source_id" for index, item in enumerate(action["inputs"])
+                  if item["source"] == "ingredient" and item["source_id"] not in ingredients]
+    return paths
+
+
+def response_errors(source, document):
+    """Why a pasted answer could not open a review, one entry per path. Empty when it can."""
+    found = [{"path": path, "message": "Keep the source wording. Only inline references may be added.",
+              "hint": "Return this value as the prompt showed it."} for path in _changed_paths(source, document)]
+    found += [{"path": path, "message": "That ingredient or step is not part of this recipe.",
+               "hint": "Use the IDs the prompt showed."} for path in _foreign_paths(source, document)]
+    if found:
+        return found
+    try:  # The same checks that opening runs, so a valid answer always opens.
+        _require_own_lines(source, _proposal(Document.model_validate(document), source), [])
+    except HTTPException as exc:
+        detail = exc.detail["message"] if isinstance(exc.detail, dict) else exc.detail
+        return [{"path": "$", "message": detail, "hint": "Repair the response."}]
+    return []
 
 
 def _has_exact_amount(line):
@@ -263,18 +341,27 @@ def _row(connection, actor, conversion_id):
     return row
 
 
+def _open_conflicts(conflicts):
+    return [f"Resolve the conflict in {item['label']}: {item['reason']}"
+            for item in conflicts if not item["resolution"]]
+
+
 def read(connection, actor, conversion_id):
     row = _row(connection, actor, conversion_id)
     current = read_recipe(connection, actor, row["recipe_id"])
     source = _source(connection, row["base_revision"])
     document, passages = json.loads(row["document"]), json.loads(row["passages"])
+    conflicts = json.loads(row["conflicts"])
     return {"id": row["id"], "recipe_id": row["recipe_id"], "state": row["state"], "version": row["version"],
             "base_revision": row["base_revision"], "current_revision": current["revision_id"],
             "stale": row["base_revision"] != current["revision_id"], "source": source,
             "provenance": json.loads(row["provenance"]), "document": document, "passages": passages,
             "warnings": json.loads(row["warnings"]),
-            "blockers": blockers(source, document, passages) if row["state"] == "review" else [],
-            "allocations": allocations(source, document, passages), "applied_revision": row["applied_revision"]}
+            "blockers": (_open_conflicts(conflicts) + blockers(source, document, passages)
+                         if row["state"] == "review" else []),
+            "allocations": allocations(source, document, passages), "applied_revision": row["applied_revision"],
+            "exchange_id": row["exchange_id"], "origin_conversion_id": row["origin_conversion_id"],
+            "conflicts": conflicts, "unlinked_components": unlinked_uses(document)}
 
 
 def listing(connection, actor, recipe_id):
@@ -288,7 +375,10 @@ def _retryable(engine, actor, payload, identity, action):
     """Replay an identical request before looking at any version."""
     if payload.operation_id.startswith("internal:"):
         raise HTTPException(422, "Reserved operation key")
-    fingerprint = hashlib.sha256(encode([*identity, payload.model_dump(exclude={"operation_id"})]).encode()).hexdigest()
+    # A field added later stays out when unsent, so receipts written without it still replay.
+    unsent = {name for name in ("exchange_id", "response_digest") if getattr(payload, name, None) is None}
+    fields = payload.model_dump(exclude={"operation_id"} | unsent)
+    fingerprint = hashlib.sha256(encode([*identity, fields]).encode()).hexdigest()
     with write_transaction(engine) as connection:
         cached = lookup_operation(connection, actor, payload.operation_id, fingerprint)
         if cached is not None:
@@ -326,27 +416,67 @@ def _provenance(connection, actor, recipe):
     return provenance
 
 
+def _linked(connection, actor, recipe, payload):
+    """The stored answer a review is opening, checked against what the reviewer validated."""
+    row = one(connection, """SELECT * FROM prompt_exchanges WHERE id = :id AND household_id = :household
+        AND recipe_id = :recipe""", id=payload.exchange_id, household=actor["household_id"], recipe=recipe["id"])
+    if not row:
+        raise HTTPException(404, "Prompt exchange not found")
+    if row["prompt_version"] != ENGINEERING_VERSION:
+        raise HTTPException(422, "Only an engineering exchange opens a conversion review")
+    holder = one(connection, "SELECT id FROM conversions WHERE exchange_id = :id", id=row["id"])
+    if holder:
+        raise HTTPException(409, {"message": "A conversion review already holds this response.",
+                                  "conversion_id": holder["id"]})
+    if row["state"] != "validated":
+        raise HTTPException(409, {"message": "Validate the response before opening its review."})
+    if row["base_revision"] != recipe["revision_id"]:
+        raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+    if payload.response_digest != response_digest(row["draft_format"], row["draft_response"]):
+        raise HTTPException(409, {"message": "The response changed after it was checked. Check it again."})
+    return row
+
+
+def _insert(connection, *, household, recipe_id, base, actor_id, provenance, document, passages, source,
+            exchange_id=None, origin=None, conflicts=()):
+    """The one place a review is written. It starts at version 1 and owns no revision."""
+    conversion_id, now = uid(), datetime.now(timezone.utc).isoformat()
+    execute(connection, """INSERT INTO conversions
+        (id, household_id, recipe_id, base_revision, actor_id, state, version, provenance, document, passages,
+         warnings, exchange_id, origin_conversion_id, conflicts, created_at, updated_at)
+        VALUES (:id, :household, :recipe, :base, :actor, 'review', 1, :provenance, :document, :passages,
+                :warnings, :exchange, :origin, :conflicts, :now, :now)""",
+        id=conversion_id, household=household, recipe=recipe_id, base=base, actor=actor_id,
+        provenance=encode(provenance), document=encode(document), passages=encode(passages),
+        warnings=encode(field_warnings(source, document, passages)), exchange=exchange_id, origin=origin,
+        conflicts=encode(list(conflicts)), now=now)
+    return conversion_id
+
+
 def create(engine, actor, recipe_id, payload):
     def action(connection):
+        linked = payload.exchange_id is not None or payload.response_digest is not None
+        if linked == (payload.document is not None) or (linked and not (payload.exchange_id and payload.response_digest)):
+            raise HTTPException(422, "Send either a document, or an exchange with its response digest")
         recipe = read_recipe(connection, actor, recipe_id)
         if recipe.get("archived"):
             raise HTTPException(409, "Restore the archived recipe before converting it")
         if payload.base_revision != recipe["revision_id"]:
             raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
-        document = _proposal(payload.document, recipe["document"])
+        exchange = _linked(connection, actor, recipe, payload) if linked else None
+        proposed = (Document.model_validate(json.loads(exchange["validated_document"])) if exchange
+                    else payload.document)
+        document = _proposal(proposed, recipe["document"])
         passages = [passage.model_dump() for passage in payload.passages]
         _require_own_lines(recipe["document"], document, passages)
-        conversion_id, now = uid(), datetime.now(timezone.utc).isoformat()
-        execute(connection, """INSERT INTO conversions
-            (id, household_id, recipe_id, base_revision, actor_id, state, version,
-             provenance, document, passages, warnings, created_at, updated_at)
-            VALUES (:id, :household, :recipe, :base, :actor, 'review', 1,
-                    :provenance, :document, :passages, :warnings, :now, :now)""",
-            id=conversion_id, household=actor["household_id"], recipe=recipe_id,
-            base=recipe["revision_id"], actor=actor["id"],
-            provenance=encode(_provenance(connection, actor, recipe)), document=encode(document),
-            passages=encode(passages),
-            warnings=encode(field_warnings(recipe["document"], document, passages)), now=now)
+        provenance = _provenance(connection, actor, recipe)
+        if exchange:
+            provenance.update(method="manual_exchange", exchange_id=exchange["id"],
+                              prompt_version=exchange["prompt_version"], prompt_sha256=exchange["prompt_sha256"],
+                              response_digest=payload.response_digest)
+        conversion_id = _insert(connection, household=actor["household_id"], recipe_id=recipe_id,
+            base=recipe["revision_id"], actor_id=actor["id"], provenance=provenance, document=document,
+            passages=passages, source=recipe["document"], exchange_id=exchange["id"] if exchange else None)
         _observe(connection, actor, payload.operation_id, "opened", conversion_id, recipe["revision_id"])
         return read(connection, actor, conversion_id)
     return _retryable(engine, actor, payload, ["conversion.create", recipe_id], action)
@@ -380,6 +510,16 @@ def change(engine, actor, conversion_id, payload):
     return _retryable(engine, actor, payload, ["conversion.change", conversion_id], action)
 
 
+def _close_exchange(connection, actor, operation_id, row, state, applied):
+    """The review's decision is its exchange's too, on the same connection. The answer stays as it was."""
+    now = datetime.now(timezone.utc)
+    execute(connection, """UPDATE prompt_exchanges SET state = :state, applied_revision = :applied,
+        updated_at = :now WHERE id = :id""", state=state, applied=applied, now=now.isoformat(), id=row["exchange_id"])
+    record(connection, operation_id, "prompt_exchange." + state, Observation(
+        actor_id=actor["id"], household_id=actor["household_id"], time=now, action="prompt_exchange." + state,
+        source=row["exchange_id"], revision=applied or row["base_revision"], result=state, choice="deliberate"))
+
+
 def decide(engine, actor, conversion_id, payload):
     def action(connection):
         row = _open_row(connection, actor, conversion_id, payload.version)
@@ -396,7 +536,8 @@ def decide(engine, actor, conversion_id, payload):
             if recipe["revision_id"] != row["base_revision"]:
                 raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
             document = json.loads(row["document"])
-            problems = blockers(recipe["document"], document, json.loads(row["passages"]))
+            problems = (_open_conflicts(json.loads(row["conflicts"]))
+                        + blockers(recipe["document"], document, json.loads(row["passages"])))
             if problems:
                 raise HTTPException(422, {"message": problems[0], "blockers": problems})
             saved = persist_document(connection, actor, recipe["id"], recipe,
@@ -408,5 +549,7 @@ def decide(engine, actor, conversion_id, payload):
             updated_at = :now WHERE id = :id""", state=state, applied=applied,
             now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
         _observe(connection, actor, payload.operation_id, state, conversion_id, applied or row["base_revision"])
+        if row["exchange_id"]:
+            _close_exchange(connection, actor, payload.operation_id, row, state, applied)
         return read(connection, actor, conversion_id)
     return _retryable(engine, actor, payload, ["conversion.decide", conversion_id], action)

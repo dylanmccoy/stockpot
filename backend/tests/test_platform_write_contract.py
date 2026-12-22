@@ -373,7 +373,7 @@ def _(k):
 
 @sample("POST /api/recipes/{recipe_id}/prompt-exchanges")
 def _(k):
-    return {"recipe_id": k.recipe()["id"]}, {}, {}
+    return {"recipe_id": k.recipe()["id"]}, {}, {"purpose": "engineering"}
 
 
 @sample("POST /api/prompt-exchanges/{exchange_id}/approve")

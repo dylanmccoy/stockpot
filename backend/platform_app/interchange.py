@@ -948,9 +948,15 @@ def broken_links(doc: InterchangeDocument, previous: dict[str, Any]) -> list[str
     return found
 
 
+def unlinked_uses(document):
+    """Each component use that still needs relinking."""
+    return [{"id": use["id"], "label": use["label"]}
+            for use in document.get("components", []) if not use.get("recipe_id")]
+
+
 def _unlinked(document):
-    count = sum(1 for use in document.get("components", []) if not use.get("recipe_id"))
-    return {"unlinked_components_count": count} if count else {}
+    uses = unlinked_uses(document)
+    return {"unlinked_components_count": len(uses), "unlinked_components": uses} if uses else {}
 
 
 def summarize_import(doc: dict[str, Any], id_map: dict[str, str]) -> dict[str, Any]:
