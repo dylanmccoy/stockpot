@@ -107,22 +107,24 @@ def plan(connection, actor, import_id, task, previous, *, regenerate=False):
     source = _import(connection, actor, import_id)
     evidence = _evidence(connection, import_id)
     stage_digest = digest_of(source["digest"], evidence, task)
-    unchanged = previous is not None and previous["stage_digest"] == stage_digest
+    # The last row, when it was asked about exactly these inputs.
+    same = previous if previous and previous["stage_digest"] == stage_digest else None
+    open_ = same if same and same["state"] != "complete" else None
     attempt = previous["attempt"] + 1 if previous else 1
     revision, client_key, scope = source["head_id"], None, None
-    lineage = previous["lineage_id"] if unchanged and previous["state"] != "complete" else None
+    lineage = open_["lineage_id"] if open_ else None
     if regenerate:
         scope = import_decisions.card_scope(evidence, task)
-    elif unchanged and previous["problem"] in ("uncertain_submission", "limit_reached"):
+    elif same and same["problem"] in ("uncertain_submission", "limit_reached"):
         # The same key lets a queue that supports it return the job it already holds.
-        attempt, revision, client_key = previous["attempt"], previous["input_revision"], previous["client_key"]
-        scope = json.loads(previous["scope"])
-    elif lineage and previous["problem"] == "invalid_result":
+        attempt, revision, client_key = same["attempt"], same["input_revision"], same["client_key"]
+        scope = json.loads(same["scope"])
+    elif open_ and open_["problem"] == "invalid_result":
         scope = import_decisions.retry_scope(
-            evidence, task, json.loads(previous["scope"]), raw_output=previous["raw_output"],
-            decisions=json.loads(previous["decisions"]) if previous["decisions"] else None)
-    elif lineage:
-        scope = json.loads(previous["scope"])
+            evidence, task, json.loads(open_["scope"]), raw_output=open_["raw_output"],
+            decisions=json.loads(open_["decisions"]) if open_["decisions"] else None)
+    elif open_:
+        scope = json.loads(open_["scope"])
     return {
         "attempt": attempt, "input_revision": revision, "lineage_id": lineage,
         "client_key": client_key or f"{import_id}:{revision}:{task}:{attempt}",
@@ -255,7 +257,8 @@ def _extend(connection, actor, import_id, payload, planned, fingerprint):
         actor_id=actor["id"], operation_id=payload.operation_id, after=payload.after, payload_hash=fingerprint,
         created_at=timestamp())
     record(connection, payload.operation_id, "inference.extended", Observation(
-        actor_id=actor["id"], household_id=actor["household_id"], time=timestamp(), action="inference.extended",
+        actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+        action="inference.extended",
         source=import_id, revision=planned["input_revision"], result=budget, choice="deliberate"))
     return limit_reason(connection, stage)
 

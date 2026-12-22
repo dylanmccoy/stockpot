@@ -121,6 +121,13 @@ def _baseline(connection, actor, recipe_id):
     return read_import(connection, actor, row["id"]) if row else None
 
 
+def _baseline_document(connection, actor, recipe_id):
+    baseline = _baseline(connection, actor, recipe_id)
+    if baseline is None:
+        raise HTTPException(409, "The saved source was removed")
+    return baseline["document"]
+
+
 def _open_proposals(connection, actor, recipe_id, *, regenerated=False):
     """Open refresh proposals, or open regenerations. The two never close each other."""
     rows = execute(connection, """SELECT i.id FROM imports i JOIN import_runs r ON r.import_id = i.id
@@ -163,7 +170,7 @@ def _proposal_view(connection, actor, recipe_id, import_id):
         baseline, blocked = _regeneration_base(connection, actor, recipe_id, link)
         baseline, extra = baseline or recipe["document"], {"blocked_reason": blocked}
     else:
-        baseline = _baseline(connection, actor, recipe_id)["document"]
+        baseline = _baseline_document(connection, actor, recipe_id)
     return {
         "import": {"id": proposal["id"], "revision": proposal["revision"], "state": proposal["state"]},
         "preview": {"base_revision": recipe["revision_id"],
@@ -260,7 +267,7 @@ def merge(engine, actor, import_id, payload):
             if blocked:
                 raise HTTPException(409, blocked)
         else:
-            baseline = _baseline(connection, actor, recipe_id)["document"]
+            baseline = _baseline_document(connection, actor, recipe_id)
         view = compare(baseline, proposal["document"], recipe["document"])
         statuses = {item["field"]: item for item in view["fields"]}
         for field, choice in payload.choices.items():

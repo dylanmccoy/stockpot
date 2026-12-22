@@ -236,10 +236,10 @@ def retry_scope(evidence, task, scope, *, decisions, raw_output):
     if task != selection.TASK:
         return scope
     if scope["card"] is None:
-        first = card_scope(evidence, task, level=scope["level"])
-        if first is None:
+        found = card_spans(evidence)
+        if found is None:
             return scope
-        card = set(card_spans(evidence)[0])
+        card = set(found[0])
         states = judge(raw_output or "", [s for s in evidence["spans"] if s["locator"] in card], FIELDS, {})
         kept = {f: s["locators"] for f, s in states.items() if s["state"] == "selected"}
         fields = [field for field in FIELDS if field not in kept]

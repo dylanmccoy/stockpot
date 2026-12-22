@@ -5,18 +5,16 @@ import, which only a confirmed merge applies. Source selection and notes queue a
 new card-scoped check on the same import.
 """
 
-import json
 from typing import Literal
 
 from fastapi import Depends, HTTPException
 from pydantic import Field
 
-from platform_app import cards, import_decisions, refresh, selection, stages
+from platform_app import cards, import_decisions, refresh, stages
 from platform_app.database import one, read_transaction
 from platform_app.imports import (add_import, extract_document, normalized_candidate, now, read_import,
                                   source_bytes)
 from platform_app.observations import Observation, record
-from platform_app.persistence import execute
 from platform_app.recipes import StrictModel, read_recipe, run_operation
 
 EXTRACTION = "extraction"
@@ -185,7 +183,7 @@ def _propose(connection, actor, payload, context, document, evidence):
         return response
     retained = imported["evidence"]
     link = {"source_import_id": import_id, "budget_import_id": stages.budget_of(retained, import_id),
-            "baseline_import_id": import_id}
+            "baseline_import_id": import_id, "stage_digest": payload.input_digest}
     kept = {"url_identity": retained["url_identity"]} if "url_identity" in retained else {}
     proposal_id, revision, run_id = add_import(
         connection, actor, imported["source"]["source_id"], document,
@@ -218,7 +216,7 @@ def submit(engine, actor, import_id, payload, provider):
     def mutate(connection):
         view, context = _inspect(connection, actor, import_id, payload.revision, payload.stage, provider)
         _require_current(view, payload)
-        if payload.stage == EXTRACTION:
+        if prepared:
             return _propose(connection, actor, payload, context, *prepared)
         run_id = stages.queue_check(
             connection, actor, import_id, provider, request_key="internal:regenerate:" + payload.operation_id,

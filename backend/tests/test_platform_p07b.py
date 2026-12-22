@@ -5,10 +5,20 @@ Nothing may be fetched: any attempt to reach a public URL fails the test.
 """
 
 import json
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
-from platform_app import imports, import_routes, public_url
+from platform_app import imports, import_routes, public_url, selection, stages
+from platform_app.main import create_app
+from platform_app.queue_client import Provider
+from platform_app.selection_benchmark import replay
+from platform_app.worker import Worker
+from tests.platform_fixtures import fail_after_write, race_writes, restore_backup
+from tests.test_platform_p01 import register
+from tests.test_platform_p07 import URL, Remote, page
 from tests.test_platform_p20 import (  # noqa: F401 - fixtures
     app, auth, capture, check, client, clock, drain, queue, rows, stage_of, worker,
 )
@@ -29,8 +39,8 @@ def no_fetch(monkeypatch):
         monkeypatch.setattr(module, "fetch_public", refuse)
 
 
-def post(client, auth, url, **body):
-    return client.post(url, headers=auth, json=body)
+def post(client, auth, path, /, **body):
+    return client.post(path, headers=auth, json=body)
 
 
 def card(client, auth, index=1, body=TWO_CARDS, key="capture"):
@@ -294,3 +304,749 @@ def test_other_card_from_proposal_is_ordinary(client, auth, monkeypatch):
 
     assert other["document"]["title"] == "Cake"
     assert not {"regeneration", "refresh_of"} & set(other["evidence"])
+
+
+# --- Verification and notes ---------------------------------------------------
+
+GLAZE_ANSWER = {"recipes": [{"title": 5, "ingredients": [8, 9], "steps": [11]}]}
+CAKE_ANSWER = {"recipes": [{"title": 0, "ingredients": [2], "steps": [4]}]}
+# The second card's headings and items, then everything between its neighbours.
+GLAZE_CARD = [5, 7, 8, 9, 10, 11]
+GLAZE_EXCERPT = [5, 6, 7, 8, 9, 10, 11, 12]
+
+
+def sent(queue, number=-1):
+    """The locators of one submission and the fields it asked for."""
+    system, user = queue.submissions[number]["payload"]["messages"]
+    return [span["id"] for span in json.loads(user["content"])], system["content"]
+
+
+def check_post(client, auth, draft, after, key, status=200, **extra):
+    response = post(client, auth, f"/api/imports/{draft['id']}/check", operation_id=key, after=after, **extra)
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def answer(queue, clock, worker, content, **job):
+    """Submit what is due, complete it, and apply the answer."""
+    drain(worker, clock)
+    queue.complete(content, **job)
+    drain(worker, clock)
+
+
+def checked(client, auth, queue, clock, worker, content=GLAZE_ANSWER):
+    """The second card's review with its automatic page check answered."""
+    draft = card(client, auth)
+    for _ in range(2):
+        drain(worker, clock)
+    for number in range(len(queue.jobs)):
+        queue.complete(content, number=number)
+    for _ in range(2):
+        drain(worker, clock)
+    return draft
+
+
+def test_card_scope_keeps_original_wording(client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    before = len(queue.submissions)
+
+    result = regenerate(client, auth, draft, stage="source-selection")
+    assert (result["outcome"], result["proposal_import_id"]) == ("queued", None)
+    answer(queue, clock, worker, GLAZE_ANSWER)
+
+    locators, system = sent(queue)
+    assert locators == GLAZE_CARD
+    assert "Cake" not in json.dumps(queue.submissions[before]) and "flour" not in json.dumps(queue.submissions[before])
+    stage = stage_of(client, auth, draft)
+    assert (stage["id"], stage["card"], stage["state"]) == (result["run_id"], 1, "complete")
+    [only] = stage["result"]["recipes"]
+    assert [line["text"] for line in only["ingredients"]] == ["20 g sugar", "1 egg"]
+    assert only["title"] == {"locator": 5, "text": "Glaze"}
+
+
+def test_unresolved_decision_expands_once_to_card_excerpt(client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    regenerate(client, auth, draft, stage="source-selection")
+    answer(queue, clock, worker, {"recipes": [{"title": 5, "ingredients": [8, 9], "steps": []}]})
+    before = len(queue.submissions)
+    answer(queue, clock, worker, {"recipes": [{"steps": []}]})
+
+    locators, system = sent(queue)
+    assert locators == GLAZE_EXCERPT
+    assert '"steps": [ids]' in system and '"ingredients"' not in system
+    assert len(queue.submissions) == before + 1
+    stage = stage_of(client, auth, draft)
+    assert (stage["state"], stage["requested"]["context_level"]) == ("complete", 1)
+    assert stage["decisions"]["steps"] == {"state": "unknown", "locators": []}
+    assert stage["decisions"]["ingredients"] == {"state": "selected", "locators": [8, 9]}
+    assert [line["locator"] for line in stage["result"]["recipes"][0]["ingredients"]] == [8, 9]
+
+
+def test_oversized_excerpt_stays_unknown(monkeypatch, client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    regenerate(client, auth, draft, stage="source-selection")
+    drain(worker, clock)
+    before = len(queue.submissions)
+    # The card itself fits one request. Its excerpt, with the prose around it, does not.
+    content = queue.submissions[-1]["payload"]["messages"][-1]["content"]
+    monkeypatch.setattr(selection, "MAX_PROMPT_CHARS", len(content))
+    queue.complete({"recipes": [{"title": 5, "ingredients": [8, 9], "steps": []}]})
+    for _ in range(3):
+        drain(worker, clock)
+
+    assert len(queue.submissions) == before
+    stage = stage_of(client, auth, draft)
+    assert (stage["state"], stage["decisions"]["steps"]["state"]) == ("complete", "unknown")
+
+
+def test_retry_only_invalid_b_decision(client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    regenerate(client, auth, draft, stage="source-selection")
+    bad = {"recipes": [{"title": 5, "ingredients": [8, 9], "steps": [99]}]}
+    answer(queue, clock, worker, bad)
+    answer(queue, clock, worker, {"recipes": [{"steps": [99]}]})
+    failed = stage_of(client, auth, draft)
+    assert (failed["state"], failed["problem"]) == ("failed", "invalid_result")
+    assert failed["result"]["recipes"][0]["ingredients"] == [
+        {"locator": 8, "text": "20 g sugar"}, {"locator": 9, "text": "1 egg"}]
+
+    check_post(client, auth, draft, failed["id"], "retry")
+    # A kept line named again invalidates only the retried field.
+    answer(queue, clock, worker, {"recipes": [{"steps": [8]}]})
+    again = stage_of(client, auth, draft)
+    locators, system = sent(queue)
+    assert locators == GLAZE_EXCERPT
+    assert '"steps": [ids]' in system and '"ingredients"' not in system
+    assert "referred to text that is not in the source" in system
+    assert {f: s["state"] for f, s in again["decisions"].items()} == {
+        "title": "selected", "ingredients": "selected", "steps": "invalid"}
+
+    check_post(client, auth, draft, again["id"], "retry-2")
+    answer(queue, clock, worker, {"recipes": [{"steps": [11]}]})
+    done = stage_of(client, auth, draft)
+    assert done["state"] == "complete"
+    assert done["result"] == {"abstained": False, "recipes": [{
+        "title": {"locator": 5, "text": "Glaze"},
+        "ingredients": [{"locator": 8, "text": "20 g sugar"}, {"locator": 9, "text": "1 egg"}],
+        "steps": [{"locator": 11, "text": "Whisk"}]}]}
+
+
+def test_failed_page_check_retries_the_card_fields_it_missed(client, auth, queue, clock, worker):
+    draft = card(client, auth)
+    for _ in range(2):
+        drain(worker, clock)
+    mixed = {"recipes": [{"title": 5, "ingredients": [8, 9], "steps": [99]}]}
+    queue.complete(mixed, number=-1)
+    for _ in range(3):
+        drain(worker, clock)
+    queue.complete(mixed)
+    for _ in range(2):
+        drain(worker, clock)
+    failed = stage_of(client, auth, draft)
+    assert (failed["state"], failed["card"]) == ("failed", None)
+
+    check_post(client, auth, draft, failed["id"], "retry")
+    drain(worker, clock)
+
+    locators, system = sent(queue)
+    assert locators == GLAZE_EXCERPT
+    assert '"steps": [ids]' in system and '"ingredients"' not in system
+
+
+def test_card_comparison_ignores_other_cards(client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    regenerate(client, auth, draft, stage="source-selection")
+    answer(queue, clock, worker, {"recipes": [{"title": 5, "ingredients": [8], "steps": [11]}]})
+
+    stage = stage_of(client, auth, draft)
+
+    assert stage["comparison"]["ingredients"] == {"agreed": [8], "model_only": [], "baseline_only": [9]}
+    assert stage["comparison"]["steps"] == {"agreed": [11], "model_only": [], "baseline_only": []}
+    assert {item["locator"]: item["text"] for item in stage["comparison_spans"]} == {
+        8: "20 g sugar", 9: "1 egg", 11: "Whisk"}
+
+
+def test_notes_regeneration_keeps_core(client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    check_post(client, auth, draft, None, "notes", task="supplemental-notes")
+    answer(queue, clock, worker, {"notes": [6]})
+    before = check(client, auth, draft)
+
+    result = regenerate(client, auth, draft, stage="supplemental-notes")
+    answer(queue, clock, worker, {"notes": [12]})
+
+    after = check(client, auth, draft)
+    assert sent(queue)[0] == GLAZE_EXCERPT
+    assert after["notes"]["id"] == result["run_id"]
+    assert after["notes"]["result"] == {"notes": [{"locator": 12, "text": "Keeps two days."}]}
+    assert (after["stage"], after["attempts"]) == (before["stage"], before["attempts"])
+    assert client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"] == draft["document"]
+
+
+def test_only_changed_stage_inputs_become_stale(monkeypatch, client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    check_post(client, auth, draft, None, "notes", task="supplemental-notes")
+    answer(queue, clock, worker, {"notes": [6]})
+    view = check(client, auth, draft)
+    assert (view["stage"]["input_changed"], view["notes"]["input_changed"]) == (False, False)
+
+    monkeypatch.setitem(stages.TASKS[selection.NOTES_TASK], "versions",
+                        {**selection.NOTES_VERSIONS, "prompt": "2"})
+
+    view = check(client, auth, draft)
+    assert (view["stage"]["input_changed"], view["notes"]["input_changed"]) == (False, True)
+
+
+def test_metadata_only_card_sends_nothing(app, client, auth, queue):
+    page = (b'<script type="application/ld+json">{"@type": "Recipe", "name": "Syrup", '
+            b'"recipeIngredient": ["1 cup sugar"], "recipeInstructions": ["Boil"]}</script><p>Elsewhere</p>')
+    draft = capture(client, auth, body=page)
+    before = snapshot(app, "import_stages")
+    for stage in ("source-selection", "supplemental-notes"):
+        view = preview(client, auth, draft, stage)
+        assert view["blocked_reason"] == "This card has no visible text to check"
+        regenerate(client, auth, draft, stage=stage, key=stage, view=view, status=409)
+    assert snapshot(app, "import_stages") == before
+
+
+def test_cancelled_attempt_ignores_late_reply(client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    result = regenerate(client, auth, draft, stage="source-selection")
+    drain(worker, clock)
+    assert post(client, auth, f"/api/imports/{draft['id']}/check/cancel",
+                stage_id=result["run_id"]).status_code == 200
+    queue.complete(GLAZE_ANSWER)
+    for _ in range(3):
+        drain(worker, clock)
+
+    stage = stage_of(client, auth, draft)
+    assert (stage["state"], stage["result"]) == ("cancelled", None)
+    assert client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"] == draft["document"]
+
+
+def test_late_result_keeps_corrected_draft(client, auth, queue, clock, worker):
+    draft = card(client, auth)
+    for _ in range(2):
+        drain(worker, clock)
+    edited = correct(client, auth, draft, "20 g sugar", "25 g sugar")
+    queue.complete(GLAZE_ANSWER)
+    drain(worker, clock)
+
+    assert stage_of(client, auth, draft)["stale"] is True
+    assert client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"] == edited["document"]
+
+
+def test_regeneration_without_provider(tmp_path, monkeypatch):
+    application = create_app(tmp_path / "plain.sqlite", "fixture-code")
+    try:
+        with TestClient(application) as client:
+            auth = register(client)
+            saved = approve(client, auth, card(client, auth))
+            view = preview(client, auth, saved, "source-selection")
+            assert view["blocked_reason"] == "Local AI is not configured."
+            newer_extractor(monkeypatch)
+            assert regenerate(client, auth, saved)["outcome"] == "proposed"
+    finally:
+        application.state.engine.dispose()
+
+
+def test_check_explains_policy_skip(tmp_path, queue):
+    application = create_app(tmp_path / "policy.sqlite", "fixture-code",
+                             inference=Provider(queue.url, verification="uncertain"))
+    try:
+        with TestClient(application) as client:
+            auth = register(client)
+            view = check(client, auth, capture(client, auth, body=TWO_CARDS))
+            assert (view["stage"], view["skip_reason"]) == (None, "confident_draft")
+    finally:
+        application.state.engine.dispose()
+
+
+# --- Limits -------------------------------------------------------------------
+
+def failed_check(client, auth, queue, clock, worker, **job):
+    """A one-card review whose automatic check answered with nothing usable."""
+    draft = capture(client, auth)
+    answer(queue, clock, worker, "not json", **job)
+    return draft
+
+
+def latest(client, auth, draft, task="stage"):
+    return check(client, auth, draft)[task]
+
+
+def retry(client, auth, queue, clock, worker, draft, key, **job):
+    check_post(client, auth, draft, latest(client, auth, draft)["id"], key)
+    answer(queue, clock, worker, "not json", **job)
+
+
+def ran(*intervals):
+    """The broker's attempt history. Only closed intervals are active time."""
+    return [{"id": number, "attempt_number": number, "started_at": start, "ended_at": end}
+            for number, (start, end) in enumerate(intervals, 1)]
+
+
+def test_retry_and_regeneration_share_call_100(monkeypatch, client, auth, queue, clock, worker):
+    saved_draft = checked(client, auth, queue, clock, worker)
+    saved = approve(client, auth, saved_draft)
+    newer_extractor(monkeypatch)
+    proposal_id = regenerate(client, auth, saved)["proposal_import_id"]
+    proposal = client.get(f"/api/imports/{proposal_id}", headers=auth).json()
+    used = check(client, auth, saved)["guards"]["calls"]["used"]
+    monkeypatch.setattr(stages, "MAX_CALLS", used + 2)
+
+    check_post(client, auth, proposal, None, "on-proposal")
+    answer(queue, clock, worker, "not json")
+    answer(queue, clock, worker, "not json")
+
+    assert check(client, auth, saved)["guards"]["calls"] == {"used": used + 2, "limit": used + 2}
+    view = preview(client, auth, saved, "source-selection")
+    assert f"{used + 2} queue calls" in view["blocked_reason"]
+    assert client.delete(f"/api/imports/{proposal_id}",
+                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert check(client, auth, saved)["guards"]["calls"]["used"] == used + 2
+
+
+def test_what_counts_as_a_call(app, client, auth, queue, clock, worker):
+    draft = capture(client, auth)
+    queue.submit_status = 503  # Acknowledges nothing: it may or may not hold the job.
+    drain(worker, clock)
+    assert check(client, auth, draft)["guards"]["calls"]["used"] == 1
+    queue.submit_status = None
+    uncertain = latest(client, auth, draft)
+    check_post(client, auth, draft, uncertain["id"], "again")
+    drain(worker, clock)
+    view = check(client, auth, draft)
+    assert (view["guards"]["calls"]["used"], view["guards"]["attempts"]["used"]) == (2, 1)
+    drain(worker, clock, ticks=3)
+    assert check(client, auth, draft)["guards"]["calls"]["used"] == 2
+
+
+def test_unsent_request_costs_no_call(client, auth, clock, app):
+    draft = capture(client, auth)
+    unreachable = Worker(app.state.engine, Provider("http://127.0.0.1:9"), clock=clock)
+    drain(unreachable, clock, ticks=2)
+    assert latest(client, auth, draft)["state"] == "waiting"
+    assert check(client, auth, draft)["guards"]["calls"]["used"] == 0
+
+
+def test_submission_cancelled_in_flight_costs_one(client, auth, queue, clock, worker):
+    draft = capture(client, auth)
+    stage = latest(client, auth, draft)
+    queue.on_submit = lambda job: post(client, auth, f"/api/imports/{draft['id']}/check/cancel",
+                                       stage_id=stage["id"])
+    queue.lose_acknowledgement = True
+    drain(worker, clock)
+
+    view = check(client, auth, draft)
+    assert (view["stage"]["state"], view["guards"]["calls"]["used"]) == ("cancelled", 1)
+
+
+def test_call_limit_keeps_partial_result(monkeypatch, client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    used = check(client, auth, draft)["guards"]["calls"]["used"]
+    monkeypatch.setattr(stages, "MAX_CALLS", used + 1)
+    regenerate(client, auth, draft, stage="source-selection")
+    answer(queue, clock, worker, {"recipes": [{"title": 5, "ingredients": [8, 9], "steps": []}]})
+    drain(worker, clock)
+
+    view = check(client, auth, draft)
+    assert (view["stage"]["state"], view["stage"]["problem"]) == ("needs_attention", "limit_reached")
+    assert [line["locator"] for line in view["stage"]["result"]["recipes"][0]["ingredients"]] == [8, 9]
+    assert view["guards"]["exhausted"] == ["calls"]
+
+    check_post(client, auth, draft, view["stage"]["id"], "more", **{"continue": True})
+    answer(queue, clock, worker, {"recipes": [{"steps": [11]}]})
+    done = latest(client, auth, draft)
+    assert (done["state"], done["attempt"]) == ("complete", view["stage"]["attempt"])
+    assert [line["locator"] for line in done["result"]["recipes"][0]["ingredients"]] == [8, 9]
+    keys = [body["idempotency_key"] for body in queue.submissions]
+    assert keys[-1].endswith(":1") and len(keys) == len(set(keys))
+
+
+def test_premature_extension_grants_nothing(app, client, auth, queue, clock, worker):
+    draft = failed_check(client, auth, queue, clock, worker)
+    before = snapshot(app, "import_stages", "import_stage_grants", "observations")
+    after = latest(client, auth, draft)["id"]
+
+    for extra in ({}, {"budget": "calls"}, {"budget": "active_seconds"}):
+        check_post(client, auth, draft, after, "early", status=409, **{"continue": True, **extra})
+
+    assert snapshot(app, "import_stages", "import_stage_grants", "observations") == before
+
+
+def test_extension_never_restores_retries(monkeypatch, app, client, auth, queue, clock, worker):
+    draft = failed_check(client, auth, queue, clock, worker)
+    for number in range(3):
+        retry(client, auth, queue, clock, worker, draft, f"retry-{number}")
+    after = latest(client, auth, draft)["id"]
+    refused = check_post(client, auth, draft, after, "fourth", status=409)
+    assert "attempts" in refused["detail"]
+
+    monkeypatch.setattr(stages, "MAX_CALLS", 4)
+    view = check_post(client, auth, draft, after, "extend", **{"continue": True})
+
+    assert view["stage"]["id"] == after
+    assert view["guards"]["calls"] == {"used": 4, "limit": 8}
+    assert view["guards"]["attempts"] == {"used": 4, "limit": 4}
+    check_post(client, auth, draft, after, "still", status=409)
+    assert len(queue.submissions) == 4
+
+
+def test_notes_grant_replay_preserves_core_limits(monkeypatch, app, client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    used = check(client, auth, draft)["guards"]["calls"]["used"]
+    monkeypatch.setattr(stages, "MAX_CALLS", used)
+    check_post(client, auth, draft, None, "notes", status=409, task="supplemental-notes")
+    core = check(client, auth, draft)
+
+    for _ in range(2):
+        view = check_post(client, auth, draft, None, "more", task="supplemental-notes", **{"continue": True})
+
+    assert view["notes_guards"]["calls"] == {"used": used, "limit": used * 2}
+    assert view["guards"] == core["guards"]
+    assert rows(app, "SELECT task, budget FROM import_stage_grants") == [
+        {"task": "supplemental-notes", "budget": "calls"}]
+    assert rows(app, "SELECT COUNT(*) AS n FROM import_stages WHERE task = 'supplemental-notes'") == [{"n": 1}]
+    refused = check_post(client, auth, draft, core["stage"]["id"], "core", status=409)
+    assert f"{used} queue calls" in refused["detail"]
+    changed = check_post(client, auth, draft, None, "more", status=409, task="supplemental-notes",
+                         budget="calls", **{"continue": True})
+    assert "different input" in changed["detail"]
+
+
+def test_active_time_sums_attempts_once(client, auth, queue, clock, worker):
+    # Five active minutes, ten preempted and two more active.
+    draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 300), (900, 1020)))
+    assert check(client, auth, draft)["guards"]["active_seconds"] == 420.0
+
+
+def test_a_job_seen_by_two_rows_counts_once(app, client, auth, queue, clock, worker):
+    draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 100)))
+    retry(client, auth, queue, clock, worker, draft, "retry", attempt_history=ran((0, 100), (200, 250)))
+    assert check(client, auth, draft)["guards"]["active_seconds"] == 250.0
+    with app.state.engine.begin() as connection:
+        connection.exec_driver_sql("UPDATE import_stages SET external_id = 'job-1'")
+    assert check(client, auth, draft)["guards"]["active_seconds"] == 150.0
+
+
+@pytest.mark.parametrize("job", [
+    {"started_at": 0, "finished_at": 100},
+    {"attempt_history": []},
+    {"attempt_history": ran((100, 0))},
+    {"attempt_history": ran((0, float("1e999")))},
+])
+def test_unknown_active_time_keeps_caps(monkeypatch, client, auth, queue, clock, worker, job):
+    monkeypatch.setattr(stages, "MAX_CALLS", 2)
+    draft = failed_check(client, auth, queue, clock, worker, **job)
+    assert check(client, auth, draft)["guards"]["active_seconds"] is None
+    retry(client, auth, queue, clock, worker, draft, "retry")
+    refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", status=409)
+    assert "queue calls" in refused["detail"]
+
+
+def test_unknown_active_time_keeps_the_retry_cap(client, auth, queue, clock, worker):
+    draft = failed_check(client, auth, queue, clock, worker)
+    for number in range(3):
+        retry(client, auth, queue, clock, worker, draft, f"retry-{number}")
+    refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", status=409)
+    assert "attempts" in refused["detail"]
+
+
+def test_missing_end_is_unknown_and_the_measured_part_still_stops(client, auth, queue, clock, worker):
+    history = [*ran((0, 3600)), {"id": 2, "attempt_number": 2, "started_at": 4000, "ended_at": None}]
+    draft = failed_check(client, auth, queue, clock, worker, attempt_history=history)
+    guards = check(client, auth, draft)["guards"]
+    assert (guards["active_seconds"], guards["measured_seconds"]) == (None, 3600.0)
+    refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", status=409)
+    assert "60 minutes" in refused["detail"]
+
+
+def test_extension_reopens_only_named_budget(client, auth, queue, clock, worker):
+    draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 3600)))
+    after = latest(client, auth, draft)["id"]
+    check_post(client, auth, draft, after, "stopped", status=409)
+
+    view = check_post(client, auth, draft, after, "more", budget="active_seconds", **{"continue": True})
+
+    assert view["stage"]["state"] == "pending"
+    assert view["guards"]["active_limit_seconds"] == 7200
+    assert view["guards"]["calls"] == {"used": 1, "limit": 100}
+    assert view["notes_guards"]["active_limit_seconds"] == 3600
+
+
+def test_call_extension_keeps_active_time(monkeypatch, client, auth, queue, clock, worker):
+    draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 90)))
+    monkeypatch.setattr(stages, "MAX_CALLS", 1)
+    view = check_post(client, auth, draft, None, "more", task="supplemental-notes", budget="calls",
+                      **{"continue": True})
+    assert (view["notes_guards"]["calls"]["limit"], view["notes_guards"]["active_seconds"]) == (2, 90.0)
+
+
+def test_extension_budget_choice(monkeypatch, app, client, auth, queue, clock, worker):
+    draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 3600)))
+    monkeypatch.setattr(stages, "MAX_CALLS", 1)
+    after = latest(client, auth, draft)["id"]
+    both = check_post(client, auth, draft, after, "which", status=409, **{"continue": True})
+    assert "queue calls" in both["detail"] and "active inference" in both["detail"]
+
+    view = check_post(client, auth, draft, after, "calls", budget="calls", **{"continue": True})
+
+    assert view["stage"]["id"] == after and view["guards"]["exhausted"] == ["active_seconds"]
+    assert rows(app, "SELECT budget, allowance FROM import_stage_grants") == [{"budget": "calls", "allowance": 2.0}]
+    check_post(client, auth, draft, after, "calls", budget="calls", **{"continue": True})
+    assert len(queue.submissions) == 1
+    # Only one budget is now used up, so none has to be named.
+    last = check_post(client, auth, draft, after, "time", **{"continue": True})
+    assert last["stage"]["state"] == "pending" and last["guards"]["exhausted"] == []
+
+
+def test_complete_result_starts_new_lineage(client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    for number in range(2):
+        regenerate(client, auth, draft, stage="source-selection", key=f"regenerate-{number}")
+        answer(queue, clock, worker, GLAZE_ANSWER)
+    view = check(client, auth, draft)
+    assert (view["stage"]["attempt"], view["guards"]["attempts"]["used"]) == (3, 1)
+    assert len({body["idempotency_key"] for body in queue.submissions}) == len(queue.submissions)
+
+
+def test_restart_and_restore_keep_limits(tmp_path, app, client, auth, queue, clock, worker, monkeypatch):
+    draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 3600)))
+    check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", **{"continue": True})
+    drain(worker, clock)
+    saved = approve(client, auth, card(client, auth, key="second"), key="approve-second")
+    newer_extractor(monkeypatch)
+    proposal = regenerate(client, auth, saved)["proposal_import_id"]
+    before = check(client, auth, draft)
+    tables = ("imports", "import_runs", "import_stages", "import_stage_grants", "operations")
+    stored = snapshot(app, *tables)
+
+    path = tmp_path / "platform.sqlite"
+    restored = tmp_path / "restored.sqlite"
+    restore_backup(path, restored)
+    for database in (path, restored):
+        application = create_app(database, "fixture-code", inference=Provider(queue.url))
+        try:
+            with TestClient(application) as again:
+                session = again.post("/api/login", json={"username": "alice", "password": "password123"})
+                headers = {"Authorization": "Bearer " + session.json()["token"]}
+                assert snapshot(application, *tables) == stored
+                assert check(again, headers, draft)["guards"] == before["guards"]
+                assert again.get(f"/api/imports/{proposal}", headers=headers).status_code == 200
+                # The extension replays without a second grant.
+                check_post(again, headers, draft, before["attempts"][-1]["id"], "more", **{"continue": True})
+                assert len(rows(application, "SELECT id FROM import_stage_grants")) == 1
+                resumed = Worker(application.state.engine, Provider(queue.url), clock=clock)
+                queue.complete("not json", attempt_history=ran((0, 5)))
+                drain(resumed, clock)
+                assert latest(again, headers, draft)["external_id"] == before["stage"]["external_id"]
+        finally:
+            application.state.engine.dispose()
+
+
+# --- Sources that moved, and shared rules -------------------------------------
+
+def test_older_regeneration_cannot_merge_after_a_newer_refresh(tmp_path, monkeypatch):
+    remote = Remote()
+    remote.body = page(minutes="30 minutes")
+    monkeypatch.setattr(import_routes, "fetch_public", remote.fetch)
+    application = create_app(tmp_path / "url.sqlite", "fixture-code")
+    try:
+        with TestClient(application) as client:
+            auth = register(client)
+            draft = post(client, auth, "/api/imports/url", operation_id="url", url=URL).json()
+            saved = approve(client, auth, draft)
+            newer_extractor(monkeypatch, old=draft["document"]["ingredients"][0]["text"], new="other flour")
+            first = regenerate(client, auth, saved)["proposal_import_id"]
+            remote.body = page(minutes="40 minutes")
+            refreshed = post(client, auth, f"/api/recipes/{saved['recipe_id']}/refresh", operation_id="r").json()
+            both = refreshes(client, auth, saved["recipe_id"])
+            assert (both["proposal"]["import"]["id"], both["regenerated"]["import"]["id"]) == (
+                refreshed["import"]["id"], first)
+
+            # A second regeneration leaves the open refresh alone.
+            second = regenerate(client, auth, saved, key="again")["proposal_import_id"]
+            both = refreshes(client, auth, saved["recipe_id"])
+            assert (both["proposal"]["import"]["id"], both["regenerated"]["import"]["id"]) == (
+                refreshed["import"]["id"], second)
+
+            merge(client, auth, both["proposal"], {}, key="take-refresh")
+            current = recipe(client, auth, saved["recipe_id"])
+            stale = refreshes(client, auth, saved["recipe_id"])["regenerated"]
+            assert "newer source" in stale["blocked_reason"]
+            refused = merge(client, auth, stale, {"ingredients": "household"}, key="old", status=409)
+            assert "newer source" in refused["detail"]
+            assert recipe(client, auth, saved["recipe_id"]) == current
+            assert current["source_import_id"] == refreshed["import"]["id"]
+            assert "newer source" in preview(client, auth, saved)["blocked_reason"]
+    finally:
+        application.state.engine.dispose()
+
+
+def test_removed_recipe_and_deleted_original(app, client, auth, monkeypatch):
+    glaze = approve(client, auth, card(client, auth))
+    newer_extractor(monkeypatch)
+    result = regenerate(client, auth, glaze)
+    proposal = refreshes(client, auth, glaze["recipe_id"])["regenerated"]
+
+    assert client.delete(f"/api/imports/{glaze['id']}",
+                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+
+    assert client.get(f"/api/imports/{result['proposal_import_id']}/source", headers=auth).content == TWO_CARDS
+    orphaned = refreshes(client, auth, glaze["recipe_id"])["regenerated"]
+    assert "removed" in orphaned["blocked_reason"]
+    merge(client, auth, proposal, {"ingredients": "incoming"}, status=409)
+
+
+def test_regeneration_keeps_recipe_and_evidence(app, client, auth, monkeypatch):
+    glaze = approve(client, auth, card(client, auth))
+    newer_extractor(monkeypatch)
+    before = snapshot(app, "recipes", "revisions", "source_blobs")
+    first_run = rows(app, "SELECT * FROM import_runs WHERE import_id = :id", id=glaze["id"])
+
+    result = regenerate(client, auth, glaze)
+    proposal = client.get(f"/api/imports/{result['proposal_import_id']}", headers=auth).json()
+    assert post(client, auth, f"/api/imports/{proposal['id']}/reject", operation_id="cancel",
+                revision=proposal["revision"]).status_code == 200
+
+    assert snapshot(app, "recipes", "revisions", "source_blobs") == before
+    assert client.delete(f"/api/imports/{proposal['id']}",
+                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.get(f"/api/imports/{glaze['id']}/source", headers=auth).content == TWO_CARDS
+    assert rows(app, "SELECT * FROM import_runs WHERE import_id = :id", id=glaze["id"]) == first_run
+
+
+def test_result_names_frozen_inputs(client, auth, queue, clock, worker):
+    draft = checked(client, auth, queue, clock, worker)
+    view = preview(client, auth, draft, "source-selection")
+    regenerate(client, auth, draft, stage="source-selection", view=view)
+    answer(queue, clock, worker, GLAZE_ANSWER)
+
+    stage = stage_of(client, auth, draft)
+
+    assert (stage["input_digest"], stage["stage_digest"]) == (draft["source"]["digest"], view["input_digest"])
+    assert (stage["card"], stage["attempt"]) == (1, 2)
+    assert stage["versions"] == view["current_version"]
+
+
+def test_regeneration_requires_household(app, client, auth, queue, clock, worker, monkeypatch):
+    glaze = approve(client, auth, checked(client, auth, queue, clock, worker))
+    newer_extractor(monkeypatch)
+    view = preview(client, auth, glaze)
+    bob = register(client, name="bob")
+    before = snapshot(app, "imports", "import_stages", "operations", "observations")
+    base = f"/api/imports/{glaze['id']}"
+    body = submission(glaze, view)
+
+    for who, status in (({}, 401), (bob, 404)):
+        responses = [
+            post(client, who, base + "/regenerate/preview", revision=glaze["revision"], stage="extraction"),
+            post(client, who, base + "/regenerate", **body),
+            post(client, who, base + "/check", operation_id="x", after=view["previous_id"]),
+        ]
+        assert [r.status_code for r in responses] == [status] * 3
+        assert not any("sugar" in r.text or "Glaze" in r.text for r in responses)
+    assert snapshot(app, "imports", "import_stages", "operations", "observations") == before
+
+
+@pytest.mark.parametrize("url, body", [
+    ("/regenerate/preview", {"revision": "r"}),
+    ("/regenerate/preview", {"revision": "r", "stage": "cards"}),
+    ("/regenerate/preview", {"revision": "r", "stage": "extraction", "force": True}),
+    ("/regenerate", {"revision": "r", "stage": "extraction", "operation_id": "k", "input_digest": "d",
+                     "previous_id": None}),
+    ("/regenerate", {"revision": "r", "stage": "extraction", "operation_id": "internal:k", "input_digest": "d",
+                     "previous_id": None, "base_revision": None}),
+    ("/check", {"operation_id": "k", "after": None, "budget": "attempts", "continue": True}),
+    ("/check", {"operation_id": "internal:k", "after": None}),
+])
+def test_invalid_requests_write_nothing(app, client, auth, url, body):
+    draft = capture(client, auth)
+    before = snapshot(app, "imports", "import_stages", "operations", "observations")
+
+    response = post(client, auth, f"/api/imports/{draft['id']}{url}", **body)
+
+    assert response.status_code == 422, response.text
+    assert snapshot(app, "imports", "import_stages", "operations", "observations") == before
+
+
+def events(app, key):
+    """Recorded observations of one kind, with whether a person asked for it."""
+    return [json.loads(row["envelope"])["choice"]
+            for row in rows(app, "SELECT envelope FROM observations WHERE event_key = :key ORDER BY rowid", key=key)]
+
+
+def deliberate(app):
+    return [row["event_key"] for row in rows(app, "SELECT event_key, envelope FROM observations ORDER BY rowid")
+            if json.loads(row["envelope"])["choice"] == "deliberate"]
+
+
+def test_observations_recorded_once(monkeypatch, app, client, auth, queue, clock, worker):
+    glaze = approve(client, auth, checked(client, auth, queue, clock, worker))
+    newer_extractor(monkeypatch)
+    before = len(deliberate(app))
+    view = preview(client, auth, glaze)
+    for _ in range(2):
+        regenerate(client, auth, glaze, view=view)
+    queued = preview(client, auth, glaze, "source-selection")
+    for _ in range(2):
+        regenerate(client, auth, glaze, stage="source-selection", key="queued", view=queued)
+    # A first pass that resolves nothing widens and is polled without a person asking.
+    answer(queue, clock, worker, {"recipes": []})
+    answer(queue, clock, worker, {"recipes": []})
+    monkeypatch.setattr(stages, "MAX_CALLS", 1)
+    after = stage_of(client, auth, glaze)["id"]
+    for _ in range(2):
+        check_post(client, auth, glaze, after, "extend", budget="calls", **{"continue": True})
+
+    assert deliberate(app)[before:] == ["import.regenerated", "inference.requested", "inference.extended"]
+    assert "automatic" in events(app, "inference.requested")
+
+
+def test_two_devices_commit_once(monkeypatch, app, client, auth, queue, clock, worker):
+    glaze = approve(client, auth, checked(client, auth, queue, clock, worker))
+    newer_extractor(monkeypatch)
+    view = preview(client, auth, glaze)
+    runs = race_writes(app.state.engine, *[lambda: regenerate(client, auth, glaze, view=view)] * 2)
+    assert runs[0] == runs[1]
+    assert rows(app, "SELECT COUNT(*) AS n FROM imports WHERE state = 'review' AND recipe_id IS NULL "
+                     "AND id = :id", id=runs[0]["proposal_import_id"]) == [{"n": 1}]
+
+    monkeypatch.setattr(stages, "MAX_CALLS", 1)
+    after = stage_of(client, auth, glaze)["id"]
+    race_writes(app.state.engine, *[lambda: check_post(
+        client, auth, glaze, after, "extend", budget="calls", **{"continue": True})] * 2)
+    assert rows(app, "SELECT COUNT(*) AS n FROM import_stage_grants") == [{"n": 1}]
+    assert rows(app, "SELECT COUNT(*) AS n FROM import_stages WHERE request_key = 'extend'") == [{"n": 1}]
+
+
+def test_failed_write_rolls_back(monkeypatch, app, client, auth, queue, clock, worker):
+    glaze = approve(client, auth, checked(client, auth, queue, clock, worker))
+    newer_extractor(monkeypatch)
+    view = preview(client, auth, glaze)
+    tables = ("imports", "import_drafts", "import_runs", "import_stages", "import_stage_grants", "operations",
+              "observations")
+    before = snapshot(app, *tables)
+    with fail_after_write(app.state.engine), pytest.raises(IntegrityError):
+        regenerate(client, auth, glaze, view=view)
+    assert snapshot(app, *tables) == before
+
+    monkeypatch.setattr(stages, "MAX_CALLS", 1)
+    after = stage_of(client, auth, glaze)["id"]
+    with app.state.engine.begin() as connection:
+        connection.exec_driver_sql("""CREATE TRIGGER fixture_failure AFTER INSERT ON observations
+            WHEN NEW.event_key = 'inference.requested' BEGIN SELECT RAISE(ABORT, 'fixture failure'); END""")
+    with pytest.raises(IntegrityError):
+        check_post(client, auth, glaze, after, "extend", budget="calls", **{"continue": True})
+    assert snapshot(app, *tables) == before
+
+
+def test_selection_replay_covers_single_decision():
+    corpus = json.loads((Path(__file__).parent / "fixtures" / "selection_p07b.json").read_text(encoding="utf-8"))
+
+    first, second = replay(corpus), replay(corpus)
+
+    assert first == second
+    assert (first["as_expected"], first["total"]) == (4, 4)
+    assert [case["outcome"] for case in first["cases"]] == ["selected", "rejected", "abstained", "rejected"]

@@ -37,7 +37,8 @@ def observed(view):
         start, end = entry.get("started_at"), entry.get("ended_at")
         if end is None and status == "running" and index == len(history) - 1:
             continue
-        if not all(type(value) in (int, float) for value in (start, end)):
+        if not isinstance(start, (int, float)) or not isinstance(end, (int, float)) \
+                or isinstance(start, bool) or isinstance(end, bool):
             whole = False
             continue
         try:
