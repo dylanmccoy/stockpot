@@ -49,7 +49,8 @@ uv run python -m platform_app.worker
 - It exits when the database has another schema. The log names the file, which stays unchanged.
 - It restarts its own child after a crash, with a delay that doubles to 60 s.
 - It touches `<database>.worker` as a heartbeat. The import review says when it is missing.
-- Nothing restarts the supervising process itself or starts it at boot.
+- Nothing starts it at boot. An [isolated installation](#supervise-an-isolated-worker) can also restart
+  the worker process itself.
 - Each new import queues one source-selection check. The result is a comparison only.
 - `STOCKPOT_PLATFORM_INFERENCE_MODEL_POLICY` is `default` (primary model) or `auto`
   (lets the queue substitute). Exact model selection is not offered.
@@ -60,4 +61,49 @@ uv run python -m platform_app.worker
 
 Replay the selection examples with
 `uv run python -m platform_app.selection_benchmark tests/fixtures/selection_p20.json`.
+
+### Supervise an isolated worker
+
+For rehearsing recovery on Linux or WSL, against a temporary database only. It is not part of the
+household deployment, leaves the app service alone and registers no boot task.
+
+From the repository, after `uv sync --frozen` in `backend`:
+
+```sh
+export STOCKPOT_R01A="$(mktemp -d)"
+export STOCKPOT_PLATFORM_DB="$STOCKPOT_R01A/platform.sqlite"
+export STOCKPOT_PLATFORM_INFERENCE_URL=http://127.0.0.1:8080   # the queue's actual loopback port
+deploy/platform-worker.sh start  --root "$STOCKPOT_R01A"
+deploy/platform-worker.sh status --root "$STOCKPOT_R01A"
+deploy/platform-worker.sh stop   --root "$STOCKPOT_R01A"
+```
+
+`run` takes the place of `start` to stay in the foreground, until Ctrl-C or SIGTERM.
+
+| Command | Result | Exit |
+| --- | --- | --- |
+| `start`, `run` | The queue URL is unset or verification is `disabled`. No worker is started | 0 |
+| `start` | The new worker holds the database and has written its heartbeat | 0 |
+| `run` | Stopped by a signal | 0 |
+| `start`, `run` | Another supervisor or worker already has the database | 3 |
+| `start`, `run` | The database belongs to another schema | 4 |
+| `start` | No heartbeat within 30 s | 1 |
+| `status` | Supervisor running / not running | 0 / 3 |
+| `stop` | `stopped` or `not running` | 0 |
+| any | Unsafe configuration: database not inside `--root`, household data, non-loopback queue | 2 |
+| any | A process is not shown to be this installation's. It is not signalled | 1 |
+
+`status` shows the supervisor, the worker parent and child, the heartbeat, replaced parents and the
+current restart delay.
+
+| Lost | What happens |
+| --- | --- |
+| Worker child | Its parent starts another after 2 s, doubling to 60 s |
+| Worker parent | The supervisor ends its process group, then starts another after 2 s, doubling to 60 s |
+| Heartbeat only | `status` reads `missing` after 60 s. Nothing is restarted |
+| Supervisor | Nothing restarts it. `status` reads `orphaned`. `start` replaces that worker, `stop` ends it |
+
+Beside the database, readable by you alone: `.supervisor.lock`, `.supervisor.json`, `.supervisor.log`,
+`.worker` (heartbeat) and `.worker.lock`. If `uncertain` names a process group that is not yours,
+check it, then delete `.supervisor.json`.
 
