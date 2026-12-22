@@ -378,6 +378,7 @@ test("a saved generated value is not called discarded", async () => {
   serve(opening({ ...conflicted, conflicts: [{ ...conflicted.conflicts![0], resolution: "repaired" }] }));
   show();
   expect(await screen.findByRole("button", { name: "Keep mine for Melt slowly" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Use generated for Melt slowly" })).toBeDisabled();
   expect(screen.getByRole("region", { name: "Conflicts" })).toHaveTextContent("The generated value is saved.");
 });
 

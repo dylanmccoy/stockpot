@@ -579,8 +579,10 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
           // Each choice holds what stood just before it, so choices that share a value come back newest first.
           const later = taken[conflict.id] && conflicts.find(other =>
             other.id === Object.keys(taken)[Object.keys(taken).indexOf(conflict.id) + 1]);
+          // Saved as used: the draft holds the generated value, and nothing here remembers what it replaced.
+          const settled = resolution === "repaired" && !taken[conflict.id];
           const whyNotMine = later ? "Press “Keep mine” for " + later.label + " first, since it was chosen later."
-            : resolution === "repaired" && !taken[conflict.id]
+            : settled
               ? "The generated value is saved. Change the draft by hand to take it out." : "";
           return <li key={conflict.id}>
             <p><strong>{resolution ? "Resolved" : "Conflict"} · {conflict.label}</strong>: {conflict.reason}</p>
@@ -599,7 +601,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
                   }
                   settle("discarded");
                 }}>Keep mine</button>
-              <button type="button" disabled={!repaired} aria-label={conflict.beside
+              <button type="button" disabled={!repaired || settled} aria-label={conflict.beside
                 ? "Add " + conflict.label + " as well" : "Use generated for " + conflict.label}
                 onClick={() => {
                   if (!taken[conflict.id]) setTaken({ ...taken, [conflict.id]: heldBy(conflict, document) });
