@@ -332,10 +332,13 @@ def _open_choices(connection, household, line, provider):
         _, _, choices = _choices(line)
     except HTTPException as unreadable:
         return {"choices": [], "problem": unreadable.detail}
-    return {"problem": None, "choices": [
+    listed = [
         {"requirement": r, "choice": c, "food": choice["food"], "ranking_blocked": _no_ranking(
             provider, _shortlist(connection, household, choice["food"], choice.get("form_constraint")))}
-        for (r, c), choice in choices.items() if not _decided(choice)]}
+        for (r, c), choice in choices.items() if not _decided(choice)]
+    # A choice with stated evidence but no food cannot be compared, and needs an edit first.
+    stuck = not listed and any(not choice.get("food_id") for choice in choices.values())
+    return {"choices": listed, "problem": UNREADABLE if stuck else None}
 
 
 def listing(engine, actor, recipe_id, provider, occurrence_id=None):

@@ -101,9 +101,11 @@ function currentReading(line: Line) {
   return stale ? undefined : reading;
 }
 
-export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthorized }: {
+export function FoodResolutionPanel({ recipe, line, hideActions, onChange, onEdit, onUnauthorized }: {
   recipe: Recipe;
   line: Line;
+  /** Kitchen view hides editing and keeps it mounted. */
+  hideActions?: boolean;
   onChange: (recipe: Recipe) => void;
   onEdit: () => void;
   onUnauthorized: () => void;
@@ -175,8 +177,11 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
     } catch (e) {
       if (!mounted.current) return;
       const detail = e instanceof RequestError
-        ? e.detail as { proposal_id?: string; current_revision?: string; applied_revision?: string | null } : undefined;
+        ? e.detail as { proposal_id?: string; state?: string; current_revision?: string; applied_revision?: string | null }
+        : undefined;
       if (detail?.current_revision || detail?.applied_revision) setMoved(true);
+      // The comparison was closed somewhere else, so it leaves the screen.
+      if (detail?.state) setView(null);
       try {
         if (detail?.proposal_id) {
           const existing = await send<FoodProposal>("/food-proposals/" + detail.proposal_id);
@@ -206,13 +211,14 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
 
   function toggle() {
     setOpen(!open);
-    if (!open) void run(() => load());
+    // A request still in flight answers for the choice on screen, so nothing is loaded over it.
+    if (!open && !busy) void run(() => load());
   }
 
   const create = (rank: boolean) => write<FoodProposal>(base, {
     revision_id: recipe.revision_id,
     occurrence_id: line.id,
-    choice: asked.length > 1 ? { requirement: target.requirement, choice: target.choice } : null,
+    choice: target ? { requirement: target.requirement, choice: target.choice } : null,
     rank,
   });
 
@@ -293,7 +299,7 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
   }, [live, viewId]);
 
   const ranked = view?.ranking.result?.decision === "ranked" ? view.ranking.result.food_ids : [];
-  // `outdated`: this page is newer than the comparison. `behind`: the recipe was saved somewhere else.
+  // `outdated`: the comparison is for another revision than this page. `behind`: the recipe was saved elsewhere.
   const outdated = !!view && view.revision_id !== recipe.revision_id;
   const behind = !!view && view.stale && !outdated;
   const stale = outdated || behind;
@@ -310,123 +316,125 @@ export function FoodResolutionPanel({ recipe, line, onChange, onEdit, onUnauthor
   return (
     <div className="food-resolution">
       {!!chosen.length && <p>Food: {chosen.map((choice) => choice.food).join(", ")}</p>}
-      {(!reading || !!unfilled.length) && !saved && (
-        // It stays while the panel is open, so keyboard focus has somewhere to stand.
-        <button type="button" disabled={!!recipe.archived} aria-expanded={open}
-          aria-label={"Find a food for " + line.text} onClick={toggle}>Find a food</button>
-      )}
-      {open && (
-        <section aria-label={"Food for " + line.text}>
-          {error && <p role="alert">{error}</p>}
-          {saved && <p role="status">Food saved.</p>}
-          {behind && <p role="status">The recipe was saved somewhere else. Load it before choosing a food.</p>}
-          {((saved && error) || moved || behind) &&
-            <button type="button" aria-label={"Load the latest recipe for " + line.text}
-              onClick={() => void run(() => reload(saved))}>Load the latest recipe</button>}
-          {compared?.problem && <p role="status">{compared.problem}</p>}
-          {!saved && compared && !compared.problem && <>
-            {asked.length > 1 && (
-              <label>Which food in {line.text}?
-                <select value={position} disabled={busy} onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setPosition(next);
-                  setView(null);
-                  setSelected(null);
-                  setReviewed(false);
-                  void run(() => load(asked[next]));
-                }}>
-                  {asked.map((choice, index) =>
-                    <option key={choice.requirement + ":" + choice.choice} value={index}>{choice.food}</option>)}
-                </select>
-              </label>
-            )}
-            {(!view || outdated) && <>
-              {outdated && <p role="status">The recipe changed since this comparison. Compare again to choose a food.</p>}
-              <p>{DISCLOSURE}</p>
-              <button type="button" disabled={busy} aria-label={"Compare without AI: " + line.text}
-                onClick={() => void compare(false)}>Compare without AI</button>
-              <button type="button" disabled={busy || !!blocked} aria-label={"Rank with local AI: " + line.text}
-                onClick={() => void compare(true)}>Rank with local AI</button>
-              {blocked && <p>{blocked}</p>}
-            </>}
-            {view && <>
-              {view.frozen.conflict && <fieldset>
-                <legend>The source page and its metadata disagree</legend>
-                <p>Page: “{view.frozen.conflict.visible}”</p>
-                <p>Metadata: {view.frozen.conflict.structured.map((text) => "“" + text + "”").join(", ")}</p>
-                <label><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
-                  I reviewed the conflicting evidence for {line.text}</label>
-              </fieldset>}
-              <p role="status">{statusText(view.ranking)}</p>
-              {LIVE.includes(view.ranking.state) && !view.worker.alive &&
-                <p>The background worker is not running, so nothing will progress.</p>}
-              {!!ranked.length && <>
-                <h4>Local AI ranking</h4>
-                <ol>{ranked.map((identity) => <li key={identity}>
-                  {foodName(identity)}{view.unavailable[identity] && ". Unavailable: " + view.unavailable[identity]}
-                </li>)}</ol>
+      <div hidden={hideActions}>
+        {(!reading || !!unfilled.length) && !saved && (
+          // It stays while the panel is open, so keyboard focus has somewhere to stand.
+          <button type="button" disabled={!!recipe.archived} aria-expanded={open}
+            aria-label={"Find a food for " + line.text} onClick={toggle}>Find a food</button>
+        )}
+        {open && (
+          <section aria-label={"Food for " + line.text}>
+            {error && <p role="alert">{error}</p>}
+            {saved && <p role="status">Food saved.</p>}
+            {behind && <p role="status">The recipe was saved somewhere else. Load it before choosing a food.</p>}
+            {((saved && error) || moved || behind) &&
+              <button type="button" aria-label={"Load the latest recipe for " + line.text}
+                onClick={() => void run(() => reload(saved))}>Load the latest recipe</button>}
+            {compared?.problem && <p role="status">{compared.problem}</p>}
+            {!saved && compared && !compared.problem && <>
+              {asked.length > 1 && (
+                <label>Which food in {line.text}?
+                  <select value={position} disabled={busy} onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setPosition(next);
+                    setView(null);
+                    setSelected(null);
+                    setReviewed(false);
+                    void run(() => load(asked[next]));
+                  }}>
+                    {asked.map((choice, index) =>
+                      <option key={choice.requirement + ":" + choice.choice} value={index}>{choice.food}</option>)}
+                  </select>
+                </label>
+              )}
+              {(!view || outdated) && <>
+                {outdated && <p role="status">The recipe changed since this comparison. Compare again to choose a food.</p>}
+                <p>{DISCLOSURE}</p>
+                <button type="button" disabled={busy} aria-label={"Compare without AI: " + line.text}
+                  onClick={() => void compare(false)}>Compare without AI</button>
+                <button type="button" disabled={busy || !!blocked} aria-label={"Rank with local AI: " + line.text}
+                  onClick={() => void compare(true)}>Rank with local AI</button>
+                {blocked && <p>{blocked}</p>}
               </>}
-              {!stale && view.ranking.state !== "complete" && !LIVE.includes(view.ranking.state) && <>
-                {!view.ranking.attempt && view.ranking.can_rank && <p>{DISCLOSURE}</p>}
-                <button type="button" disabled={busy || !view.ranking.can_rank}
-                  aria-label={(view.ranking.attempt ? "Retry ranking: " : "Rank with local AI: ") + line.text}
-                  onClick={() => void act("rank", { after_attempt: view.ranking.attempt })}>
-                  {view.ranking.attempt ? "Retry ranking" : "Rank with local AI"}
-                </button>
-              </>}
-              {MATCH_GROUPS.map(([match, heading, how]) => {
-                const foods = view.frozen.candidates.filter((food) => food.match === match);
-                return !!foods.length && <div key={match}>
-                  <h4>{heading}</h4>
-                  <ul>{foods.map((food) => <li key={food.food_id}>
-                    {label(food)}
-                    {ranked.includes(food.food_id) && " · " + ordinal(ranked.indexOf(food.food_id) + 1)}
-                    {view.unavailable[food.food_id]
-                      ? " · Unavailable: " + view.unavailable[food.food_id]
-                      : !stale && offer(food, how)}
+              {view && <>
+                {view.frozen.conflict && <fieldset>
+                  <legend>The source page and its metadata disagree</legend>
+                  <p>Page: “{view.frozen.conflict.visible}”</p>
+                  <p>Metadata: {view.frozen.conflict.structured.map((text) => "“" + text + "”").join(", ")}</p>
+                  <label><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
+                    I reviewed the conflicting evidence for {line.text}</label>
+                </fieldset>}
+                <p role="status">{statusText(view.ranking)}</p>
+                {LIVE.includes(view.ranking.state) && !view.worker.alive &&
+                  <p>The background worker is not running, so nothing will progress.</p>}
+                {!!ranked.length && <>
+                  <h4>Local AI ranking</h4>
+                  <ol>{ranked.map((identity) => <li key={identity}>
+                    {foodName(identity)}{view.unavailable[identity] && ". Unavailable: " + view.unavailable[identity]}
+                  </li>)}</ol>
+                </>}
+                {!stale && view.ranking.state !== "complete" && !LIVE.includes(view.ranking.state) && <>
+                  {!view.ranking.attempt && view.ranking.can_rank && <p>{DISCLOSURE}</p>}
+                  <button type="button" disabled={busy || !view.ranking.can_rank}
+                    aria-label={(view.ranking.attempt ? "Retry ranking: " : "Rank with local AI: ") + line.text}
+                    onClick={() => void act("rank", { after_attempt: view.ranking.attempt })}>
+                    {view.ranking.attempt ? "Retry ranking" : "Rank with local AI"}
+                  </button>
+                </>}
+                {MATCH_GROUPS.map(([match, heading, how]) => {
+                  const foods = view.frozen.candidates.filter((food) => food.match === match);
+                  return !!foods.length && <div key={match}>
+                    <h4>{heading}</h4>
+                    <ul>{foods.map((food) => <li key={food.food_id}>
+                      {label(food)}
+                      {ranked.includes(food.food_id) && " · " + ordinal(ranked.indexOf(food.food_id) + 1)}
+                      {view.unavailable[food.food_id]
+                        ? " · Unavailable: " + view.unavailable[food.food_id]
+                        : !stale && offer(food, how)}
+                    </li>)}</ul>
+                  </div>;
+                })}
+                {!view.frozen.candidates.length && <p>No catalog food matches. You can keep this unresolved.</p>}
+                {!!view.frozen.alternatives.length && <>
+                  <h4>Alternatives in this recipe</h4>
+                  <ul>{view.frozen.alternatives.map((other) => <li key={other.food}>{other.food}</li>)}</ul>
+                </>}
+                {!!view.frozen.substitutes.length && <>
+                  <h4>Substitutes</h4>
+                  <ul>{view.frozen.substitutes.map((food) => <li key={food.food_id}>
+                    {label(food)} · {food.quantity_factor} {food.substitute_unit} per {food.requested_unit}
+                    <button type="button" onClick={onEdit} aria-label={"Review in the ingredient editor: " + food.name
+                      + " as a substitute for " + line.text}>Review in the ingredient editor</button>
                   </li>)}</ul>
-                </div>;
-              })}
-              {!view.frozen.candidates.length && <p>No catalog food matches. You can keep this unresolved.</p>}
-              {!!view.frozen.alternatives.length && <>
-                <h4>Alternatives in this recipe</h4>
-                <ul>{view.frozen.alternatives.map((other) => <li key={other.food}>{other.food}</li>)}</ul>
+                </>}
+                {!!view.frozen.excluded.length && <>
+                  <h4>Not suitable</h4>
+                  <ul>{view.frozen.excluded.map((food) =>
+                    <li key={food.food_id}>{label(food)} · {food.message}</li>)}</ul>
+                </>}
+                {view.frozen.saves_reading &&
+                  <p>Approving also saves this reading of the line: {readingText(view.frozen.reading)}</p>}
               </>}
-              {!!view.frozen.substitutes.length && <>
-                <h4>Substitutes</h4>
-                <ul>{view.frozen.substitutes.map((food) => <li key={food.food_id}>
-                  {label(food)} · {food.quantity_factor} {food.substitute_unit} per {food.requested_unit}
-                  <button type="button" onClick={onEdit} aria-label={"Review in the ingredient editor: " + food.name
-                    + " as a substitute for " + line.text}>Review in the ingredient editor</button>
-                </li>)}</ul>
-              </>}
-              {!!view.frozen.excluded.length && <>
-                <h4>Not suitable</h4>
-                <ul>{view.frozen.excluded.map((food) =>
-                  <li key={food.food_id}>{label(food)} · {food.message}</li>)}</ul>
-              </>}
-              {view.frozen.saves_reading &&
-                <p>Approving also saves this reading of the line: {readingText(view.frozen.reading)}</p>}
+              <h4>Choose by hand</h4>
+              {/* Keyed by the choice, so a new comparison keeps what was typed and found. */}
+              <FoodPicker key={position} initial={wanted} subject={line.text} onSelect={(food) => {
+                if (food.relationship?.kind === "substitute") onEdit();
+                else setSelected({ food_id: food.id, name: food.name, form: food.form, how: "Chosen by hand" });
+              }} />
+              {selected && <fieldset>
+                <legend>Confirm the food for {line.text}{asked.length > 1 && ": " + target.food}</legend>
+                <p>{label(selected)} · {selected.how}. The wording of the line stays as it is.</p>
+                <button type="button" disabled={busy || behind}
+                  onClick={() => void approve()}>Approve {selected.name}</button>
+                <button type="button" disabled={busy} aria-label={"Cancel selection of " + selected.name}
+                  onClick={() => setSelected(null)}>Cancel selection</button>
+              </fieldset>}
+              {view && <button type="button" disabled={busy} aria-label={"Keep unresolved: " + line.text}
+                onClick={() => void act("cancel", {})}>Keep unresolved</button>}
             </>}
-            <h4>Choose by hand</h4>
-            {/* Keyed by the choice, so a new comparison keeps what was typed and found. */}
-            <FoodPicker key={position} initial={wanted} subject={line.text} onSelect={(food) => {
-              if (food.relationship?.kind === "substitute") onEdit();
-              else setSelected({ food_id: food.id, name: food.name, form: food.form, how: "Chosen by hand" });
-            }} />
-            {selected && <fieldset>
-              <legend>Confirm the food for {line.text}{asked.length > 1 && ": " + target.food}</legend>
-              <p>{label(selected)} · {selected.how}. The wording of the line stays as it is.</p>
-              <button type="button" disabled={busy || behind}
-                onClick={() => void approve()}>Approve {selected.name}</button>
-              <button type="button" disabled={busy} aria-label={"Cancel selection of " + selected.name}
-                onClick={() => setSelected(null)}>Cancel selection</button>
-            </fieldset>}
-            {view && <button type="button" disabled={busy} aria-label={"Keep unresolved: " + line.text}
-              onClick={() => void act("cancel", {})}>Keep unresolved</button>}
-          </>}
-        </section>
-      )}
+          </section>
+        )}
+      </div>
     </div>
   );
 }

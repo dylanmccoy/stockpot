@@ -1,18 +1,12 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
-/** A signed-in cook with one saved recipe open, holding the given ingredient line. */
-async function openRecipe(page: Page, request: APIRequestContext, line: string) {
-  const name = "p22a2_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(name);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+/** Saves a recipe holding the given ingredient line for the signed-in cook, and opens it. */
+async function openRecipe(page: Page, line: string) {
   const token = await page.evaluate(() => sessionStorage.getItem("platform-token"));
   const headers = { Authorization: "Bearer " + token };
-  const created = await request.post("/api/recipes", { headers, data: { operation_id: "recipe", document: {
+  const created = await page.request.post("/api/recipes", { headers, data: { operation_id: "recipe", document: {
     title: "P22A2 soup", ingredients: [{ text: line }], steps: [{ text: "Simmer." }],
   } } });
   expect(created.status()).toBe(201);
@@ -36,15 +30,19 @@ function comparisonWrites(page: Page) {
   return sent;
 }
 
-test("rank and choose", async ({ page, request }) => {
+test("rank and choose", async ({ signedInPage: page }) => {
   const sent = comparisonWrites(page);
-  await openRecipe(page, request, "1 onion");
+  await openRecipe(page, "1 onion");
   await page.getByRole("button", { name: "Find a food for 1 onion" }).click();
   const panel = page.getByRole("region", { name: "Food for 1 onion" });
   await expect(panel.getByRole("button", { name: "Rank with local AI: 1 onion" })).toBeVisible();
   await page.getByRole("button", { name: "Find a food for 1 onion" }).click();
   await expect(panel).toHaveCount(0);
   expect(sent).toEqual([]);
+
+  await page.getByRole("button", { name: "Kitchen view" }).click();
+  await expect(page.getByRole("button", { name: "Find a food for 1 onion" })).toBeHidden();
+  await page.getByRole("button", { name: "Exit kitchen view" }).click();
 
   await page.getByRole("button", { name: "Find a food for 1 onion" }).click();
   await panel.getByRole("button", { name: "Rank with local AI: 1 onion" }).click();
@@ -62,9 +60,9 @@ test("rank and choose", async ({ page, request }) => {
   await expect(page.getByRole("button", { name: "Find a food for 1 onion" })).toHaveCount(0);
 });
 
-test("late ranking", async ({ page, request }) => {
+test("late ranking", async ({ signedInPage: page }) => {
   const line = "1 onion, HOLD";
-  const { headers, recipe } = await openRecipe(page, request, line);
+  const { headers, recipe } = await openRecipe(page, line);
   await page.getByRole("button", { name: "Find a food for " + line }).click();
   const panel = page.getByRole("region", { name: "Food for " + line });
   await panel.getByRole("button", { name: "Rank with local AI: " + line }).click();
@@ -74,19 +72,19 @@ test("late ranking", async ({ page, request }) => {
   await expect(page.getByText("Food: Red onion")).toBeVisible();
   await reopen(page);
   await expect(page.getByText("Food: Red onion")).toBeVisible();
-  const list = await request.get(`/api/recipes/${recipe.id}/food-proposals`, { headers });
+  const list = await page.request.get(`/api/recipes/${recipe.id}/food-proposals`, { headers });
   const [proposal] = (await list.json()).proposals;
   expect(proposal).toMatchObject({ state: "approved", decision: { food_id: "food:red-onion", origin: "manual" } });
   expect(proposal.ranking.result).toBeNull();
 });
 
-test("two devices", async ({ page, request }) => {
-  const { headers, recipe } = await openRecipe(page, request, "1 onion");
+test("two devices", async ({ signedInPage: page }) => {
+  const { headers, recipe } = await openRecipe(page, "1 onion");
   await page.getByRole("button", { name: "Find a food for 1 onion" }).click();
   const panel = page.getByRole("region", { name: "Food for 1 onion" });
   await panel.getByRole("button", { name: "Compare without AI: 1 onion" }).click();
   await panel.getByRole("button", { name: "Choose Yellow onion (fresh) for 1 onion" }).click();
-  const edited = await request.put("/api/recipes/" + recipe.id, { headers, data: {
+  const edited = await page.request.put("/api/recipes/" + recipe.id, { headers, data: {
     operation_id: "device-b", base_revision: recipe.revision_id,
     document: { ...recipe.document, title: "P22A2 soup" , steps: [...recipe.document.steps, { text: "Serve." }] },
   } });
@@ -104,8 +102,8 @@ test("two devices", async ({ page, request }) => {
   await expect(page.getByText("Revision 3")).toBeVisible();
 });
 
-test("by keyboard", async ({ page, request }) => {
-  await openRecipe(page, request, "1 onion");
+test("by keyboard", async ({ signedInPage: page }) => {
+  await openRecipe(page, "1 onion");
   const focusVisibly = async () => {
     const outline = await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle);
     expect(outline).not.toBe("none");
@@ -141,8 +139,8 @@ test("by keyboard", async ({ page, request }) => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("by touch at 390 px", async ({ page, request }) => {
-    await openRecipe(page, request, "1 onion");
+  test("by touch at 390 px", async ({ signedInPage: page }) => {
+    await openRecipe(page, "1 onion");
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     await page.getByRole("button", { name: "Find a food for 1 onion" }).tap();
     const panel = page.getByRole("region", { name: "Food for 1 onion" });

@@ -766,7 +766,7 @@ export function App() {
                       </span>
                     )}
                     {l.id && <FoodResolutionPanel key={"food:" + current.id + ":" + current.revision_id + ":" + l.id}
-                      recipe={current} line={l} onChange={setCurrent} onUnauthorized={clearSession}
+                      recipe={current} line={l} hideActions={kitchen} onChange={setCurrent} onUnauthorized={clearSession}
                       onEdit={() => {
                         openEditor(current); setEditFocus(current.document.ingredients.findIndex(item => item.id === l.id));
                       }} />}

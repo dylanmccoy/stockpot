@@ -323,6 +323,9 @@ def test_opening_a_line_says_what_can_be_compared(bench):
         choice(0, "dragon fruit", "No catalog food matches this wording.")]
     assert readiness(bench, bench.recipe(LINES["unread"])) == {
         "choices": [], "problem": "Review this ingredient’s wording first."}
+    stated = reading("Onion", satisfaction={"relation_id": None, "requested_food": "Onion"})
+    assert readiness(bench, bench.recipe(("2 onions", stated))) == {
+        "choices": [], "problem": "Review this ingredient’s wording first."}
     recipe = bench.recipe()
     assert bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals?occurrence_id=missing").status_code == 404
     assert bench.count("food_proposals") == 0 and bench.count("owned_jobs") == 0
@@ -682,6 +685,7 @@ def test_reused_cancel_key_conflicts(bench):
     assert bench.alice.post(f"/api/food-proposals/{first['id']}/cancel", json=body).status_code == 200
     assert bench.alice.post(f"/api/food-proposals/{other['id']}/cancel", json=body).status_code == 409
     assert bench.view(other)["state"] == "open"
+
 
 
 def test_approval_leaves_out_a_form_too_long_for_a_line(bench):

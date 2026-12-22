@@ -200,7 +200,9 @@ test("choosing by hand sends no ranking", async () => {
   await user.click(screen.getByRole("button", { name: "Approve Red onion" }));
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   expect(posted()).toEqual(["/recipes/r/food-proposals", "/food-proposals/p/approve"]);
-  expect(calls("POST")[0][2]).toMatchObject({ rank: false, revision_id: "v", occurrence_id: "onion", choice: null });
+  // The open choice is always named: the server may count others the list leaves out.
+  expect(calls("POST")[0][2]).toMatchObject(
+    { rank: false, revision_id: "v", occurrence_id: "onion", choice: { requirement: 0, choice: 0 } });
   expect(calls("POST")[1][2]).toMatchObject({ food_id: "food:red-onion" });
 });
 
@@ -353,6 +355,45 @@ test("a failed reload after a refusal does not claim a save", async () => {
   await user.click(await screen.findByRole("button", { name: "Load the latest recipe for 1 onion" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the latest recipe.");
   expect(screen.queryByText(/was saved/)).not.toBeInTheDocument();
+});
+
+test("a comparison cancelled elsewhere gives way to a new one", async () => {
+  const { user } = await open(proposal(), { [APPROVE]: () => {
+    throw new RequestError("This comparison is already cancelled.", 409, { state: "cancelled", applied_revision: null });
+  } });
+  await user.click(screen.getByRole("button", { name: "Choose Onion (fresh) for 1 onion" }));
+  await user.click(screen.getByRole("button", { name: "Approve Onion" }));
+  expect(await screen.findByRole("button", { name: "Compare without AI: 1 onion" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Keep unresolved: 1 onion" })).not.toBeInTheDocument();
+});
+
+test("reopening during a slow comparison keeps the food it is for", async () => {
+  let answer: (value: unknown) => void = () => {};
+  serve({ [LIST]: listed([], [openChoice("onion"), openChoice("shallots", null, 1)]),
+    [CREATE]: () => new Promise(resolve => { answer = resolve; }) });
+  const user = userEvent.setup();
+  show();
+  const find = () => screen.getByRole("button", { name: "Find a food for 1 onion" });
+  await user.click(find());
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Which food in 1 onion?" }), "shallots");
+  await user.click(screen.getByRole("button", { name: "Compare without AI: 1 onion" }));
+  await user.click(find());
+  await user.click(find());
+  await act(async () => answer(proposal({ choice: { requirement: 0, choice: 1 } })));
+  expect(screen.getByRole("combobox", { name: "Which food in 1 onion?" })).toHaveDisplayValue("shallots");
+  await user.click(screen.getByRole("button", { name: "Choose Onion (fresh) for 1 onion" }));
+  expect(screen.getByRole("group", { name: "Confirm the food for 1 onion: shallots" })).toBeInTheDocument();
+});
+
+test("kitchen view hides the choice but keeps the chosen food", () => {
+  const amount = { kind: "unspecified" as const, value: null, min: null, max: null, unit: null, approximate: false };
+  const plain = { amount, package: null, size: null, preparation: [], form_constraint: null, purpose: null, notes: null };
+  show({ hideActions: true, line: { ...line, interpretation: { unresolved: [], requirements: [
+    { optional: false, divided: false, choices: [
+      { ...plain, food: "Red onion", food_id: "food:red-onion", selection_evidence: { suggestion: null, alternatives: [] } }] },
+    { optional: false, divided: false, choices: [{ ...plain, food: "shallots" }] }] } } });
+  expect(screen.getByText("Food: Red onion")).toBeVisible();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
 
 test("a comparison closed elsewhere offers the latest recipe", async () => {
