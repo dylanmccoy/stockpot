@@ -642,6 +642,27 @@ def test_stopped_attempt_whose_poll_returns_an_outcome(bench, queue, stop, outco
     assert [r for r in queue.requests if r[1].endswith("job-1")] == asked
 
 
+@pytest.mark.parametrize("confirmed_by", ["cancel", "poll"])
+def test_cancelled_outcome_needs_no_polling_after_restart(synthetic, tmp_path, queue, clock, confirmed_by):
+    path = tmp_path / "cancelled.sqlite"
+    with fixtures.installation(path) as platform:
+        bench = Bench(platform, queue, clock)
+        job, worker = bench.start(), bench.worker()
+        bench.drain(worker)
+        if confirmed_by == "poll":
+            queue.complete(GOOD)
+            blocked_tick(bench, worker, lambda: bench.cancel(job))
+        else:
+            bench.cancel(job)
+            bench.drain(worker)
+    seen = len(queue.requests)
+    with fixtures.installation(path) as platform:
+        bench.engine = platform.app.state.engine
+        bench.drain(bench.worker(), 5, step=3600)
+        assert (bench.state(job)[0], bench.job(job)["result"], bench.result()) == ("cancelled", None, None)
+    assert len(queue.requests) == seen
+
+
 def test_cancel_during_an_unfinished_poll_is_due_at_once(bench, queue):
     job, worker = bench.start(), bench.worker()
     bench.drain(worker)
