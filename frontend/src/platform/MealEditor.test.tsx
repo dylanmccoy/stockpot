@@ -1,0 +1,258 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { request, RequestError, SessionChangedError } from "./api";
+import type * as Api from "./api";
+import { clearPrivateDrafts } from "./draftStorage";
+import { MealEditor } from "./MealEditor";
+import type { MealDish, SavedMeal } from "./mealApi";
+
+vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof Api>(), request: vi.fn() }));
+
+const sauceChoices = [{ id: "r-sauce", original: "30 g butter or oil", optional: false,
+  choices: [{ id: "butter", food: "butter" }, { id: "oil", food: "oil" }] }];
+let library: Array<{ id: string; revision_id: string; number: number; title: string; archived: boolean }>;
+let meals: SavedMeal[];
+let sent: Array<{ path: string; method: string; body: any }>; // eslint-disable-line @typescript-eslint/no-explicit-any
+let receipts: Record<string, SavedMeal>;
+let loseReply: boolean;
+/** A newer sauce revision keeps the requirement's ID. */
+let keepsIds: boolean;
+
+const dish = (id: string, recipe: string, factor = "1", over: Partial<MealDish> = {}): MealDish =>
+  ({ id, recipe_id: recipe, revision_id: recipe + "-1", included: true, factor, selections: {}, ...over });
+
+function reviewed(multiplier: string, dishes: MealDish[]) {
+  const rows = dishes.map(d => {
+    const recipe = library.find(r => r.id === d.recipe_id);
+    const flags = !recipe ? ["missing"] : [
+      ...(recipe.revision_id !== d.revision_id ? ["changed"] : []), ...(recipe.archived ? ["archived"] : [])];
+    const requirements = d.recipe_id === "sauce" || d.recipe_id === "other" ? sauceChoices.map(r =>
+      d.recipe_id === "other" || (d.revision_id !== "sauce-1" && !keepsIds) ? { ...r, id: "r-new" } : r) : [];
+    return { ...d, effective_factor: String(Number(d.factor) * Number(multiplier)), flags,
+      reviewed: recipe ? { revision_id: d.revision_id, number: 1, title: recipe.title } : null,
+      current: recipe ? { revision_id: recipe.revision_id, number: recipe.number, title: recipe.title } : null,
+      requirements,
+      incompatible: Object.keys(d.selections).filter(id => !requirements.some(r => r.id === id)) };
+  });
+  const included = rows.filter(r => r.included);
+  return { multiplier, dishes: rows,
+    ready: included.length > 0 && included.every(r => !r.flags.length && !r.incompatible.length) };
+}
+
+async function fake(path: string, method = "GET", body?: any): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  sent.push({ path, method, body: body && structuredClone(body) });
+  if (path === "/recipes") return library.filter(r => !r.archived).map(r =>
+    ({ id: r.id, revision_id: r.revision_id, document: { title: r.title } }));
+  if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
+  if (path === "/meals" && method === "GET") return meals.map(m =>
+    ({ id: m.id, version: m.version, name: m.name, dish_count: m.dishes.length }));
+  if (path.includes("/compare")) return [{ kind: "title", before: "Sauce", after: "Sauce v2" }];
+  if (path.endsWith("/unarchive")) { library.find(r => path.includes(r.id))!.archived = false; return {}; }
+  const existing = meals.find(m => path === "/meals/" + m.id);
+  if (method === "GET") return { ...existing, ...reviewed(existing!.multiplier, existing!.dishes) };
+  const { operation_id, version, ...plan } = body;
+  let result = receipts[operation_id];
+  if (!result) {
+    if (existing && existing.version !== version)
+      throw new RequestError("This meal changed. Review the saved version.", 409, { version: existing.version });
+    const id = existing?.id ?? "meal-" + (meals.length + 1);
+    result = { ...plan, id, version: (existing?.version ?? 0) + 1,
+      dishes: plan.dishes.map((d: MealDish, i: number) =>
+        ({ ...d, id: d.id.startsWith("temp:") ? `${id}-dish-${i}` : d.id })) };
+    meals = [...meals.filter(m => m.id !== id), result];
+    receipts[operation_id] = result;
+  }
+  if (loseReply) { loseReply = false; throw new TypeError("Failed to fetch"); }
+  return structuredClone(result);
+}
+
+beforeEach(() => {
+  sessionStorage.clear(); sessionStorage.setItem("platform-token", "test");
+  library = ["steak", "mash", "sauce", "other"].map(id =>
+    ({ id, revision_id: id + "-1", number: 1, title: id[0].toUpperCase() + id.slice(1), archived: false }));
+  meals = [{ id: "dinner", version: 1, name: "Steak dinner", multiplier: "2", dishes: [
+    dish("a", "steak"), dish("b", "mash", "1.5"),
+    dish("c", "sauce", "1", { selections: { "r-sauce": { choice_id: "oil", explicit: true } } })] }];
+  sent = []; receipts = {}; loseReply = false; keepsIds = false;
+  vi.mocked(request).mockReset();
+  vi.mocked(request).mockImplementation(fake as typeof request);
+});
+afterEach(() => vi.restoreAllMocks());
+
+function mount() {
+  const props = { onClose: vi.fn(), onOpenRecipe: vi.fn(), onUnauthorized: vi.fn() };
+  return { user: userEvent.setup(), ...render(<MealEditor {...props} />), props };
+}
+async function openDinner() {
+  const view = mount();
+  await view.user.click(await screen.findByRole("button", { name: /Steak dinner/ }));
+  await screen.findByText(/^(Ready to use\.|Not ready)/);
+  return view;
+}
+const writes = () => sent.filter(s => s.method !== "GET" && s.path !== "/meals/review");
+const titles = () => screen.getAllByRole("heading", { level: 4 }).map(h => h.textContent);
+
+test("a saved dinner reopens in order with its factors and choice", async () => {
+  await openDinner();
+  expect(titles()).toEqual(["Steak", "Mash", "Sauce"]);
+  expect(screen.getByText("Effective factor 3×")).toBeVisible();
+  expect(screen.getByLabelText("Choice for 30 g butter or oil in dish 3: Sauce")).toHaveValue("oil");
+});
+
+test("a one-off draft stays in the tab and off the saved list", async () => {
+  const { user, unmount } = mount();
+  await user.click(await screen.findByRole("button", { name: "New meal" }));
+  await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
+  await user.selectOptions(screen.getByLabelText("Add a dish"), "mash");
+  expect(titles()).toEqual(["Mash", "Mash"]);
+  expect(screen.getByLabelText("Include dish 2: Mash")).toBeChecked();
+  unmount();
+  mount();
+  expect(await screen.findByText("One-off meal")).toBeVisible();
+  expect(titles()).toEqual(["Mash", "Mash"]);
+  expect(writes()).toEqual([]);
+});
+
+test("reordering and omitting change nothing saved until Save updates the same meal", async () => {
+  const { user } = await openDinner();
+  await user.click(screen.getByRole("button", { name: "Move up dish 2: Mash" }));
+  await user.click(screen.getByLabelText("Include dish 3: Sauce"));
+  expect(titles()).toEqual(["Mash", "Steak", "Sauce"]);
+  expect(screen.getByText("Omitted from this meal.")).toBeVisible();
+  expect(writes()).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Save meal" }));
+  await screen.findByText("Meal saved.");
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]).toMatchObject({ path: "/meals/dinner", method: "PUT", body: { version: 1 } });
+  expect(writes()[0].body.dishes.map((d: MealDish) => [d.id, d.included]))
+    .toEqual([["b", true], ["a", true], ["c", false]]);
+});
+
+test("Save as sends new dish identities and leaves the original", async () => {
+  const { user } = await openDinner();
+  await user.click(screen.getByRole("button", { name: "Save as new meal" }));
+  await screen.findByText("Meal saved.");
+  expect(writes()[0]).toMatchObject({ path: "/meals", method: "POST" });
+  expect(writes()[0].body.dishes.every((d: MealDish) => d.id.startsWith("temp:"))).toBe(true);
+  expect(meals.map(m => m.id).sort()).toEqual(["dinner", "meal-2"]);
+});
+
+test("replacing a dish clears its choices and keeps its place and factor", async () => {
+  const { user } = await openDinner();
+  await user.click(screen.getByRole("button", { name: "Replace dish 3: Sauce" }));
+  await user.selectOptions(screen.getByLabelText("Replacement for dish 3: Sauce"), "other");
+  expect(await screen.findByLabelText("Choice for 30 g butter or oil in dish 3: Other")).toHaveValue("butter");
+  await user.click(screen.getByRole("button", { name: "Save meal" }));
+  await screen.findByText("Meal saved.");
+  expect(writes()[0].body.dishes[2]).toMatchObject({ id: "c", recipe_id: "other", factor: "1", selections: {} });
+});
+
+test("an unready meal names the dish and what it needs", async () => {
+  const { user } = await openDinner();
+  await user.click(screen.getByLabelText("Include dish 1: Steak"));
+  await user.click(screen.getByLabelText("Include dish 2: Mash"));
+  await user.click(screen.getByLabelText("Include dish 3: Sauce"));
+  expect(await screen.findByText("Not ready: include at least one dish.")).toBeVisible();
+});
+
+test("a changed dish is reviewed, then accepted with the choices that fit", async () => {
+  Object.assign(library[2], { revision_id: "sauce-2", number: 2 });
+  const { user } = await openDinner();
+  expect(screen.getByText(/revision 2 is newer than the reviewed revision 1/)).toBeVisible();
+  expect(screen.getByText(/dish 3: Sauce needs its changes reviewed/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Review changes to dish 3: Sauce" }));
+  await user.click(await screen.findByRole("button", { name: "Use current revision for dish 3: Sauce" }));
+  expect(await screen.findByText("Cleared choices that no longer fit: 30 g butter or oil")).toBeVisible();
+  expect(await screen.findByText("Ready to use.")).toBeVisible();
+});
+
+test("accepting a revision keeps a choice that still fits", async () => {
+  Object.assign(library[2], { revision_id: "sauce-2", number: 2 });
+  keepsIds = true;
+  const { user } = await openDinner();
+  await user.click(screen.getByRole("button", { name: "Review changes to dish 3: Sauce" }));
+  await user.click(await screen.findByRole("button", { name: "Use current revision for dish 3: Sauce" }));
+  expect(await screen.findByText("Ready to use.")).toBeVisible();
+  expect(screen.getByLabelText("Choice for 30 g butter or oil in dish 3: Sauce")).toHaveValue("oil");
+  expect(screen.queryByText(/Cleared choices/)).toBeNull();
+});
+
+test("an archived dish can be omitted or restored", async () => {
+  library[2].archived = true;
+  const { user } = await openDinner();
+  expect(screen.getByText(/dish 3: Sauce needs restoring, replacing or omitting/)).toBeVisible();
+  await user.click(screen.getByLabelText("Include dish 3: Sauce"));
+  expect(await screen.findByText("Ready to use.")).toBeVisible();
+  await user.click(screen.getByLabelText("Include dish 3: Sauce"));
+  await user.click(screen.getByRole("button", { name: "Restore recipe for dish 3: Sauce" }));
+  await waitFor(() => expect(screen.queryByText("Archived recipe.")).toBeNull());
+  expect(writes()[0]).toMatchObject({ path: "/recipes/sauce/unarchive", body: { base_revision: "sauce-1" } });
+});
+
+test("a missing dish asks for repair", async () => {
+  library.splice(1, 1);
+  await openDinner();
+  expect(screen.getByText("Missing recipe. Replace or omit it.")).toBeVisible();
+  expect(screen.getByText(/dish 2: .* needs replacing or omitting/)).toBeVisible();
+});
+
+test("a tab that cannot store the plan says it is unsaved", async () => {
+  const { user } = await openDinner();
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+  await user.click(screen.getByRole("button", { name: "Move up dish 2: Mash" }));
+  expect(await screen.findByText(/This tab cannot keep a copy/)).toBeVisible();
+});
+
+test("a stale save keeps the draft until the user chooses", async () => {
+  const { user } = await openDinner();
+  await user.click(screen.getByRole("button", { name: "Move up dish 2: Mash" }));
+  meals = [{ ...meals[0], version: 2, name: "Sunday", dishes: [meals[0].dishes[0]] }];
+  await user.click(screen.getByRole("button", { name: "Save meal" }));
+  const other = await screen.findByRole("region", { name: "Saved version" });
+  expect(within(other).getByText(/Sunday/)).toBeVisible();
+  expect(titles()).toEqual(["Mash", "Steak", "Sauce"]);
+  const before = writes().length;
+  await user.click(screen.getByRole("button", { name: "Keep my draft" }));
+  expect(writes()).toHaveLength(before);
+  await user.click(screen.getByRole("button", { name: "Save meal" }));
+  await screen.findByText("Meal saved.");
+  const body = writes()[writes().length - 1].body;
+  expect(body.version).toBe(2);
+  // Dishes the other save removed come back as new ones.
+  expect(body.dishes.map((d: MealDish) => d.id.startsWith("temp:"))).toEqual([true, false, true]);
+});
+
+test("edits after a lost create reply reach the meal it made", async () => {
+  const { user } = mount();
+  await user.click(await screen.findByRole("button", { name: "New meal" }));
+  await user.type(screen.getByLabelText("Meal name"), "Supper");
+  await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
+  loseReply = true;
+  await user.click(screen.getByRole("button", { name: "Save meal" }));
+  await screen.findByText("Failed to fetch");
+  await user.selectOptions(screen.getByLabelText("Add a dish"), "steak");
+  await user.click(screen.getByRole("button", { name: "Save meal" }));
+  await screen.findByText("Meal saved.");
+  const [first, replay, edit] = writes();
+  expect(replay.body.operation_id).toBe(first.body.operation_id);
+  expect(edit).toMatchObject({ method: "PUT", path: "/meals/meal-2" });
+  expect(meals).toHaveLength(2);
+  expect(meals.find(m => m.id === "meal-2")!.dishes).toHaveLength(2);
+});
+
+test("a reply for another account is ignored and sign-out clears drafts", async () => {
+  const { user, props } = await openDinner();
+  await user.click(screen.getByRole("button", { name: "Move up dish 2: Mash" }));
+  expect(sessionStorage.length).toBeGreaterThan(1);
+  vi.mocked(request).mockImplementation((async () => {
+    sessionStorage.setItem("platform-token", "next");
+    throw new SessionChangedError();
+  }) as typeof request);
+  await act(() => user.click(screen.getByRole("button", { name: "Save meal" })));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText("Meal saved.")).toBeNull();
+  expect(props.onUnauthorized).not.toHaveBeenCalled();
+  clearPrivateDrafts();
+  expect(sessionStorage.length).toBe(1);
+});

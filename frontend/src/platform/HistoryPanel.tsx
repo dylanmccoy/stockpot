@@ -8,7 +8,7 @@ type Change = { kind: string; field?: string; before?: unknown; after?: unknown;
 type Family = { id: string; title: string; archived: boolean };
 type History = { current: string; revisions: Revision[]; related: Family[] };
 type Parent = { id: string; title: string; current: boolean };
-type Dependencies = { food_proposals?: number; dependent_conversions?: number; dependent_recipes?: Parent[]; dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; preserved_images?: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
+type Dependencies = { food_proposals?: number; dependent_conversions?: number; dependent_recipes?: Parent[]; dependent_meals?: Array<{ id: string; name: string }>; dependent_cook_plans?: number; dependent_grocery_drafts?: number; variants: string[]; preserved_imports: string[]; preserved_images?: string[]; dependent_prompt_exchanges: Array<{ id: string; state: string }>; confirmation: string };
 
 export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
   recipe: Recipe; onChange: (recipe: Recipe) => void; onRemoved: () => void;
@@ -102,6 +102,10 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
     </button></li>)}</ul>;
   }
 
+  function mealList(meals: Array<{ id: string; name: string }>) {
+    return <ul>{meals.map(m => <li key={m.id}>{m.name}</li>)}</ul>;
+  }
+
   return <section aria-label="Recipe history">
     <h2>History and related recipes</h2>
     <button disabled={busy} onClick={onClose}>Close history</button>
@@ -154,6 +158,10 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
             <p>These recipes link to this one and will show it as archived.</p>
             {parentList(archivePreview.dependent_recipes)}
           </>}
+          {!!archivePreview.dependent_meals && <>
+            <p>These meals use it and will ask to restore, replace or omit it.</p>
+            {mealList(archivePreview.dependent_meals)}
+          </>}
           {!!archivePreview.dependent_prompt_exchanges.length && <p>Restore the recipe to resume editing its {archivePreview.dependent_prompt_exchanges.length} linked prompt exchanges.</p>}
           <button onClick={() => void run(() => act("archive"))}>Confirm archive</button>
           <button onClick={() => setArchivePreview(null)}>Cancel archive</button>
@@ -171,6 +179,10 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
             <p>Removal is blocked while other recipes link to this one.</p>
             {parentList(deps.dependent_recipes)}
           </>}
+          {!!deps.dependent_meals && <>
+            <p>Removal is blocked while meals use this recipe. Replace or remove it in them first.</p>
+            {mealList(deps.dependent_meals)}
+          </>}
           {!!deps.dependent_cook_plans && <p>Cooking plans block removal ({deps.dependent_cook_plans}). Discard them first.</p>}
           {!!deps.dependent_grocery_drafts && <p>Grocery drafts block removal ({deps.dependent_grocery_drafts}). Remove them first.</p>}
           {!!deps.variants.length && <p>Removal is blocked while variants depend on this recipe.</p>}
@@ -179,7 +191,7 @@ export function HistoryPanel({ recipe, onChange, onRemoved, onOpen, onClose }: {
           <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
             Confirm permanent removal
           </label>
-          <button disabled={!confirmed || !!deps.dependent_conversions || !!deps.dependent_recipes || !!deps.dependent_cook_plans || !!deps.dependent_grocery_drafts || !!deps.variants.length || !!deps.dependent_prompt_exchanges.length} onClick={() => void run(() =>
+          <button disabled={!confirmed || !!deps.dependent_conversions || !!deps.dependent_recipes || !!deps.dependent_meals || !!deps.dependent_cook_plans || !!deps.dependent_grocery_drafts || !!deps.variants.length || !!deps.dependent_prompt_exchanges.length} onClick={() => void run(() =>
             act("purge", { confirmation: deps.confirmation }))}>Remove permanently</button>
         </section>}
       </>}

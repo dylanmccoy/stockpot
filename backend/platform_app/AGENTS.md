@@ -36,6 +36,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Recipe outputs and links](../../docs/platform/tickets/E04A1.md) | [`recipe_routes`](recipe_routes.py) (review), [`components`](components.py), [`recipes`](recipes.py) | [E04A1](../tests/test_platform_e04a1.py), [shared rules](../tests/test_platform_e04a1_shared.py) |
 | [Group promotion](../../docs/platform/tickets/E04A2.md) | [`promotion`](promotion.py), [`recipes`](recipes.py), [`components`](components.py) | [E04A2](../tests/test_platform_e04a2.py) |
 | [Linked batches in a plan](../../docs/platform/tickets/E04B.md) | [`component_batches`](component_batches.py), [`cook_plan`](cook_plan.py) | [E04B](../tests/test_platform_e04b.py) |
+| [Named and one-off meals](../../docs/platform/tickets/E05A.md) | [`meals`](meals.py), [`meals_routes`](meals_routes.py), [`meals_schema`](meals_schema.py) | [E05A](../tests/test_platform_e05a.py) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
 ## Schema owners

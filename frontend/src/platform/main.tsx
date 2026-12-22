@@ -21,6 +21,7 @@ import { ImageReview } from "./ImageReview";
 import { ImportWorkspace } from "./ImportWorkspace";
 import { InterchangePanel, type InterchangeFormat } from "./InterchangePanel";
 import { KitchenControls } from "./KitchenControls";
+import { MealEditor } from "./MealEditor";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { PromoteGroup } from "./PromoteGroup";
 import { RecipeEditor } from "./RecipeEditor";
@@ -75,6 +76,7 @@ export function App() {
   const [converting, setConverting] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [stockOpen, setStockOpen] = useState(false);
+  const [mealsOpen, setMealsOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [evaluationsOpen, setEvaluationsOpen] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -112,6 +114,8 @@ export function App() {
     setHistoryOpen(false);
     setConverting(false);
     setCatalogOpen(false);
+    setStockOpen(false);
+    setMealsOpen(false);
     setPreferencesOpen(false);
     setEvaluationsOpen(false);
     setSaveReason("");
@@ -344,13 +348,13 @@ export function App() {
     });
   }
   function openPanel(panel: LibraryPanel) {
-    ({ catalog: setCatalogOpen, stock: setStockOpen, preferences: setPreferencesOpen,
+    ({ meals: setMealsOpen, catalog: setCatalogOpen, stock: setStockOpen, preferences: setPreferencesOpen,
       evaluations: setEvaluationsOpen })[panel](true);
   }
   // A plan belongs to the revision it was made for.
   const planKey = current ? current.id + ":" + current.revision_id : "";
   // The recipe itself is on screen, not an editor or another panel.
-  const reading = signedIn && !!current && !evaluationsOpen && !preferencesOpen && !stockOpen && !catalogOpen
+  const reading = signedIn && !!current && !evaluationsOpen && !preferencesOpen && !stockOpen && !catalogOpen && !mealsOpen
     && !images && !importing && !interchange && !document && !converting && !historyOpen;
   // Kitchen view hides these rather than unmounting them, so unsaved work stays.
   const kitchen = reading && kitchenView;
@@ -384,6 +388,9 @@ export function App() {
             <PreferencesPanel onClose={() => setPreferencesOpen(false)} onUnauthorized={clearSession} />
           ) : stockOpen ? (
             <StockPanel onClose={() => setStockOpen(false)} />
+          ) : mealsOpen ? (
+            <MealEditor onClose={() => setMealsOpen(false)} onUnauthorized={clearSession}
+              onOpenRecipe={id => { setMealsOpen(false); openRecipe(id); }} />
           ) : catalogOpen ? (
             <CatalogPanel onClose={() => setCatalogOpen(false)} onRecipe={id => void run(async () => {
               const recipe = await request<Recipe>("/recipes/" + id);
