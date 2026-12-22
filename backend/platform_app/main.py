@@ -135,7 +135,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     stock_routes.install(app, authenticate, engine)
     groceries.install(app, authenticate, engine)
     learning.install(app, authenticate, engine)
-    evaluation_runs.install(app, authenticate, engine)
+    evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
 
     if frontend_dist is not None:
         if not (frontend_dist / "platform.html").is_file():

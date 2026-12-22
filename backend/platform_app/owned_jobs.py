@@ -100,8 +100,11 @@ def budget(conn, *, household_id, owner_kind, owner_id, task):
 
 
 def enqueue(conn, *, household_id, owner_kind, owner_id, input_version, input_digest, task, frozen_input,
-            now, attempt=1):
-    """One row per key. Repeating the key returns that row. A newer version supersedes older live rows."""
+            now, attempt=1, requested=None):
+    """One row per key. Repeating the key returns that row. A newer version supersedes older live rows.
+
+    `requested` freezes the model policy and priority now, in place of the worker's at the first submission.
+    """
     if input_version < 1 or attempt < 1:
         raise ValueError("Versions and attempts start at 1.")
     key = dict(h=household_id, k=owner_kind, o=owner_id, v=input_version, d=input_digest, t=task, a=attempt)
@@ -140,9 +143,10 @@ def enqueue(conn, *, household_id, owner_kind, owner_id, input_version, input_di
 
     job_id = uid()
     conn.execute(text("""INSERT INTO owned_jobs (id, household_id, owner_kind, owner_id, input_version,
-        input_digest, task, attempt, frozen_input, state, next_due, cancel_requested, calls, active_seconds,
-        created_at, updated_at) VALUES (:id, :h, :k, :o, :v, :d, :t, :a, :f, 'queued', :now, 0, 0, 0,
-        :now, :now)"""), {**key, "id": job_id, "f": frozen_input, "now": now})
+        input_digest, task, attempt, frozen_input, requested, state, next_due, cancel_requested, calls,
+        active_seconds, created_at, updated_at) VALUES (:id, :h, :k, :o, :v, :d, :t, :a, :f, :r, 'queued', :now,
+        0, 0, 0, :now, :now)"""), {**key, "id": job_id, "f": frozen_input, "now": now,
+                                   "r": None if requested is None else encode(requested)})
     return dict(_row(conn, job_id))
 
 

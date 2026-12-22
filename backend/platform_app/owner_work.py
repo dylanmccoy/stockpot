@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import json
 import logging
+import math
 
 from platform_app import owned_jobs, queue_client
 from platform_app.database import read_transaction, write_transaction
@@ -40,6 +41,10 @@ class Handler:
                                      the 120 second lease, or the answer is dropped and polled again.
     apply(connection, job, result)   In the publishing transaction. Check access and version again, then write.
 
+    advance(engine, now)             Optional. Called before each claim, so an owner can queue its next job
+                                     after one ended without an answer. Makes no queue call.
+    group(job)                       Optional. The queue's group for a job, when the owner ID must not be sent.
+
     load and apply raise Refused or Superseded. Any other error ends the job as an internal error, and
     whatever apply wrote is rolled back.
     """
@@ -48,9 +53,11 @@ class Handler:
     load: Callable
     validate: Callable
     apply: Callable
+    advance: Callable | None = None
+    group: Callable | None = None
 
 
-# Owner kind to handler. `food_resolution` adds its own. P23A2 and E03A3 will add theirs.
+# Owner kind to handler. `conversion_generate`, `evaluation_queue` and `food_resolution` add their own.
 HANDLERS: dict[str, Handler] = {}
 
 
@@ -64,6 +71,12 @@ class OwnerWork:
 
     def tick(self) -> bool:
         """Advance at most one job by one submit, poll or cancel. False when nothing is due."""
+        for kind, handler in self.handlers.items():
+            if handler.advance:
+                try:
+                    handler.advance(self.engine, self.clock())
+                except Exception:
+                    log.exception("The %s handler could not queue its next job", kind)
         with read_transaction(self.engine) as connection:
             if not owned_jobs.due(connection, now=self.clock(), registered=self.registered):
                 return False
@@ -117,12 +130,14 @@ class OwnerWork:
     def _load(self, connection, job):
         """The request to send, or None when the owner refused. The claim commits either way."""
         built, claim = [], self._claim_of(job)
+        group = self.handlers[job["owner_kind"]].group
 
         def step():
             messages = self.handlers[job["owner_kind"]].load(connection, job)
             requested = owned_jobs.request(connection, **claim, requested={
                 "model_policy": self.provider.model_policy, "priority": self.provider.priority})
-            built.append(queue_client.submission(messages, requested, task=job["task"], group_id=job["owner_id"],
+            built.append(queue_client.submission(messages, requested, task=job["task"],
+                                                 group_id=group(job) if group else job["owner_id"],
                                                  idempotency_key=job["id"]))
             encode(built[0])  # Unsendable messages are the handler's error, not the queue's.
 
@@ -169,8 +184,9 @@ class OwnerWork:
                                        detail=str(failure))
                 return
             status = view["status"]
+            execution = queue_client.execution(view)
             owned_jobs.record_report(connection, **claim, status=status[:40],
-                                     execution=queue_client.execution(view))
+                                     execution={**execution, "compute_seconds": _active_seconds(view, execution)})
             if status not in owned_jobs.ENDED:
                 # Queued, running or back to queued after preemption. None of these is a failure.
                 owned_jobs.release(connection, **claim, next_due=(
@@ -226,6 +242,32 @@ class OwnerWork:
                     "remote_cancelled" if confirmed else "remote_unconfirmed"))
 
         self._record(job, write)
+
+
+def _active_seconds(view, execution):
+    """Time the queue says it computed. None when that cannot be told from an interrupted job's times.
+
+    The broker keeps the first start time across a preemption, so its intervals are summed when it lists
+    them. Without them, more than one attempt leaves the time unknown.
+    """
+    history = view.get("attempt_history")
+    if isinstance(history, list) and history:
+        total = 0.0
+        for entry in history:
+            if not isinstance(entry, dict):
+                return None
+            try:
+                seconds = float(entry["ended_at"]) - float(entry["started_at"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                return None
+            if not math.isfinite(seconds) or seconds < 0:
+                return None
+            total += seconds
+        return round(total, 3) if math.isfinite(total) else None
+    attempts = view.get("attempts")
+    if isinstance(attempts, int) and attempts > 1:
+        return None
+    return execution["compute_seconds"]
 
 
 def _short(error):

@@ -1131,7 +1131,8 @@ def test_registration(bench):
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).parents[1])
     assert run.stdout.strip() == ("{'conversion': ['graph-conversion'], "
-                                  "'food_proposal': ['food-rank', 'measurement-spans']}")
+                                  "'evaluation_run': ['constrained-selection', 'hybrid-verification', "
+                                  "'structured-generation'], 'food_proposal': ['food-rank', 'measurement-spans']}")
 
     response = bench.alice.post("/api/imports", content=IMPORT_PAGE,
                                 headers={"Content-Type": "text/html", "X-Import-Key": "capture"})

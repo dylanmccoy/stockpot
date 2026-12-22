@@ -24,6 +24,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Measurement span review](../../docs/platform/tickets/P22B.md#routes) | [`food_resolution`](food_resolution.py) (routes, handler, approval), [`span_resolution`](span_resolution.py) (rules), [`span_resolution_benchmark`](span_resolution_benchmark.py) | [P22B](../tests/test_platform_p22b.py) |
 | [Offline scoring](../../docs/platform/evaluation.md#scorecard) | [`evaluation`](evaluation.py), [`selection_benchmark`](selection_benchmark.py), [`catalog_benchmark`](catalog_benchmark.py), [`ingredient_benchmark`](ingredient_benchmark.py) | [P09](../tests/test_platform_p09.py), [P10](../tests/test_platform_p10.py), [P12](../tests/test_platform_p12.py), [P20](../tests/test_platform_p20.py) |
 | [Saved evaluation runs](../../docs/platform/tickets/P23A1.md#acceptance) | [`evaluation_runs`](evaluation_runs.py), [`evaluation_runs_schema`](evaluation_runs_schema.py), [`evaluation`](evaluation.py) (the child process) | [P23A1](../tests/test_platform_p23a1.py) |
+| [Queued evaluation runs](../../docs/platform/tickets/P23A2.md#build-plan) | [`evaluation_queue`](evaluation_queue.py) (states, handler, view), [`evaluation_workflows`](evaluation_workflows.py) (adapters, recorded-answer replay), [`evaluation_runs`](evaluation_runs.py) (routes, comparison) | [P23A2](../tests/test_platform_p23a2.py) |
 | [Interchange and manual prompts](../../docs/platform/measurements.md#interchange-v1) | [`interchange_routes`](interchange_routes.py), [`interchange`](interchange.py), [`prompt_exchange_routes`](prompt_exchange_routes.py), [`prompt_exchange`](prompt_exchange.py) | [P08](../tests/test_platform_p08.py), [P28](../tests/test_platform_p28.py), [E03A2](../tests/test_platform_e03a2.py) |
 | [Ingredient choices](../../docs/platform/measurements.md#required-examples) | [`recipe_routes`](recipe_routes.py), [`ingredient_models`](ingredient_models.py), [`ingredient_parser`](ingredient_parser.py) | [P10](../tests/test_platform_p10.py) |
 | [Units and evidence](../../docs/platform/measurements.md#calculation-rules) | [`measurement_routes`](measurement_routes.py), [`measurements`](measurements.py), [`measurement_evidence`](measurement_evidence.py) | [F05](../tests/test_platform_f05.py), [P11](../tests/test_platform_p11.py), [P11_review](../tests/test_platform_p11_review.py), [P12_evidence](../tests/test_platform_p12_evidence.py), [P14](../tests/test_platform_p14.py) |
@@ -61,7 +62,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`meals`](meals.py) | [`meals_schema`](meals_schema.py) |
 | [`food_resolution`](food_resolution.py), [`span_resolution`](span_resolution.py) | [`food_resolution_schema`](food_resolution_schema.py), [`span_resolution_schema`](span_resolution_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
-| [`evaluation_runs`](evaluation_runs.py) | [`evaluation_runs_schema`](evaluation_runs_schema.py) |
+| [`evaluation_runs`](evaluation_runs.py), [`evaluation_queue`](evaluation_queue.py) | [`evaluation_runs_schema`](evaluation_runs_schema.py) |
 
 ## Boundaries
 
