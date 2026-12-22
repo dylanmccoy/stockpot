@@ -1,5 +1,3 @@
-/* A case whose passes differ also says so in words. */
-
 /* Prompts and answers are long single lines. */
 .queued-case pre {
   white-space: pre-wrap;

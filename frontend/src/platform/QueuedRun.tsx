@@ -276,7 +276,7 @@ export function LiveRunForm({
           local queue. Nothing leaves this machine.
         </p>
       )}
-      {starting && <p>Sending the start request.</p>}
+      {starting && <p role="status">Sending the start request.</p>}
       <button
         type="button"
         disabled={starting || blocked.length > 0}

@@ -19,7 +19,6 @@ import {
   type Queued,
   type WorkflowChoice,
 } from "./QueuedRun";
-import "./EvaluationPanel.css";
 
 type State = "pending" | "running" | "complete" | "failed" | "cancelled";
 type Summary = {

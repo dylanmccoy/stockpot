@@ -248,7 +248,7 @@ def apply(connection, job, result):
 
 def _group(job):
     """The queue groups the jobs of one run without learning its ID."""
-    return hashlib.sha256(f"{OWNER}/{job['owner_id']}".encode()).hexdigest()[:32]
+    return _digest(f"{OWNER}/{job['owner_id']}")[:32]
 
 
 owner_work.HANDLERS[OWNER] = owner_work.Handler(
