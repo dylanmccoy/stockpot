@@ -459,6 +459,19 @@ def continue_budget(conn, *, household_id, owner_kind, owner_id, task, limit, op
     return grant
 
 
+def forget(conn, *, household_id, owner_kind, owner_id, now):
+    """Remove the wording an owner's jobs carry, when the owner record is removed for good.
+
+    A job at the queue keeps its row, blank and asked to cancel, so the worker can still end it.
+    """
+    owner = {"h": household_id, "k": owner_kind, "o": owner_id, "now": now}
+    matches = "household_id = :h AND owner_kind = :k AND owner_id = :o"
+    conn.execute(text(f"""UPDATE owned_jobs SET cancel_requested = 1, frozen_input = '', detail = NULL,
+        next_due = :now, backoff = 0, updated_at = :now WHERE {matches} AND state IN ('sending', 'submitted')"""),
+                 owner)
+    conn.execute(text(f"DELETE FROM owned_jobs WHERE {matches} AND state NOT IN ('sending', 'submitted')"), owner)
+
+
 def get(conn, *, household_id, job_id):
     row = _one(conn, "SELECT * FROM owned_jobs WHERE id = :id AND household_id = :h", id=job_id, h=household_id)
     return dict(row) if row else None

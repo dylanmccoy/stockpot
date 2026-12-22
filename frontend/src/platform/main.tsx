@@ -31,6 +31,7 @@ import { CookPlanPanel } from "./CookPlanPanel";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 import { ConversionReview } from "./ConversionReview";
+import { FoodResolutionPanel } from "./FoodResolutionPanel";
 import { ComponentLinks, ComponentSummary } from "./ComponentLinks";
 import { KitchenControls } from "./KitchenControls";
 import { PromoteGroup } from "./PromoteGroup";
@@ -769,6 +770,11 @@ export function App() {
                         (unresolved — excluded from calculations)
                       </span>
                     )}
+                    {l.id && <FoodResolutionPanel key={"food:" + current.id + ":" + current.revision_id + ":" + l.id}
+                      recipe={current} line={l} hideActions={kitchen} onChange={setCurrent} onUnauthorized={clearSession}
+                      onEdit={() => {
+                        openEditor(current); setEditFocus(current.document.ingredients.findIndex(item => item.id === l.id));
+                      }} />}
                   </li>
                 );
                 if (groups.length === 0) {

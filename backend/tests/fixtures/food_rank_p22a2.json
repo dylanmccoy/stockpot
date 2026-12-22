@@ -1,0 +1,224 @@
+{
+  "version": "food-rank-v1",
+  "cases": [
+    {
+      "id": "flour",
+      "group": "known",
+      "frozen": {
+        "text": "1 cup all-purpose flour",
+        "candidates": [
+          {
+            "food_id": "food:all-purpose-flour",
+            "name": "All-purpose flour"
+          }
+        ],
+        "substitutes": [],
+        "excluded": []
+      },
+      "answer": "{\"decision\": \"ranked\", \"food_ids\": [\"food:all-purpose-flour\"]}",
+      "acceptable": [
+        "food:all-purpose-flour"
+      ],
+      "plausible": [],
+      "abstain": false
+    },
+    {
+      "id": "scallions",
+      "group": "known",
+      "frozen": {
+        "text": "2 scallions",
+        "candidates": [
+          {
+            "food_id": "food:green-onion",
+            "name": "Green onion"
+          }
+        ],
+        "substitutes": [],
+        "excluded": []
+      },
+      "answer": "{\"decision\": \"ranked\", \"food_ids\": [\"food:green-onion\"]}",
+      "acceptable": [
+        "food:green-onion"
+      ],
+      "plausible": [],
+      "abstain": false
+    },
+    {
+      "id": "cumin",
+      "group": "known",
+      "frozen": {
+        "text": "1 tsp cumin",
+        "candidates": [
+          {
+            "food_id": "food:cumin",
+            "name": "Cumin"
+          }
+        ],
+        "substitutes": [],
+        "excluded": []
+      },
+      "answer": "{\"decision\": \"unknown\"}",
+      "acceptable": [
+        "food:cumin"
+      ],
+      "plausible": [],
+      "abstain": false
+    },
+    {
+      "id": "fabricated",
+      "group": "known",
+      "frozen": {
+        "text": "1 red onion",
+        "candidates": [
+          {
+            "food_id": "food:red-onion",
+            "name": "Red onion"
+          }
+        ],
+        "substitutes": [],
+        "excluded": [
+          {
+            "food_id": "food:onion",
+            "message": "Onion is broader than the food this line names."
+          }
+        ]
+      },
+      "answer": "{\"decision\": \"ranked\", \"food_ids\": [\"food:purple-onion\"]}",
+      "acceptable": [
+        "food:red-onion"
+      ],
+      "plausible": [],
+      "abstain": false
+    },
+    {
+      "id": "form",
+      "group": "known",
+      "frozen": {
+        "text": "2 cloves garlic, fresh",
+        "candidates": [
+          {
+            "food_id": "food:garlic",
+            "name": "Garlic"
+          }
+        ],
+        "substitutes": [],
+        "excluded": [
+          {
+            "food_id": "food:garlic-powder",
+            "message": "Garlic powder is dried ground. This line needs fresh."
+          }
+        ]
+      },
+      "answer": "{\"decision\": \"ranked\", \"food_ids\": [\"food:garlic-powder\"]}",
+      "acceptable": [
+        "food:garlic"
+      ],
+      "plausible": [],
+      "abstain": false
+    },
+    {
+      "id": "cream",
+      "group": "ambiguous",
+      "frozen": {
+        "text": "1 cup cream",
+        "candidates": [
+          {
+            "food_id": "food:cream",
+            "name": "Cream"
+          },
+          {
+            "food_id": "food:heavy-cream",
+            "name": "Heavy cream"
+          }
+        ],
+        "substitutes": [],
+        "excluded": []
+      },
+      "answer": "{\"decision\": \"ranked\", \"food_ids\": [\"food:heavy-cream\", \"food:cream\"]}",
+      "acceptable": [
+        "food:cream",
+        "food:heavy-cream"
+      ],
+      "plausible": [
+        "food:cream",
+        "food:heavy-cream"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "onion",
+      "group": "ambiguous",
+      "frozen": {
+        "text": "1 onion",
+        "candidates": [
+          {
+            "food_id": "food:onion",
+            "name": "Onion"
+          },
+          {
+            "food_id": "food:red-onion",
+            "name": "Red onion"
+          },
+          {
+            "food_id": "food:yellow-onion",
+            "name": "Yellow onion"
+          }
+        ],
+        "substitutes": [],
+        "excluded": []
+      },
+      "answer": "{\"decision\": \"ranked\", \"food_ids\": [\"food:yellow-onion\"]}",
+      "acceptable": [
+        "food:onion",
+        "food:yellow-onion"
+      ],
+      "plausible": [
+        "food:onion",
+        "food:yellow-onion"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "powder",
+      "group": "unseen",
+      "frozen": {
+        "text": "2 tbsp onion powder",
+        "candidates": [
+          {
+            "food_id": "food:onion",
+            "name": "Onion"
+          }
+        ],
+        "substitutes": [],
+        "excluded": []
+      },
+      "answer": "{\"decision\": \"unknown\"}",
+      "acceptable": [],
+      "plausible": [],
+      "abstain": true
+    },
+    {
+      "id": "salt",
+      "group": "unseen",
+      "frozen": {
+        "text": "1 tsp garlic salt",
+        "candidates": [
+          {
+            "food_id": "food:garlic",
+            "name": "Garlic"
+          },
+          {
+            "food_id": "food:salt",
+            "name": "Salt"
+          }
+        ],
+        "substitutes": [],
+        "excluded": []
+      },
+      "answer": "{\"decision\": \"ranked\", \"food_ids\": [\"food:garlic\"]}",
+      "acceptable": [],
+      "plausible": [],
+      "abstain": true
+    }
+  ]
+}

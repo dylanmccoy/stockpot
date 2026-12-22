@@ -49,7 +49,11 @@ function useOperationKeys() {
   };
 }
 
-export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (food: Food) => void }) {
+/** `subject` is added to the control names, for a picker that serves one line of many. */
+export function FoodPicker({ initial, subject, onSelect }: {
+  initial: string; subject?: string; onSelect: (food: Food) => void;
+}) {
+  const named = (control: string) => subject ? control + " for " + subject : undefined;
   const operation = useOperationKeys();
   const [query, setQuery] = useState(initial);
   const [results, setResults] = useState<Food[] | null>(null);
@@ -78,8 +82,8 @@ export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (
     } catch (e) { setError(String(e)); }
   }
   return <section aria-label="Find catalog food" className="catalog-picker">
-    <label>Search foods<input value={query} onChange={e => { setQuery(e.target.value); setResults(null); }} /></label>
-    <button type="button" disabled={!query.trim()} onClick={() => void search()}>Find foods</button>
+    <label>Search foods<input aria-label={named("Search foods")} value={query} onChange={e => { setQuery(e.target.value); setResults(null); }} /></label>
+    <button type="button" aria-label={named("Find foods")} disabled={!query.trim()} onClick={() => void search()}>Find foods</button>
     {error && <p role="alert">{error}</p>}
     {results && <><p role="status">{results.length ? "Choose a matching food explicitly." : "No match. Keep this ingredient unresolved or create a draft."}</p>
       <ul>{results.map(food => <li key={food.id}>
@@ -103,20 +107,20 @@ export function FoodPicker({ initial, onSelect }: { initial: string; onSelect: (
       <p>{detail.status} · {detail.aliases.map(a => a.name).join(", ") || "No aliases"}</p>
       <ul>{detail.relations.map(r => <li key={r.id}>{r.source_name} → {r.target_name} · {r.kind} · {r.note}</li>)}</ul>
       <FoodKnowledge knowledge={detail.knowledge} />
-      <button type="button" onClick={() => setDetail(null)}>Close details</button>
+      <button type="button" aria-label={named("Close details")} onClick={() => setDetail(null)}>Close details</button>
     </section>}
-    {!creating && <button type="button" onClick={() => { setDraftName(query); setCreating(true); }}>Create draft food</button>}
+    {!creating && <button type="button" aria-label={named("Create draft food")} onClick={() => { setDraftName(query); setCreating(true); }}>Create draft food</button>}
     {creating && <fieldset><legend>New household draft</legend>
-      <label>Name<input value={draftName} onChange={e => setDraftName(e.target.value)} /></label>
-      <label>Form<input value={form} onChange={e => setForm(e.target.value)} /></label>
-      <button type="button" onClick={() => void (async () => {
+      <label>Name<input aria-label={named("Name")} value={draftName} onChange={e => setDraftName(e.target.value)} /></label>
+      <label>Form<input aria-label={named("Form")} value={form} onChange={e => setForm(e.target.value)} /></label>
+      <button type="button" aria-label={named("Load categories")} onClick={() => void (async () => {
         try { setCategories(await request<Category[]>("/catalog/categories")); } catch (e) { setError(String(e)); }
       })()}>Load categories</button>
-      {categories.length > 0 && <label>Category<select value={category} onChange={e => setCategory(e.target.value)}>
+      {categories.length > 0 && <label>Category<select aria-label={named("Category")} value={category} onChange={e => setCategory(e.target.value)}>
         <option value="">Uncategorized</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select></label>}
-      <button type="button" disabled={!draftName.trim()} onClick={() => void create()}>Save draft food</button>
-      <button type="button" onClick={() => setCreating(false)}>Cancel draft</button>
+      <button type="button" aria-label={named("Save draft food")} disabled={!draftName.trim()} onClick={() => void create()}>Save draft food</button>
+      <button type="button" aria-label={named("Cancel draft")} onClick={() => setCreating(false)}>Cancel draft</button>
     </fieldset>}
   </section>;
 }

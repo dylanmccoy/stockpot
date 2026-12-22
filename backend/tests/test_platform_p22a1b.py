@@ -1,7 +1,7 @@
 """P22A1b: the one worker advances registered owner jobs beside imports.
 
 Behavior is driven through `Worker.tick` with the fake loopback queue, a fake clock and a synthetic
-owner. The owner's table and handler exist only here. Production registers no handler yet.
+owner. The owner's table and handler exist only here. Production's only handler is P22A2's food ranking.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -282,7 +282,7 @@ def test_acknowledged_job_waits_for_its_handler(bench, queue):
 
 
 def test_no_production_route_or_handler(bench, queue):
-    assert HANDLERS == {}
+    assert set(HANDLERS) == {"food_proposal"}
     job = bench.start()
     bench.drain(Worker(bench.engine, Provider(queue.url), clock=bench.clock))
     assert (bench.state(job), queue.requests) == (("needs_attention", "unknown_task"), [])
