@@ -321,6 +321,15 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     def change_conversion(conversion_id: str, payload: conversion.Change, actor=Depends(authenticate)):
         return conversion.change(engine, actor, conversion_id, payload)
 
+    @app.post("/api/conversions/{conversion_id}/transfer/preview")
+    def preview_conversion_transfer(
+            conversion_id: str, payload: conversion.TransferPreview, actor=Depends(authenticate)):
+        return conversion.preview_transfer(engine, actor, conversion_id, payload)
+
+    @app.post("/api/conversions/{conversion_id}/transfer", status_code=201)
+    def transfer_conversion(conversion_id: str, payload: conversion.Transfer, actor=Depends(authenticate)):
+        return conversion.transfer(engine, actor, conversion_id, payload)
+
     @app.post("/api/conversions/{conversion_id}/decision")
     def decide_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
         return conversion.decide(engine, actor, conversion_id, payload)

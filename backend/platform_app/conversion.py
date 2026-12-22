@@ -14,7 +14,8 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
-from platform_app.database import one, write_transaction
+from platform_app.conversion_transfer import merge, placed
+from platform_app.database import one, read_transaction, write_transaction
 from platform_app.engineering import resolved_inputs, validate_graph
 from platform_app.ingredient_parser import interpret
 from platform_app.interchange import unlinked_uses
@@ -52,6 +53,17 @@ class Change(StrictModel):
     version: int = Field(ge=1)
     document: Document
     passages: list[Passage] | None = Field(default=None, max_length=200)
+    resolutions: dict[str, Literal["repaired", "discarded"]] | None = Field(default=None, max_length=2000)
+
+
+class TransferPreview(StrictModel):
+    version: int = Field(ge=1)
+    target_revision: str = Field(min_length=1, max_length=128)
+
+
+class Transfer(TransferPreview):
+    operation_id: str = Field(min_length=1, max_length=128)
+    preview_digest: str = Field(min_length=1, max_length=128)
 
 
 class Decision(StrictModel):
@@ -66,19 +78,9 @@ def _wording(document):
     kept.pop("engineering", None)
     markers = []
     for step in kept["steps"]:
-        step["text"], placed = _placed(step["text"])
-        markers.append(placed)
+        step["text"], positions = placed(step["text"])
+        markers.append(positions)
     return kept, markers
-
-
-def _placed(text):
-    """Step text without markers, and where in that text each marker sat."""
-    plain, markers, end = "", Counter(), 0
-    for match in MARKER.finditer(text):
-        plain += text[end:match.start()]
-        markers[(len(plain.strip()), match[1])] += 1
-        end = match.end()
-    return (plain + text[end:]).strip(), markers
 
 
 def keeps_wording(source, document):
@@ -107,9 +109,9 @@ def _changed_paths(source, document):
                 continue
             for name in sorted(prior.keys() | line.keys()):
                 if field == "steps" and name == "text":
-                    wording, kept = _placed(prior[name])
-                    text, placed = _placed(line[name])
-                    changed = wording != text or bool(kept - placed)
+                    wording, kept = placed(prior[name])
+                    text, positions = placed(line[name])
+                    changed = wording != text or bool(kept - positions)
                 else:
                     changed = prior.get(name) != line.get(name)
                 if changed:
@@ -376,7 +378,7 @@ def _retryable(engine, actor, payload, identity, action):
     if payload.operation_id.startswith("internal:"):
         raise HTTPException(422, "Reserved operation key")
     # A field added later stays out when unsent, so receipts written without it still replay.
-    unsent = {name for name in ("exchange_id", "response_digest") if getattr(payload, name, None) is None}
+    unsent = {name for name in ("exchange_id", "response_digest", "resolutions") if getattr(payload, name, None) is None}
     fields = payload.model_dump(exclude={"operation_id"} | unsent)
     fingerprint = hashlib.sha256(encode([*identity, fields]).encode()).hexdigest()
     with write_transaction(engine) as connection:
@@ -499,15 +501,74 @@ def change(engine, actor, conversion_id, payload):
         passages = (json.loads(row["passages"]) if payload.passages is None
                     else [passage.model_dump() for passage in payload.passages])
         _require_own_lines(source, document, passages)
-        if document != json.loads(row["document"]) or passages != json.loads(row["passages"]):
+        conflicts = json.loads(row["conflicts"])
+        resolutions = payload.resolutions or {}
+        if resolutions.keys() - {item["id"] for item in conflicts}:
+            raise HTTPException(422, "That conflict is not part of this draft")
+        conflicts = [{**item, "resolution": resolutions.get(item["id"], item["resolution"])} for item in conflicts]
+        if (document != json.loads(row["document"]) or passages != json.loads(row["passages"])
+                or conflicts != json.loads(row["conflicts"])):
             execute(connection, """UPDATE conversions SET document = :document, passages = :passages,
-                warnings = :warnings, version = version + 1, updated_at = :now WHERE id = :id""",
+                warnings = :warnings, conflicts = :conflicts, version = version + 1, updated_at = :now
+                WHERE id = :id""",
                 document=encode(document), passages=encode(passages),
-                warnings=encode(field_warnings(source, document, passages)),
+                warnings=encode(field_warnings(source, document, passages)), conflicts=encode(conflicts),
                 now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
             _observe(connection, actor, payload.operation_id, "corrected", conversion_id, row["base_revision"])
         return read(connection, actor, conversion_id)
     return _retryable(engine, actor, payload, ["conversion.change", conversion_id], action)
+
+
+def _transfer(connection, actor, conversion_id, payload):
+    """The draft a transfer would open, worked out again from what is saved now."""
+    row = _row(connection, actor, conversion_id)
+    if row["state"] != "review":
+        raise HTTPException(409, {"message": f"This review is already {row['state']}."})
+    row = _open_row(connection, actor, conversion_id, payload.version)
+    recipe = read_recipe(connection, actor, row["recipe_id"])
+    if not one(connection, "SELECT id FROM revisions WHERE id = :id AND recipe_id = :recipe",
+               id=payload.target_revision, recipe=recipe["id"]):
+        raise HTTPException(404, "That revision is not part of this recipe")
+    if recipe.get("archived"):
+        raise HTTPException(409, "Restore the archived recipe before transferring corrections")
+    if payload.target_revision != recipe["revision_id"]:
+        raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+    if payload.target_revision == row["base_revision"]:
+        raise HTTPException(409, "This draft already starts from that revision")
+    source, latest = _source(connection, row["base_revision"]), recipe["document"]
+    corrected = json.loads(row["document"])
+    merged, passages, matches, conflicts = merge(source, corrected, json.loads(row["passages"]), latest)
+    # Conflicts nobody settled on the last transfer are still unsettled.
+    conflicts += [item for item in json.loads(row["conflicts"])
+                  if not item["resolution"] and item["id"] not in {found["id"] for found in conflicts}]
+    document = _proposal(Document.model_validate(merged), latest)
+    _require_own_lines(latest, document, passages)
+    digest = hashlib.sha256(encode([conversion_id, row["version"], row["base_revision"], recipe["revision_id"],
+                                    document, passages, conflicts]).encode()).hexdigest()
+    view = {"source": source, "corrected": corrected, "latest": latest, "matches": matches,
+            "conflicts": conflicts, "preview_digest": digest}
+    return row, recipe, document, passages, conflicts, view
+
+
+def preview_transfer(engine, actor, conversion_id, payload):
+    with read_transaction(engine) as connection:
+        return _transfer(connection, actor, conversion_id, payload)[-1]
+
+
+def transfer(engine, actor, conversion_id, payload):
+    """Open a separate draft on the latest revision. The original review is not touched."""
+    def action(connection):
+        row, recipe, document, passages, conflicts, view = _transfer(connection, actor, conversion_id, payload)
+        if view["preview_digest"] != payload.preview_digest:
+            raise HTTPException(409, {"message": "The comparison changed. Compare the versions again."})
+        provenance = {**_provenance(connection, actor, recipe), "method": "transfer",
+                      "origin_conversion_id": row["id"]}
+        identity = _insert(connection, household=actor["household_id"], recipe_id=recipe["id"],
+            base=recipe["revision_id"], actor_id=actor["id"], provenance=provenance, document=document,
+            passages=passages, source=recipe["document"], origin=row["id"], conflicts=conflicts)
+        _observe(connection, actor, payload.operation_id, "transferred", identity, recipe["revision_id"])
+        return read(connection, actor, identity)
+    return _retryable(engine, actor, payload, ["conversion.transfer", conversion_id], action)
 
 
 def _close_exchange(connection, actor, operation_id, row, state, applied):

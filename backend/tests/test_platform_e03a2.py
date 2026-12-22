@@ -16,7 +16,7 @@ from platform_app.interchange import parse_interchange, validate_for_edit
 from platform_app.main import create_app
 from platform_app.prompt_exchange import build_prompt_preview
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import fail_after_write
+from tests.platform_fixtures import fail_after_write, race_writes
 from tests.test_platform_p01 import register
 
 SECRET_STEP = 'Text chef@example.org or 555-123-4567 with password: "abc 123". Then stir.'
@@ -667,3 +667,510 @@ def test_replay(client, app):
         "rewritten-step": ["prose"],
     }
     assert (first["passed"], first["total"]) == (1, 5)
+
+
+BUTTER = {"title": "Butter sauce", "ingredients": [{"text": "100 g butter"}],
+          "steps": [{"text": "Melt 60 g butter."}, {"text": "Stir in the rest."}, {"text": "Rest the sauce 5 minutes."}]}
+
+
+def corrections(document):
+    """The reviewer's corrections: a 60/40 split and a five minute rest."""
+    split()(document)
+    document["engineering"]["actions"].append(
+        {"id": "rest", "step_id": document["steps"][2]["id"], "label": "Rest", "prerequisites": ["stir"],
+         "passive_minutes": "5", "inputs": [], "outputs": []})
+
+
+def save_revision(client, auth, recipe, change, key="elsewhere"):
+    """Another device edits the recipe."""
+    document = copy.deepcopy(recipe["document"])
+    change(document)
+    response = client.put("/api/recipes/" + recipe["id"], headers=auth, json={
+        "operation_id": key, "base_revision": recipe["revision_id"], "document": document})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def compare(client, auth, review, target, version=None):
+    return client.post(f"/api/conversions/{review['id']}/transfer/preview", headers=auth,
+                       json={"version": version or review["version"], "target_revision": target["revision_id"]})
+
+
+def carry(client, auth, review, target, digest, key="carry", version=None):
+    return client.post(f"/api/conversions/{review['id']}/transfer", headers=auth, json={
+        "operation_id": key, "version": version or review["version"],
+        "target_revision": target["revision_id"], "preview_digest": digest})
+
+
+def transferred(client, auth, review, target, key="carry"):
+    shown = compare(client, auth, review, target)
+    assert shown.status_code == 200, shown.text
+    made = carry(client, auth, review, target, shown.json()["preview_digest"], key)
+    assert made.status_code == 201, made.text
+    return shown.json(), made.json()
+
+
+def stale_review(client, auth, change, graph=corrections, document=BUTTER):
+    recipe = save(client, auth, document)
+    exchange, review = reviewing(client, auth, recipe, graph)
+    return recipe, exchange, review, save_revision(client, auth, recipe, change)
+
+
+def action(document, identity):
+    return next((item for item in document["engineering"]["actions"] if item["id"] == identity), None)
+
+
+def reorder(document):
+    document["title"] = "Brown butter sauce"
+    document["steps"] = [document["steps"][0], document["steps"][2], document["steps"][1]]
+
+
+def test_transfer_carries_unchanged_corrections(client, app):
+    """A40 to A43, A49, A50, A57, A58, A85."""
+    auth = register(client)
+
+    def harmless(document):
+        document["title"] = "Brown butter sauce"
+        document["ingredients"].append({"id": None, "text": "1 g salt"})
+        document["steps"].append({"id": None, "text": "Season."})
+        document["steps"].insert(0, document["steps"].pop(2))  # the rest moves first
+    recipe, exchange, review, latest = stale_review(client, auth, harmless)
+    before = stored(app)
+    shown = compare(client, auth, review, latest).json()
+    assert stored(app) == before, "a comparison writes nothing"
+    assert shown["source"] == recipe["document"] and shown["corrected"] == review["document"]
+    assert shown["latest"] == latest["document"] and shown["conflicts"] == []
+    assert {item["id"] for item in shown["matches"]} >= {"melt", "stir", "rest"}
+
+    made = carry(client, auth, review, latest, shown["preview_digest"]).json()
+    assert made["id"] != review["id"] and made["origin_conversion_id"] == review["id"]
+    assert made["base_revision"] == latest["revision_id"] and made["recipe_id"] == recipe["id"]
+    assert made["version"] == 1 and made["exchange_id"] is None and made["source"] == latest["document"]
+    assert made["document"]["title"] == "Brown butter sauce"
+    assert action(made["document"], "rest")["passive_minutes"] == "5"
+    assert action(made["document"], "rest")["step_id"] == recipe["document"]["steps"][2]["id"]
+    assert made["document"]["engineering"]["complete"] is False
+    assert revisions(app, recipe) == 2
+    after = stored(app)
+    assert after["revisions"] == before["revisions"] and after["prompt_exchanges"] == before["prompt_exchanges"]
+    original = client.get("/api/conversions/" + review["id"], headers=auth).json()
+    assert {k: original[k] for k in ("source", "document", "passages", "state", "version")} == {
+        k: review[k] for k in ("source", "document", "passages", "state", "version")}
+    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()) == 2
+
+
+def less_butter(document):
+    document["ingredients"][0]["text"] = "80 g butter"
+
+
+def test_transfer_conflicts_block_approval(client, app):
+    """A45, A47, A59, A60, A86."""
+    auth = register(client)
+    recipe, exchange, review, latest = stale_review(client, auth, less_butter)
+    shown, made = transferred(client, auth, review, latest)
+    butter = recipe["document"]["ingredients"][0]["id"]
+    [conflict] = made["conflicts"]
+    assert conflict["id"] == "allocation:" + butter and conflict["resolution"] is None
+    assert conflict["previous"]["total"]["quantity"] == "100"
+    assert [share.get("quantity") or share.get("remainder") for share in conflict["previous"]["shares"]] == ["60", True]
+    assert conflict["current"] == "80 g butter"
+    assert made["document"]["engineering"]["totals"] == []
+    assert action(made["document"], "melt")["inputs"][0].get("quantity") is None
+    assert action(made["document"], "stir")["inputs"][0]["remainder"] is False
+    assert any("Resolve the conflict" in reason for reason in made["blockers"])
+
+    fixed = copy.deepcopy(made["document"])
+    fixed["engineering"].update(complete=True, totals=[{"ingredient_id": butter, "quantity": "80", "unit": "g"}])
+    action(fixed, "melt")["inputs"][0]["quantity"] = "60"
+    action(fixed, "stir")["inputs"][0]["remainder"] = True
+    open_still = edit_review(client, auth, made, fixed).json()
+    assert [r for r in open_still["blockers"] if "Resolve the conflict" in r]
+    refused = decide(client, auth, open_still, key="early")
+    assert refused.status_code == 422 and revisions(app, recipe) == 2
+    assert edit_review(client, auth, open_still, fixed, "unknown", resolutions={"action:x": "repaired"}).status_code == 422
+
+    settled = edit_review(client, auth, open_still, fixed, "settle",
+                          resolutions={conflict["id"]: "repaired"}).json()
+    assert settled["version"] == open_still["version"] + 1 and settled["blockers"] == []
+    assert settled["conflicts"][0]["resolution"] == "repaired"
+    before = read_exchange(client, auth, exchange)
+    approved = decide(client, auth, settled, key="approve")
+    assert approved.status_code == 200, approved.text
+    assert decide(client, auth, settled, key="approve").json() == approved.json()
+    assert revisions(app, recipe) == 3
+    saved = recipe_now(client, auth, recipe)["document"]
+    assert saved["engineering"]["totals"][0]["quantity"] == "80"
+    assert read_exchange(client, auth, exchange) == {**before, "current_revision": approved.json()["applied_revision"]}
+    original = client.get("/api/conversions/" + review["id"], headers=auth).json()
+    assert original["state"] == "review" and original["document"] == review["document"]
+
+
+def test_transferred_draft_still_checks_the_whole_graph(client, app):
+    """A59. Settling a conflict does not skip the amount checks against the latest revision."""
+    auth = register(client)
+    recipe, _, review, latest = stale_review(client, auth, less_butter)
+    _, made = transferred(client, auth, review, latest)
+    butter = recipe["document"]["ingredients"][0]["id"]
+    wrong = copy.deepcopy(made["document"])
+    wrong["engineering"].update(complete=True, totals=[{"ingredient_id": butter, "quantity": "100", "unit": "g"}])
+    action(wrong, "melt")["inputs"][0]["quantity"] = "60"
+    action(wrong, "stir")["inputs"][0]["remainder"] = True
+    settled = edit_review(client, auth, made, wrong, resolutions={made["conflicts"][0]["id"]: "repaired"}).json()
+    assert any("disagrees" in reason for reason in settled["blockers"])
+    assert decide(client, auth, settled).status_code == 422 and revisions(app, recipe) == 2
+
+
+def test_removed_and_renamed_occurrences_get_nothing(client):
+    """A44, A46."""
+    auth = register(client)
+
+    def replace_line(document):
+        document["ingredients"][0] = {"id": None, "text": "100 g butter"}
+        document["steps"][2] = {"id": None, "text": "Rest the sauce 5 minutes."}
+    recipe, _, review, latest = stale_review(client, auth, replace_line)
+    _, made = transferred(client, auth, review, latest)
+    ids = {conflict["id"] for conflict in made["conflicts"]}
+    assert ids == {"action:rest", "allocation:" + recipe["document"]["ingredients"][0]["id"]}
+    assert action(made["document"], "rest") is None
+    assert action(made["document"], "melt")["inputs"] == []
+    assert made["document"]["engineering"]["totals"] == []
+    kept = next(c for c in made["conflicts"] if c["id"] == "action:rest")
+    assert kept["previous"]["passive_minutes"] == "5"
+    discarded = edit_review(client, auth, made, made["document"],
+                            resolutions={conflict: "discarded" for conflict in ids}).json()
+    assert not [reason for reason in discarded["blockers"] if "Resolve the conflict" in reason]
+
+
+def test_changed_passage_needs_fresh_review(client, app):
+    """A48."""
+    auth = register(client)
+    recipe = save(client, auth, butter_document(("Cube the butter and use 60 g of it.", "Stir in the rest.")))
+    _, review = reviewing(client, auth, recipe, shares("100", "g", "60"))
+    passage = {"ingredient_id": recipe["document"]["ingredients"][0]["id"],
+               "line_id": recipe["document"]["steps"][0]["id"], "text": "butter and use 60 g of it"}
+    review = edit_review(client, auth, review, review["document"], passages=[passage]).json()
+    assert review["blockers"] == []
+
+    def reword(document):
+        document["steps"][0]["text"] = "Dice the butter and use 60 g of it."
+    latest = save_revision(client, auth, recipe, reword)
+    _, made = transferred(client, auth, review, latest)
+    assert made["passages"] == []
+    assert {c["kind"] for c in made["conflicts"]} == {"passage", "action"}
+    original = client.get("/api/conversions/" + review["id"], headers=auth).json()
+    assert original["passages"] == [passage]
+
+
+def test_transfer_keeps_both_devices_edits(client, app):
+    """A82, A83, A84."""
+    auth = register(client)
+    recipe = save(client, auth, BUTTER)
+    _, seeded = reviewing(client, auth, recipe, corrections)
+    assert decide(client, auth, seeded).status_code == 200
+    base = recipe_now(client, auth, recipe)
+    exchange, review = reviewing(client, auth, base, lambda d: d.update(
+        engineering=copy.deepcopy(base["document"]["engineering"])), key="second")
+    mine = copy.deepcopy(review["document"])
+    action(mine, "melt")["active_minutes"] = None
+    action(mine, "melt")["cue"] = "Foaming"
+    action(mine, "rest")["cue"] = "Mine"
+    review = edit_review(client, auth, review, mine).json()
+
+    def theirs(document):
+        action(document, "stir")["equipment"] = "Whisk"
+        action(document, "rest")["cue"] = "Theirs"
+    latest = save_revision(client, auth, base, theirs)
+    _, made = transferred(client, auth, review, latest)
+    assert action(made["document"], "stir")["equipment"] == "Whisk"
+    assert action(made["document"], "melt")["cue"] == "Foaming"
+    assert action(made["document"], "rest")["cue"] == "Theirs"
+    assert [c["id"] for c in made["conflicts"]] == ["action:rest"]
+
+    def later(document):
+        document["title"] = "Later sauce"
+    newest = save_revision(client, auth, latest, later, "later")
+    _, again = transferred(client, auth, made, newest, "again")
+    assert again["origin_conversion_id"] == made["id"]
+    assert action(again["document"], "melt")["cue"] == "Foaming"
+    assert [c["id"] for c in again["conflicts"]] == ["action:rest"], "an unsettled conflict stays open"
+
+
+def test_transfer_rechecks_both_versions(client, app):
+    """A51, A53 to A56, A61."""
+    auth = register(client)
+    other = save(client, auth, butter_document(), "other")
+    recipe, exchange, review, latest = stale_review(client, auth, less_butter)
+    assert client.post(f"/api/prompt-exchanges/{exchange['id']}/approve", headers=auth,
+                       json={"operation_id": "old"}).status_code == 409
+    assert compare(client, auth, review, other).status_code == 404
+    assert compare(client, auth, review, recipe).status_code == 409
+    shown = compare(client, auth, review, latest).json()
+    before = stored(app)
+
+    assert carry(client, auth, review, latest, "0" * 64, "bad").status_code == 409
+    assert stored(app) == before
+    newest = save_revision(client, auth, latest, lambda d: d.update(title="Again"), "second-edit")
+    refused = carry(client, auth, review, latest, shown["preview_digest"], "late")
+    assert refused.status_code == 409 and refused.json()["detail"]["current_revision"] == newest["revision_id"]
+    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()) == 1
+
+    shown = compare(client, auth, review, newest).json()
+    changed = copy.deepcopy(review["document"])
+    action(changed, "melt")["label"] = "Melt gently"
+    edited = edit_review(client, auth, review, changed).json()
+    refused = carry(client, auth, review, newest, shown["preview_digest"], "edited")
+    assert refused.status_code == 409 and refused.json()["detail"]["version"] == edited["version"]
+
+    shown, made = transferred(client, auth, edited, newest)
+    assert carry(client, auth, edited, newest, shown["preview_digest"]).json() == made
+    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()) == 2
+    late = copy.deepcopy(edited["document"])
+    action(late, "melt")["label"] = "Late result"
+    assert edit_review(client, auth, edited, late, "late-edit").status_code == 200
+    assert client.get("/api/conversions/" + made["id"], headers=auth).json() == made
+    assert decide(client, auth, edited, "cancel", "close", version=edited["version"] + 1).status_code == 200
+    assert compare(client, auth, edited, newest, version=edited["version"] + 1).status_code == 409
+
+
+def test_inline_reference_follows_its_action(client):
+    auth = register(client)
+
+    def marked(document):
+        corrections(document)
+        document["steps"][0]["text"] = "Melt 60 g butter [A]."
+        document["engineering"]["actions"][0]["inputs"][0]["reference"] = "A"
+
+    def harmless(document):
+        document["title"] = "Brown butter sauce"
+    recipe, _, review, latest = stale_review(client, auth, harmless, graph=marked)
+    _, made = transferred(client, auth, review, latest)
+    assert made["document"]["steps"][0]["text"] == "Melt 60 g butter [A]."
+    assert made["conflicts"] == []
+
+
+def routes(recipe_id, exchange_id, conversion_id, revision, digest):
+    exchanges = f"/api/recipes/{recipe_id}/prompt-exchanges"
+    exchange, review = "/api/prompt-exchanges/" + exchange_id, "/api/conversions/" + conversion_id
+    pinned = {"version": 1, "target_revision": revision}
+    return [
+        ("POST", exchanges + "/preview", {"purpose": "engineering"}),
+        ("POST", exchanges, {"operation_id": "x"}),
+        ("GET", exchanges, None),
+        ("GET", exchange, None),
+        ("POST", exchange + "/validate", {"format": "json", "response": "{}"}),
+        ("POST", exchange + "/approve", {"operation_id": "x"}),
+        ("POST", exchange + "/reject", {"operation_id": "x"}),
+        ("POST", exchange + "/cancel", {"operation_id": "x"}),
+        ("POST", f"/api/recipes/{recipe_id}/conversions", {
+            "operation_id": "x", "base_revision": revision, "exchange_id": exchange_id, "response_digest": digest}),
+        ("GET", f"/api/recipes/{recipe_id}/conversions", None),
+        ("GET", review, None),
+        ("PATCH", review, {"operation_id": "x", "version": 1, "document": {"title": "Taken"}}),
+        ("POST", review + "/decision", {"operation_id": "x", "version": 1, "decision": "reject"}),
+        ("POST", review + "/transfer/preview", pinned),
+        ("POST", review + "/transfer", {**pinned, "operation_id": "x", "preview_digest": "0"}),
+    ]
+
+
+def test_household_access(client, app):
+    """S1 and S2."""
+    alice, bob = register(client, "alice"), register(client, "bob")
+    recipe = save(client, alice, butter_document())
+    exchange, review = reviewing(client, alice, recipe, split())
+    theirs = save(client, bob, butter_document(), "bob")
+    digest = read_exchange(client, alice, exchange)["response_digest"]
+    before = stored(app)
+    for method, url, body in routes(recipe["id"], exchange["id"], review["id"], recipe["revision_id"], digest):
+        assert client.request(method, url, json=body).status_code == 401, url
+        foreign = client.request(method, url, headers=bob, json=body)
+        assert foreign.status_code == 404, (url, foreign.text)
+        for private in ("Butter sauce", "Melt 60 g", exchange["prompt_sha256"]):
+            assert private not in foreign.text
+    # A foreign exchange or target inside one's own request.
+    assert open_review(client, bob, theirs, exchange["id"], digest, "nested").status_code == 404
+    _, own = reviewing(client, bob, theirs, split(), key="bob")
+    before = stored(app)
+    assert compare(client, bob, own, recipe).status_code == 404
+    assert stored(app) == before
+
+
+def test_refused_writes_store_nothing(client, app):
+    """S3, S4 and S6."""
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    exchange, digest = answered(client, auth, recipe, split())
+    opening = f"/api/recipes/{recipe['id']}/conversions"
+    base = {"operation_id": "bad", "base_revision": recipe["revision_id"]}
+    linked = {**base, "exchange_id": exchange["id"], "response_digest": digest}
+    before = stored(app)
+    for body in (base, {**linked, "document": recipe["document"]},
+                 {**base, "exchange_id": exchange["id"]}, {**base, "response_digest": digest},
+                 {**linked, "operation_id": "internal:x"}):
+        assert client.post(opening, headers=auth, json=body).status_code == 422, body
+    assert client.post(f"/api/recipes/{recipe['id']}/prompt-exchanges", headers=auth, json={
+        "operation_id": "no-digest", "purpose": "engineering", "base_revision": recipe["revision_id"]}).status_code == 422
+    assert stored(app) == before
+
+    review = open_review(client, auth, recipe, exchange["id"], digest).json()
+    assert client.post(opening, headers=auth, json={**linked, "operation_id": "open",
+                                                    "response_digest": "0" * 64}).status_code == 409
+    edited = edit_review(client, auth, review, review["document"] | {
+        "engineering": {**review["document"]["engineering"], "complete": False}}).json()
+    before = stored(app)
+    for reply in (edit_review(client, auth, review, review["document"], "stale"),
+                  decide(client, auth, review, key="stale-decision")):
+        assert reply.status_code == 409 and reply.json()["detail"]["version"] == edited["version"]
+    stale = compare(client, auth, review, recipe)
+    assert stale.status_code == 409 and stale.json()["detail"]["version"] == edited["version"]
+    assert stored(app) == before
+
+
+def test_one_event_per_action(client, app):
+    """S5, S9, S10 and S33."""
+    auth = register(client)
+    recipe = save(client, auth, butter_document((SECRET_STEP, "Stir in the rest.")))
+    mine = lambda: [key for key in events(app, "") if "conversion." in key or "prompt_exchange." in key]
+    exchange = export(client, auth, recipe)
+    assert export(client, auth, recipe) == exchange
+    document = exported_answer(exchange)
+    checked = validate(client, auth, exchange, document).json()
+    digest = checked["exchange"]["response_digest"]
+    review = open_review(client, auth, recipe, exchange["id"], digest).json()
+    assert len(mine()) == 2, mine()  # exported and opened; redaction and restoring are not actions
+
+    changed = copy.deepcopy(review["document"])
+    changed["engineering"]["complete"] = True
+    edited = edit_review(client, auth, review, changed).json()
+    assert edit_review(client, auth, review, changed).json() == edited
+    latest = save_revision(client, auth, recipe, lambda d: d.update(title="Brown butter"))
+    assert open_review(client, auth, recipe, exchange["id"], digest).json() == review, "replayed after the head moved"
+    shown, made = transferred(client, auth, edited, latest)
+    assert carry(client, auth, edited, latest, shown["preview_digest"]).json() == made
+    assert decide(client, auth, edited, "reject").status_code == 200
+    assert decide(client, auth, edited, "reject").status_code == 200
+    assert len(mine()) == 6, mine()
+    with app.state.engine.connect() as db:
+        recorded = db.execute(text("""SELECT envelope FROM observations""")).scalars().all()
+    assert not [row for row in recorded if "stir." in row or "chef@" in row]
+    assert revisions(app, recipe) == 2
+
+
+def test_concurrent_writes(client, app):
+    """S7."""
+    auth = register(client)
+    second = {"Authorization": "Bearer " + client.post("/api/login", json={
+        "username": "alice", "password": "password123"}).json()["token"]}
+    recipe = save(client, auth, butter_document())
+    exchange, digest = answered(client, auth, recipe, split())
+    opened = race_writes(app.state.engine,
+                         lambda: open_review(client, auth, recipe, exchange["id"], digest),
+                         lambda: open_review(client, second, recipe, exchange["id"], digest))
+    assert opened[0].json() == opened[1].json() and opened[0].status_code == 201
+    latest = save_revision(client, auth, recipe, lambda d: d.update(title="Brown butter"))
+    review = opened[0].json()
+    preview_ = compare(client, auth, review, latest).json()["preview_digest"]
+    made = race_writes(app.state.engine, lambda: carry(client, auth, review, latest, preview_),
+                       lambda: carry(client, second, review, latest, preview_))
+    assert made[0].json() == made[1].json()
+    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()) == 2
+    draft = made[0].json()
+    complete = copy.deepcopy(draft["document"])
+    complete["engineering"]["complete"] = True
+    draft = edit_review(client, auth, draft, complete).json()
+    assert draft["blockers"] == []
+    approved = race_writes(app.state.engine, lambda: decide(client, auth, draft),
+                           lambda: decide(client, second, draft))
+    assert approved[0].json() == approved[1].json() and approved[0].status_code == 200
+    assert revisions(app, recipe) == 3
+
+
+def test_transfer_rolls_back(client, app):
+    """S8 for a transfer."""
+    auth = register(client)
+    recipe, _, review, latest = stale_review(client, auth, less_butter)
+    shown = compare(client, auth, review, latest).json()
+    before = stored(app)
+    with fail_after_write(app.state.engine), pytest.raises(IntegrityError):
+        carry(client, auth, review, latest, shown["preview_digest"])
+    assert stored(app) == before
+    assert carry(client, auth, review, latest, shown["preview_digest"]).status_code == 201
+
+
+def test_restart_and_restore(tmp_path):
+    """S15, S18, S19, S20, A24, A30, A80 and A81."""
+    path = tmp_path / "platform.sqlite"
+    pages = []
+    with fixtures.installation(path) as instance:
+        client = instance.register()
+        draft = client.post("/api/imports", content=(
+            b"<html><h1>Soup</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>"
+            b"<h2>Directions</h2><ol><li>Melt 60 g butter.</li><li>Stir in the rest.</li></ol></html>"),
+            headers={"Content-Type": "text/html", "X-Import-Key": "paste",
+                     "X-Source-Origin": "https://example.org/soup"}).json()
+        saved = client.post(f"/api/imports/{draft['id']}/approve", json={
+            "operation_id": "approve-import", "revision": draft["revision"]}).json()
+        recipe = client.get("/api/recipes/" + saved["recipe_id"]).json()
+        exchange, review = reviewing(client, {}, recipe, split())
+        assert review["provenance"]["origin"] == "https://example.org/soup"
+        assert review["provenance"]["import_method"]
+        latest = save_revision(client, {}, recipe, lambda d: d["ingredients"][0].update(text="80 g butter"))
+        _, made = transferred(client, {}, review, latest)
+        assert decide(client, {}, review, "approve", "stale").status_code == 409
+        pending, _ = answered(client, {}, latest, split(total="80"), "pending")
+        pages = ["/api/recipes/" + recipe["id"], f"/api/recipes/{recipe['id']}/conversions",
+                 f"/api/recipes/{recipe['id']}/prompt-exchanges"]
+        before = [client.get(url).json() for url in pages]
+        assert before[2][0]["id"] == pending["id"] and before[2][0]["draft_response"]
+    with fixtures.installation(path) as instance:
+        assert [instance.login().get(url).json() for url in pages] == before
+    manifest, result = fixtures.restore_backup(path, tmp_path / "restored.sqlite")
+    assert result["platform_db_version"] == manifest["platform_db_version"]
+    with fixtures.installation(tmp_path / "restored.sqlite") as instance:
+        client = instance.login()
+        assert [client.get(url).json() for url in pages] == before
+        opened = client.get("/api/conversions/" + made["id"]).json()
+        assert opened["origin_conversion_id"] == review["id"] and opened["conflicts"]
+        assert client.get("/api/conversions/" + review["id"]).json()["source"] == recipe["document"]
+
+
+def test_exchange_after_preview_blocks_purge(client, app):
+    """S21."""
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    url = "/api/recipes/" + recipe["id"]
+    archived = client.post(url + "/archive", headers=auth, json={
+        "operation_id": "archive", "base_revision": recipe["revision_id"]})
+    assert archived.status_code == 200, archived.text
+    shown = client.get(url + "/dependencies", headers=auth).json()
+    client.post(url + "/unarchive", headers=auth, json={
+        "operation_id": "unarchive", "base_revision": recipe["revision_id"]})
+    export(client, auth, recipe)
+    client.post(url + "/archive", headers=auth, json={
+        "operation_id": "archive-again", "base_revision": recipe["revision_id"]})
+    purged = client.post(url + "/purge", headers=auth, json={
+        "operation_id": "purge", "base_revision": recipe["revision_id"], "confirmation": shown["confirmation"]})
+    assert purged.status_code == 409, purged.text
+    assert client.get(url, headers=auth).status_code == 200
+
+
+def test_unlinked_uses_are_named(client):
+    """A62 and A87."""
+    auth = register(client)
+    uses = [{"label": label, "amount": "100", "unit": "g"} for label in ("Sauce", "Dough")]
+    imported = client.post("/api/interchange/preview", headers=auth, json={
+        "format": "json", "mode": "import",
+        "content": json.dumps({"version": 1, "title": "Pie", "steps": [{"text": "Bake."}], "components": uses})})
+    assert imported.json()["valid"] is True, imported.text
+    saved = client.post("/api/interchange/import", headers=auth, json={
+        "operation_id": "import", "format": "json",
+        "content": json.dumps({"version": 1, "title": "Pie", "steps": [{"text": "Bake."}], "components": uses})})
+    assert saved.status_code == 201, saved.text
+    recipe = saved.json()
+    exchange = export(client, auth, recipe)
+    checked = validate(client, auth, exchange, exported_answer(exchange)).json()
+    assert checked["valid"] is True, checked["errors"]
+    named = checked["summary"]["unlinked_components"]
+    assert [use["label"] for use in named] == ["Sauce", "Dough"]
+    review = open_review(client, auth, recipe, exchange["id"], checked["exchange"]["response_digest"]).json()
+    assert review["unlinked_components"] == named
+    assert client.get("/api/conversions/" + review["id"], headers=auth).json()["unlinked_components"] == named
