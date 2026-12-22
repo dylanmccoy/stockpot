@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { RequestError, type Recipe } from "./api";
+import { type Recipe } from "./api";
 import type { Conversion } from "./ConversionReview";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
-import { useGuardedRequest } from "./useGuardedRequest";
+import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
 
 /** The server's own size limit reports no path, so a larger paste is refused here. */
 const MAX_BYTES = 256_000;
@@ -264,9 +264,4 @@ export function PromptExchangePanel({ recipe, onOpened, onUnauthorized }: {
       </div>}
     </fieldset>
   </section>;
-}
-
-export function refusedDetail(e: unknown) {
-  return e instanceof RequestError
-    ? e.detail as { message?: string; version?: number; current_revision?: string } | undefined : undefined;
 }

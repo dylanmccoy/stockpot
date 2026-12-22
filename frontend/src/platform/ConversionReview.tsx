@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { RequestError, type Document, type EngineeringAction, type Recipe } from "./api";
+import { type Document, type EngineeringAction, type Recipe } from "./api";
 import { ConversionTransfer } from "./ConversionTransfer";
 import { actionText, amountText, type Share } from "./conversionText";
 import { readPrivateDraft, removePrivateDraft, writePrivateDraft } from "./draftStorage";
 import { EngineeringEditor, EngineeringSummary, type FieldWarning } from "./EngineeringEditor";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
-import { useGuardedRequest } from "./useGuardedRequest";
+import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
 
 /** Words in the pinned source that the cook says give one ingredient's amount. */
 export type Passage = { ingredient_id: string; line_id: string; text: string };
@@ -125,7 +125,10 @@ function PassageMarker({ source, onMark }: { source: Document; onMark: (passage:
   </fieldset>;
 }
 
-/** The corrected value put back into the new draft, or null when the source no longer has its place. */
+/**
+ * The corrected value put back into the new draft. Null when any of it has no place
+ * there, so nothing moves to another step or drops a use without the cook seeing it.
+ */
 export function putBack(conflict: Conflict, document: Document, passages: Passage[], source: Document) {
   const graph = document.engineering ?? { complete: false, totals: [], actions: [] };
   if (conflict.kind === "passage") {
@@ -139,28 +142,31 @@ export function putBack(conflict: Conflict, document: Document, passages: Passag
     const id = conflict.id.slice("action:".length);
     const others = graph.actions.filter(action => action.id !== id);
     if (!previous) return { document: { ...document, engineering: { ...graph, actions: others } }, passages };
-    const step = source.steps.some(line => line.id === previous.step_id) ? previous.step_id : source.steps[0]?.id;
-    if (!step) return null;
     const known = new Set(source.ingredients.map(line => line.id));
-    const action = { ...previous, step_id: step,
-      inputs: previous.inputs.filter(input => input.source === "output" || known.has(input.source_id)) };
+    const taken = new Set(others.flatMap(item => [item.id, ...item.outputs.map(output => output.id)]));
+    if (!source.steps.some(line => line.id === previous.step_id)
+      || previous.inputs.some(input => input.source === "ingredient" && !known.has(input.source_id))
+      || previous.outputs.some(output => taken.has(output.id))) return null;
     const at = graph.actions.findIndex(item => item.id === id);
-    const actions = at < 0 ? [...others, action] : graph.actions.map(item => item.id === id ? action : item);
+    const actions = at < 0 ? [...others, previous] : graph.actions.map(item => item.id === id ? previous : item);
     return { document: { ...document, engineering: { ...graph, actions } }, passages };
   }
   const ingredient = conflict.id.slice("allocation:".length);
-  if (!source.ingredients.some(line => line.id === ingredient)) return null;
   const { total, shares } = conflict.previous as Allocation;
+  if (!source.ingredients.some(line => line.id === ingredient)
+    || shares.some(share => !graph.actions.some(action => action.id === share.action_id))) return null;
   const totals = [...graph.totals.filter(item => item.ingredient_id !== ingredient), ...(total ? [total] : [])];
   const actions = graph.actions.map(action => {
-    const share = shares.find(item => item.action_id === action.id);
-    if (!share) return action;
-    const { quantity, fraction, remainder, custom_factor } = share;
-    const amounts = { quantity, fraction, remainder: !!remainder, custom_factor };
-    const used = action.inputs.some(input => input.source === "ingredient" && input.source_id === ingredient);
-    return { ...action, inputs: used
-      ? action.inputs.map(input => input.source === "ingredient" && input.source_id === ingredient ? { ...input, ...amounts } : input)
-      : [...action.inputs, { source: "ingredient" as const, source_id: ingredient, ...amounts }] };
+    // One action can use an ingredient twice, so its shares are handed back in order.
+    const amounts = shares.filter(item => item.action_id === action.id)
+      .map(({ quantity, fraction, remainder, custom_factor }) =>
+        ({ quantity, fraction, remainder: !!remainder, ...(custom_factor ? { custom_factor } : {}) }));
+    if (!amounts.length) return action;
+    let next = 0;
+    const inputs = action.inputs.map(input => input.source === "ingredient" && input.source_id === ingredient
+      && next < amounts.length ? { ...input, ...amounts[next++] } : input);
+    return { ...action, inputs: [...inputs, ...amounts.slice(next)
+      .map(item => ({ source: "ingredient" as const, source_id: ingredient, ...item }))] };
   });
   return { document: { ...document, engineering: { ...graph, totals, actions } }, passages };
 }
@@ -211,7 +217,7 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
     setBusy(true); setError(""); setStatus("");
     try { await action(); }
     catch (e) {
-      const detail = e instanceof RequestError ? e.detail as { message?: string; version?: number } | undefined : undefined;
+      const detail = refusedDetail(e);
       if (detail?.message === "Recipe changed") {
         setError("The recipe changed since this draft was pinned. Your edits are preserved here. Compare them with the latest revision to carry them into a new draft.");
         if (review) {
@@ -424,7 +430,8 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
                 onClick={() => { setDocument(repaired!.document); setPassages(repaired!.passages); settle("repaired"); }}>Put it back</button>
               <button type="button" aria-label={"Mark repaired " + conflict.label} onClick={() => settle("repaired")}>Mark repaired</button>
               <button type="button" aria-label={"Discard " + conflict.label} onClick={() => settle("discarded")}>Discard</button>
-              {!repaired && <p>Its place is gone from the latest recipe. Repair it by hand or discard it.</p>}
+              {!repaired && <p>Part of its place is missing from this draft. Put back a missing action first, or repair it
+                by hand and mark it, or discard it.</p>}
             </>}
           </li>;
         })}</ul>

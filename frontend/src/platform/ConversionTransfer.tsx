@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Document } from "./api";
 import type { Conflict, Conversion } from "./ConversionReview";
 import { actionText } from "./conversionText";
-import { refusedDetail } from "./PromptExchangePanel";
-import { useGuardedRequest } from "./useGuardedRequest";
+import { refusedDetail, useGuardedRequest } from "./useGuardedRequest";
 
 type Comparison = {
   source: Document; corrected: Document; latest: Document;

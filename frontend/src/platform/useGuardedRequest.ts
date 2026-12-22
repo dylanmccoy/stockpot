@@ -37,3 +37,9 @@ export function useGuardedRequest(onUnauthorized: () => void) {
 
   return { send, write, mounted };
 }
+
+/** The body of a refused request, when the server sent one. */
+export function refusedDetail(e: unknown) {
+  return e instanceof RequestError
+    ? e.detail as { message?: string; version?: number; current_revision?: string } | undefined : undefined;
+}

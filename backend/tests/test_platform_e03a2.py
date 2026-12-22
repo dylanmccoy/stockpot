@@ -911,6 +911,69 @@ def test_transfer_keeps_both_devices_edits(client, app):
     assert [c["id"] for c in again["conflicts"]] == ["action:rest"], "an unsettled conflict stays open"
 
 
+def test_second_transfer_keeps_an_unsettled_split(client):
+    """A84. The ingredient changes again before the cook has dealt with the first conflict."""
+    auth = register(client)
+    recipe, _, review, latest = stale_review(client, auth, less_butter)
+    _, made = transferred(client, auth, review, latest)
+    newest = save_revision(client, auth, latest, lambda d: d["ingredients"][0].update(text="90 g butter"), "newest")
+    _, again = transferred(client, auth, made, newest, "again")
+    [conflict] = again["conflicts"]
+    assert conflict["previous"] == made["conflicts"][0]["previous"]
+    assert conflict["previous"]["total"]["quantity"] == "100"
+    assert conflict["current"] == "90 g butter"
+
+
+def test_transfer_with_a_shared_output_identity_opens_a_conflict(client):
+    """A42 and A83. Both sides named a result "melted"."""
+    auth = register(client)
+    recipe, _, review, _ = stale_review(client, auth, lambda d: d.update(title="Brown butter"))
+    current = client.get("/api/recipes/" + recipe["id"], headers=auth).json()
+
+    def other_action(document):
+        document["engineering"] = {"complete": False, "totals": [], "actions": [
+            {"id": "melt-butter", "step_id": document["steps"][0]["id"], "label": "Melt butter",
+             "inputs": [], "outputs": [{"id": "melted", "label": "Melted butter"}]}]}
+    latest = save_revision(client, auth, current, other_action, "graph")
+    _, made = transferred(client, auth, review, latest)
+    [conflict] = [item for item in made["conflicts"] if item["id"] == "action:melt"]
+    assert conflict["previous"]["outputs"][0]["id"] == "melted"
+    assert action(made["document"], "melt") is None
+    assert action(made["document"], "melt-butter")["outputs"][0]["id"] == "melted"
+
+
+@pytest.mark.parametrize("amounts", [{"quantity": "40"}, {"quantity": "40", "scale_mode": "custom", "custom_factor": "2"}])
+def test_transfer_keeps_an_unfinished_graph_saveable(client, amounts):
+    """A42 and A45. A saved fraction or custom factor does not stop the new draft opening."""
+    auth = register(client)
+
+    def fractions(document):
+        butter = document["ingredients"][0]["id"]
+        step = document["steps"]
+        document["engineering"] = {"complete": False,
+            "totals": [{"ingredient_id": butter, "quantity": "100", "unit": "g"}], "actions": [
+                {"id": "melt", "step_id": step[0]["id"], "label": "Melt",
+                 "inputs": [{"source": "ingredient", "source_id": butter, "fraction": "3/5"}], "outputs": []},
+                {"id": "stir", "step_id": step[1]["id"], "label": "Stir",
+                 "inputs": [{"source": "ingredient", "source_id": butter, "remainder": True}], "outputs": []}]}
+    seeded = save(client, auth, BUTTER)
+    base = save_revision(client, auth, seeded, fractions, "graph")
+
+    def correct(document):
+        document["engineering"] = copy.deepcopy(base["document"]["engineering"])
+        stir = action(document, "stir")["inputs"][0]
+        stir.update(remainder=False, **amounts)
+    _, review = reviewing(client, auth, base, correct)
+    latest = save_revision(client, auth, base, less_butter, "less")
+    _, made = transferred(client, auth, review, latest)
+    assert made["document"]["engineering"]["totals"] == []
+    for identity in ("melt", "stir"):
+        [item] = action(made["document"], identity)["inputs"]
+        assert item.get("quantity") is None and item.get("fraction") is None and item["remainder"] is False
+    assert action(made["document"], "stir")["inputs"][0]["scale_mode"] == amounts.get("scale_mode", "proportional")
+    assert [conflict["kind"] for conflict in made["conflicts"]] == ["allocation"]
+
+
 def test_transfer_rechecks_both_versions(client, app):
     """A51, A53 to A56, A61."""
     auth = register(client)
@@ -1139,8 +1202,14 @@ def test_restart_and_restore(tmp_path):
         _, made = transferred(client, {}, review, latest)
         assert decide(client, {}, review, "approve", "stale").status_code == 409
         pending, _ = answered(client, {}, latest, split(total="80"), "pending")
+        cake = save(client, {}, butter_document(), "cake")
+        linked, approving = reviewing(client, {}, cake, split(), key="cake")
+        approved = decide(client, {}, approving, key="cake-approve").json()
+        assert approved["applied_revision"]
+        assert read_exchange(client, {}, linked)["applied_revision"] == approved["applied_revision"]
         pages = ["/api/recipes/" + recipe["id"], f"/api/recipes/{recipe['id']}/conversions",
-                 f"/api/recipes/{recipe['id']}/prompt-exchanges"]
+                 f"/api/recipes/{recipe['id']}/prompt-exchanges", "/api/recipes/" + cake["id"],
+                 "/api/conversions/" + approving["id"], "/api/prompt-exchanges/" + linked["id"]]
         before = [client.get(url).json() for url in pages]
         assert before[2][0]["id"] == pending["id"] and before[2][0]["draft_response"]
     with fixtures.installation(path) as instance:

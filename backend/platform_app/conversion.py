@@ -537,10 +537,8 @@ def _transfer(connection, actor, conversion_id, payload):
         raise HTTPException(409, "This draft already starts from that revision")
     source, latest = _source(connection, row["base_revision"]), recipe["document"]
     corrected = json.loads(row["document"])
-    merged, passages, matches, conflicts = merge(source, corrected, json.loads(row["passages"]), latest)
-    # Conflicts nobody settled on the last transfer are still unsettled.
-    conflicts += [item for item in json.loads(row["conflicts"])
-                  if not item["resolution"] and item["id"] not in {found["id"] for found in conflicts}]
+    merged, passages, matches, conflicts = merge(source, corrected, json.loads(row["passages"]), latest,
+        [item for item in json.loads(row["conflicts"]) if not item["resolution"]])
     document = _proposal(Document.model_validate(merged), latest)
     _require_own_lines(latest, document, passages)
     digest = hashlib.sha256(encode([conversion_id, row["version"], row["base_revision"], recipe["revision_id"],

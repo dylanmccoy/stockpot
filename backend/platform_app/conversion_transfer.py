@@ -9,10 +9,12 @@ confirmation that follows it agree.
 """
 from collections import Counter
 import copy
+import hashlib
 
 from platform_app.amount_evidence import MARKER
 
-AMOUNTS = ("quantity", "fraction", "remainder", "custom_factor")
+# What an input takes from its source. A custom factor is scaling, and stays.
+AMOUNTS = ("quantity", "fraction", "remainder")
 
 
 def placed(text):
@@ -68,8 +70,52 @@ def _cycle(actions):
     return set(pending)
 
 
-def merge(source, corrected, passages, latest):
-    """Return the new draft, the passages it keeps, what carried over and what needs the reviewer."""
+def _without_amounts(item):
+    return {key: value for key, value in item.items() if key not in AMOUNTS} | {"remainder": False}
+
+
+def _identities(document):
+    """IDs the recipe's own lines and groups hold, which no action or result may reuse."""
+    return {item["id"] for field in ("ingredients", "steps", "ingredient_groups", "instruction_groups")
+            for item in document.get(field, [])}
+
+
+def _collision(actions, carried, taken):
+    """The first carried action that cannot be saved beside the others, and why."""
+    taken, names, sources = set(taken), {}, {}
+    for identity in sorted(actions, key=lambda identity: identity in carried):
+        own = [identity, *(output["id"] for output in actions[identity]["outputs"])]
+        found = _references(actions[identity])
+        if identity in carried:
+            if len(set(own)) != len(own) or taken & set(own):
+                return identity, "Its action or result ID is already used by another action."
+            if any(names.get(token, key) != key or sources.get(key, token) != token for token, key in found):
+                return identity, "Its inline reference is already used by another action."
+        taken.update(own)
+        for token, key in found:
+            names.setdefault(token, key)
+            sources.setdefault(key, token)
+    return None
+
+
+def _still_unsettled(conflicts, unsettled, current):
+    """Keep what the cook has not dealt with from the last transfer."""
+    found = {item["id"]: item for item in conflicts}
+    for old in unsettled:
+        new = found.get(old["id"])
+        if new is None:
+            conflicts.append({**old, "current": current(old)})
+        elif old["kind"] == "allocation" and new["previous"]["total"] is None and not any(
+                name in share for share in new["previous"]["shares"] for name in AMOUNTS):
+            # The draft holds only the links left by the last transfer. The amounts are in the older record.
+            new["previous"] = old["previous"]
+
+
+def merge(source, corrected, passages, latest, unsettled=()):
+    """Return the new draft, the passages it keeps, what carried over and what needs the reviewer.
+
+    `unsettled` holds conflicts an earlier transfer raised that nobody has resolved.
+    """
     steps = {line["id"]: line for line in latest.get("steps", [])}
     lines = {line["id"]: line for line in latest.get("ingredients", [])}
     old_steps = {line["id"]: line for line in source.get("steps", [])}
@@ -78,6 +124,7 @@ def merge(source, corrected, passages, latest):
     ours, our_totals = _graph(corrected)
     theirs, their_totals = _graph(latest)
     conflicts, matches, carried = [], [], set()
+    changed_amounts = {}
 
     def step_kept(identity):
         return identity in steps and identity in old_steps and (
@@ -134,16 +181,7 @@ def merge(source, corrected, passages, latest):
                                    reason, mine, lines.get(identity, {}).get("text")))
         if their_totals.get(identity) == base_totals.get(identity):
             totals.pop(identity, None)
-        for action_id in carried:
-            action = actions[action_id]
-            if removed:
-                action["inputs"] = [item for item in action["inputs"]
-                                    if (item["source"], item["source_id"]) != ("ingredient", identity)]
-                continue
-            action["inputs"] = [
-                {key: value for key, value in item.items() if key not in AMOUNTS} | {"remainder": False}
-                if (item["source"], item["source_id"]) == ("ingredient", identity) else item
-                for item in action["inputs"]]
+        changed_amounts[identity] = removed
 
     # A combination that cannot be saved falls back to the latest revision's side.
     def give_up(identity, reason):
@@ -157,23 +195,38 @@ def merge(source, corrected, passages, latest):
 
     while caught := sorted(_cycle(actions) & carried):
         give_up(caught[-1], "Together the two versions would make an action depend on itself.")
-    names, sources = {}, {}
-    for identity in sorted(actions, key=lambda identity: identity in carried):
-        found = _references(actions[identity])
-        clash = any(names.get(token, key) != key or sources.get(key, token) != token for token, key in found)
-        if clash and identity in carried:
-            give_up(identity, "Its inline reference is already used by another action.")
-            found = _references(actions[identity]) if identity in actions else []
-        for token, key in found:
-            names.setdefault(token, key)
-            sources.setdefault(key, token)
+    while clash := _collision(actions, carried, _identities(latest)):
+        give_up(*clash)
+
+    # A changed ingredient leaves its amounts behind. With no total left, nobody may keep one.
+    for ingredient, removed in changed_amounts.items():
+        key = ("ingredient", ingredient)
+        for identity, action in actions.items():
+            if identity not in carried and totals.get(ingredient) is not None:
+                continue
+            action["inputs"] = [_without_amounts(item) if (item["source"], item["source_id"]) == key else item
+                                for item in action["inputs"]
+                                if not (removed and (item["source"], item["source_id"]) == key)]
+    # A fraction is refused without its total, whichever side dropped the total.
+    known = {("ingredient", identity) for identity, total in totals.items() if total is not None}
+    known |= {("output", output["id"]) for action in actions.values() for output in action["outputs"]
+              if output.get("quantity") is not None}
+    for identity, action in actions.items():
+        for number, item in enumerate(action["inputs"]):
+            key = (item["source"], item["source_id"])
+            if item.get("fraction") is None or key in known:
+                continue
+            action["inputs"][number] = _without_amounts(item)
+            if identity in carried and "allocation:" + key[1] not in {found["id"] for found in conflicts}:
+                conflicts.append(_conflict("action", identity, action["label"],
+                    "Its fraction needs a total that is no longer there.", ours[identity], theirs.get(identity)))
 
     order = {identity: number for number, identity in enumerate(steps)}
     ordered = sorted(actions.values(), key=lambda action: order.get(action["step_id"], len(order)))
 
     # Passages.
     kept_passages = []
-    for number, passage in enumerate(passages):
+    for passage in passages:
         line, ingredient = passage["line_id"], passage["ingredient_id"]
         now = steps.get(line) or lines.get(line)
         unchanged = now is not None and ingredient in lines and (
@@ -182,7 +235,8 @@ def merge(source, corrected, passages, latest):
             kept_passages.append(passage)
             matches.append({"kind": "passage", "id": f"{ingredient}:{line}", "label": passage["text"]})
         else:
-            conflicts.append(_conflict("passage", f"{ingredient}:{line}:{number}", passage["text"],
+            words = hashlib.sha256(passage["text"].encode()).hexdigest()[:8]
+            conflicts.append(_conflict("passage", f"{ingredient}:{line}:{words}", passage["text"],
                                        "The marked line changed or was removed.", passage,
                                        now and now["text"]))
 
@@ -206,4 +260,13 @@ def merge(source, corrected, passages, latest):
                   for identity, total in totals.items()
                   if total is not None and total == our_totals.get(identity) != base_totals.get(identity)]
                + matches)
+
+    def current(old):
+        subject = old["id"].split(":")[1]
+        if old["kind"] == "action":
+            return theirs.get(subject) or steps.get((old["previous"] or {}).get("step_id"), {}).get("text")
+        line = old["previous"]["line_id"] if old["kind"] == "passage" else subject
+        return (steps.get(line) or lines.get(line) or {}).get("text")
+
+    _still_unsettled(conflicts, unsettled, current)
     return document, kept_passages, matches, conflicts

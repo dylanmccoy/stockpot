@@ -450,15 +450,25 @@ test("a conflict is put back or discarded, survives a reload and is saved with t
     .toMatchObject([{ quantity: "60", remainder: false }, { remainder: true }]);
 });
 
-test("putting back restores an action or passage only while the source still has its place", () => {
+test("putting back restores an action or passage only while every part still has its place", () => {
   const rest = proposal.engineering!.actions[1];
   const empty: Document = { ...saved, engineering: { complete: false, totals: [], actions: [] } };
   const action = { id: "action:b", kind: "action" as const, label: "Stir", reason: "", current: "removed",
     previous: rest, resolution: null };
   expect(putBack(action, empty, [], saved)!.document.engineering!.actions).toEqual([rest]);
-  expect(putBack(action, empty, [], { ...saved, ingredients: [], steps: [saved.steps[0]] })!
-    .document.engineering!.actions[0]).toMatchObject({ step_id: "melt", inputs: [] });
-  expect(putBack(action, empty, [], { ...saved, steps: [] })).toBeNull();
+  // A removed step or ingredient never moves the action elsewhere or drops a use.
+  expect(putBack(action, empty, [], { ...saved, steps: [saved.steps[0]] })).toBeNull();
+  expect(putBack(action, empty, [], { ...saved, ingredients: [] })).toBeNull();
+  // A share waits for its action, and an action that uses an ingredient twice gets each share once.
+  expect(putBack(conflict, empty, [], changed)).toBeNull();
+  const twice = { ...conflict, previous: { total: null,
+    shares: [{ action_id: "a", label: "Melt", quantity: "60" }, { action_id: "a", label: "Melt", remainder: true }] } };
+  const melt = { ...proposal.engineering!.actions[0], inputs: [
+    { source: "ingredient" as const, source_id: "butter", reference: "A" },
+    { source: "ingredient" as const, source_id: "butter" }] };
+  const linked: Document = { ...changed, engineering: { complete: false, totals: [], actions: [melt] } };
+  expect(putBack(twice, linked, [], changed)!.document.engineering!.actions[0].inputs)
+    .toMatchObject([{ quantity: "60", remainder: false, reference: "A" }, { remainder: true }]);
   const passage = { ingredient_id: "butter", line_id: "melt", text: "60 g" };
   const marked = { ...action, id: "passage:butter:melt:0", kind: "passage" as const, previous: passage };
   expect(putBack(marked, empty, [], saved)!.passages).toEqual([passage]);
