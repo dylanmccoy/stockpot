@@ -739,7 +739,11 @@ def compare_runs(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any
         a = after_cases.get(case_id)
         b_cmp = None if b is None else {"score": b["score"], "error": b["error"], "input_sha256": b["input_sha256"]}
         a_cmp = None if a is None else {"score": a["score"], "error": a["error"], "input_sha256": a["input_sha256"]}
-        if b_cmp != a_cmp:
+        # A queued run also keeps what the model said. Only one workflow's answers compare.
+        first, second = ((case or {}).get("answer") for case in (b, a))
+        answered_otherwise = (first is not None and second is not None
+                              and first["workflow"] == second["workflow"] and first != second)
+        if b_cmp != a_cmp or answered_otherwise:
             changed.append(case_id)
             details.append(
                 {

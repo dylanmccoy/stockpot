@@ -973,6 +973,24 @@ def test_compares_runs_pass_by_pass(bench):
         None, {"hits": 0, "total": 0, "value": None})
 
 
+def test_compares_what_the_model_said(bench):
+    first = bench.drive(bench.start(workflow=HYBRID, repetitions=1))["run_id"]
+    bench.clock.advance(1)
+    empty = iter([True, False, False])
+
+    def answer(number):
+        bench.answer(number, {"recipes": []} if next(empty) else None)
+
+    second = bench.drive(bench.start(workflow=HYBRID, repetitions=1), answer)["run_id"]
+
+    # A hybrid score is the draft's, so only the answer itself shows the difference.
+    assert bench.read(second, compare_to=first)["comparison"]["result"]["changed_cases"] == ["rep_jsonld_soup"]
+
+    # Another workflow words its answer differently, so there only the scores are compared.
+    selected = bench.drive(bench.start(repetitions=1))["run_id"]
+    assert bench.read(selected, compare_to=first)["comparison"]["result"]["changed_cases"] == []
+
+
 # --- Restart and restore ----------------------------------------------------------
 
 def test_restart_and_restore_keep_runs(tmp_path, queue, clock, monkeypatch):

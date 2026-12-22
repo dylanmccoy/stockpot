@@ -399,6 +399,8 @@ def passes(connection, run_id, repetitions):
                 "input_sha256": frozen["input_sha256"], "elapsed_ms": None,
                 "error": error["message"] if error else None, "score": result and result["score"],
                 "checks": evaluation.CHECKS,
+                "answer": result and {"workflow": frozen["workflow"],
+                                      **{name: result[name] for name in ("outcome", "output", "review")}},
             })
         ordered.append(cases)
     return ordered
