@@ -260,7 +260,8 @@ export function RecipeEditor({ recipe, document, latest, reason, busy, stored, p
       )}
       <DiagramConnections document={document} saved={recipe?.document} onChange={onChange} />
       <EngineeringEditor document={document} onChange={onChange} />
-      {recipe && <LayoutDiscards key={recipe.id} recipeId={recipe.id} document={document} />}
+      {recipe && <LayoutDiscards key={recipe.id} recipeId={recipe.id} document={document}
+        onUnauthorized={onUnauthorized} />}
       <ComponentLinks key={recipe?.id ?? "new"} document={document} recipeId={recipe?.id}
         onChange={onChange} onUnauthorized={onUnauthorized}
         promote={promote} />

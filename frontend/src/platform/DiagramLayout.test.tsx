@@ -350,18 +350,24 @@ test("a layout that cannot load shows the automatic diagram and a retry", async 
   const state = server();
   state.loadFailures.push(new RequestError("Down", 500));
   const user = userEvent.setup();
-  render(view());
-  await user.click(
-    await screen.findByRole("button", { name: "Adjust layout" }),
-  );
+  const { rerender } = render(view());
+  // Said with the panel closed, and in kitchen view, where the diagram is read.
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "adjusting is unavailable",
+    "Your saved layout could not load, so the automatic layout is shown.",
+  );
+  rerender(view({ kitchen: true }));
+  expect(button("Retry layout load")).toBeInTheDocument();
+  rerender(view());
+  await user.click(button("Adjust layout"));
+  expect(panel()).toHaveTextContent(
+    "Adjusting is unavailable until your saved layout loads.",
   );
   expect(rowText()).toEqual(AUTOMATIC);
   await user.click(button("Retry layout load"));
   expect(
     await screen.findByRole("heading", { name: "Branches" }),
   ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("identically worded ingredients have different control names", async () => {
@@ -400,11 +406,21 @@ test("the editor previews the placements a draft leaves out", async () => {
     labels: { heat: "Heat pan" },
   });
   const { rerender } = render(
-    <LayoutDiscards recipeId="r1" document={pancakes()} />,
+    <LayoutDiscards
+      recipeId="r1"
+      document={pancakes()}
+      onUnauthorized={() => {}}
+    />,
   );
   await act(async () => {});
   expect(screen.queryByRole("status")).toBeNull();
-  rerender(<LayoutDiscards recipeId="r1" document={without("heat")} />);
+  rerender(
+    <LayoutDiscards
+      recipeId="r1"
+      document={without("heat")}
+      onUnauthorized={() => {}}
+    />,
+  );
   expect(screen.getByRole("status")).toHaveTextContent(
     "Saving this recipe leaves out these diagram placements: Heat pan · row position and stage width.",
   );
@@ -530,4 +546,77 @@ test("a move refused twice does not take focus back later", async () => {
   expect(
     screen.getByRole("spinbutton", { name: "Stage 2 width" }),
   ).toHaveFocus();
+});
+
+/** Hold the next request of one method open until the test answers it. */
+function holdReply(method: "GET" | "PUT", pathStart: string) {
+  const held: { answer: (value: unknown) => void } = { answer: () => {} };
+  const real = vi.mocked(request).getMockImplementation()!;
+  let waiting = true;
+  vi.mocked(request).mockImplementation((path, sent = "GET", body) => {
+    if (!waiting || sent !== method || !path.startsWith(pathStart))
+      return real(path, sent, body);
+    waiting = false;
+    return new Promise((resolve) => (held.answer = resolve));
+  });
+  return held;
+}
+
+test("a layout reply for another account changes nothing", async () => {
+  server();
+  sessionStorage.setItem("platform-token", "alice");
+  const held = holdReply("GET", "/preferences/diagram-layout");
+  render(view());
+  await screen.findByRole("table");
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => held.answer(stored({ version: 1, ...alice() })));
+  expect(rowText()).toEqual(AUTOMATIC);
+  sessionStorage.clear();
+});
+
+test("a save reply that arrives after a new revision is drawn for that revision", async () => {
+  server();
+  const { user, rerender } = await open();
+  await user.click(button("Move branch Whisk dry up"));
+  const held = holdReply("PUT", "/preferences/diagram-layout");
+  await user.click(button("Save layout"));
+  rerender(view({ recipe: recipe("r1", "rev2", without("heat")) }));
+  await act(async () =>
+    held.answer(stored({ version: 1, source_revision: "rev1", ...alice() })),
+  );
+  expect(rowText()).toEqual([
+    "125 g flour",
+    "20 g sugar",
+    "1 egg",
+    "250 ml milk",
+    "1 lemon",
+  ]);
+});
+
+test("the editor preview signs out when the session has ended", async () => {
+  const state = server();
+  state.loadFailures.push(new RequestError("Signed out", 401));
+  const onUnauthorized = vi.fn();
+  render(
+    <LayoutDiscards
+      recipeId="r1"
+      document={pancakes()}
+      onUnauthorized={onUnauthorized}
+    />,
+  );
+  await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+});
+
+test("moving back to what was saved is not an unsaved change", async () => {
+  // The saved order is the automatic one written out, as an edit can leave it.
+  server({
+    version: 1,
+    source_revision: "rev1",
+    rows: ["egg", "milk", "flour", "sugar", "lemon", "heat"],
+  });
+  const { user } = await open();
+  await user.click(button("Move 250 ml milk (ingredient 2) up"));
+  expect(screen.getByRole("status")).toHaveTextContent("not saved");
+  await user.click(button("Move 250 ml milk (ingredient 2) down"));
+  expect(screen.queryByText(/not saved/)).toBeNull();
 });

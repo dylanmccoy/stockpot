@@ -266,7 +266,7 @@ export function missingPlacements(
 }
 
 /** Put each row the saved order lacks below its automatic predecessor. */
-function complete(m: Model, kept: string[]): string[] {
+function withMissingRows(m: Model, kept: string[]): string[] {
   const order = [...kept];
   m.automatic.forEach((id, n) => {
     if (order.includes(id)) return;
@@ -313,7 +313,7 @@ export function fitLayout(
   });
   let rows: string[] = [];
   while (kept.length) {
-    const order = complete(m, kept);
+    const order = withMissingRows(m, kept);
     const found = worse(m, m.automatic, order);
     if (!found) {
       rows = order;

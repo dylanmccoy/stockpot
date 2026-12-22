@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request, RequestError, type Recipe } from "./api";
 import {
+  automaticRows,
   fitLayout,
   rowName,
   setStageWidth,
@@ -31,8 +32,10 @@ export const layoutPath = (recipeId: string) =>
 const token = () => sessionStorage.getItem("platform-token");
 const NONE: SavedLayout = { rows: [], widths: {} };
 
-const sameLayout = (a: SavedLayout, b: SavedLayout) =>
-  JSON.stringify(a.rows) === JSON.stringify(b.rows) &&
+const sameLayout = (a: SavedLayout, b: SavedLayout, automatic: string[]) =>
+  // No saved order and the automatic order written out look the same.
+  JSON.stringify(a.rows.length ? a.rows : automatic) ===
+    JSON.stringify(b.rows.length ? b.rows : automatic) &&
   Object.keys(a.widths).length === Object.keys(b.widths).length &&
   Object.entries(a.widths).every(([id, width]) => b.widths[id] === width);
 
@@ -117,7 +120,10 @@ export function useDiagramLayout(recipe: Recipe, onUnauthorized: () => void) {
       : { ...NONE, dropped: [] as Dropped[] };
   const savedFit = fit(stored ?? NONE);
   const fitted = stored && arrangement ? fit(arrangement) : savedFit;
-  const unsaved = !!stored && !!arrangement && !sameLayout(fitted, savedFit);
+  const unsaved =
+    !!stored &&
+    !!arrangement &&
+    !sameLayout(fitted, savedFit, automaticRows(document));
   const dropped = [
     ...savedFit.dropped,
     ...fitted.dropped.filter(

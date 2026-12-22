@@ -42,6 +42,12 @@
   min-width: 0;
 }
 
+/* Sizing to content must not let an automatic column's text stop wrapping. */
+.engineering-table[data-sized] td:not(.sized-stage) > * {
+  max-width: 16rem;
+  overflow-wrap: anywhere;
+}
+
 .engineering-table .sized-stage {
   box-sizing: border-box;
   width: var(--stage-width);

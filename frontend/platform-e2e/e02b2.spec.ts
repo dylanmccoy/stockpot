@@ -231,6 +231,56 @@ test("surviving placements stay when an action is removed or a revision restored
   expect(await revisions()).toBe(3);
 });
 
+test("sizing one stage leaves the others wrapped", async ({ page, request }) => {
+  const { headers } = await seed(page, request);
+  const long = "until completely smooth with no lumps left anywhere in the bowl or on the whisk";
+  const line = (id: string) => ({ source: "ingredient", source_id: "temp:" + id });
+  const from = (...ids: string[]) => ids.map(id => ({ source: "output", source_id: id }));
+  const act = (id: string, label: string, inputs: object[], outputs = [id + "-out"]) => ({
+    id, label, step_id: "temp:s", prerequisites: [], inputs,
+    outputs: outputs.map(output => ({ id: output, label: output })),
+  });
+  // Whisk's second row is not beside its first, and Coat's sugar already feeds Dust.
+  const created = await request.post(apiUrl + "/api/recipes", {
+    headers,
+    data: {
+      operation_id: "shortbread",
+      document: {
+        title: "Shortbread",
+        ingredients: [
+          { id: "temp:flour", text: "125 g flour" },
+          { id: "temp:sugar", text: "20 g golden caster sugar, plus a little more for the top, " + long },
+          { id: "temp:milk", text: "250 ml milk" },
+          { id: "temp:egg", text: "1 egg" },
+        ],
+        steps: [{ id: "temp:s", text: "Make shortbread." }],
+        engineering: {
+          complete: true,
+          totals: [],
+          actions: [
+            act("sift", "Sift", [line("sugar")], ["fine", "rest"]),
+            act("whisk", "Whisk " + long, [line("flour"), line("milk")]),
+            act("dust", "Dust", from("fine")),
+            act("coat", "Coat", [...from("rest"), line("egg")]),
+            act("bake", "Bake", from("whisk-out", "dust-out", "coat-out")),
+          ],
+        },
+      },
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  await page.reload();
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Shortbread" }));
+  await expect(table(page).getByText("Into Whisk")).toBeVisible();
+  await expect(table(page).getByText("also into Coat")).toBeVisible();
+  await press(page, "Adjust layout");
+  await size(page, 3, "14");
+  await expect.poll(() => width(page, 3)).toBeCloseTo(224, 0);
+  // An automatic cell holds at most 16rem of text, plus its card's and cell's padding and borders.
+  for (const stage of [1, 2]) expect(await width(page, stage)).toBeLessThanOrEqual(16 * 16 + 32);
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

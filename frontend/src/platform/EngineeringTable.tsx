@@ -839,8 +839,10 @@ export function EngineeringTable(props: EngineeringReadingProps) {
     if (connected.length)
       return (
         <td key={column} {...sizing(column, "engineering-connector")}>
-          <span aria-hidden="true">↳ </span>Into{" "}
-          {connected.map((m) => r.labelOf(m.actionId)).join(" and ")}
+          <div>
+            <span aria-hidden="true">↳ </span>Into{" "}
+            {connected.map((m) => r.labelOf(m.actionId)).join(" and ")}
+          </div>
         </td>
       );
     const idle = layout.idle.find(at);

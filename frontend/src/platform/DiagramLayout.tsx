@@ -3,7 +3,7 @@
  * the editor's preview of the placements a draft would leave out.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { request, type Document } from "./api";
+import { request, RequestError, type Document } from "./api";
 import {
   automaticRows,
   branches,
@@ -46,7 +46,21 @@ export function LayoutNotice({ layout }: { layout: DiagramLayoutState }) {
       "Layout changes are not saved. Reload restores your saved layout.",
     layout.dropped.length > 0 && droppedText(layout),
   ].filter(Boolean);
-  return lines.length ? <p role="status">{lines.join(" ")}</p> : null;
+  return (
+    <>
+      {layout.status === "failed" && (
+        <>
+          <p role="alert">
+            Your saved layout could not load, so the automatic layout is shown.
+          </p>
+          <button type="button" onClick={layout.reload}>
+            Retry layout load
+          </button>
+        </>
+      )}
+      {lines.length > 0 && <p role="status">{lines.join(" ")}</p>}
+    </>
+  );
 }
 
 function WidthField({
@@ -150,15 +164,7 @@ export function DiagramLayout({
         </p>
       )}
       {layout.status === "failed" && (
-        <>
-          <p role="alert">
-            Your saved layout could not load, so the automatic layout is shown
-            and adjusting is unavailable.
-          </p>
-          <button type="button" onClick={layout.reload}>
-            Retry layout load
-          </button>
-        </>
+        <p>Adjusting is unavailable until your saved layout loads.</p>
       )}
       {layout.status === "ready" && (
         <>
@@ -293,10 +299,14 @@ export function DiagramLayout({
 export function LayoutDiscards({
   recipeId,
   document: draft,
+  onUnauthorized,
 }: {
   recipeId: string;
   document: Document;
+  onUnauthorized: () => void;
 }) {
+  const unauthorized = useRef(onUnauthorized);
+  unauthorized.current = onUnauthorized;
   const [saved, setSaved] = useState<StoredLayout | null>(null);
   useEffect(() => {
     let current = true;
@@ -304,8 +314,11 @@ export function LayoutDiscards({
       (next) => {
         if (current) setSaved(next);
       },
-      // The preview is advice. Editing and saving work without it.
-      () => {},
+      (e: unknown) => {
+        // The preview is advice, so only an ended session matters here.
+        if (current && e instanceof RequestError && e.status === 401)
+          unauthorized.current();
+      },
     );
     return () => {
       current = false;
