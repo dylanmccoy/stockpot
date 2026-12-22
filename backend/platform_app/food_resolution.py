@@ -31,6 +31,10 @@ ELIGIBLE = ("exact", "satisfies", "similar")
 ANSWER_LIMIT = 100
 LIST_LIMIT = 50
 LIVE = ("queued", "sending", "submitted")
+# Words that describe a counted food. Any other word beside its name may be a unit, as in "head garlic".
+DESCRIPTIONS = frozenset(
+    "small medium large big baby medium-sized fresh frozen dried ripe unripe raw cooked whole organic peeled unpeeled "
+    "boneless skinless sweet white brown red yellow green black purple".split())
 FORM_LIMIT = 80  # `Choice.form_constraint`
 
 UNREADABLE = "Review this ingredient’s wording first."
@@ -103,9 +107,19 @@ class ApproveTerms(Write):
 
 # --- Eligibility -------------------------------------------------------------
 
+def _whole(name):
+    """A pattern for `name` as whole words, allowing a final "s" or "es"."""
+    return rf"(?<!\w){re.escape(name)}(?:es|s)?(?!\w)"
+
+
+def _counted(name):
+    """`_whole`, also allowing the plurals of "cherry" and "bay leaf"."""
+    irregular = {"y": "ies", "f": "ves"}.get(name[-1:])
+    return _whole(name) if not irregular else rf"(?:{_whole(name)}|(?<!\w){re.escape(name[:-1])}{irregular}(?!\w))"
+
+
 def _named(name, wording):
-    """`name` appears in `wording` as whole words, allowing a final "s" or "es"."""
-    return re.search(rf"(?<!\w){re.escape(name)}(?:es|s)?(?!\w)", wording) is not None
+    return re.search(_whole(name), wording) is not None
 
 
 class Foods:
@@ -135,6 +149,19 @@ class Foods:
         named = {identity for identity, names in self.names.items() if any(_named(name, wanted) for name in names)}
         return {identity for identity in named
                 if not any(self.relation("satisfies", other, {identity}) for other in named - {identity})}
+
+    def unread(self, wanted):
+        """The words beside the food's name that nothing explains, or "" when the wording is all food."""
+        wanted = key(wanted)
+        names = {name for found in self.names.values() for name in found if name[:-1] in wanted}
+        if wanted in names:
+            return ""
+        # A longer name wins, so "green onion" is not read as "green" beside "onion".
+        for name in sorted(names, key=lambda name: (-len(name), name)):
+            rest, found = re.subn(_counted(name), " ", wanted, count=1)
+            if found:
+                return " ".join(word for word in rest.split() if word not in DESCRIPTIONS)
+        return wanted  # No known food is named, so any of these words could be a unit.
 
     def classify(self, wanted, required_form, identity):
         """How one visible food answers the wording, and the relation that says so.
@@ -262,6 +289,23 @@ def _conflict(connection, household, recipe_id, wording):
     return None
 
 
+def _unread_amount(foods, frozen, position):
+    """A bare count beside a word that may be its unit, as in "1 head" of "head garlic", or None.
+
+    The parser leaves a unit it does not know in the food name. Replacing that name with a catalog
+    food would drop the word and count the food itself.
+    """
+    requirement, choice = position
+    amount = frozen["reading"]["requirements"][requirement]["choices"][choice]["amount"]
+    if amount["kind"] != "measured" or amount.get("unit") or amount.get("sum"):
+        return None
+    words = foods.unread(frozen["wanted"])
+    if not words:
+        return None
+    count = amount["value"] or f"{amount['min']}–{amount['max']}"
+    return f"{count} {words}"
+
+
 # --- Reading a proposal ------------------------------------------------------
 
 def _row(connection, actor, proposal_id):
@@ -361,6 +405,7 @@ def _view(connection, actor, row, provider, foods=None):
             "input_digest": row["digest"], "versions": frozen["versions"],
             "frozen": {name: frozen[name] for name in (span_resolution.SHOWN if spans else SHOWN)},
             "unavailable": {} if spans else foods.unavailable(frozen),
+            "unread_amount": None if spans else _unread_amount(foods, frozen, (row["requirement"], row["choice"])),
             "ranking": {**ranking, "result": None} if spans else ranking,
             "decision": json.loads(row["decision"]) if row["decision"] else None,
             "applied_revision": row["applied_revision"]}
@@ -603,7 +648,10 @@ def rank(engine, actor, proposal_id, payload, provider):
 
 
 def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
-    """The head document with the chosen food on the pinned choice, and nothing else changed."""
+    """The head document with the chosen food on the pinned choice.
+
+    Only an amount in a unit nobody can read changes too. It moves to the line's unresolved wording.
+    """
     document = promote_group_labels(recipe["document"])
     line = next(x for x in document["ingredients"] if x["id"] == row["occurrence_id"])
     if not line.get("interpretation"):
@@ -619,6 +667,10 @@ def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
     if kind == "satisfies":
         choice["satisfaction"] = {"relation_id": relation["id"],
                                   "requested_food": foods.foods[relation["target_id"]]["name"]}
+    unread = _unread_amount(foods, frozen, (row["requirement"], row["choice"]))
+    if unread:
+        choice["amount"] = {"kind": "unspecified"}
+        line["interpretation"]["unresolved"] = [unread, *(line["interpretation"].get("unresolved") or [])][:30]
     unavailable = foods.unavailable(frozen)
     choice["selection_evidence"] = {
         "suggestion": ranked[0] if ranked and ranked[0] in foods.foods else None,

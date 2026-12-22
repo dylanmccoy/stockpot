@@ -65,6 +65,8 @@ type Plan = PlanExpansion & {
   checklist?: Record<"ingredients" | "steps", Array<{ id: string; text: string }>>;
   selections: Record<string, Selection>; requirements: Requirement[];
   stock_check?: { required: string; optional: string; rows: StockRow[]; search_limited: boolean;
+    /** A linked batch's own ingredients are left out of this check. */
+    linked_unchecked?: boolean;
     suggestions: Array<{ food: string; shortfall: string | null; unit: string | null; optional: boolean; uncertain: boolean }> };
   steps: Array<{ id: string; text: string; planned_text: string; adjustments: string[] }>;
   engineering_inputs?: Array<{ action_id: string; source: string; source_id: string; resolved_quantity: string | null; action_label: string; source_label: string; omitted?: boolean }>;
@@ -284,6 +286,8 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { r
         {plan.stock_check && <section aria-label="Stock readiness">
           <h4>Stock readiness</h4>
           <p>Required · {plan.stock_check.required} · Selected extras · {plan.stock_check.optional}</p>
+          {plan.stock_check.linked_unchecked && <p role="status">Ingredients of linked recipes are not checked here or added
+            to groceries. Check them under Linked recipes.</p>}
           {plan.stock_check.search_limited && <p role="status">Some competing choices need manual review.</p>}
           <ul>{plan.stock_check.rows.filter(r => r.included).map(r => <li key={r.requirement_id}>
             {r.food} · {r.status}{r.optional && " · Optional"}{r.estimated && " · Estimated"}
@@ -296,7 +300,8 @@ export function CookPlanPanel({ recipe, onUnauthorized, onPropose, onPlan }: { r
             </li>)}</ul>}
           </li>)}</ul>
           <h4>Grocery suggestions</h4>
-          {!plan.stock_check.suggestions.length && <p>No purchases suggested.</p>}
+          {!plan.stock_check.suggestions.length && <p>{plan.stock_check.linked_unchecked
+            ? "No purchases suggested for this recipe’s own lines." : "No purchases suggested."}</p>}
           <ul>{plan.stock_check.suggestions.map((s, i) => <li key={i}>{s.food}
             {s.shortfall && " · " + s.shortfall + " " + (s.unit ?? "")}{s.optional && " · Optional"}{s.uncertain && " · Uncertain"}
           </li>)}</ul>

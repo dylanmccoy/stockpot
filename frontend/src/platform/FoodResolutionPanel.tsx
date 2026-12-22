@@ -28,6 +28,8 @@ export type FoodProposal = {
     conflict: { visible: string; structured: string[] } | null;
   };
   unavailable: Record<string, string>;
+  /** A count whose unit nobody could read, as in "1 head". Approval leaves it unresolved. */
+  unread_amount?: string | null;
   ranking: {
     state: string;
     attempt: number;
@@ -251,6 +253,8 @@ export function FoodResolutionPanel({ recipe, line, hideActions, onChange, onEdi
       setError("Review the conflicting source evidence below, then approve.");
       return;
     }
+    // The note about the amount has not been on screen yet.
+    if (proposal.unread_amount && proposal !== view) return;
     const done = await write<FoodProposal>("/food-proposals/" + proposal.id + "/approve", {
       base_revision: proposal.revision_id,
       food_id: selected!.food_id,
@@ -420,11 +424,20 @@ export function FoodResolutionPanel({ recipe, line, hideActions, onChange, onEdi
               {/* Keyed by the choice, so a new comparison keeps what was typed and found. */}
               <FoodPicker key={position} initial={wanted} subject={line.text} onSelect={(food) => {
                 if (food.relationship?.kind === "substitute") onEdit();
-                else setSelected({ food_id: food.id, name: food.name, form: food.form, how: "Chosen by hand" });
+                else {
+                  setSelected({ food_id: food.id, name: food.name, form: food.form, how: "Chosen by hand" });
+                  // A food created here can name the word that made the amount unreadable.
+                  if (view?.unread_amount) void run(async () => {
+                    const next = await send<FoodProposal>("/food-proposals/" + view.id);
+                    if (next?.state === "open") setView(next);
+                  });
+                }
               }} />
               {selected && <fieldset>
                 <legend>Confirm the food for {line.text}{asked.length > 1 && ": " + target.food}</legend>
                 <p>{label(selected)} · {selected.how}. The wording of the line stays as it is.</p>
+                {view?.unread_amount && !stale && <p role="status">“{view.unread_amount}” is not an amount Stockpot can
+                  read. The food is saved and the amount stays unresolved until you edit the ingredient.</p>}
                 <button type="button" disabled={busy || behind}
                   onClick={() => void approve()}>Approve {selected.name}</button>
                 <button type="button" disabled={busy} aria-label={"Cancel selection of " + selected.name}
