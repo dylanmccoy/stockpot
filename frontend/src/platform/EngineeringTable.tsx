@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import type {
   Document,
   Engineering,
@@ -121,6 +121,10 @@ export type EngineeringReadingProps = {
   print?: boolean;
   /** The stage columns to show, for a table split across pages. */
   columns?: number[];
+  /** The reader's row order; empty or absent for the automatic order. */
+  rowOrder?: string[];
+  /** The reader's rem width for each stage; table only, never on paper. */
+  widths?: Array<number | undefined>;
 };
 
 const ingredientSelector = (id: string) =>
@@ -169,6 +173,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     onToggleGroup,
     quantityControl,
     print,
+    rowOrder,
   } = props;
   const unknown = print ? UNRESOLVED : "amount unknown";
   const graph: Engineering | undefined = doc.engineering ?? undefined;
@@ -232,6 +237,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         graph,
         ingredients.map((l) => l.id!),
         collapsedGroupOf,
+        rowOrder,
       )
     : null;
   // Show the allocation unless it is exactly the line's whole leading amount
@@ -774,13 +780,25 @@ export function EngineeringTable(props: EngineeringReadingProps) {
   const layout = r.layout;
   const columns =
     props.columns ?? Array.from({ length: layout.columns }, (_, c) => c);
+  const widthOf = (column: number) =>
+    props.print ? undefined : props.widths?.[column];
+  const sized = columns.some((c) => widthOf(c) !== undefined);
+  /** A saved width goes through a variable so narrow screens can ignore it. */
+  const sizing = (column: number, className?: string) => {
+    const width = widthOf(column);
+    if (width === undefined) return { className };
+    return {
+      className: [className, "sized-stage"].filter(Boolean).join(" "),
+      style: { "--stage-width": width + "rem" } as CSSProperties,
+    };
+  };
   const renderCell = (row: number, column: number) => {
     const span = layout.actions.find(
       (s) => s.column === column && s.row <= row && row < s.row + s.span,
     );
     if (span)
       return span.row === row ? (
-        <td key={column} rowSpan={span.span}>
+        <td key={column} rowSpan={span.span} {...sizing(column)}>
           {span.actionIds.map((id) => r.renderAction(id))}
           {span.also?.map((m) => {
             const row = layout.rows[m.row];
@@ -820,15 +838,17 @@ export function EngineeringTable(props: EngineeringReadingProps) {
     const connected = layout.connectors.filter(at);
     if (connected.length)
       return (
-        <td key={column} className="engineering-connector">
-          <span aria-hidden="true">↳ </span>Into{" "}
-          {connected.map((m) => r.labelOf(m.actionId)).join(" and ")}
+        <td key={column} {...sizing(column, "engineering-connector")}>
+          <div>
+            <span aria-hidden="true">↳ </span>Into{" "}
+            {connected.map((m) => r.labelOf(m.actionId)).join(" and ")}
+          </div>
         </td>
       );
     const idle = layout.idle.find(at);
     if (idle)
       return (
-        <td key={column} className="engineering-idle">
+        <td key={column} {...sizing(column, "engineering-idle")}>
           Waiting
           <span className="visually-hidden">
             {" "}
@@ -837,7 +857,7 @@ export function EngineeringTable(props: EngineeringReadingProps) {
           <span aria-hidden="true"> →</span>
         </td>
       );
-    return <td key={column} />;
+    return <td key={column} {...sizing(column)} />;
   };
 
   return (
@@ -853,7 +873,7 @@ export function EngineeringTable(props: EngineeringReadingProps) {
         role="region"
         aria-label="Scrollable engineering table"
       >
-        <table className="engineering-table">
+        <table className="engineering-table" data-sized={sized || undefined}>
           <caption className="visually-hidden">
             Stages run left to right. Each row is one ingredient; a tall cell
             joins the rows it covers.
@@ -864,7 +884,7 @@ export function EngineeringTable(props: EngineeringReadingProps) {
                 Ingredients and amounts
               </th>
               {columns.map((c) => (
-                <th scope="col" key={c}>
+                <th scope="col" key={c} {...sizing(c)}>
                   Stage {c + 1}
                 </th>
               ))}
@@ -872,7 +892,13 @@ export function EngineeringTable(props: EngineeringReadingProps) {
           </thead>
           <tbody>
             {layout.rows.map((row, rIdx) => (
-              <tr key={row.groupId ?? row.ingredientId ?? "lane-" + rIdx}>
+              <tr
+                key={
+                  row.groupId ??
+                  row.ingredientId ??
+                  (row.laneId ? "lane-" + row.laneId : "shared-" + rIdx)
+                }
+              >
                 <th scope="row" className="sticky-ingredients">
                   {r.renderIngredientHeader(row)}
                 </th>

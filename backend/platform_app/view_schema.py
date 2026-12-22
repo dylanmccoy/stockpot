@@ -1,4 +1,4 @@
-"""Personal recipe view defaults, per-recipe overrides and kitchen display settings."""
+"""Personal recipe view defaults, per-recipe overrides, kitchen settings and diagram layouts."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
@@ -20,5 +20,14 @@ SCHEMA = Feature(ddl=(
         text_size INTEGER NOT NULL CHECK(text_size IN (100,125,150,200)),
         theme TEXT NOT NULL CHECK(theme IN ('light','dark')),
         monochrome INTEGER NOT NULL CHECK(monochrome IN (0,1))
+    )""",
+    """CREATE TABLE recipe_diagram_layouts (
+        user_id TEXT NOT NULL REFERENCES users(id),
+        recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK(version >= 1),
+        source_revision TEXT NOT NULL REFERENCES revisions(id) ON DELETE CASCADE,
+        rows TEXT NOT NULL CHECK(json_valid(rows)),
+        widths TEXT NOT NULL CHECK(json_valid(widths)),
+        PRIMARY KEY(user_id, recipe_id)
     )""",
 ))

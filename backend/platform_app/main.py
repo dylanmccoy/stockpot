@@ -24,6 +24,7 @@ from platform_app import (
     import_routes,
     interchange_routes,
     learning,
+    meals_routes,
     measurement_routes,
     preference_routes,
     promotion,
@@ -123,6 +124,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     promotion.install(app, authenticate, engine)
     food_resolution.install(app, authenticate, engine, inference, lambda: worker_status(path))
     cook_routes.install(app, authenticate, engine)
+    meals_routes.install(app, authenticate, engine)
     conversion_routes.install(app, authenticate, engine)
     import_routes.install(app, authenticate, engine, path, inference)
     regeneration.install(app, authenticate, engine, inference)

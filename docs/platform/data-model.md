@@ -48,6 +48,7 @@ Every receipt stores an actor, operation ID, payload hash and original response.
 | `recipe_view_preferences` | — | `view_schema.py` | Reader format and version per user |
 | `recipe_view_overrides` | — | `view_schema.py` | Format per user and recipe |
 | `kitchen_view_preferences` | — | `view_schema.py` | Kitchen display settings and version per user |
+| `recipe_diagram_layouts` | — | `view_schema.py` | Row order, stage widths, version and source revision per user and recipe |
 | `food_categories` | `category_scope_name` | `catalog_schema.py` | Scoped normalized category |
 | `foods` | `food_scope_name_form` | `catalog_schema.py` | Scoped food, form, category and status |
 | `food_aliases` | `alias_scope_name` | `catalog_schema.py` | Scoped normalized alias → food |

@@ -3,12 +3,22 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./main";
 import { carbonara } from "./connections.fixture";
+import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
 
 afterEach(() => {
   sessionStorage.clear();
   vi.unstubAllGlobals();
 });
+
+/** The editor loads the diagram layout; answer it apart from a test's queued replies. */
+function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
+  const layout = { recipe_id: "r1", version: 0, source_revision: null, rows: [], widths: {}, labels: {} };
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url.includes("/preferences/diagram-layout")
+      ? Promise.resolve({ ok: true, status: 200, json: async () => layout })
+      : answer(url, init));
+}
 
 test("sign out clears private library before another account signs in", async () => {
   const fetchMock = vi
@@ -185,7 +195,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
       };
     })
     .mockResolvedValueOnce({ ok: true, json: async () => [latest] });
-  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+  stubFetch((url: string, init: RequestInit) =>
     url.endsWith("/preferences/display")
       ? Promise.resolve({ ok: true, json: async () => ({ mode: "original" }) })
       : url.includes("/preferences/recipe-view")
@@ -250,7 +260,7 @@ test("a draft reopened after another device changed an output food does not choo
       outputs: [{ id: "o", label: "Jar", food_id: food }] } });
   let head = sauce("rev1", 1, "food:garlic");
   let sent: { base_revision: string; document: { title: string; outputs: unknown } } | undefined;
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+  stubFetch(async (url: string, init: RequestInit) => {
     const reply = (body: unknown) => ({ ok: true, json: async () => body });
     if (init.method === "PUT") { sent = JSON.parse(String(init.body)); return reply(head); }
     if (url.endsWith("/preferences/display")) return reply({ mode: "original" });
@@ -286,7 +296,7 @@ test("an output saved by a request whose reply was lost keeps its identity on th
   let head: { id: string; revision_id: string; number: number; document: Record<string, unknown> } = {
     id: "r", revision_id: "rev1", number: 1, document: { version: 1, title: "Sauce", ingredients: [], steps: [] } };
   const sent: Array<{ operation_id: string; document: { title: string; outputs: Array<{ id: string }> } }> = [];
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+  stubFetch(async (url: string, init: RequestInit) => {
     const reply = (body: unknown) => ({ ok: true, json: async () => body });
     if (init.method === "PUT") {
       const body = JSON.parse(String(init.body));
@@ -401,9 +411,7 @@ test("promotion saves an unsaved draft first and previews that revision", async 
   };
   let recipe = { id: "r", revision_id: "r1", number: 1, document };
   const writes: Array<[string, Record<string, unknown>]> = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (path: string, init: RequestInit) => {
+  stubFetch(vi.fn(async (path: string, init: RequestInit) => {
       const body = init.body ? JSON.parse(init.body as string) : undefined;
       if (body) writes.push([path, body]);
       let data: unknown = [recipe];
@@ -464,9 +472,7 @@ test.each([
   let recipe = { id: "r", revision_id: "r1", number: 1, document };
   let saved = false;
   const paths: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (path: string, init: RequestInit) => {
+  stubFetch(vi.fn(async (path: string, init: RequestInit) => {
       paths.push(path);
       let data: unknown = [recipe];
       if (init.method === "PUT") {
@@ -543,12 +549,65 @@ test("signing out clears the pasted response", async () => {
   expect(JSON.stringify({ ...sessionStorage })).toBe("{}");
 });
 
+test("signing out from food stock signs back in to the library", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
+    ok: true, status: 200,
+    json: async () => url === "/api/login" ? { token: "bob" } : url === "/api/logout" ? { ok: true } : [],
+  })));
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(await screen.findByRole("button", { name: "Food stock" }));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await user.type(await screen.findByLabelText("Username"), "bob");
+  await user.type(screen.getByLabelText("Password"), "password123");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("button", { name: "Food stock" });
+});
+
+test("signing out discards an unsaved diagram arrangement", async () => {
+  const recipe = { id: "r1", revision_id: "rev1", number: 1, document: pancakes() };
+  const writes: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+    const reply = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+    if (init.method === "PUT") writes.push(url);
+    if (url.endsWith("/api/login")) return reply({ token: "alice" });
+    if (url.endsWith("/api/recipes")) return reply([recipe]);
+    if (url.endsWith("/api/recipes/r1")) return reply(recipe);
+    if (url.endsWith("/preferences/display")) return reply({ mode: "original" });
+    if (url.includes("/preferences/recipe-view"))
+      return reply({ version: 1, format: "engineering", recipe_id: "r1", recipe_override: null, effective: "engineering" });
+    if (url.includes("/preferences/diagram-layout"))
+      return reply({ recipe_id: "r1", version: 0, source_revision: null, rows: [], widths: {}, labels: {} });
+    if (url.endsWith("/cook-plan")) return reply({ revision_id: "rev1", requirements: [] });
+    return reply({ ok: true });
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  async function open() {
+    await user.type(screen.getByLabelText("Username"), "alice");
+    await user.type(screen.getByLabelText("Password"), "password123");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Pancakes" }));
+    await user.click(await screen.findByRole("button", { name: "Adjust layout" }));
+  }
+  await open();
+  await user.click(await screen.findByRole("button", { name: "Move branch Whisk dry up" }));
+  expect(screen.getByText(/Layout changes are not saved/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await open();
+  await screen.findByRole("button", { name: "Move branch Whisk dry up" });
+  expect(screen.queryByText(/Layout changes are not saved/)).toBeNull();
+  expect(writes).toEqual([]);
+});
+
 test("a moved connection survives a conflict and is cleared by signing out", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const recipe = (revision_id: string, number: number) =>
     ({ id: "r1", revision_id, number, document: carbonara() });
   const sent: Array<{ base_revision: string; document: Document }> = [];
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+  stubFetch(async (url: string, init: RequestInit = {}) => {
     const reply = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
     if (url.endsWith("/preferences/display")) return reply({ mode: "original" });
     if (url.includes("/preferences/recipe-view"))

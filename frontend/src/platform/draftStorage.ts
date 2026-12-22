@@ -24,10 +24,13 @@ export function readPrivateDraft<T>(scope: string, revision: string, owner: stri
   } catch { return null; }
 }
 
+/** Returns whether this tab now holds the draft. */
 export function writePrivateDraft<T>(scope: string, revision: string, owner: string | null, value: T) {
-  if (!owner || owner !== sessionStorage.getItem("platform-token")) return;
-  try { sessionStorage.setItem(key(scope, revision), JSON.stringify({ owner, value, time: Date.now() })); }
-  catch { /* Storage may be unavailable or full. */ }
+  if (!owner || owner !== sessionStorage.getItem("platform-token")) return false;
+  try {
+    sessionStorage.setItem(key(scope, revision), JSON.stringify({ owner, value, time: Date.now() }));
+    return true;
+  } catch { return false; /* Storage may be unavailable or full. */ }
 }
 
 export function removePrivateDraft(scope: string, revision: string) {

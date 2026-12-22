@@ -39,7 +39,7 @@ export function RecipePage({ recipe, kitchen, plan, onPlan, onChange, onReload, 
     <article>
       <h2>{recipe.document.title}</h2>
       <p>Revision {recipe.number}</p>
-      <RecipeFormat recipe={recipe} onUnauthorized={onUnauthorized} onRecipeRefresh={onReload}
+      <RecipeFormat recipe={recipe} onUnauthorized={onUnauthorized} onRecipeRefresh={onReload} kitchen={kitchen}
         plan={plan}
         onRepair={recipe.archived ? undefined : () => onEdit()}>
       {planNote => <>
