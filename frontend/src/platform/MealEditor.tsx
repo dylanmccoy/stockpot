@@ -7,7 +7,9 @@ import "./MealEditor.css";
 
 /** A save that was sent and not yet acknowledged. Its key replays it. */
 type Pending = { signature: string; method: "POST" | "PUT"; path: string;
-  body: MealPlan & { operation_id: string; version?: number } };
+  body: MealPlan & { operation_id: string; version?: number };
+  /** The draft's dish IDs, by position, when this was sent. Save as sends new ones. */
+  from: string[] };
 type Working = MealPlan & { id: string | null; version: number };
 type Stored = { draft: Working; saved: SavedMeal | null; pending: Pending | null };
 type Change = { kind: string; field?: string; before?: unknown; after?: unknown };
@@ -15,6 +17,18 @@ type Change = { kind: string; field?: string; before?: unknown; after?: unknown 
 const blank = (): Working => ({ id: null, version: 0, name: "", multiplier: "1", dishes: [] });
 const scopeOf = (id: string | null) => "meal:" + (id ?? "new");
 const samePlan = (a: MealPlan, b: MealPlan) => JSON.stringify(planOf(a)) === JSON.stringify(planOf(b));
+/** Whether `stored` is what the unacknowledged replacement `sent` would have written. */
+function wrote(sent: Pending, stored: StoredMeal) {
+  if (sent.method !== "PUT" || stored.version !== sent.body.version! + 1) return false;
+  return samePlan(stored, { ...sent.body, name: sent.body.name.trim(), dishes: sent.body.dishes.map((dish, i) =>
+    dish.id.startsWith("temp:") ? { ...dish, id: stored.dishes[i]?.id } : dish) });
+}
+/** The draft, now standing on an acknowledged save of `sent`. */
+function adopt(working: Working, sent: Pending, result: SavedMeal): Working {
+  const names = new Map(sent.from.map((id, i) => [id, result.dishes[i].id]));
+  return { ...working, id: result.id, version: result.version,
+    dishes: working.dishes.map(d => ({ ...d, id: names.get(d.id) ?? d.id })) };
+}
 const wording = (value: unknown) => {
   if (!value || typeof value !== "object") return value === undefined ? "" : String(value);
   const item = value as { text?: string; title?: string; label?: string };
@@ -37,6 +51,8 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
   const [reviewRound, setReviewRound] = useState(0);
   const [unstored, setUnstored] = useState(false);
   const [error, setError] = useState("");
+  // Kept apart from a refused save, which a later review must not erase.
+  const [reviewError, setReviewError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef<Pending | null>(null);
@@ -46,10 +62,10 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
   const token = sessionStorage.getItem("platform-token");
 
   const current = () => mounted.current && token === sessionStorage.getItem("platform-token");
-  function fail(e: unknown) {
+  function fail(e: unknown, report = setError) {
     if (e instanceof SessionChangedError || !current()) return;
     if (e instanceof RequestError && e.status === 401) onUnauthorized();
-    setError(e instanceof Error ? e.message : "Request failed");
+    report(e instanceof Error ? e.message : "Request failed");
   }
   async function perform(action: () => Promise<void>) {
     if (running.current) return;
@@ -64,7 +80,7 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
   }
   useEffect(() => {
     mounted.current = true;
-    void load().catch(fail);
+    void load().catch(e => fail(e));
     const kept = readPrivateDraft<Stored>(scopeOf(null), "0", token);
     if (kept) show(kept.value);
     return () => { mounted.current = false; };
@@ -73,7 +89,9 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
   function show(next: Stored, latest: StoredMeal | null = null) {
     pending.current = next.pending;
     setDraft(next.draft); setSaved(next.saved); setConflict(latest);
-    setReview(null); setKnown({}); setChanges(null); setReplacing(null); setUnstored(false);
+    setReview(null); setKnown({}); setChanges(null); setReplacing(null); setUnstored(false); setReviewError("");
+    // The plan may read the same as the last one reviewed.
+    setReviewRound(n => n + 1);
   }
 
   const dirty = !!draft && !samePlan(draft, saved ?? blank());
@@ -98,8 +116,8 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
       if (!active || !current()) return;
       setReview({ plan, result });
       setKnown(before => ({ ...before, ...Object.fromEntries(result.dishes.map(d => [d.id, d])) }));
-      setError("");
-    }).catch(e => { if (active) fail(e); });
+      setReviewError("");
+    }).catch(e => { if (active) fail(e, setReviewError); });
     return () => { active = false; };
   }, [plan, reviewRound]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -113,6 +131,10 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     const meal: SavedMeal = { id: stored.id, version: stored.version, ...planOf(stored) };
     const kept = readPrivateDraft<Stored>(scopeOf(id), String(stored.version), token);
     if (!kept) return show({ draft: meal, saved: meal, pending: null });
+    const lost = kept.value.pending;
+    // Our own save, whose reply never arrived. Later edits stay on top of it.
+    if (lost && wrote(lost, stored))
+      return show({ draft: adopt(kept.value.draft, lost, meal), saved: meal, pending: null });
     // A draft of an older version stays as it is until the user chooses.
     show(kept.value, kept.revision === String(stored.version) ? null : stored);
   }
@@ -177,16 +199,19 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     if (current()) { setReviewRound(n => n + 1); await load(); }
   }
 
-  async function send(sending: Pending, working: Working) {
+  /** `keep` leaves the draft in the tab, for edits this request did not carry. */
+  async function send(sending: Pending, working: Working, keep = false) {
+    const store = (next: Pending | null) => writePrivateDraft<Stored>(scopeOf(working.id), String(working.version),
+      token, { draft: working, saved, pending: next });
     pending.current = sending;
-    writePrivateDraft<Stored>(scopeOf(working.id), String(working.version), token,
-      { draft: working, saved, pending: sending });
+    store(sending);
     let result: SavedMeal;
     try {
       result = await request<SavedMeal>(sending.path, sending.method, sending.body);
     } catch (e) {
       if (e instanceof RequestError && e.status >= 400 && e.status < 500) {
         pending.current = null;
+        store(null);
         const moved = (e.detail as { version?: number } | undefined)?.version;
         if (e.status === 409 && moved && working.id) {
           const latest = await request<StoredMeal>("/meals/" + working.id);
@@ -195,17 +220,11 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
       }
       throw e;
     }
-    if (!current()) return null;
     pending.current = null;
-    forget(working);
-    return result;
-  }
-
-  /** The draft, now standing on an acknowledged save of `sent`. */
-  function adopt(working: Working, sent: MealPlan, result: SavedMeal): Working {
-    const names = new Map(sent.dishes.map((dish, i) => [dish.id, result.dishes[i].id]));
-    return { ...working, id: result.id, version: result.version,
-      dishes: working.dishes.map(d => ({ ...d, id: names.get(d.id) ?? d.id })) };
+    // Stored even if this screen has closed. Sign-out has already cleared it.
+    if (keep) store(null);
+    else forget(working);
+    return current() ? result : null;
   }
 
   async function save(asNew: boolean) {
@@ -218,18 +237,24 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
       if (copy) sent.dishes = sent.dishes.map(d => ({ ...d, id: newDishId() }));
       return { signature: JSON.stringify([create, from.id, from.version, planOf(from)]),
         method: create ? "POST" : "PUT", path: create ? "/meals" : "/meals/" + from.id,
+        from: from.dishes.map(d => d.id),
         body: { operation_id: crypto.randomUUID(), ...sent, ...(create ? {} : { version: from.version }) } };
     };
     let copy = asNew && !!working.id;
     const lost = pending.current;
     if (lost && lost.signature !== build(working, copy).signature) {
-      const result = await send(lost, working);
+      // A lost Save as leaves the open meal as it was. Only another Save as moves on to the copy.
+      const aside = lost.method === "POST" && !!working.id && !asNew;
+      const result = await send(lost, working, true);
       if (!result) return;
-      working = adopt(working, lost.body, result);
-      setSaved(result); setDraft(working);
-      // A lost create already made the meal these edits were meant for.
-      if (lost.method === "POST") copy = false;
-      if (!copy && samePlan(working, result)) return finish(result);
+      if (!aside) {
+        forget(working);
+        working = adopt(working, lost, result);
+        setSaved(result); setDraft(working);
+        // A lost create already made the meal these edits were meant for.
+        if (lost.method === "POST") copy = false;
+        if (!copy && samePlan(working, result)) { forget(working); return finish(result); }
+      }
     }
     const next = pending.current ?? build(working, copy);
     const result = await send(next, working);
@@ -250,7 +275,7 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     setSaved({ id: conflict.id, version: conflict.version, ...planOf(conflict) });
     setConflict(null); setError("");
   }
-  function useSaved() {
+  function takeSaved() {
     if (!draft || !conflict) return;
     forget(draft);
     const meal = { id: conflict.id, version: conflict.version, ...planOf(conflict) };
@@ -259,6 +284,8 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
   }
   function discard() {
     if (!draft) return;
+    // The saved meal to go back to is the newer one.
+    if (conflict) return takeSaved();
     forget(draft);
     pending.current = null;
     if (saved) show({ draft: saved, saved, pending: null });
@@ -289,10 +316,12 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     <h2>Meals</h2>
     <button type="button" onClick={onClose}>Back to library</button>
     {error && <p role="alert">{error}</p>}
+    {reviewError && <p role="alert">{reviewError}</p>}
     {message && <p role="status">{message}</p>}
     <fieldset disabled={busy} className="session">
       {!draft ? <>
-        <button type="button" onClick={() => show({ draft: blank(), saved: null, pending: null })}>New meal</button>
+        <button type="button" onClick={() => show(readPrivateDraft<Stored>(scopeOf(null), "0", token)?.value
+          ?? { draft: blank(), saved: null, pending: null })}>New meal</button>
         <h3>Saved meals</h3>
         {meals.length ? <ul>{meals.map(m => <li key={m.id}>
           <button type="button" onClick={() => void perform(() => open(m.id))}>
@@ -300,7 +329,7 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
           </button>
         </li>)}</ul> : <p>No saved meals.</p>}
       </> : <>
-        <button type="button" onClick={() => { setDraft(null); setError(""); void load().catch(fail); }}>All meals</button>
+        <button type="button" onClick={() => { setDraft(null); setError(""); setReviewError(""); void load().catch(e => fail(e)); }}>All meals</button>
         <h3>{saved ? "Saved meal" : "One-off meal"}</h3>
         {(dirty || !saved) && <p>Not saved to the household{dirty ? " · unsaved changes" : ""}.</p>}
         {unstored && <p role="alert">This tab cannot keep a copy. The plan is unsaved and will be lost if you leave.</p>}
@@ -311,7 +340,7 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
             {(d.current ?? d.reviewed)?.title ?? "Missing recipe"} × {d.factor}{d.included ? "" : " (omitted)"}
           </li>)}</ol>
           <button type="button" onClick={keepDraft}>Keep my draft</button>
-          <button type="button" onClick={useSaved}>Use the saved meal</button>
+          <button type="button" onClick={takeSaved}>Use the saved meal</button>
         </section>}
         <label>Meal name<input value={draft.name} maxLength={300}
           onChange={e => update({ name: e.target.value })} /></label>
