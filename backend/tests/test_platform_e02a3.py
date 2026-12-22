@@ -1,7 +1,6 @@
 """Saved kitchen display settings (E02A3)."""
 import json
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
 import pytest
@@ -9,6 +8,7 @@ import pytest
 from platform_app import view_preferences
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.main import create_app
+from tests.platform_fixtures import race_writes
 from tests.test_platform_e02a1 import create_recipe, register
 
 URL = "/api/preferences/kitchen-view"
@@ -58,8 +58,11 @@ def test_kitchen_view_defaults(client, alice):
     assert client.get(URL, headers=alice).json() == DEFAULTS
 
 
-def test_two_readers_in_one_household_keep_their_own_settings(client, alice):
+def test_two_readers_in_one_household_keep_their_own_settings(client, alice, path):
     bob = register(client, "bob")
+    with sqlite3.connect(path) as database:
+        database.execute("""UPDATE users SET household_id =
+            (SELECT household_id FROM users WHERE username = 'alice') WHERE username = 'bob'""")
     saved = client.put(URL, headers=alice, json=body(text_size=150, density="compact"))
     assert saved.status_code == 200, saved.text
     expected = {**DEFAULTS, "version": 1, "text_size": 150, "density": "compact"}
@@ -94,10 +97,15 @@ def test_replay_returns_the_first_result_and_changed_input_conflicts(client, ali
     assert len(events(path)) == 2
 
 
-def test_two_devices_commit_one_save(client, alice, path):
-    with ThreadPoolExecutor(2) as pool:
-        responses = list(pool.map(
-            lambda _: client.put(URL, headers=alice, json=body(text_size=150, theme="dark")), range(2)))
+def test_two_devices_commit_one_save(path):
+    app = create_app(path, "fixture")
+    with TestClient(app) as client:
+        first = register(client, "alice")
+        token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
+        payload = body(text_size=150, theme="dark")
+        responses = race_writes(app.state.engine, *(
+            lambda headers=headers: client.put(URL, headers=headers, json=payload)
+            for headers in (first, {"Authorization": "Bearer " + token})))
     assert [r.status_code for r in responses] == [200, 200]
     assert responses[0].json() == responses[1].json()
     assert responses[0].json()["version"] == 1

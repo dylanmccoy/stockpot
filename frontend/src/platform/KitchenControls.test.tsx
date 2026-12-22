@@ -23,7 +23,7 @@ type Body = typeof DEFAULTS & { operation_id: string };
 /** A controlled screen wake lock: each request is answered by the test. */
 function fakeWakeLock() {
   const requests: Array<{
-    grant: () => Promise<Lock>;
+    grant: (released?: boolean) => Promise<Lock>;
     refuse: () => Promise<void>;
   }> = [];
   type Lock = {
@@ -36,10 +36,10 @@ function fakeWakeLock() {
     (_type: string) =>
       new Promise((resolve, reject) => {
         requests.push({
-          grant: async () => {
+          grant: async (released = false) => {
             let listener = () => {};
             const lock = {
-              released: false,
+              released,
               release: vi.fn(async () => {
                 lock.released = true;
                 listener();
@@ -351,6 +351,16 @@ test("denied fullscreen leaves the in-page view", async () => {
   expect(button("Exit kitchen view")).toBeVisible();
 });
 
+test("unmounting a fullscreen view leaves fullscreen", async () => {
+  const full = fakeFullscreen(async () => {});
+  const { user, view } = await ready();
+  await user.click(button("Fullscreen"));
+  full.set(true);
+  full.exit.mockClear();
+  view.unmount();
+  expect(full.exit).toHaveBeenCalled();
+});
+
 test("fullscreen granted after the view closed is exited", async () => {
   let grant = () => {};
   const full = fakeFullscreen(
@@ -511,4 +521,32 @@ test("an expired session is handed to the app", async () => {
   render(<Harness onUnauthorized={onUnauthorized} />);
   await userEvent.click(button("Kitchen view"));
   await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
+});
+
+test("a grant that arrives already released is reported, not left asking", async () => {
+  const { wake } = await awake();
+  await wake.requests[0].grant(true);
+  expect(denied()).not.toBeNull();
+  expect(pressed("Keep screen awake")).toBe(false);
+});
+
+test("reopening before the settings arrive loads them once", async () => {
+  const replies: Array<() => void> = [];
+  vi.mocked(request).mockImplementationOnce(
+    (() =>
+      new Promise((resolve) => {
+        replies.push(() => resolve({ ...DEFAULTS }));
+      })) as typeof request,
+  );
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.click(button("Kitchen view"));
+  await user.click(button("Exit kitchen view"));
+  await user.click(button("Kitchen view"));
+  expect(vi.mocked(request)).toHaveBeenCalledTimes(1);
+  await act(async () => replies[0]());
+  await user.click(screen.getByText("Kitchen settings"));
+  await user.click(button("150%"));
+  expect(pressed("150%")).toBe(true);
+  expect(writes).toHaveLength(1);
 });

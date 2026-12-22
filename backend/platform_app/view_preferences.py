@@ -1,4 +1,6 @@
-"""Personal recipe view format: a per-user default with optional per-recipe overrides.
+"""Personal display choices: recipe view format and kitchen view settings.
+
+The format has a per-user default with optional per-recipe overrides.
 
 Reads are side-effect free. Writes use the shared operation receipt, so an identical
 retry replays the first response and a changed payload under the same key conflicts.

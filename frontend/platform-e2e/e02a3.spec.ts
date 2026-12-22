@@ -154,10 +154,22 @@ const shot = async (page: Page, name: string) => {
     });
 };
 
-for (const [name, document] of [
+const SOAK = "Soak the oats. Keep the soaking water [A].";
+/** A complete graph, a plain recipe and a graph still being linked. */
+const kinds = [
   ["plain", plain],
   ["graph", graphed],
-] as const) {
+  [
+    "draft",
+    {
+      ...graphed,
+      title: "Draft porridge",
+      engineering: { ...graphed.engineering, complete: false },
+    },
+  ],
+] as const;
+
+for (const [name, document] of kinds) {
   test(`kitchen view hides page controls in every recipe format: ${name}`, async ({
     page,
     request,
@@ -168,30 +180,66 @@ for (const [name, document] of [
       await expect(page.getByRole("button", { name: control })).toBeVisible();
     await button(page, "Kitchen view").click();
     await expect(button(page, "Exit kitchen view")).toBeFocused();
-    for (const control of hiddenControls)
-      await expect(page.getByRole("button", { name: control })).toBeHidden();
-    await expect(page.getByRole("heading", { name: "Stockpot" })).toBeHidden();
-    await expect(page.getByRole("heading", { name: title })).toBeVisible();
-    // Tabbing through the whole page never lands on a hidden control.
-    for (let i = 0; i < 25; i++) {
-      await page.keyboard.press("Tab");
-      const label = await page.evaluate(
-        () => window.document.activeElement?.textContent ?? "",
+    const hidden = async () => {
+      for (const control of hiddenControls)
+        await expect(page.getByRole("button", { name: control })).toBeHidden();
+      await expect(
+        page.getByRole("heading", { name: "Stockpot" }),
+      ).toBeHidden();
+      await expect(page.locator("a.repair-link")).toHaveCount(
+        name === "draft" ? 1 : 0,
       );
-      expect(hiddenControls.concat("Library")).not.toContain(label.trim());
-    }
+      await expect(page.locator("a.repair-link")).toBeHidden();
+      // Tabbing through the whole page never lands on a hidden control.
+      for (let i = 0; i < 25; i++) {
+        await page.keyboard.press("Tab");
+        const label = await page.evaluate(
+          () => window.document.activeElement?.textContent ?? "",
+        );
+        expect(
+          hiddenControls.concat("Repair the links in the editor"),
+        ).not.toContain(label.trim());
+      }
+    };
+    await hidden();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByText("80 g oats").first()).toBeVisible();
+    if (name === "plain") await expect(page.getByText(STIR)).toBeVisible();
+    else
+      for (const text of [SOAK, STIR])
+        await expect(page.getByText(text).first()).toBeVisible();
     if (name === "graph") {
       await button(page, "Engineering").click();
+      await hidden();
       for (const layout of ["Table", "Vertical"]) {
         await button(page, layout).click();
-        await expect(await fullStep(page, STIR)).toBeVisible();
+        await expect(page.getByText("80 g oats").first()).toBeVisible();
+        for (const text of [SOAK, STIR])
+          await expect(await fullStep(page, text)).toBeVisible();
       }
-    } else await expect(page.getByText(STIR)).toBeVisible();
+    }
     await button(page, "Exit kitchen view").click();
     await expect(button(page, "Kitchen view")).toBeFocused();
     await expect(button(page, "Sign out")).toBeVisible();
   });
 }
+
+test("errors stay visible in kitchen view", async ({ page, request }) => {
+  const { title } = await setUp(page, request, graphed);
+  await openRecipe(page, title);
+  await button(page, "Kitchen view").click();
+  await page.route("**/measurements", (route) =>
+    route.fulfill({ status: 409, json: { detail: "Recipe changed" } }),
+  );
+  await page.getByRole("button", { name: /Convert quantity for/ }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.route(/\/api\/recipes\/[^/]+$/, (route) => route.abort("failed"));
+  await button(page, "Refresh recipe").click();
+  await expect(page.getByRole("alert")).toHaveCount(2);
+  for (const alert of await page.getByRole("alert").all())
+    await expect(alert).toBeVisible();
+  await expect(page.getByText(/Connection interrupted/)).toBeVisible();
+});
 
 test("fullscreen returns to the same recipe and is forgotten on reload", async ({
   page,
@@ -228,6 +276,7 @@ test.describe("on a phone", () => {
     page,
     request,
   }) => {
+    await controlledWakeLock(page);
     const { title } = await setUp(page, request, graphed);
     await openRecipe(page, title);
     await button(page, "Kitchen view").tap();
@@ -246,14 +295,19 @@ test.describe("on a phone", () => {
     );
     await expect(button(page, "200%")).toHaveAttribute("aria-pressed", "true");
     await shot(page, "200-traditional");
-    await expect(page.getByText(STIR).first()).toBeVisible();
+    for (const text of [SOAK, STIR])
+      await expect(page.getByText(text).first()).toBeVisible();
     expect(await noOverflow(page)).toBe(true);
+    await button(page, "Keep screen awake").tap();
+    await expect(page.getByText("The screen is staying awake.")).toBeVisible();
     await button(page, "Engineering").tap();
     for (const layout of ["Vertical", "Table"]) {
       await button(page, layout).tap();
-      const step = await fullStep(page, STIR);
-      await step.scrollIntoViewIfNeeded();
-      await expect(step).toBeInViewport();
+      for (const text of [SOAK, STIR]) {
+        const step = await fullStep(page, text);
+        await step.scrollIntoViewIfNeeded();
+        await expect(step).toBeInViewport();
+      }
       expect(await noOverflow(page)).toBe(true);
       await shot(page, "200-" + layout.toLowerCase());
     }
@@ -422,6 +476,8 @@ test("reading state, Escape order and the lock survive kitchen view and a new re
   const { title, headers } = await setUp(page, request, grouped);
   await openRecipe(page, title);
   const press = async (name: string) => {
+    // A disabled control takes no focus, so wait until it can be used.
+    await expect(button(page, name)).toBeEnabled();
     await button(page, name).focus();
     await page.keyboard.press("Enter");
   };
@@ -492,4 +548,32 @@ test("reading state, Escape order and the lock survive kitchen view and a new re
   expect(await wake(page)).toEqual({ requests: 1, held: 1 });
   await press("Exit kitchen view");
   expect((await wake(page)).held).toBe(0);
+});
+
+test("leaving kitchen view keeps format, layout, trace and collapsed groups", async ({
+  page,
+  request,
+}) => {
+  const { title } = await setUp(page, request, grouped);
+  await openRecipe(page, title);
+  await button(page, "Engineering").click();
+  await button(page, "Vertical").click();
+  await button(page, "Dry (1)").click();
+  await page.getByRole("button", { name: /\[A\]/ }).first().click();
+  for (const toggle of ["Kitchen view", "Exit kitchen view"]) {
+    await button(page, toggle).click();
+    await expect(button(page, "Engineering")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(button(page, "Vertical")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.getByRole("button", { name: "Dry (1)" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(page.getByText(/^Tracing \[A\]/)).toBeVisible();
+  }
 });

@@ -55,12 +55,14 @@ export function useWakeLock() {
     }
     answer.then((granted) => {
       if (stale()) return drop(granted);
-      pending.current = null;
       if (hidden() || granted.released) {
         drop(granted);
-        if (!hidden()) refused();
+        // Hidden, the request stands. Released on a visible page, it was refused.
+        if (hidden()) pending.current = null;
+        else refused();
         return;
       }
+      pending.current = null;
       lock.current = granted;
       setStatus("held");
       granted.addEventListener("release", () => {

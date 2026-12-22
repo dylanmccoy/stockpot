@@ -327,6 +327,9 @@ export function App() {
     && !importing && !interchange && !document && !converting && !historyOpen;
   // Kitchen view hides these rather than unmounting them, so unsaved work stays.
   const kitchen = reading && kitchenView;
+  useEffect(() => {
+    if (!reading) setKitchenView(false);
+  }, [reading]);
   return (
     <main>
       <h1 hidden={kitchen}>Stockpot</h1>

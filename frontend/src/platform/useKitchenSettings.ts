@@ -45,6 +45,8 @@ export function useKitchenSettings(open: boolean, onUnauthorized: () => void) {
   const saved = useRef<Saved | null>(null);
   const failed = useRef<Write | null>(null);
   const busy = useRef(false);
+  // An older reply would undo a choice made after a newer one, so load once at a time.
+  const loading = useRef(false);
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
 
@@ -63,6 +65,8 @@ export function useKitchenSettings(open: boolean, onUnauthorized: () => void) {
   };
 
   const reload = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
     setLoad("loading");
     try {
       const next = await request<Saved>(PATH);
@@ -72,6 +76,8 @@ export function useKitchenSettings(open: boolean, onUnauthorized: () => void) {
       setLoad("ready");
     } catch (error) {
       if (!fail(error)) setLoad("failed");
+    } finally {
+      loading.current = false;
     }
   }, []);
 

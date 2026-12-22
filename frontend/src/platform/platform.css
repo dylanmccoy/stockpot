@@ -390,7 +390,7 @@ button.reference-current {
   z-index: 3;
   background: Canvas;
 }
-html[data-kitchen] .linked-recipes button {
+html[data-kitchen] :is(.linked-recipes button, .repair-link) {
   display: none;
 }
 html[data-kitchen-density="compact"] body {
@@ -431,7 +431,7 @@ html[data-kitchen-monochrome="true"] body {
   filter: grayscale(1);
 }
 html[data-kitchen] {
-  scroll-padding-top: 6rem; /* keeps scrolled and focused content below the bar */
+  scroll-padding-top: 7rem; /* keeps scrolled and focused content below the bar */
 }
 @media (max-width: 25rem) {
   html[data-kitchen-text="125"] .engineering-table-scroll { max-height: none; }
