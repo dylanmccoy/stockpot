@@ -152,9 +152,12 @@ export function MealEditor({ onClose, onOpenRecipe, onUnauthorized }: {
     if (!openKey) return;
     setError(""); setMessage("");
     try { await drafts.save(openKey, asCopy); } catch (e) { return fail(e, () => {}); }
-    if (!current() || shown.current !== openKey) return;
-    show(openKey);
-    setMessage("Meal saved.");
+    if (!current()) return;
+    // The meal reaches the list even when another screen is showing.
+    if (shown.current === openKey) {
+      show(openKey);
+      setMessage("Meal saved.");
+    }
     await load().catch(e => fail(e, () => setError("The meal was saved, but the list could not reload.")));
   }
   async function open(id: string) {

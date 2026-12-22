@@ -110,7 +110,7 @@ async function deliver(key: string, aside = false) {
   }
   if (other) drop(other.key);
   const names = new Map(sent.plan.dishes.map((d, i) => [d.id, result.dishes[i].id]));
-  patch(key, { sent: null, newer: null, base: result,
+  patch(key, { sent: null, newer: null, problem: "", base: result,
     draft: same(work.draft, sent.plan) ? result : onto(work.draft, result, names) });
 }
 

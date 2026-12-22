@@ -266,6 +266,7 @@ test("a one-off draft stays in the tab and off the saved list", async () => {
   expect(titles()).toEqual(["Mash", "Mash"]);
   expect(screen.getByLabelText("Include dish 2: Mash")).toBeChecked();
   unmount();
+  forgetMealDrafts();
   mount();
   expect(await screen.findByText("One-off meal")).toBeVisible();
   expect(titles()).toEqual(["Mash", "Mash"]);
@@ -490,6 +491,7 @@ test("a reply for another account is ignored and sign-out clears drafts", async 
   expect(screen.queryByText("Meal saved.")).toBeNull();
   expect(props.onUnauthorized).not.toHaveBeenCalled();
   clearPrivateDrafts();
+  forgetMealDrafts();
   expect(sessionStorage.length).toBe(1);
 });
 
@@ -548,6 +550,7 @@ test("a save whose reply was lost is not a conflict after reload", async () => {
   await first.user.click(screen.getByRole("button", { name: "Save meal" }));
   await screen.findByText("Failed to fetch");
   first.unmount();
+  forgetMealDrafts();
   await openDinner();
   expect(screen.queryByText(/saved elsewhere/)).toBeNull();
 });
@@ -596,6 +599,7 @@ test("a refused request is not sent again after reload", async () => {
   await user.click(screen.getByRole("button", { name: "Save meal" }));
   await screen.findByText("Include at least one dish");
   unmount();
+  forgetMealDrafts();
   const next = mount();
   await next.user.click(await screen.findByLabelText("Include dish 1: Mash"));
   await next.user.click(screen.getByRole("button", { name: "Save meal" }));
@@ -655,11 +659,13 @@ test("a recovered save leaves no older draft to come back", async () => {
   await first.user.click(screen.getByRole("button", { name: "Save meal" }));
   await screen.findByText("Failed to fetch");
   first.unmount();
+  forgetMealDrafts();
   const second = await openDinner();
   await second.user.type(screen.getByLabelText("Meal name"), " two");
   await second.user.click(screen.getByRole("button", { name: "Save meal" }));
   await screen.findByText("Meal saved.");
   second.unmount();
+  forgetMealDrafts();
   const third = mount();
   await third.user.click(
     await screen.findByRole("button", { name: /Steak dinner two/ }),
@@ -923,4 +929,37 @@ test("storage full: edits survive leaving, not reload", async () => {
   const b = mount();
   await click(b, /Steak dinner/);
   expect(await screen.findByDisplayValue("Steak dinner!")).toBeVisible();
+});
+
+test("a replay confirmed on open clears the earlier failure", async () => {
+  const view = await openDinner();
+  await view.user.type(screen.getByLabelText("Meal name"), "!");
+  await lose(view, "Save meal");
+  await click(view, "All meals");
+  await click(view, /Steak dinner!/);
+  await wait();
+  expect(screen.queryByText(/unsaved|saved elsewhere/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a meal saved while the list is showing appears on it", async () => {
+  const view = await supper();
+  let go = () => {};
+  const gate = new Promise<void>((done) => {
+    go = done;
+  });
+  vi.mocked(request).mockImplementation((async (
+    path: string,
+    method?: string,
+    body?: unknown,
+  ) => {
+    if (path === "/meals" && method === "POST") await gate;
+    return fake(path, method, body);
+  }) as typeof request);
+  await click(view, "Save meal");
+  await click(view, "All meals");
+  await wait();
+  await act(async () => go());
+  await wait(100);
+  expect(screen.getByRole("button", { name: /^Supper/ })).toBeVisible();
 });
