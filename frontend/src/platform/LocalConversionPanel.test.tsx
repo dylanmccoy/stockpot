@@ -437,6 +437,20 @@ test("a reload after keeping my edits still names the version they started from"
   expect(calls("PATCH")[0][2]).toMatchObject({ version: 2, drafted_from: 1 });
 });
 
+test("unsaved edits stay when a save finds the review closed on another device", async () => {
+  serve({ ...opening(conversion), "GET /conversions/c": () => ({ ...conversion, version: 2, state: "rejected" }),
+    "PATCH /conversions/c": () => {
+      throw new RequestError("This draft changed elsewhere.", 409, { message: "This draft changed elsewhere.", version: 2 });
+    } });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Add action" }));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("This review was rejected elsewhere."));
+  expect(screen.queryByRole("button", { name: "Keep my edits" })).not.toBeInTheDocument();
+  expect(labelValues()).toHaveLength(1);
+});
+
 test("unsaved edits stay when the review is closed on another device", async () => {
   const running = { ...conversion, generation: generation({ state: "submitted" }) };
   serve({ ...opening(running), "GET /conversions/c": () => ({ ...conversion, state: "rejected",

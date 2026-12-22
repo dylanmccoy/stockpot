@@ -327,7 +327,9 @@ export function ConversionReview({ recipe, onClose, onApproved, onUnauthorized }
         setError(e instanceof Error ? e.message : "Request failed");
         if (detail?.version && review) {
           const latest = await send<Conversion>("/conversions/" + review.id).catch(() => null);
-          if (latest) setElsewhere(latest);
+          // A closed review offers no choice to keep edits, so `receive` leaves them on screen.
+          if (latest && dirty && latest.state !== review.state) receive(latest);
+          else if (latest) setElsewhere(latest);
         }
       }
     } finally {

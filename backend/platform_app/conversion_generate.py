@@ -452,7 +452,7 @@ def _keep_shares(document, held, ingredient):
 def regenerate(source, draft, previous, answer):
     """The draft after one more answer, the graph to merge the next one from, and what to settle.
 
-    `previous` is that graph from the last applied answer, or None. The draft is the winning side of
+    `previous` is that graph from the answer the draft was built on, or None. The draft is the winning side of
     the transfer merge, so a correction survives. A disagreement's `previous` is the generated value.
     """
     held = (draft.get("engineering") or {"actions": []})["actions"]
