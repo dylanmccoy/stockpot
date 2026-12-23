@@ -788,7 +788,7 @@ test("a reply after changing account changes nothing", async () => {
   expect(screen.queryByText(/The reading is saved/)).toBeNull();
 });
 
-test("an abstention shows no reading and is not a failure", async () => {
+test("an abstention shows no reading", async () => {
   show({
     "GET /image-sources/s": image({
       recognition: recognition("complete", { outcome: "abstained" }),
