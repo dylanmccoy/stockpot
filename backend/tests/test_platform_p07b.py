@@ -570,7 +570,8 @@ def test_late_result_after_restart_keeps_corrected_draft(tmp_path, queue, clock)
     try:
         assert stage_of(client, auth, draft)["state"] == "submitted"
         queue.complete(GLAZE_ANSWER)
-        drain(worker, clock)
+        for _ in range(2):  # The first card's request is still open and may be polled first.
+            drain(worker, clock)
         stage = stage_of(client, auth, draft)
         assert (stage["state"], stage["stale"]) == ("complete", True)
         document = client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"]
