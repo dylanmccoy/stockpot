@@ -967,6 +967,70 @@ test("a task that should have started reads as late", () => {
   vi.useRealTimers();
 });
 
+test("a running task past its planned end reads as overdue", () => {
+  vi.useFakeTimers({ now: new Date(at("18:09")) });
+  const overdue = () =>
+    rows().filter((row) => /Due to end now|Overdue\./.test(row));
+  // This device is 10 minutes behind the server, where it is 18:19.
+  const guiding = { guidance: "guided" as const, offset: 600_000 };
+  show(delayed(), [], guiding);
+  expect(overdue()).toEqual([]);
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(overdue()).toEqual([
+    expect.stringMatching(
+      / · Running \| Boil · .* \| Due to end now\. It should be done\. \|/,
+    ),
+  ]);
+  act(() => void vi.advanceTimersByTime(180_000));
+  expect(overdue()).toEqual([
+    expect.stringMatching(
+      /Boil · .*Overdue\. It should have ended 3 minutes ago\./,
+    ),
+  ]);
+  cleanup();
+  // Planning again takes it to end now. That is not when it should have ended.
+  const running = (over: Partial<ScheduledTask>) => {
+    const { tasks, ...plan } = delayed();
+    return dinner({
+      ...plan,
+      tasks: tasks.map((each) =>
+        each.label === "Boil" ? { ...each, ...over } : each,
+      ),
+    });
+  };
+  show(running({ finish_at: at("18:23") }), [], guiding);
+  expect(overdue()).toEqual([
+    expect.stringMatching(
+      /^5:45 PM to 6:23 PM · Running \| Boil .*It should have ended 3 minutes ago\./,
+    ),
+  ]);
+  cleanup();
+  // Added minutes are part of the recorded ones, and give it until 18:25.
+  show(running({ passive_minutes: "35" }), [], guiding);
+  expect(overdue()).toEqual([]);
+  cleanup();
+  // Nobody knows when a task without a recorded time ends.
+  show(
+    running({ passive_minutes: null, finish_at: null, reason: "no_time" }),
+    [],
+    guiding,
+  );
+  expect(overdue()).toEqual([]);
+  cleanup();
+  show(running({ completed_at: at("18:23") }), [], guiding);
+  expect(overdue()).toEqual([]);
+  cleanup();
+  show(delayed(), ["mash"], guiding);
+  expect(overdue()).toEqual([]);
+  cleanup();
+  show(delayed(), [], { ...guiding, paused: true });
+  expect(overdue()).toEqual([]);
+  cleanup();
+  show(delayed(), [], { ...guiding, guidance: "self_paced" });
+  expect(overdue()).toEqual([]);
+  vi.useRealTimers();
+});
+
 test("the plan says what it follows", () => {
   const { container } = show(dinner());
   expect(container).toHaveTextContent(
