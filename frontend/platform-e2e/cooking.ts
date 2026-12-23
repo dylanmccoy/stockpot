@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   expect,
   type Browser,
+  type BrowserContextOptions,
   type Locator,
   type Page,
 } from "@playwright/test";
@@ -123,7 +124,11 @@ export async function dinner(page: Page) {
 }
 
 /** Two devices of one cook, each signed in on its own. */
-export async function twoDevices(browser: Browser, page: Page) {
+export async function twoDevices(
+  browser: Browser,
+  page: Page,
+  second?: BrowserContextOptions,
+) {
   const username = "cook_" + randomUUID().replaceAll("-", "").slice(0, 20);
   const enter = async (device: Page, register: boolean) => {
     await device.goto("/platform.html");
@@ -137,7 +142,7 @@ export async function twoDevices(browser: Browser, page: Page) {
     await device.getByRole("button", { name: "New recipe" }).waitFor();
   };
   await enter(page, true);
-  const other = await (await browser.newContext()).newPage();
+  const other = await (await browser.newContext(second)).newPage();
   await enter(other, false);
   return other;
 }

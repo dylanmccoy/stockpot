@@ -25,6 +25,7 @@ const progress = (over: object = {}) => ({
   paused_at: null,
   timers: [],
   cook_records: [],
+  schedule_version: null,
   ...over,
 });
 const session = (over: object = {}) => ({
@@ -33,6 +34,7 @@ const session = (over: object = {}) => ({
   started_at: "2026-12-23T10:00:00+00:00",
   started_by: "alice",
   cook_record_id: null,
+  schedule: null,
   snapshot: {
     meal: null,
     scopes,
@@ -128,6 +130,7 @@ async function mount(routes: Record<string, unknown>) {
   const props = {
     keepAwake: false,
     onKeepAwake: vi.fn(),
+    onOpenRecipe: vi.fn(),
     onList: vi.fn(),
     onClose: vi.fn(),
   };

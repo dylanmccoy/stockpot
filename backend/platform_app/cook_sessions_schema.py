@@ -1,4 +1,5 @@
-"""Cook sessions: one immutable snapshot each, the recipes it pins, the lines checked so far and the timers."""
+"""Cook sessions: one immutable snapshot each, the recipes it pins, the lines checked so far, the timers
+and the one schedule in force."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
@@ -49,4 +50,20 @@ SCHEMA = Feature(ddl=(
         CHECK(state != 'paused' OR remaining_seconds IS NOT NULL)
     )""",
     "CREATE INDEX cook_session_timers_session ON cook_session_timers(cook_session_id)",
+    # The request, and the solver's reply in minutes from `from_at`. A new schedule replaces the row.
+    # `version` is the cook session's when it was saved. `outcome` is what the target came to.
+    """CREATE TABLE cook_session_schedules (
+        cook_session_id TEXT PRIMARY KEY NOT NULL REFERENCES cook_sessions(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK(version >= 1),
+        saved_at TEXT NOT NULL,
+        from_at TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK(mode IN ('start_now','ready_by')),
+        ready_by_at TEXT,
+        time_zone TEXT NOT NULL,
+        plating_minutes TEXT NOT NULL,
+        outcome TEXT CHECK(outcome IN ('met','impossible','unproven')),
+        solution TEXT NOT NULL,
+        CHECK((mode = 'ready_by') = (ready_by_at IS NOT NULL)),
+        CHECK((mode = 'ready_by') = (outcome IS NOT NULL))
+    )""",
 ))

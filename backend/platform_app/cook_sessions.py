@@ -6,7 +6,8 @@ in two dishes is checked apart. Nothing here changes stock, a cooking plan or a 
 reviews and records it, in one go or part by part, and closes it with `close` once no part is left.
 
 Every write raises the one `version`, apart from opening a cook review, which changes no progress. `checks_version` is the version that last changed a check, so a
-client can tell a changed check from a changed timer. The server's clock decides when a timer is overdue.
+client can tell a changed check from a changed timer. `schedule_version` does the same for the schedule,
+which only the write that saves it and `read` return. The server's clock decides when a timer is overdue.
 That is worked out on each read and never stored, and pausing guidance leaves every timer alone.
 """
 from datetime import datetime, timedelta, timezone
@@ -14,13 +15,15 @@ import json
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from platform_app import meal_plan, meals, operations
+from platform_app import meal_plan, meals, operations, session_schedule
 from platform_app.database import one
+from platform_app.engineering import normalize_quantity
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
+from platform_app.schedule import ScheduleError
 from platform_app.stale import stale_edit
 
 LINES = {"ingredient": "ingredients", "step": "steps"}
@@ -76,6 +79,42 @@ class StartTimer(Change):
     label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     duration_seconds: int = Field(strict=True, ge=1, le=WEEK)
     action: ScopedAction | None = None
+
+
+class Schedule(Change):
+    """When to cook. It replaces any earlier schedule, so every field is required."""
+
+    mode: Literal["start_now", "ready_by"]
+    ready_by_at: str | None = Field(max_length=64)
+    time_zone: str = Field(max_length=64)
+    plating_minutes: str = Field(max_length=32)
+
+    @field_validator("ready_by_at", mode="after")
+    @classmethod
+    def in_utc(cls, value):
+        try:
+            found = value if value is None else datetime.fromisoformat(value)
+            if found and not found.tzinfo:
+                raise ValueError("No offset")
+            return found and found.astimezone(timezone.utc).isoformat()
+        except (ValueError, OverflowError) as exc:
+            raise ValueError("Use a date and time with its offset, such as 2027-01-01T18:30:00-05:00") from exc
+
+    @field_validator("time_zone", mode="after")
+    @classmethod
+    def known_zone(cls, value):
+        if value not in session_schedule.zone_names():
+            raise ValueError("Use a time zone name such as America/New_York")
+        return value
+
+    @field_validator("plating_minutes", mode="after")
+    @classmethod
+    def nonnegative_minutes(cls, value):
+        try:
+            normalize_quantity(value)
+        except ValueError as exc:
+            raise ValueError("Use nonnegative plating minutes, such as 5 or 1/2") from exc
+        return value
 
 
 def _reviewed_plan(connection, actor, payload):
@@ -158,11 +197,19 @@ def cook_records(connection, identity):
     return [{"id": record_id, "scope_ids": scopes} for record_id, scopes in found.items()]
 
 
+def _schedule(connection, identity):
+    """The schedule in force on the clock, or None before the first."""
+    row = one(connection, "SELECT * FROM cook_session_schedules WHERE cook_session_id=:id", id=identity)
+    return row and session_schedule.dated({**row, "solution": json.loads(row["solution"])})
+
+
 def _progress(connection, row):
     """What a write returns and a stale one is shown. It holds no time, because replies are replayed."""
     return {"version": row["version"], "checks": _checked(connection, row["id"]),
             "checks_version": row["checks_version"], "paused_at": row["paused_at"],
-            "timers": _timers(connection, row["id"]), "cook_records": cook_records(connection, row["id"])}
+            "timers": _timers(connection, row["id"]), "cook_records": cook_records(connection, row["id"]),
+            "schedule_version": execute(connection, """SELECT version FROM cook_session_schedules
+                WHERE cook_session_id=:id""", id=row["id"]).scalar()}
 
 
 def moment(clock):
@@ -308,6 +355,31 @@ def resume(engine, actor, identity, payload):
     return write(engine, actor, payload, "cook_session.resume", change, cook_session_id=identity)
 
 
+def schedule(engine, actor, identity, payload, clock):
+    """Plan what is not recorded yet, from its beginning. Checks, timers and the pause change nothing in it."""
+    def change(connection):
+        row = opened(connection, actor, identity, payload.version)
+        # Checked here, so a key used again with only the mode changed is refused as reused.
+        if (payload.mode == "ready_by") != (payload.ready_by_at is not None):
+            raise HTTPException(422, "Send ready_by_at for ready_by, and null for start_now")
+        recorded = {scope for record in cook_records(connection, identity) for scope in record["scope_ids"]}
+        asked = payload.model_dump(include={"mode", "ready_by_at", "time_zone", "plating_minutes"})
+        try:
+            found = session_schedule.work_out(json.loads(row["snapshot"]), recorded, asked, moment(clock))
+        except ScheduleError as exc:
+            raise HTTPException(422, f"This cook session cannot be scheduled. {exc}.") from exc
+        except OverflowError as exc:
+            raise HTTPException(422, "This cook session cannot be scheduled. "
+                                     "Its recorded minutes run past the last date there is.") from exc
+        advance(connection, identity)
+        execute(connection, """INSERT OR REPLACE INTO cook_session_schedules (cook_session_id, version, saved_at, from_at,
+            mode, ready_by_at, time_zone, plating_minutes, outcome, solution) VALUES (:id, :version, :saved_at, :from_at,
+            :mode, :ready_by_at, :time_zone, :plating_minutes, :outcome, :solution)""",
+                **{**found, "solution": encode(found["solution"])}, id=identity, version=row["version"] + 1)
+        return identity, {"schedule": _schedule(connection, identity)}
+    return write(engine, actor, payload, "cook_session.schedule", change, cook_session_id=identity)
+
+
 def start_timer(engine, actor, identity, payload, clock):
     def change(connection):
         row = opened(connection, actor, identity, payload.version)
@@ -377,7 +449,7 @@ def read(connection, actor, identity, clock):
     # The record that closed it. One that only has some of its parts is among `cook_records`.
     record_id = progress["cook_records"][-1]["id"] if row["state"] == "completed" else None
     return {**{name: row[name] for name in ("id", "state", "started_at", "started_by")}, **progress,
-            "cook_record_id": record_id,
+            "cook_record_id": record_id, "schedule": _schedule(connection, identity),
             "timers": [{**timer, "status": _status(timer, now)} for timer in progress["timers"]],
             "read_at": now.isoformat(), "snapshot": json.loads(row["snapshot"])}
 

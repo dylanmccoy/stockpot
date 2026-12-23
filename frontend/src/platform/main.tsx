@@ -402,6 +402,10 @@ export function App() {
                 id={screen.id}
                 keepAwake={keepAwake}
                 onKeepAwake={setKeepAwake}
+                onOpenRecipe={(id) => {
+                  leave("cooking");
+                  openRecipe(id);
+                }}
                 onList={() => setScreen({ at: "cooking", id: null })}
                 onClose={() => leave("cooking")}
               />

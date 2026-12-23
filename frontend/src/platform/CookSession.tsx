@@ -6,6 +6,7 @@ import { keyOf, partsOf, startedAt, type CheckKind } from "./cookSessionApi";
 import { CookTimers } from "./CookTimers";
 import { MealCompletion } from "./MealCompletion";
 import { MealRecord } from "./MealRecord";
+import { SessionSchedule } from "./Timeline";
 import { recordedIn, useCookSession } from "./useCookSession";
 import { usePanelRequest } from "./usePanelRequest";
 import { useWakeLock } from "./useWakeLock";
@@ -27,6 +28,7 @@ export function CookSession({
   id,
   keepAwake,
   onKeepAwake,
+  onOpenRecipe,
   onList,
   onClose,
 }: {
@@ -34,6 +36,8 @@ export function CookSession({
   /** Whether cooking in this tab keeps the screen awake. False after a denial or a loss. */
   keepAwake: boolean;
   onKeepAwake: (keep: boolean) => void;
+  /** Leaves for a recipe, to record a missing time for future cooks. */
+  onOpenRecipe: (recipeId: string) => void;
   onList: () => void;
   onClose: () => void;
 }) {
@@ -227,6 +231,17 @@ export function CookSession({
               change={cook.changeTimer}
               start={cook.startTimer}
               confirm={cook.confirmStart}
+            />
+          )}
+          {active && (
+            <SessionSchedule
+              schedule={shown.schedule}
+              behind={cook.scheduleBehind}
+              parts={parts}
+              recorded={recorded}
+              save={cook.saveSchedule}
+              onReload={() => void cook.refresh()}
+              onOpenRecipe={onOpenRecipe}
             />
           )}
           {conflict && (
