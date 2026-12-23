@@ -553,6 +553,7 @@ test.each(["1", "2"])("part of a line is unread at scale %s", async (scale) => {
 test("a line nobody read keeps the yield from scaling", async () => {
   const recipe = porridge(false);
   saved = porridgePlan(recipe, "2", DOUBLED);
+  // Added after the plan, since the server leaves a line it cannot read out of it.
   recipe.document.ingredients.push({ id: "x", text: "a little of this" });
   renderPanel(page({ recipe }));
   await loaded();
@@ -562,43 +563,104 @@ test("a line nobody read keeps the yield from scaling", async () => {
   expect(yields()[0]).toBe("Porridge — 500 g" + UNSCALED);
 });
 
-test("an action that takes a whole line without an amount claims none", async () => {
-  const recipe = porridge(true);
-  const [soak] = recipe.document.engineering!.actions;
-  soak.inputs[1] = { source: "ingredient", source_id: "nuts" };
-  recipe.document.engineering!.totals.pop();
-  saved = porridgePlan(recipe, "2", ["60", null, "100", "120", null]);
-  renderPanel(page({ recipe }));
-  await loaded();
-  expect(inputs()[1]).toBe("10 g walnuts ");
-});
-
-test("a share the recipe holds shows what the plan gives it", async () => {
+test("an action that takes a whole line says what the plan makes of the line", async () => {
+  const whole = { source: "ingredient" as const, source_id: "nuts" };
   const recipe = porridge(true);
   const [soak, stir] = recipe.document.engineering!.actions;
-  soak.inputs[1] = {
-    ...soak.inputs[1],
-    scale_mode: "custom",
-    custom_factor: "2",
-  };
-  saved = porridgePlan(recipe, "1", ["30", "10", "50", "60", null]);
+  soak.inputs[1] = whole;
+  recipe.document.engineering!.totals.pop();
+  const amounts = ["60", null, "100", "120", null];
+  saved = porridgePlan(recipe, "2", amounts);
   const view = renderPanel(page({ recipe }));
   await loaded();
-  expect(inputs()[1]).toBe(written(recipe)[1] + "Plan: 10 g");
+  expect(inputs()[1]).toBe("10 g walnuts Plan: 20 g walnuts");
 
-  // The bowl gives the same 60 g at every scale, so nobody knows what the rest makes.
-  stir.inputs[1].scale_mode = "fixed";
-  delete soak.inputs[1].scale_mode;
+  const without = { nuts0: { included: false } };
   view.rerender(
-    page({
-      recipe,
-      plan: porridgePlan(recipe, "2", ["60", "10", "100", "60", null]),
-    }),
+    page({ recipe, plan: porridgePlan(recipe, "2", amounts, without) }),
   );
-  await waitFor(() => expect(inputs()[0]).toMatch("Plan: 60 g"));
-  expect(inputs()[3]).toBe(written(recipe)[3]);
-  expect(yields()[0]).toBe("Porridge — 500 g" + UNSCALED);
+  await waitFor(() => expect(inputs()[1]).toBe("10 g walnuts Plan: Omitted"));
+
+  // Two actions that both take the line cannot each have all of it.
+  stir.inputs[2] = whole;
+  view.rerender(page({ recipe, plan: porridgePlan(recipe, "2", amounts) }));
+  await waitFor(() =>
+    expect(inputs()[1]).toBe("10 g walnuts Plan: amount unknown"),
+  );
 });
+
+test("a line that has no amount to scale gets no note", async () => {
+  const recipe = porridge(true);
+  const taste = { food: "salt", display: "to taste" };
+  recipe.document.engineering!.actions[0].inputs[1] = {
+    source: "ingredient",
+    source_id: "nuts",
+  };
+  recipe.document.engineering!.totals.pop();
+  recipe.document.ingredients[1] = lineOf("nuts", "salt to taste", [
+    "0 g salt",
+  ]);
+  saved = porridgePlan(recipe, "2", ["60", null, "100", "120", null], {
+    nuts0: taste,
+  });
+  renderPanel(page({ recipe }));
+  await loaded();
+  expect(inputs()[1]).toBe("salt to taste ");
+  expect(yields()[0]).toBe("Porridge — 500 gPlan: 1000 g");
+});
+
+const held = { scale_mode: "fixed" } as const;
+test.each<
+  [string, string, number, Partial<EngineeringInput>, string[], string[]]
+>([
+  [
+    "always takes 30 g of the oats",
+    "2",
+    0,
+    held,
+    ["30", "10", "130", "120"],
+    ["", "Plan: 10 g", "Plan: 130 g", UNSCALED, UNSCALED],
+  ],
+  [
+    "always takes 60 g of the bowl",
+    "2",
+    3,
+    held,
+    ["60", "10", "100", "60"],
+    ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", "", UNSCALED],
+  ],
+  [
+    "takes the bowl by a factor of its own",
+    "2",
+    3,
+    { scale_mode: "custom", custom_factor: "3/2" },
+    ["60", "10", "100", "90"],
+    ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", UNSCALED, UNSCALED],
+  ],
+  [
+    "doubles the nuts at its own size",
+    "1",
+    1,
+    { scale_mode: "custom", custom_factor: "2" },
+    ["30", "10", "50", "60"],
+    ["", "Plan: 10 g", "", UNSCALED, UNSCALED],
+  ],
+])(
+  "a recipe that %s, at scale %s",
+  async (_, scale, position, share, amounts, notes) => {
+    const recipe = porridge(true);
+    const lines = written(recipe);
+    const all = recipe.document.engineering!.actions.flatMap((a) => a.inputs);
+    Object.assign(all[position], share);
+    saved = porridgePlan(recipe, scale, [...amounts, null]);
+    renderPanel(page({ recipe }));
+    await loaded();
+    expect(inputs().slice(0, 4)).toEqual(
+      lines.slice(0, 4).map((text, i) => text + notes[i]),
+    );
+    expect(yields()[0]).toBe("Porridge — 500 g" + notes[4]);
+  },
+);
 
 test("actions follow a preview at once, and never a plan for an earlier revision", async () => {
   const recipe = porridge(true);

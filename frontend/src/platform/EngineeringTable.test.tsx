@@ -165,7 +165,7 @@ test("a swapped food takes no share that was written for another amount", () => 
   };
   expect(shown({})).toContain("400 ml");
   // The plan's own amount stands in the note, and the share of the other food does not apply.
-  expect(shown({ ownAmount: true })).toContain("amount unknown");
+  expect(shown({ uncompared: true })).toContain("amount unknown");
   expect(shown({ factor: "2" })).toContain("800 ml");
   // A line of two foods has no one factor.
   milk.interpretation = { requirements: [{}, {}], unresolved: [] } as never;

@@ -39,7 +39,7 @@ export type PlanNote = {
   /** The food the plan takes instead of the one written. */
   food?: string;
   /** Set when nobody checked that food's amount against the one the actions share out. */
-  ownAmount?: boolean;
+  uncompared?: boolean;
 };
 
 const KIND_TEXT: Record<Kind, string> = {
@@ -149,7 +149,7 @@ export function plannedInput(
   if (resolved?.omitted || note?.omitted) return "omitted";
   if (
     !resolved?.resolved_quantity ||
-    changes.some((c) => c.ownAmount) ||
+    changes.some((c) => c.uncompared) ||
     (shared &&
       changes.some((c) => !c.omitted && sumAmounts([c.factor]) !== "1/1"))
   )
