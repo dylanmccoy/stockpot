@@ -88,8 +88,9 @@ class _Problems:
             positions = []
             for part in problem[0]:
                 if isinstance(node, dict):
-                    order = orders.setdefault(id(node), {name: index for index, name in enumerate(node)})
-                    positions.append(order.get(part, len(order)))  # A missing field comes last.
+                    if id(node) not in orders:
+                        orders[id(node)] = {name: index for index, name in enumerate(node)}
+                    positions.append(orders[id(node)].get(part, len(node)))  # A missing field comes last.
                     node = node.get(part)
                 else:
                     positions.append(part)

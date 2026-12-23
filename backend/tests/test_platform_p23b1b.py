@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from platform_app import evaluation, evaluation_runs
+from platform_app import cards, evaluation, evaluation_runs
 from platform_app.database import write_transaction
 from platform_app.queue_client import Provider
 from tests import platform_fixtures as fixtures
@@ -162,6 +162,9 @@ def test_running_out_of_memory_is_not_a_result(monkeypatch):
     monkeypatch.setitem(evaluation.BASELINES, "platform_cards", ("test/1", exhausted))
     with pytest.raises(MemoryError):
         evaluation.replay_manifest(evaluation_runs.MANIFESTS["p09"], baseline="platform_cards")
+    monkeypatch.setattr(cards, "scrape_html", lambda *args, **more: exhausted(None, None, None))
+    with pytest.raises(MemoryError):
+        cards.extract_cards(b"<h1>Soup</h1>", "text/html", None)
 
 
 # --- Checking a file --------------------------------------------------------------
@@ -355,6 +358,24 @@ def test_hostile_text_is_read_in_one_pass(platform, name):
         named = fields(preview(alice, data))
         assert time.monotonic() - started < 5
         assert named == ["entries[0]." + place[2:]]
+
+
+@pytest.mark.parametrize("place", ["root", "entry", "problems"])
+def test_a_crowded_file_is_refused_in_one_pass(platform, place):
+    """Hundreds of thousands of fields, of which only the first hundred are named."""
+    alice = platform.register()
+    crowd = {f"a{index}": 0 for index in range(780_000)}
+    if place == "root":
+        data = compact({**json.loads(FILE), **crowd})
+    else:
+        first = json.loads(FILE)["entries"][0]
+        lines = [{"x": 1}] * 400_000
+        data = bundle({**first, **crowd} if place == "entry" else {**first, "expected": {"ingredients": lines}})
+    assert 3_000_000 < len(data) <= 10_485_760
+    started = time.monotonic()
+    response = preview(alice, data)
+    assert time.monotonic() - started < 5
+    assert len(fields(response)) == 100 and response.json()["detail"]["fields_truncated"]
 
 
 def test_a_family_or_input_in_two_splits(platform):
@@ -668,17 +689,21 @@ def test_the_folder_is_always_removed(platform, folders, monkeypatch, script, ou
     assert list(folders.iterdir()) == []
 
 
-def test_a_full_disk_leaves_no_run(platform, folders, monkeypatch):
+def test_a_full_disk_starts_no_run(platform, folders, monkeypatch):
     alice = platform.register()
     name = publish(alice).json()["namespace_id"]
 
     def full(*_):
         raise OSError("No space left on device")
 
+    started = alice.post(RUNS, json={"operation_id": "saved", "manifest_id": name, "baseline": "platform_cards"})
     monkeypatch.setattr(Path, "write_bytes", full)
     response = alice.post(RUNS, json={"operation_id": "run", "manifest_id": name, "baseline": "platform_cards"})
     assert (response.status_code, response.json()["detail"]["code"]) == (503, "unavailable")
-    assert list(folders.iterdir()) == [] and alice.get(RUNS).json()["runs"] == []
+    assert list(folders.iterdir()) == [] and len(alice.get(RUNS).json()["runs"]) == 1
+    # A run that was started has its answer all the same.
+    again = alice.post(RUNS, json={"operation_id": "saved", "manifest_id": name, "baseline": "platform_cards"})
+    assert again.status_code == 201 and again.json() == started.json()
 
 
 def test_live_runs_refuse_a_namespace(tmp_path):

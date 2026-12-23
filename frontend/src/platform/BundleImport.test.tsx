@@ -187,6 +187,20 @@ test("a lost reply is retried with the same key", async () => {
   expect(uploads(IMPORT)[4].key).not.toBe(keys[0]);
 });
 
+test("every import without an answer keeps its own key", async () => {
+  const { user } = await open({ [IMPORT]: inTurn(lost, lost, reply, reply) });
+  for (const [index, content] of ["a", "b", "a", "b"].entries()) {
+    await user.upload(picker(), file(content));
+    await cases();
+    await user.click(button("Import 2 cases"));
+    await waitFor(() => expect(uploads(IMPORT)).toHaveLength(index + 1));
+  }
+  const keys = uploads(IMPORT).map((upload) => upload.key);
+  expect(keys[2]).toBe(keys[0]);
+  expect(keys[3]).toBe(keys[1]);
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
 test("lists problems in words", async () => {
   const { user } = await open({
     [PREVIEW]: inTurn(

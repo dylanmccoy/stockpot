@@ -282,7 +282,7 @@ function ImportForm({
   onClose,
 }: {
   imported: Imported;
-  unsettled: MutableRefObject<Unsettled | null>;
+  unsettled: MutableRefObject<Unsettled[]>;
   onClose: () => void;
 }) {
   const { upload, error, setError } = usePanelRequest();
@@ -312,7 +312,7 @@ function ImportForm({
   function forget() {
     latest.current++;
     setStatus(
-      chosen && unsettled.current?.bytes === chosen.bytes
+      chosen && unsettled.current.some((one) => one.bytes === chosen.bytes)
         ? `The import of ${chosen.name} had already been sent, so it may be saved. Refresh the imported cases to see.`
         : "",
     );
@@ -375,17 +375,12 @@ function ImportForm({
 
   async function send(file: Chosen) {
     const ticket = ++latest.current;
-    const before = unsettled.current;
-    const attempt = {
-      bytes: file.bytes,
-      key:
-        before && sameBytes(before.bytes, file.bytes)
-          ? before.key
-          : crypto.randomUUID(),
-    };
-    unsettled.current = attempt;
+    const same = (one: Unsettled) => sameBytes(one.bytes, file.bytes);
+    const key = unsettled.current.find(same)?.key ?? crypto.randomUUID();
+    const others = () => unsettled.current.filter((one) => one.key !== key);
+    unsettled.current = [...others(), { bytes: file.bytes, key }];
     const settle = () => {
-      if (unsettled.current === attempt) unsettled.current = null;
+      unsettled.current = others();
     };
     setWorking("import");
     setStatus("");
@@ -394,7 +389,7 @@ function ImportForm({
       const saved = await upload<Omit<Namespace, "created_at" | "byte_size">>(
         IMPORT,
         file.bytes,
-        { "X-Operation-Key": attempt.key },
+        { "X-Operation-Key": key },
       );
       if (!saved) return;
       settle();
@@ -511,12 +506,12 @@ function ImportForm({
   );
 }
 
-/** Closed, this is one button. Closing drops the chosen file, but not the key of an import without an answer. */
+/** Closed, this is one button. Closing drops the chosen file, but not the keys of imports without an answer. */
 export function BundleImport({ imported }: { imported: Imported }) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
-  const unsettled = useRef<Unsettled | null>(null);
+  const unsettled = useRef<Unsettled[]>([]);
   useEffect(() => {
     if (!open && wasOpen.current) opener.current?.focus();
     wasOpen.current = open;

@@ -37,6 +37,7 @@ TIME_LIMIT, GRACE, MAX_REPORT = 60.0, 15.0, 5_000_000
 # The most address space a child can take. A case within every import limit can ask for far more.
 MEMORY_LIMIT = 1024 ** 3
 LIST_LIMIT = 50
+ACTION = "evaluation.run"
 # The child gets no database path, registration code or queue setting.
 CHILD_ENVIRONMENT = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")
 ERRORS = {
@@ -201,6 +202,11 @@ def start(engine, actor, payload):
     """Reserve the run with its saved reply, then replay it in this request only."""
     if payload.manifest_id in MANIFESTS or not namespaces.is_id(payload.manifest_id):
         return _start(engine, actor, payload, MANIFESTS.get(payload.manifest_id), synthetic=True)
+    # A retry needs no folder, so it has its answer even when none can be made.
+    with read_transaction(engine) as connection:
+        saved = operations.prior(connection, actor, payload.operation_id, ACTION, operations.sent(payload))
+    if saved is not None:
+        return saved
     with namespaces.manifest_file(engine, actor, payload.manifest_id) as path:
         return _start(engine, actor, payload, path, synthetic=False)
 
@@ -239,7 +245,7 @@ def _start(engine, actor, payload, path, *, synthetic):
         reserved.append(run_id)
         return {"run_id": run_id}
 
-    result = operations.run(engine, actor, payload.operation_id, "evaluation.run", operations.sent(payload), mutate,
+    result = operations.run(engine, actor, payload.operation_id, ACTION, operations.sent(payload), mutate,
                             about=[])
     if reserved:  # The reservation committed, and no other request launches it.
         finish(engine, result["run_id"], **_replay(result["run_id"], payload.baseline, frozen, path))
