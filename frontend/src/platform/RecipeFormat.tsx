@@ -3,6 +3,10 @@ import { type Line, type Recipe } from "./api";
 import { EngineeringTable, type ScaledInput } from "./EngineeringTable";
 import { planNotes } from "./planNotes";
 import { RecipePrint } from "./RecipePrintSheet";
+import {
+  FORMAT_LABEL as LABEL,
+  type RecipeFormatName as Format,
+} from "./RecipeProse";
 import { VerticalStages } from "./VerticalStages";
 import { QuickQuantity } from "./QuickQuantity";
 import { DiagramLayout, LayoutNotice } from "./DiagramLayout";
@@ -20,7 +24,6 @@ import type { ComponentChoice, PlanBatch, PlanSelection } from "./PlanBatches";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./RecipeFormat.css";
 
-type Format = "traditional" | "engineering";
 type ViewPreference = {
   version: number;
   format: Format;
@@ -42,6 +45,7 @@ export type CookPlanView = {
     ingredient_id: string;
     food: string;
     display: string;
+    details?: string[];
     estimated?: boolean;
     included: boolean;
     scale_factor: string;
@@ -54,11 +58,6 @@ export type CookPlanView = {
   }>;
 };
 type PendingWrite = { operation_id: string; body: Record<string, unknown> };
-
-const LABEL: Record<Format, string> = {
-  traditional: "Traditional",
-  engineering: "Engineering",
-};
 
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);

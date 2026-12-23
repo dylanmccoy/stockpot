@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
   keysOf,
+  type CookEdit,
+  type CookRecord,
+  type CookReview,
   type Progress,
   type ScopedAction,
   type StoredCookSession,
@@ -43,8 +46,25 @@ const requestKey = (path: string, fields: object) =>
 const UNCHANGED: Record<string, boolean> = {};
 /** What a write is told once the cook session, or a recipe in it, was removed. */
 const GONE: string[] = ["not_found", "removed"];
-const CLOSED = "This cook session was already abandoned.";
-const NOT_SAVED = CLOSED + " Your last change was not saved.";
+const closedText = (state?: string) =>
+  `This cook session was already ${state === "completed" ? "recorded" : "abandoned"}.`;
+const notSaved = (state?: string) =>
+  closedText(state) + " Your last change was not saved.";
+/** Why the server did not record a meal. Nothing was taken from stock. */
+export type NotRecorded =
+  { because: "progress"; moved: string } | { because: "stock" | "review" };
+/** What differs between two states of one cook session, in words. */
+function differences(
+  before: StoredCookSession,
+  now: StoredCookSession,
+  checksVersion = before.checks_version,
+) {
+  return [
+    now.checks_version !== checksVersion && "checks",
+    !sameValue(now.timers, before.timers) && "timers",
+    now.paused_at !== before.paused_at && "pause",
+  ].filter(Boolean);
+}
 /** A longer round trip says too little about when the server read its clock. */
 const SLOW_MS = 5000;
 
@@ -76,11 +96,15 @@ export function useCookSession(id: string) {
   const [offset, setOffset] = useState(0);
   const [message, setMessage] = useState("");
   const [behind, setBehind] = useState("");
+  // What this device recorded, so it need not be asked for again.
+  const [record, setRecord] = useState<CookRecord | null>(null);
   const looks = useRef(0);
   // Whether `offset` came from a reply yet.
   const timed = useRef(false);
 
-  function learn(next: Omit<Progress, "id" | "state"> & Partial<Progress>) {
+  function learn(
+    next: Omit<Progress, "id" | "state"> & Partial<StoredCookSession>,
+  ) {
     const { checks_version, version } = next;
     versions.current.set(
       checks_version,
@@ -147,8 +171,9 @@ export function useCookSession(id: string) {
       if (differing.length)
         setMessage(
           draft.unconfirmed
-            ? CLOSED + " Your last change may not have been saved."
-            : NOT_SAVED,
+            ? closedText(session.state) +
+                " Your last change may not have been saved."
+            : notSaved(session.state),
         );
       if (Object.keys(changes).length) draft.start(session);
     } else if (String(session.checks_version) !== draft.revision) {
@@ -176,7 +201,7 @@ export function useCookSession(id: string) {
         }
         // Only an abandoned one can go, with a recipe that was removed.
         learn({ ...known.current, state: "abandoned" });
-        setMessage(CLOSED + " It has since been removed.");
+        setMessage(closedText("abandoned") + " It has since been removed.");
         return null;
       }
       if (!found) return null;
@@ -204,11 +229,14 @@ export function useCookSession(id: string) {
       if (turn === looks.current) setBehind(errorText(e));
     }
   }
-  /** Another device abandoned it, so nothing sent from here can be saved. */
-  async function closed() {
+  /** Another device abandoned or recorded it, so nothing sent from here can be saved. */
+  async function closed(state: Refusal["state"]) {
     await look();
     if (known.current!.state === "active")
-      learn({ ...known.current!, state: "abandoned" });
+      learn({
+        ...known.current!,
+        state: state === "completed" ? "completed" : "abandoned",
+      });
   }
 
   const load = () =>
@@ -239,7 +267,7 @@ export function useCookSession(id: string) {
       } catch (e) {
         const why = whyRefused(e);
         if (why?.code === "already_closed") {
-          await closed();
+          await closed(why.state);
           return false;
         }
         if (why?.code !== "cook_session_changed") {
@@ -307,8 +335,8 @@ export function useCookSession(id: string) {
         unanswered.current.delete(key);
         const why = whyRefused(e);
         if (why?.code === "already_closed") {
-          setMessage(NOT_SAVED);
-          await closed();
+          setMessage(notSaved(why.state));
+          await closed(why.state);
           return null;
         }
         if (why?.code === "wrong_state") {
@@ -398,14 +426,7 @@ export function useCookSession(id: string) {
       const before = known.current!;
       let checksVersion = before.checks_version;
       /** What differs from the screen the cook confirmed, apart from checks saved here. */
-      const moved = () => {
-        const now = known.current!;
-        return [
-          now.checks_version !== checksVersion && "checks",
-          !sameValue(now.timers, before.timers) && "timers",
-          now.paused_at !== before.paused_at && "pause",
-        ].filter(Boolean);
-      };
+      const moved = () => differences(before, known.current!, checksVersion);
       try {
         // A check with no answer may have been saved, which moves the version.
         const settled = !draft.unconfirmed || !!latest || (await flush());
@@ -426,8 +447,8 @@ export function useCookSession(id: string) {
       } catch (e) {
         const why = whyRefused(e);
         if (why?.code === "already_closed") {
-          setMessage(CLOSED);
-          await closed();
+          setMessage(closedText(why.state));
+          await closed(why.state);
         } else if (why?.code === "cook_session_changed") learnRefusal(why);
         else throw e;
       }
@@ -436,6 +457,94 @@ export function useCookSession(id: string) {
           `The ${moved().join(" and ") || "progress"} changed, so it was not abandoned. Abandon it again if you still want to.`,
         );
       done();
+    });
+  /** Null once it is closed, which the screen then shows. */
+  async function whileOpen<T>(send: () => Promise<T>): Promise<T | null> {
+    setMessage("");
+    try {
+      return await send();
+    } catch (e) {
+      const why = whyRefused(e);
+      if (why?.code !== "already_closed") throw e;
+      setMessage(closedText(why.state));
+      await closed(why.state);
+      return null;
+    }
+  }
+  /** The reviews nobody has confirmed yet, from anyone in the household. */
+  const readReviews = async () =>
+    (await main.read<{ cook_reviews: CookReview[] }>(url + "/cook-reviews"))
+      ?.cook_reviews ?? null;
+  /** Saves what recording would take now. It changes nothing else, so newer progress never stops it. */
+  const review = () =>
+    whileOpen(async () => {
+      for (;;) {
+        const { version } = known.current!;
+        try {
+          const body = { version };
+          return await main.write<CookReview>(
+            url + "/cook-reviews",
+            "POST",
+            body,
+          );
+        } catch (e) {
+          const why = whyRefused(e);
+          if (why?.code !== "cook_session_changed") throw e;
+          learnRefusal(why);
+          if (known.current!.version <= version) throw e;
+        }
+      }
+    });
+  /** This route takes no key. Discarding twice is the same as once. */
+  const discardReview = (reviewId: string) =>
+    whileOpen(() =>
+      main.write(
+        url + "/cook-reviews/" + encodeURIComponent(reviewId),
+        "DELETE",
+        { operation_id: undefined },
+      ),
+    );
+  /**
+   * Records the whole meal. Never sent again by itself, because it takes from stock.
+   * Resolves to why it was not recorded, or null when it was or the screen now says how it ended.
+   */
+  const complete = (fields: {
+    review_id: string;
+    deduct: boolean;
+    edits: CookEdit[];
+  }) =>
+    whileOpen<NotRecorded | null>(async () => {
+      const before = known.current!;
+      try {
+        const made = await main.write<Progress & { cook_record: CookRecord }>(
+          url + "/complete",
+          "POST",
+          { ...fields, version: before.version },
+        );
+        if (!made) return null;
+        const { cook_record, ...progress } = made;
+        setRecord(cook_record);
+        learn({ ...progress, cook_record_id: cook_record.id });
+        setMessage(
+          cook_record.deducted
+            ? "The meal is recorded, and its stock is updated."
+            : "The meal is recorded. Nothing was taken from stock.",
+        );
+        return null;
+      } catch (e) {
+        if (!isFinal(e)) throw new NoAnswer(e);
+        const why = whyRefused(e);
+        if (why?.code === "stock_changed") return { because: "stock" };
+        if (why?.code === "cook_session_changed") {
+          learnRefusal(why);
+          const moved = differences(before, known.current!).join(" and ");
+          return { because: "progress", moved: moved || "progress" };
+        }
+        if (why?.code !== "not_found") throw e;
+        // The review may be gone, or the whole cook session.
+        await look();
+        return known.current!.state === "active" ? { because: "review" } : null;
+      }
     });
   const refresh = () =>
     main.run(async () => {
@@ -455,6 +564,11 @@ export function useCookSession(id: string) {
     load,
     refresh,
     abandon,
+    record,
+    readReviews,
+    review,
+    discardReview,
+    complete,
     checks: {
       saved,
       changes,

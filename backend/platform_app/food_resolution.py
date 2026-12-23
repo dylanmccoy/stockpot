@@ -15,7 +15,8 @@ from typing import Annotated, Literal
 from fastapi import Depends, HTTPException
 from pydantic import Field, field_validator
 
-from platform_app import catalog, operations, owned_jobs, owner_work, span_resolution
+from platform_app import (catalog, challenge_decisions, operations, owned_jobs, owner_work, source_families,
+                          span_resolution)
 from platform_app.catalog_values import key
 from platform_app.database import one, read_transaction
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, UNITS, VERSION as PARSER_VERSION, WORDS,
@@ -585,11 +586,12 @@ def _create_review(connection, actor, recipe, payload, provider):
         AND occurrence_id = :line AND task = :task AND state = 'open'""",
         recipe=recipe["id"], line=line["id"], task=span_resolution.TASK), recipe["revision_id"])
     proposal_id = uid()
+    family, page = span_resolution.source(connection, actor["household_id"], recipe["id"])
     frozen = {
         "proposal_id": proposal_id, "recipe_id": recipe["id"], "revision_id": recipe["revision_id"],
         "occurrence_id": line["id"], "actor": actor["id"], "versions": span_resolution.VERSIONS, "text": line["text"],
         "conflict": _conflict(connection, actor["household_id"], recipe["id"], line["text"]),
-        "source_family": span_resolution.source_family(connection, actor["household_id"], recipe["id"]),
+        "source_family": family, "source_digest": page,
     }
     row = _insert(connection, actor, recipe, line, proposal_id, frozen, span_resolution.TASK)
     if payload.rank and not _no_provider(provider):
@@ -805,8 +807,10 @@ def cancel(engine, actor, proposal_id, payload, provider):
 
 
 def forget_recipe(connection, household, recipe_id):
-    """Permanent removal takes the proposals, their kept examples and the wording their jobs carry."""
+    """Permanent removal takes the proposals, their kept and reviewed examples and the wording their jobs carry."""
     ids = execute(connection, "SELECT id FROM food_proposals WHERE recipe_id = :id", id=recipe_id).scalars().all()
+    challenge_decisions.forget(connection, household, "food_proposal", ids)
+    source_families.forget_recipe(connection, household, recipe_id)
     execute(connection, """DELETE FROM challenge_candidates WHERE proposal_id IN
         (SELECT id FROM food_proposals WHERE recipe_id = :id)""", id=recipe_id)
     for proposal_id in ids:

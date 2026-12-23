@@ -253,11 +253,14 @@ def test_a_sealed_page_cannot_be_attached(platform, dataset):
     page = "<h1>Held</h1><p>1 cup rice</p>"
     dataset(case("s", page, split="held_out", input_sha256=hashlib.sha256(page.encode()).hexdigest().upper()), name="two")
     alice = platform.register()
-    held, other = capture(alice, page), capture(alice, "<h1>Other</h1><p>1 cup oats</p>", "other")
-    shown = preview(alice, ["d"], "one", import_ids=[held["id"], other["id"]]).json()
+    held, other = capture(alice, page), capture(alice, "<h1>Other</h1><p>1 cup oats</p>", "other",
+                                                "https://other.example/kitchen")
+    # Another capture of the held-out page's own address is the same source.
+    again = capture(alice, "<h1>Held</h1><p>1 cup of rice</p>", "again")
+    shown = preview(alice, ["d"], "one", import_ids=[held["id"], other["id"], again["id"]]).json()
     assert shown["attachment_import_ids"] == [other["id"]]
     assert [(item["kind"], item["id"], item["code"]) for item in shown["exclusions"]] == [
-        ("import", held["id"], "sealed")]
+        ("import", identity, "sealed") for identity in sorted([held["id"], again["id"]])]
 
 
 # --- Redaction --------------------------------------------------------------------

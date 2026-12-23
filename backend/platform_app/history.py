@@ -9,7 +9,10 @@ import re
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import components, conversion_jobs, cook_sessions, food_resolution, grocery_meals, meals, operations
+from platform_app import (
+    challenge_decisions, components, conversion_jobs, cook_sessions, food_resolution, grocery_meals, meal_completion, meals,
+    operations,
+)
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
@@ -197,6 +200,8 @@ def dependencies(connection, actor, recipe_id):
     reviews = one(connection, """SELECT COUNT(*) AS count FROM cook_reviews r
         WHERE r.recipe_id=:id AND NOT EXISTS (SELECT 1 FROM cook_records c WHERE c.review_id=r.id)""",
         id=recipe_id)["count"]
+    meal_cooks, meal_reviews = meal_completion.uses(connection, recipe_id)
+    cooks, reviews = cooks + meal_cooks, reviews + meal_reviews
     # A plan of another recipe can pin one of this recipe's revisions on a linked use.
     plans = one(connection, """SELECT COUNT(*) AS count FROM cook_plans p WHERE p.recipe_id=:id OR EXISTS (
         SELECT 1 FROM json_each(p.data, '$.component_choices') choice
@@ -206,8 +211,8 @@ def dependencies(connection, actor, recipe_id):
     drafts += grocery_meals.count_using(connection, recipe_id)
     conversions = one(connection, "SELECT COUNT(*) AS count FROM conversions WHERE recipe_id=:id AND state='review'",
                       id=recipe_id)["count"]
-    proposals = one(connection, "SELECT COUNT(*) AS count FROM food_proposals WHERE recipe_id=:id",
-                    id=recipe_id)["count"]
+    proposals = execute(connection, "SELECT id FROM food_proposals WHERE recipe_id=:id", id=recipe_id).scalars().all()
+    reviewed = challenge_decisions.count(connection, actor["household_id"], "food_proposal", proposals)
     examples = one(connection, """SELECT COUNT(*) AS count FROM challenge_candidates c
         JOIN food_proposals p ON p.id = c.proposal_id WHERE p.recipe_id=:id""", id=recipe_id)["count"]
     parents = components.dependents(connection, actor["household_id"], recipe_id)
@@ -223,8 +228,9 @@ def dependencies(connection, actor, recipe_id):
             **({"dependent_cook_review_count": reviews} if reviews else {}),
             **({"dependent_grocery_list_count": drafts} if drafts else {}),
             **({"preserved_image_count": images} if images else {}),
-            **({"food_proposal_count": proposals} if proposals else {}),
+            **({"food_proposal_count": len(proposals)} if proposals else {}),
             **({"challenge_candidate_count": examples} if examples else {}),
+            **({"challenge_review_count": reviewed} if reviewed else {}),
             "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
 
 

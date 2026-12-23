@@ -1,7 +1,61 @@
 import { readableText, toNumber } from "./readableAmount";
 import type { Document } from "./api";
 import { formatAmount, sumAmounts, type PlanNote } from "./EngineeringTable";
+import type { PlannedLine } from "./mealApi";
 import type { CookPlanView } from "./RecipeFormat";
+
+type Requirement = NonNullable<CookPlanView["requirements"]>[number];
+
+/** What a line takes beside its own amount, which the server lists apart from it. */
+const besides = (details: string[] = []) =>
+  details.flatMap((detail) => {
+    const [, check, amount] =
+      /^(Original additional use, verify:|Additional) (.*)$/.exec(detail) ?? [];
+    return amount
+      ? [
+          (check === "Additional" ? "plus " : "check the original's ") +
+            readableText(amount),
+        ]
+      : [];
+  });
+
+/**
+ * What a plan makes of one included food, or null when nothing it shows has changed. Lines
+ * and steps both ask here, so they never disagree.
+ */
+function changeOf(req: Requirement, document: Document) {
+  const original = req.choices[0];
+  const { substitute, choice_id } = req.selection;
+  const kept = toNumber(req.scale_factor) === 1;
+  // Part of the line that nobody read, such as “plus 1 tbsp for greasing”.
+  const unread = kept
+    ? []
+    : (
+        document.ingredients.find((l) => l.id === req.ingredient_id)
+          ?.interpretation?.unresolved ?? []
+      ).filter((fragment) => /^plus\b/i.test(fragment));
+  // “To taste” is the same at every scale.
+  const scales =
+    !kept &&
+    (unread.length > 0 ||
+      [req.display, ...(req.details ?? [])].some((text) => /\d/.test(text)));
+  if (
+    !substitute &&
+    choice_id === original?.id &&
+    (!original?.food || req.food === original.food) &&
+    !scales
+  )
+    return null;
+  return [
+    (req.estimated ? "Approximately " : "") +
+      readableText(req.display) +
+      " " +
+      req.food +
+      (substitute ? " (substitute)" : ""),
+    ...besides(req.details),
+    ...unread.map((fragment) => `“${fragment}” is not scaled`),
+  ].join(", ");
+}
 
 /** What the reader's plan changes, by ingredient line. Unchanged lines have no entry. */
 export function planNotes(
@@ -15,29 +69,21 @@ export function planNotes(
   const count = (line: string) =>
     requirements.filter((r) => r.ingredient_id === line).length;
   for (const req of requirements) {
-    const original = req.choices[0];
-    const { substitute, choice_id, substitution_factor } = req.selection;
     if (!req.included)
       add(req.ingredient_id, {
         text: count(req.ingredient_id) > 1 ? "Omitted " + req.food : "Omitted",
         omitted: true,
         factor: "1",
       });
-    else if (
-      substitute ||
-      choice_id !== original?.id ||
-      (original?.food && req.food !== original.food) ||
-      toNumber(req.scale_factor) !== 1
-    )
-      add(req.ingredient_id, {
-        text:
-          (req.estimated ? "Approximately " : "") +
-          readableText(req.display) +
-          " " +
-          req.food +
-          (substitute ? " (substitute)" : ""),
-        factor: substitute ? substitution_factor : "1",
-      });
+    else {
+      const text = changeOf(req, document);
+      const { substitute, substitution_factor } = req.selection;
+      if (text)
+        add(req.ingredient_id, {
+          text,
+          factor: substitute ? substitution_factor : "1",
+        });
+    }
   }
   const scale = plan.scale ?? "1";
   const totals = document.engineering?.totals ?? [];
@@ -68,4 +114,87 @@ export function planNotes(
     }
   }
   return notes;
+}
+
+export const WAITING = "waits for you to confirm its amount";
+
+/** A word without its plural, so that “potato” finds “potatoes”. */
+const stem = (word: string) =>
+  word
+    .toLowerCase()
+    .replace(/(ies|ie|y)$/, "i")
+    .replace(/(es|s|e)$/, "");
+const stems = (text: string) =>
+  (text.match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter((word) => /\p{L}/u.test(word))
+    .map(stem);
+/** The word that names the food itself, such as “butter” in “cold butter, diced”. */
+const lastWord = (food: string) => stems(food.split(/[,(]/)[0]).slice(-1)[0];
+
+/**
+ * What the plan changes in the foods each step names, since its words stay as written.
+ * Nobody knows how much of a line one written step takes, or which lines hold the same food.
+ * So each note quotes one ingredient line and gives that line's total, which is true at any
+ * step. A scaled or changed recipe has an entry for every step, also for those that name no
+ * food, since its linked portions change too.
+ */
+export function stepNotes({
+  document,
+  requirements = [],
+  notes,
+  waiting,
+  scale,
+}: {
+  document: Document;
+  requirements?: PlannedLine[];
+  /** What `planNotes` says of the ingredient lines. */
+  notes: Map<string, PlanNote[]>;
+  /** Lines whose own scaling the cook has not confirmed. */
+  waiting: Set<string>;
+  scale: string;
+}) {
+  if (!notes.size && toNumber(scale) === 1) return new Map<string, string[]>();
+  const foods = requirements.map((req) => {
+    const { included, ingredient_id, choices, selection, food } = req;
+    const source = document.ingredients.find((l) => l.id === ingredient_id);
+    const line = `“${source?.text}”`;
+    // Any part that nobody read may hold more of the food.
+    const read = source?.interpretation?.unresolved.length
+      ? " as far as the line was read"
+      : "";
+    const shared =
+      requirements.filter((r) => r.ingredient_id === ingredient_id).length > 1;
+    const quoted = shared ? `${choices[0]?.food} in ${line}` : line;
+    const change = changeOf(req, document);
+    return {
+      changed: !included || waiting.has(ingredient_id) || !!change,
+      words: new Set(
+        [
+          choices[0]?.food,
+          choices.find((c) => c.id === selection.choice_id)?.food,
+          food,
+        ].map((name) => lastWord(name ?? "")),
+      ),
+      text: !included
+        ? `Omit ${choices[0]?.food}, ${line}`
+        : waiting.has(ingredient_id)
+          ? `${quoted} ${WAITING}`
+          : change
+            ? `${quoted}, in total for this recipe${read}: ${change}`
+            : toNumber(req.scale_factor) === 1
+              ? `${quoted}: as written`
+              : null,
+    };
+  });
+  return new Map(
+    document.steps.flatMap((step) => {
+      if (!step.id) return [];
+      const named = new Set(stems(step.text));
+      const found = foods.filter(({ words }) =>
+        [...words].some((word) => word && named.has(word)),
+      );
+      const told = found.some((f) => f.changed) ? found : [];
+      return [[step.id, told.flatMap((f) => f.text ?? [])] as const];
+    }),
+  );
 }

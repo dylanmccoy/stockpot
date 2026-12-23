@@ -24,6 +24,7 @@ export const isFinal = (e: unknown) =>
 
 /** The edit started from something no longer current. `stale.py` on the server lists them. */
 export const STALE_CODES = [
+  "challenge_changed",
   "cook_session_changed",
   "cooking_plan_changed",
   "engineering_conversion_changed",
@@ -86,8 +87,8 @@ export type Refusal = {
   timers?: Timer[];
   /** What a timer has come to, when that rules out the action. */
   status?: TimerStatus;
-  /** How a closed food proposal ended. */
-  state?: "approved" | "cancelled" | "superseded";
+  /** How a closed food proposal or cook session ended. */
+  state?: "approved" | "cancelled" | "superseded" | "abandoned" | "completed";
   applied_revision?: string | null;
   /** The dish of a meal that cannot be worked out. */
   dish_id?: string;

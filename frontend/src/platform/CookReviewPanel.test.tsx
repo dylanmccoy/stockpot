@@ -3,9 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
 import { CookReviewPanel } from "./CookReviewPanel";
-import { renderPanel, scripted } from "./fakeServer";
+import { renderPanel, scripted, sent, serve } from "./fakeServer";
 
-const request = scripted();
+const MEALS = "/cook-records/meals?recipe_id=recipe";
+const request = scripted({ [MEALS]: { cook_records: [] } });
 const review = {
   id: "review",
   revision_id: "revision",
@@ -249,4 +250,99 @@ test("a rounded amount left alone records the exact one", async () => {
       edits: [expect.objectContaining({ amount: cups })],
     }),
   );
+});
+
+test("cook history shows meals and earlier retained outputs", async () => {
+  const meal = {
+    id: "m",
+    cook_session_id: "k",
+    created_at: "2026-12-23T18:00:00+00:00",
+    recorded_by: "mia",
+    meal_name: "Sunday",
+    deducted: true,
+  };
+  const line = {
+    line_id: "l",
+    kind: "raw",
+    original: "100 g butter",
+    food: "Butter",
+    unit: "g",
+    requested: "100",
+    actual: "60",
+    unused: [],
+    optional: false,
+    estimated: false,
+    estimate_accepted: false,
+    note: "Cold",
+    reason: "Current stock limited deduction",
+    changes: [
+      {
+        id: "c",
+        food_id: "food:butter",
+        unit: "g",
+        state: "",
+        basis: "",
+        before: "60",
+        after: "0",
+        amount: "60",
+        estimated: false,
+      },
+    ],
+  };
+  const scope = { scope_id: "one", dish_id: "one", batch_id: null };
+  const calls = serve({
+    "GET /recipes/recipe/cook-records": {
+      cook_records: [{ ...result, retained: "Two jars" }],
+    },
+    "GET /recipes/recipe/cook-reviews": { cook_reviews: [] },
+    ["GET " + MEALS]: {
+      cook_records: [{ ...meal, dish_titles: ["Toast", "Soup"] }],
+    },
+    "GET /cook-records/meals/m": {
+      ...meal,
+      expansion: { complete: true, problem: null },
+      scopes: [
+        { ...scope, title: "Toast", lines: [line] },
+        {
+          ...scope,
+          scope_id: "b",
+          batch_id: "b",
+          title: "Sauce",
+          lines: [{ ...line, line_id: "p", kind: "prepared" }],
+        },
+        {
+          ...scope,
+          scope_id: "two",
+          dish_id: "two",
+          title: "Soup",
+          lines: [],
+        },
+      ],
+    },
+  });
+  renderPanel(
+    <CookReviewPanel
+      recipeId="recipe"
+      revision="revision"
+      currentRevision="revision"
+      version={0}
+      choices={{}}
+      disabled={false}
+    />,
+  );
+  const user = userEvent.setup();
+  expect(await screen.findByText("Retained outputs · Two jars")).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: /^Sunday, / }));
+  const toast = await screen.findByRole("region", { name: "Dish 1: Toast" });
+  expect(toast).toHaveTextContent(
+    "Butter · 100 g butter · Requested 100 g · Taken 60 g · Stock 60 g → 0 g · Current stock limited deduction · Note: Cold",
+  );
+  expect(
+    screen.getByRole("region", { name: "Sauce batch in Dish 1: Toast" }),
+  ).toHaveTextContent("Prepared portion");
+  expect(
+    screen.getByRole("region", { name: "Dish 2: Soup" }),
+  ).toHaveTextContent("It uses nothing from stock.");
+  expect(screen.getByText(/^Sunday · Recorded .* by mia\./)).toBeVisible();
+  expect(sent(calls, "GET /cook-records/meals/m")).toHaveLength(1);
 });

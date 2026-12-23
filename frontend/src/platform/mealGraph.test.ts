@@ -182,7 +182,11 @@ test("batches a dish makes apart are told apart", () => {
   ]);
 });
 
-const saucy = (use: ReturnType<typeof linkOf>, into?: string) => {
+const saucy = (
+  use: ReturnType<typeof linkOf>,
+  into?: string,
+  ...above: Array<ReturnType<typeof linkOf>>
+) => {
   const sauce = recipeOf("Red sauce", { tomato: "200 g tomato" }, ["Stew"]);
   const whole = recipeOf(
     "Pasta",
@@ -193,7 +197,7 @@ const saucy = (use: ReturnType<typeof linkOf>, into?: string) => {
   return combine(
     planOf([
       dishOf("a", whole, "1", {
-        uses: [use],
+        uses: [...above, use],
         batches: use.batch_id ? [batchOf("b", sauce, [["sauce"]], "50")] : [],
       }),
     ]),
@@ -365,6 +369,7 @@ test("a use below a part that is not made draws nothing", () => {
   const meal = saucy(
     linkOf(["sauce", "stock"], null, { needed: "0" }, { label: "Stock" }),
     "Toss",
+    linkOf(["sauce"], null, { needed: "0" }, { label: "Sauce" }),
   );
   expect(meal.portions.size).toBe(0);
 });

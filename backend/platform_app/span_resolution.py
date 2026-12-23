@@ -20,6 +20,7 @@ from platform_app.ingredient_models import Choice, Requirement
 from platform_app.ingredient_parser import VERSION as PARSER_VERSION, interpret
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode, execute, uid
+from platform_app.source_families import recorded_family
 from platform_app.stock import setting
 
 TASK = "measurement-spans"
@@ -88,8 +89,9 @@ def blocker(line):
     return None
 
 
-def source_family(connection, household, recipe_id):
-    """Where the wording came from, so that copies of one source count once. Never an instruction."""
+def source(connection, household, recipe_id):
+    """Where the wording came from, so that copies of one source count once: its family and the hash of its
+    page, if it has one. Never an instruction."""
     seen = set()
     while True:
         seen.add(recipe_id)
@@ -98,12 +100,12 @@ def source_family(connection, household, recipe_id):
             r=recipe_id, h=household) or one(connection, """SELECT origin, digest FROM image_sources
             WHERE recipe_id = :r AND household_id = :h ORDER BY rowid DESC LIMIT 1""", r=recipe_id, h=household)
         if found:
-            return "url:" + found["origin"] if found["origin"] else "digest:" + found["digest"]
+            return recorded_family(found["origin"], found["digest"]), found["digest"]
         parent = one(connection, """SELECT v.recipe_id AS id FROM recipes r
             JOIN revisions v ON v.id = r.source_revision_id
             WHERE r.id = :r AND r.household_id = :h""", r=recipe_id, h=household)
         if not parent or parent["id"] in seen:
-            return "recipe:" + recipe_id
+            return "recipe:" + recipe_id, None
         recipe_id = parent["id"]
 
 
@@ -201,6 +203,11 @@ def _claimed(kind, value):
         return Fraction(parts[0]), Fraction(parts[-1])
     except ZeroDivisionError:
         return None
+
+
+def stated_number(value):
+    """Whether a value is a number or a range in the form an answer gives it."""
+    return any(_claimed(kind, value) is not None for kind in KINDS["quantity"])
 
 
 def _cut(text, field, start, end):
@@ -566,7 +573,7 @@ def record_challenge(connection, proposal, terms, owner_kind):
         h=proposal["household_id"], kind=owner_kind, id=proposal["id"], digest=proposal["digest"])
     frozen = json.loads(proposal["frozen"])
     execute(connection, """INSERT INTO challenge_candidates (id, version, household_id, proposal_id, occurrence_id,
-        job_id, input_digest, source_family, reason, parser_version, status, created_at)
+        job_id, input_digest, source_family, reason, parser_version, state, created_at)
         VALUES (:id, 1, :h, :proposal, :line, :job, :digest, :family, 'unfamiliar', :parser, 'unverified', :now)
         ON CONFLICT (household_id, proposal_id, occurrence_id, input_digest) DO NOTHING""",
         id=uid(), h=proposal["household_id"], proposal=proposal["id"], line=proposal["occurrence_id"],
@@ -576,6 +583,6 @@ def record_challenge(connection, proposal, terms, owner_kind):
 
 def challenge(connection, household, proposal_id):
     row = one(connection, """SELECT id, version, proposal_id, occurrence_id AS ingredient_id, job_id, input_digest, source_family,
-        reason, parser_version, status AS state FROM challenge_candidates
+        reason, parser_version, state FROM challenge_candidates
         WHERE proposal_id = :id AND household_id = :h""", id=proposal_id, h=household)
     return dict(row) if row else None

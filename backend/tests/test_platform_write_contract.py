@@ -56,11 +56,14 @@ UNKEYED = {
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/evaluation-bundles/preview": "read only",
     "POST /api/training-exports/preview": "read only",
+    "POST /api/challenges/export/preview": "read only",
+    "POST /api/challenges/export": "read only, the reply is a file",
     "POST /api/evaluation-bundles/export": "read only, the reply is a file",
     "POST /api/evaluation-bundles/import/preview": "read only",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
     "DELETE /api/cook-reviews/{review_id}": "names the review, which is cancelled once",
+    "DELETE /api/cook-sessions/{cook_session_id}/cook-reviews/{review_id}": "names the review, which is cancelled once",
     "POST /api/imports": "the key is the X-Operation-Key header, covered by P02",
     "POST /api/image-sources": "the key is the X-Operation-Key header, covered by E03B1",
     "POST /api/evaluation-bundles/import": "the key is the X-Operation-Key header, covered by P23B1b",
@@ -102,6 +105,8 @@ STALE = {
     "POST /api/cook-sessions/{cook_session_id}/abandon": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/pause": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/resume": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/cook-reviews": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/complete": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/timers": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/pause": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/resume": {"version": "cook_session_changed"},
@@ -128,6 +133,9 @@ STALE = {
     "POST /api/training-consents/allow": {"version": "training_consent_changed"},
     "POST /api/training-consents/revoke": {"version": "training_consent_changed"},
     "POST /api/training-exports/download": {"preview_digest": "preview_changed"},
+    "POST /api/challenges/{challenge_id}/verify": {"version": "challenge_changed"},
+    "POST /api/challenges/{challenge_id}/reject": {"version": "challenge_changed"},
+    "POST /api/challenges/{challenge_id}/assign-family": {"version": "challenge_changed"},
     "POST /api/stock/recalibrate-package": {"version": "stock_changed"},
     "POST /api/stock/settings": {"preview_digest": "preview_changed"},
     "POST /api/food-proposals/{proposal_id}/rank": {"job_id": "proposal_changed"},
@@ -518,6 +526,24 @@ def _(k):
     started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
     k.send("POST", f"/api/cook-sessions/{started['id']}/pause", {"version": 1})
     return {"cook_session_id": started["id"]}, {"version": 2}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/cook-reviews")
+def _(k):
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
+    return {"cook_session_id": started["id"]}, {"version": 1}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/complete")
+def _(k):
+    """The meal has a linked recipe, which the reply names too."""
+    saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
+    started = fixtures.cook_session(k.client, saved["dishes"], meal_id=saved["id"], version=1, multiplier=saved["multiplier"])
+    review = k.send("POST", f"/api/cook-sessions/{started['id']}/cook-reviews", {"version": 1})
+    return ({"cook_session_id": started["id"]},
+            {"version": 1, "review_id": review["id"], "deduct": True, "edits": []},
+            {"deduct": False, "review_id": "other",
+             "edits": [{"scope_id": "dish", "line_id": "line", "amount": "1"}]})
 
 
 @sample("POST /api/cook-sessions/{cook_session_id}/timers")
@@ -995,6 +1021,34 @@ def _(k):
     shown = k.send("POST", "/api/training-exports/preview", chosen, keyed=False)
     return {}, {**chosen, "preview_digest": shown["preview_digest"], "reviewed_case_ids": ["rep_grouped_bread"]}, {
         "case_ids": ["rep_grouped_bread", "rep_jsonld_soup"], "reviewed_case_ids": []}
+
+
+def challenged(k):
+    """The case of one unfamiliar measurement."""
+    measured(k)
+    [case] = k.client.get("/api/challenges").json()["challenges"]
+    return {"challenge_id": case["challenge_id"]}, {"version": case["version"]}
+
+
+@sample("POST /api/challenges/{challenge_id}/verify")
+def _(k):
+    values, body = challenged(k)
+    food = {"field": "food", "start": 8, "end": 12, "value": None}
+    return values, {**body, "reason": "Checked.", "expected": {"terms": [food], "abstain": ["unit"]}}, {
+        "expected": {"terms": [food], "abstain": []}}
+
+
+@sample("POST /api/challenges/{challenge_id}/reject")
+def _(k):
+    values, body = challenged(k)
+    return values, {**body, "reason": "We cook it so.", "correction_origin": None}, {
+        "correction_origin": "household_preference"}
+
+
+@sample("POST /api/challenges/{challenge_id}/assign-family")
+def _(k):
+    values, body = challenged(k)
+    return values, {**body, "source_family": "Family/Porridge"}, {"source_family": None}
 
 
 @pytest.fixture(scope="module")

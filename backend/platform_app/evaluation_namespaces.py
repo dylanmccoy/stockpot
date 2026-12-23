@@ -76,7 +76,7 @@ def read(connection, actor, namespace_id):
 
 
 def _case(entry, input_path):
-    """The case as `evaluation.load_manifest` reads one."""
+    """The case as `evaluation.load_manifest` reads one. A measurement line also has its task and recorded answer."""
     verification, page = dict(entry["verification"]), entry["input"]
     return {
         "id": entry["case_id"], "split": entry["split"], "source_family": entry["source_family"],
@@ -84,6 +84,7 @@ def _case(entry, input_path):
         "origin": page["origin"], "review_level": verification.pop("review_level"),
         "correction_origin": verification.pop("correction_origin"),
         "verification": {**verification, "source_digest": page["sha256"]}, "expected": entry["expected"],
+        **{name: entry[name] for name in ("task", "recorded_answer") if name in entry},
     }
 
 

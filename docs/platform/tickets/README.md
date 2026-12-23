@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `72addf3`, **65 of 90 tickets merged**. None is in progress, 19 tickets are planned and six are deferred. **[P23B2](P23B2.md), [E06B](E06B.md), [E08A1a](E08A1a.md) and [E09A](E09A.md) are ready.**
+At `origin/main` `004f516`, **68 of 90 tickets merged**. None is in progress, 16 tickets are planned and six are deferred. **[E08A1a](E08A1a.md) and [E09B](E09B.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -106,7 +106,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P28 — Review portable manual prompt exchanges](P28.md) | P09 | Merged · #169 · `95f460e` |
 | [P23B1a — Preview and export redacted bundles](P23B1a.md) | P23A2, P28 | Merged · #295 · `a1a2993` |
 | [P23B1b — Validate and import evaluation bundles](P23B1b.md) | P23B1a | Merged · #307 · `358e31e` |
-| [P23B2 — Curate and replay challenge sets](P23B2.md) | P23B1b, P22B | Planned |
+| [P23B2 — Curate and replay challenge sets](P23B2.md) | P23B1b, P22B | Merged · #311 · `a61d152` |
 | [P23B3 — Export reviewed training examples](P23B3.md) | P23B1a | Merged · #308 · `ca01161` |
 | [P23B4 — Report advisory model qualification](P23B4.md) | P23A2 | Merged · #296 · `469f6e6` |
 
@@ -142,14 +142,14 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E05B — Resolve meal quantities and choices](E05B.md) | E05A, E04C | Merged · #293 · `e4b969f` |
 | [E05C — Shop from a resolved meal](E05C.md) | E05B | Merged · #306 · `a2a9ad1` |
 | [E06A — Read grouped dishes and meal availability](E06A.md) | E02A2, E05B | Merged · #305 · `8a919d9` |
-| [E06B — Use kitchen and print views for meals](E06B.md) | E06A, E02A3, E02A4, E05C | Planned |
+| [E06B — Use kitchen and print views for meals](E06B.md) | E06A, E02A3, E02A4, E05C | Merged · #312 · `ab4f942` |
 | [E07A — Start and resume a pinned cook session](E07A.md) | E05B, E02A2 | Merged · #304 · `2e6c4e7` |
 | [E07B — Manage timers and pause cooking](E07B.md) | E07A, E02A3 | Merged · #310 · `72addf3` |
 | [E08A1a — Solve a one-cook schedule](E08A1a.md) | E07B | Planned |
 | [E08A1b — Save and display dated schedules](E08A1b.md) | E08A1a | Planned |
 | [E08A2 — Explain equipment and timing conflicts](E08A2.md) | E08A1b | Planned |
 | [E08B — Reschedule delays and switch guidance modes](E08B.md) | E08A2 | Planned |
-| [E09A — Record a whole meal once](E09A.md) | E07B, P19 | Planned |
+| [E09A — Record a whole meal once](E09A.md) | E07B, P19 | Merged · #313 · `004f516` |
 | [E09B — Record partial batches and leftovers](E09B.md) | E09A | Planned |
 
 ## Integrated catalog and readiness check
