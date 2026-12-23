@@ -78,7 +78,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`catalog`](catalog.py), [`stock`](stock.py), [`groceries`](groceries.py) | [`catalog_schema`](catalog_schema.py) with [`catalog_seed`](catalog_seed.py), [`stock_schema`](stock_schema.py), [`grocery_schema`](grocery_schema.py) |
 | [`cook_plan`](cook_plan.py), [`cook_records`](cook_records.py) | [`cook_plan_schema`](cook_plan_schema.py), [`cook_records_schema`](cook_records_schema.py) |
 | [`meals`](meals.py) | [`meals_schema`](meals_schema.py) |
-| [`cook_sessions`](cook_sessions.py), [`task_reports`](task_reports.py) | [`cook_sessions_schema`](cook_sessions_schema.py) |
+| [`cook_sessions`](cook_sessions.py) | [`cook_sessions_schema`](cook_sessions_schema.py) |
 | [`meal_completion`](meal_completion.py) | [`meal_completion_schema`](meal_completion_schema.py) |
 | [`food_resolution`](food_resolution.py), [`span_resolution`](span_resolution.py), [`challenge_decisions`](challenge_decisions.py), [`source_families`](source_families.py) | [`food_resolution_schema`](food_resolution_schema.py), [`span_resolution_schema`](span_resolution_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
