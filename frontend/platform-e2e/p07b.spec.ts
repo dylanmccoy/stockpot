@@ -1,5 +1,11 @@
-import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test } from "./fixtures";
+import { randomUUID } from "node:crypto";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type PlaywrightTestArgs,
+} from "@playwright/test";
+import { SCREENS, register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -65,8 +71,8 @@ const checkRegion = (page: Page) =>
 test.describe("with automatic checks", () => {
   test.skip(POLICY !== "always", "Needs the default verification policy.");
 
-  test("regenerate and merge", async ({ page }) => {
-    const title = "Glaze " + Date.now();
+  const regenerate = async ({ page }: PlaywrightTestArgs) => {
+    const title = "Glaze " + randomUUID();
     await openImports(page);
     await capture(page, source(title, ["20 g sugar"]));
     await saveAndCorrect(page, title);
@@ -85,12 +91,27 @@ test.describe("with automatic checks", () => {
       .click();
 
     const review = page.getByRole("form", { name: "Regenerated extraction" });
+    await expect(review.locator("thead th")).toHaveText([
+      "Field",
+      "Status",
+      "Previous",
+      "Proposed",
+      "Household",
+      "Use",
+    ]);
     const row = review.getByRole("row", { name: /Ingredients/ });
-    await expect(row.getByRole("cell").nth(1)).toHaveText("20 g sugar");
-    await expect(row.getByRole("cell").nth(2)).toHaveText("30 g sugar");
-    await expect(row.getByRole("cell").nth(3)).toHaveText("25 g sugar");
+    // A phone hides the column names and shows each cell's own label.
+    for (const [index, label, sugar] of [
+      [1, "Previous", "20 g sugar"],
+      [2, "Proposed", "30 g sugar"],
+      [3, "Household", "25 g sugar"],
+    ] as const) {
+      const cell = row.getByRole("cell").nth(index);
+      await expect(cell).toHaveText(sugar);
+      await expect(cell).toHaveAttribute("data-label", label);
+    }
     await page.screenshot({
-      path: "shots/p07b-merge.png",
+      path: `shots/p07b-merge-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
 
@@ -108,14 +129,19 @@ test.describe("with automatic checks", () => {
     await openRecipe(page, title);
     await expect(page.getByText("25 g sugar")).toBeVisible();
     await expect(page.getByText("30 g sugar")).toHaveCount(0);
-  });
+  };
+  for (const [screen, viewport] of Object.entries(SCREENS))
+    test.describe(screen, () => {
+      test.use({ viewport });
+      test("regenerate and merge", regenerate);
+    });
 
-  test("check, notes and policy", async ({ page }) => {
+  const checkAndNote = async ({ page }: PlaywrightTestArgs) => {
     await openImports(page);
     await capture(
       page,
       source(
-        "Dough " + Date.now(),
+        "Dough " + randomUUID(),
         ["20 g flour", "DIFFER 2 g salt"],
         "<h2>Notes</h2><p>Dough keeps two days.</p>",
       ),
@@ -156,7 +182,10 @@ test.describe("with automatic checks", () => {
       timeout: 15_000,
     });
     await expect(table).toContainText("DIFFER 2 g salt (only here)");
-    await page.screenshot({ path: "shots/p07b-check.png", fullPage: true });
+    await page.screenshot({
+      path: `shots/p07b-check-${page.viewportSize()!.width}.png`,
+      fullPage: true,
+    });
     await reopenImport(page);
     await expect(notes).toContainText("Dough keeps two days.");
     await expect(notes).toContainText("calls 3 of 100");
@@ -164,7 +193,7 @@ test.describe("with automatic checks", () => {
     // A queued request made while checks were on stays queued when they are off.
     await page.getByRole("button", { name: "Back to library" }).click();
     await page.getByRole("button", { name: "Import recipe" }).click();
-    await capture(page, source("Held " + Date.now(), ["HOLD 1 g salt"]));
+    await capture(page, source("Held " + randomUUID(), ["HOLD 1 g salt"]));
     await expect(check.getByRole("status").first()).toContainText(
       "Waiting in the local queue",
       { timeout: 15_000 },
@@ -188,11 +217,16 @@ test.describe("with automatic checks", () => {
     await expect(check.getByRole("status").first()).toContainText("Cancelled");
     // A poll may still be inside the handler when the journey ends.
     await page.unrouteAll({ behavior: "ignoreErrors" });
-  });
+  };
+  for (const [screen, viewport] of Object.entries(SCREENS))
+    test.describe(screen, () => {
+      test.use({ viewport });
+      test("check, notes and policy", checkAndNote);
+    });
 
   test("extend after reload", async ({ page }) => {
     await openImports(page);
-    await capture(page, source("Stock " + Date.now(), ["SLOW 1 l water"]));
+    await capture(page, source("Stock " + randomUUID(), ["SLOW 1 l water"]));
     const check = checkRegion(page);
     await expect(check).toContainText("active time 60 of 60 minutes", {
       timeout: 15_000,
@@ -250,7 +284,7 @@ test.describe("with automatic checks", () => {
 
   test("sign-out removes a pending extension", async ({ page }) => {
     await openImports(page);
-    await capture(page, source("Broth " + Date.now(), ["SLOW 2 l water"]));
+    await capture(page, source("Broth " + randomUUID(), ["SLOW 2 l water"]));
     const check = checkRegion(page);
     await expect(check).toContainText("active time 60 of 60 minutes", {
       timeout: 15_000,
@@ -287,7 +321,7 @@ test.describe("with automatic checks", () => {
     activate: (control: Locator) => Promise<void>,
     choose: (radio: Locator) => Promise<void>,
   ) {
-    const title = "Syrup " + name + Date.now();
+    const title = "Syrup " + name + randomUUID();
     await openImports(page);
     await capture(page, source(title, ["20 g sugar", "SLOW " + name]));
     const check = checkRegion(page);
@@ -372,14 +406,19 @@ test.describe("with automatic checks", () => {
   });
 });
 
-test("policy skip", async ({ page }) => {
+const skipByPolicy = async ({ page }: PlaywrightTestArgs) => {
   test.skip(
     POLICY !== "uncertain",
     "Run with PLATFORM_TEST_VERIFICATION=uncertain.",
   );
   await openImports(page);
-  await capture(page, source("Toast " + Date.now(), ["1 slice bread"]));
+  await capture(page, source("Toast " + randomUUID(), ["1 slice bread"]));
   await expect(checkRegion(page)).toContainText(
     "No check was queued: the policy checks only uncertain drafts",
   );
-});
+};
+for (const [screen, viewport] of Object.entries(SCREENS))
+  test.describe(screen, () => {
+    test.use({ viewport });
+    test("policy skip", skipByPolicy);
+  });

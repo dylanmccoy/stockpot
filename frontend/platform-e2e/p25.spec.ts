@@ -1,17 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, type PlaywrightTestArgs } from "@playwright/test";
+import { SCREENS, register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
-test("learning controls retain explicit units after a keyboard reset on a phone", async ({
-  page,
-  request,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p25_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+const resetLearning = async ({ page, request }: PlaywrightTestArgs) => {
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
@@ -27,10 +19,14 @@ test("learning controls retain explicit units after a keyboard reset on a phone"
   await page.getByLabel("Capability").selectOption("display.personal_units");
   await expect(page.getByText("Saved personal units")).toBeVisible();
   await pressEnter(page.getByRole("button", { name: "Replay rule" }));
-  await expect(page.getByLabel("Replay comparison")).toBeVisible();
+  const replayed = page.getByLabel("Replay comparison");
+  await expect(replayed).toContainText("0 correct of 3 scored, 3 abstained");
   await pressEnter(page.getByRole("button", { name: "Reset personal.units" }));
   await pressEnter(page.getByRole("button", { name: "Confirm reset" }));
   await expect(page.getByText("Saved personal units")).toBeVisible();
+  // The choices made before the reset are still stored. A replay leaves them out.
+  await pressEnter(page.getByRole("button", { name: "Replay rule" }));
+  await expect(replayed).toContainText("0 correct of 0 scored, 0 abstained");
   await page.getByRole("checkbox", { name: "Enable learning" }).uncheck();
   await expect(
     page.getByRole("checkbox", { name: "Enable learning" }),
@@ -51,4 +47,12 @@ test("learning controls retain explicit units after a keyboard reset on a phone"
     page.getByRole("checkbox", { name: "Enable learning" }),
   ).not.toBeChecked();
   await expect(page.getByText("Saved personal units")).toBeVisible();
-});
+};
+for (const [screen, viewport] of Object.entries(SCREENS))
+  test.describe(screen, () => {
+    test.use({ viewport });
+    test(
+      "learning controls retain explicit units after a keyboard reset",
+      resetLearning,
+    );
+  });

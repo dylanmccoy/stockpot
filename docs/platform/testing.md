@@ -23,7 +23,7 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
 
 ### Fixture rules
 
-- For [S18–S20](acceptance.md#shared-criteria), create an unused file, seed it via public operations and reopen that same file. Restore its backup to a second unused path. An empty replacement cannot prove restart. After [F02](tickets/F02.md), reuse its setup and keep feature assertions in the owning suite. Use current feature definitions and synthetic data, never older database dumps.
+- For [S18–S20](acceptance.md#shared-criteria), create an unused file, seed it via public operations and reopen that same file. Restore its backup to a second unused path. An empty replacement cannot prove restart. Reuse the [F02](tickets/F02.md) setup and keep feature assertions in the owning suite. Use current feature definitions and synthetic data, never older database dumps.
 
 - `platform_app.database.open_database(path)` creates or checks a file without the
   app. `create_platform_backup(path, folder)` then `stage_restore(manifest_path, target)`
@@ -95,6 +95,10 @@ A key press does not wait for a disabled button, so it is lost and the test fail
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
 before the first tap or click. The buttons come when the first replies are in, and a slower reply
 can still change what the page says.
+
+To run one journey at the release sizes, loop over `SCREENS` from
+[./fixtures](../../frontend/platform-e2e/fixtures.ts), as in [P06](../../frontend/platform-e2e/p06.spec.ts).
+The copies run at the same time, so take unique names from `register` or `randomUUID`, not from the clock.
 
 In browser tests import `test` from [./fixtures](../../frontend/platform-e2e/fixtures.ts)
 and request `{ signedInPage: page }`. To set a phone viewport before registration,

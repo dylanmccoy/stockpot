@@ -9,14 +9,14 @@ retired. Only [ticket 03](issues/03-record-real-use-friction.md), the friction l
 
 A **committed post-v1 route**: the ordered tracks that follow shipped v1, with
 each track's gating decisions resolved, recorded in
-[`docs/features.md`](../../docs/features.md). The map is done when nothing is
+`docs/features.md` (now in git history: `git show 647fc5a:docs/features.md`). The map is done when nothing is
 left to decide before someone can write a spec and build. It ships no code.
 
 ## Notes
 
 **Domain.** Household recipe + food inventory app. Read
 [`CONTEXT.md`](../../CONTEXT.md) for vocabulary (three distinct things are
-called "unit"), [`docs/features.md`](../../docs/features.md) for the full
+called "unit"), `docs/features.md` for the full
 catalogue of deferred work, and
 [`docs/adr/0001-independent-households.md`](../../docs/adr/0001-independent-households.md).
 

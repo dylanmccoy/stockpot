@@ -551,6 +551,36 @@ def test_late_result_keeps_corrected_draft(client, auth, queue, clock, worker):
     assert client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"] == edited["document"]
 
 
+def test_late_result_after_restart_keeps_corrected_draft(tmp_path, queue, clock):
+    path = tmp_path / "restart.sqlite"
+
+    def boot():
+        app = create_app(path, "fixture-code", inference=Provider(queue.url))
+        return app, TestClient(app), Worker(app.state.engine, Provider(queue.url), clock=clock)
+
+    app, client, worker = boot()
+    auth = register(client)
+    draft = card(client, auth)
+    for _ in range(2):
+        drain(worker, clock)
+    edited = correct(client, auth, draft, "20 g sugar", "25 g sugar")
+    app.state.engine.dispose()
+
+    app, client, worker = boot()
+    try:
+        assert stage_of(client, auth, draft)["state"] == "submitted"
+        queue.complete(GLAZE_ANSWER)
+        for _ in range(2):  # The first card's request is still open and may be polled first.
+            drain(worker, clock)
+        stage = stage_of(client, auth, draft)
+        assert (stage["state"], stage["stale"]) == ("complete", True)
+        document = client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"]
+        assert document == edited["document"]
+        assert "25 g sugar" in lines(document)
+    finally:
+        app.state.engine.dispose()
+
+
 def test_late_notes_keep_corrected_draft(client, auth, queue, clock, worker):
     draft = checked(client, auth, queue, clock, worker)
     check_post(client, auth, draft, None, "notes", task="supplemental-notes")

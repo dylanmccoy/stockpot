@@ -4,7 +4,7 @@
 
 At `origin/main` `279bd8a`, **78 of 94 tickets merged**. None is in progress, nine tickets are planned and seven are deferred. **[P13B2](P13B2.md) and [H01](H01.md) are ready.**
 
-Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
+Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
 During future implementation coordination, create one clickable nested Codex session per top-level ticket under the coordinating session. Fork when available, title it with ID and short name, link it and track status there. Keep review and follow-ups in that same session. These files define work only.
 
@@ -14,7 +14,7 @@ During future implementation coordination, create one clickable nested Codex ses
 
 ## Foundation
 
-Run **F01 → F03 → F04** alongside **F02 → F05**. Each row starts with the [criteria and Ready check](../implementation.md#criteria-and-ready-check). These five new tickets have their own criteria outside the original 16 approved batches.
+**F01 → F03 → F04** ran alongside **F02 → F05**, before every ticket below. These five tickets have their own criteria outside the original 16 approved batches.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
@@ -24,9 +24,7 @@ Run **F01 → F03 → F04** alongside **F02 → F05**. Each row starts with the 
 | [F04 — Automate roadmap and evidence checks](F04.md) | F03 | Merged · #202 · `b923d7c` |
 | [F05 — Standardize retryable measurement writes and registration](F05.md) | F02 | Merged · [#203](https://github.com/dylanmccoy/stockpot/pull/203) · `ae8ab5b` |
 
-**Both F04 and F05 must merge before any other ticket starts or resumes.** The ten entry tickets below depend on both. All other feature, release and deferred tickets inherit that requirement. Apply it to new backlog entries too. Deferred triggers still apply.
-
-Follow the [two parallel queues](parallel-plan.md). See the [implementation audit](../implementation-audit.md) for suggested model assignments and test priorities. F01 maps target storage. F03 creates the shipped schema directly. Later tickets change their own definitions and seed new fixtures.
+Follow the [remaining order](parallel-plan.md). See the [implementation audit](../implementation-audit.md) for suggested model assignments and test priorities. F01 maps target storage. F03 creates the shipped schema directly. Later tickets change their own definitions and seed new fixtures.
 
 ## Schema versions
 
