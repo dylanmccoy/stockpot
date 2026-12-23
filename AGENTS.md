@@ -43,7 +43,7 @@ All backend commands run from `backend/`; all frontend commands from `frontend/`
 | Lint frontend | `npm run lint` (ESLint; `.eslintrc.cjs`) |
 | Format frontend | `npm run format` / check with `npm run format:check` (Prettier) |
 | Run frontend tests | `npm run test:run` (Vitest + MSW) |
-| Run browser E2E / visual tests | `npm run test:e2e` (Playwright; boots the dev server itself — Vite only, no backend) |
+| Run browser E2E / visual tests | `npm run test:e2e` (Playwright; boots the dev server itself, no backend. It also picks up `smoke.production.spec.ts`, which fails here) |
 | Run auth integration E2E vs real backend | `npm run test:integration` (needs `uv` on PATH; `playwright.integration.config.ts` boots an isolated throwaway-DB backend + Vite on dedicated ports) |
 | Run production-serving smoke E2E | `npm run build && npm run test:e2e:production` (needs `uv` on PATH; boots the *built* frontend behind a real backend, one origin, no dev proxy — see root `README.md` "Operating the server" #4) |
 | Update visual baselines | `npm run test:e2e:update` (regenerate on the same OS CI uses) |
@@ -86,9 +86,9 @@ and phase rules for this initiative. Use isolated fixtures and leave v1 data alo
 
 **V1 specs.** For v1 work only. Do not read them for platform tickets.
 
-- `.scratch/backend-v1/spec.md` is the API contract for both apps.
+- `.scratch/backend-v1/spec.md` is the API contract of v1.
 - `docs/frontend/` covers the frontend only and is never a backend requirement source.
-- `docs/decisions.md` and `docs/features.md` hold v1 rationale and backlog.
+- [H04](docs/platform/tickets/H04.md) lists every v1 file and mention, and removes them after the switch.
 
 ## GitHub CLI
 

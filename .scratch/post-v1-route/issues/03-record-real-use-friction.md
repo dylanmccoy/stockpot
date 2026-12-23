@@ -31,8 +31,8 @@ keep a running note of:
 
 ### Answer records
 
-The friction list, mapped onto the existing `features.md` catalogue where it
-matches. Item 4's answer is what ticket 07 needs. Item 5 is what would
+The friction list, linked to the [platform roadmap](../../../docs/platform/tickets/README.md) where a
+ticket matches. Item 4's answer is what ticket 07 needs. Item 5 is what would
 graduate the map's "whether a fifth track exists" fog.
 
 ## Comments

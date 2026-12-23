@@ -1,12 +1,11 @@
 # Frontend v1 — Decisions
 
-Rationale for the decisions baked into [`spec.md`](spec.md) and
-[`plan.md`](plan.md). **Non-normative:** when this file conflicts with `spec.md`,
+Rationale for the decisions baked into [`spec.md`](spec.md). **Non-normative:** when this file conflicts with `spec.md`,
 `spec.md` wins.
 
 Source: a `/grill-with-docs` session on 2026-09-01 that worked the design tree in
 four rounds (Q1–Q25). Backend state at the time: Phases 0–1 complete, 2–7
-pending, `../spec.md` complete and frozen.
+pending, the backend spec complete and frozen.
 
 ## Round 1 — framing
 
@@ -40,7 +39,7 @@ pending, `../spec.md` complete and frozen.
 | Q16 | Optimistic updates | **Only grocery line check/uncheck** | High-frequency (walking a store), low-stakes, trivially rolled back on error. Everything else (inventory quantity, recipe saves, cook, submit) is infrequent and the stakes reward true server state |
 | Q17 | Paste splitter scope | v1: split on `\n`, trim, drop blanks, strip leading bullets/markers, **drop section headers** (trailing `:` + no leading quantity), **no soft-wrap rejoin**; a **parsed-row preview before POST** | Folding headers into a note guesses wrong too often; soft-wrap rejoin mis-fires on legitimate no-quantity ingredients ("salt", "olive oil"). The preview lets the user hand-fix |
 | Q18 | Quantity display | Unit-aware, **fraction-preferring for `value < 10`** within 2% of a common cooking fraction; counts → integer within 1%; canonical bulk units (`g`, `ml`) always decimal; otherwise 3 sig figs, trailing zeros trimmed. Locked oracle table | Recipe-scale amounts read as `1½ cups`, not `1.5`; but `473 ml` must not become a fraction. Backend sends raw floats (R-8), so all of this is frontend-owned |
-| Q19 | "Uncertain" language | **Copy only, no backend rename.** Availability: amber "Check what you have"; grocery: amber "amount uncertain". Never show a computed shortfall for these. A **v2 investigation note** is proposed in `../features.md` for the backend track | `have_uncertain` / `nettable` are API vocabulary read by a developer; the cook sees only rendered copy. Renaming the wire fields churns `../spec.md`, the schemas, ~4 locked oracle tables, and every backend test for zero user-facing gain — and violates the frozen-contract / scope-fence posture. See the follow-up note below |
+| Q19 | "Uncertain" language | **Copy only, no backend rename.** Availability: amber "Check what you have"; grocery: amber "amount uncertain". Never show a computed shortfall for these. | `have_uncertain` / `nettable` are API vocabulary read by a developer; the cook sees only rendered copy. Renaming the wire fields churns `../spec.md`, the schemas, ~4 locked oracle tables, and every backend test for zero user-facing gain — and violates the frozen-contract / scope-fence posture. |
 | Q20 | Multiplier control | **One `Stepper` on RecipeDetail** (`½ 1 2 3` + free input, `> 0`); rescales **both** the displayed ingredient quantities and the availability query, and is the value the cook action sends; **resets to 1.0 on every visit** | A cook scaling a recipe wants to see "3 cups", not "1 cup ×3". A stale remembered 3× is a footgun — make it a deliberate per-session choice |
 
 ## Round 4 — remaining forks
@@ -52,29 +51,3 @@ pending, `../spec.md` complete and frozen.
 | Q23 | Per-recipe multipliers at grocery creation | **Collect a per-recipe multiplier `Stepper` in the create dialog** (default 1×) | `POST /api/grocery` accepts `multipliers` **only at create** — there is no later API to change them. Editing quantities line-by-line afterward also trips the N6 reclassification (edited generated line → `manual`, loses the shortfall claim) |
 | Q24 | Made-history surfaces | **Two entry points, one shared `CookLogRow` + `DeductionDetail` accordion.** Per-recipe = a panel *inside* RecipeDetail (`GET /api/recipes/{id}/cook-logs`, unpaginated, no recipe-title column). Global = its own `/history` route (`GET /api/cook-logs?limit=&offset=`, paginated, recipe-title column with a deleted-recipe fallback). Deduction detail is a collapsed accordion. No undo affordance | Same data model, different framing — per-recipe is contextual ("have I made this before"), global is a standalone activity log. Like GitHub showing a file's commits vs the repo history |
 | Q25 | Accessibility bar | **WCAG AA basics as a Phase-1 requirement**, baked into the 8 primitives (landmarks, labelled inputs, visible focus, keyboard-operable tab bar + dialogs, `aria-live` toasts, ≥ 4.5:1 contrast both themes, no color-only status) | Cheap when the component set enforces it, expensive to retrofit onto nine screens; a one-handed kitchen tool needs keyboard/focus/contrast hygiene |
-
-## Q19 follow-up — backend vocabulary (for the backend track)
-
-Recorded here because the frontend track cannot edit `../spec.md`. A one-line
-pointer is proposed in `../features.md`.
-
-**Observation.** `AvailabilityStatus` value `"have_uncertain"` and the `nettable`
-boolean (present on both `AvailabilityLine` and `GroceryListItemRead`) are
-precise but terse, and `nettable` is a **negated** name — `nettable: false` is
-the interesting case ("we cannot compute a reliable net shortfall because stock
-sits in an incomparable unit").
-
-**Recommendation for a future backend revision (v2, not v1):**
-- Rename `nettable` to a positively-phrased name — `units_comparable` or
-  `shortfall_certain`.
-- Consider `incomparable_units` in place of `"have_uncertain"` (names the cause,
-  not the conclusion) — though `"have_uncertain"` groups naturally with
-  `ok`/`short`/`missing`/`to_taste` as outcome states, so this is weaker.
-- Consider giving grocery lines their own status enum for parity with
-  availability (grocery currently carries only `nettable` for the same concept).
-
-**Why not in v1:** `../spec.md` is complete and frozen; `"have_uncertain"` is in
-the locked availability oracle table (`../spec.md` §7) and `nettable` is in both
-the availability and grocery oracle tables. A rename churns the spec, the
-schemas, ~4 locked oracle tables, and every backend test — for no user-facing
-gain, since `spec.md` §7.4 fully covers the cook-facing language.
