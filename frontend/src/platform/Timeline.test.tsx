@@ -49,7 +49,8 @@ const none = {
 /** Ready by 18:30, started at 17:45: potatoes boil while asparagus roasts, then holds. */
 const dinner = (over: Partial<Schedule> = {}): Schedule => ({
   version: 2,
-  saved_at: at("17:40"),
+  // The server's clock is rarely on a whole minute.
+  saved_at: "2027-01-01T22:40:00.250000+00:00",
   from_at: at("17:40"),
   mode: "ready_by",
   ready_by_at: at("18:30"),
@@ -153,7 +154,7 @@ test("a dinner over midnight has a date on every time of the other day", () => {
 test("a late dinner says by how much and what it starts from", () => {
   const { container } = show(
     dinner({
-      saved_at: at("17:50"),
+      saved_at: "2027-01-01T22:49:20+00:00",
       from_at: at("17:50"),
       start_at: at("17:50"),
       finish_at: at("18:35"),
@@ -163,7 +164,7 @@ test("a late dinner says by how much and what it starts from", () => {
     }),
   );
   expect(container).toHaveTextContent(
-    "5 minutes late. When saved at 5:50 PM, this could not be ready by 6:30 PM. Starting at 5:50 PM, it is ready at 6:35 PM. No task was shortened.",
+    "5 minutes late. When saved at 5:49 PM, this could not be ready by 6:30 PM. Starting at 5:50 PM, it is ready at 6:35 PM. No task was shortened.",
   );
 });
 

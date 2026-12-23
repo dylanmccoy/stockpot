@@ -98,7 +98,7 @@ export function ScheduleForm({
         </label>
       )}
       <label>
-        Minutes to plate everything at the end
+        Plating time at the end (min)
         <input
           inputMode="decimal"
           value={shown.plating}

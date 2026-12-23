@@ -1587,7 +1587,7 @@ const madeAt = (version: number, over: Partial<Schedule> = {}) => ({
 const plan = () => screen.getByRole("region", { name: "Schedule" });
 const planText = (text: string | RegExp) =>
   waitFor(() => expect(plan()).toHaveTextContent(text));
-const plating = () => screen.getByLabelText(/Minutes to plate/);
+const plating = () => screen.getByLabelText(/Plating time/);
 
 test("the form names its zone and starts plating at 0", async () => {
   const { calls, user } = await open({

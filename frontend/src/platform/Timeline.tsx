@@ -75,9 +75,12 @@ function clockOf(schedule: Schedule) {
       }),
     });
   };
-  return { time, day, timeZone };
+  /** Without the seconds, for a moment that nobody has to meet. */
+  const minute = (raw: string) =>
+    time(raw.replace(/:\d\d(\.\d+)?(?=[Z+-])/, ":00"));
+  return { time, minute, day, timeZone };
 }
-type Clock = ReturnType<typeof clockOf>["time"];
+type Clock = Pick<ReturnType<typeof clockOf>, "time" | "minute">;
 
 const REASONS: Record<NoTime, string> = {
   not_worked_out: "There is no worked out method for it in this cook session.",
@@ -93,13 +96,13 @@ const lacksTime = (task: ScheduledTask) =>
   !!task.reason && !["waits", "after_untimed_step"].includes(task.reason);
 
 /** What the schedule promises, and nothing that a missing time leaves open. */
-function Outcome({ schedule, time }: { schedule: Schedule; time: Clock }) {
+function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
   const { start_at, finish_at, outcome, estimate } = schedule;
   const { late_minutes, slack_minutes, latest_start_at, earliest_finish_at } =
     schedule;
   const target = schedule.ready_by_at && time(schedule.ready_by_at);
   const from = time(schedule.from_at);
-  const saved = time(schedule.saved_at);
+  const saved = minute(schedule.saved_at);
   const missing = schedule.tasks.filter(lacksTime).length;
   const noFinish = `No finish can be given, because ${missing} task${missing === 1 ? "" : "s"} could not be timed.`;
   return (
@@ -171,7 +174,7 @@ function Outcome({ schedule, time }: { schedule: Schedule; time: Clock }) {
 }
 
 /** How long a task takes, and when its unattended part begins. */
-function Work({ task, time }: { task: ScheduledTask; time: Clock }) {
+function Work({ task, time }: Pick<Clock, "time"> & { task: ScheduledTask }) {
   const { active_minutes: active, passive_minutes: passive } = task;
   const parts = [
     active === null
@@ -213,7 +216,7 @@ export function Timeline({
   recorded: Set<string>;
   onOpenRecipe: (recipeId: string) => void;
 }) {
-  const { time, day, timeZone } = clockOf(schedule);
+  const { time, minute, day, timeZone } = clockOf(schedule);
   const part = new Map(parts.map((p) => [p.scope.scope_id, p]));
   const nameOf = (task: ScheduledTask) =>
     task.scope_id ? (part.get(task.scope_id)?.name ?? "A dish") : "Every dish";
@@ -282,10 +285,10 @@ export function Timeline({
         {timeZone !== schedule.time_zone &&
           ` This browser does not know ${schedule.time_zone}.`}
       </p>
-      <Outcome schedule={schedule} time={time} />
+      <Outcome schedule={schedule} time={time} minute={minute} />
       <p>
         It plans, from the beginning, every dish and batch that was not recorded
-        when it was saved at {time(schedule.saved_at)}. It does not know what
+        when it was saved at {minute(schedule.saved_at)}. It does not know what
         you have checked or already started.
       </p>
       <ol aria-label="Tasks in time order" className="timeline">
