@@ -548,6 +548,24 @@ def test_what_makes_a_version_outdated(bench, dataset):  # noqa: F811
     outdated(lambda case: dataset(registered_case("squash", "<p>1 egg</p>", source_family="other")))
 
 
+def test_a_joined_source_makes_a_version_outdated(bench):
+    for origin in ("https://one.example/r", "https://two.example/r"):
+        bench.glugs(origin)
+    one, two = sorted(bench.listed(), key=lambda case: case["source_family"])
+    kept = {"reason": "Checked.", "expected": UNKNOWN_UNIT, "key": "lost"}
+    first = bench.act(two, "verify", **kept).json()
+    moved = {"source_family": one["source_family"], "key": "moved"}
+    joined = bench.act(bench.case(two["challenge_id"]), "assign-family", **moved)
+    assert joined.json()["challenge_id"] == one["challenge_id"]
+    # Nobody touched the first case itself, but it now holds another source.
+    refused = bench.verify(one)
+    assert refusal(refused) == (409, "challenge_changed")
+    assert refused.json()["detail"]["version"] == joined.json()["version"]
+    # The reply that was lost still comes back, though that case is part of another now.
+    assert bench.act(two, "verify", **kept).json() == first
+    assert bench.act({**two, "version": first["version"]}, "assign-family", **moved).json() == joined.json()
+
+
 def test_a_missing_source_blocks(bench, dataset, monkeypatch):  # noqa: F811
     page = (BACKEND / "tests/fixtures/p09" / P09[SQUASH]["input_path"]).read_text()
     dataset(registered_case("squash", page, source_family="family-conflict-c"))
@@ -826,6 +844,7 @@ def test_export_is_cleaned_as_a_bundle(bench):
     case = bench.verified(bench.only(), {"title": "Oats", "ingredients": [], "steps": []})
     shown = bench.preview(case)
     assert secret not in json.dumps(shown) and "ann@example.org" not in json.dumps(shown)
+    assert hashlib.sha256(page.encode()).hexdigest() not in json.dumps(shown)
     assert {(item["path"], *item["categories"]) for item in shown["removals"]} == {
         ("input.text", "email", "token"), ("verification.verified_by", "username")}
     assert all(item["id"] == case["challenge_id"] for item in shown["removals"])

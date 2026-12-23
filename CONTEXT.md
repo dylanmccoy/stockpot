@@ -214,6 +214,16 @@ The cases of one imported evaluation bundle, kept apart from every other case. T
 screen calls them imported cases.
 _Avoid_: dataset (that is a registered one), manifest
 
+**Challenge case**:
+A result worth a second look, such as a disputed or unfamiliar one, with all evidence
+of the same input from the same source family. A person verifies or rejects it.
+_Avoid_: candidate (that is one saved line of unknown wording), defect
+
+**Source family**:
+The sources that copy each other, under one name. It starts as the web address, page
+or recipe a case came from, and a household can assign another.
+_Avoid_: recipe family, group
+
 **Qualification**:
 A saved judgment of whether repeated runs support reviewing one model against another.
 It is advice and changes no model.
