@@ -108,11 +108,13 @@ export type MealWarning = {
   text?: string;
   path?: string[];
 };
-type PlannedLine = {
+export type PlannedLine = {
   id: string;
   ingredient_id: string;
   food: string;
   display: string;
+  /** What else the plan says about the line, such as “Additional 40 g for dusting”. */
+  details?: string[];
   estimated: boolean;
   included: boolean;
   scale_factor: string;

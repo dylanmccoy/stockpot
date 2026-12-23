@@ -6,7 +6,8 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
+import { refuse, serve } from "./fakeServer";
 import type { Totals } from "./mealApi";
 import {
   batchOf,
@@ -24,9 +25,25 @@ import { MealReference } from "./MealReference";
 
 const names = { a: "dish 1: Steak", b: "dish 2: Mash", c: "dish 3: Sauce" };
 
-function read(plan: Totals, called: Record<string, string> = names) {
+let format: string;
+beforeEach(() => {
+  format = "engineering";
+  serve({ "GET /preferences/recipe-view": () => ({ version: 0, format }) });
+});
+const inFormat = (name: string) =>
+  waitFor(() =>
+    expect(screen.getByRole("button", { name })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    ),
+  );
+
+/** Reads a dinner in Engineering, or in what `format` names. */
+async function read(plan: Totals, called: Record<string, string> = names) {
   render(
     <MealReference
+      title="Dinner"
+      unsaved=""
       result={previewOf(plan)}
       names={called}
       problems={[]}
@@ -34,6 +51,7 @@ function read(plan: Totals, called: Record<string, string> = names) {
       onRetry={() => undefined}
     />,
   );
+  await inFormat(format === "engineering" ? "Engineering" : "Traditional");
   return userEvent.setup();
 }
 const row = (text: string | RegExp) =>
@@ -45,8 +63,8 @@ const showStock = (user: ReturnType<typeof userEvent.setup>) =>
 
 const meal = { a: "dish 1: Lasagna" };
 
-test("a simple dish opens unified", () => {
-  read(
+test("a simple dish opens unified", async () => {
+  await read(
     planOf([dishOf("a", recipeOf("Steak", { beef: "200 g beef" }, ["Sear"]))]),
   );
   expect(screen.getAllByRole("table")).toHaveLength(1);
@@ -55,7 +73,7 @@ test("a simple dish opens unified", () => {
 });
 
 test("linked lasagna opens by component and collapses each one", async () => {
-  const user = read(planOf([lasagna()]), meal);
+  const user = await read(planOf([lasagna()]), meal);
   const groups = within(screen.getByRole("group", { name: "Linked recipes" }));
   expect(groups.getAllByRole("button").map((b) => b.textContent)).toEqual([
     "Ragù (1)",
@@ -79,8 +97,8 @@ test("linked lasagna opens by component and collapses each one", async () => {
   expect(card("Simmer (Ragù for dish 1: Lasagna)")).toBeVisible();
 });
 
-test("a shared batch shows each portion at the action that takes it", () => {
-  read(planOf([lasagna()]), meal);
+test("a shared batch shows each portion at the action that takes it", async () => {
+  await read(planOf([lasagna()]), meal);
   const whisk = card("Whisk sauce (Béchamel for dish 1: Lasagna)");
   expect(whisk).toHaveTextContent("· 60 g");
   expect(card("Bake (dish 1: Lasagna)")).toHaveTextContent("· 40 g");
@@ -89,7 +107,7 @@ test("a shared batch shows each portion at the action that takes it", () => {
 });
 
 test("tracing cheese opens the collapsed béchamel", async () => {
-  const user = read(planOf([lasagna()]), meal);
+  const user = await read(planOf([lasagna()]), meal);
   const sauce = () => button("Béchamel (1)");
   await user.click(sauce());
   await user.click(button(/^Trace 50 g parmesan/));
@@ -149,7 +167,7 @@ const twice = () => {
 const pair = { a: "dish 1: Carbonara", b: "dish 2: Carbonara" };
 
 test("two dishes with [A] keep their own endpoints and names", async () => {
-  const user = read(twice(), pair);
+  const user = await read(twice(), pair);
   await user.click(button("[A] to Emulsify (dish 2: Carbonara)"));
   const end = button("[A] from Boil (dish 2: Carbonara)");
   await waitFor(() => expect(end).toHaveFocus());
@@ -196,10 +214,13 @@ test("a divided line names its dish at every control", async () => {
     top.inputs.push({ ...half });
     return document;
   };
-  const user = read(planOf([dishOf("a", cheesy()), dishOf("b", cheesy())]), {
-    a: "dish 1: Bake",
-    b: "dish 2: Bake",
-  });
+  const user = await read(
+    planOf([dishOf("a", cheesy()), dishOf("b", cheesy())]),
+    {
+      a: "dish 1: Bake",
+      b: "dish 2: Bake",
+    },
+  );
   expect(
     within(card("Top (dish 2: Bake)")).getByRole("button", {
       name: "[C] from 50 g parmesan (dish 2: Bake)",
@@ -218,8 +239,8 @@ test("a divided line names its dish at every control", async () => {
   }
 });
 
-test("each reserve reads at its own scale", () => {
-  read(twice(), pair);
+test("each reserve reads at its own scale", async () => {
+  await read(twice(), pair);
   for (const [name, amount] of [
     ["dish 1: Carbonara", "150 ml"],
     ["dish 2: Carbonara", "300 ml"],
@@ -236,8 +257,8 @@ const buttered = (title: string, value: string, step: string) =>
 const plain = (title: string, value: string) =>
   recipeOf(title, { butter: value + " g butter" }, ["Melt", "Stir"], [], false);
 
-test("the serving point names each dish and invents nothing", () => {
-  read(
+test("the serving point names each dish and invents nothing", async () => {
+  await read(
     planOf([
       dishOf("a", buttered("Steak", "10", "Sear")),
       dishOf("b", plain("Mash", "10")),
@@ -252,8 +273,8 @@ test("the serving point names each dish and invents nothing", () => {
   expect(within(serving).queryByRole("group")).toBeNull();
 });
 
-test("a plain dish keeps its prose and shows its scaled amounts", () => {
-  read(
+test("a plain dish keeps its prose and shows its scaled amounts", async () => {
+  await read(
     planOf([
       dishOf("a", buttered("Steak", "10", "Sear")),
       dishOf("b", plain("Mash", "10"), "4"),
@@ -273,7 +294,7 @@ test("a plain dish keeps its prose and shows its scaled amounts", () => {
 });
 
 test("groups and the continuous table switch both ways", async () => {
-  const user = read(
+  const user = await read(
     planOf([
       dishOf("a", buttered("Steak", "10", "Sear")),
       dishOf("b", buttered("Mash", "20", "Boil")),
@@ -326,7 +347,7 @@ const dinner = () =>
 const availability = () => screen.getByRole("region", { name: "Availability" });
 
 test("the butter shortfall is shared by its dishes", async () => {
-  const user = read(dinner());
+  const user = await read(dinner());
   await showStock(user);
   expect(availability()).toHaveTextContent("Butter · Short 30 g");
   expect(
@@ -348,7 +369,7 @@ test("the butter shortfall is shared by its dishes", async () => {
 });
 
 test("availability starts off and leaves nothing behind", async () => {
-  const user = read(dinner());
+  const user = await read(dinner());
   const before = document.body.innerHTML;
   expect(document.body).not.toHaveTextContent(/Sufficient|Short|Missing/);
   await showStock(user);
@@ -420,7 +441,7 @@ test.each([
 ] as const)(
   "each stock status has one word: %s %j",
   async (status, over, said) => {
-    const user = read(oneLine(status, over as never));
+    const user = await read(oneLine(status, over as never));
     await showStock(user);
     const words = row(/^10 g butter/).querySelectorAll(".reading-stock");
     expect([...words].map((w) => w.textContent)).toEqual([
@@ -459,7 +480,7 @@ test("a line whose satisfying food went to another dish is short, not missing", 
       },
     );
   const mash = () => row(/^50 g butter .*dish 2: Mash/);
-  let user = read(
+  let user = await read(
     plan({ food_id: "food:unsalted", stock_detail: [{ value: "50" }] }),
   );
   await showStock(user);
@@ -467,7 +488,9 @@ test("a line whose satisfying food went to another dish is short, not missing", 
   expect(mash()).not.toHaveTextContent("Missing");
   cleanup();
   // A food that would not do for this line makes no difference to it.
-  user = read(plan({ food_id: "food:oil", stock_detail: [{ value: "50" }] }));
+  user = await read(
+    plan({ food_id: "food:oil", stock_detail: [{ value: "50" }] }),
+  );
   await showStock(user);
   expect(mash()).toHaveTextContent("Missing · 50 g not covered");
 });
@@ -492,11 +515,11 @@ test("a line pinned to one food goes by that food alone", async () => {
     });
   };
   const mash = () => row(/^50 g butter .*dish 2: Mash/);
-  let user = read(pinned());
+  let user = await read(pinned());
   await showStock(user);
   expect(mash()).toHaveTextContent("Missing · 50 g not covered");
   cleanup();
-  user = read(pinned({ stock_detail: [{ value: "50" }] }));
+  user = await read(pinned({ stock_detail: [{ value: "50" }] }));
   await showStock(user);
   expect(mash()).toHaveTextContent("Short · 50 g not covered");
 });
@@ -508,7 +531,7 @@ test("a line with alternatives names the food its state is about", async () => {
   const [line] = plan.dishes[0].requirements!;
   line.explicit = true;
   line.choices.push({ id: "c-oil", food: "olive oil" });
-  const user = read(plan);
+  const user = await read(plan);
   await showStock(user);
   expect(row(/^10 g butter/)).toHaveTextContent("butter: Missing");
 });
@@ -526,7 +549,7 @@ test("a line that was only partly read never reads as covered in full", async ()
       text: "10 g butter, plus some for greasing",
     },
   ];
-  const user = read(plan);
+  const user = await read(plan);
   await showStock(user);
   expect(row(/^10 g butter/)).toHaveTextContent(
     "Sufficient for the part that was read",
@@ -539,7 +562,7 @@ test("a line left out has no state, and one nobody read is not counted", async (
   });
   dish.requirements[0].included = false;
   dish.document.ingredients.push({ id: "herbs", text: "Some herbs" });
-  const user = read(
+  const user = await read(
     planOf([dish], {
       rows: [rowOf("a", "butter", "omitted", { included: false })],
     }),
@@ -551,7 +574,7 @@ test("a line left out has no state, and one nobody read is not counted", async (
 
 test("a line in cups keeps cups beside stock in grams", async () => {
   const document = recipeOf("Cake", { flour: "2 cups flour" }, ["Mix"]);
-  const user = read(
+  const user = await read(
     planOf([dishOf("a", document)], {
       rows: [
         rowOf("a", "flour", "short", { stock_detail: [{ value: "100" }] }),
@@ -579,7 +602,7 @@ test("a line in cups keeps cups beside stock in grams", async () => {
 
 test("doubt never reads as a definite shortage", async () => {
   const doubt = { shortfall: "30", shortfall_min: "0", status: "unknown" };
-  const user = read(
+  const user = await read(
     planOf(
       [
         dishOf("a", buttered("Steak", "40", "Sear")),
@@ -620,13 +643,13 @@ test("a need is missing only when every line of it is", async () => {
   const plan = dinner();
   plan.rows = plan.rows.map((r) => ({ ...r, status: "out", stock_detail: [] }));
   plan.needs[0].shortfall = plan.needs[0].shortfall_min = "130";
-  const user = read(plan);
+  const user = await read(plan);
   await showStock(user);
   expect(availability()).toHaveTextContent("Butter · Missing 130 g");
 });
 
 test("a collapsed group keeps its stock states", async () => {
-  const user = read(dinner());
+  const user = await read(dinner());
   await showStock(user);
   await user.click(button("dish 3: Sauce (1)"));
   expect(row(/dish 3: Sauce \(1 ingredients\)/)).toHaveTextContent(
@@ -642,7 +665,7 @@ test("a portion made here has no stock state", async () => {
     { needed: "40", bought: "40" },
     { label: "Topping" },
   );
-  const user = read(plan, meal);
+  const user = await read(plan, meal);
   expect(card("Bake (dish 1: Lasagna)")).toHaveTextContent(
     /Topping: 40 g to buy(?! ·)/,
   );
@@ -686,7 +709,7 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
     cleanup();
     return read(plan);
   };
-  show(
+  await show(
     linking(
       linkOf(["sauce"], null, lost, { ...named, flags: ["changed"] }),
       [],
@@ -698,7 +721,7 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
   );
   expect(toss).not.toHaveTextContent("50 g");
 
-  show(
+  await show(
     linking(linkOf(["sauce"], "b", lost, named), [
       batchOf("b", sauce(), [["sauce"]], "50", "1", {
         problem: "scale_conflict",
@@ -718,7 +741,7 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
   const waiting = batchOf("b", sauce(), [["sauce"]], "100", "2", {
     inputs: [{ requirement_id: "r-tomato", pending: "custom_scale" } as never],
   });
-  show(
+  await show(
     linking(linkOf(["sauce"], "b", { needed: "100", made: "100" }, named), [
       waiting,
     ]),
@@ -728,7 +751,7 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
   expect(tomato).toHaveTextContent("amount unknown · Stew");
   expect(tomato).not.toHaveTextContent("400 g");
 
-  show(
+  await show(
     linking(linkOf(["sauce"], null, lost), [], {
       expansion: { complete: false, problem: "too_many_paths" },
     }),
@@ -738,8 +761,8 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
   );
 });
 
-test("a linked recipe without a graph keeps its prose", () => {
-  read(
+test("a linked recipe without a graph keeps its prose", async () => {
+  await read(
     linking(
       linkOf(["sauce"], "b", { needed: "50", made: "50" }, { label: "Sauce" }),
       [batchOf("b", sauce(false), [["sauce"]], "50")],
@@ -756,11 +779,15 @@ test("a linked recipe without a graph keeps its prose", () => {
   );
 });
 
-test("nothing is drawn while a preview is missing, refused or not ready", () => {
-  const show = (props: Partial<Parameters<typeof MealReference>[0]>) => {
+test("nothing is drawn while a preview is missing, refused or not ready", async () => {
+  const show = (
+    props: Partial<Omit<Parameters<typeof MealReference>[0], "title">>,
+  ) => {
     cleanup();
     render(
       <MealReference
+        title="Dinner"
+        unsaved=""
         result={null}
         names={names}
         problems={[]}
@@ -771,8 +798,10 @@ test("nothing is drawn while a preview is missing, refused or not ready", () => 
     );
     expect(screen.queryByRole("table")).toBeNull();
   };
+  // Print says that it waits, just above.
+  const said = () => screen.getAllByRole("status").slice(-1)[0];
   show({});
-  expect(screen.getByRole("status")).toHaveTextContent("Working out the meal");
+  expect(said()).toHaveTextContent("Working out the meal");
   show({ error: "No.", result: previewOf(dinner()) });
   expect(screen.getByRole("alert")).toHaveTextContent("No.");
   expect(button("Try again")).toBeVisible();
@@ -780,7 +809,483 @@ test("nothing is drawn while a preview is missing, refused or not ready", () => 
     result: previewOf(null),
     problems: ["dish 1: Steak needs replacing"],
   });
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "dish 1: Steak needs replacing",
+  expect(said()).toHaveTextContent("dish 1: Steak needs replacing");
+});
+
+/** Two dishes of one recipe, and one that links to two others. */
+const feast = () => planOf([lasagna(), dishOf("b", carbonara(), "2")]);
+const feastNames = { a: "dish 1: Lasagna", b: "dish 2: Carbonara" };
+const pressed = (name: string) => button(name).getAttribute("aria-pressed");
+
+test("a round trip keeps layout, trace, collapsed groups, grouping and availability", async () => {
+  const user = await read(feast(), feastNames);
+  await user.click(button("Vertical"));
+  await user.click(button("dish 1: Lasagna (5)"));
+  await user.click(button(/^Trace 200 g pasta .*Carbonara\)$/));
+  await showStock(user);
+  await user.click(button("Traditional"));
+  expect(screen.queryByRole("group", { name: "Layout" })).toBeNull();
+  expect(availability()).toBeVisible();
+  // It clears a trace only where the reader can see one.
+  await user.keyboard("{Escape}");
+  await user.click(button("Engineering"));
+  expect(pressed("Vertical")).toBe("true");
+  expect(screen.getByRole("region", { name: "Vertical phases" })).toBeVisible();
+  expect(button("dish 1: Lasagna (5)")).toHaveAttribute(
+    "aria-expanded",
+    "false",
   );
+  expect(screen.getByText(/^Tracing 200 g pasta/)).toBeVisible();
+  expect(pressed("Show availability")).toBe("true");
+
+  await user.click(button("Table"));
+  await user.click(button("Auto"));
+  await user.click(button("Table"));
+  await user.click(button("Group dishes"));
+  await user.click(button("Traditional"));
+  await user.click(button("Engineering"));
+  expect(pressed("Table")).toBe("true");
+  expect(pressed("Group dishes")).toBe("false");
+  await user.click(button("Group dishes"));
+  expect(button("dish 1: Lasagna (5)")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
+test("a meal opens in the default format, or in Traditional without one", async () => {
+  format = "traditional";
+  let user = await read(dinner());
+  expect(screen.queryByRole("table")).toBeNull();
+  await user.click(button("Engineering"));
+  expect(screen.getByRole("table")).toBeVisible();
+  cleanup();
+
+  serve({ "GET /preferences/recipe-view": () => refuse(503) });
+  user = await read(dinner());
+  expect(
+    await screen.findByText(/default format could not load/),
+  ).toBeVisible();
+  expect(pressed("Traditional")).toBe("true");
+  await user.click(button("Engineering"));
+  expect(screen.getByRole("table")).toBeVisible();
+  expect(screen.queryByText(/could not load/)).toBeNull();
+});
+
+const written = (owner: string) => card("Written recipe: " + owner);
+
+test("Traditional shows each dish and batch once with all its prose", async () => {
+  format = "traditional";
+  await read(planOf([lasagna(), dishOf("b", carbonara())]), feastNames);
+  const parts = screen.getAllByRole("article");
+  expect(parts.map((part) => within(part).getAllByRole("heading")[0])).toEqual(
+    [
+      "Ragù for dish 1: Lasagna",
+      "Béchamel for dish 1: Lasagna",
+      "Grated cheese for dish 1: Lasagna",
+      "Fresh pasta for dish 1: Lasagna",
+      "dish 1: Lasagna",
+      "dish 2: Carbonara",
+    ].map((name) => screen.getByRole("heading", { name })),
+  );
+  const pasta = written("Fresh pasta for dish 1: Lasagna");
+  for (const text of ["100 g flour", "Knead with care.", "Roll with care."])
+    expect(within(pasta).getByText(text)).toBeVisible();
+  // A step without an action is part of the method too.
+  expect(written("dish 2: Carbonara")).toHaveTextContent("Warm the bowls.");
+  expect(document.body).not.toHaveTextContent("no complete diagram");
+});
+
+/** A plain dish at 4×: planned butter, parsley left out, and salt that nobody read. */
+function buttery() {
+  const document = recipeOf(
+    "Mash",
+    { butter: "10 g butter", parsley: "5 g parsley", cream: "20 g cream" },
+    ["Melt the butter", "Scatter the parsley", "Serve"],
+    [],
+    false,
+  );
+  const mash = dishOf("b", document, "4");
+  mash.requirements[1].included = false;
+  return mash;
+}
+const lines = (part: HTMLElement) =>
+  within(part)
+    .getAllByRole("listitem")
+    .map((item) => item.textContent);
+
+test("Traditional tells scaled, omitted and reserved amounts at lines and steps", async () => {
+  format = "traditional";
+  const reserved = twice();
+  await read(planOf([reserved.dishes[1], buttery()]), {
+    b: "dish 1: Carbonara",
+  });
+  cleanup();
+  await read(planOf([{ ...buttery(), dish_id: "a" }, reserved.dishes[1]]), {
+    a: "dish 1: Mash",
+    b: "dish 2: Carbonara",
+  });
+  expect(lines(written("dish 1: Mash"))).toEqual([
+    "10 g butterPlan: 40 g butter",
+    "5 g parsleyPlan: Omitted",
+    "20 g creamPlan: 80 g cream",
+    "Melt the butter with care.Plan: “10 g butter”, in total for this recipe: 40 g butter",
+    "Scatter the parsley with care.Plan: Omit parsley, “5 g parsley”",
+    "Serve with care.",
+  ]);
+  const [, boil, emulsify] = lines(written("dish 2: Carbonara"));
+  expect(boil).toContain("[A] Pasta water · 300 ml to Emulsify");
+  expect(emulsify).toContain("[A] Pasta water · 300 ml from Boil");
+});
+
+const AS_WRITTEN =
+  "Steps are as the author wrote them. Their amounts leave out your plan's changes, even where no note says so.";
+const total = (line: string, amount: string) =>
+  `“${line}”, in total for this recipe: ${amount}`;
+/**
+ * What the plan says under one step at 4×, with each line's food beside its text. Lines
+ * without a food are those nobody read.
+ */
+async function notesOf(
+  step: string,
+  foods: Array<[text: string, food?: string]>,
+  change: (plan: ReturnType<typeof dishOf>) => void = () => undefined,
+) {
+  cleanup();
+  format = "traditional";
+  const document = recipeOf(
+    "Mash",
+    Object.fromEntries(foods.map(([text], i) => ["l" + i, text])),
+    ["Cook"],
+    [],
+    false,
+  );
+  document.steps[0].text = step;
+  const dish = dishOf("b", document, "4");
+  dish.requirements = dish.requirements.flatMap((req, i) => {
+    const food = foods[i][1];
+    return food
+      ? [{ ...req, food, choices: [{ ...req.choices[0], food }] }]
+      : [];
+  });
+  change(dish);
+  await read(planOf([dish]), { b: "dish 1: Mash" });
+  const [told] = lines(written("dish 1: Mash")).slice(-1);
+  expect(told!.startsWith(step)).toBe(true);
+  return told!.slice(step.length).split("Plan: ").slice(1);
+}
+
+test("a step note speaks only for the line it quotes", async () => {
+  expect(
+    await notesOf("Heat the oil.", [
+      ["30 ml oil", "oil"],
+      ["200 ml boiling water plus 20 ml more"],
+    ]),
+  ).toEqual([total("30 ml oil", "120 ml oil")]);
+  expect(
+    await notesOf("Add the salt.", [
+      ["5 g salt", "salt"],
+      ["10 g unsalted butter", "unsalted butter"],
+    ]),
+  ).toEqual([total("5 g salt", "20 g salt")]);
+  // What a line takes beside its own amount is part of its total.
+  expect(
+    await notesOf("Melt the butter.", [["10 g butter", "butter"]], (dish) => {
+      dish.requirements[0].details = ["Additional 8 g for greasing"];
+    }),
+  ).toEqual([total("10 g butter", "40 g butter, plus 8 g for greasing")]);
+  // The food that stock settled on, for a step that names the author's.
+  expect(
+    await notesOf("Melt the butter.", [["10 g butter", "butter"]], (dish) => {
+      dish.requirements[0].food = "margarine";
+    }),
+  ).toEqual([total("10 g butter", "40 g margarine")]);
+  expect(await notesOf("Season.", [["10 g butter", "butter"]])).toEqual([]);
+});
+
+test("every line of a food is noted", async () => {
+  expect(
+    await notesOf("Rub in the butter.", [
+      ["50 g cold butter", "cold butter"],
+      ["10 g butter", "butter"],
+      ["20 g Butter", "Butter"],
+      ["10 g butter", "butter"],
+    ]),
+  ).toEqual([
+    total("50 g cold butter", "200 g cold butter"),
+    total("10 g butter", "40 g butter"),
+    total("20 g Butter", "80 g Butter"),
+    total("10 g butter", "40 g butter"),
+  ]);
+  // The author keeps the second line at 5 g whatever the scale.
+  expect(
+    await notesOf(
+      "Melt the butter.",
+      [
+        ["10 g butter", "butter"],
+        ["5 g butter", "butter"],
+      ],
+      (dish) => {
+        Object.assign(dish.requirements[1], {
+          display: "5 g",
+          scale_factor: "1",
+        });
+      },
+    ),
+  ).toEqual([total("10 g butter", "40 g butter"), "“5 g butter”: as written"]);
+  // Two foods in one line are told apart, and a taste does not scale.
+  expect(
+    await notesOf(
+      "Season with salt and pepper.",
+      [
+        ["1 g salt and pepper", "salt"],
+        ["1 g pepper", "pepper"],
+      ],
+      ({ requirements: [salt, pepper] }) => {
+        Object.assign(pepper, {
+          ingredient_id: salt.ingredient_id,
+          display: "to taste",
+        });
+      },
+    ),
+  ).toEqual(["salt in " + total("1 g salt and pepper", "4 g salt")]);
+});
+
+test("a line without an amount or only partly read claims no more than is known", async () => {
+  const salt = "Salt to taste, plus 1 tsp for the pasta water";
+  const taste =
+    (over: object, unresolved: string[] = []) =>
+    ({ requirements, document }: ReturnType<typeof dishOf>) => {
+      Object.assign(requirements[0], { display: "to taste" }, over);
+      document.ingredients[0].interpretation!.unresolved = unresolved;
+    };
+  const line = () => lines(written("dish 1: Mash"))[0];
+  const cases: Array<[text: string, Parameters<typeof taste>, said: string]> = [
+    [
+      salt,
+      [{ details: ["Additional 4 tsp for the pasta water"] }],
+      "to taste salt, plus 4 tsp for the pasta water",
+    ],
+    // The parser leaves out what it cannot read, so nobody scaled it.
+    [
+      salt,
+      [{}, ["plus 1 tsp for the pasta water"]],
+      "to taste salt, “plus 1 tsp for the pasta water” is not scaled",
+    ],
+    [
+      "10 g salt, plus 1 tbsp for the crust",
+      [{ display: "40 g" }, ["plus 1 tbsp for the crust"]],
+      "40 g salt, “plus 1 tbsp for the crust” is not scaled",
+    ],
+    [
+      "10 g salt, and 1 tbsp for the crust",
+      [{ display: "40 g" }, ["and 1 tbsp for the crust"]],
+      "40 g salt",
+    ],
+  ];
+  for (const [text, change, said] of cases) {
+    const unresolved = change[1];
+    expect(
+      await notesOf("Add the salt.", [[text, "salt"]], taste(...change)),
+    ).toEqual([
+      unresolved?.length
+        ? total(text, said).replace(":", " as far as the line was read:")
+        : total(text, said),
+    ]);
+    expect(line()!.replace(" (partial interpretation)", "")).toBe(
+      text + "Plan: " + said,
+    );
+  }
+  expect(
+    await notesOf("Add the salt.", [["1 pinch of salt", "salt"]], taste({})),
+  ).toEqual([]);
+  expect(line()).toBe("1 pinch of salt");
+});
+
+test("a scaled recipe says that its steps are as written, whatever its lines", async () => {
+  const document = recipeOf(
+    "Lasagna",
+    {},
+    ["Layer"],
+    [{ id: "ragu", label: "Ragù", recipe_id: "ragu", into: "Layer" }],
+  );
+  document.steps[0].text = "Spread 300 g ragù in the dish.";
+  const assembled = (scale: string) => planOf([dishOf("b", document, scale)]);
+  let user = await read(assembled("2"), { b: "dish 1: Lasagna" });
+  expect(card("Layer (dish 1: Lasagna)")).toHaveTextContent(AS_WRITTEN);
+  await user.click(button("Traditional"));
+  expect(written("dish 1: Lasagna")).toHaveTextContent(AS_WRITTEN);
+  cleanup();
+  await read(assembled("1"), { b: "dish 1: Lasagna" });
+  expect(card("Layer (dish 1: Lasagna)")).not.toHaveTextContent(AS_WRITTEN);
+
+  // The author keeps the only line at one amount.
+  await notesOf("Melt the butter.", [["5 g butter", "butter"]], (dish) => {
+    Object.assign(dish.requirements[0], { display: "5 g", scale_factor: "1" });
+  });
+  expect(written("dish 1: Mash")).toHaveTextContent(AS_WRITTEN);
+
+  // Neither a batch made as written nor one that was not worked out says it.
+  for (const [scale, over] of [
+    ["1", {}],
+    ["2", { problem: "scale_conflict", requirements: undefined }],
+  ] as const) {
+    cleanup();
+    user = await read(
+      linking(linkOf(["sauce"], "b", { needed: "100", made: "100" }), [
+        batchOf("b", sauce(), [["sauce"]], "100", scale, over),
+      ]),
+    );
+    await user.click(button("Traditional"));
+    expect(written("Red sauce for dish 1: Steak")).not.toHaveTextContent(
+      AS_WRITTEN,
+    );
+  }
+});
+
+test("a step finds a food by its last word, singular or plural", async () => {
+  expect(
+    await notesOf("Beat 1 egg into 50 g flour.", [
+      ["2 g eggs", "eggs"],
+      ["100 g plain flour", "plain flour"],
+      ["10 g cherry tomatoes", "cherry tomatoes"],
+    ]),
+  ).toEqual([
+    total("2 g eggs", "8 g eggs"),
+    total("100 g plain flour", "400 g plain flour"),
+  ]);
+  for (const [step, food] of [
+    ["Grate 1 potato.", "potatoes"],
+    ["Crush the berries.", "berry"],
+    ["Stone the olives.", "green olive, pitted"],
+    ["Chop an anchovy.", "anchovies"],
+  ])
+    expect(await notesOf(step, [["1 g x", food]])).toHaveLength(1);
+  for (const [step, food] of [
+    ["Boil the water.", "oil"],
+    ["Peel the eggplant.", "egg"],
+    ["Grind the peppercorns.", "corn"],
+    ["Follow stage 1.", "spice 1"],
+  ])
+    expect(await notesOf(step, [["1 g x", food]])).toEqual([]);
+});
+
+test("a changed recipe says that its steps are as written, and one that waits gives no amount", async () => {
+  format = "traditional";
+  const batch = batchOf("b", sauce(), [["sauce"]], "100", "2", {
+    inputs: [{ requirement_id: "r-tomato", pending: "custom_scale" } as never],
+  });
+  batch.document.steps[0].text = "Stew the tomatoes.";
+  batch.document.steps.push({ id: "loose", text: "Rest." });
+  const user = await read(
+    linking(
+      linkOf(
+        ["sauce"],
+        "b",
+        { needed: "100", made: "100" },
+        { label: "Sauce" },
+      ),
+      [batch],
+    ),
+  );
+  const said = "Plan: “200 g tomato” waits for you to confirm its amount";
+  const red = written("Red sauce for dish 1: Steak");
+  expect(red).toHaveTextContent(said);
+  expect(red).toHaveTextContent(AS_WRITTEN);
+  // The pasta is made as written, so nothing needs saying.
+  expect(written("dish 1: Steak")).not.toHaveTextContent(AS_WRITTEN);
+  expect(document.body).not.toHaveTextContent("400 g");
+  await user.click(button("Engineering"));
+  const stew = card("Stew (Red sauce for dish 1: Steak)");
+  expect(stew).toHaveTextContent(said);
+  expect(stew).toHaveTextContent(AS_WRITTEN);
+  expect(card("Toss (dish 1: Steak)")).not.toHaveTextContent(AS_WRITTEN);
+  expect(
+    screen.getByRole("region", { name: "Steps without actions" }),
+  ).toHaveTextContent(AS_WRITTEN);
+});
+
+test("a linked portion reads the same at both ends in Traditional", async () => {
+  format = "traditional";
+  await read(planOf([lasagna()]), meal);
+  const cheese = written("Grated cheese for dish 1: Lasagna");
+  expect(cheese).toHaveTextContent(
+    "60 g to Béchamel for dish 1: Lasagna, as its Cheese · for Whisk sauce",
+  );
+  expect(cheese).toHaveTextContent(
+    "40 g to dish 1: Lasagna, as its Topping · for Bake",
+  );
+  expect(written("Béchamel for dish 1: Lasagna")).toHaveTextContent(
+    "Cheese: 60 g from Grated cheese for dish 1: Lasagna · for Whisk sauce",
+  );
+  expect(written("dish 1: Lasagna")).toHaveTextContent(
+    "Topping: 40 g from Grated cheese for dish 1: Lasagna · for Bake",
+  );
+});
+
+test("a batch problem says why in both formats", async () => {
+  const user = await read(
+    linking(
+      linkOf(
+        ["sauce"],
+        "b",
+        { needed: "50", unresolved: "50" },
+        { label: "Sauce" },
+      ),
+      [
+        batchOf("b", sauce(), [["sauce"]], "50", "1", {
+          problem: "scale_conflict",
+          requirements: undefined,
+        }),
+      ],
+    ),
+  );
+  for (const name of ["Engineering", "Traditional"]) {
+    await user.click(button(name));
+    expect(written("Red sauce for dish 1: Steak")).toHaveTextContent(
+      "Not worked out. The recipe's fixed amounts exceed this batch size. Amounts are as the recipe writes them, not what to use here.",
+    );
+    expect(document.body).toHaveTextContent(
+      "Sauce: not worked out. The recipe's fixed amounts exceed this batch size.",
+    );
+  }
+});
+
+test("two dishes of one recipe share no control name in either format", async () => {
+  const user = await read(twice(), pair);
+  await showStock(user);
+  for (const name of ["Engineering", "Traditional"]) {
+    await user.click(button(name));
+    const found = [
+      ...document.querySelectorAll("button, summary, select, [role=article]"),
+    ].map(
+      (control) =>
+        control.getAttribute("aria-label") ??
+        (control as HTMLSelectElement).labels?.[0]?.textContent ??
+        control.textContent!,
+    );
+    expect(found.every(Boolean)).toBe(true);
+    expect(new Set(found).size).toBe(found.length);
+  }
+});
+
+test("a reserve of a line that waits shows no authored amount", async () => {
+  format = "traditional";
+  const document = recipeOf("Mash", { cream: "100 g cream" }, ["Warm", "Stir"]);
+  const [warm, stir] = document.engineering!.actions;
+  warm.inputs = [{ ...warm.inputs[0], quantity: "60", reference: "A" }];
+  stir.inputs = [
+    ...stir.inputs,
+    { ...warm.inputs[0], quantity: "40", reference: "A" },
+  ];
+  const mash = dishOf("a", document, "2");
+  mash.engineering_inputs = mash.engineering_inputs!.map((input) => ({
+    ...input,
+    resolved_quantity: null,
+  }));
+  const user = await read(planOf([mash]), { a: "dish 1: Mash" });
+  for (const name of ["Traditional", "Engineering"]) {
+    await user.click(button(name));
+    expect(screen.queryByText(/80 g|40 g|120 g/)).toBeNull();
+  }
 });

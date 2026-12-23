@@ -35,6 +35,8 @@ let meals: SavedMeal[];
 let sent: Array<{ path: string; method: string; body: any }>;
 let receipts: Record<string, SavedMeal>;
 let loseReply: boolean;
+/** The format this reader opens recipes in. */
+let usual: string;
 /** What the server works out for a ready meal. */
 let totals: (body: any) => any;
 let startCooking: (body: any) => any;
@@ -175,6 +177,7 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
         })),
     };
   if (path === "/groceries?kind=meal") return { grocery_lists: [] };
+  if (path === "/preferences/recipe-view") return { version: 0, format: usual };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
   if (path === "/meals/preview") {
     const review = reviewed(body.multiplier, body.dishes);
@@ -292,6 +295,7 @@ beforeEach(() => {
   sent = [];
   receipts = {};
   loseReply = false;
+  usual = "engineering";
   keepsIds = false;
   totals = () => worked();
   startCooking = () => ({ id: "cooking" });
@@ -2309,3 +2313,178 @@ test.each(["the plan", "its stock"])(
     expect(props.onCook).not.toHaveBeenCalled();
   },
 );
+
+const inKitchen = (view: ReturnType<typeof mount>, on = true) =>
+  view.rerender(<MealEditor {...view.props} kitchen={on} />);
+
+test("kitchen view says that the plan is unsaved", async () => {
+  totals = drawnDinner;
+  const view = await openDinner();
+  await click(view, "Read the meal");
+  await screen.findByRole("table");
+  inKitchen(view);
+  expect(screen.getByRole("heading", { name: "Steak dinner" })).toBeVisible();
+  expect(screen.queryByText(/^Not saved/)).toBeNull();
+  inKitchen(view, false);
+  await view.user.type(screen.getByLabelText("Factor for dish 2: Mash"), "0");
+  await screen.findByText(/dish 2: Mash · 3×/);
+  inKitchen(view);
+  expect(
+    screen.getByText("Not saved to the household · unsaved changes."),
+  ).toBeVisible();
+});
+
+test("a refused preview in kitchen view says why and keeps the draft", async () => {
+  totals = drawnDinner;
+  const view = await openDinner();
+  await view.user.type(screen.getByLabelText("Meal multiplier"), "0");
+  const refusePreview = (error: Error) =>
+    request.mockImplementation((async (path: string, m?: string, b?: any) => {
+      if (path === "/meals/preview") throw error;
+      return fake(path, m, b);
+    }) as typeof request);
+  refusePreview(new RequestError("Too busy.", 503));
+  await click(view, "Read the meal");
+  inKitchen(view);
+  expect(await within(reading()).findByRole("alert")).toHaveTextContent(
+    "Too busy.",
+  );
+
+  meals = meals.map((m) => ({ ...m, version: 2, name: "Sunday" }));
+  refusePreview(
+    new RequestError("This meal changed.", 409, {
+      code: "meal_changed",
+      version: 2,
+    }),
+  );
+  await click(view, "Try again");
+  expect(
+    await screen.findByText(/Exit kitchen view to choose a version/),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Keep my draft" })).toBeNull();
+
+  inKitchen(view, false);
+  expect(
+    screen.getByRole("region", { name: "Saved version" }),
+  ).toHaveTextContent("Sunday");
+  expect(screen.getByLabelText("Meal multiplier")).toHaveValue("20");
+  request.mockImplementation(fake);
+  await click(view, "Keep my draft");
+  inKitchen(view);
+  if (screen.queryByRole("button", { name: "Try again" }))
+    await click(view, "Try again");
+  expect(await screen.findByRole("table")).toBeVisible();
+});
+
+test("reading, kitchen view and print unlock neither Shopping nor Start", async () => {
+  totals = drawnDinner;
+  const view = await openDinner();
+  await click(view, "Read the meal");
+  await screen.findByRole("table");
+  await click(view, "Traditional");
+  inKitchen(view);
+  act(() => void window.dispatchEvent(new Event("beforeprint")));
+  expect(document.querySelector("[data-print-sheet]")).toHaveTextContent(
+    "Steak dinner",
+  );
+  act(() => void window.dispatchEvent(new Event("afterprint")));
+  inKitchen(view, false);
+  expect(startButton()).toBeDisabled();
+  expect(startButton()).toHaveAccessibleDescription(
+    "Show the totals before you start.",
+  );
+  const shop = screen.getByRole("button", { name: "Create grocery list" });
+  expect(shop).toBeDisabled();
+  expect(shop).toHaveAccessibleDescription(/^Show totals first/);
+});
+
+test("a kept draft starts on the first press, unless stock changed", async () => {
+  const view = await openDinner();
+  await view.user.type(screen.getByLabelText("Meal name"), " tonight");
+  await showTotals(view.user);
+  // As the server does: the version first, then what was reviewed.
+  startCooking = (body) => {
+    const code =
+      body.version !== meals[0].version
+        ? "meal_changed"
+        : body.preview_digest !== digest
+          ? "preview_changed"
+          : null;
+    if (code) throw new RequestError("It changed.", 409, { code });
+    return { id: "cooking" };
+  };
+  const saveElsewhere = async () => {
+    meals = meals.map((m) => ({ ...m, version: m.version + 1 }));
+    await click(view, "Save meal");
+    await click(view, "Keep my draft");
+  };
+  await saveElsewhere();
+  digest = "counted again";
+  await view.user.click(startButton());
+  expect(await screen.findByText(/^Cooking did not start/)).toBeVisible();
+  expect(view.props.onCook).not.toHaveBeenCalled();
+  await waitFor(() => expect(startButton()).toBeEnabled());
+
+  await saveElsewhere();
+  await view.user.click(startButton());
+  await waitFor(() => expect(view.props.onCook).toHaveBeenCalledTimes(1));
+  expect(starts().map((s) => s.body.version)).toEqual([2, 3]);
+  expect(starts()[1].body.preview_digest).toBe("counted again");
+  expect(starts()[1].body.dishes).toEqual(starts()[0].body.dishes);
+});
+
+test("a start that nobody confirmed is found again after keeping the draft", async () => {
+  const view = await openDinner();
+  await showTotals(view.user);
+  let lost = true;
+  startCooking = () => {
+    if (!lost) return { id: "cooking" };
+    lost = false;
+    throw new TypeError("Failed to fetch");
+  };
+  await view.user.click(startButton());
+  await screen.findByText(/cooking may have started/);
+  meals = meals.map((m) => ({ ...m, version: 2 }));
+  await view.user.type(screen.getByLabelText("Meal name"), "!");
+  await click(view, "Save meal");
+  await click(view, "Keep my draft");
+  expect(screen.getByText(/It will not start twice/)).toBeVisible();
+  await view.user.click(startButton());
+  await waitFor(() => expect(view.props.onCook).toHaveBeenCalledTimes(1));
+  expect(starts()).toHaveLength(2);
+  expect(starts()[1].body).toEqual(starts()[0].body);
+});
+
+test("a late preview or default format reaches no other meal, account or choice", async () => {
+  totals = drawnDinner;
+  const view = await openDinner();
+  const format = (name: string) =>
+    screen.getByRole("button", { name }).getAttribute("aria-pressed");
+  let release = holdNext("/preferences/recipe-view");
+  await click(view, "Read the meal");
+  await click(view, "Traditional");
+  await release();
+  expect(format("Traditional")).toBe("true");
+
+  // Closed and opened again, the first answer belongs to nobody.
+  await click(view, "Read the meal");
+  release = holdNext("/preferences/recipe-view");
+  await click(view, "Read the meal");
+  await click(view, "All meals");
+  usual = "traditional";
+  await click(view, "New meal");
+  await pick(view, "steak");
+  request.mockImplementation(fake);
+  await click(view, "Read the meal");
+  await release();
+  expect(format("Traditional")).toBe("true");
+
+  await click(view, "Read the meal");
+  usual = "engineering";
+  release = holdNext("/preferences/recipe-view");
+  await click(view, "Read the meal");
+  sessionStorage.setItem("platform-token", "bob");
+  await release();
+  expect(format("Traditional")).toBe("true");
+  expect(view.signOut).not.toHaveBeenCalled();
+});

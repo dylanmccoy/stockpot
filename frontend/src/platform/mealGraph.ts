@@ -5,8 +5,8 @@ import { traceIngredient, type Selection } from "./diagram";
 import type { PlanNote, ReadingScope, ScaledInput } from "./EngineeringTable";
 import type { PlannedBatch, PlannedDish, Totals } from "./mealApi";
 import { batchProblem, type PlanUse } from "./PlanBatches";
-import { planNotes } from "./planNotes";
-import { readable } from "./readableAmount";
+import { planNotes, stepNotes, WAITING } from "./planNotes";
+import { readable, typedAmount } from "./readableAmount";
 
 /** What stock or a shop supplies for a linked use, or why nobody can say. */
 export type Portion = { text: string; bought?: boolean };
@@ -21,12 +21,18 @@ export type Part = {
   owner: string;
   document: Document;
   notes: Map<string, PlanNote[]>;
+  /** What the plan changes in the foods its steps name, by step. */
+  stepNotes: Map<string, string[]>;
+  /** Its server amounts, or null as its author wrote it. One that waits for the cook has none. */
+  scaled: ScaledInput[] | null;
   /** Whether its actions are in the diagram. Otherwise its prose is shown beside it. */
   drawn: boolean;
   /** Why its amounts could not be worked out. */
   problem: string | null;
   /** The linked portions it takes, in words, for a part shown as prose. */
   uses: Portion[];
+  /** Where a batch goes, in words. */
+  gives: Portion[];
 };
 
 export type CombinedMeal = {
@@ -51,7 +57,6 @@ export const idIn = (key: string, id: string) => key + "/" + id;
 const added = (...ids: string[]) => ["+", ...ids].join("/");
 
 const SERVING = added("serving");
-const WAITING = "waits for you to confirm its amount";
 export const amount = (value: string, unit: string) =>
   readable(value, unit) + (unit === "unit" ? "" : " " + unit);
 
@@ -84,8 +89,8 @@ function partsOf(plan: Totals, names: Record<string, string>): Part[] {
             requirements,
             engineering_inputs,
           });
-      for (const id of waitingLines(batch))
-        notes.set(id, [{ text: WAITING, factor: "1" }]);
+      const waiting = waitingLines(batch);
+      for (const id of waiting) notes.set(id, [{ text: WAITING, factor: "1" }]);
       return {
         key: partKey(dish, batch),
         dish,
@@ -94,9 +99,26 @@ function partsOf(plan: Totals, names: Record<string, string>): Part[] {
         owner: batch ? `${title} for ${name}` : name,
         document,
         notes,
+        // A batch that was not worked out says so for all its amounts.
+        stepNotes: problem
+          ? new Map()
+          : stepNotes({
+              document,
+              requirements,
+              notes,
+              waiting,
+              scale: (batch ?? dish).scale ?? "1",
+            }),
+        scaled: problem
+          ? null
+          : (engineering_inputs ?? []).map((input) => ({
+              ...input,
+              ...(waiting.has(input.source_id) && { resolved_quantity: null }),
+            })),
         drawn: !problem && !!graph?.complete && graph.actions.length > 0,
         problem,
         uses: [],
+        gives: [],
       };
     };
     // A recipe is read after what it takes, so its row merges sit beside theirs.
@@ -150,6 +172,7 @@ export function combineMeal(
   const notes: CombinedMeal["notes"] = new Map();
   const owners = new Map<string, string>();
   const scales = new Map<string, string>();
+  const adjusted = new Map<string, string[]>();
   const points = new Set<string>();
   const portions: CombinedMeal["portions"] = new Map();
   const groupOf = new Map<string, string>();
@@ -159,7 +182,6 @@ export function combineMeal(
     if (!part.drawn) continue;
     const at = (id: string) => idIn(part.key, id);
     const graph = part.document.engineering!;
-    const waiting = waitingLines(part.batch);
     const scale = (part.batch ?? part.dish).scale ?? "1";
     for (const line of part.document.ingredients) {
       if (!line.id) continue;
@@ -174,6 +196,8 @@ export function combineMeal(
       if (!step.id) continue;
       steps.push({ ...step, id: at(step.id) });
       owners.set(at(step.id), part.owner);
+      const said = part.stepNotes.get(step.id);
+      if (said) adjusted.set(at(step.id), said);
     }
     for (const total of graph.totals)
       totals.push({ ...total, ingredient_id: at(total.ingredient_id) });
@@ -196,13 +220,11 @@ export function combineMeal(
         }),
       });
     }
-    const { engineering_inputs = [] } = part.batch ?? part.dish;
-    for (const input of engineering_inputs)
+    for (const input of part.scaled ?? [])
       scaled.push({
         ...input,
         action_id: at(input.action_id),
         source_id: at(input.source_id),
-        ...(waiting.has(input.source_id) && { resolved_quantity: null }),
       });
   }
 
@@ -321,12 +343,17 @@ export function combineMeal(
       const batch = parts.find(
         (part) => part.dish === dish && part.batch?.batch_id === use.batch_id,
       );
-      return [{ use, supply, parent, to, batch }];
+      // Prose names the step, since nothing else ties the portion to it.
+      const step = parent.document.engineering?.actions.find(
+        (a) => a.id === written,
+      )?.label;
+      return [{ use, supply, parent, to, batch, step }];
     }),
   );
 
-  for (const { use, supply, parent, to, batch } of uses) {
+  for (const { use, supply, parent, to, batch, step } of uses) {
     const told: Portion[] = [];
+    const at = step ? " · for " + step : "";
     if (supply.stored !== "0")
       told.push({
         text:
@@ -343,10 +370,16 @@ export function combineMeal(
         text: `${use.label}: not worked out. ${unresolved(use, batch?.batch ?? undefined)}.`,
       });
     if (to) told.forEach((portion) => say(to, portion));
-    parent.uses.push(...told);
+    parent.uses.push(
+      ...told.map((portion) => ({ ...portion, text: portion.text + at })),
+    );
     if (supply.made === "0" || !batch?.batch) continue;
+    const made = amount(supply.made, supply.unit);
     parent.uses.push({
-      text: `${use.label}: ${amount(supply.made, supply.unit)} from ${batch.owner}`,
+      text: `${use.label}: ${made} from ${batch.owner}${at}`,
+    });
+    batch.gives.push({
+      text: `${made} to ${parent.owner}, as its ${use.label}${at}`,
     });
     const from = ends.get(batch.key);
     if (!to || !from) continue;
@@ -364,8 +397,33 @@ export function combineMeal(
   for (const part of parts) {
     const { batch } = part;
     const last = ends.get(part.key)?.slice(-1)[0];
-    if (last && batch?.extra && batch.extra !== "0")
-      say(last, { text: `Planned extra: ${amount(batch.extra, batch.unit)}` });
+    if (batch?.extra && batch.extra !== "0") {
+      const extra = {
+        text: `Planned extra: ${amount(batch.extra, batch.unit)}`,
+      };
+      if (last) say(last, extra);
+      part.gives.push(extra);
+    }
+    // Nothing below a batch or meal that was not worked out says what it takes.
+    for (const c of part.document.components ?? []) {
+      const known = part.dish.uses?.some((use) =>
+        (batch?.paths ?? [[]]).some(
+          (path) => [...path, c.id].join("/") === use.path.join("/"),
+        ),
+      );
+      if (known) continue;
+      const portion = {
+        text:
+          `${c.label}: not worked out.` +
+          (c.amount
+            ? ` As written it takes ${typedAmount(c.amount)} ${c.unit}.`
+            : ""),
+      };
+      part.uses.push(portion);
+      if (!part.drawn) continue;
+      const action = c.action_id && idIn(part.key, c.action_id);
+      say(action && actions.has(action) ? action : endOf(part), portion);
+    }
   }
   if (serve) {
     point(SERVING, "Serving point");
@@ -398,7 +456,7 @@ export function combineMeal(
     },
     scaled,
     notes,
-    scope: { owners, scales, points },
+    scope: { owners, scales, points, stepNotes: adjusted },
     portions,
     parts,
     groupOf,

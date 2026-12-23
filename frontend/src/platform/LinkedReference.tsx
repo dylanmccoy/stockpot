@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Recipe } from "./api";
 import type { MealPreview, PreviewBody } from "./mealApi";
-import { MealDiagram, type MealReading } from "./MealReference";
+import { MealView, type MealReading } from "./MealReference";
 import type { ComponentChoice, PlanBatch } from "./PlanBatches";
 import type { CookPlanView } from "./RecipeFormat";
 import { planAsDish } from "./StartCooking";
@@ -153,11 +153,12 @@ export function LinkedReference({
       {!shown ? (
         children
       ) : answer?.result?.plan ? (
-        <MealDiagram
+        <MealView
           plan={answer.result.plan}
           names={{ [DISH]: recipe.document.title }}
           reading={reading}
           serve={false}
+          format="engineering"
         />
       ) : !answer ? (
         <p role="status">Working out the linked recipes…</p>
