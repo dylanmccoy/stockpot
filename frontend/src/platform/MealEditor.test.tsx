@@ -1946,3 +1946,59 @@ test("a start refused for linked recipes names them", async () => {
     "Dish 2: Mash. A linked recipe needs review before cooking. Review Gravy.",
   );
 });
+
+test("a linked use that was not worked out still shows its scaled amount", async () => {
+  const pesto = {
+    path: ["p"],
+    label: "Pesto",
+    title: null,
+    revision_id: null,
+    output_id: null,
+    amount: "100",
+    unit: "g",
+    demand: null,
+    demand_unit: null,
+    separate: false,
+    flags: ["unlinked"],
+    reviewed: null,
+    current: null,
+    batch_id: null,
+  };
+  const supply = {
+    unit: "g",
+    needed: "200",
+    stored: "0",
+    bought: "0",
+    made: "0",
+    unresolved: "200",
+    held: "0",
+    sourcing: "make",
+    stock_amount: null,
+    coverage: "unknown",
+    review: [],
+    food: null,
+    recorded: [],
+  };
+  totals = () =>
+    worked({
+      dishes: [
+        {
+          dish_id: "b",
+          recipe_id: "mash",
+          revision_id: "mash-1",
+          adjustments: [],
+          requirements: [],
+          uses: [{ ...pesto, supply }],
+          batches: [],
+        },
+      ],
+      needs: [],
+    });
+  const view = await openDinner();
+  await click(view, "Show totals");
+  expect(
+    await screen.findByRole("region", {
+      name: "Linked recipes in dish 2: Mash",
+    }),
+  ).toHaveTextContent("Pesto in dish 2: Mash · Needs 200 g");
+});

@@ -213,11 +213,14 @@ def test_a_use_without_a_recipe_can_start(platform):
     client = platform.register()
     dinner = recipe(client, "pasta", {"title": "Pasta", "components": [
         {"label": "Pesto", "amount": "100", "unit": "g"}]})
-    started = cook_session(client, [dish_of(dinner, id="pasta")])
+    started = cook_session(client, [dish_of(dinner, "2", id="pasta")])
     snapshot = opened(client, started["id"])["snapshot"]
     warning, = snapshot["warnings"]
     assert (warning["code"], warning["flags"]) == ("not_expanded", ["unlinked"])
     assert [scope["scope_id"] for scope in snapshot["scopes"]] == ["pasta"]
+    # The screen reads the scaled amount here, since nothing worked out a demand.
+    pesto, = snapshot["dishes"][0]["uses"]
+    assert (pesto["demand"], pesto["supply"]["needed"], pesto["supply"]["unit"]) == (None, "200", "g")
 
 
 def test_a_plan_with_an_unlinked_use_saves(platform):

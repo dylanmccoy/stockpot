@@ -5,9 +5,9 @@ import type { CheckKind, Part } from "./cookSessionApi";
 import { traceIngredient, type Selection } from "./diagram";
 import { EngineeringTable, LineTags } from "./EngineeringTable";
 import type { MealWarning } from "./mealApi";
-import type { PlanUse } from "./PlanBatches";
+import { amountNeeded, type PlanUse } from "./PlanBatches";
 import { planNotes } from "./planNotes";
-import { readable, readableAdjustment, typedAmount } from "./readableAmount";
+import { readable, readableAdjustment } from "./readableAmount";
 import { useNarrowLayout } from "./RecipeFormat";
 import { VerticalStages } from "./VerticalStages";
 
@@ -29,12 +29,7 @@ function UseLine({ use }: { use: PlanUse }) {
   const noMethod = use.flags.includes("unlinked");
   return (
     <li>
-      <strong>{use.title ?? use.label}</strong> ·{" "}
-      {use.demand
-        ? amount(use.demand, use.demand_unit ?? use.unit)
-        : supply && supply.needed !== "0"
-          ? amount(supply.needed, supply.unit)
-          : typedAmount(use.amount) + " " + use.unit + " as written"}
+      <strong>{use.title ?? use.label}</strong> · {amountNeeded(use)}
       {!!from.length && " · " + from.join(", ")}
       {noMethod ? (
         <p className="cook-flag">
