@@ -83,7 +83,7 @@ test("a reload and a second device in another zone show the same schedule", asyn
     .check();
   await expect(plan(page)).toContainText(/Start at 2:45\sPM/);
   // Not 11:30 alone: the panel also says when the schedule was saved, on the real clock.
-  await expect(plan(page)).not.toContainText(/Start at [^.]*11:30/);
+  await expect(plan(page)).not.toContainText(/11:30\sPM to/);
   await other.context().close();
 });
 

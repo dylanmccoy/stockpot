@@ -94,6 +94,7 @@ A key press does not wait for a disabled button, so it is lost and the test fail
 
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
 before the first tap or click. Late replies move the page, and the tap lands on another control.
+The comment on the function lists the few loads that it cannot see.
 
 In browser tests import `test` from [./fixtures](../../frontend/platform-e2e/fixtures.ts)
 and request `{ signedInPage: page }`. To set a phone viewport before registration,
