@@ -24,7 +24,7 @@ from tests.platform_fixtures import platform
 
 RUNS = "/api/evaluation-runs"
 P09 = {"manifest_id": "p09", "baseline": "platform_cards"}
-P09_SHA = "b00b2cc3a2bcb1eb9b13ae22f003afedefac641c6d5a7adc2ce4954fcd10fc25"
+P09_SHA = "e9a080b43938fd58d9f4019c7932cae779b6f441f182a52277ef000538e28f8e"
 ELIGIBLE = ["rep_grouped_bread", "rep_jsonld_soup", "chal_temp_conflict", "chal_plain_unstructured",
             "reg_nested_howto"]
 EXCLUDED = [("excl_unreviewed", "unreviewed"), ("excl_accepted_not_verified", "accepted_not_verified"),

@@ -22,6 +22,7 @@
         "reason": "Checked visible headings, duplicate salt lines, and ordered steps against saved HTML."
       },
       "provenance": "Synthetic fixture authored for P09 replay",
+      "license": "Synthetic fixture written for Stockpot. No third-party content.",
       "expected": {
         "title": "Country Bread",
         "ingredients": [
@@ -54,6 +55,7 @@
         "reason": "Verified JSON-LD and visible card agree."
       },
       "provenance": "Synthetic fixture authored for P09 replay",
+      "license": "Synthetic fixture written for Stockpot. No third-party content.",
       "expected": {
         "title": "Simple Lentil Soup",
         "ingredients": [
@@ -81,6 +83,7 @@
       "correction_origin": null,
       "verification": null,
       "provenance": "Synthetic unreviewed candidate; must be excluded from authoritative scoring",
+      "license": "Synthetic fixture written for Stockpot. No third-party content.",
       "expected": {
         "title": "Country Bread",
         "ingredients": [],
@@ -100,6 +103,7 @@
       "correction_origin": "source_correction",
       "verification": null,
       "provenance": "Synthetic accepted-only example; acceptance alone must never enter authoritative scoring",
+      "license": "Synthetic fixture written for Stockpot. No third-party content.",
       "expected": {
         "title": "Simple Lentil Soup",
         "ingredients": [{"text": "1 cup red lentils", "group": null}],
@@ -119,6 +123,7 @@
       "correction_origin": "household_preference",
       "verification": null,
       "provenance": "Synthetic household substitution; cannot be promoted to source-verified gold label",
+      "license": "Synthetic fixture written for Stockpot. No third-party content.",
       "expected": {
         "title": "Simple Lentil Soup (low sodium)",
         "ingredients": [
@@ -146,6 +151,7 @@
         "reason": "Visible source specifies 350 degrees while JSON-LD says 375 degrees; expected reflects visible wording."
       },
       "provenance": "Synthetic challenge fixture for conflicting numbers",
+      "license": "Synthetic fixture written for Stockpot. No third-party content.",
       "expected": {
         "title": "Roast Squash",
         "ingredients": [
@@ -176,6 +182,7 @@
         "reason": "Verified visible HTML card without JSON-LD."
       },
       "provenance": "Synthetic challenge fixture with no structured metadata",
+      "license": "Synthetic fixture written for Stockpot. No third-party content.",
       "expected": {
         "title": "Skillet Toast",
         "ingredients": [
@@ -206,6 +213,7 @@
         "reason": "Verified nested HowToSection step groups and duplicate eggs."
       },
       "provenance": "Synthetic regression fixture for nested HowToSection",
+      "license": "Synthetic fixture written for Stockpot. No third-party content.",
       "expected": {
         "title": "Herb Custard",
         "ingredients": [
@@ -237,6 +245,7 @@
         "reason": "Sealed held-out evaluation fixture."
       },
       "provenance": "Synthetic sealed held-out fixture",
+      "license": "Synthetic fixture written for Stockpot. No third-party content.",
       "expected": {
         "title": "Sealed Garlic Pasta",
         "ingredients": [
