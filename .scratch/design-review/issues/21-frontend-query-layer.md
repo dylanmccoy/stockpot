@@ -1,6 +1,6 @@
 # Frontend query keys, mutation hooks and invalidation in the api layer
 
-Status: ready-for-agent
+Status: wontfix
 Type: task
 Severity: med
 Blocked by: 05
@@ -26,3 +26,7 @@ Parent: ../README.md
 ## Source
 
 Wave-1 frontend-data #1, #2, #8, #9; frontend-UI #4.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Refactors v1 pages that go away with v1.

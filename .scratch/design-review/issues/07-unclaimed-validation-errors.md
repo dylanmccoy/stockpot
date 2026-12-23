@@ -1,6 +1,6 @@
 # Never drop 422 issues; make domain 422s field-shaped
 
-Status: ready-for-agent
+Status: wontfix
 Type: task
 Severity: high
 Blocked by: —
@@ -30,3 +30,7 @@ Parent: ../README.md
 ## Source
 
 Cross-seam B #3, #4; wave-1 backend-http #3 (null checks).
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Fixes v1 forms. The platform answers every invalid request with a message and the fields at fault.

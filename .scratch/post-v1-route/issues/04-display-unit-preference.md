@@ -1,7 +1,7 @@
 # Display-unit conversion: which preference wins?
 
 Type: grilling
-Status: open
+Status: wontfix
 Blocked by: 03
 Parent: ../map.md
 
@@ -39,6 +39,8 @@ Decide:
   If the decision needs a fifth term, add it there.
 
 ## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. The platform keeps written amounts and has its own display preferences.
 
 **2026-09-26 — design review evidence** (`.scratch/design-review/`, cross-seam A #2):
 author unit is dropped after the recipe body; every downstream screen shows

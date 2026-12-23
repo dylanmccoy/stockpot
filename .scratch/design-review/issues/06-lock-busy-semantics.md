@@ -1,6 +1,6 @@
 # Lock contention: stop reads taking the write lock; make "busy" retryable
 
-Status: ready-for-agent
+Status: wontfix — replaced by [H01](../../../docs/platform/tickets/H01.md)
 Type: task
 Severity: high
 Blocked by: 05
@@ -33,3 +33,7 @@ username field. `last_used_at` has no reader.
 ## Source
 
 Wave-1 backend-http #4; cross-seam B #2, C #3.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H01](../../../docs/platform/tickets/H01.md). The rest is not carried over.

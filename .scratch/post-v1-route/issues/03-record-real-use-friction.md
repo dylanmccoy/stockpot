@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: —
+Blocked by: platform go-live ([H03](../../../docs/platform/tickets/H03.md))
 Parent: ../map.md
 
 ## Question
@@ -34,3 +34,10 @@ keep a running note of:
 The friction list, mapped onto the existing `features.md` catalogue where it
 matches. Item 4's answer is what ticket 07 needs. Item 5 is what would
 graduate the map's "whether a fifth track exists" fog.
+
+## Comments
+
+- 2026-12-23: Now about the platform, not v1. Start once the household uses it. Items 1, 4 and 5 stand.
+  Units and food matching (items 2 and 3) were redesigned, so note any amount that reads wrong and any
+  line whose food you keep correcting. A page that fails to import is evidence for P27, and a correction
+  that keeps coming back is evidence for P24.

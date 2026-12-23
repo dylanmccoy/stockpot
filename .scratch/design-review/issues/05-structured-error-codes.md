@@ -1,6 +1,6 @@
 # Machine-readable error codes instead of English `detail` matching
 
-Status: ready-for-agent
+Status: wontfix
 Type: task
 Severity: high
 Blocked by: —
@@ -31,3 +31,7 @@ The FE routes errors by exact `detail` strings, and the two sides disagree:
 ## Source
 
 Wave-1 contract #1, frontend-data (isStockConflict), backend-http #8; cross-seam B #1, #6.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Every platform refusal has a `code` from `refusals.py` or `stale.py`, and the client reads that instead of the message.

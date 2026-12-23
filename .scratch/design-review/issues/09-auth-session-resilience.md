@@ -1,6 +1,6 @@
 # Keep the session on non-401 `/me` failures; move `me` into TanStack Query
 
-Status: ready-for-agent
+Status: wontfix
 Type: task
 Severity: med-high
 Blocked by: —
@@ -32,3 +32,7 @@ cross-tab `storage` sync.
 ## Source
 
 Cross-seam C #2; wave-1 frontend-data (auth outside Query).
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. The platform signs out only on a 401.

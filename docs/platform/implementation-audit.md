@@ -56,6 +56,14 @@ Each ticket has approved acceptance criteria and gets its [Ready check](implemen
 | [P23B3](tickets/P23B3.md) · Training export | Guided | 27 | Reuse reviewed redaction. Provide an eligibility table for local rights, imported claims, sealed families and revocation between preview and export. |
 | [P23B4](tickets/P23B4.md) · Advisory comparison | Glimmer | 25 | Table-test evidence requirements, hard blockers and human review using immutable runs. Verify the active model stays unchanged. |
 
+## Household use
+
+| Ticket | Lead | Checks | Focus for the Ready check and tests |
+| --- | --- | --- | --- |
+| [H01](tickets/H01.md) · Accounts | Expert | 20 | Prove that a join code works once under a race, that no private draft crosses people, and that a late reply never reaches the next person. |
+| [H02](tickets/H02.md) · Real records | Expert | 16 | Kill a migration at every step and show the original file unchanged. Refuse any path that was not given. |
+| [H03](tickets/H03.md) · Deployment | Expert | 18 | Fail an update at every step and show the previous release running on its own copy. Leave v1 untouched. |
+
 ## Release checks
 
 Keep the same candidate and report across all five tickets. Glimmer can gather evidence on the guided rows. Each reviewer checks what the evidence actually proves.
@@ -74,6 +82,7 @@ These are estimates for after the [individual triggers](tickets/README.md#deferr
 
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
+| [H04](tickets/H04.md) · Retire v1 | Guided | 8 | Move the shared parser first and prove equal results. Leave the v1 files on the PC alone. |
 | [P27A](tickets/P27A.md) · Renderer isolation | Expert | 24 | Prove the disposable network boundary, subrequest limits and teardown before enabling rendering. |
 | [P27B](tickets/P27B.md) · Rendered capture | Guided | 20 | Reuse the proven adapter. Check explicit consent, revision binding, quotas and separate inert evidence. |
 | [P30](tickets/P30.md) · Subscription adapter | Expert | 33 | Prove the chosen CLI can enforce account mode, isolation and no paid fallback with a fake executable. This ticket concerns the app itself. |

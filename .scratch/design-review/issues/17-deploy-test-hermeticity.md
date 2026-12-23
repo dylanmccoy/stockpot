@@ -1,6 +1,6 @@
 # Make deploy tests hermetic and test the config the host actually runs
 
-Status: ready-for-agent
+Status: wontfix — replaced by [H03](../../../docs/platform/tickets/H03.md)
 Type: task
 Severity: med
 Blocked by: 02
@@ -25,3 +25,7 @@ Parent: ../README.md
 ## Source
 
 Cross-seam D #3, #5, #6; wave-1 contract (duplicated Playwright servers).
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H03](../../../docs/platform/tickets/H03.md). The rest is not carried over.

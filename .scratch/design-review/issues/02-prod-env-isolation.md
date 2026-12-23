@@ -1,6 +1,6 @@
 # Isolate production config from dev `.env` files
 
-Status: needs-triage
+Status: wontfix — replaced by [H03](../../../docs/platform/tickets/H03.md)
 Type: task
 Severity: high
 Blocked by: —
@@ -41,3 +41,7 @@ Decision needed: separate checkout vs. pinning env.
 ## Source
 
 Cross-seam C #1, D #2. Verified on disk 2026-09-26.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H03](../../../docs/platform/tickets/H03.md). The rest is not carried over.
