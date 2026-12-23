@@ -19,6 +19,7 @@ import {
   type ReviewedDish,
 } from "./mealApi";
 import * as drafts from "./mealDrafts";
+import { DeleteMeal } from "./DeleteMeal";
 import { dinnerName } from "./GroceryMeal";
 import { MealGroceries, MealGroceryLists } from "./MealGroceries";
 import { MealReference } from "./MealReference";
@@ -84,6 +85,7 @@ export function MealEditor({
   onReading?: (key: string | null) => void;
 }) {
   const [meals, setMeals] = useState<MealSummary[]>([]);
+  const [listed, setListed] = useState(false);
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
   const { works, stored, saves } = useSyncExternalStore(
     drafts.subscribe,
@@ -133,6 +135,7 @@ export function MealEditor({
   const askedFor = useRef("");
   const loads = useRef(0);
   const mounted = useRef(true);
+  const heading = useRef<HTMLHeadingElement>(null);
   const token = sessionStorage.getItem("platform-token");
 
   const current = () =>
@@ -153,6 +156,7 @@ export function MealEditor({
     // A list asked for before a save would hide the meal it made.
     if (!saved || !library || turn !== loads.current) return;
     setMeals(saved.meals);
+    setListed(true);
     setRecipes(library.recipes);
   }
   useEffect(() => {
@@ -162,7 +166,7 @@ export function MealEditor({
     };
   }, []);
   const seen = useRef(saves);
-  // Whichever screen sent it, an acknowledged save can change the list.
+  // Whichever screen sent it, an acknowledged save or deletion can change the list.
   useEffect(() => {
     const after = saves !== seen.current;
     // Signing out clears the count. There is no list to load without a sign-in.
@@ -172,7 +176,7 @@ export function MealEditor({
     void load().catch((e) =>
       setError(
         after
-          ? "The meal was saved, but the list could not reload."
+          ? "The change was saved, but the list could not reload."
           : errorText(e),
       ),
     );
@@ -453,6 +457,18 @@ export function MealEditor({
     if (work.base) await open(work.base.id);
   }
 
+  function deleted(id: string, text: string) {
+    if (token !== sessionStorage.getItem("platform-token")) return;
+    const open = drafts.mealDrafts().works.find((w) => w.key === shown.current);
+    drafts.deleted(id);
+    if (!mounted.current) return;
+    setMeals((before) => before.filter((m) => m.id !== id));
+    if (open?.base?.id !== id) return;
+    show();
+    setMessage(text);
+    heading.current?.focus();
+  }
+
   const title = (dish: MealDish) => {
     const state = known[dish.id];
     if (state?.recipe_id === dish.recipe_id)
@@ -502,6 +518,15 @@ export function MealEditor({
   if (fresh && !fresh.ready && !fresh.dishes.some((d) => d.included))
     problems.push("include at least one dish");
 
+  // Someone else can delete a meal that has unsaved work here. Its draft must stay in reach.
+  const unlisted = works.filter(
+    (w) =>
+      listed &&
+      w.base &&
+      drafts.isUnsaved(w) &&
+      !meals.some((m) => m.id === w.base!.id),
+  );
+
   const unsavedText = unsaved
     ? "Not saved to the household" +
       (work && drafts.isDirty(work) ? " · unsaved changes" : "") +
@@ -529,7 +554,9 @@ export function MealEditor({
 
   return (
     <section aria-label="Meals" className="meal-editor">
-      <h2>{kitchen ? mealName : "Meals"}</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        {kitchen ? mealName : "Meals"}
+      </h2>
       <button type="button" hidden={kitchen} onClick={onClose}>
         Back to library
       </button>
@@ -573,6 +600,15 @@ export function MealEditor({
             ) : (
               <p>No saved meals.</p>
             )}
+            {unlisted.map((w) => (
+              <p key={w.key}>
+                “{w.base!.name}” is not in this list, but this tab has unsaved
+                changes to it.{" "}
+                <button type="button" onClick={() => show(w.key)}>
+                  Open draft of {w.base!.name}
+                </button>
+              </p>
+            ))}
             <MealGroceryLists />
           </>
         ) : (
@@ -981,6 +1017,15 @@ export function MealEditor({
                 <button type="button" onClick={() => void perform(discard)}>
                   Discard changes
                 </button>
+              )}
+              {work?.base && (
+                <DeleteMeal
+                  key={`${openKey} ${work.base.version}`}
+                  meal={work.base}
+                  edited={drafts.isUnsaved(work)}
+                  onStale={() => drafts.showNewer(work.key)}
+                  onDeleted={(text) => deleted(work.base!.id, text)}
+                />
               )}
             </div>
           </>

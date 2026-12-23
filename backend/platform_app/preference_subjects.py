@@ -4,6 +4,7 @@ from typing import Literal, get_args
 
 from fastapi import HTTPException
 
+from platform_app import food_redirects
 from platform_app.catalog import visible
 from platform_app.catalog_values import key
 from platform_app.database import one
@@ -73,6 +74,32 @@ def split_subject(capability, subject):
     return food, tuple(rest)
 
 
+def with_food(capability, subject, food_id):
+    """The same subject about another food. Only for a subject that `split_subject` finds a food in."""
+    if capability in ("food.choice", "food.substitution", "stock.tracking"):
+        return food_id
+    prefix, _, parts = subject.partition(":")
+    parts = json.loads(parts)
+    if capability == "display.personal_units":
+        return subject_key(prefix, parts[0], "food", food_id)
+    return subject_key(prefix, food_id if capability == "purchase.size" else "id:" + food_id, *parts[1:])
+
+
+def alike(redirects, capability, subject):
+    """The subject as it is about the living food, then as it was about each food merged into that one."""
+    # Nothing to rename without redirects, so an unreadable subject is still refused where it is checked.
+    food = split_subject(capability, subject)[0] if redirects else None
+    if food is None:
+        return [subject]
+    foods = food_redirects.alike(redirects, food)
+    return [subject] if len(foods) == 1 else [with_food(capability, subject, each) for each in foods]
+
+
+def live(redirects, capability, subject):
+    """The subject about the food that its own food stands for now."""
+    return alike(redirects, capability, subject)[0]
+
+
 def unit_of(capability, subject):
     """The unit a package size is counted in, to show beside its value."""
     _, rest = split_subject(capability, subject)
@@ -82,10 +109,14 @@ def unit_of(capability, subject):
 def validate_subject(connection, household, capability, subject):
     if capability == "food.identity":
         alias, form = parse_subject(subject, "identity", 2)
-        row = one(connection, """SELECT a.id FROM food_aliases a JOIN foods f ON f.id=a.food_id
-            WHERE a.normalized=:n AND f.form=:f AND (a.household_id IS NULL OR a.household_id=:h)
-            AND (f.household_id IS NULL OR f.household_id=:h)""", n=alias, f=form, h=household)
-        if not row:
+        redirects = food_redirects.saved(connection, household)
+        named = execute(connection, """SELECT f.id FROM food_aliases a JOIN foods f ON f.id=a.food_id
+            WHERE a.normalized=:n AND (a.household_id IS NULL OR a.household_id=:h)
+            AND (f.household_id IS NULL OR f.household_id=:h)""", n=alias, h=household).scalars().all()
+        # A name of a merged food was taught under its own form, then under that of each food it became.
+        foods = {food for each in named for food in food_redirects.path(redirects, each)}
+        if not one(connection, "SELECT id FROM foods WHERE form=:f AND id IN (SELECT value FROM json_each(:foods))",
+                   f=form, foods=encode(sorted(foods))):
             raise HTTPException(404, "Approved alias not found in this form")
         return
     if capability == "food.substitution":

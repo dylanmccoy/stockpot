@@ -5,7 +5,9 @@ import type {
   EngineeringAction,
   EngineeringInput,
 } from "./api";
+import { AmountBox } from "./AmountBox";
 import { canMark } from "./connections";
+import { typedAmount } from "./readableAmount";
 
 function ReferenceField({
   label,
@@ -34,6 +36,13 @@ function ReferenceField({
     </label>
   );
 }
+
+/** The unit a share is measured in: its total's, or its result's. */
+const unitIn = (graph: Engineering, { source, source_id }: EngineeringInput) =>
+  source === "ingredient"
+    ? graph.totals.find((t) => t.ingredient_id === source_id)?.unit
+    : graph.actions.flatMap((a) => a.outputs).find((o) => o.id === source_id)
+        ?.unit;
 
 const temp = () => "temp:" + crypto.randomUUID();
 const emptyGraph = (): Engineering => ({
@@ -109,7 +118,7 @@ export function EngineeringEditor({
                 (i.remainder
                   ? " (remainder)"
                   : i.fraction
-                    ? " (" + i.fraction + " of total)"
+                    ? " (" + typedAmount(i.fraction) + " of total)"
                     : ""),
             )
             .join(", "),
@@ -240,22 +249,32 @@ export function EngineeringEditor({
               ))}
             </select>
           </label>
-          {(["quantity", "unit"] as const).map((field) => (
-            <label key={field}>
-              {field}
-              <input
-                value={total[field]}
-                onChange={(e) =>
-                  update({
-                    ...graph,
-                    totals: graph.totals.map((t, n) =>
-                      n === i ? { ...t, [field]: e.target.value } : t,
-                    ),
-                  })
-                }
-              />
-            </label>
-          ))}
+          {(["quantity", "unit"] as const).map((field) => {
+            const edit = (value: string) =>
+              update({
+                ...graph,
+                totals: graph.totals.map((t, n) =>
+                  n === i ? { ...t, [field]: value } : t,
+                ),
+              });
+            return (
+              <label key={field}>
+                {field}
+                {field === "quantity" ? (
+                  <AmountBox
+                    value={total.quantity}
+                    unit={total.unit}
+                    onEdit={edit}
+                  />
+                ) : (
+                  <input
+                    value={total[field]}
+                    onChange={(e) => edit(e.target.value)}
+                  />
+                )}
+              </label>
+            );
+          })}
           <button
             type="button"
             onClick={() => {
@@ -340,17 +359,23 @@ export function EngineeringEditor({
               "passive_minutes",
               "cue",
             ] as const
-          ).map((field) => (
-            <label key={field}>
-              {field.replace(/_/g, " ")}
-              <input
-                value={a[field] ?? ""}
-                onChange={(e) =>
-                  editAction(a.id, { [field]: e.target.value || undefined })
-                }
-              />
-            </label>
-          ))}
+          ).map((field) => {
+            const edit = (value: string) =>
+              editAction(a.id, { [field]: value || undefined });
+            return (
+              <label key={field}>
+                {field.replace(/_/g, " ")}
+                {field.endsWith("_minutes") ? (
+                  <AmountBox value={a[field]} onEdit={edit} />
+                ) : (
+                  <input
+                    value={a[field] ?? ""}
+                    onChange={(e) => edit(e.target.value)}
+                  />
+                )}
+              </label>
+            );
+          })}
           {flag("actions." + a.id + ".active_minutes")}
           {flag("actions." + a.id + ".passive_minutes")}
           <label>
@@ -489,12 +514,13 @@ export function EngineeringEditor({
                   </span>
                   <label>
                     Quantity{" "}
-                    <input
-                      value={input.quantity ?? ""}
+                    <AmountBox
+                      value={input.quantity}
+                      unit={unitIn(graph, input)}
                       disabled={!!input.remainder}
-                      onChange={(e) =>
+                      onEdit={(value) =>
                         change({
-                          quantity: e.target.value || undefined,
+                          quantity: value || undefined,
                           fraction: undefined,
                         })
                       }
@@ -502,12 +528,12 @@ export function EngineeringEditor({
                   </label>
                   <label>
                     Fraction of total{" "}
-                    <input
-                      value={input.fraction ?? ""}
+                    <AmountBox
+                      value={input.fraction}
                       disabled={!!input.remainder}
-                      onChange={(e) =>
+                      onEdit={(value) =>
                         change({
-                          fraction: e.target.value || undefined,
+                          fraction: value || undefined,
                           quantity: undefined,
                         })
                       }
@@ -546,11 +572,9 @@ export function EngineeringEditor({
                   {input.scale_mode === "custom" && (
                     <label>
                       Factor{" "}
-                      <input
-                        value={input.custom_factor ?? ""}
-                        onChange={(e) =>
-                          change({ custom_factor: e.target.value })
-                        }
+                      <AmountBox
+                        value={input.custom_factor}
+                        onEdit={(value) => change({ custom_factor: value })}
                       />
                     </label>
                   )}
@@ -606,23 +630,31 @@ export function EngineeringEditor({
             {a.outputs.map((o, i) => (
               <div key={o.id}>
                 {flag("actions." + a.id + ".outputs." + o.id)}
-                {(["label", "quantity", "unit"] as const).map((field) => (
-                  <label key={field}>
-                    {field}
-                    <input
-                      value={o[field] ?? ""}
-                      onChange={(e) => {
-                        editAction(a.id, {
-                          outputs: a.outputs.map((v, n) =>
-                            n === i
-                              ? { ...v, [field]: e.target.value || undefined }
-                              : v,
-                          ),
-                        });
-                      }}
-                    />
-                  </label>
-                ))}
+                {(["label", "quantity", "unit"] as const).map((field) => {
+                  const edit = (value: string) =>
+                    editAction(a.id, {
+                      outputs: a.outputs.map((v, n) =>
+                        n === i ? { ...v, [field]: value || undefined } : v,
+                      ),
+                    });
+                  return (
+                    <label key={field}>
+                      {field}
+                      {field === "quantity" ? (
+                        <AmountBox
+                          value={o.quantity}
+                          unit={o.unit}
+                          onEdit={edit}
+                        />
+                      ) : (
+                        <input
+                          value={o[field] ?? ""}
+                          onChange={(e) => edit(e.target.value)}
+                        />
+                      )}
+                    </label>
+                  );
+                })}
                 <ReferenceField
                   label="reference"
                   value={o.reference}
@@ -839,8 +871,8 @@ export function EngineeringSummary({ document: doc }: { document: Document }) {
                   {input.remainder
                     ? "(remainder)"
                     : input.fraction
-                      ? input.fraction + " of total"
-                      : (input.quantity ?? "")}
+                      ? typedAmount(input.fraction) + " of total"
+                      : typedAmount(input.quantity ?? "", unitIn(graph, input))}
                 </li>
               ))}
               {a.outputs.map((o) => (
@@ -853,9 +885,9 @@ export function EngineeringSummary({ document: doc }: { document: Document }) {
               a.equipment,
               a.temperature,
               a.active_minutes !== undefined &&
-                "Active " + a.active_minutes + " min",
+                "Active " + typedAmount(a.active_minutes) + " min",
               a.passive_minutes !== undefined &&
-                "Passive " + a.passive_minutes + " min",
+                "Passive " + typedAmount(a.passive_minutes) + " min",
               a.cue,
             ]
               .filter(Boolean)

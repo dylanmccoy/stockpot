@@ -2,9 +2,10 @@ import {
   useEffect,
   useRef,
   useState,
-  type InputHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
 } from "react";
+import { AmountBox } from "./AmountBox";
 import { typedAmount } from "./readableAmount";
 import {
   type ComponentUse,
@@ -47,13 +48,15 @@ export const AMOUNT =
   "[0-9]*[1-9][0-9]*(\\.[0-9]+)?|[0-9]+\\.[0-9]*[1-9][0-9]*|[0-9]*[1-9][0-9]*/[0-9]*[1-9][0-9]*";
 export const yieldText = (output: Pick<RecipeOutput, "yield">) =>
   output.yield
-    ? typedAmount(output.yield.amount) + " " + output.yield.unit
+    ? typedAmount(output.yield.amount, output.yield.unit) +
+      " " +
+      output.yield.unit
     : "yield unknown";
 const temp = () => "temp:" + crypto.randomUUID();
 
-export function AmountInput(props: InputHTMLAttributes<HTMLInputElement>) {
+export function AmountInput(props: ComponentProps<typeof AmountBox>) {
   return (
-    <input
+    <AmountBox
       pattern={AMOUNT}
       title="A number or fraction above zero"
       maxLength={32}
@@ -284,7 +287,8 @@ function FoodPicker({
     let active = true;
     read<Food>("/catalog/foods/" + encodeURIComponent(foodId)).then(
       (food) => {
-        if (active) setKnown(food);
+        // A link to a merged food answers with the one it stands for now.
+        if (active && food) setKnown({ ...food, id: foodId });
       },
       (e) => {
         if (active) setError(errorText(e));
@@ -496,8 +500,9 @@ export function ComponentLinks({
             Yield amount{" "}
             <AmountInput
               required={!!output.yield?.unit}
-              value={output.yield?.amount ?? ""}
-              onChange={(e) => editYield(output.id, "amount", e.target.value)}
+              value={output.yield?.amount}
+              unit={output.yield?.unit}
+              onEdit={(amount) => editYield(output.id, "amount", amount)}
             />
           </label>
           <label>
@@ -549,7 +554,8 @@ export function ComponentLinks({
               <AmountInput
                 required
                 value={use.amount}
-                onChange={(e) => editUse(use.id, { amount: e.target.value })}
+                unit={use.unit}
+                onEdit={(amount) => editUse(use.id, { amount })}
               />
             </label>
             <label>
@@ -642,9 +648,12 @@ export function ComponentLinks({
 
 export function ComponentSummary({
   document: doc,
+  planNote,
   onOpen,
 }: {
   document: Document;
+  /** What the cook's plan makes of a link's amount. */
+  planNote?: (use: ComponentUse) => ReactNode;
   onOpen: (id: string) => void;
 }) {
   const outputs = doc.outputs ?? [];
@@ -670,7 +679,8 @@ export function ComponentSummary({
         return (
           <div key={use.id}>
             <p>
-              {typedAmount(use.amount)} {use.unit} of {use.label}
+              {typedAmount(use.amount, use.unit)} {use.unit} of {use.label}
+              {planNote?.(use)}
             </p>
             {action && <p>Used by {action.label}</p>}
             {state && <LinkReview state={state} />}

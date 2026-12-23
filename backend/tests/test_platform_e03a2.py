@@ -1273,6 +1273,163 @@ def test_exchange_after_preview_blocks_purge(client, app):
     assert client.get(url, headers=auth).status_code == 200
 
 
+def archive(client, auth, recipe):
+    """Archive the recipe and return its head, which an approval may have moved."""
+    head = recipe_now(client, auth, recipe)
+    archived = client.post(f"/api/recipes/{recipe['id']}/archive", headers=auth, json={
+        "operation_id": "archive-" + recipe["id"], "base_revision": head["revision_id"]})
+    assert archived.status_code == 200, archived.text
+    return archived.json()
+
+
+def purge(client, auth, head, shown, key="purge"):
+    return client.post(f"/api/recipes/{head['id']}/purge", headers=auth, json={
+        "operation_id": key, "base_revision": head["revision_id"], "preview_digest": shown["preview_digest"]})
+
+
+def close_exchange(client, auth, recipe, action, purpose):
+    """Finish one exchange, by itself or through its review. Return each keyed request that did it."""
+    if purpose:
+        exchange, review = reviewing(client, auth, recipe, split(), key=action + recipe["id"])
+        url = f"/api/engineering-conversions/{review['id']}/{action}"
+        body = {"operation_id": "close-" + action + recipe["id"], "version": review["version"]}
+    else:
+        exchange = export(client, auth, recipe, "export-" + action + recipe["id"], purpose=None)
+        document = answer(recipe, lambda d: d.pop("engineering"))
+        assert validate(client, auth, exchange, document).json()["valid"] is True
+        url, body = f"/api/prompt-exchanges/{exchange['id']}/{action}", {"operation_id": "close-" + action + recipe["id"]}
+    closed = client.post(url, headers=auth, json=body)
+    assert closed.status_code == 200, closed.text
+    return exchange, (url, body)
+
+
+def places(app, wanted):
+    """Every `table.column` that still holds this text."""
+    with app.state.engine.connect() as db:
+        found = db.exec_driver_sql("""SELECT t.name, c.name FROM sqlite_schema t JOIN pragma_table_info(t.name) c
+            WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite_*'""").all()
+        return {f"{table}.{column}" for table, column in found if db.exec_driver_sql(
+            f'SELECT 1 FROM "{table}" WHERE instr("{column}", ?) LIMIT 1', (wanted,)).first()}
+
+
+@pytest.mark.parametrize("purpose", [None, "engineering"])
+@pytest.mark.parametrize("action,state", [("approve", "approved"), ("reject", "rejected"), ("cancel", "cancelled")])
+def test_finished_exchange_goes_with_its_recipe(client, app, action, state, purpose):
+    """E03A2-G1."""
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    exchange, (url, body) = close_exchange(client, auth, recipe, action, purpose)
+    assert read_exchange(client, auth, exchange)["state"] == state
+    head = archive(client, auth, recipe)
+    shown = purge_preview(client, "/api/recipes/" + recipe["id"], headers=auth)
+    assert shown["finished_prompt_exchange_count"] == 1
+    assert (shown["dependent_prompt_exchanges"], shown["blocked_reason"]) == ([], None)
+
+    removed = purge(client, auth, head, shown)
+    assert (removed.status_code, removed.json()) == (200, {"removed": recipe["id"]}), removed.text
+    after = stored(app)
+    assert after["prompt_exchanges"] == after["conversions"] == after["revisions"] == []
+    assert purge(client, auth, head, shown).json() == removed.json()
+    assert client.post(url, headers=auth, json=body).status_code == 410
+    exported = client.post(f"/api/recipes/{recipe['id']}/prompt-exchanges", headers=auth, json={
+        "operation_id": "export-" + action + recipe["id"], "instructions": "", **({} if purpose is None else {
+            "purpose": purpose, "base_revision": exchange["base_revision"], "preview_digest": exchange["prompt_sha256"]})})
+    assert exported.status_code == 410, exported.text
+    assert client.get("/api/prompt-exchanges/" + exchange["id"], headers=auth).status_code == 404
+    assert stored(app) == after
+
+    for wording in ("Butter sauce", "100 g butter", "Stir in the rest."):
+        assert places(app, wording) == set()
+    with app.state.engine.connect() as db:
+        replies = db.execute(text("SELECT response FROM operations")).scalars().all()
+    named = [reply for reply in replies for identity in (recipe["id"], exchange["id"], head["revision_id"])
+             if identity in reply]
+    assert named == [json.dumps({"removed": recipe["id"]}, separators=(",", ":"))]
+    # The history of who did what keeps IDs only.
+    assert places(app, exchange["id"]) <= {"observations.event_key", "observations.envelope"}
+
+
+def test_open_exchange_still_blocks_beside_finished_ones(client, app):
+    """Only an unfinished exchange blocks. A refused removal deletes none of them."""
+    alice, bob = register(client, "alice"), register(client, "bob")
+    recipe = save(client, alice, butter_document())
+    other = save(client, alice, butter_document(), "other")
+    theirs = save(client, bob, butter_document(), "theirs")
+    for action in ("reject", "cancel", "approve"):
+        close_exchange(client, alice, recipe, action, None)
+    head = recipe_now(client, alice, recipe)
+    exported = export(client, alice, head, "open", purpose=None)
+    validated, _ = answered(client, alice, head, key="answered")
+    kept = [(auth, close_exchange(client, auth, made, "cancel" if auth is alice else "reject", "engineering")[0])
+            for auth, made in ((alice, other), (bob, theirs))]
+    kept.append((bob, export(client, bob, theirs, "theirs-open")))
+    kept = [(auth, read_exchange(client, auth, exchange)) for auth, exchange in kept]
+    archive(client, alice, recipe)
+    url = "/api/recipes/" + recipe["id"]
+
+    for number, exchange in enumerate((exported, validated)):
+        shown = purge_preview(client, url, headers=alice)
+        assert shown["finished_prompt_exchange_count"] == 3 + number
+        assert exchange["id"] in [item["id"] for item in shown["dependent_prompt_exchanges"]]
+        assert {item["state"] for item in shown["dependent_prompt_exchanges"]} <= {"exported", "validated"}
+        before = stored(app)
+        refused = purge(client, alice, head, shown)
+        assert refused.status_code == 409
+        assert refused.json()["detail"]["message"] == "Prompt exchanges still depend on this recipe"
+        assert stored(app) == before
+        assert client.post(f"/api/prompt-exchanges/{exchange['id']}/cancel", headers=alice, json={
+            "operation_id": f"finish-{number}"}).status_code == 200
+        # The preview was read before this one was finished.
+        assert purge(client, alice, head, shown).json()["detail"]["code"] == "preview_changed"
+
+    shown = purge_preview(client, url, headers=alice)
+    assert client.post(url + "/purge/preview", headers=bob, json={
+        "base_revision": head["revision_id"]}).status_code == 404
+    assert purge(client, bob, head, shown).status_code == 404
+    assert purge(client, alice, head, shown).status_code == 200
+    assert [read_exchange(client, auth, exchange) for auth, exchange in kept] == [exchange for _, exchange in kept]
+    assert len(stored(app)["prompt_exchanges"]) == len(kept)
+
+
+def test_held_exchange_blocks_through_its_draft(client, app):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    exchange, review = reviewing(client, auth, recipe, split())
+    head = archive(client, auth, recipe)
+    url = "/api/recipes/" + recipe["id"]
+    shown = purge_preview(client, url, headers=auth)
+    assert shown["dependent_prompt_exchanges"] == [{"id": exchange["id"], "state": "validated"}]
+    assert shown["blocked_reason"] == "Finish or cancel the conversion draft before permanent removal"
+    before = stored(app)
+    assert purge(client, auth, head, shown).json()["detail"]["message"] == shown["blocked_reason"]
+    assert stored(app) == before
+    assert decide(client, auth, review, "cancel").status_code == 200
+    assert purge(client, auth, head, purge_preview(client, url, headers=auth)).status_code == 200
+
+
+def test_removed_exchange_stays_gone_after_restart_and_restore(tmp_path):
+    path, restored = tmp_path / "platform.sqlite", tmp_path / "restored.sqlite"
+    with fixtures.installation(path) as instance:
+        client = instance.register()
+        recipe, other = save(client, {}, butter_document()), save(client, {}, butter_document(), "other")
+        gone, _ = close_exchange(client, {}, recipe, "approve", None)
+        kept, _ = close_exchange(client, {}, other, "cancel", None)
+        kept = read_exchange(client, {}, kept)
+        head = archive(client, {}, recipe)
+        shown = purge_preview(client, "/api/recipes/" + recipe["id"])
+        assert purge(client, {}, head, shown).status_code == 200
+
+    def check(file):
+        with fixtures.installation(file) as instance:
+            client = instance.login()
+            assert client.get("/api/prompt-exchanges/" + gone["id"]).status_code == 404
+            assert read_exchange(client, {}, kept) == kept
+            assert purge(client, {}, head, shown).json() == {"removed": recipe["id"]}
+    check(path)
+    fixtures.restore_backup(path, restored)
+    check(restored)
+
+
 def test_unlinked_uses_are_named(client):
     """A62 and A87."""
     auth = register(client)

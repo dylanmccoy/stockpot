@@ -10,11 +10,12 @@ from typing import Any
 from fastapi import HTTPException
 
 from platform_app.catalog_values import key
-from platform_app.measurement_evidence import choice_conversion, list_evidence
+from platform_app.catalog import live_relations
+from platform_app.measurement_evidence import choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import execute
 from platform_app.plan_lines import scale_choice
-from platform_app import draw_down, preferences, stock
+from platform_app import draw_down, food_redirects, preferences, stock
 
 # A named unit stays opaque until a food-specific conversion establishes it.
 opaque_unit = stock.opaque_unit
@@ -124,18 +125,21 @@ def planned_amount(choice, convention, evidence, context=""):
     return key(amount.get("unit") or "") or unit, bounds(amount), bool(amount.get("approximate"))
 
 
-def snapshot(c, household):
+def snapshot(c, household, redirects):
+    """Each food by every ID it has, the foods that satisfy it, and its balances.
+
+    The ID of a food that was merged into another finds that one. The other two list foods in use only.
+    """
     foods = {r["id"]: dict(r) for r in execute(c, """SELECT * FROM foods
         WHERE household_id IS NULL OR household_id=:h""", h=household).mappings()}
+    foods.update({retired: foods[food_redirects.resolve(redirects, retired)] for retired in redirects})
     relations = defaultdict(list)
-    for row in execute(c, """SELECT source_id,target_id FROM food_relations WHERE kind='satisfies'
-            AND (household_id IS NULL OR household_id=:h) ORDER BY source_id""", h=household).mappings():
-        if row["source_id"] in foods and row["target_id"] in foods:
+    for row in sorted(live_relations(c, household, redirects), key=lambda row: row["source_id"]):
+        if row["kind"] == "satisfies" and row["source_id"] in foods and row["target_id"] in foods:
             relations[row["target_id"]].append(row["source_id"])
     balances = defaultdict(list)
-    for row in execute(c, "SELECT * FROM stock_balances WHERE household_id=:h ORDER BY food_id,unit,state,basis",
-                       h=household).mappings():
-        balances[row["food_id"]].append(dict(row))
+    for row in stock.balances(c, household, redirects=redirects):
+        balances[row["food_id"]].append(row)
     return foods, relations, balances
 
 
@@ -170,6 +174,7 @@ def balance_measure(row, choice):
 def candidates(choice, food_id, foods, relations, balances, modes, convention, evidence, connection, household, context="", tracking=None):
     if not food_id or food_id not in foods:
         return [{"food_id": None, "food": choice["food"], "status": "unresolved", "estimated": False}]
+    food_id = foods[food_id]["id"]
     ids = [food_id]
     # Only direct, approved satisfaction is automatic. Substitutions require a plan choice.
     if not (choice.get("satisfaction") or choice.get("substitution") or choice.get("package")
@@ -519,7 +524,8 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
     """What each line of one part could use, for `allocate`."""
     # These are read-only request-local dependencies, passed explicitly to the resolver.
     convention = part.document.get("convention") or "us_customary"
-    requirements = {r["id"]: r for line in part.document.get("ingredients", [])
+    document = food_redirects.live_document(tracking.redirects, part.document)
+    requirements = {r["id"]: r for line in document.get("ingredients", [])
                     for r in (line.get("interpretation") or {}).get("requirements", [])}
     for req in part.plan["requirements"]:
         selected = req["selection"]
@@ -530,7 +536,7 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
         preference = None
         if not selected["explicit"] and len(choices) == 1 and not choices[0].get("substitution"):
             preference = food_preferences.get(choices[0].get("food_id"))
-        pinned = selected.get("stock_food_id")
+        pinned = selected.get("stock_food_id") and food_redirects.resolve(tracking.redirects, selected["stock_food_id"])
         favourite = preference["value"] if preference else None
         all_options, eligible, options = [], [], []
         for ch in choices:
@@ -572,12 +578,12 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
     `reserved` is what linked uses already take from each balance, and `purchases`
     are the prepared portions the plan buys. Returns each part's chosen alternatives and one check.
     """
-    foods, relations, balances = snapshot(c, actor["household_id"])
-    modes = {}
     tracking = stock.tracking_preferences(c, actor["household_id"])
+    foods, relations, balances = snapshot(c, actor["household_id"], tracking.redirects)
+    modes = {}
     food_preferences = preferences.read(c, actor, "food.choice").known()
     purchase_defaults = preferences.purchase_sizes(c, actor)
-    evidence = list_evidence(c, actor)
+    evidence = usable_evidence(c, actor)
     choices, items = [{} for _ in parts], []
     for position, part in enumerate(parts):
         items += [{**item, "part": position} for item in _part_items(

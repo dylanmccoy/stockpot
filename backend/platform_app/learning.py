@@ -6,16 +6,16 @@ import hashlib
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
-from platform_app import operations, preferences
+from platform_app import food_redirects, operations, preferences
 from platform_app.database import one, read_transaction
 from platform_app.groceries import positive
 from platform_app.learning_evidence import (
-    ACTIONS, calculate, disabled_intervals, extract, observations, read_rule, reset_cutoffs, state,
+    ACTIONS, as_live, calculate, disabled_intervals, extract, observations, read_rule, reset_cutoffs, state,
 )
 from platform_app.learning_scoring import Rule
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
-from platform_app.preference_subjects import CAPABILITIES, PERSONAL_UNITS, UNIT_MODES, scope, validate_subject
+from platform_app.preference_subjects import CAPABILITIES, PERSONAL_UNITS, UNIT_MODES, alike, live, scope, validate_subject
 from platform_app.preferences import overrides, permitted_food
 from platform_app.recipes import StrictModel
 from platform_app.stale import stale_edit
@@ -71,14 +71,25 @@ class Subject(StrictModel):
 
 def reset(connection, actor, payload):
     household, owner = scope(actor, payload.capability)
+    subjects = _subjects(connection, household, payload)
+    for subject in subjects:
+        execute(connection, """INSERT INTO learning_resets VALUES (:h,:o,:c,:s,:n)
+            ON CONFLICT(household_id,owner_id,capability,subject) DO UPDATE SET cutoff=excluded.cutoff""",
+            h=household, o=owner, c=payload.capability, s=subject, n=high_water(connection))
+    _forget_manual(connection, household, owner, payload.capability, subjects)
+    return {"capability": payload.capability, "subject": subjects[0], "reset": True}
+
+
+def _subjects(connection, household, payload):
+    """The subject asked about as it is now, then as it was for each food merged into that one."""
     validate_subject(connection, household, payload.capability, payload.subject)
-    execute(connection, """INSERT INTO learning_resets VALUES (:h,:o,:c,:s,:n)
-        ON CONFLICT(household_id,owner_id,capability,subject) DO UPDATE SET cutoff=excluded.cutoff""",
-        h=household, o=owner, c=payload.capability, s=payload.subject, n=high_water(connection))
-    execute(connection, """DELETE FROM learning_overrides WHERE household_id=:h
-        AND owner_id=:o AND capability=:c AND subject=:s""",
-        h=household, o=owner, c=payload.capability, s=payload.subject)
-    return {"capability": payload.capability, "subject": payload.subject, "reset": True}
+    return alike(food_redirects.saved(connection, household), payload.capability, payload.subject)
+
+
+def _forget_manual(connection, household, owner, capability, subjects):
+    execute(connection, """DELETE FROM learning_overrides WHERE household_id=:h AND owner_id=:o
+        AND capability=:c AND subject IN (SELECT value FROM json_each(:subjects))""",
+        h=household, o=owner, c=capability, subjects=encode(subjects))
 
 
 class Override(Subject):
@@ -87,10 +98,9 @@ class Override(Subject):
 
 def override(connection, actor, payload):
     household, owner = scope(actor, payload.capability)
-    validate_subject(connection, household, payload.capability, payload.subject)
+    subjects = _subjects(connection, household, payload)
     if payload.value is None:
-        execute(connection, """DELETE FROM learning_overrides WHERE household_id=:h AND owner_id=:o
-            AND capability=:c AND subject=:s""", h=household, o=owner, c=payload.capability, s=payload.subject)
+        _forget_manual(connection, household, owner, payload.capability, subjects)
     else:
         valid = (payload.capability == "food.choice" and permitted_food(
                     connection, household, payload.subject, payload.value))
@@ -110,15 +120,17 @@ def override(connection, actor, payload):
             valid = bool(payload.value.strip()) and len(payload.value) <= 80
         if not valid:
             raise HTTPException(422, "Invalid manual preference")
+        if payload.capability == "food.choice":
+            payload.value = food_redirects.resolve(food_redirects.saved(connection, household), payload.value)
         execute(connection, """INSERT INTO learning_overrides VALUES (:h,:o,:c,:s,:v)
             ON CONFLICT(household_id,owner_id,capability,subject) DO UPDATE SET value=excluded.value""",
-            h=household, o=owner, c=payload.capability, s=payload.subject, v=payload.value)
+            h=household, o=owner, c=payload.capability, s=subjects[0], v=payload.value)
     if payload.capability == "display.personal_units" and payload.subject.startswith("display:"):
         record(connection, payload.operation_id, "display.scoped", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
-            action="display.personal_units", source=payload.subject, revision=None,
+            action="display.personal_units", source=subjects[0], revision=None,
             result=payload.value or "", choice="deliberate"))
-    return {"capability": payload.capability, "subject": payload.subject, "value": payload.value}
+    return {"capability": payload.capability, "subject": subjects[0], "value": payload.value}
 
 
 def topic(actor, capability, subject=None):
@@ -178,7 +190,7 @@ def fingerprint(connection, actor, capability):
         invalidations = [list(row) for row in execute(connection, """SELECT observation_id,sequence,event_time,supersedes
             FROM learning_invalidations WHERE household_id=:h ORDER BY sequence""", h=household)]
     return hashlib.sha256(encode([state(connection, actor, capability), relevant, resets, intervals, manual,
-                                  invalidations]).encode()).hexdigest()
+                                  invalidations, food_redirects.saved(connection, household)]).encode()).hexdigest()
 
 
 def candidate(connection, actor, payload):
@@ -219,35 +231,38 @@ def activate(connection, actor, payload):
 def learning_events(connection, actor, capability):
     household, _ = scope(actor, capability)
     actor_id = actor["id"] if CAPABILITIES[capability] == "personal" else None
+    redirects = food_redirects.saved(connection, household)
     for sequence, identity, key, event in observations(connection, household, actor_id):
         if event.action in ACTIONS[capability]:
-            item = extract(connection, household, capability, key, event, identity)
-            yield identity, event, item.subject if item else None
+            item = extract(connection, household, capability, key, event, identity, redirects)
+            yield identity, event, as_live(redirects, capability, item).subject if item else None
 
 
 def export_learning(connection, actor, capability, subject=None):
     household, owner = scope(actor, capability)
+    subjects = None
     if subject is not None:
         validate_subject(connection, household, capability, subject)
+        subjects = alike(food_redirects.saved(connection, household), capability, subject)
     events = [{"id": identity, "subject": key, **event.model_dump(mode="json")}
               for identity, event, key in learning_events(connection, actor, capability)
-              if subject is None or key == subject]
+              if subjects is None or key in subjects]
     rules = [{"version": row["version"], "rule": json.loads(row["rule"])} for row in execute(connection,
         """SELECT version,rule FROM learning_rules WHERE household_id=:h AND owner_id=:o
         AND capability=:c ORDER BY version""", h=household, o=owner, c=capability).mappings()]
     return {"version": 1, "capability": capability, "scope": CAPABILITIES[capability],
             "state": state(connection, actor, capability), "rules": [{"version": 1, "rule": Rule().model_dump()}, *rules],
             "observations": events, "overrides": {s: v for s, v in overrides(connection, household, owner, capability).items()
-                                                 if subject is None or s == subject},
+                                                 if subjects is None or s in subjects},
             "resets": [s for s in reset_cutoffs(connection, household, owner, capability)
-                       if subject is None or s == subject]}
+                       if subjects is None or s in subjects]}
 
 
 def delete_learning(connection, actor, payload):
     household, owner = scope(actor, payload.capability)
-    validate_subject(connection, household, payload.capability, payload.subject)
+    subjects = _subjects(connection, household, payload)
     selected = [(identity, event) for identity, event, subject in learning_events(connection, actor, payload.capability)
-                if subject == payload.subject]
+                if subject == subjects[0]]
     for identity, event in selected:
         if payload.capability == "measurement.estimate":
             row = one(connection, """SELECT m.payload,q.sequence FROM measurement_evidence m
@@ -262,10 +277,10 @@ def delete_learning(connection, actor, payload):
     # Candidate snapshots and cached responses can contain the deleted evidence.
     execute(connection, """DELETE FROM learning_runs WHERE household_id=:h AND owner_id=:o AND capability=:c""",
             h=household, o=owner, c=payload.capability)
-    for about in (topic(actor, payload.capability), topic(actor, payload.capability, payload.subject)):
+    for about in (topic(actor, payload.capability), *(topic(actor, payload.capability, subject) for subject in subjects)):
         operations.forget(connection, about, "This learning result was deleted")
     reset(connection, actor, payload)
-    return {"capability": payload.capability, "subject": payload.subject,
+    return {"capability": payload.capability, "subject": subjects[0],
             "deleted_count": len(selected)}
 
 
@@ -274,7 +289,8 @@ def list_preferences(connection, actor, capability):
     current = state(connection, actor, capability)
     settings = preferences.read(connection, actor, capability)
     learned = settings.learned
-    subjects = {*learned, *settings.manual, *reset_cutoffs(connection, household, owner, capability)}
+    subjects = {*learned, *settings.manual, *(live(settings.redirects, capability, subject)
+                                              for subject in reset_cutoffs(connection, household, owner, capability))}
     if capability == "display.personal_units":
         subjects.add(PERSONAL_UNITS)
     if capability in ("purchase.size", "measurement.accounting"):
@@ -343,7 +359,7 @@ def install(app, authenticate, engine):
     def save_override(payload: Override, actor=Depends(authenticate)):
         return operation(engine, actor, payload, "override",
                          lambda connection: override(connection, actor, payload),
-                         about=lambda _: [topic(actor, payload.capability, payload.subject)])
+                         about=lambda result: [topic(actor, payload.capability, result["subject"])])
 
     @app.post("/api/learning/control")
     def control_capability(payload: Control, actor=Depends(authenticate)):

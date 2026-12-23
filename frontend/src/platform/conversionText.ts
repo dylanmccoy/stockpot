@@ -1,3 +1,4 @@
+import { typedAmount } from "./readableAmount";
 import type { Document, EngineeringAction, EngineeringInput } from "./api";
 
 export type Amounts = Pick<
@@ -6,10 +7,11 @@ export type Amounts = Pick<
 >;
 export type Share = Amounts & { action_id: string; label: string };
 
-export function amountText(item: Amounts) {
+/** One share. `unit` is its total's, which decides how a fraction reads. */
+export function amountText(item: Amounts, unit?: string) {
   if (item.remainder) return "remainder";
-  if (item.fraction) return item.fraction + " of the total";
-  return item.quantity ?? "amount not set";
+  if (item.fraction) return typedAmount(item.fraction) + " of the total";
+  return item.quantity ? typedAmount(item.quantity, unit) : "amount not set";
 }
 
 /** One action in words, so two versions of it can be read side by side. */
@@ -27,6 +29,9 @@ export function actionText(
       .flatMap((d) => d.engineering?.actions ?? [])
       .flatMap((a) => a.outputs)
       .find((output) => output.id === id)?.label ?? "missing result";
+  const unit = (id: string) =>
+    document.engineering?.totals.find((total) => total.ingredient_id === id)
+      ?.unit;
   const step =
     document.steps.find((item) => item.id === action.step_id)?.text ??
     wider.steps.find((item) => item.id === action.step_id)?.text ??
@@ -39,14 +44,19 @@ export function actionText(
         action.inputs
           .map((input) =>
             input.source === "ingredient"
-              ? line(input.source_id) + " (" + amountText(input) + ")"
+              ? line(input.source_id) +
+                " (" +
+                amountText(input, unit(input.source_id)) +
+                ")"
               : result(input.source_id),
           )
           .join(", "),
     action.outputs.length &&
       "makes " + action.outputs.map((output) => output.label).join(", "),
-    action.active_minutes && action.active_minutes + " active minutes",
-    action.passive_minutes && action.passive_minutes + " passive minutes",
+    action.active_minutes &&
+      typedAmount(action.active_minutes) + " active minutes",
+    action.passive_minutes &&
+      typedAmount(action.passive_minutes) + " passive minutes",
     action.temperature,
     action.equipment,
     action.cue,

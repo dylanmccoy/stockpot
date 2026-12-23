@@ -115,8 +115,8 @@ class Shelf:
     def __init__(self, connection, household, convert, writable):
         self.connection, self.household = connection, household
         self.convert, self.writable = convert, writable
-        self.foods, _, self._rows = stock_check.snapshot(connection, household)
         self._tracking = stock.tracking_preferences(connection, household)
+        self.foods, _, self._rows = stock_check.snapshot(connection, household, self._tracking.redirects)
         self._balances = {}
 
     def offer(self, entry, convention, output, choice, flags):

@@ -110,12 +110,20 @@ async function setUp(page: Page, request: APIRequestContext, document: object) {
     sessionStorage.getItem("platform-token"),
   );
   const headers = { Authorization: "Bearer " + token };
+  const recipe = await create(request, headers, document);
+  return { headers, recipe, title: (document as { title: string }).title };
+}
+async function create(
+  request: APIRequestContext,
+  headers: Record<string, string>,
+  document: object,
+) {
   const created = await request.post("/api/recipes", {
     headers,
-    data: { operation_id: name, document },
+    data: { operation_id: crypto.randomUUID(), document },
   });
   expect(created.status(), await created.text()).toBe(201);
-  return { headers, title: (document as { title: string }).title };
+  return created.json();
 }
 async function openRecipe(page: Page, title: string) {
   await page.reload();
@@ -221,6 +229,126 @@ for (const [name, document] of kinds) {
     await button(page, "Exit kitchen view").click();
     await expect(button(page, "Kitchen view")).toBeFocused();
     await expect(button(page, "Sign out")).toBeVisible();
+  });
+}
+
+for (const [size, viewport] of [
+  ["phone", phone.viewport],
+  ["desktop", { width: 1280, height: 800 }],
+] as const) {
+  test(`a plain recipe shows its planned amounts in kitchen view: ${size}`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize(viewport);
+    const document = {
+      ...plain,
+      ingredients: [
+        graphed.ingredients[0],
+        { text: "A little honey to serve", unresolved: true },
+      ],
+    };
+    const { headers, title } = await setUp(page, request, document);
+    const { recipes } = await (
+      await request.get("/api/recipes", { headers })
+    ).json();
+    const url = "/api/recipes/" + recipes[0].id;
+    const recipe = await (await request.get(url, { headers })).json();
+    const saved = await request.put(url + "/cooking-plan", {
+      headers,
+      data: {
+        operation_id: "double",
+        base_revision: recipe.revision_id,
+        version: 0,
+        scale: "2",
+        selections: {},
+        checked: [],
+        component_choices: [],
+      },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    await openRecipe(page, title);
+    await button(page, "Kitchen view").click();
+    await expect(page.getByText("Plan: 160 g oats")).toBeVisible();
+    await expect(
+      page.getByText("Plan: Not scaled, amount not recognised"),
+    ).toBeVisible();
+    expect(await noOverflow(page)).toBe(true);
+    await shot(page, "plain-plan-" + size);
+
+    const edited = await request.put(url, {
+      headers,
+      data: {
+        operation_id: "edit",
+        base_revision: recipe.revision_id,
+        document: { ...recipe.document, steps: [{ text: SOAK }] },
+      },
+    });
+    expect(edited.ok(), await edited.text()).toBe(true);
+    await openRecipe(page, title);
+    await button(page, "Kitchen view").click();
+    await expect(
+      page.getByText(/plan is for an earlier revision/),
+    ).toBeVisible();
+    await expect(page.getByText(/^Plan:/)).toHaveCount(0);
+    await shot(page, "plain-earlier-plan-" + size);
+  });
+}
+
+for (const [size, viewport] of [
+  ["phone", phone.viewport],
+  ["desktop", { width: 1280, height: 800 }],
+] as const) {
+  test(`linked recipes show their planned amounts in kitchen view: ${size}`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize(viewport);
+    const { headers, recipe: sauce } = await setUp(page, request, {
+      title: "Berry sauce",
+      ingredients: [{ text: "300 g berries" }],
+      steps: [{ text: "Simmer until thick." }],
+      outputs: [{ label: "Sauce", yield: { amount: "400", unit: "g" } }],
+    });
+    const link = {
+      label: "sauce",
+      recipe_id: sauce.id,
+      revision_id: sauce.revision_id,
+      output_id: sauce.document.outputs[0].id,
+      amount: "100",
+      unit: "g",
+    };
+    const links = page.getByRole("region", {
+      name: "Outputs and linked recipes",
+    });
+    for (const [kind, document] of [
+      ["plain", { ...plain, components: [link] }],
+      ["graph", { ...graphed, components: [{ ...link, action_id: "stir" }] }],
+    ] as const) {
+      await create(request, headers, document);
+      await openRecipe(page, document.title);
+      await expect(links.getByText("100 g of sauce")).toBeVisible();
+      await expect(links.getByText(/^Plan:/)).toHaveCount(0);
+
+      // A preview shows at once, before it is saved.
+      await button(page, "Open cooking plan").click();
+      const panel = page.getByRole("region", { name: "Cooking plan" });
+      await panel.getByLabel("Cooking scale", { exact: true }).fill("3");
+      await button(page, "Preview plan").click();
+      await expect(links.getByText("Plan: 300 g of sauce")).toBeVisible();
+      await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
+      await button(page, "Save cooking plan").click();
+      await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+      await expect(links.getByText("Plan: 200 g of sauce")).toBeVisible();
+
+      await openRecipe(page, document.title);
+      await button(page, "Kitchen view").click();
+      await expect(links.getByText("100 g of sauce")).toBeVisible();
+      await expect(links.getByText("Plan: 200 g of sauce")).toBeVisible();
+      expect(await noOverflow(page)).toBe(true);
+      await shot(page, `linked-plan-${kind}-${size}`);
+      await button(page, "Exit kitchen view").click();
+    }
   });
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Document } from "./api";
 import type { Conflict, Conversion } from "./ConversionReview";
 import { actionText } from "./conversionText";
+import { typedAmount } from "./readableAmount";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./ConversionTransfer.css";
 
@@ -45,7 +46,7 @@ function Version({
         <ul>
           {graph.totals.map((total) => (
             <li key={total.ingredient_id}>
-              Total {total.quantity} {total.unit} of{" "}
+              Total {typedAmount(total.quantity, total.unit)} {total.unit} of{" "}
               {document.ingredients.find(
                 (line) => line.id === total.ingredient_id,
               )?.text ?? "a missing ingredient"}

@@ -119,6 +119,13 @@ def stock(client, food_id="food:butter", amount="600", unit="g", operation="init
     return response.json()
 
 
+def redirect(engine, household, source, target, version=1):
+    """Make one food stand for another in a household, as a merge will. Nothing in the app writes this yet."""
+    with engine.begin() as db:
+        db.exec_driver_sql("INSERT INTO food_redirects(household_id,source_id,target_id,version) VALUES (?,?,?,?)",
+                           (household, source, target, version))
+
+
 def unkeyed(body):
     """A write's body as its preview takes it, without the key."""
     return {name: value for name, value in body.items() if name != "operation_id"}

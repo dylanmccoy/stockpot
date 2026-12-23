@@ -365,6 +365,29 @@ test("refuses a zero amount in the field before saving", async () => {
   }
 });
 
+test("shows the surviving food of a retired link", async () => {
+  const user = userEvent.setup();
+  const fallback = request.getMockImplementation()!;
+  request.mockImplementation(((path: string, ...rest: []) =>
+    path === "/catalog/foods/food%3Aroma"
+      ? Promise.resolve({ id: "food:tomato", name: "Tomato", form: "" })
+      : fallback(path, ...rest)) as unknown as typeof request);
+  renderPanel(
+    <Editor
+      initial={{
+        ...parentDocument,
+        outputs: [{ ...output, food_id: "food:roma" }],
+      }}
+    />,
+  );
+  expect(await screen.findByText(/Household food: Tomato/)).toBeVisible();
+  // The answer is for the link as saved, so it is asked for once.
+  await user.type(screen.getByLabelText("Output label"), "!");
+  expect(
+    request.mock.calls.filter(([path]) => path.startsWith("/catalog/foods/")),
+  ).toHaveLength(1);
+});
+
 test("drops a food search that answers after a newer one", async () => {
   const answers: Array<(foods: unknown) => void> = [];
   request.mockImplementation(
@@ -646,4 +669,26 @@ test("an ended session signs out", async () => {
     <Editor initial={{ ...parentDocument, outputs: [output] }} />,
   );
   await waitFor(() => expect(signOut).toHaveBeenCalled());
+});
+
+test("linked amounts come back as the decimals the author wrote", async () => {
+  const user = userEvent.setup();
+  const initial: Document = {
+    ...parentDocument,
+    outputs: [
+      { id: "tray", label: "Tray", yield: { amount: "59147/250", unit: "g" } },
+    ],
+    components: [{ ...use, amount: "5/2", unit: "kg" }],
+  };
+  renderPanel(<Editor initial={initial} />);
+  expect(screen.getByLabelText("Yield amount")).toHaveValue("236.588");
+  const amount = screen.getByLabelText("Required amount");
+  expect(amount).toHaveValue("2.5");
+  await user.type(screen.getByLabelText("Output label"), "!");
+  expect(saved.outputs![0].yield!.amount).toBe("59147/250");
+  expect(saved.components![0].amount).toBe("5/2");
+  await user.clear(amount);
+  await user.type(amount, "1/3");
+  expect(amount).toHaveValue("1/3");
+  expect(saved.components![0].amount).toBe("1/3");
 });

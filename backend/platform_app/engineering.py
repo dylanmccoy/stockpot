@@ -246,23 +246,39 @@ def validate_graph(graph, ingredients, steps, document=None):
         if complete and key in totals and remainders:
             # A custom share ignores the recipe's scale, so it can outgrow the total before anyone scales.
             planned = sum((amount * Fraction(item["custom_factor"] if item.get("scale_mode") == "custom" else 1)
-                           for item in items if (amount := _allocated(item, totals[key])) is not None), Fraction())
+                           for item in items if (amount := allocated(item, totals[key])) is not None), Fraction())
             if planned > totals[key]:
                 raise ValueError("Custom scaling uses more than the total, so nothing is left for the remainder")
 
 
-def _allocated(item, total):
+def allocated(item, total):
     """The amount a share names before scaling, or None for a remainder or an unmeasured share."""
     if item.get("quantity") is not None:
         return Fraction(item["quantity"])
     return Fraction(item["fraction"]) * total if item.get("fraction") is not None else None
 
 
-def resolved_inputs(graph, multiplier="1", source_factors=None, omitted_sources=None):
-    """Resolve allocations against scaled totals, preserving fixed and custom portions."""
+def share_factor(item, usual):
+    """The factor of one share. `usual` applies where the share has none of its own."""
+    mode = item.get("scale_mode", "proportional")
+    return usual if mode == "proportional" else Fraction(1 if mode == "fixed" else item["custom_factor"])
+
+
+def resolved_inputs(graph, multiplier="1", source_factors=None, omitted_sources=None, cook_scaled=()):
+    """Resolve allocations against scaled totals, preserving fixed and custom portions.
+
+    The factor of a `cook_scaled` line is the cook's own, so it replaces the scaling of every share.
+    """
     factor = Fraction(multiplier)
     source_factors = source_factors or {}
     omitted_sources = omitted_sources or set()
+
+    def applied(item):
+        if item["source"] != "ingredient":
+            return share_factor(item, factor)
+        usual = source_factors.get(item["source_id"], factor)
+        return usual if item["source_id"] in cook_scaled else share_factor(item, usual)
+
     totals = {("ingredient", t["ingredient_id"]): Fraction(t["quantity"]) * source_factors.get(t["ingredient_id"], factor) for t in graph["totals"]}
     totals.update({("output", o["id"]): Fraction(o["quantity"]) * factor
                    for a in graph["actions"] for o in a["outputs"] if o.get("quantity") is not None})
@@ -284,11 +300,8 @@ def resolved_inputs(graph, multiplier="1", source_factors=None, omitted_sources=
                 continue
             amount = (Fraction(item["quantity"]) if item.get("quantity") is not None else
                       Fraction(item["fraction"]) * original_totals[key] if item.get("fraction") is not None and key in original_totals else None)
-            mode = item.get("scale_mode", "proportional")
-            normal = source_factors.get(key[1], factor) if key[0] == "ingredient" else factor
-            scale = 1 if mode == "fixed" else Fraction(item["custom_factor"]) if mode == "custom" else normal
             if amount is not None:
-                explicit[key] = explicit.get(key, Fraction()) + amount * scale
+                explicit[key] = explicit.get(key, Fraction()) + amount * applied(item)
     for action in graph["actions"]:
         for item in action["inputs"]:
             key = (item["source"], item["source_id"])
@@ -306,9 +319,6 @@ def resolved_inputs(graph, multiplier="1", source_factors=None, omitted_sources=
             else:
                 amount = (Fraction(item["quantity"]) if item.get("quantity") is not None else
                           Fraction(item["fraction"]) * original_totals[key] if item.get("fraction") is not None and key in original_totals else None)
-                mode = item.get("scale_mode", "proportional")
-                normal = source_factors.get(key[1], factor) if key[0] == "ingredient" else factor
-                scale = 1 if mode == "fixed" else Fraction(item["custom_factor"]) if mode == "custom" else normal
-                amount = amount * scale if amount is not None else None
+                amount = amount * applied(item) if amount is not None else None
             result.append({"action_id": action["id"], **item, "resolved_quantity": str(amount) if amount is not None else None})
     return result

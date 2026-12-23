@@ -10,9 +10,10 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app.engineering import resolved_inputs
+from platform_app.engineering import allocated, resolved_inputs, share_factor
 from platform_app.ingredient_models import requirements
 from platform_app.measurements import convert_amount, scale_factor
+from platform_app.units import unit_info
 
 
 class Selection(BaseModel):
@@ -50,6 +51,35 @@ def held_scale(inputs):
     if mode == "custom" and value is not None:
         return Fraction(value)
     return "fixed" if mode == "fixed" else None
+
+
+def _states_line(total, line, convention):
+    """Whether a graph's total is still the amount that the line's foods add up to."""
+    def measured(value, unit):
+        known = unit_info(unit or "unit", convention)
+        return (known[1], Fraction(value) * known[2]) if known else (unit.strip().casefold(), Fraction(value))
+    amounts = [req["choices"][0]["amount"] for req in (line.get("interpretation") or {}).get("requirements") or []]
+    if any(not amount.get("value") or amount.get("sum") for amount in amounts):
+        return False
+    parts = [measured(amount["value"], amount.get("unit")) for amount in amounts]
+    kind, whole = measured(total["quantity"], total["unit"])
+    return {part[0] for part in parts} == {kind} and sum(part[1] for part in parts) == whole
+
+
+def recipe_factor(line, inputs, total, multiplier, convention):
+    """How the recipe itself scales a whole line: one factor its steps share, or what their shares add up to.
+
+    What the shares leave over, or do not say, follows the cooking scale.
+    """
+    held = held_scale(inputs)
+    if held is not None:
+        return Fraction(1) if held == "fixed" else held
+    whole = Fraction(total["quantity"]) if total else Fraction()
+    shares = [(amount, item) for item in inputs if (amount := allocated(item, whole)) is not None]
+    if (not whole or len(shares) != len(inputs) or sum(amount for amount, _ in shares) != whole
+            or not _states_line(total, line, convention)):
+        return multiplier
+    return sum((amount * share_factor(item, multiplier) for amount, item in shares), Fraction()) / whole
 
 
 def factor(raw):
@@ -104,44 +134,69 @@ def package_details(package, convention):
 
 def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, recipe_factors=None):
     multiplier = factor(scale)
-    batch = recipe_factors is not None  # A batch applies its recipe's fixed lines to the selections first.
-    recipe_factors = recipe_factors or {}
-
-    def scaling(identity, selection):
-        if identity in recipe_factors:
-            return recipe_factors[identity]
-        return (multiplier if selection.scale_mode == "normal" else Fraction(1)
-                if selection.scale_mode == "fixed" else factor(selection.custom_factor))
+    # A batch applies its recipe's fixed lines to the selections first. Its factors are worked out again below.
+    batch = recipe_factors is not None
     selections = selections or {}
+    convention = document.get("convention") or "us_customary"
+
+    def cook_choice(identity):
+        """The cook's selection for one food, or None."""
+        if not (selected := selections.get(identity)):
+            return None
+        return Selection.model_validate(selected) if isinstance(selected, dict) else selected
+
+    def cook_factor(selection):
+        """The factor the cook gave one food, or None where the recipe's own scaling applies."""
+        if not selection or selection.scale_mode == "normal":
+            return None
+        return Fraction(1) if selection.scale_mode == "fixed" else factor(selection.custom_factor)
     graph = document.get("engineering")
-    source_factors = {}
+    drawn = recipe_inputs(document)
+    totals = {total["ingredient_id"]: total for total in (graph or {}).get("totals", [])}
+    # What the recipe gives each line, then the factors the steps use where that is not the cooking scale.
+    line_factors, source_factors = {}, {}
+    # Lines the cook scales, and those whose steps are unknown because their foods are scaled or left out apart.
+    cook_scaled, split_lines = set(), set()
     omitted_sources, held_lines = set(), set()
-    drawn = {} if batch else recipe_inputs(document)
     for line in document.get("ingredients", []):
-        reqs, selected = (line.get("interpretation") or {}).get("requirements") or [], None
-        if len(reqs) == 1:
-            selected = selections.get(reqs[0].get("id"))
-            if selected:
-                selected = Selection.model_validate(selected) if isinstance(selected, dict) else selected
-                if not selected.included:
-                    omitted_sources.add(line["id"])
-                source_factors[line["id"]] = scaling(reqs[0]["id"], selected)
-        if held_scale(drawn.get(line.get("id"), [])) == "fixed":
+        identity, inputs = line.get("id"), drawn.get(line.get("id"), [])
+        chosen = [cook_choice(req.get("id")) for req in (line.get("interpretation") or {}).get("requirements") or []]
+        left_out = [bool(choice and not choice.included) for choice in chosen]
+        if any(left_out):
+            (omitted_sources if all(left_out) else split_lines).add(identity)
+        held, own = held_scale(inputs), [cook_factor(choice) for choice in chosen]
+        usual = recipe_factor(line, inputs, totals.get(identity), multiplier, convention)
+        if held == "fixed" and batch:
+            # The recipe's own fixed lines reach a batch as "fixed" selections, so "normal" is the cook's.
+            # A complete graph keeps the amounts it states.
+            if not (graph["complete"] and all(
+                    item.get("remainder") or allocated(item, Fraction(1)) is not None for item in inputs)):
+                usual = multiplier
+                own = [usual if value is None else value for value in own]
+        elif held == "fixed":
+            held_lines.add(identity)
+        line_factors[identity] = usual
+        if any(value is not None for value in own):
+            factors = {usual if value is None else value for value in own}
+            if len(factors) == 1:
+                cook_scaled.add(identity)
+                source_factors[identity] = factors.pop()
+            else:
+                split_lines.add(identity)
+        elif held is not None:
             # The steps and the total must agree, so this comes before either is worked out.
-            held_lines.add(line["id"])
-            if len(reqs) != 1 or not selected or selected.scale_mode == "normal":
-                source_factors[line["id"]] = Fraction(1)
+            source_factors[identity] = usual
     try:
-        graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources) if graph else []
+        graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources, cook_scaled) if graph else []
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     action_labels = {a["id"]: a["label"] for a in (graph or {}).get("actions", [])}
     source_labels = {l["id"]: l["text"] for l in document.get("ingredients", [])}
     source_labels.update({o["id"]: o["label"] for a in (graph or {}).get("actions", []) for o in a["outputs"]})
-    graph_inputs = [{**i, "omitted": i["source"] == "ingredient" and i["source_id"] in omitted_sources, "action_label": action_labels.get(i["action_id"], "Action"),
+    graph_inputs = [{**i, **({"resolved_quantity": None} if i["source"] == "ingredient" and i["source_id"] in split_lines else {}),
+                     "omitted": i["source"] == "ingredient" and i["source_id"] in omitted_sources, "action_label": action_labels.get(i["action_id"], "Action"),
                      "source_label": source_labels.get(i["source_id"], "Missing source")} for i in graph_inputs]
     resolved, normalized, adjustments, known = [], {}, [], set()
-    convention = document.get("convention") or "us_customary"
     for line, requirement in requirements(document):
         choices = requirement["choices"]
         identity = requirement["id"]
@@ -168,19 +223,11 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
         subfactor = factor(selection.substitution_factor)
         if not selection.substitute and subfactor != 1:
             raise HTTPException(422, "A substitution factor requires a substitute")
-        effective = scaling(identity, selection)
-        held = line["id"] in held_lines and selection.scale_mode == "normal"
-        if held:
-            effective = Fraction(1)
+        own = cook_factor(selection)
+        effective = line_factors[line["id"]] if own is None else own
+        held = line["id"] in held_lines and own is None
         normalized[identity] = selection.model_dump()
         food = selection.substitute or choice_label(choice)
-        if graph and graph["complete"]:
-            total = next((t for t in graph["totals"] if t["ingredient_id"] == line["id"]), None)
-            parts = [i for i in graph_inputs if i["source"] == "ingredient" and i["source_id"] == line["id"]]
-            if total and parts and all(i["resolved_quantity"] is not None for i in parts):
-                original = Fraction(total["quantity"])
-                if original:
-                    effective = sum((Fraction(i["resolved_quantity"]) for i in parts), Fraction()) / original
         amount = scale_amount(choice["amount"], effective * subfactor)
         display = convert_amount(amount, convention, "original")
         details = ["The recipe keeps this amount at every cooking scale"] if held and multiplier != 1 else []

@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints, model_validator
 
-from platform_app import component_batches, operations, preferences
+from platform_app import component_batches, food_redirects, operations, preferences
 from platform_app.catalog import visible
 from platform_app.components import identify
 from platform_app.cook_plan import ComponentChoice, optional_default, optional_lines
@@ -66,6 +66,11 @@ class Replace(StrictModel):
     name: Name
     multiplier: str = Field(max_length=20)
     dishes: list[WholeDish] = Field(max_length=50)
+
+
+class Delete(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
+    version: int = Field(strict=True, ge=1)
 
 
 def effective(multiplier, dish):
@@ -164,14 +169,16 @@ def review(connection, actor, plan):
     """Link state for a saved or unsaved plan. Writes nothing."""
     factor(plan.multiplier)
     inclusion = preferences.read(connection, actor, "cook.optional")
+    redirects = food_redirects.saved(connection, actor["household_id"])
     dishes = [review_dish(connection, actor, plan.multiplier, dish, inclusion) for dish in plan.dishes]
     included = [dish for dish in dishes if dish["included"]]
-    return {"multiplier": plan.multiplier, "dishes": dishes,
+    return {"multiplier": plan.multiplier, "dishes": food_redirects.live_picks(redirects, dishes),
             "ready": bool(included) and not any(
                 d["flags"] or d["incompatible"] or d["incompatible_components"] for d in included)}
 
 
 def stored(connection, actor, identity):
+    """The meal as it was saved. A cook's pick can name a food that was merged into another since."""
     meal = one(connection, "SELECT id, version, name, multiplier FROM meals WHERE id=:id AND household_id=:household",
                id=identity, household=actor["household_id"])
     if not meal:
@@ -212,10 +219,16 @@ def uses(connection, household, recipe_id):
 
 
 def _write(connection, actor, operation_id, meal, previous):
-    """Store a new meal, or replace `previous` when the plan differs from it."""
-    if meal == previous:
-        return previous
-    meal = {**meal, "version": previous["version"] + 1 if previous else 1}
+    """Store a new meal, or replace `previous` when the plan differs from it. Answers with the foods in use.
+
+    A new pick names the food in use. One that stays keeps its ID as saved, and so do the batches hashed from it.
+    """
+    redirects = food_redirects.saved(connection, actor["household_id"])
+    shown = food_redirects.live_picks(redirects, meal)
+    if previous and shown == food_redirects.live_picks(redirects, previous):
+        return shown
+    shown = {**shown, "version": previous["version"] + 1 if previous else 1}
+    meal = food_redirects.picks_as_saved(redirects, shown, previous)
     execute(connection, """INSERT INTO meals VALUES (:id, :household, :name, :multiplier, :version)
         ON CONFLICT(id) DO UPDATE SET name=excluded.name, multiplier=excluded.multiplier, version=excluded.version""",
         id=meal["id"], household=actor["household_id"], name=meal["name"], multiplier=meal["multiplier"],
@@ -231,12 +244,17 @@ def _write(connection, actor, operation_id, meal, previous):
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
         action="meal.saved", source=meal["id"], revision=None, result="edited" if previous else "created",
         choice="deliberate"))
-    return meal
+    return shown
 
 
 def _planned(payload, identity, previous):
     return {"id": identity, "name": payload.name, "multiplier": payload.multiplier,
             "dishes": identify([dish.data() for dish in payload.dishes], previous)}
+
+
+def _itself(meal):
+    """A saved reply is about its meal, so deleting the meal erases it."""
+    return [meal["id"]]
 
 
 def create(engine, actor, payload):
@@ -246,7 +264,7 @@ def create(engine, actor, payload):
         check_links(connection, actor, payload)
         return _write(connection, actor, payload.operation_id, meal, None)
     return operations.run(engine, actor, payload.operation_id, "meal.create", operations.sent(payload), mutate,
-                          about=[])
+                          about=_itself)
 
 
 def replace(engine, actor, identity, payload):
@@ -258,7 +276,33 @@ def replace(engine, actor, identity, payload):
         check_links(connection, actor, payload)
         return _write(connection, actor, payload.operation_id, {**meal, "version": previous["version"]}, previous)
     return operations.run(engine, actor, payload.operation_id, "meal.save",
-                          operations.sent(payload, meal_id=identity), mutate, about=[])
+                          operations.sent(payload, meal_id=identity), mutate, about=_itself)
+
+
+def _check_not_cooking(connection, actor, identity):
+    """Refuse while the meal is being cooked, naming each cook session as the list of them does."""
+    cooking = execute(connection, """SELECT json_extract(s.snapshot, '$.meal.name') AS name, u.username
+        FROM cook_sessions s JOIN users u ON u.id = s.actor_id
+        WHERE s.household_id = :household AND s.state = 'active' AND json_extract(s.snapshot, '$.meal.id') = :id
+        ORDER BY s.started_at, s.id""", household=actor["household_id"], id=identity).mappings().all()
+    if cooking:
+        raise HTTPException(409, "Finish or abandon cooking before you delete this meal: " + ", ".join(
+            f"“{row['name']}” started by {row['username']}" for row in cooking) + ".")
+
+
+def delete(engine, actor, identity, payload):
+    """Delete a saved meal with its dishes. Grocery lists and cook sessions hold their own copy of it and stay."""
+    def change(connection):
+        check_version(stored(connection, actor, identity), payload.version)
+        _check_not_cooking(connection, actor, identity)
+        execute(connection, "DELETE FROM meals WHERE id = :id", id=identity)
+        operations.forget(connection, identity, "This meal was deleted")
+        record(connection, payload.operation_id, "meal.deleted", Observation(
+            actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+            action="meal.deleted", source=identity, revision=None, result="deleted", choice="deliberate"))
+        return {"id": identity, "deleted": True}
+    return operations.run(engine, actor, payload.operation_id, "meal.delete",
+                          operations.sent(payload, meal_id=identity), change, about=[])
 
 
 def naming(connection, household, wanted):

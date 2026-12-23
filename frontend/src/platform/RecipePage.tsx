@@ -1,4 +1,5 @@
-import type { Document, Line, Recipe } from "./api";
+import { useState } from "react";
+import type { ComponentUse, Document, Line, Recipe } from "./api";
 import { ComponentSummary } from "./ComponentLinks";
 import { CookPlanPanel } from "./CookPlanPanel";
 import { EngineeringSummary } from "./EngineeringEditor";
@@ -6,6 +7,7 @@ import { FoodResolutionPanel } from "./FoodResolutionPanel";
 import { ImageOrigin } from "./ImageReview";
 import type { InterchangeFormat } from "./InterchangePanel";
 import { MeasurementPanel } from "./MeasurementPanel";
+import { linkNote } from "./planNotes";
 import { QuickQuantity } from "./QuickQuantity";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 import { RefreshPanel } from "./RefreshPanel";
@@ -55,6 +57,12 @@ export function RecipePage({
   onImage,
   onLibrary,
 }: Props) {
+  const [planShown, setPlanShown] = useState<CookPlanView | null>(null);
+  const linkPlanNote = (use: ComponentUse) => {
+    const note =
+      planShown?.revision_id === recipe.revision_id && linkNote(use, planShown);
+    return note && <span className="plan-note">{"Plan: " + note}</span>;
+  };
   return (
     <article>
       <h2>{recipe.document.title}</h2>
@@ -64,6 +72,7 @@ export function RecipePage({
         onRecipeRefresh={onReload}
         kitchen={kitchen}
         plan={plan}
+        onPlanShown={setPlanShown}
         onRepair={recipe.archived ? undefined : () => onEdit()}
       >
         {(planNote) => (
@@ -247,6 +256,7 @@ export function RecipePage({
         <ComponentSummary
           key={"links:" + recipe.id + ":" + recipe.revision_id}
           document={recipe.document}
+          planNote={linkPlanNote}
           onOpen={onOpen}
         />
       </div>
@@ -263,9 +273,6 @@ export function RecipePage({
           recipe={recipe}
           onRefresh={onReload}
         />
-        {!recipe.source_import_id && (
-          <p>No saved source, so nothing can be regenerated.</p>
-        )}
         {recipe.source_import_id && !recipe.archived && (
           <RefreshPanel
             key={"refresh:" + recipe.id}

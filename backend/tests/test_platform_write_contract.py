@@ -100,6 +100,7 @@ STALE = {
     "POST /api/image-sources/{source_id}/recognize": {"version": "transcript_changed"},
     "POST /api/image-sources/{source_id}/recognize/accept": {"version": "transcript_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
+    "DELETE /api/meals/{meal_id}": {"version": "meal_changed"},
     "POST /api/meals/groceries": {"version": "meal_changed", "preview_digest": "preview_changed"},
     "POST /api/cook-sessions": {"version": "meal_changed", "preview_digest": "preview_changed"},
     "PATCH /api/cook-sessions/{cook_session_id}": {"version": "cook_session_changed"},
@@ -488,6 +489,12 @@ def _(k):
     return ({"meal_id": saved["id"]},
             {"version": 1, "name": "Dinner", "multiplier": "1", "dishes": [dish]},
             {"multiplier": "2", "dishes": [{**dish, "component_choices": []}]})
+
+
+@sample("DELETE /api/meals/{meal_id}")
+def _(k):
+    saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
+    return {"meal_id": saved["id"]}, {"version": 1}, {}
 
 
 @sample("POST /api/meals/groceries")

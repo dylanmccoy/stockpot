@@ -14,9 +14,9 @@ import math
 from fastapi import HTTPException
 from pydantic import Field, model_validator
 
-from platform_app import component_batches, cook_plan, meals, preferences, stock_check
+from platform_app import component_batches, cook_plan, food_redirects, meals, preferences, stock, stock_check
 from platform_app.catalog_values import key
-from platform_app.measurement_evidence import choice_conversion, food_scope, list_evidence
+from platform_app.measurement_evidence import choice_conversion, food_scope, usable_evidence
 from platform_app.persistence import encode, execute
 from platform_app.plan_lines import resolve_plan
 from platform_app.units import unit_info
@@ -94,10 +94,15 @@ def _naming(dish_id):
 
 def preview(connection, actor, payload):
     """The review state of every dish and, once the plan is ready, what the dinner needs."""
+    redirects = food_redirects.saved(connection, actor["household_id"])
     if payload.meal_id is not None:
-        meals.check_version(meals.stored(connection, actor, payload.meal_id), payload.version)
+        saved = meals.stored(connection, actor, payload.meal_id)
+        meals.check_version(saved, payload.version)
+        if redirects:
+            dishes = food_redirects.picks_as_saved(redirects, [dish.data() for dish in payload.dishes], saved["dishes"])
+            payload = payload.model_copy(update={"dishes": [meals.Dish.model_validate(dish) for dish in dishes]})
     state = meals.review(connection, actor, payload)
-    plan = resolve(connection, actor, payload) if state["ready"] else None
+    plan = food_redirects.live_picks(redirects, resolve(connection, actor, payload)) if state["ready"] else None
     return {**state, "plan": plan, "preview_digest": _digest(connection, actor, plan) if plan else None}
 
 
@@ -144,13 +149,15 @@ def resolve(connection, actor, payload):
 def _open(connection, actor, payload):
     """Each included dish with the lines its cook chose, before stock decides anything."""
     inclusion = preferences.read(connection, actor, "cook.optional")
+    redirects = food_redirects.saved(connection, actor["household_id"])
     dishes = []
     for asked in payload.dishes:
         if not asked.included:
             continue
         link = meals.linked(connection, actor, asked)
         assert link, "A ready plan has no missing recipe"
-        document, scale = json.loads(link["document"]), str(meals.effective(payload.multiplier, asked))
+        document = food_redirects.live_document(redirects, json.loads(link["document"]))
+        scale = str(meals.effective(payload.multiplier, asked))
         with _naming(asked.id):
             initial, explanations = cook_plan.plan_lines_for(inclusion, document, scale, asked.selections,
                                                              recipe_id=asked.recipe_id)
@@ -265,7 +272,7 @@ class _Counted:
     """The dinner's needs, added up by food in canonical units before any household unit is shown."""
 
     def __init__(self, connection, actor):
-        self.evidence = list_evidence(connection, actor)
+        self.evidence = usable_evidence(connection, actor)
         self.units = {(entry["food_key"], key(entry["state"])): entry["unit"]
                       for entry in preferences.accounting_units(connection, actor) if entry["basis"] == "consumption"}
         self.names = dict(execute(connection, "SELECT id,name FROM foods WHERE household_id IS NULL OR household_id=:h",
@@ -428,7 +435,6 @@ def _digest(connection, actor, plan):
     """A fingerprint of the resolved dinner and of every balance it could draw on, whoever asks."""
     foods = {option["food_id"] for row in plan["rows"] for option in row["options"]}
     foods |= {use["supply"]["food"]["id"] for dish in plan["dishes"] for use in dish["uses"] if use["supply"]["food"]}
-    balances = [list(row) for row in execute(connection, """SELECT food_id,unit,state,basis,version,stale
-        FROM stock_balances WHERE household_id=:h ORDER BY food_id,unit,state,basis""", h=actor["household_id"])
-        if row[0] in foods]
+    balances = [[row[name] for name in ("food_id", "unit", "state", "basis", "version", "stale")]
+                for row in stock.balances(connection, actor["household_id"]) if row["food_id"] in foods]
     return hashlib.sha256(encode([_facts(plan), balances]).encode()).hexdigest()

@@ -20,7 +20,12 @@ import {
 } from "./diagramReading";
 import { LinkedReference } from "./LinkedReference";
 import { useMealReading } from "./MealReference";
-import type { ComponentChoice, PlanBatch, PlanSelection } from "./PlanBatches";
+import type {
+  ComponentChoice,
+  PlanBatch,
+  PlanSelection,
+  PlanUse,
+} from "./PlanBatches";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./RecipeFormat.css";
 
@@ -38,6 +43,8 @@ export type CookPlanView = {
   /** Every choice of the plan, for a view that works its linked recipes out again. */
   selections?: Record<string, PlanSelection>;
   component_choices?: ComponentChoice[];
+  /** What the plan needs of every linked recipe, by its path of links. */
+  uses?: PlanUse[];
   batches?: PlanBatch[];
   requirements?: Array<{
     id?: string;
@@ -59,6 +66,8 @@ export type CookPlanView = {
 };
 type PendingWrite = { operation_id: string; body: Record<string, unknown> };
 
+const PLAN_FAILED = "Your cooking plan could not load.";
+
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
 
@@ -69,6 +78,7 @@ const viewPath = (recipeId: string) =>
 export function RecipeFormat({
   recipe,
   plan,
+  onPlanShown,
   onRepair,
   onRecipeRefresh,
   kitchen,
@@ -77,6 +87,8 @@ export function RecipeFormat({
   recipe: Recipe;
   /** The open cooking plan's current choices, saved or previewed. */
   plan?: CookPlanView | null;
+  /** Told which plan these amounts follow, for what the page shows beside them. */
+  onPlanShown?: (plan: CookPlanView | null) => void;
   onRepair?: () => void;
   onRecipeRefresh?: () => void;
   /** Kitchen view shows the saved layout without its controls. */
@@ -144,7 +156,6 @@ export function RecipeFormat({
   }, [recipe.id]);
 
   useEffect(() => {
-    // Loaded for every recipe: print needs the plan even where the page shows none.
     setSavedPlan(null);
     setPlanFailed(false);
     let current = true;
@@ -157,7 +168,7 @@ export function RecipeFormat({
       () => {
         if (!current) return;
         setPlanFailed(true);
-        if (graph) setMessage("Your cooking plan could not load.");
+        if (graph) setMessage(PLAN_FAILED);
       },
     );
     return () => {
@@ -166,6 +177,7 @@ export function RecipeFormat({
   }, [recipe.id, recipe.revision_id, !!graph]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = plan ?? savedPlan;
+  useEffect(() => onPlanShown?.(current), [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const print = (
     <RecipePrint
       key={recipe.id}
@@ -176,14 +188,6 @@ export function RecipeFormat({
       rowOrder={arrangement.rows}
     />
   );
-  if (!graph)
-    return (
-      <>
-        {print}
-        {children(() => null)}
-      </>
-    );
-
   const applies = current?.revision_id === recipe.revision_id;
   const notes = current && applies ? planNotes(recipe, current) : undefined;
   const planNote = (lineId: string) =>
@@ -198,6 +202,16 @@ export function RecipeFormat({
       written.
     </p>
   );
+
+  if (!graph)
+    return (
+      <>
+        {planFailed && !current && <p role="status">{PLAN_FAILED}</p>}
+        {stale}
+        {print}
+        {children(planNote)}
+      </>
+    );
 
   if (!graph.complete) {
     return (
