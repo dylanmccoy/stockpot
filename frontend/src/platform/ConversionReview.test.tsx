@@ -97,7 +97,9 @@ function serve(handlers: Record<string, (body?: unknown) => unknown>) {
   served.push(fake.serve({ ...exchanges, ...handlers }));
 }
 // No prompt has been exported unless a test says so.
-const exchanges = { "GET /recipes/r/prompt-exchanges": () => [] };
+const exchanges = {
+  "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: [] }),
+};
 const calls = (method: string) =>
   served.flat().filter((call) => call.method === method);
 const show = (props: Partial<Parameters<typeof ConversionReview>[0]> = {}) =>
@@ -116,7 +118,7 @@ beforeEach(() => {
 
 test("opening creates nothing until the cook starts a draft", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [],
+    "GET /recipes/r/conversions": () => ({ engineering_conversions: [] }),
     "POST /recipes/r/conversions": () => conversion,
   });
   const user = userEvent.setup();
@@ -137,7 +139,11 @@ test("opening creates nothing until the cook starts a draft", async () => {
 });
 
 test("shows source beside the proposal with provenance, field flags and the remainder", async () => {
-  serve({ "GET /recipes/r/conversions": () => [conversion] });
+  serve({
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
+  });
   show();
   const source = await screen.findByRole("region", { name: "Source" });
   expect(source).toHaveTextContent("Melt 60 g butter.");
@@ -158,7 +164,9 @@ test("shows source beside the proposal with provenance, field flags and the rema
 test("saves edits before approval, keeps them across reload and reuses the retry key", async () => {
   let fail = true;
   serve({
-    "GET /recipes/r/conversions": () => [conversion],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
     "PATCH /conversions/c": (body) => {
       if (fail) {
         fail = false;
@@ -196,7 +204,9 @@ test("saves edits before approval, keeps them across reload and reuses the retry
 
 test("approval of a changed source keeps the edits and explains the next step", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [conversion],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
     "POST /conversions/c/decision": () => {
       return refuse(409, {
         message: "Recipe changed",
@@ -224,7 +234,9 @@ test("approval reloads the saved recipe", async () => {
     document: proposal,
   };
   serve({
-    "GET /recipes/r/conversions": () => [conversion],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
     "POST /conversions/c/decision": () => ({
       ...conversion,
       state: "approved",
@@ -248,7 +260,9 @@ test("a draft saved elsewhere lets the cook keep their edits", async () => {
   const other = { ...conversion, version: 2 };
   let patched = 0;
   serve({
-    "GET /recipes/r/conversions": () => [conversion],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
     "PATCH /conversions/c": (body) => {
       if (!patched++)
         return refuse(409, {
@@ -279,7 +293,11 @@ test("a draft saved elsewhere lets the cook keep their edits", async () => {
 
 test("reloading before choosing still warns about the draft saved elsewhere", async () => {
   let current = conversion;
-  serve({ "GET /recipes/r/conversions": () => [current] });
+  serve({
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [current],
+    }),
+  });
   const user = userEvent.setup();
   const view = show();
   await screen.findByRole("region", { name: "Source" });
@@ -296,7 +314,9 @@ test("reloading before choosing still warns about the draft saved elsewhere", as
 
 test("a recipe that will not reload after approval is not reported as a failed save", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [conversion],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
     "POST /conversions/c/decision": () => ({
       ...conversion,
       state: "approved",
@@ -346,7 +366,9 @@ const twoButters: Conversion = {
 
 test("a cook chooses the occurrence and the passage that states an amount", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [twoButters],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [twoButters],
+    }),
     "PATCH /conversions/c": (body) => ({
       ...twoButters,
       version: 2,
@@ -408,7 +430,9 @@ test("a saved passage shows on reopening, and removing it survives a reload befo
       },
     ],
   };
-  serve({ "GET /recipes/r/conversions": () => [marked] });
+  serve({
+    "GET /recipes/r/conversions": () => ({ engineering_conversions: [marked] }),
+  });
   const user = userEvent.setup();
   const view = show();
   expect(
@@ -429,7 +453,9 @@ test("a saved passage shows on reopening, and removing it survives a reload befo
 
 test("shows the saved version and how the last review ended", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [{ ...conversion, version: 4 }],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [{ ...conversion, version: 4 }],
+    }),
   });
   const view = show();
   expect(
@@ -437,7 +463,9 @@ test("shows the saved version and how the last review ended", async () => {
   ).toBeInTheDocument();
   view.unmount();
   serve({
-    "GET /recipes/r/conversions": () => [{ ...conversion, state: "rejected" }],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [{ ...conversion, state: "rejected" }],
+    }),
   });
   show();
   expect(
@@ -448,7 +476,9 @@ test("shows the saved version and how the last review ended", async () => {
 test("a save that answers after sign-out or an account switch changes nothing", async () => {
   let finish: (value: unknown) => void = () => {};
   serve({
-    "GET /recipes/r/conversions": () => [conversion],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
     "PATCH /conversions/c": () =>
       new Promise((resolve) => {
         finish = resolve;
@@ -469,7 +499,11 @@ test("a save that answers after sign-out or an account switch changes nothing", 
 });
 
 test("signing out removes the unsaved conversion draft from the browser", async () => {
-  serve({ "GET /recipes/r/conversions": () => [conversion] });
+  serve({
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
+  });
   const user = userEvent.setup();
   const view = show();
   await screen.findByRole("region", { name: "Source" });
@@ -486,9 +520,11 @@ test("signing out removes the unsaved conversion draft from the browser", async 
 
 test("every control is named and state is said in words", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [
-      { ...conversion, stale: true, blockers: ["Add at least one action."] },
-    ],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [
+        { ...conversion, stale: true, blockers: ["Add at least one action."] },
+      ],
+    }),
   });
   show();
   await screen.findByRole("region", { name: "Source" });
@@ -508,7 +544,9 @@ test("every control is named and state is said in words", async () => {
 test("an approval that answers after the review closed updates nothing", async () => {
   let finish: (value: unknown) => void = () => {};
   serve({
-    "GET /recipes/r/conversions": () => [conversion],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
     "POST /conversions/c/decision": () =>
       new Promise((resolve) => {
         finish = resolve;
@@ -534,7 +572,9 @@ test("an approval that answers after the review closed updates nothing", async (
 
 test("the last state follows the draft that was just closed", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [{ ...conversion, state: "rejected" }],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [{ ...conversion, state: "rejected" }],
+    }),
     "POST /recipes/r/conversions": () => conversion,
     "POST /conversions/c/decision": () => ({
       ...conversion,
@@ -556,7 +596,11 @@ test("the last state follows the draft that was just closed", async () => {
 });
 
 test("marking the same passage twice keeps one", async () => {
-  serve({ "GET /recipes/r/conversions": () => [twoButters] });
+  serve({
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [twoButters],
+    }),
+  });
   const user = userEvent.setup();
   show();
   const mark = await screen.findByRole("group", {
@@ -583,27 +627,29 @@ test("marking the same passage twice keeps one", async () => {
 test("a marked passage is highlighted inside its whole source step", async () => {
   const text = "Melt twenty grams of butter in each tin.";
   serve({
-    "GET /recipes/r/conversions": () => [
-      {
-        ...twoButters,
-        source: {
-          ...twoButters.source,
-          steps: [{ id: "melt", text }, saved.steps[1]],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [
+        {
+          ...twoButters,
+          source: {
+            ...twoButters.source,
+            steps: [{ id: "melt", text }, saved.steps[1]],
+          },
+          passages: [
+            {
+              ingredient_id: "butter",
+              line_id: "melt",
+              text: "twenty grams of butter",
+            },
+            {
+              ingredient_id: "butter2",
+              line_id: "melt",
+              text: "butter in each tin",
+            },
+          ],
         },
-        passages: [
-          {
-            ingredient_id: "butter",
-            line_id: "melt",
-            text: "twenty grams of butter",
-          },
-          {
-            ingredient_id: "butter2",
-            line_id: "melt",
-            text: "butter in each tin",
-          },
-        ],
-      },
-    ],
+      ],
+    }),
   });
   show();
   const source = await screen.findByRole("region", { name: "Source" });
@@ -632,7 +678,9 @@ test("a conversion from an image names its image, attribution, capture time and 
     approved_revision: "revision-1",
   };
   serve({
-    "GET /recipes/r/conversions": () => [{ ...conversion, provenance }],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [{ ...conversion, provenance }],
+    }),
   });
   show();
   const facts = await screen.findByLabelText("Image provenance");
@@ -700,7 +748,7 @@ const comparison = {
 
 test("a stale review is compared, cancelled, then carried to a new draft without touching the original", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [stale],
+    "GET /recipes/r/conversions": () => ({ engineering_conversions: [stale] }),
     "GET /conversions/c": () => stale,
     "POST /conversions/c/transfer/preview": () => comparison,
     "POST /conversions/c/transfer": () => transferred,
@@ -761,7 +809,7 @@ test("a stale review is compared, cancelled, then carried to a new draft without
 test("unsaved edits are saved before comparing, and a newer revision asks for a new comparison", async () => {
   let previews = 0;
   serve({
-    "GET /recipes/r/conversions": () => [stale],
+    "GET /recipes/r/conversions": () => ({ engineering_conversions: [stale] }),
     "GET /conversions/c": () => stale,
     "POST /conversions/c/transfer/preview": () => {
       if (!previews++)
@@ -808,7 +856,7 @@ test("unsaved edits are saved before comparing, and a newer revision asks for a 
 test("a transfer that answers after the account changed opens nothing", async () => {
   let finish: (value: unknown) => void = () => {};
   serve({
-    "GET /recipes/r/conversions": () => [stale],
+    "GET /recipes/r/conversions": () => ({ engineering_conversions: [stale] }),
     "GET /conversions/c": () => stale,
     "POST /conversions/c/transfer/preview": () => comparison,
     "POST /conversions/c/transfer": () =>
@@ -839,7 +887,9 @@ test("a transfer that answers after the account changed opens nothing", async ()
 
 test("a conflict is put back or discarded, survives a reload and is saved with the draft", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [transferred],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [transferred],
+    }),
     "PATCH /conversions/t": (body) => ({
       ...transferred,
       version: 2,
@@ -1069,7 +1119,9 @@ test("a closed review is listed and read only", async () => {
     },
   };
   serve({
-    "GET /recipes/r/conversions": () => [approved],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [approved],
+    }),
     "GET /conversions/old": () => approved,
   });
   const user = userEvent.setup();

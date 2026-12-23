@@ -136,7 +136,7 @@ def test_failed_second_write_rolls_back_stock_and_completion(tmp_path):
         assert finish(client, auth, current, "complete").status_code == 500
         for food in ("butter", "flour"):
             assert client.get("/api/stock/history/food:" + food, headers=auth).json()["changes"][0]["after_value"] == "100"
-        assert client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json() == []
+        assert client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json()["cook_records"] == []
         with sqlite3.connect(db) as c:
             c.execute("DROP TRIGGER fail_cook")
         result = finish(client, auth, current, "complete")
@@ -189,7 +189,7 @@ def test_pinned_measurement_evidence_survives_correction_and_backup(tmp_path):
     with TestClient(create_app(restored, "fixture")) as client:
         auth = {"Authorization": "Bearer " + client.post("/api/login", json={
             "username": "alice", "password": "password123"}).json()["token"]}
-        history = client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json()
+        history = client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json()["cook_records"]
         assert history[0]["feedback"] == "Measured before correction"
         assert history[0]["plan"]["revision_id"] == r["revision_id"]
         assert history[0]["effects"][0]["changes"][0]["conversion"]["evidence"]
@@ -266,10 +266,10 @@ def test_pending_reviews_resume_only_for_owner_and_disappear_after_completion(tm
         r = recipe(client, auth, [("flour", "100")])
         current = review(client, auth, r, "review")
         path = "/api/recipes/" + r["id"] + "/cook-reviews"
-        assert client.get(path, headers=auth).json() == [current]
+        assert client.get(path, headers=auth).json()["cook_reviews"] == [current]
         assert client.get(path, headers=other_auth).status_code == 404
         assert finish(client, auth, current, "complete").status_code == 201
-        assert client.get(path, headers=auth).json() == []
+        assert client.get(path, headers=auth).json()["cook_reviews"] == []
 
 
 def test_cancelled_review_replay_returns_review_specific_410(tmp_path):

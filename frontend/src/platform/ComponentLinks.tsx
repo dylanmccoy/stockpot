@@ -82,10 +82,12 @@ function useLinkStates(uses: ComponentUse[]) {
     if (question === "[]") return;
     let active = true;
     const asked = JSON.parse(question) as ComponentUse[];
-    read<LinkState[]>("/components/review", { components: asked }).then(
-      (states) => {
-        if (!active || !states) return;
-        setAnswer({ asked, states });
+    read<{ links: LinkState[] }>("/components/review", {
+      components: asked,
+    }).then(
+      (reviewed) => {
+        if (!active || !reviewed) return;
+        setAnswer({ asked, states: reviewed.links });
         setError("");
       },
       (e) => {
@@ -199,9 +201,9 @@ function LinkPicker({
   const { read, error, setError } = usePanelRequest();
   useEffect(() => {
     let active = true;
-    read<Recipe[]>("/recipes").then(
-      (result) => {
-        if (active) setRecipes(result);
+    read<{ recipes: Recipe[] }>("/recipes").then(
+      (saved) => {
+        if (active) setRecipes(saved?.recipes ?? null);
       },
       (e) => {
         if (active) setError(errorText(e));

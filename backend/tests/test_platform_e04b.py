@@ -956,7 +956,7 @@ def test_archived_child_is_readable_but_cannot_expand(platform):
         assert entry["flags"] == ["archived"] and entry["batch_id"] is None
         assert entry["reviewed"]["output"] == red["document"]["outputs"][0]
     review = client.post("/api/components/review", json={"components": [meal["document"]["components"][0]]})
-    assert review.json()[0]["reviewed"]["steps"] == ["Stir until smooth."]
+    assert review.json()["links"][0]["reviewed"]["steps"] == ["Stir until smooth."]
     assert batches(plan, red) == {} and batches(plan, tart) == {(baked,): ("1", "unit", "1", {"flour": "250"})}
 
     lifecycle(client, red, "unarchive")

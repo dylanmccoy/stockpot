@@ -132,7 +132,7 @@ def test_another_households_references_are_404_and_show_nothing(client, app):
         assert not checked["valid"] and "not found" in checked["errors"][0]["message"]
 
     response = client.post("/api/components/review", headers=auth, json={"components": [use(theirs)]})
-    assert response.json() == [{"id": "temp:use", "flags": ["missing"], "reviewed": None, "current": None}]
+    assert response.json() == {"links": [{"id": "temp:use", "flags": ["missing"], "reviewed": None, "current": None}]}
     assert "Secret" not in response.text
 
 
@@ -369,7 +369,7 @@ def test_documents_saved_without_links_reopen_as_they_were(client, app):
     reopened = create_app(Path(app.state.engine.url.database), "fixture-code")
     with TestClient(reopened) as other:
         recipes = [other.get(url(summary), headers=auth).json()
-                   for summary in other.get("/api/recipes", headers=auth).json()]
+                   for summary in other.get("/api/recipes", headers=auth).json()["recipes"]]
         assert sorted(r["document"]["title"] for r in recipes) == ["Pancakes, thinner", "Toast"]
         for number, recipe in enumerate(recipes):
             assert not {"outputs", "components"} & set(recipe["document"])

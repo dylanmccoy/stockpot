@@ -81,7 +81,7 @@ def install(app, authenticate, engine, path, inference):
     @app.get("/api/imports")
     def imports_list(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return list_imports(connection, actor)
+            return {"imports": list_imports(connection, actor)}
 
     @app.get("/api/imports/{import_id}")
     def import_detail(import_id: str, actor=Depends(authenticate)):

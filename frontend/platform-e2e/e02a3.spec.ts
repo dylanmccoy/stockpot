@@ -426,14 +426,16 @@ test("display changes keep unsaved plan edits and start no cook", async ({
     "aria-pressed",
     "true",
   );
-  const recipes = await (await request.get("/api/recipes", { headers })).json();
+  const { recipes } = await (
+    await request.get("/api/recipes", { headers })
+  ).json();
   expect(recipes).toHaveLength(1);
   expect(recipes[0].number).toBe(1);
   expect(
     await (
       await request.get(`/api/recipes/${recipes[0].id}/cooks`, { headers })
     ).json(),
-  ).toEqual([]);
+  ).toEqual({ cook_records: [] });
   expect(
     await (
       await request.get("/api/stock/history/food:butter", { headers })
@@ -522,9 +524,10 @@ test("reading state, Escape order and the lock survive kitchen view and a new re
   await page.keyboard.press("Escape");
   await expect(button(page, "Exit kitchen view")).toBeVisible();
 
-  const [{ id }] = await (
+  const { recipes } = await (
     await request.get("/api/recipes", { headers })
   ).json();
+  const id = recipes[0].id;
   const head = await (
     await request.get("/api/recipes/" + id, { headers })
   ).json();

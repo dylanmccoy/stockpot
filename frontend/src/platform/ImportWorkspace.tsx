@@ -160,9 +160,9 @@ export function ImportWorkspace({
   async function list() {
     pending.current = null;
     setReviewedConflicts(false);
-    const found = await read<ImportItem[]>("/imports");
+    const found = await read<{ imports: ImportItem[] }>("/imports");
     if (!found) return;
-    setItems(found);
+    setItems(found.imports);
     setDraft(null);
     setDocument(null);
     setLatest(null);
