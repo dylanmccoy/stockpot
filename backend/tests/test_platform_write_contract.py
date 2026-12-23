@@ -63,6 +63,7 @@ UNKEYED = {
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
     "DELETE /api/cook-reviews/{review_id}": "names the review, which is cancelled once",
+    "DELETE /api/cook-sessions/{cook_session_id}/cook-reviews/{review_id}": "names the review, which is cancelled once",
     "POST /api/imports": "the key is the X-Operation-Key header, covered by P02",
     "POST /api/image-sources": "the key is the X-Operation-Key header, covered by E03B1",
     "POST /api/evaluation-bundles/import": "the key is the X-Operation-Key header, covered by P23B1b",
@@ -104,6 +105,8 @@ STALE = {
     "POST /api/cook-sessions/{cook_session_id}/abandon": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/pause": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/resume": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/cook-reviews": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/complete": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/timers": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/pause": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/resume": {"version": "cook_session_changed"},
@@ -523,6 +526,24 @@ def _(k):
     started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
     k.send("POST", f"/api/cook-sessions/{started['id']}/pause", {"version": 1})
     return {"cook_session_id": started["id"]}, {"version": 2}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/cook-reviews")
+def _(k):
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
+    return {"cook_session_id": started["id"]}, {"version": 1}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/complete")
+def _(k):
+    """The meal has a linked recipe, which the reply names too."""
+    saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
+    started = fixtures.cook_session(k.client, saved["dishes"], meal_id=saved["id"], version=1, multiplier=saved["multiplier"])
+    review = k.send("POST", f"/api/cook-sessions/{started['id']}/cook-reviews", {"version": 1})
+    return ({"cook_session_id": started["id"]},
+            {"version": 1, "review_id": review["id"], "deduct": True, "edits": []},
+            {"deduct": False, "review_id": "other",
+             "edits": [{"scope_id": "dish", "line_id": "line", "amount": "1"}]})
 
 
 @sample("POST /api/cook-sessions/{cook_session_id}/timers")

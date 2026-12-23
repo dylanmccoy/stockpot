@@ -429,6 +429,8 @@ class Part:
     plan: dict
     # What every row of this part also says, such as its dish and batch.
     scope: dict = field(default_factory=dict)
+    # The foods were settled when cooking started. One that no longer fits its line is unresolved, not refused.
+    settled: bool = False
 
 
 def check(c, actor, document, plan, reserved=None, purchases=()):
@@ -554,7 +556,7 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
             options.sort(key=lambda o: o.get("food_id") != favourite)
         if pinned:
             options = [o for o in options if o.get("food_id") == pinned]
-            if not options:
+            if not options and not part.settled:
                 raise HTTPException(422, {"message": "Selected stock food does not satisfy this requirement",
                                           **part.scope})
         # Omitted lines never compete for stock.

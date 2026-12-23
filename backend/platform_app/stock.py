@@ -63,6 +63,8 @@ def setting(c, h, food, tracking=None):
     return found["value"], found["origin"].removeprefix("explicit_"), tracking.saved_version(food)
 
 
+# Said of an amount that is no plain number, or one too large or too precise to keep.
+UNBOUNDED = "Enter a bounded nonnegative quantity"
 OPAQUE = ("clove", "bulb", "can", "jar", "bunch", "bag", "bottle", "box", "package")
 
 
@@ -91,7 +93,7 @@ def canonical(amount, unit):
         if value < 0 or value > 10**12 or value.denominator > 10**12:
             raise ValueError()
     except (ValueError, TypeError, ZeroDivisionError):
-        raise HTTPException(422, "Enter a bounded nonnegative quantity")
+        raise HTTPException(422, UNBOUNDED)
     if not info:
         return value, opaque
     return value * info[2], {"mass": "g", "volume": "ml", "count": "unit"}[info[1]]

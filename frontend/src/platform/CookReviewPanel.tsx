@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Document } from "./api";
+import { MealHistory } from "./MealRecord";
 import { exact, readable } from "./readableAmount";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
@@ -413,6 +414,7 @@ export function CookReviewPanel({
           ))}
         </section>
       )}
+      <MealHistory recipeId={recipeId} />
       {error && <p role="alert">{error}</p>}
     </section>
   );

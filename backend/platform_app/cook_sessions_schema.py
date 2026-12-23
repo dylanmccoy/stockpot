@@ -7,7 +7,7 @@ SCHEMA = Feature(ddl=(
         household_id TEXT NOT NULL REFERENCES households(id),
         actor_id TEXT NOT NULL REFERENCES users(id),
         started_at TEXT NOT NULL,
-        state TEXT NOT NULL CHECK(state IN ('active','abandoned')),
+        state TEXT NOT NULL CHECK(state IN ('active','abandoned','completed')),
         version INTEGER NOT NULL CHECK(version >= 1),
         checks_version INTEGER NOT NULL CHECK(checks_version BETWEEN 1 AND version),
         paused_at TEXT,

@@ -4,7 +4,12 @@ import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { CookSession } from "./CookSession";
 import { CookSessionList } from "./CookSessionList";
-import type { Checked, Progress, Timer } from "./cookSessionApi";
+import type {
+  Checked,
+  Progress,
+  StoredCookSession,
+  Timer,
+} from "./cookSessionApi";
 import { clearPrivateDrafts } from "./draftStorage";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 
@@ -89,7 +94,7 @@ const scope = (scope_id: string, title = "Mash", over: object = {}) => ({
   ...over,
 });
 const session = (
-  over: Partial<Progress> & { read_at?: string } = {},
+  over: Partial<StoredCookSession> = {},
   snapshot: object = {},
 ) => ({
   id: "k",
@@ -139,6 +144,7 @@ const moved = ({ id, state, ...now }: Progress) =>
   });
 
 const READ = "GET /cook-sessions/k";
+const REVIEWS = "GET /cook-sessions/k/cook-reviews";
 const CHECK = "PATCH /cook-sessions/k";
 const ABANDON = "POST /cook-sessions/k/abandon";
 const melt = "Step 1 of Dish 1: Mash: Melt it";
@@ -147,7 +153,11 @@ const box = (name: string) =>
   screen.getByRole("checkbox", { name: new RegExp("^" + name) });
 
 async function open(routes: Record<string, unknown>) {
-  const calls = serve({ [READ]: session(), ...routes });
+  const calls = serve({
+    [READ]: session(),
+    [REVIEWS]: { cook_reviews: [] },
+    ...routes,
+  });
   const props = {
     keepAwake: true,
     onKeepAwake: vi.fn(),
@@ -563,7 +573,7 @@ test("one dish shows at a time, and a trace stays inside it", async () => {
   expect(screen.queryByText(/^Tracing/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Traditional" }));
   expect(box(melt)).toBeChecked();
-  expect(calls.map((c) => c.method + " " + c.path)).toEqual([READ]);
+  expect(calls.map((c) => c.method + " " + c.path)).toEqual([READ, REVIEWS]);
 });
 
 test("the resumable list names each cook session by its dishes, time and cook", async () => {
@@ -785,7 +795,8 @@ test("the pause changed elsewhere is shown, not changed again", async () => {
   await user.click(button("Pause cooking"));
   expect(await screen.findByText(/pause had changed/)).toBeVisible();
   expect(button("Resume cooking")).toHaveFocus();
-  expect(calls).toHaveLength(2);
+  expect(sent(calls, "POST /cook-sessions/k/pause")).toHaveLength(1);
+  expect(sent(calls, READ)).toHaveLength(1);
 });
 
 test("a lost pause that did arrive stops asking for another press", async () => {
@@ -1385,4 +1396,74 @@ test("unavailable timer and wake controls say why", async () => {
     screen.queryByRole("button", { name: /timer|Pause|awake/i }),
   ).toBeNull();
   expect(screen.queryByRole("region", { name: "Timers" })).toBeNull();
+});
+
+const recordedMeal = {
+  id: "record",
+  cook_session_id: "k",
+  created_at: "2026-12-23T18:00:00+00:00",
+  recorded_by: "mia",
+  meal_name: null,
+  deducted: true,
+  expansion: { complete: true, problem: null },
+  scopes: [{ ...scope("one"), lines: [] }],
+};
+
+test("a cook session recorded elsewhere shows its record", async () => {
+  const { user } = await open({
+    [READ]: inTurn(
+      session(),
+      session({ version: 2, state: "completed", cook_record_id: "record" }),
+    ),
+    [CHECK]: refuse(409, {
+      code: "already_closed",
+      message: "Closed",
+      state: "completed",
+    }),
+    "GET /cook-records/meals/record": recordedMeal,
+  });
+  await user.click(box(melt));
+  expect(await screen.findByText(/Recorded .* by mia\./)).toBeVisible();
+  expect(screen.getByText(/was already recorded/)).toHaveTextContent(
+    "Your last change was not saved.",
+  );
+  expect(screen.getByText("Recorded.")).toBeVisible();
+  expect(document.body).not.toHaveTextContent(/abandoned/i);
+  expect(screen.queryAllByRole("checkbox")).toEqual([]);
+  expect(screen.queryByRole("button", { name: /record this meal/ })).toBeNull();
+});
+
+test("a record that cannot be read yet can be asked for again", async () => {
+  const done = session({
+    version: 2,
+    state: "completed",
+    cook_record_id: "record",
+  });
+  const { user } = await open({
+    [READ]: done,
+    "GET /cook-records/meals/record": inTurn(lost, recordedMeal),
+  });
+  await user.click(
+    await screen.findByRole("button", { name: "Load the cook record again" }),
+  );
+  expect(await screen.findByText(/Recorded .* by mia\./)).toBeVisible();
+});
+
+test("review waits for an unsaved check", async () => {
+  const { calls, user } = await open({
+    [CHECK]: inTurn(lost, progress(2, step("s1"))),
+  });
+  await user.click(box(melt));
+  const saveAgain = await screen.findByRole("button", {
+    name: "Save checks again",
+  });
+  const review = button("Review and record this meal");
+  expect(review).toHaveAttribute("aria-disabled", "true");
+  expect(review).toHaveAccessibleDescription(
+    "A check is not saved yet. Save it or drop it before you record this meal.",
+  );
+  await user.click(review);
+  expect(sent(calls, "POST /cook-sessions/k/cook-reviews")).toEqual([]);
+  await user.click(saveAgain);
+  await waitFor(() => expect(review).toHaveAttribute("aria-disabled", "false"));
 });
