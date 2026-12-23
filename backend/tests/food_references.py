@@ -118,12 +118,20 @@ NO_FOOD_ID = {
     "users": "id username password_hash",
 }
 
-# IDs of rows that belong to a food. Any column in FOOD_ID can hold them too.
+# Every column that can hold the ID of a row that belongs to a food.
 INDIRECT = {
-    "food_relations": {"food_relations.id"},
-    "stock_changes": {"stock_changes.id", "stock_changes.reverses_id", "meal_cook_scopes.credit_change_id"},
+    "food_relations": {
+        "food_relations.id", "revisions.document", "import_drafts.document", "conversions.document",
+        "prompt_exchanges.validated_document", "prompt_exchanges.draft_response", "cook_reviews.snapshot",
+        "cook_records.result", "cook_sessions.snapshot", "food_proposals.frozen", "food_proposals.decision",
+        "owned_jobs.frozen_input", "observations.envelope", "operations.response"},
+    "stock_changes": {
+        "stock_changes.id", "stock_changes.reverses_id", "meal_cook_scopes.credit_change_id", "grocery_lists.data",
+        "cook_records.result", "meal_cook_records.result", "observations.envelope", "operations.response"},
     "measurement_evidence": {
-        "measurement_evidence.id", "learning_invalidations.observation_id", "learning_invalidations.supersedes"},
+        "measurement_evidence.id", "measurement_evidence.payload", "learning_invalidations.observation_id",
+        "learning_invalidations.supersedes", "cook_reviews.snapshot", "cook_records.result", "cook_sessions.snapshot",
+        "observations.envelope", "operations.response"},
 }
 
 

@@ -229,6 +229,27 @@ def test_a_different_saved_mode_needs_a_choice(kitchen, survivor_mode):
     assert [row["mode"] for row in used(moved, "setting")] == ["presence"]
 
 
+def test_a_category_setting_is_listed(kitchen):
+    """It decides how a food without its own setting is tracked, so a change to it must be seen."""
+    a, b = kitchen.food("Scallions A", PANTRY), kitchen.food("Scallions B")
+    kitchen.track(PRODUCE, "always", "category")
+    kitchen.track(PANTRY, "presence", "category")
+    for decision, target, mode in (("keep", PRODUCE, "always"), ("redirect", PANTRY, "presence")):
+        result = kitchen.impact(a, b, category=decision)
+        assert result["tracking"]["proposed"] == mode
+        assert [row["key"] for row in rows(result, "setting")] == [
+            {"scope": "category", "target": PANTRY}, {"scope": "category", "target": PRODUCE}]
+        assert only(used(result, "setting")) == {"scope": "category", "target": target, "mode": mode, "version": 1}
+
+
+def test_an_amount_no_tracking_reads_is_not_active(kitchen):
+    """A retired food kept grams, but the food it became is tracked by presence."""
+    a, b, old = kitchen.food("Scallions A", HERBS), kitchen.food("Scallions B", HERBS), kitchen.food("Scallions C")
+    kitchen.stock(old, "100")
+    bucket = only(kitchen.impact(a, b, {old: a})["buckets"])
+    assert (bucket["active"], bucket["stale"], bucket["needs_count"], bucket["in_use"]) == (None, "100", True, False)
+
+
 def test_a_category_choice_cannot_drop_a_saved_mode(kitchen):
     """The source is saved as quantity, as the survivor is now, but the source's category means presence."""
     a, b = kitchen.food("Scallions A", HERBS), kitchen.food("Scallions B")
@@ -411,7 +432,7 @@ def test_a_self_link_is_identified(kitchen, forward):
     relation = kitchen.relate(a, b) if forward else kitchen.relate(b, a)
     result = kitchen.impact(a, b)
     conflict = only(result["conflicts"])
-    assert conflict == {"id": "self-link:" + relation, "kind": "self_link", "allowed": ["retire"], "decision": None,
+    assert conflict == {"id": "self_link:" + relation, "kind": "self_link", "allowed": ["retire"], "decision": None,
                         "rows": [{"kind": "relationship", "id": relation}]}
     assert not result["confirmable"]
     retired = kitchen.impact(a, b, **{conflict["id"]: "retire"})

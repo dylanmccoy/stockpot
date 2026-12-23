@@ -126,15 +126,19 @@ class _Merge:
             raise HTTPException(422, "Only one value can replace the survivor's")
         return chosen[0] if chosen else own
 
+    def _retire_if_decided(self, kind, relationship):
+        if self._decide(f"{kind}:{relationship['id']}", kind, [relationship], (RETIRE,)) == RETIRE:
+            relationship["proposed"] = None
+
     def foods(self):
         rows = {food["id"]: self._add("food", food, food["id"], self.survivor.id) for food in self.foods_listed}
         self.food_rows = [rows[self.source.id], rows[self.survivor.id]]
         named = {key(food["form"]) for food in self.foods_listed} - {""}
-        self.same_form = len(named) < 2 and key(self.source.food["form"]) == key(self.survivor.food["form"])
-        if not self.same_form:
+        self.one_form = len(named) < 2 and key(self.source.food["form"]) == key(self.survivor.food["form"])
+        if not self.one_form:
             # A balance cannot record a form, so two named forms would mix.
             involved = [row for row in rows.values() if row["record"]["form"]] if len(named) > 1 else self.food_rows
-            self.same_form = self._decide("form", "form", involved, () if len(named) > 1 else (KEEP,)) == KEEP
+            self.one_form = self._decide("form", "form", involved, () if len(named) > 1 else (KEEP,)) == KEEP
 
     def categories(self):
         """Category is part of the food, so a curated survivor keeps its own."""
@@ -149,9 +153,9 @@ class _Merge:
                 self.categories_offered.append(theirs)
             if self._decide("category", "category", self.food_rows, allowed) == REDIRECT:
                 self.category = theirs
-        for category, side in {theirs: self.source, ours: self.survivor}.items():
-            if category is not None:
-                self._add("category", listed[category], side.id, self.survivor.id if category == self.category else None)
+        self.category_sides = {category: side for category, side in ((theirs, self.source), (ours, self.survivor)) if category}
+        for category, side in self.category_sides.items():
+            self._add("category", listed[category], side.id, self.survivor.id if category == self.category else None)
 
     def aliases(self):
         for alias in self._visible_rows("food_aliases"):
@@ -174,13 +178,12 @@ class _Merge:
             row = rows[identity] = self._add("relationship", relation, _ends(relation["source_id"], relation["target_id"]),
                                              _ends(*after[identity]))
             if after[identity][0] == after[identity][1]:
-                # One that an earlier merge already closed on itself is no longer used.
-                if now[identity][0] == now[identity][1] or self._decide(
-                        "self-link:" + identity, "self_link", [row], (RETIRE,)) == RETIRE:
-                    row["proposed"] = None
+                if now[identity][0] == now[identity][1]:
+                    row["proposed"] = None  # An earlier merge already closed it on itself, so it is no longer used.
+                else:
+                    self._retire_if_decided("self_link", row)
             elif self.source.id in now[identity] and _returns(after, identity) and not _returns(now, identity):
-                if self._decide("cycle:" + identity, "cycle", [row], (RETIRE,)) == RETIRE:
-                    row["proposed"] = None
+                self._retire_if_decided("cycle", row)
             else:
                 alike.setdefault((relation["kind"], *after[identity]), []).append(row)
         for found in alike.values():
@@ -193,11 +196,12 @@ class _Merge:
     def settings(self):
         """How the foods are tracked now and would be after the merge."""
         tracking = stock.tracking_preferences(self.connection, self.household)
-        saved = {row["target"]: dict(row) for row in execute(self.connection, """SELECT target,mode,version
-            FROM stock_settings WHERE household_id=:h AND scope='food'""", h=self.household).mappings()}
         source_mode, survivor_mode = (tracking.choose(side.id)["value"] for side in (self.source, self.survivor))
-        rows = {food: self._add("setting", saved[food], food, None, place={"scope": "food", "target": food},
-                                version=saved[food]["version"]) for food in self.members if food in saved}
+        rows = {food: self._setting(tracking, "food", food, food, None)
+                for food in self.members if tracking.saved_version(food)}
+        for category, side in self.category_sides.items():
+            if tracking.saved_version(category):
+                self._setting(tracking, "category", category, side.id, self.survivor.id if category == self.category else None)
         # The survivor may inherit another mode if it takes the source's category.
         possible = {tracking.with_category(self.survivor.id, category).choose(self.survivor.id)["value"]
                     for category in self.categories_offered}
@@ -215,6 +219,13 @@ class _Merge:
         return {"source": source_mode, "survivor": survivor_mode, "proposed": proposed,
                 "changed": [side.id for side, mode in ((self.source, source_mode), (self.survivor, survivor_mode))
                             if mode != proposed]}
+
+    def _setting(self, tracking, scope, target, binding, proposed):
+        """A saved mode of a food, or of the category it takes its mode from. A cleared one has no mode."""
+        place = {"scope": scope, "target": target}
+        version = tracking.saved_version(target)
+        return self._add("setting", {**place, "mode": tracking.saved_value(target), "version": version}, binding, proposed,
+                         place=place, version=version)
 
     def defaults(self):
         found = {}
@@ -262,13 +273,19 @@ class _Merge:
             self._add("balance", dict(balance), balance["food_id"], self.survivor.id,
                       place={"food_id": balance["food_id"], **place}, version=balance["version"])
             side = self.source if balance["food_id"] in self.source.members else self.survivor
-            form = self.survivor.food["form"] if self.same_form else forms[balance["food_id"]]
-            stale = bool(balance["stale"]) or side.id in tracking["changed"]
+            form = self.survivor.food["form"] if self.one_form else forms[balance["food_id"]]
+            # An amount in a unit that its food's own tracking does not read is not counted now either.
+            read = _reads(tracking["source" if side is self.source else "survivor"], balance["unit"])
+            stale = bool(balance["stale"]) or side.id in tracking["changed"] or not read
             groups.setdefault((*place.values(), form), []).append(
                 {"food_id": balance["food_id"], "value": balance["value"], "estimated": bool(balance["estimated"]),
                  "stale": stale})
         return [_bucket(dict(zip(("unit", "state", "basis", "form"), place)), amounts, tracking["proposed"])
                 for place, amounts in groups.items()]
+
+
+def _reads(mode, unit):
+    return mode == ("presence" if unit == "presence" else "quantity")
 
 
 def _bucket(place, amounts, mode):
@@ -286,7 +303,7 @@ def _bucket(place, amounts, mode):
     differ = presence and len(set(active)) > 1
     return {**place, "active": combined(active), "stale": combined(stale),
             "estimated": any(amount["estimated"] for amount in amounts), "needs_count": bool(stale) or differ,
-            "in_use": mode == ("presence" if presence else "quantity"), "amounts": amounts}
+            "in_use": _reads(mode, place["unit"]), "amounts": amounts}
 
 
 def _ends(source, target):
