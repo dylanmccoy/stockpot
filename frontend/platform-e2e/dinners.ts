@@ -296,3 +296,14 @@ export async function steakDinner(page: Page) {
   });
   return { steak, mash, sauce, greens, meal };
 }
+/** The browser refuses to keep the screen awake, from the next load on. */
+export const refuseWakeLock = (page: Page) =>
+  page.addInitScript(() =>
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: {
+        request: () =>
+          Promise.reject(new DOMException("No.", "NotAllowedError")),
+      },
+    }),
+  );

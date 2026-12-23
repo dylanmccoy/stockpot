@@ -1,9 +1,12 @@
+import { randomUUID } from "node:crypto";
 import {
   expect,
   test,
   type APIRequestContext,
   type Page,
+  type PlaywrightTestArgs,
 } from "@playwright/test";
+import { onEachDevice } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = process.env.E02A3_SHOTS;
@@ -50,6 +53,58 @@ const visibility = (page: Page, state: "visible" | "hidden") =>
     });
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
+
+/** Every text on screen with less than 4.5:1 contrast, by the element that holds it. */
+const faint = (page: Page) =>
+  page.evaluate(() => {
+    const context = document.createElement("canvas").getContext("2d")!;
+    /** Red, green, blue and alpha, whatever notation the style uses. */
+    const rgba = (color: string) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    };
+    const light = (color: number[]) => {
+      const [r, g, b] = color.map((part) => {
+        const share = part / 255;
+        return share <= 0.04045
+          ? share / 12.92
+          : ((share + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const behind = (node: Element | null): number[] => {
+      for (; node; node = node.parentElement) {
+        const color = rgba(getComputedStyle(node).backgroundColor);
+        if (color[3] === 255) return color;
+      }
+      return [255, 255, 255, 255];
+    };
+    return [...document.body.querySelectorAll<HTMLElement>("*")]
+      .filter(
+        (node) =>
+          node.checkVisibility() &&
+          !node.matches(":disabled, option") &&
+          (node.matches("input, select") ||
+            [...node.childNodes].some(
+              (child) =>
+                child.nodeType === Node.TEXT_NODE && child.textContent!.trim(),
+            )),
+      )
+      .flatMap((node) => {
+        const [a, b] = [
+          light(rgba(getComputedStyle(node).color)),
+          light(behind(node)),
+        ].sort((x, y) => y - x);
+        const contrast = (a + 0.05) / (b + 0.05);
+        return contrast < 4.5
+          ? [
+              `${node.tagName} ${node.innerText.slice(0, 40)} ${contrast.toFixed(2)}`,
+            ]
+          : [];
+      });
+  });
 
 const plain = {
   title: "Plain porridge",
@@ -100,7 +155,7 @@ const graphed = {
 };
 
 async function setUp(page: Page, request: APIRequestContext, document: object) {
-  const name = "e02a3_" + Date.now() + "_" + Math.round(Math.random() * 1e6);
+  const name = "e02a3_" + randomUUID();
   await page.goto("/platform.html");
   await page.getByLabel("Username").fill(name);
   await page.getByLabel("Password").fill("password123");
@@ -419,9 +474,7 @@ test("fullscreen returns to the same recipe and is forgotten on reload", async (
   await expect(button(page, "Sign out")).toBeVisible();
 });
 
-test.describe("on a phone", () => {
-  test.use(phone);
-
+onEachDevice(() => {
   test("settings follow the reader after reload and large text keeps instructions reachable", async ({
     page,
     request,
@@ -445,7 +498,7 @@ test.describe("on a phone", () => {
       "true",
     );
     await expect(button(page, "200%")).toHaveAttribute("aria-pressed", "true");
-    await shot(page, "200-traditional");
+    await shot(page, `200-traditional-${page.viewportSize()!.width}`);
     for (const text of [SOAK, STIR])
       await expect(page.getByText(text).first()).toBeVisible();
     expect(await noOverflow(page)).toBe(true);
@@ -460,7 +513,10 @@ test.describe("on a phone", () => {
         await expect(step).toBeInViewport();
       }
       expect(await noOverflow(page)).toBe(true);
-      await shot(page, "200-" + layout.toLowerCase());
+      await shot(
+        page,
+        `200-${layout.toLowerCase()}-${page.viewportSize()!.width}`,
+      );
     }
     await button(page, "Exit kitchen view").tap();
     expect(await fontSize(page)).toBe("");
@@ -477,15 +533,26 @@ test.describe("on a phone", () => {
     await button(page, "Kitchen view").tap();
     await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
-    for (const theme of ["Light", "Dark"]) {
+    for (const [theme, background] of [
+      ["Light", "rgb(249, 250, 246)"],
+      ["Dark", "rgb(18, 22, 18)"],
+    ]) {
       await button(page, theme).tap();
+      await expect(page.locator("body")).toHaveCSS(
+        "background-color",
+        background,
+      );
       await button(page, "Comfortable").focus();
       await page.keyboard.press("Tab");
       const focus = await button(page, "Compact").evaluate(
         (el) => getComputedStyle(el).outlineStyle,
       );
       expect(focus).toBe("solid");
-      await shot(page, "theme-" + theme.toLowerCase());
+      expect(await faint(page)).toEqual([]);
+      await shot(
+        page,
+        `theme-${theme.toLowerCase()}-${page.viewportSize()!.width}`,
+      );
     }
     await button(page, "Monochrome").tap();
     await expect(button(page, "Monochrome")).toHaveAttribute(
@@ -499,7 +566,7 @@ test.describe("on a phone", () => {
       page.getByRole("button", { name: /\[A\]/ }).first(),
     ).toBeVisible();
     await page.getByRole("button", { name: /\[A\]/ }).first().tap();
-    await shot(page, "monochrome-trace");
+    await shot(page, `monochrome-trace-${page.viewportSize()!.width}`);
     await button(page, "Exit kitchen view").tap();
     expect(
       await page.evaluate(() => getComputedStyle(document.body).filter),
@@ -626,10 +693,7 @@ const grouped = {
   ingredients: [{ ...graphed.ingredients[0], group: "temp:dry" }],
 };
 
-test("reading state, Escape order and the lock survive kitchen view and a new revision, by keyboard", async ({
-  page,
-  request,
-}) => {
+const byKeyboard = async ({ page, request }: PlaywrightTestArgs) => {
   await controlledWakeLock(page);
   const { title, headers } = await setUp(page, request, grouped);
   await openRecipe(page, title);
@@ -707,7 +771,13 @@ test("reading state, Escape order and the lock survive kitchen view and a new re
   expect(await wake(page)).toEqual({ requests: 1, held: 1 });
   await press("Exit kitchen view");
   expect((await wake(page)).held).toBe(0);
-});
+};
+onEachDevice(() =>
+  test(
+    "reading state, Escape order and the lock survive kitchen view and a new revision, by keyboard",
+    byKeyboard,
+  ),
+);
 
 test("leaving kitchen view keeps format, layout, trace and collapsed groups", async ({
   page,

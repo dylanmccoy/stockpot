@@ -100,6 +100,7 @@ can still change what the page says.
 
 To run one journey at the release sizes, loop over `SCREENS` from
 [./fixtures](../../frontend/platform-e2e/fixtures.ts), as in [P06](../../frontend/platform-e2e/p06.spec.ts).
+A cooking journey needs a tablet too, so wrap it in `onEachDevice` from the same file, as in [R01C2](../../frontend/platform-e2e/r01c2.spec.ts).
 The copies run at the same time, so take unique names from `register` or `randomUUID`, not from the clock.
 
 CI runs each browser test file that a PR adds or changes five times, with the copies at the same time.

@@ -154,6 +154,7 @@ async function expectAligned(table: Locator) {
 
 for (const screen of [
   { name: "desktop", width: 1280, height: 900, touch: false },
+  { name: "tablet", width: 768, height: 1024, touch: true },
   { name: "phone", width: 390, height: 844, touch: true },
 ]) {
   test.describe(screen.name, () => {
@@ -343,6 +344,20 @@ for (const screen of [
       await expect(table.locator("tbody tr").first()).toContainText(
         "Sift flour",
       );
+      // The new revision starts a new plan. At 2×, both branches still end in one mix.
+      await press(button("Open cooking plan"));
+      await press(button("Discard saved plan"));
+      await press(button("Confirm discard plan"));
+      await expect(page.getByText(/uses an earlier recipe/)).toHaveCount(0);
+      await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
+      await press(button("Preview plan"));
+      await expect(table).toContainText("Plan: 250 g flour");
+      await expect(table).toContainText("Plan: 400 ml milk");
+      const mix = table.getByRole("article", { name: "Combine", exact: true });
+      await expect(mix).toHaveCount(1);
+      await expect(mix).toContainText("Whisk milk");
+      await expect(mix).toContainText("Sift flour");
+      await expect(table).toContainText("Rest 5 min");
     });
   });
 }

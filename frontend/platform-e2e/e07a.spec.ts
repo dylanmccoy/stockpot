@@ -8,7 +8,7 @@ import {
   press,
   twoDevices,
 } from "./cooking";
-import { register, test } from "./fixtures";
+import { onEachDevice, register, test } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 const button = (page: Page, name: string | RegExp) =>
@@ -131,13 +131,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await other.context().close();
 });
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
-
+onEachDevice(() => {
   test("a saved cooking plan is reviewed, cooked and abandoned by touch", async ({
     page,
   }) => {
@@ -161,7 +155,9 @@ test.describe("on a touch phone", () => {
     expect(await call<object>(page, "GET", "/cook-sessions")).toEqual({
       cook_sessions: [],
     });
-    await review.screenshot({ path: "shots/e07a/review-touch.png" });
+    await review.screenshot({
+      path: `shots/e07a/review-touch-${page.viewportSize()!.width}.png`,
+    });
     await button(page, "Start cooking").tap();
     await expect(
       page.getByRole("heading", { name: "Cooking Mash" }),
@@ -175,19 +171,22 @@ test.describe("on a touch phone", () => {
     await expect(page.getByText("Plan: 100 g butter").last()).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
-    ).toBeLessThanOrEqual(390);
-    await page.screenshot({ path: "shots/e07a/touch.png", fullPage: true });
+    ).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await page.screenshot({
+      path: `shots/e07a/touch-${page.viewportSize()!.width}.png`,
+      fullPage: true,
+    });
     await button(page, "Engineering").tap();
     await expect(page.getByText("Phase 1")).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
-    ).toBeLessThanOrEqual(390);
+    ).toBeLessThanOrEqual(page.viewportSize()!.width);
 
     await button(page, "Abandon cook session").tap();
     await button(page, "Confirm abandon").tap();
     await expect(page.getByText("Abandoned.", { exact: true })).toBeVisible();
     await page.screenshot({
-      path: "shots/e07a/abandoned-touch.png",
+      path: `shots/e07a/abandoned-touch-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await button(page, "Back to recipes").tap();

@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
 import {
   action,
   button,
@@ -11,7 +11,7 @@ import {
   recipe,
 } from "./cooking";
 import { pressEnter } from "./keyboard";
-import { register, test } from "./fixtures";
+import { onEachDevice, register, test } from "./fixtures";
 
 // The server runs on the real clock, so nothing here reads an actual time.
 test.use({ timezoneId: "America/New_York" });
@@ -41,7 +41,7 @@ async function readyBy(page: Page) {
   await expect(plan(page)).toContainText(/to be ready at 6:30\sPM/);
 }
 
-test("guidance and task actions by keyboard", async ({ page }) => {
+const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await register(page);
   const now = await cook(page, meal);
   await open(page, "Rice");
@@ -72,7 +72,10 @@ test("guidance and task actions by keyboard", async ({ page }) => {
   );
   await expect(button(page, `Done Boil, ${RICE}`)).toBeFocused();
   await settle(page);
-  await page.screenshot({ path: "shots/e08b/running.png", fullPage: true });
+  await page.screenshot({
+    path: `shots/e08b/running-${page.viewportSize()!.width}.png`,
+    fullPage: true,
+  });
 
   await press(page, button(page, `Undo delay Boil, ${RICE}`));
   await expect(plan(page)).not.toContainText("Delay you reported");
@@ -93,7 +96,7 @@ test("guidance and task actions by keyboard", async ({ page }) => {
   await expect(task(page, "Boil · ")).toContainText("Running");
   await expect(checked).toBeChecked();
   expect(await now()).toMatchObject({ id, guidance: "self_paced" });
-});
+};
 
 test("a running task past its planned end says so on a phone", async ({
   page,
@@ -173,14 +176,10 @@ test("a reload keeps progress and signing out clears it", async ({ page }) => {
   ).toBe("[{},{}]");
 });
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
+onEachDevice(() => {
+  test("guidance and task actions by keyboard", byKeyboard);
 
-  test("task actions by touch at 390 px", async ({ page }) => {
+  test("task actions by touch", async ({ page }) => {
     await register(page);
     await cook(page, meal);
     await button(page, "Resume cooking").tap();
@@ -192,7 +191,7 @@ test.describe("on a touch phone", () => {
     await page.getByLabel("More hands-on time (min)").fill("2.5");
     await fits(page);
     await page.screenshot({
-      path: "shots/e08b/delay-form-390.png",
+      path: `shots/e08b/delay-form-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await button(page, `Save delay of Fluff, ${RICE}`).tap();
@@ -211,7 +210,7 @@ test.describe("on a touch phone", () => {
     await expect(task(page, "Chop · ")).toContainText("Done");
     await fits(page);
     await page.screenshot({
-      path: "shots/e08b/guided-390.png",
+      path: `shots/e08b/guided-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await settle(page);

@@ -1,14 +1,15 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
 import {
   call,
   dish,
+  fits,
   focusShows,
   make,
   mash,
   press,
   twoDevices,
 } from "./cooking";
-import { register, test } from "./fixtures";
+import { onEachDevice, register, test } from "./fixtures";
 
 type Timer = { id: string; label: string; deadline_at: string | null };
 type Session = {
@@ -205,7 +206,7 @@ test("checks and timers on two devices never block each other", async ({
   await other.context().close();
 });
 
-test("timers and guidance by keyboard", async ({ page }) => {
+const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await register(page);
   const session = await cook(page);
   await open(page);
@@ -244,7 +245,7 @@ test("timers and guidance by keyboard", async ({ page }) => {
   await press(page, button(page, "Acknowledge Rest"));
   await expect(timers(page)).toContainText("No timers.");
   await expect(page.getByRole("heading", { name: "Timers" })).toBeFocused();
-});
+};
 
 test("signing out releases the lock and keeps the deadline", async ({
   browser,
@@ -283,31 +284,23 @@ test("signing out releases the lock and keeps the deadline", async ({
   await other.context().close();
 });
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
+onEachDevice(() => {
+  test("timers and guidance by keyboard", byKeyboard);
 
-  test("timers and guidance by touch at 390 px", async ({ page }) => {
+  test("timers and guidance by touch", async ({ page }) => {
     await register(page);
     const session = await cook(page);
     await button(page, "Resume cooking").tap();
     await button(page, /^Resume Mash, Mash/).tap();
-    const fits = async () =>
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth),
-      ).toBeLessThanOrEqual(390);
     await timers(page).getByText("Start a timer").tap();
     await page.getByLabel("Timer name").fill("Simmer the potatoes");
     await page.getByLabel("Minutes").fill("10");
     await page
       .getByLabel("Step (optional)")
       .selectOption("Rest in Dish 2: Mash");
-    await fits();
+    await fits(page);
     await page.screenshot({
-      path: "shots/e07b/start-touch.png",
+      path: `shots/e07b/start-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await button(page, "Start timer").tap();
@@ -320,9 +313,9 @@ test.describe("on a touch phone", () => {
     await session.write("/timers", { label: "Chill", duration_seconds: 5400 });
     await button(page, "Refresh progress").tap();
     await expect(button(page, "Acknowledge Rest")).toBeVisible();
-    await fits();
+    await fits(page);
     await page.screenshot({
-      path: "shots/e07b/timers-touch.png",
+      path: `shots/e07b/timers-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await button(page, "Resume " + name).tap();
