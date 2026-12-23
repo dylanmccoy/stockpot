@@ -222,9 +222,12 @@ def _warnings(dish, groups):
             if group.batch and line["included"] and line["id"] in group.batch.pending:
                 found.append({"code": "pending_scale", **about, "text": line["original"]})
     problems = {batch.view["batch_id"]: batch.view["problem"] for batch in dish.expansion.batches}
+    # Stock can cover all that a use needs, while the extra it plans to make cannot be worked out.
+    extra = [choice["path"] for choice in dish.expansion.result["component_choices"] if choice.get("extra_amount")]
     found += [{"code": "not_expanded", "dish_id": dish.asked.id, "batch_id": use["batch_id"], "path": use["path"],
                "flags": use["flags"], "problem": problems.get(use["batch_id"])}
-              for use in dish.expansion.result["uses"] if use["supply"]["unresolved"] != "0"]
+              for use in dish.expansion.result["uses"]
+              if use["supply"]["unresolved"] != "0" or problems.get(use["batch_id"]) and use["path"] in extra]
     return found
 
 
@@ -307,7 +310,8 @@ class _Counted:
 
     def _add(self, share):
         share.view = {**share.view, "needed": None if share.needed is None else [str(v) for v in share.needed],
-                      "shortfall": None if share.most is None else str(share.most), "status": share.status}
+                      "shortfall": None if share.most is None else str(share.most),
+                      "shortfall_min": str(share.least), "status": share.status}
         self.shares.append(share)
 
     def needs(self):
@@ -336,7 +340,8 @@ class _Counted:
                 "shortfall": None if most is None else str(most), "shortfall_min": str(least),
                 "status": "short" if least or states & {"short", "out"} else
                           "sufficient" if states <= {"sufficient", "always"} else
-                          "available" if states <= {"sufficient", "always", "available"} else "unknown",
+                          "available" if states <= {"sufficient", "always", "available"} else
+                          "low" if states <= {"sufficient", "always", "available", "low"} else "unknown",
                 "estimated": any(share.estimated for share in shares)}
         return {**need, "accounting": self._accounting(shares, needed, sum(taken, Fraction()) if taken else None, least, most),
                 "contributions": [share.view for share in shares]}
@@ -369,7 +374,8 @@ class _Counted:
             return str(values[end]) if values else None
 
         return {"unit": unit, "needed": [str(value) for value in total], "allocated": one_end(taken, 0),
-                "shortfall": one_end(most, 1), "shortfall_min": one_end(least, 0), "estimated": estimated}
+                "shortfall": one_end(most, 1), "shortfall_min": one_end(least, 0),
+                "estimated": estimated or any(line.estimated for line in shares)}
 
     def behind(self, entry, by_scope):
         """Every line that uses the food of one shopping suggestion, also those stock covers."""
@@ -377,7 +383,8 @@ class _Counted:
             scope = {name: entry[name] for name in ("dish_id", "batch_id")}
             if not entry["requirements"]:
                 return [{**by_scope[tuple(scope.values())].source, "requirement_id": None, "original": entry["original"],
-                         "optional": entry["optional"], "needed": None, "shortfall": None}]
+                         "optional": entry["optional"], "needed": None, "shortfall": None,
+                         "shortfall_min": "0", "status": "unknown"}]
             return [share.view for share in self.shares if share.row["requirement_id"] in entry["requirements"]
                     and scope.items() <= share.row.items()]
         wanted = [entry[name] for name in ("food_id", "unit", "state", "basis")]

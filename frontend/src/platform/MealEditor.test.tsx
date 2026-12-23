@@ -64,6 +64,8 @@ const shares = (...items: Array<[string, string, string?]>) =>
     optional: false,
     needed: [amount, amount],
     shortfall,
+    shortfall_min: shortfall,
+    status: shortfall === "0" ? "sufficient" : "short",
   }));
 const need = (over: object = {}) => ({
   food_id: "food:butter",
@@ -1350,8 +1352,24 @@ test("a one-off asks with no meal, and an unready one shows no stock", async () 
   expect(screen.queryByText(/Combined needs/)).toBeNull();
 });
 
+test("unarchiving a dish drops the totals of the meal that was not ready", async () => {
+  library[0].archived = true;
+  const view = await openDinner();
+  await click(view, "Show totals");
+  await region();
+  await click(view, "Unarchive recipe for dish 1: Steak");
+  await screen.findByText("Ready to use.");
+  expect(screen.queryByText(/Stock was not checked/)).toBeNull();
+});
+
 test("uncertain, estimated and unmeasured needs never read as definite", async () => {
-  const thyme = { ...shares(["b", "0"])[0], needed: null, shortfall: null };
+  const open = { status: "unknown", shortfall_min: "0" };
+  const thyme = {
+    ...open,
+    ...shares(["b", "0"])[0],
+    needed: null,
+    shortfall: null,
+  };
   totals = () =>
     worked({
       required: "uncertain",
@@ -1359,13 +1377,21 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
       search_limited: true,
       expansion: { complete: false, problem: "too_many_paths" },
       needs: [
-        need({ status: "unknown", shortfall_min: "0", allocated: "0" }),
+        need({
+          ...open,
+          allocated: "0",
+          contributions: [
+            { ...shares(["c", "30", "30"])[0], ...open },
+            { ...shares(["a", "30", "30"])[0], shortfall_min: "10" },
+          ],
+        }),
         need({ status: "unknown", shortfall_min: "0", shortfall: null }),
         need({ shortfall_min: "10" }),
         need({ shortfall_min: "10", shortfall: null }),
         need({ shortfall_min: "0", shortfall: null }),
         need({ status: "sufficient", estimated: true }),
         need({ status: "available" }),
+        need({ status: "low" }),
         need({
           needed: ["130", "150"],
           accounting: {
@@ -1385,6 +1411,12 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
           original: "thyme, to taste",
           requirements: ["t"],
           contributions: [thyme],
+        },
+        {
+          food: "salt",
+          original: "salt, to taste",
+          requirements: ["s"],
+          contributions: [{ ...thyme, status: "out" }],
         },
       ],
       warnings: [
@@ -1408,10 +1440,11 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
     "Short, amount unknown",
     "Covered, going by an estimate",
     "On hand, amount not checked",
+    "Running low, amount not checked",
     "Short 0.03 kg",
     "Stock unknown \u00b7 No food is linked",
   ]);
-  expect(rows[7][0]).toBe(
+  expect(rows[8][0]).toBe(
     "Butter \u00b7 about 0.13\u20130.15 kg needed \u00b7 0.1 kg from stock",
   );
   for (const text of [
@@ -1423,6 +1456,9 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
     /suet: check this substitute yourself.*dish 2: Mash/,
     /“1 bay leaf” is not counted until you confirm/,
     /A linked recipe is not worked out.*dish 3: Sauce/,
+    /dish 3: Sauce · 30 g · up to 30 g not covered/,
+    /dish 1: Steak · 30 g · 10–30 g not covered/,
+    /salt, to taste \(dish 2: Mash\) · Out/,
     /thyme, to taste \(dish 2: Mash\) · Stock unknown/,
   ])
     expect(within(shown).getByText(text)).toBeVisible();

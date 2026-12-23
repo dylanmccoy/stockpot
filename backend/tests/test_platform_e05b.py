@@ -433,6 +433,16 @@ def test_a_changed_linked_recipe_waits_for_approval(platform):
     assert again["preview_digest"] != approved["preview_digest"]
 
 
+def test_an_extra_that_cannot_be_made_is_not_ready(platform):
+    client = platform.register()
+    red, sauce, (pasta, *_) = competing(client, red_sauce="200")
+    assert plan(client, [pasta])["required"] == "ready"
+    found = plan(client, [linked(pasta, sauce, client, extra_amount="500000")])
+    assert (found["expansion"]["complete"], found["required"]) == (False, "uncertain")
+    warning, = found["warnings"]
+    assert (warning["code"], warning["problem"], warning["dish_id"]) == ("not_expanded", "scale_limit", "Pasta")
+
+
 # Uncertain needs
 
 
@@ -745,3 +755,35 @@ def test_converted_evidence_reaches_the_total(platform):
     # Without the context the cups cannot be weighed, and nothing definite is said.
     vague = need(plan(client, [dish_of(made)]), "rye flour")
     assert (vague["unit"], vague["status"], vague["shortfall_min"]) == ("ml", "unknown", "0")
+
+
+def test_an_approximate_amount_stays_approximate_in_the_household_unit(platform):
+    client = platform.register()
+    count(client, BUTTER, "1000")
+    response = client.post("/api/measurements/accounting", json={
+        "operation_id": "kg", "food": "butter", "food_id": BUTTER, "basis": "consumption", "unit": "kg"})
+    assert response.status_code == 200, response.text
+    about = line("about 500 g butter", {**choice("butter", BUTTER, "500"),
+                                        "amount": {"value": "500", "unit": "g", "approximate": True}})
+    total = need(plan(client, [dish_of(cook(client, "Cake", about))]), "butter")
+    assert (total["estimated"], total["accounting"]["estimated"]) == (True, True)
+
+
+def test_presence_reaches_the_totals(platform):
+    client = platform.register()
+    for name, presence in ((BUTTER, "out"), (OIL, "low")):
+        mode = {"scope": "food", "target": name, "mode": "presence"}
+        digest = client.post("/api/stock/settings/preview", json=mode).json()["preview_digest"]
+        assert client.post("/api/stock/settings", json={
+            **mode, "operation_id": "mode-" + presence, "preview_digest": digest}).status_code == 200
+        body = {"operation_id": "is-" + presence, "food_id": name, "action": "recalibrate", "version": 0,
+                "presence": presence, "reason": "Shelf check"}
+        response = client.post("/api/stock/change", json=body)
+        assert response.status_code == 200, response.text
+    made = cook(client, "Bread", butter("50"), line("50 g olive oil", choice("olive oil", OIL, "50")),
+                line("Butter to taste", {"food": "butter", "food_id": BUTTER, "amount": {"kind": "to_taste"}}))
+    found = plan(client, [dish_of(made)])
+    assert (need(found, "butter")["status"], need(found, "olive oil")["status"]) == ("short", "low")
+    assert found["required"] == "short"
+    unmeasured, = [share for entry in found["suggestions"] for share in entry["contributions"] if share["needed"] is None]
+    assert (unmeasured["status"], unmeasured["shortfall"], unmeasured["shortfall_min"]) == ("out", None, "0")

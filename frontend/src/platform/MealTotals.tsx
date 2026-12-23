@@ -25,6 +25,19 @@ const range = ([low, high]: [string, string], unit: string | null) =>
     ? amount(low, unit)
     : rounded(low, unit) + "–" + amount(high, unit);
 
+/** What one line lacks, or nothing when stock covers it. */
+function uncovered(share: Contribution, unit: string | null): string {
+  if (!share.shortfall || share.shortfall === "0") return "";
+  const most = amount(share.shortfall, unit);
+  if (share.shortfall_min === share.shortfall) return ` · ${most} not covered`;
+  return share.shortfall_min === "0"
+    ? ` · up to ${most} not covered`
+    : ` · ${rounded(share.shortfall_min, unit)}–${most} not covered`;
+}
+
+/** Stock for a line with no amount to compare. */
+const PRESENCE: Record<string, string> = { out: "Out", low: "Running low" };
+
 /** What a need lacks. Only what is certainly missing reads as short. */
 function missing(need: Need): string {
   const told = need.accounting ?? need;
@@ -33,6 +46,7 @@ function missing(need: Need): string {
   if (need.status === "sufficient")
     return need.estimated ? "Covered, going by an estimate" : "Covered";
   if (need.status === "available") return "On hand, amount not checked";
+  if (need.status === "low") return "Running low, amount not checked";
   if (need.status === "unknown")
     return told.shortfall && told.shortfall !== "0"
       ? `Stock uncertain · up to ${say(told.shortfall)} short`
@@ -154,8 +168,8 @@ function Worked({
           <ul>
             {unmeasured.map((entry, i) => (
               <li key={i}>
-                {entry.original} ({from(entry.contributions[0])}) · Stock
-                unknown
+                {entry.original} ({from(entry.contributions[0])}) ·{" "}
+                {PRESENCE[entry.contributions[0].status] ?? "Stock unknown"}
               </li>
             ))}
           </ul>
@@ -214,9 +228,7 @@ function NeedRow({
             {from(share)} ·{" "}
             {share.needed ? range(share.needed, need.unit) : share.original}
             {share.optional && " · Optional"}
-            {share.shortfall &&
-              share.shortfall !== "0" &&
-              ` · ${amount(share.shortfall, need.unit)} not covered`}
+            {uncovered(share, need.unit)}
           </li>
         ))}
       </ul>

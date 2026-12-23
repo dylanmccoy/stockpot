@@ -60,7 +60,12 @@ export type Contribution = {
   optional: boolean;
   /** The lowest and highest amount, or null without a measured one. */
   needed: [string, string] | null;
+  /** All that might be missing, or null when nobody can tell. */
   shortfall: string | null;
+  /** What is certainly missing. */
+  shortfall_min: string;
+  /** The stock check's own word for it. */
+  status: string;
 };
 type Amounts = {
   unit: string | null;
@@ -77,7 +82,7 @@ export type Need = Amounts & {
   food: string;
   state: string;
   basis: string;
-  status: "sufficient" | "available" | "short" | "unknown";
+  status: "sufficient" | "available" | "low" | "short" | "unknown";
   accounting: Amounts | null;
   contributions: Contribution[];
 };

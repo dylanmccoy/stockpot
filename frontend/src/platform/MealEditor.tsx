@@ -363,6 +363,8 @@ export function MealEditor({
       { base_revision: state.current!.revision_id },
     );
     if (!restored) return;
+    // The plan reads the same, but totals for it may now differ.
+    forgetTotals();
     setReviewRound((n) => n + 1);
     await load();
   }
