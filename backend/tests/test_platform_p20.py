@@ -379,7 +379,7 @@ def test_edits_stay_responsive_while_queue_call_blocks(client, auth, queue, cloc
             plan = client.get(f"/api/recipes/{recipe['id']}/cook-plan", headers=auth).json()
             reviewed = client.post(f"/api/recipes/{recipe['id']}/cook-reviews", headers=auth, json={
                 "operation_id": "review-" + step, "version": plan["version"],
-                "revision_id": plan["revision_id"], "choices": {}})
+                "base_revision": plan["revision_id"], "choices": {}})
             assert reviewed.status_code == 201, reviewed.text
             cooked = client.post("/api/cooks", headers=auth,
                                  json={"operation_id": "cook-" + step, "review_id": reviewed.json()["id"]})

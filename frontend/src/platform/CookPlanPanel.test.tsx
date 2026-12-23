@@ -80,7 +80,7 @@ test("explicit choices and scaling are submitted separately from the recipe", as
       "PUT",
       expect.objectContaining({
         scale: "3/2",
-        revision_id: "rev",
+        base_revision: "rev",
         version: 0,
         selections: {
           herb: expect.objectContaining({

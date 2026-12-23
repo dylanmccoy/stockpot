@@ -376,7 +376,7 @@ def test_weight_does_not_satisfy_a_count(bench):
     fixtures.stock(bench.alice, food_id=food, amount="600", unit="g")
     url = f"/api/recipes/{recipe['id']}/cook-plan"
     plan = bench.alice.get(url).json()
-    saved = bench.alice.put(url, json={"operation_id": bench.key(), "revision_id": plan["revision_id"], "version": 0,
+    saved = bench.alice.put(url, json={"operation_id": bench.key(), "base_revision": plan["revision_id"], "version": 0,
                                        "scale": "1", "selections": plan["selections"]})
     assert saved.status_code == 200, saved.text
     assert bench.alice.get(url).json()["requirements"][0]["stock"] == "unknown"
@@ -697,7 +697,7 @@ def test_ownership(bench):
     base = {"operation_id": "x"}
     calls = [
         ("post", f"/api/recipes/{recipe['id']}/food-proposals",
-         {**base, "revision_id": recipe["revision_id"], "occurrence_id": view["occurrence_id"], "task": SPANS}),
+         {**base, "base_revision": recipe["revision_id"], "occurrence_id": view["occurrence_id"], "task": SPANS}),
         ("get", f"/api/recipes/{recipe['id']}/food-proposals?task={SPANS}", None),
         ("get", f"/api/food-proposals/{view['id']}", None),
         ("post", f"/api/food-proposals/{view['id']}/retry-term", {**base, "after_attempt": 1, "term": 0}),
@@ -720,7 +720,7 @@ def test_ownership(bench):
 def writes(bench):
     """Each new write once: (url, body, first response)."""
     recipe = bench.recipe(CUPS)
-    request = {"operation_id": "request", "revision_id": recipe["revision_id"], "task": SPANS,
+    request = {"operation_id": "request", "base_revision": recipe["revision_id"], "task": SPANS,
                "occurrence_id": recipe["document"]["ingredients"][0]["id"]}
     url = f"/api/recipes/{recipe['id']}/food-proposals"
     made = bench.alice.post(url, json=request)

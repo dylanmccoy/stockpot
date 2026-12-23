@@ -574,7 +574,7 @@ test("choosing by hand sends no ranking", async () => {
   // The open choice is always named: the server may count others the list leaves out.
   expect(calls("POST")[0].body).toMatchObject({
     rank: false,
-    revision_id: "v",
+    base_revision: "v",
     occurrence_id: "onion",
     choice: { requirement: 0, choice: 0 },
   });

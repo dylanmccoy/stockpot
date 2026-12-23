@@ -83,11 +83,11 @@ STALE = {
     "POST /api/image-sources/{source_id}/approve": {"version": "transcript_changed"},
     "DELETE /api/image-sources/{source_id}": {"version": "transcript_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
-    "PUT /api/recipes/{recipe_id}/cook-plan": {"version": "cooking_plan_changed", "revision_id": "recipe_changed"},
+    "PUT /api/recipes/{recipe_id}/cook-plan": {"version": "cooking_plan_changed", "base_revision": "recipe_changed"},
     "DELETE /api/recipes/{recipe_id}/cook-plan": {"version": "cooking_plan_changed"},
     "POST /api/recipes/{recipe_id}/cook-plan/groceries": {"version": "cooking_plan_changed"},
     "POST /api/recipes/{recipe_id}/cook-reviews": {
-        "version": "cooking_plan_changed", "revision_id": "cooking_plan_changed"},
+        "version": "cooking_plan_changed", "base_revision": "cooking_plan_changed"},
     "PUT /api/groceries/{identity}": {"version": "grocery_list_changed"},
     "DELETE /api/groceries/{identity}": {"version": "grocery_list_changed"},
     "POST /api/groceries/{identity}/receive": {"version": "grocery_list_changed"},
@@ -107,7 +107,7 @@ STALE = {
     "POST /api/food-proposals/{proposal_id}/approve-terms": {"base_revision": "recipe_changed"},
     "PUT /api/preferences/recipe-view": {"version": "view_preferences_changed"},
     "PUT /api/preferences/kitchen-view": {"version": "kitchen_settings_changed"},
-    "PUT /api/preferences/diagram-layout": {"version": "layout_changed", "revision_id": "recipe_changed"},
+    "PUT /api/preferences/diagram-layout": {"version": "layout_changed", "base_revision": "recipe_changed"},
 }
 # Fields with one of those names that the stale edit test does not send, and why.
 NOT_STALE = {
@@ -118,7 +118,7 @@ NOT_STALE = {
     ("POST /api/recipes/{recipe_id}/conversions", "response_digest"): "sent with an exchange, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/prompt-exchanges", "base_revision"): "sent with a preview, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/prompt-exchanges", "preview_digest"): "sent with a preview, covered by E03A2",
-    ("POST /api/recipes/{recipe_id}/food-proposals", "revision_id"): "404 unless it was a revision, covered by P22A2",
+    ("POST /api/recipes/{recipe_id}/food-proposals", "base_revision"): "404 unless it was a revision, covered by P22A2",
     ("POST /api/conversions/{conversion_id}/transfer", "target_revision"): "404 unless it was a revision, "
                                                                           "covered by E03A2",
     ("POST /api/stock/recalibrate-package", "default_version"): "optional, covered by P29",
@@ -170,14 +170,14 @@ class Kitchen:
         recipe = self.recipe()
         url = f"/api/recipes/{recipe['id']}/cook-plan"
         view = self.client.get(url).json()
-        return recipe, self.send("PUT", url, {"revision_id": view["revision_id"], "version": 0, "scale": "1",
+        return recipe, self.send("PUT", url, {"base_revision": view["revision_id"], "version": 0, "scale": "1",
                                               "selections": view["selections"]})
 
     def reviewable(self):
         recipe, plan = self.plan()
         view = self.client.get(f"/api/recipes/{recipe['id']}/cook-plan").json()
         rows = {row["requirement_id"]: [row["choice_id"], row["food_id"]] for row in view["stock_check"]["rows"]}
-        return recipe, {"version": plan["version"], "revision_id": plan["revision_id"], "choices": rows}
+        return recipe, {"version": plan["version"], "base_revision": plan["revision_id"], "choices": rows}
 
     def draft(self):
         fixtures.stock(self.client, "food:flour", "1", operation="stock-flour")
@@ -416,7 +416,7 @@ def _(k):
     chosen = deepcopy(view["selections"])
     next(iter(chosen.values()))["explicit"] = True
     return ({"recipe_id": recipe["id"]},
-            {"revision_id": view["revision_id"], "version": 0, "scale": "1", "selections": view["selections"]},
+            {"base_revision": view["revision_id"], "version": 0, "scale": "1", "selections": view["selections"]},
             {"scale": "2", "selections": chosen, "checked": ["line"], "component_choices": []})
 
 
@@ -614,7 +614,7 @@ def _(k):
 @sample("POST /api/recipes/{recipe_id}/food-proposals")
 def _(k):
     recipe = k.send("POST", "/api/recipes", {"document": {"title": "Soup", "ingredients": [{"text": "1 onion"}]}})
-    body = {"revision_id": recipe["revision_id"], "occurrence_id": recipe["document"]["ingredients"][0]["id"],
+    body = {"base_revision": recipe["revision_id"], "occurrence_id": recipe["document"]["ingredients"][0]["id"],
             "choice": None, "rank": True}
     return {"recipe_id": recipe["id"]}, body, {"choice": {"requirement": 0, "choice": 0}, "rank": False}
 
@@ -648,7 +648,7 @@ def measured(k):
     recipe = k.send("POST", "/api/recipes", {"document": {"title": "Porridge",
                                                         "ingredients": [{"text": "2 glugs milk"}]}})
     url = f"/api/recipes/{recipe['id']}/food-proposals"
-    view = k.send("POST", url, {"revision_id": recipe["revision_id"], "task": "measurement-spans",
+    view = k.send("POST", url, {"base_revision": recipe["revision_id"], "task": "measurement-spans",
                                 "occurrence_id": recipe["document"]["ingredients"][0]["id"], "choice": None,
                                 "rank": True})
     terms = [{"field": "quantity", "start": 0, "end": 1, "kind": "number", "value": "3", "reason": None},
@@ -701,9 +701,9 @@ def _(k):
 def _(k):
     first, second = k.recipe(), k.recipe("Stew")
     lines = [line["id"] for line in first["document"]["ingredients"]]
-    body = {"recipe_id": first["id"], "version": 0, "revision_id": first["revision_id"], "rows": lines,
+    body = {"recipe_id": first["id"], "version": 0, "base_revision": first["revision_id"], "rows": lines,
             "widths": {}}
-    return {}, body, {"recipe_id": second["id"], "revision_id": second["revision_id"], "rows": [], "widths": {"a": 14}}
+    return {}, body, {"recipe_id": second["id"], "base_revision": second["revision_id"], "rows": [], "widths": {"a": 14}}
 
 
 @sample("POST /api/preferences/display")

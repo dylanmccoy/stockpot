@@ -367,7 +367,7 @@ export function CookPlanPanel({
   }
   function payload(linked = choices) {
     return {
-      revision_id: plan!.revision_id,
+      base_revision: plan!.revision_id,
       version: plan!.version,
       scale,
       selections,

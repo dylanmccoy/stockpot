@@ -52,7 +52,7 @@ def test_choices_scale_instructions_persistence_and_isolation(tmp_path):
         selections = plan["selections"]
         selections[herb["id"]].update(choice_id=herb["choices"][1]["id"], explicit=True)
         selections[garnish["id"]].update(included=False, inclusion_explicit=True)
-        body = {"revision_id": plan["revision_id"], "version": 0, "scale": "3/2", "selections": selections}
+        body = {"base_revision": plan["revision_id"], "version": 0, "scale": "3/2", "selections": selections}
         preview = client.post(url + "/preview", headers=auth, json=body)
         assert preview.status_code == 200, preview.text
         preview = preview.json()
@@ -109,7 +109,7 @@ def test_concurrent_save_backup_and_discard(tmp_path):
     with TestClient(app) as client:
         auth, _, recipe = setup(client)
         url = "/api/recipes/" + recipe["id"] + "/cook-plan"
-        body = {"revision_id": recipe["revision_id"], "version": 0, "scale": "2", "selections": {}}
+        body = {"base_revision": recipe["revision_id"], "version": 0, "scale": "2", "selections": {}}
         def save(i):
             with TestClient(app) as other:
                 return other.put(url, headers=auth, json={**body, "operation_id": "save" + str(i)})
@@ -165,7 +165,7 @@ def test_scaling_does_not_pin_or_record_food_choice(tmp_path):
         selections = plan["selections"]
         herb = plan["requirements"][1]
         selections[herb["id"]]["scale_mode"] = "fixed"
-        saved = client.put(url, headers=auth, json={"operation_id": "scale", "revision_id": plan["revision_id"],
+        saved = client.put(url, headers=auth, json={"operation_id": "scale", "base_revision": plan["revision_id"],
             "version": 0, "scale": "2", "selections": selections})
         assert saved.status_code == 200, saved.text
         assert not saved.json()["selections"][herb["id"]]["explicit"]
@@ -181,7 +181,7 @@ def test_pinned_revision_archive_and_purge_dependency(tmp_path):
         base = "/api/recipes/" + recipe["id"]
         plan = client.get(base + "/cook-plan", headers=auth).json()
         saved = client.put(base + "/cook-plan", headers=auth, json={"operation_id": "plan",
-            "revision_id": plan["revision_id"], "version": 0, "scale": "2", "selections": {}}).json()
+            "base_revision": plan["revision_id"], "version": 0, "scale": "2", "selections": {}}).json()
         updated = client.put(base, headers=auth, json={"operation_id": "edit", "base_revision": recipe["revision_id"],
             "document": {**recipe["document"], "title": "Updated omelette"}})
         assert updated.status_code == 200, updated.text
@@ -192,7 +192,7 @@ def test_pinned_revision_archive_and_purge_dependency(tmp_path):
         archived = client.post(base + "/archive", headers=auth, json={"operation_id": "archive",
             "base_revision": latest["revision_id"]}).json()
         assert client.put(base + "/cook-plan", headers=auth, json={"operation_id": "archived",
-            "revision_id": pinned["revision_id"], "version": saved["version"], "scale": "3"}).status_code == 409
+            "base_revision": pinned["revision_id"], "version": saved["version"], "scale": "3"}).status_code == 409
         deps = client.get(base + "/dependencies", headers=auth).json()
         assert deps["dependent_cook_plans"] == 1
         purge = {"operation_id": "purge", "base_revision": archived["revision_id"], "preview_digest": deps["preview_digest"]}

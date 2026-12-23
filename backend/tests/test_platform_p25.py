@@ -331,7 +331,7 @@ def test_optional_and_accounting_scopes_are_separate(tmp_path):
             selections = plan["selections"]
             selections[req].update(included=included, inclusion_explicit=True)
             response = client.put(url, headers=auth, json={"operation_id": op(),
-                "revision_id": recipe["revision_id"], "version": plan["version"], "scale": "1",
+                "base_revision": recipe["revision_id"], "version": plan["version"], "scale": "1",
                 "selections": selections})
             assert response.status_code == 200, response.text
             plan = response.json()
@@ -743,7 +743,7 @@ def test_optional_scope_survives_required_to_optional_revision(tmp_path):
         plan = client.get(url, headers=auth).json()
         req = next(iter(plan["selections"]))
         plan["selections"][req].update(included=False, inclusion_explicit=True)
-        response = client.put(url, headers=auth, json={"operation_id": op(), "revision_id": updated["revision_id"],
+        response = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": updated["revision_id"],
             "version": plan["version"], "scale": "1", "selections": plan["selections"]})
         assert response.status_code == 200, response.text
         preferences = client.get("/api/learning/preferences", headers=auth, params={"capability": "cook.optional"})

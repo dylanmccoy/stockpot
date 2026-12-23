@@ -71,7 +71,7 @@ def recipe(client, auth, lines, title="Receipt check"):
 def draft(client, auth, r):
     url = "/api/recipes/" + r["id"] + "/cook-plan"
     plan = client.get(url, headers=auth).json()
-    saved = client.put(url, headers=auth, json={"operation_id": op(), "revision_id": plan["revision_id"],
+    saved = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": plan["revision_id"],
         "version": 0, "scale": "1", "selections": plan["selections"]})
     assert saved.status_code == 200, saved.text
     created = client.post(url + "/groceries", headers=auth, json={"operation_id": op(), "version": saved.json()["version"]})

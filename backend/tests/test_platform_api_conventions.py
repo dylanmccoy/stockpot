@@ -49,7 +49,7 @@ def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):  # noqa
         for path, body in (
                 ("/api/evaluation-runs", {"manifest_id": "p09", "baseline": "platform_cards"}),
                 (f"/api/recipes/{soup['id']}/food-proposals",
-                 {"revision_id": soup["revision_id"], "occurrence_id": line["id"], "rank": False}),
+                 {"base_revision": soup["revision_id"], "occurrence_id": line["id"], "rank": False}),
                 ("/api/imports/url", {**url, "decision": "copy"})):
             saved = alice.post(path, json={"operation_id": f"{path[-9:]}-{n}", **body})
             assert saved.status_code == 201, saved.text
