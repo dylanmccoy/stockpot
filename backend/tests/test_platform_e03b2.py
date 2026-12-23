@@ -234,10 +234,12 @@ def test_unreachable_queue_gets_nothing(bench):
 
 def test_availability_asks_one_question(bench):
     source = bench.image()
+    bench.queue.health = (200, {"status": "ok", "state": "coding"})
     asked = bench.post(source, "availability", {}).json()
     assert asked == {"destination": bench.queue.url, "available": True,
-                     "message": "The queue answered. This does not show that a model is ready."}
-    assert bench.queue.requests == [("GET", "/queue/jobs/" + queue_client.PROBE_JOB)]
+                     "message": queue_client.READY}
+    assert "picture" not in asked["message"]
+    assert bench.queue.requests == [("GET", "/health")]
 
 
 def test_images_turned_off_after_queueing(bench):

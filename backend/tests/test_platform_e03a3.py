@@ -4,11 +4,13 @@ Behavior is driven over HTTP and through `Worker.tick` with the fake loopback qu
 SQL is used only to read what was stored.
 """
 
+from contextlib import closing
 from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
 import sqlite3
+from threading import Event
 import time
 
 import pytest
@@ -19,10 +21,11 @@ from platform_app.conversion import Change
 from platform_app.conversion_benchmark import replay
 from platform_app.database import read_transaction, write_transaction
 from platform_app.evaluation import _block_network
-from platform_app.queue_client import Provider
+from platform_app.queue_client import Provider, availability
 from platform_app.recipes import encode
 from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
+from tests.fake_queue import FakeQueue
 from tests.platform_fixtures import clock, purge_preview, queue
 
 STEPS = ("Melt 60 g butter.", "Stir in the rest.", "Rest the sauce 5 minutes.")
@@ -210,9 +213,8 @@ def test_availability(bench):
     review = bench.open()
     probe = bench.post(review, "availability", {})
     assert probe.status_code == 200
-    assert probe.json() == {"destination": bench.queue.url, "available": True,
-                            "message": "The queue answered. This does not show that a model is ready."}
-    assert bench.queue.requests == [("GET", "/queue/jobs/stockpot-availability-check")]
+    assert probe.json() == {"destination": bench.queue.url, "available": True, "message": NO_HEALTH}
+    assert bench.queue.requests == [("GET", "/health"), ("GET", "/queue/jobs/stockpot-availability-check")]
     assert bench.queue.submissions == [] and bench.jobs() == []
 
     bench.queue.poll_status = 500
@@ -220,6 +222,54 @@ def test_availability(bench):
     bench.queue.close()
     gone = bench.post(review, "availability", {}).json()
     assert (gone["available"], gone["message"]) == (False, "The queue cannot be reached.")
+
+
+READY = ("The queue is ready and taking work. A request may still wait for its turn or its model. "
+         "This does not show which model will answer.")
+PAUSED = ("The queue is paused. A request waits there until it resumes. It may be keeping memory free until work "
+          "arrives, or the computer may be busy. The queue does not say which.")
+UNKNOWN = "The queue answered, but it does not say that it is ready or paused. A request might wait there."
+NO_HEALTH = ("The queue answered, but it cannot report its state. It may be paused. "
+             "This does not show that a model is ready.")
+INVALID = "The queue gave no valid answer."
+
+
+@pytest.mark.parametrize("health, available, message", [
+    ((200, {"status": "ok", "state": "full"}), True, READY),
+    ((200, {"status": "ok", "state": "low"}), True, READY),
+    ((200, {"status": "ok", "state": "coding"}), True, READY),
+    ((200, {"status": "ok", "state": "paused"}), True, PAUSED),
+    ((200, {"status": "ok", "state": "draining"}), True, UNKNOWN),
+    ((200, {"status": "failing", "state": "full"}), True, UNKNOWN),
+    ((200, {"state": "full"}), True, UNKNOWN),
+    ((200, {"status": "ok"}), False, INVALID),
+    ((200, {"status": "ok", "state": ["full"]}), False, INVALID),
+    ((200, ["full"]), False, INVALID),
+    ((200, {"status": "ok", "state": "full", "padding": "x" * 1_000_000}), False, INVALID),
+    ((500, {"status": "ok", "state": "full"}), False, INVALID),
+])
+def test_availability_reports_the_queue_state(bench, health, available, message):
+    review = bench.open()
+    bench.queue.health = health
+    assert bench.post(review, "availability", {}).json() == {
+        "destination": bench.queue.url, "available": available, "message": message}
+    assert bench.queue.requests == [("GET", "/health")]
+    assert bench.queue.submissions == [] and bench.jobs() == []
+
+
+def test_availability_follows_no_redirect(bench):
+    with closing(FakeQueue()) as elsewhere:
+        elsewhere.health = (200, {"status": "ok", "state": "full"})
+        bench.queue.health, bench.queue.location = (302, {}), elsewhere.url + "/health"
+        assert availability(Provider(bench.queue.url))["message"] == INVALID
+        assert elsewhere.requests == []
+
+
+def test_availability_stops_waiting(bench):
+    bench.queue.health = (200, {"status": "ok", "state": "full"})
+    bench.queue.gate = Event()
+    asked = availability(Provider(bench.queue.url, timeout=0.1))
+    assert (asked["available"], asked["message"]) == (False, INVALID)
 
 
 def test_request_sends_only_the_question(bench):
