@@ -154,7 +154,7 @@ test.describe("on a phone", () => {
       item.getByRole("region", { name: "Blocks the undo" }),
     ).toContainText("It changed the g that both foods had.");
     await noSidewaysScroll(page);
-    await past(page).screenshot({ path: "shots/p13b1-blocked.png" });
+    await past(page).screenshot({ path: "shots/p13b1-refused.png" });
     await send(page, "/stock/change", {
       food_id: foods[1],
       action: "reverse",
