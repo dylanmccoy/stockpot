@@ -58,7 +58,7 @@ def every_entry(connection, actor):
     """Each measurement of the household, also one that a later measurement replaced.
 
     Its food is the one that the split of a merge assigned it to. One that a split left open is `unassigned`:
-    it stays readable, but counts for no food and replaces nothing.
+    it stays readable, but counts for no food and replaces nothing, except another open one.
     """
     import json
     household = actor["household_id"]
@@ -99,8 +99,8 @@ def every_entry(connection, actor):
     replaced = set()
     for entry in entries.values():
         if corrected[entry["id"]]:
-            if entries.get(corrected[entry["id"]], {}).get("unassigned") and not entry.get("unassigned"):
-                replaced.add(corrected[entry["id"]])  # The open one is settled now.
+            if entries.get(corrected[entry["id"]], {}).get("unassigned"):
+                replaced.add(corrected[entry["id"]])  # Only the newest one is still open.
             entry["supersedes"] = replaces(entry)
             replaced.add(entry["supersedes"])
     return [{**entry, "superseded": entry["id"] in replaced} for entry in entries.values()]

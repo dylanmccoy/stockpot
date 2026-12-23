@@ -151,17 +151,17 @@ def prepared_lines(dish):
 
 
 def prepared_picks(dish, scopes=None):
-    """The food of each linked use that comes from stock or a purchase, for these scopes of the dish or for all of a recipe.
+    """The food of each linked use, for these scopes of the dish or for all of a recipe.
 
-    It counts too when nothing is deducted for it, since the review says which food that is. A recipe also keeps
-    stock for a use beyond what that takes.
+    It counts too when nothing is deducted for it, since the review says which food that is. In a meal, a use
+    that is all made fresh follows the output of its batch. A recipe also keeps stock for a use beyond what that takes.
     """
     users = _users(dish) if scopes is not None else {}
     found = []
     for use in dish["uses"]:
         supply, scope = use["supply"], users.get(tuple(use["path"][:-1]))
-        used = supply["stored"] != "0" or supply["bought"] != "0"
-        if supply["food"] and (scope in scopes and used if scopes is not None else used or supply["set_aside"]):
+        named = scopes is None or scope in scopes and supply["made"] != supply["needed"]
+        if supply["food"] and named and (supply["needed"] != "0" or supply["set_aside"]):
             found.append(Pick(supply["food"]["id"], use["revision_id"], output=use["output_id"], portion=True, at=(scope, use_line(use["path"]))))
     return found
 

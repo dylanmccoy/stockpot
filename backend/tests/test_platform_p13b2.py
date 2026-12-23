@@ -932,6 +932,27 @@ def test_a_portion_that_takes_nothing_asks_for_its_food_too(kitchen, bought):
         assert (line["food"], line["reason"]) == ("Garden sauce", reason)
 
 
+@pytest.mark.parametrize("known", [True, False])
+def test_a_portion_that_is_cooked_first_asks_for_its_food_too(kitchen, known):
+    """Nothing is in stock, so the linked recipe is made. Without a yield, nobody knows how much of it."""
+    a, b = kitchen.named("Garden sauce", "Market sauce")
+    sauce = kitchen.recipe("Sauce", outputs=[{"label": "Sauce", "food_id": a, **({"yield": {"amount": "400", "unit": "g"}} if known else {})}])
+    pasta = kitchen.recipe("Pasta", components=[use(sauce, "60", "g")])
+    merged = kitchen.merge(a, b)
+    choice = {"path": [pasta["document"]["components"][0]["id"]], "revision_id": sauce["revision_id"], "output_id": sauce["document"]["outputs"][0]["id"]}
+    kitchen.put(f"/recipes/{pasta['id']}/cooking-plan", {
+        "base_revision": pasta["revision_id"], "version": 0, "scale": "1", "checked": [], "component_choices": [choice], "selections": {}})
+    reviewed = kitchen.review(pasta, kitchen.checked(pasta))
+    session = cook_session(kitchen.client, [dish_of(pasta, id="pasta", component_choices=[choice])])
+    assert only(open_review(kitchen, reviewed)["not_taken"])["food"] == "Market sauce"
+    kitchen.blocked(merged, "cook_review", "cook_session")
+    only([each for each in kitchen.questions(merged) if each["kind"] == "cook_session"])
+    assign_cooking(kitchen, merged, a)
+    assert only(open_review(kitchen, reviewed)["not_taken"])["food"] == "Garden sauce"
+    lines = [line for scope in kitchen.send(f"/cook-sessions/{session['id']}/cook-reviews", {"version": 1})["scopes"] for line in scope["lines"]]
+    assert {line["food"] for line in lines} == (set() if known else {"Garden sauce"})
+
+
 def test_a_pending_meal_review_of_a_routed_line_is_replaced(kitchen, stocked):
     a, b = stocked
     merged = kitchen.merge(a, b)
@@ -1121,6 +1142,20 @@ def test_an_open_measurement_can_be_corrected_for_either_food(kitchen, pair, mea
     third = entry(kitchen, {"a": a, "b": b}[meant], "95", "third", supersedes=second["id"])
     assert (cup_of(kitchen, a), cup_of(kitchen, b)) == (("95", "unavailable") if meant == "a" else ("80", "95"))
     assert {each["id"] for each in kitchen.get("/measurements/evidence")["evidence"]} == {third["id"], *([first["id"]] if meant == "b" else [])}
+
+
+def test_only_the_newest_open_measurement_is_listed(kitchen, pair):
+    """A split leaves one open. It is corrected in the next merge, and that one is left open as well."""
+    a, b = pair
+    merged = kitchen.merge(a, b)
+    first = entry(kitchen, b, "85", "first")
+    kitchen.split(merged)
+    again = kitchen.merge(a, b)
+    second = entry(kitchen, b, "90", "second", supersedes=first["id"])
+    kitchen.split(again)
+    assert only(kitchen.get("/measurements/evidence")["evidence"])["id"] == second["id"]
+    entry(kitchen, a, "95", "third", supersedes=second["id"])
+    assert (cup_of(kitchen, a), cup_of(kitchen, b)) == ("95", "unavailable")
 
 
 def test_unclear_observations_stay_out_after_replay(kitchen, pair):
