@@ -190,7 +190,7 @@ test("lines checked while one is on its way are sent after it, against its versi
   ]);
 });
 
-test("a pending check survives a reload and is sent only when applied", async () => {
+test("an unsaved check survives a reload and is sent only when applied", async () => {
   const { calls, user, unmount } = await open({
     [CHECK]: inTurn(
       changed(2, step("s1", "two")),
@@ -278,7 +278,7 @@ test("setting a line back after a lost reply still settles with the server", asy
   );
 });
 
-test("signing out clears a pending check from the tab", async () => {
+test("signing out clears an unsaved check from the tab", async () => {
   const { user, unmount } = await open({ [CHECK]: changed(2) });
   await user.click(box(melt));
   await screen.findByRole("button", { name: "Drop my changes" });
