@@ -143,6 +143,8 @@
     {"line": "pinch of salt and sugar", "needs": [{"food": "salt", "amount": "1 pinch"}], "result": "unclear"},
     {"line": "a handful of spinach per person", "needs": [{"food": "spinach", "amount": "1 handful"}], "result": "unclear"},
     {"line": "2 sprigs thyme per person", "needs": [{"food": "thyme", "amount": "2 sprig"}], "result": "unclear"},
-    {"line": "salt with pepper, to taste", "needs": [{"food": "salt", "amount": "to taste"}], "result": "unclear"}
+    {"line": "salt with pepper, to taste", "needs": [{"food": "salt", "amount": "to taste"}], "result": "unclear"},
+    {"line": "1 [unreadable] cup milk", "needs": [{"food": "milk", "amount": "unstated"}], "result": "read"},
+    {"line": "[unreadable] cup milk", "needs": [{"food": "milk", "amount": "unstated"}], "result": "read"}
   ]
 }

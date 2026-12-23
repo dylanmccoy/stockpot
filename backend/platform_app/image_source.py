@@ -1,7 +1,7 @@
 """Image sources: one upload, its sanitized bytes and the transcript a person types from it.
 
 Identical bytes are stored once per household. Every upload owns its own transcript.
-Nothing here reads the picture. Only saved text becomes a recipe.
+Nothing here reads the picture. `recognition` does, on request. Only saved text becomes a recipe.
 """
 from datetime import datetime, timezone
 import hashlib
@@ -13,7 +13,7 @@ from fastapi import Depends, Header, HTTPException, Request, Response
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from platform_app import operations
+from platform_app import operations, recognition_jobs
 from platform_app.capture import check_secrets, extract
 from platform_app.database import one, read_transaction
 from platform_app.image_copy import MAX_UPLOAD_BYTES, ImageRefused, check_type, sanitize
@@ -23,10 +23,13 @@ from platform_app.recipes import Document, Save, StrictModel, execute, uid, writ
 from platform_app.stale import stale_edit
 
 
+MAX_TEXT = 100_000
+
+
 class Edit(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
-    text: str = Field(max_length=100_000)
+    text: str = Field(max_length=MAX_TEXT)
 
 
 class Versioned(StrictModel):
@@ -66,7 +69,7 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-def _observe(connection, actor, operation_id, name, source_id, result, revision=None):
+def observe(connection, actor, operation_id, name, source_id, result, revision=None):
     record(connection, operation_id, "image." + name, Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=_now(), action="image." + name,
         source=source_id, revision=revision, result=result, choice="deliberate"))
@@ -92,7 +95,7 @@ def capture(engine, actor, key, raw, media_type, attribution, origin):
             width=copy.width, height=copy.height, origin=origin, attribution=attribution, actor=actor["id"], now=now)
         execute(connection, "INSERT INTO image_transcripts VALUES (:id, :source, 1, '', :actor, :now, :now)",
                 id=transcript_id, source=source_id, actor=actor["id"], now=now)
-        _observe(connection, actor, key, "captured", source_id, "review")
+        observe(connection, actor, key, "captured", source_id, "review")
         return {"id": source_id, "transcript_id": transcript_id, "version": 1, "state": "review"}
     # The upload itself is the input. A decoder update may change the copy.
     return operations.run(engine, actor, key, "image.capture", {
@@ -100,7 +103,7 @@ def capture(engine, actor, key, raw, media_type, attribution, origin):
         "attribution": attribution, "origin": origin}, action, about=[])
 
 
-def _row(connection, actor, source_id):
+def owned(connection, actor, source_id):
     row = one(connection, """SELECT s.*, t.id AS transcript_id, t.version, t.text, b.byte_size
         FROM image_sources s JOIN image_transcripts t ON t.source_id = s.id
         JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
@@ -127,12 +130,14 @@ def listing(connection, actor):
     return [_view(row, SUMMARY) for row in rows]
 
 
-def detail(connection, actor, source_id):
-    return _view(_row(connection, actor, source_id), DETAIL)
+def detail(connection, actor, source_id, provider):
+    row = owned(connection, actor, source_id)
+    return {**_view(row, DETAIL), "recognition": recognition_jobs.view(connection, row),
+            "local": recognition_jobs.local(connection, row, provider)}
 
 
 def picture(connection, actor, source_id):
-    row = _row(connection, actor, source_id)
+    row = owned(connection, actor, source_id)
     return stored_bytes(connection, actor["household_id"], row["digest"]), row["media_type"]
 
 
@@ -145,7 +150,7 @@ def reading(text):
 
 
 def transcript(connection, actor, source_id):
-    row = _row(connection, actor, source_id)
+    row = owned(connection, actor, source_id)
     return {"id": row["transcript_id"], "source_id": source_id, "version": row["version"], "text": row["text"],
             "reading": reading(row["text"])}
 
@@ -154,29 +159,37 @@ def _changed(row, message):
     return HTTPException(409, {"message": message, "version": row["version"]})
 
 
-def _current(connection, actor, source_id, version):
-    row = _row(connection, actor, source_id)
+def current(connection, actor, source_id, version):
+    row = owned(connection, actor, source_id)
     if row["version"] != version:
         raise stale_edit("transcript_changed", "This transcript changed elsewhere.", version=row["version"])
     return row
 
 
+def replace_text(connection, actor, row, text):
+    """Save the text of an open image and return its version, which rises only when the text changes."""
+    if text == row["text"]:
+        return row["version"]
+    if len(text) > MAX_TEXT:
+        raise HTTPException(422, f"Shorten this text to {MAX_TEXT:,} characters.")
+    try:
+        reading(text)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    execute(connection, """UPDATE image_transcripts SET text = :text, version = :version, actor_id = :actor,
+        updated_at = :now WHERE source_id = :source""", text=text, version=row["version"] + 1,
+        actor=actor["id"], now=_now().isoformat(), source=row["id"])
+    return row["version"] + 1
+
+
 def edit(engine, actor, source_id, payload):
     def action(connection):
-        row = _current(connection, actor, source_id, payload.version)
+        row = current(connection, actor, source_id, payload.version)
         if row["state"] != "review":
             raise _changed(row, "This transcript was approved. Edit the recipe instead.")
-        version = row["version"]
-        if payload.text != row["text"]:
-            try:
-                reading(payload.text)
-            except ValueError as exc:
-                raise HTTPException(422, str(exc)) from exc
-            version += 1
-            execute(connection, """UPDATE image_transcripts SET text = :text, version = :version, actor_id = :actor,
-                updated_at = :now WHERE source_id = :source""", text=payload.text, version=version,
-                actor=actor["id"], now=_now().isoformat(), source=source_id)
-            _observe(connection, actor, payload.operation_id, "corrected", source_id, "correction")
+        version = replace_text(connection, actor, row, payload.text)
+        if version != row["version"]:
+            observe(connection, actor, payload.operation_id, "corrected", source_id, "correction")
         return {"id": row["transcript_id"], "source_id": source_id, "version": version}
     return operations.run(engine, actor, payload.operation_id, "image.edit",
                           operations.sent(payload, source_id=source_id), action, about=[])
@@ -185,7 +198,7 @@ def edit(engine, actor, source_id, payload):
 def approve(engine, actor, source_id, payload):
     """Save the transcript as one recipe and pin image, text version and revision to each other."""
     def action(connection):
-        row = _current(connection, actor, source_id, payload.version)
+        row = current(connection, actor, source_id, payload.version)
         recipe_id, revision_id = row["recipe_id"], row["approved_revision"]
         if row["state"] == "review":
             if not row["text"].strip():
@@ -197,7 +210,8 @@ def approve(engine, actor, source_id, payload):
             execute(connection, """UPDATE image_sources SET state = 'approved', recipe_id = :recipe,
                 approved_revision = :revision, approved_version = :version, reading_rules = :rules WHERE id = :id""",
                 recipe=recipe_id, revision=revision_id, version=row["version"], rules=read["rules"], id=source_id)
-            _observe(connection, actor, payload.operation_id, "approved", source_id, recipe_id, revision_id)
+            recognition_jobs.stop(connection, row)
+            observe(connection, actor, payload.operation_id, "approved", source_id, recipe_id, revision_id)
         elif recipe_id is None:
             raise _changed(row, "The recipe from this image was permanently removed.")
         return {"id": source_id, "state": "approved", "version": row["version"], "recipe_id": recipe_id,
@@ -210,20 +224,22 @@ def approve(engine, actor, source_id, payload):
 def remove(engine, actor, source_id, payload):
     """Reject a draft, or remove an image whose recipe is gone. Shared bytes stay while anything names them."""
     def action(connection):
-        row = _current(connection, actor, source_id, payload.version)
+        row = current(connection, actor, source_id, payload.version)
         if row["recipe_id"] is not None:
             raise _changed(row, "The recipe still uses this image. Permanently remove the recipe first.")
+        recognition_jobs.forget(connection, row)
         execute(connection, "DELETE FROM image_transcripts WHERE source_id = :id", id=source_id)
         execute(connection, "DELETE FROM image_sources WHERE id = :id", id=source_id)
         deleted = release_bytes(connection, actor["household_id"], row["digest"]) == 0
-        _observe(connection, actor, payload.operation_id, "rejected" if row["state"] == "review" else "removed",
-                 source_id, "deleted_bytes" if deleted else "retained_shared_bytes")
+        observe(connection, actor, payload.operation_id, "rejected" if row["state"] == "review" else "removed",
+                source_id, "deleted_bytes" if deleted else "retained_shared_bytes")
         return {"id": source_id, "removed": True, "bytes_deleted": deleted}
     return operations.run(engine, actor, payload.operation_id, "image.remove",
                           operations.sent(payload, source_id=source_id), action, about=[])
 
 
-def install(app, authenticate, engine):
+def install(app, authenticate, engine, provider, worker_status):
+    """`worker_status()` is passed in because the worker imports the recognition handler."""
     @app.post("/api/image-sources", status_code=201)
     async def upload_image(request: Request, x_operation_key: str = Header(default=""),
                            x_source_attribution: str | None = Header(default=None),
@@ -252,7 +268,8 @@ def install(app, authenticate, engine):
     @app.get("/api/image-sources/{source_id}")
     def read_image_source(source_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return detail(connection, actor, source_id)
+            view = detail(connection, actor, source_id, provider)
+        return {**view, "local": {**view["local"], "worker": worker_status()}}
 
     @app.get("/api/image-sources/{source_id}/image")
     def read_image(source_id: str, actor=Depends(authenticate)):

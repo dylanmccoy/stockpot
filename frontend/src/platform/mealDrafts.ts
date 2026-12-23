@@ -50,6 +50,27 @@ type State = {
 const blank: MealPlan = { name: "", multiplier: "1", dishes: [] };
 const same = (a: MealPlan, b: MealPlan) =>
   JSON.stringify(planOf(a)) === JSON.stringify(planOf(b));
+/** A tab can hold a plan from before dishes kept choices for their linked recipes. */
+const withLinkedChoices = <T extends MealPlan>(plan: T): T => ({
+  ...plan,
+  dishes: plan.dishes.map((d) => ({
+    ...d,
+    component_choices: d.component_choices ?? [],
+  })),
+});
+const kept = (owner: string | null) =>
+  (readPrivateDraft<Work[]>("meals", "all", owner)?.value ?? []).map(
+    (work) => ({
+      ...work,
+      base: work.base && withLinkedChoices(work.base),
+      draft: withLinkedChoices(work.draft),
+      // The body stays as it was sent, so sending it again asks about the same save.
+      sent: work.sent && {
+        ...work.sent,
+        plan: withLinkedChoices(work.sent.plan),
+      },
+    }),
+  );
 const savedOf = (meal: StoredMeal): SavedMeal => ({
   id: meal.id,
   version: meal.version,
@@ -82,7 +103,7 @@ export function mealDrafts(): State {
       owner,
       stored: true,
       saves: 0,
-      works: readPrivateDraft<Work[]>("meals", "all", owner)?.value ?? [],
+      works: kept(owner),
     };
   return state!;
 }
@@ -90,11 +111,12 @@ export function mealDrafts(): State {
 /** The only writer. Tab storage ends up holding exactly this, or nothing. */
 function set(works: Work[]) {
   const { owner, saves } = mealDrafts();
-  const kept = works
+  const unsaved = works
     .filter(isUnsaved)
     .map((w) => ({ ...w, saving: false, newer: null, problem: "" }));
-  const stored = !kept.length || writePrivateDraft("meals", "all", owner, kept);
-  if (!kept.length || !stored) removePrivateDraft("meals", "all");
+  const stored =
+    !unsaved.length || writePrivateDraft("meals", "all", owner, unsaved);
+  if (!unsaved.length || !stored) removePrivateDraft("meals", "all");
   state = { owner, works, stored, saves };
   listeners.forEach((tell) => tell());
 }
@@ -158,6 +180,16 @@ export function keepDraft(key: string) {
     unconfirmed: false,
     problem: "",
   });
+}
+
+/** Reads the saved meal beside the draft, after the server says it is newer. */
+export async function showNewer(key: string) {
+  const base = find(key)?.base;
+  if (!base) return;
+  const stored = await request<StoredMeal>("/meals/" + base.id);
+  // The draft may have moved to that version while this was read.
+  if ((find(key)?.base?.version ?? stored.version) < stored.version)
+    patch(key, { newer: stored });
 }
 
 /** Sends the unanswered save and applies the answer. `aside` acknowledges a copy without moving to it. */
@@ -272,10 +304,7 @@ export async function save(key: string, asCopy: boolean) {
     await deliver(key);
   } catch (e) {
     patch(key, { problem: e instanceof Error ? e.message : "Request failed" });
-    const moved = whyRefused(e)?.code === "meal_changed";
-    const base = find(key)?.base;
-    if (moved && base)
-      patch(key, { newer: await request<StoredMeal>("/meals/" + base.id) });
+    if (whyRefused(e)?.code === "meal_changed") await showNewer(key);
     throw e;
   } finally {
     patch(key, { saving: false });

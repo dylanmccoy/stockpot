@@ -208,4 +208,4 @@ def meal(client, dishes, operation="meal", name="Steak dinner", multiplier="2"):
 
 def dish_of(recipe, factor="1", **changes):
     return {"id": None, "recipe_id": recipe["id"], "revision_id": recipe["revision_id"], "included": True,
-            "factor": factor, "selections": {}, **changes}
+            "factor": factor, "selections": {}, "component_choices": [], **changes}

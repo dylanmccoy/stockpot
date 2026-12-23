@@ -1,0 +1,215 @@
+import { useState, type ReactNode } from "react";
+import type { Job } from "./api";
+import { usePanelRequest } from "./usePanelRequest";
+import "./LocalRequest.css";
+
+/** One request to the local queue, as the server reports it on the record it belongs to. */
+export type LocalJob = Job & {
+  attempt: number;
+  input_version: number;
+  versions: Record<string, string>;
+  provider_status: string | null;
+  requested: { model_policy: string; priority: number } | null;
+  execution: {
+    reported_model: string | null;
+    queue_seconds: number | null;
+    compute_seconds: number | null;
+  } | null;
+  retries_left: number;
+};
+/** What a request button needs, from configuration and saved rows. */
+export type LocalSettings = {
+  configured: boolean;
+  destination: string | null;
+  reason: string | null;
+  worker: { alive: boolean };
+};
+type Availability = {
+  destination: string | null;
+  available: boolean;
+  message: string;
+};
+/** The outcomes each kind of request words for itself. */
+export type Outcomes = { complete: string; superseded: string };
+
+/** These wait for someone, and can be stopped as well. */
+const WAITING = ["uncertain", "needs_attention"];
+
+export function jobStatus(job: LocalJob, outcomes: Outcomes) {
+  const reason = job.reason ?? "";
+  if (job.cancelling)
+    return "Cancelling. Nothing from this request will be used.";
+  switch (job.state) {
+    case "queued":
+      return job.problem === "queue_unreachable"
+        ? "Waiting for the local queue to be reachable."
+        : "Queued to send.";
+    case "sending":
+      return "Sending to the local queue.";
+    case "submitted":
+      if (job.problem === "poll_failed")
+        return "Cannot reach the local queue. Still waiting.";
+      return job.provider_status === "running"
+        ? "Running at the local queue."
+        : "Waiting in the local queue.";
+    case "complete":
+      return outcomes.complete;
+    case "uncertain":
+      return "Needs attention. The queue may already hold this request. Asking again may run it twice.";
+    case "needs_attention":
+      return ("Needs attention. " + reason).trim();
+    case "cancelled":
+      return job.problem === "remote_unconfirmed"
+        ? "Request cancelled. The queue did not confirm that it stopped. Nothing from it will be used."
+        : "Request cancelled. Nothing from it was used.";
+    case "superseded":
+      return outcomes.superseded;
+    default:
+      return (
+        (job.problem === "invalid_result"
+          ? "The answer was rejected. "
+          : "The request failed. ") + reason
+      ).trim();
+  }
+}
+
+const seconds = (value: number | null | undefined) =>
+  value === null || value === undefined ? "unknown" : `${value} s`;
+
+/** Where requests go, and one deliberate question to it. The question sends nothing else. */
+export function QueueConnection({
+  path,
+  local,
+  children,
+}: {
+  path: string;
+  local: LocalSettings;
+  /** What the queue does with what it gets. */
+  children: ReactNode;
+}) {
+  const [availability, setAvailability] = useState<Availability | null>(null);
+  const { read, run, busy, error } = usePanelRequest();
+  const test = () =>
+    run(async () => {
+      setAvailability(null);
+      setAvailability(await read<Availability>(path, {}));
+    });
+  return (
+    <>
+      <p>
+        Destination:{" "}
+        {local.destination ? (
+          <span className="source-digest">{local.destination}</span>
+        ) : (
+          "none configured"
+        )}
+      </p>
+      {children}
+      <button
+        type="button"
+        disabled={busy || !local.configured}
+        onClick={() => void test()}
+      >
+        Test connection to the local queue
+      </button>
+      {busy && <p role="status">Testing the connection.</p>}
+      {availability && (
+        <p role="status">
+          {availability.available ? "Available. " : "Not available. "}
+          {availability.message}
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
+/** How the newest request is doing. */
+export function LatestRequest({
+  job,
+  outcomes,
+  open,
+  warning,
+  workerAlive,
+  busy = false,
+  onCancel,
+}: {
+  job: LocalJob;
+  outcomes: Outcomes;
+  /** The record it belongs to can still change. */
+  open: boolean;
+  /** What saving a change does to an answer that has not come yet. */
+  warning: string;
+  workerAlive: boolean;
+  busy?: boolean;
+  onCancel: (jobId: string) => void;
+}) {
+  const live = !job.done;
+  return (
+    <div role="group" aria-label="Latest local request">
+      <p role="status">{jobStatus(job, outcomes)}</p>
+      <p>
+        Attempt {job.attempt} · retries left {job.retries_left}
+      </p>
+      {job.execution && (
+        <>
+          <p>
+            Executed model: unknown
+            {job.execution.reported_model
+              ? ` (queue reported ${job.execution.reported_model})`
+              : ""}
+          </p>
+          <p>
+            Queue delay: {seconds(job.execution.queue_seconds)}. Compute time:{" "}
+            {seconds(job.execution.compute_seconds)}.
+          </p>
+        </>
+      )}
+      {open && live && <p>{warning}</p>}
+      {open && live && !workerAlive && (
+        <p>The local worker is not running, so nothing is being sent.</p>
+      )}
+      {open && (live || WAITING.includes(job.state)) && !job.cancelling && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onCancel(job.job_id)}
+        >
+          Cancel the local request
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What an answer was made from and with. */
+export function AnswerSource({
+  digest,
+  job,
+}: {
+  digest: [label: string, value: string, version: string];
+  job: Pick<LocalJob, "input_version" | "attempt" | "versions" | "requested">;
+}) {
+  const [label, value, version] = digest;
+  return (
+    <details>
+      <summary>Where the local answer came from</summary>
+      <dl className="source-digest">
+        <dt>{label}</dt>
+        <dd>{value}</dd>
+        <dt>{version}</dt>
+        <dd>{job.input_version}</dd>
+        <dt>Attempt</dt>
+        <dd>{job.attempt}</dd>
+        <dt>Requested model policy</dt>
+        <dd>{job.requested?.model_policy ?? "unknown"}</dd>
+        <dt>Prompt version</dt>
+        <dd>{job.versions.prompt}</dd>
+        <dt>Schema version</dt>
+        <dd>{job.versions.schema}</dd>
+        <dt>Validator version</dt>
+        <dd>{job.versions.validator}</dd>
+      </dl>
+    </details>
+  );
+}

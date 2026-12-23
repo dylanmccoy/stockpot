@@ -17,6 +17,11 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 MODEL_POLICIES = ("default", "auto")
 # always: check every import. uncertain: check only drafts that need a second opinion. disabled: no checks.
 VERIFICATIONS = ("always", "uncertain", "disabled")
+# The queue has no health route that says a job can run. It answers 404 for this job, which is never issued.
+PROBE_JOB = "stockpot-availability-check"
+NOT_CONFIGURED = "Local AI is not configured"
+DISABLED = "Local AI checks are turned off"
+TEXT_ONLY = "The local queue is set up for text only"
 
 
 class QueueError(Exception):
@@ -50,6 +55,7 @@ class Provider:
     priority: int = 0
     timeout: float = 10
     verification: str = "always"
+    images: bool = False  # The operator says the model reads pictures. Nothing here can check it.
 
     def __post_init__(self):
         parsed = urlsplit(self.url)
@@ -70,8 +76,19 @@ def from_environment():
     url = os.environ.get("STOCKPOT_PLATFORM_INFERENCE_URL")
     if not url:
         return None
+    images = os.environ.get("STOCKPOT_PLATFORM_INFERENCE_IMAGES") or "off"
+    if images not in ("on", "off"):
+        raise ValueError("STOCKPOT_PLATFORM_INFERENCE_IMAGES must be on or off.")
     return Provider(url, os.environ.get("STOCKPOT_PLATFORM_INFERENCE_MODEL_POLICY") or "default",
-                    verification=os.environ.get("STOCKPOT_PLATFORM_INFERENCE_VERIFICATION") or "always")
+                    verification=os.environ.get("STOCKPOT_PLATFORM_INFERENCE_VERIFICATION") or "always",
+                    images=images == "on")
+
+
+def turned_off(provider):
+    """Why the settings send nothing to the queue, or None."""
+    if provider is None:
+        return NOT_CONFIGURED
+    return DISABLED if provider.verification == "disabled" else None
 
 
 def retry_delay(backoff):
@@ -141,6 +158,20 @@ def poll(provider, job_id):
     if status != 200 or not isinstance(value.get("status"), str):
         raise Uncertain("The local queue returned no job status.")
     return value
+
+
+def availability(provider):
+    """One deliberate question to the queue. Hold no transaction while it waits."""
+    try:
+        poll(provider, PROBE_JOB)
+    except UnknownJob:
+        pass
+    except NotSent:
+        return {"destination": provider.url, "available": False, "message": "The queue cannot be reached."}
+    except QueueError:
+        return {"destination": provider.url, "available": False, "message": "The queue gave no valid answer."}
+    return {"destination": provider.url, "available": True,
+            "message": "The queue answered. This does not show that a model is ready."}
 
 
 def cancel(provider, job_id):

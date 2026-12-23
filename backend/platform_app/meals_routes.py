@@ -1,7 +1,7 @@
-"""Saved meal routes and the read-only review of an unsaved plan."""
+"""Saved meal routes, and the read-only review and preview of a plan."""
 from fastapi import Depends
 
-from platform_app import meals
+from platform_app import meal_plan, meals
 from platform_app.database import read_transaction
 
 
@@ -19,6 +19,11 @@ def install(app, authenticate, engine):
     def review_meal(payload: meals.Plan, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return meals.review(connection, actor, payload)
+
+    @app.post("/api/meals/preview")
+    def preview_meal(payload: meal_plan.Preview, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return meal_plan.preview(connection, actor, payload)
 
     @app.get("/api/meals/{meal_id}")
     def get_meal(meal_id: str, actor=Depends(authenticate)):

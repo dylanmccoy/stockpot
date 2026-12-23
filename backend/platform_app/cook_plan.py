@@ -105,6 +105,33 @@ def resolve_linked(connection, actor, recipe_id, document, scale="1", selections
 def resolve_checked(connection, actor, document, scale="1", selections=None, *, recipe_id=None, pinned=None,
                     reserved=None, purchases=()):
     """Resolve source choices, then jointly allocate the current household stock."""
+    initial, explanations = plan_lines_for(preferences.read(connection, actor, "cook.optional"), document, scale,
+                                           selections, recipe_id=recipe_id, pinned=pinned)
+    choices, checked = stock_check.check(connection, actor, document, initial, reserved, purchases)
+    result = with_stock(initial, choices, checked["rows"], explanations,
+                        lambda chosen: resolve_plan(document, scale, chosen, allow_inherited=True))
+    result["stock_check"] = checked
+    result["stock"] = {"ready": "sufficient", "short": "short", "uncertain": "unknown"}[checked["required"]]
+    return result
+
+
+def optional_lines(document):
+    """The requirements a cook can leave out, by ID."""
+    return {req["id"]: req for line, req in requirements(document) if req.get("optional") or line.get("optional")}
+
+
+def optional_default(inclusion, recipe_id, identity):
+    """Whether this cook usually includes an optional requirement, and why."""
+    subject = subject_key("optional", recipe_id, identity)
+    return inclusion.choose(subject) if recipe_id else inclusion.default(subject)
+
+
+def plan_lines_for(inclusion, document, scale, selections=None, *, recipe_id=None, pinned=None):
+    """The lines before stock decides anything: explicit choices, then what this cook usually includes.
+
+    `inclusion` holds the cook's `cook.optional` preferences. Returns the plan and why each
+    optional requirement is in or out.
+    """
     supplied = {}
     by_id = {r["id"]: r for _, r in requirements(document)}
     for identity, raw in (selections or {}).items():
@@ -115,12 +142,9 @@ def resolve_checked(connection, actor, document, scale="1", selections=None, *, 
                 raise HTTPException(422, "A personal substitution must be explicit")
             selection = selection.model_copy(update={"choice_id": by_id[identity]["choices"][0]["id"]})
         supplied[identity] = selection
-    optional = {req["id"]: req for line, req in requirements(document) if req.get("optional") or line.get("optional")}
-    inclusion = preferences.read(connection, actor, "cook.optional")
     explanations = {}
-    for identity, req in optional.items():
-        subject = subject_key("optional", recipe_id, identity)
-        preference = inclusion.choose(subject) if recipe_id else inclusion.default(subject)
+    for identity, req in optional_lines(document).items():
+        preference = optional_default(inclusion, recipe_id, identity)
         selection = supplied.get(identity) or Selection(choice_id=req["choices"][0]["id"])
         explanations[identity] = ({"origin": "explicit", "reason": "Explicit inclusion choice"} if selection.inclusion_explicit
             else {"origin": "pinned", "reason": "Saved cooking plan"} if identity in (pinned or {}) else preference)
@@ -130,13 +154,20 @@ def resolve_checked(connection, actor, document, scale="1", selections=None, *, 
             if not selection.included and include and identity in supplied:
                 raise HTTPException(422, "Omitting an optional requirement must be explicit")
             supplied[identity] = selection.model_copy(update={"included": include})
-    initial = resolve_plan(document, scale, supplied, allow_inherited=True)
-    choices, checked = stock_check.check(connection, actor, document, initial, reserved, purchases)
+    return resolve_plan(document, scale, supplied, allow_inherited=True), explanations
+
+
+def with_stock(initial, choices, rows, explanations, plan_again):
+    """The plan again with the alternatives and foods the stock check chose.
+
+    `rows` are this plan's own stock rows. `plan_again` resolves the same lines with other selections.
+    A choice made by stock is never shown as the cook's own.
+    """
     temporary = {identity: {**value, "choice_id": choices.get(identity, value["choice_id"]),
                             "explicit": True if choices.get(identity) != value["choice_id"] else value["explicit"]}
                  for identity, value in initial["selections"].items()}
-    result = resolve_plan(document, scale, temporary, allow_inherited=True)
-    stock_rows = {r["requirement_id"]: r for r in checked["rows"]}
+    result = plan_again(temporary)
+    stock_rows = {r["requirement_id"]: r for r in rows}
     for req in result["requirements"]:
         if req["id"] in explanations:
             req["optional_preference"] = explanations[req["id"]]
@@ -144,7 +175,9 @@ def resolve_checked(connection, actor, document, scale="1", selections=None, *, 
         req["explicit"] = original["explicit"]
         req["selection"]["explicit"] = original["explicit"]
         result["selections"][req["id"]]["explicit"] = original["explicit"]
-        row = stock_rows[req["id"]]
+        row = stock_rows.get(req["id"])
+        if not row:
+            continue
         req["stock"] = row["status"]
         if row["food_id"] and row["food_id"] != req["choice"].get("food_id"):
             req["food"] = row["food"]
@@ -154,8 +187,6 @@ def resolve_checked(connection, actor, document, scale="1", selections=None, *, 
             for step in result["steps"]:
                 if re.search(r"(?<!\w)" + re.escape(req["source_choice"]["food"]) + r"(?!\w)", step["text"], re.I):
                     step["adjustments"].append(description)
-    result["stock_check"] = checked
-    result["stock"] = {"ready": "sufficient", "short": "short", "uncertain": "unknown"}[checked["required"]]
     return result
 
 

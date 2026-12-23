@@ -38,6 +38,7 @@ export const STALE_CODES = [
   "preview_changed",
   "proposal_changed",
   "recipe_changed",
+  "recognition_changed",
   "response_changed",
   "stock_changed",
   "transcript_changed",
@@ -78,6 +79,8 @@ export type Refusal = {
   /** How a closed food proposal ended. */
   state?: "approved" | "cancelled" | "superseded";
   applied_revision?: string | null;
+  /** The dish of a meal that cannot be worked out. */
+  dish_id?: string;
   /** The food proposal that is already open. */
   proposal_id?: string;
   /** Earlier imports of the same source. */

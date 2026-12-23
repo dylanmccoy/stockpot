@@ -19,6 +19,7 @@ SCHEMA = Feature(ddl=(
         included INTEGER NOT NULL CHECK(included IN (0,1)),
         factor TEXT NOT NULL,
         selections TEXT NOT NULL,
+        component_choices TEXT NOT NULL,
         PRIMARY KEY(meal_id, id)
     )""",
     "CREATE INDEX meal_dishes_recipe ON meal_dishes(recipe_id)",
