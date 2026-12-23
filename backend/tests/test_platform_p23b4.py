@@ -79,6 +79,24 @@ def test_exact_run_asks_for_one_model(bench):
     assert bench.read(ordinary)["model"] is None
 
 
+def test_an_exact_run_adds_only_a_model_name(bench):
+    fixtures.recipe(bench.alice)
+    mine = ("operations", "evaluation_runs", "evaluation_cases", "evaluation_attempts", "owned_jobs")
+    before = bench.dump(*mine)
+    assert before["observations"]
+
+    bench.finished(repetitions=1)
+    bench.drive(bench.start(manifest_id="qualify", workflow=GENERATION, repetitions=1))
+
+    # The keys and the group are opaque and differ between any two runs.
+    exact, ordinary = ([{name: value for name, value in body.items() if name not in (
+        "idempotency_key", "group_id", "model_policy")} for body in bodies]
+        for bodies in (bench.queue.submissions[:3], bench.queue.submissions[3:]))
+    assert exact == ordinary
+    assert bench.queue.submissions[0].keys() == bench.queue.submissions[3].keys()
+    assert bench.dump(*mine) == before
+
+
 @pytest.mark.parametrize("second, reasons", [
     (provenance("model-a", A), []),
     (provenance("model-a", None, model_revision=f"model-a:{A[:12]}"), ["identity_missing"]),
@@ -669,6 +687,10 @@ def test_comparing_and_saving_change_nothing_else(bench, pair):
     # No model policy, run or request changed, and nothing is due later.
     assert len(bench.queue.requests) == sent and bench.alice.get(RUNS).json() == listing
     assert bench.dump(*mine) == {name: rows for name, rows in before.items() if name not in mine}
+    # The household's next request still asks for the model it always did.
+    bench.start(manifest_id="qualify")
+    bench.tick()
+    assert bench.queue.submissions[-1]["model_policy"] == {"mode": "default"}
 
 
 def test_two_devices_save_once(bench, pair):
