@@ -17,7 +17,7 @@ def install(app, authenticate, engine, provider, worker_status):
     def list_conversions(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             views = conversion.listing(connection, actor, recipe_id)
-        return [live(actor, view) for view in views]
+        return {"engineering_conversions": [live(actor, view) for view in views]}
 
     @app.post("/api/recipes/{recipe_id}/conversions", status_code=201)
     def open_conversion(recipe_id: str, payload: conversion.Create, actor=Depends(authenticate)):

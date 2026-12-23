@@ -57,13 +57,13 @@ export function MeasurementEvidencePanel() {
       await action();
     });
   async function reload() {
-    const [rows, candidates] = await Promise.all([
-      read<Evidence[]>("/measurements/evidence"),
-      read<Candidate[]>("/measurements/candidates"),
+    const [recorded, suggested] = await Promise.all([
+      read<{ evidence: Evidence[] }>("/measurements/evidence"),
+      read<{ candidates: Candidate[] }>("/measurements/candidates"),
     ]);
-    if (!rows) return;
-    setEntries(rows);
-    setCandidates(candidates ?? []);
+    if (!recorded) return;
+    setEntries(recorded.evidence);
+    setCandidates(suggested?.candidates ?? []);
   }
   return (
     <section aria-label="Food measurement evidence">

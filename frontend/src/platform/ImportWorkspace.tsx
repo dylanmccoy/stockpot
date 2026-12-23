@@ -74,6 +74,7 @@ export function ImportWorkspace({
   const [origin, setOrigin] = useState("");
   const [url, setUrl] = useState("");
   const [matches, setMatches] = useState<ImportItem[]>([]);
+  const [matchesTruncated, setMatchesTruncated] = useState(false);
   const [reviewedConflicts, setReviewedConflicts] = useState(false);
   // Captures and corrections send their own keys; see the request module.
   const keys = useRef(new Map<string, string>());
@@ -160,9 +161,9 @@ export function ImportWorkspace({
   async function list() {
     pending.current = null;
     setReviewedConflicts(false);
-    const found = await read<ImportItem[]>("/imports");
+    const found = await read<{ imports: ImportItem[] }>("/imports");
     if (!found) return;
-    setItems(found);
+    setItems(found.imports);
     setDraft(null);
     setDocument(null);
     setLatest(null);
@@ -228,7 +229,7 @@ export function ImportWorkspace({
       method: "POST",
       headers: {
         "Content-Type": media,
-        "X-Import-Key": key(signature),
+        "X-Operation-Key": key(signature),
         "X-Source-Method": method,
         ...originHeader(origin),
       },
@@ -257,6 +258,7 @@ export function ImportWorkspace({
     });
     if (response.status === 409 && Array.isArray(result.detail?.matches)) {
       setMatches(result.detail.matches);
+      setMatchesTruncated(!!result.detail.matches_truncated);
       return;
     }
     if (!response.ok) {
@@ -424,6 +426,11 @@ export function ImportWorkspace({
                 Open an existing import, fetch a fresh review, or intentionally
                 create a copy. Existing recipes stay unchanged.
               </p>
+              {matchesTruncated && (
+                <p>
+                  Only the first {matches.length} earlier imports are shown.
+                </p>
+              )}
               {matches.map((item) => (
                 <button
                   key={item.id}

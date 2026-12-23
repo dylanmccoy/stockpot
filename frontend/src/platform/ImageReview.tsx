@@ -206,8 +206,8 @@ export function ImageReview({
   );
 
   const list = useCallback(async () => {
-    const found = await read<Item[]>("/image-sources");
-    if (found) setItems(found);
+    const found = await read<{ image_sources: Item[] }>("/image-sources");
+    if (found) setItems(found.image_sources);
   }, [read]);
 
   const open = useCallback(

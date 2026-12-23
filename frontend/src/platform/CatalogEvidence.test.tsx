@@ -5,26 +5,28 @@ import { IngredientReview } from "./IngredientReview";
 
 test("invalid substitution amounts can be corrected and restored", async () => {
   serve({
-    "GET /catalog/search?q=Garlic": [
-      {
-        id: "powder",
-        name: "Garlic powder",
-        form: "dried",
-        state: "curated",
-        relationships: [
-          {
-            id: "rel",
-            kind: "substitute",
-            quantity_factor: "1/8",
-            requested_unit: "clove",
-            substitute_unit: "tsp",
-            target_name: "Garlic",
-            target_form: "fresh",
-            note: "Approved ratio",
-          },
-        ],
-      },
-    ],
+    "GET /catalog/search?q=Garlic": {
+      foods: [
+        {
+          id: "powder",
+          name: "Garlic powder",
+          form: "dried",
+          state: "curated",
+          relationships: [
+            {
+              id: "rel",
+              kind: "substitute",
+              quantity_factor: "1/8",
+              requested_unit: "clove",
+              substitute_unit: "tsp",
+              target_name: "Garlic",
+              target_form: "fresh",
+              note: "Approved ratio",
+            },
+          ],
+        },
+      ],
+    },
   });
   const apply = vi.fn();
   renderPanel(

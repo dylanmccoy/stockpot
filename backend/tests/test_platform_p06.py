@@ -31,7 +31,7 @@ def test_compare_restore_and_fork(client, app):
     history = client.get(base + "/history", headers=auth).json()
     assert [r["number"] for r in history["revisions"]] == [3, 2, 1]
     diff = client.get(base + "/compare", headers=auth, params={
-        "before": first["revision_id"], "after": third["revision_id"]}).json()
+        "before": first["revision_id"], "after": third["revision_id"]}).json()["changes"]
     assert {"moved", "quantity", "replaced"} <= {d["kind"] for d in diff}
     restored = action(client, auth, third, "restore", "restore",
         revision_id=first["revision_id"], reason="Original").json()
@@ -62,8 +62,8 @@ def test_archive_purge_dependencies_and_isolation(client):
     assert client.get("/api/recipes/" + first["id"] + "/history", headers=bob).status_code == 404
     archived = action(client, alice, first, "archive", "archive").json()
     assert archived["archived"]
-    assert [r["id"] for r in client.get("/api/recipes", headers=alice).json()] == [variant["id"]]
-    assert len(client.get("/api/recipes?include_archived=true", headers=alice).json()) == 2
+    assert [r["id"] for r in client.get("/api/recipes", headers=alice).json()["recipes"]] == [variant["id"]]
+    assert len(client.get("/api/recipes?include_archived=true", headers=alice).json()["recipes"]) == 2
     assert save(client, alice, "edit-archived", first["document"], first["id"], first["revision_id"]).status_code == 409
     preview = client.get("/api/recipes/" + first["id"] + "/dependencies", headers=alice).json()
     assert preview["variants"] == [variant["id"]]
@@ -134,7 +134,7 @@ def test_family_reason_observations_and_key_collisions(client, app):
     assert action(client, auth, edited, "fork", "fork-reason",
                   revision_id=first["revision_id"], reason="Try the original").json() == variant
     assert save(client, auth, "fork-reason").status_code == 409
-    family = client.get("/api/recipes", headers=auth).json()
+    family = client.get("/api/recipes", headers=auth).json()["recipes"]
     assert {r["family_id"] for r in family} == {first["id"]}
     history = client.get("/api/recipes/" + variant["id"] + "/history", headers=auth).json()
     assert history["revisions"][0]["reason"] == "Try the original"
@@ -193,7 +193,7 @@ def test_read_snapshot_survives_concurrent_purge(client, app):
         assert c.execute(text("SELECT count(*) FROM recipes")).scalar_one() == 1
         assert action(client, auth, archived, "purge", "purge", confirmation=preview["confirmation"]).status_code == 200
         assert c.execute(text("SELECT count(*) FROM recipes")).scalar_one() == 1
-    assert client.get("/api/recipes", headers=auth).json() == []
+    assert client.get("/api/recipes", headers=auth).json()["recipes"] == []
 
 def test_grouped_fork_restore_and_interchange_archive(client):
     auth = register(client)
@@ -257,7 +257,7 @@ def test_backup_restores_archived_family(tmp_path):
         assert client.get("/api/recipes", headers=auth).status_code == 401
         token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
         auth = {"Authorization": "Bearer " + token}
-        assert client.get("/api/recipes", headers=auth).json()[0]["id"] == fork["id"]
+        assert client.get("/api/recipes", headers=auth).json()["recipes"][0]["id"] == fork["id"]
         assert client.get("/api/recipes/" + first["id"] + "/history", headers=auth).status_code == 200
     copy.state.engine.dispose()
 
@@ -316,7 +316,7 @@ def test_backup_preserves_an_exported_prompt_exchange(tmp_path):
         token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
         auth = {"Authorization": "Bearer " + token}
         assert client.get("/api/prompt-exchanges/" + exchange["id"], headers=auth).json() == exchange
-        assert [r["id"] for r in client.get("/api/recipes", headers=auth).json()] == [recipe["id"]]  # not archived
+        assert [r["id"] for r in client.get("/api/recipes", headers=auth).json()["recipes"]] == [recipe["id"]]  # not archived
     copy.state.engine.dispose()
 
 

@@ -273,15 +273,19 @@ test("every control names its food or line", async () => {
     },
   };
   const { user } = await open(value, {
-    "GET /catalog/search?q=onion": () => [
-      {
-        id: "food:red-onion",
-        name: "Red onion",
-        form: "fresh",
-        state: "curated",
-      },
-    ],
-    "GET /catalog/categories": () => [{ id: "c", name: "Produce" }],
+    "GET /catalog/search?q=onion": () => ({
+      foods: [
+        {
+          id: "food:red-onion",
+          name: "Red onion",
+          form: "fresh",
+          state: "curated",
+        },
+      ],
+    }),
+    "GET /catalog/categories": () => ({
+      categories: [{ id: "c", name: "Produce" }],
+    }),
   });
   await user.click(
     screen.getByRole("button", { name: "Find foods for 1 onion" }),
@@ -482,9 +486,11 @@ test("choosing by hand stops once to show an amount nobody can read", async () =
     [CREATE]: () => proposal({ unread_amount: "1 head" }),
     [APPROVE]: () => proposal({ state: "approved" }),
     "GET /recipes/r": () => recipe,
-    "GET /catalog/search?q=onion": () => [
-      { id: "food:onion", name: "Onion", form: "fresh", state: "curated" },
-    ],
+    "GET /catalog/search?q=onion": () => ({
+      foods: [
+        { id: "food:onion", name: "Onion", form: "fresh", state: "curated" },
+      ],
+    }),
   });
   const user = userEvent.setup();
   show();
@@ -509,9 +515,9 @@ test("choosing by hand stops once to show an amount nobody can read", async () =
 test("a food chosen by hand rechecks an amount nobody could read", async () => {
   const { user } = await open(proposal({ unread_amount: "1 head" }), {
     "GET /food-proposals/p": () => proposal({ unread_amount: null }),
-    "GET /catalog/search?q=onion": () => [
-      { id: "food:new", name: "Head onion", form: "", state: "draft" },
-    ],
+    "GET /catalog/search?q=onion": () => ({
+      foods: [{ id: "food:new", name: "Head onion", form: "", state: "draft" }],
+    }),
   });
   await user.click(
     screen.getByRole("button", { name: "Find foods for 1 onion" }),
@@ -533,14 +539,16 @@ test("choosing by hand sends no ranking", async () => {
   const onChange = vi.fn();
   serve({
     [LIST]: listed(),
-    "GET /catalog/search?q=onion": () => [
-      {
-        id: "food:red-onion",
-        name: "Red onion",
-        form: "fresh",
-        state: "curated",
-      },
-    ],
+    "GET /catalog/search?q=onion": () => ({
+      foods: [
+        {
+          id: "food:red-onion",
+          name: "Red onion",
+          form: "fresh",
+          state: "curated",
+        },
+      ],
+    }),
     [CREATE]: () => proposal(),
     [APPROVE]: () => proposal({ state: "approved" }),
     "GET /recipes/r": () => ({ ...recipe, revision_id: "w" }),
@@ -581,7 +589,7 @@ test("a conflict keeps the selection", async () => {
       keys.push((body as { operation_id: string }).operation_id);
       return failure();
     },
-    "GET /catalog/search?q=onion": () => [],
+    "GET /catalog/search?q=onion": () => ({ foods: [] }),
   });
   await user.click(
     screen.getByRole("button", { name: "Find foods for 1 onion" }),
@@ -795,14 +803,16 @@ test("a line that cannot be read says so on opening", async () => {
 test("a refused first approval keeps the typed search and its results", async () => {
   serve({
     [LIST]: listed(),
-    "GET /catalog/search?q=green": () => [
-      {
-        id: "food:green-onion",
-        name: "Green onion",
-        form: "fresh",
-        state: "curated",
-      },
-    ],
+    "GET /catalog/search?q=green": () => ({
+      foods: [
+        {
+          id: "food:green-onion",
+          name: "Green onion",
+          form: "fresh",
+          state: "curated",
+        },
+      ],
+    }),
     [CREATE]: () => proposal(),
     [APPROVE]: () => {
       return refuse(422, "Green onion is a different food.");
@@ -842,7 +852,7 @@ test("a recipe saved elsewhere keeps the selection through polling", async () =>
   let current = live;
   const { user } = await open(live, {
     "GET /food-proposals/p": () => current,
-    "GET /catalog/search?q=onion": () => [],
+    "GET /catalog/search?q=onion": () => ({ foods: [] }),
     [APPROVE]: () => {
       current = { ...live, stale: true };
       return refuse(409, {

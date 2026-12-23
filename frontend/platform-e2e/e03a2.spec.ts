@@ -234,7 +234,10 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
   await panel.getByRole("button", { name: "Download prompt" }).click();
   expect(await readFile(await (await download).path(), "utf8")).toBe(prompt);
 
-  const recipes = await api<Array<{ id: string }>>(page, "/recipes");
+  const { recipes } = await api<{ recipes: Array<{ id: string }> }>(
+    page,
+    "/recipes",
+  );
   const id = recipes[0].id;
   const response = await answer(page, id);
   // A broken answer names its path and keeps the text.

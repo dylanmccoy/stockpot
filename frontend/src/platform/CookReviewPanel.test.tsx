@@ -47,8 +47,8 @@ beforeEach(() => {
 });
 test("review records feedback and resets fields for the next cook", async () => {
   request
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce({ cook_records: [] })
+    .mockResolvedValueOnce({ cook_reviews: [] })
     .mockResolvedValueOnce(review)
     .mockResolvedValueOnce(result)
     .mockResolvedValueOnce(review);
@@ -87,7 +87,9 @@ test("review records feedback and resets fields for the next cook", async () => 
 });
 
 test("an archived recipe can resume its pinned review without starting a new cook", async () => {
-  request.mockResolvedValueOnce([]).mockResolvedValueOnce([review]);
+  request
+    .mockResolvedValueOnce({ cook_records: [] })
+    .mockResolvedValueOnce({ cook_reviews: [review] });
   const user = userEvent.setup();
   renderPanel(
     <CookReviewPanel
@@ -137,8 +139,8 @@ test("clears send empty string, results show before/after balances, and archived
     rows: [{ ...review.rows[0], default_skip: true }],
   };
   request
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([skippedReview])
+    .mockResolvedValueOnce({ cook_records: [] })
+    .mockResolvedValueOnce({ cook_reviews: [skippedReview] })
     .mockResolvedValueOnce(resultWithChanges);
   const user = userEvent.setup();
   renderPanel(
@@ -175,7 +177,7 @@ test("clears send empty string, results show before/after balances, and archived
 test("surfaces load error and 401 unauthorized", async () => {
   request
     .mockRejectedValueOnce(new RequestError("Unauthorized", 401))
-    .mockResolvedValueOnce([]);
+    .mockResolvedValueOnce({ cook_reviews: [] });
   const { signOut } = renderPanel(
     <CookReviewPanel
       recipeId="recipe"
@@ -193,7 +195,7 @@ test("surfaces load error and 401 unauthorized", async () => {
 test("surfaces non-401 history load error", async () => {
   request
     .mockRejectedValueOnce(new Error("Network down"))
-    .mockResolvedValueOnce([]);
+    .mockResolvedValueOnce({ cook_reviews: [] });
   renderPanel(
     <CookReviewPanel
       recipeId="recipe"
@@ -212,8 +214,8 @@ test("a rounded amount left alone records the exact one", async () => {
   const cups = "473176473/1000000";
   const row = { ...review.rows[0], unit: "ml", requested: cups };
   request
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce({ cook_records: [] })
+    .mockResolvedValueOnce({ cook_reviews: [] })
     .mockResolvedValueOnce({ ...review, rows: [row] })
     .mockResolvedValueOnce({
       ...result,
