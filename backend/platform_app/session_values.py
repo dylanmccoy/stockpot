@@ -13,18 +13,18 @@ _QUOTE = r"""\\*+["'`]"""
 # A name holds `session` or `sessid`, or one of its parts between `.`, `_` and `-` is `sid` or `sess`.
 # It may follow an escape such as `\n` or `\u0026`.
 _LABEL = re.compile(
-    rf"""(?P<cookie>(?<![\w-])(?:Set-)?Cookie(?:{_QUOTE})?\s*:\s*(?=\[?\s*(?:{_QUOTE})?[\w.-]++=))"""
-    r"""|(?P<name>(?:(?<![\w.-])|(?<=\\[bfnrt])|(?<=\\u[0-9a-f]{4}))"""
+    rf"""(?P<cookie>(?<![\w-])(?:Set-)?Cookie(?:{_QUOTE})?\s*+:\s*+(?=(?:\[\s*+)?(?:{_QUOTE})?[\w.-]++=))"""
+    r"""|(?P<name>(?:(?<![\w.-])|(?<=\\[bfnrt])|(?<=\\x[0-9a-f]{2})|(?<=\\u[0-9a-f]{4}))"""
     r"""(?=[\w.-]*?sess(?:ion|id)|(?:[\w.-]*?[._-])?(?:sid|sess)(?![^\W_]))[\w.-]++"""
     r"""(?:(?<=session)[ ](?:id|token|key)\b)?)"""
     # `session[id]=` and `session["id"] =`, then the closing quote of the name.
     rf"""(?:\]|\[(?:{_QUOTE})?[\w.-]*+(?:{_QUOTE})?\])*+(?P<quoted>{_QUOTE})?"""
-    r"""(?:\s*(?:(?P<colon>:(?!=))|[!:=]?=+>?|(?P<comma>(?<=["'`]),))\s*(?P<value>))?"""
+    r"""(?:\s*(?:(?P<colon>:(?!=))|[!:=]?=+>?|(?(quoted)(?P<comma>,)|(?!)))\s*(?P<value>))?"""
     rf"""|\b(?P<pair>value|content)(?:{_QUOTE})?\s*[:=]\s*""", re.I)
 # Names that never start a sentence, so any value after their colon counts.
 _ID_NAME = re.compile(r"sess(?:ion)?id|session[._ -]?(?:id|token|key)(?![a-z])|_session$|[._-]sid$", re.I)
 _OPENS_QUOTE = re.compile(_QUOTE)
-_INSIDE = re.compile(rf"""(?P<quote>{_QUOTE})|[{{\[(]|(?P<close>[}}\])])|</""")
+_INSIDE = re.compile(rf"""(?P<quote>(?<!\\){_QUOTE})|[{{\[(]|(?P<close>[}}\])])|</""")
 _PLAIN = re.compile(r"""(?:[^\s;,&<>"'`{\[(]|\[REDACTED\])++""")
 _CUT = re.compile(r"[\r\n]|</|\Z")
 _COOKIE_END = re.compile(r"[\r\n<]|\Z")
@@ -33,7 +33,7 @@ _AMOUNT = re.compile(r"(?<![\d.,/½¼¾⅓⅔])[\d.,/½¼¾⅓⅔]++(?:°?[cf]|h
                      r"|kg|mg|g|ml|cl|dl|l|oz|lbs?|cm|mm|am|pm|st|nd|rd|th|x)(?![a-z])"
                      r"|(?:gas|day|part|step)-?\d+", re.I)
 # After such a colon, `(30 min)` is a remark and `hover{` is a style sheet.
-_NO_VALUE = re.compile(r"\(|:?[a-z-]++\{", re.I)
+_NO_VALUE = re.compile(r"""\((?![^)\r\n]{0,200}["'`])|:?[a-z-]++\{""", re.I)
 _CALLED = re.compile(r"""\(\s*\\*["'`]\Z""")
 _ANY = re.compile(r"(?s:.*)")
 
@@ -87,7 +87,7 @@ def _value_span(text, at):
 
 def _reads_as_code(value):
     rest = _AMOUNT.sub("", value)
-    return bool(re.search("[A-Za-z]", rest) and re.search("[0-9]", rest) or re.search("[0-9]{6}", rest))
+    return bool(re.search("[0-9]{6}", value) or re.search("[A-Za-z]", rest) and re.search("[0-9]", rest))
 
 
 class SessionValues:

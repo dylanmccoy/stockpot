@@ -342,6 +342,12 @@ COOKIE = "9c1f0d2ab34cd56ef7890a1b2c3d4e5f"
     (r'"Cookie": "a=\"x\"; b=k9xyz", "c": 1', '"Cookie": "[REDACTED]", "c": 1', ["token"]),
     ("""localStorage.setItem("sid", "k9"); f(['session', 'title'])""",
      """localStorage.setItem("sid", "[REDACTED]"); f(['session', 'title'])""", ["token"]),
+    ("""setItem('sid' , 'k9'); {sid:(window.s||"k9xyz")}""", "setItem('sid' , '[REDACTED]'); {sid:[REDACTED]}",
+     ["token"]),
+    ("session: 4815162s, sid: step4815162", "session: [REDACTED], sid: [REDACTED]", ["token"]),
+    (r"a=1\x26sid=k9xyz", r"a=1\x26sid=[REDACTED]", ["token"]),
+    # A tag ends an unquoted cookie header, and its closing form a quote that never closes.
+    ("<p>Cookie: a=k9xyz</p><p>sid='k9xyz</p>", "<p>Cookie: [REDACTED]</p><p>sid='[REDACTED]</p>", ["token"]),
     # Recipe wording stays.
     ("Session: 1h30min rest", "Session: 1h30min rest", None),
     ("Session: gas4 oven", "Session: gas4 oven", None),
@@ -364,20 +370,23 @@ def test_redaction_table(platform, dataset, wording, expected, kinds):
     file = export(alice, shown, manifest_id="one", case_ids=["one"])
     assert file.json() == shown["bundle"]
     for secret in (TOKEN, COOKIE, "0b9f7a52", "short1", "hunter2", "abc.def", "home.example", "867-5309", "Hunter", "eyJ",
-                   "c2ln", "k9", "hckk", "RM0", "HhlH", "horse", "s3cr3t", "smith", "MIIE", "VJTU", "Zm9v", "1234567890"):
+                   "c2ln", "k9", "481516", "hckk", "RM0", "HhlH", "horse", "s3cr3t", "smith", "MIIE", "VJTU", "Zm9v", "1234567890"):
         assert secret not in response.text and secret not in file.text
 
 
 @pytest.mark.parametrize("unit", [
-    "\\", '\\"', "'\"`", "{", "}", "session={\n", "session={</", "sid='</", "session:", "session=a:sid=", '"sid" value:',
-    "session[", "{'", "Cookie: a=(\n", "1.", 'f("sid",'])
+    " ", "\n", "\\", '\\"', "'\"`", "{", "}", "(", "session={\n", "session={</", "sid='</", "session:", "session=a:sid=",
+    '"sid" value:', "session[", "{'", "Cookie: a=(\n", "1.", 'f("sid",', "a+"])
 def test_hostile_text_is_read_in_one_pass(unit):
+    """A pattern that reads the same text again and again would take minutes here."""
     identifiers = evaluation_bundle.Identifiers("household", [{"id": "member", "username": "alice"}])
-    text = "session='" + unit * (2**17 // len(unit)) + "\n" + "session: " + unit * (2**17 // len(unit))
     started = time.monotonic()
-    once = evaluation_bundle._redact(text, identifiers)[0]
-    assert evaluation_bundle._redact(once, identifiers)[:2] == (once, 0)
-    assert time.monotonic() - started < 10
+    for start in ("", "Cookie:", "session", "session:", "session: ", "session=", "session='", "session={", "session['",
+                  '"sid" value', 'f("sid"'):
+        text = start + unit * (2**16 // len(unit))
+        once = evaluation_bundle._redact(text, identifiers)[0]
+        assert evaluation_bundle._redact(once, identifiers)[:2] == (once, 0)
+    assert time.monotonic() - started < 20
 
 
 def test_removals_are_counted(platform, dataset):
