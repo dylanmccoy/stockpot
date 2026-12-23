@@ -171,7 +171,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 
 ## Household use
 
-Dylan will use only the platform, as soon as it is ready. These tickets cover what the feature tickets leave out: a second person in the household, keeping real records, and a deployment. H01 to H03 change product code, so they land before [R01B1](R01B1.md) pins the candidate. Dylan makes the switch after R01D. H04 waits for that.
+Dylan will use only the platform, as soon as it is ready. These tickets cover what the feature tickets leave out: a second person in the household, keeping real records, and a deployment. H01 to H03 change product code, so they land before [R01B1](R01B1.md) pins the candidate. After R01D an agent makes the switch once Dylan says go. Agents run every rehearsal. H04 waits for that.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
