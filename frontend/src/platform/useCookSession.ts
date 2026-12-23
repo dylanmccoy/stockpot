@@ -5,6 +5,7 @@ import {
   type CookRecord,
   type CookReview,
   type Progress,
+  type ScheduleRequest,
   type ScopedAction,
   type SentOutput,
   type StoredCookSession,
@@ -28,8 +29,9 @@ export type NewTimer = {
   action: ScopedAction | null;
 };
 export type TimerAction = "pause" | "resume" | "cancel" | "acknowledge";
-/** The reply to a change. A start also names its timer. */
-type Made = Progress & { timer_id?: string };
+/** The reply to a change. A start also names its timer, and a new schedule comes whole. */
+type Made = Progress &
+  Partial<Pick<StoredCookSession, "schedule">> & { timer_id?: string };
 /** A change the server never answered. It may have been made. */
 type Unanswered = { version: number; seen: unknown };
 
@@ -73,6 +75,7 @@ function differences(
     !sameValue(now.timers, before.timers) && "timers",
     now.paused_at !== before.paused_at && "pause",
     !sameValue(now.cook_records, before.cook_records) && "recorded parts",
+    now.schedule_version !== before.schedule_version && "schedule",
   ].filter(Boolean);
 }
 /** A longer round trip says too little about when the server read its clock. */
@@ -83,8 +86,8 @@ const SLOW_MS = 5000;
  *
  * All writes share one `version`, so a change made anywhere refuses the next one from
  * here. A refused change is sent again by itself, unless what the cook acted on has
- * changed: the checks for a check, the timer for a timer, the pause for the pause. Only
- * then does the cook decide.
+ * changed: the checks for a check, the timer for a timer, the pause for the pause, the
+ * schedule for a schedule. Only then does the cook decide.
  *
  * - `session` is the newest progress any reply told. An older one replaces nothing.
  * - Unsaved checks are a recoverable draft, started from a `checks_version`. The draft
@@ -133,7 +136,16 @@ export function useCookSession(id: string) {
       paused_at: why.paused_at!,
       timers: why.timers!,
       cook_records: why.cook_records!,
+      schedule_version: why.schedule_version!,
     });
+
+  /** Only a read and the save itself return a schedule, so any other reply can name a newer one. */
+  const scheduleBehind =
+    !!session &&
+    session.schedule_version !== (session.schedule?.version ?? null);
+  useEffect(() => {
+    if (scheduleBehind) void look();
+  }, [scheduleBehind, session?.schedule_version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** What the draft was sent with last. */
   const attempt = useRef({ revision: "", version: 0 });
@@ -198,6 +210,7 @@ export function useCookSession(id: string) {
   async function reread() {
     const first = !timed.current;
     let slow: StoredCookSession | null = null;
+    let overtaken = false;
     for (;;) {
       const asked = Date.now();
       let found: StoredCookSession | null;
@@ -220,6 +233,11 @@ export function useCookSession(id: string) {
       // Only a read says what a timer has come to. Writes do not, so leave it out to compare them.
       const timers = found.timers.map(({ status: _, ...timer }) => timer);
       learn({ ...found, timers });
+      // The reply to a later change came first, and only a read tells the whole of what is newer.
+      if (!overtaken && found.version < known.current!.version) {
+        overtaken = true;
+        continue;
+      }
       const took = Date.now() - asked;
       // The device may have slept while it waited, so ask once more before trusting the time.
       const trusted = took <= SLOW_MS || !!slow;
@@ -313,7 +331,7 @@ export function useCookSession(id: string) {
   }
 
   /**
-   * Makes one change of a timer or the pause. `about` picks what the cook acted on.
+   * Makes one change of a timer, the pause or the schedule. `about` picks what the cook acted on.
    * Resolves to its reply, or null when it was not made. Throws what to tell the cook beside the control.
    */
   async function change(
@@ -321,6 +339,7 @@ export function useCookSession(id: string) {
     fields: object,
     about: (now: StoredCookSession) => unknown,
     moved: string,
+    method = "POST",
   ): Promise<Made | null> {
     setMessage("");
     const key = requestKey(path, fields);
@@ -334,7 +353,7 @@ export function useCookSession(id: string) {
       unanswered.current.set(key, { version, seen });
       try {
         const body = { ...fields, version };
-        const progress = await main.write<Made>(url + path, "POST", body);
+        const progress = await main.write<Made>(url + path, method, body);
         if (!progress) return null;
         unanswered.current.delete(key);
         learn(progress);
@@ -428,6 +447,25 @@ export function useCookSession(id: string) {
           ? "Cooking had been paused, and was resumed since."
           : "Cooking had been resumed, and was paused since.",
       );
+  }
+
+  /** Whether it was saved. The cook decides again only if another schedule was saved meanwhile. */
+  async function saveSchedule(asked: ScheduleRequest) {
+    const made = await change(
+      "/schedule",
+      asked,
+      (now) => now.schedule_version,
+      "A schedule was saved in the meantime, from here or another device, so this one was not. Save it again if you still want it.",
+      "PUT",
+    );
+    const { state, schedule_version } = known.current!;
+    if (made && state === "active")
+      setMessage(
+        schedule_version === made.schedule_version
+          ? "The schedule is saved."
+          : "Your schedule had been saved, and another one replaced it since.",
+      );
+    return !!made;
   }
 
   /** Never sent again by itself. The cook confirms after seeing what changed. */
@@ -660,5 +698,8 @@ export function useCookSession(id: string) {
     confirmStart,
     changeTimer,
     setPaused,
+    saveSchedule,
+    /** The schedule on hand is not the newest one, which is on its way or could not be read. */
+    scheduleBehind,
   };
 }

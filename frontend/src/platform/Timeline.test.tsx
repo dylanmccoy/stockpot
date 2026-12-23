@@ -1,0 +1,390 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import type { Part, Schedule, ScheduledTask } from "./cookSessionApi";
+import { Timeline } from "./Timeline";
+
+/** A New York time on 1 January 2027, or the UTC instant itself. */
+const at = (time: string) =>
+  time.includes("T")
+    ? time
+    : new Date(`2027-01-01T${time}:00-05:00`).toISOString();
+
+const task = (
+  scope_id: string | null,
+  label: string,
+  [active, passive]: [string | null, string | null],
+  start: string | null,
+  finish: string | null,
+  over: Partial<ScheduledTask> = {},
+): ScheduledTask => ({
+  id: `${scope_id}:${label}`,
+  scope_id,
+  kind: scope_id ? "action" : "plating",
+  line_id: scope_id && label,
+  label,
+  cue: null,
+  optional: false,
+  depends_on: [],
+  active_minutes: active,
+  passive_minutes: passive,
+  start_at: start && at(start),
+  finish_at: finish && at(finish),
+  reason: null,
+  ...over,
+});
+const untimed = task("salad", "Dress", [null, "0"], null, null, {
+  cue: "Until it glistens",
+  reason: "no_time",
+});
+const none = {
+  start_at: null,
+  finish_at: null,
+  latest_start_at: null,
+  earliest_finish_at: null,
+  late_minutes: null,
+  slack_minutes: null,
+  outcome: null,
+};
+/** Ready by 18:30, started at 17:45: potatoes boil while asparagus roasts, then holds. */
+const dinner = (over: Partial<Schedule> = {}): Schedule => ({
+  version: 2,
+  // The server's clock is rarely on a whole minute.
+  saved_at: "2027-01-01T22:40:00.250000+00:00",
+  from_at: at("17:40"),
+  mode: "ready_by",
+  ready_by_at: at("18:30"),
+  time_zone: "America/New_York",
+  plating_minutes: "5",
+  preview_digest: "digest",
+  ...none,
+  start_at: at("17:45"),
+  finish_at: at("18:30"),
+  slack_minutes: "5",
+  outcome: "met",
+  estimate: false,
+  dishes: [
+    { dish_id: "mash", ready_at: at("18:25"), hold_minutes: "0" },
+    { dish_id: "greens", ready_at: at("18:10"), hold_minutes: "15" },
+  ],
+  tasks: [
+    task("mash", "Mash", ["5", "0"], "18:20", "18:25"),
+    task("mash", "Boil", ["5", "30"], "17:45", "18:20", { cue: "Until soft" }),
+    task("greens", "Salt", ["0", "0"], "17:50", "17:50"),
+    task("greens", "Roast", ["5", "15"], "17:50", "18:10"),
+    task(null, "Plating", ["5", "0"], "18:25", "18:30"),
+  ],
+  ...over,
+});
+const parts = ["mash", "greens", "salad"].map((id, index) => ({
+  scope: {
+    scope_id: id,
+    dish_id: id,
+    batch_id: null,
+    recipe_id: "recipe-" + id,
+    title: id,
+  },
+  name: `Dish ${index + 1}: ${id}`,
+})) as Part[];
+
+function show(schedule: Schedule, recorded: string[] = []) {
+  const onOpenRecipe = vi.fn();
+  const { container } = render(
+    <Timeline
+      schedule={schedule}
+      parts={parts}
+      recorded={new Set(recorded)}
+      onOpenRecipe={onOpenRecipe}
+    />,
+  );
+  return { container, onOpenRecipe };
+}
+const rows = () =>
+  within(screen.getByRole("list", { name: "Tasks in time order" }))
+    .getAllByRole("listitem")
+    .map((row) =>
+      [...row.querySelectorAll("p")]
+        .map((line) => line.textContent.replace(/\s+/g, " "))
+        .join(" | "),
+    );
+
+test("the dinner shows its dates, lateness and spare time", () => {
+  const { container } = show(dinner());
+  expect(container).toHaveTextContent(
+    "Times are for Friday, January 1, 2027, in America/New_York time.",
+  );
+  expect(container).toHaveTextContent(
+    "Start at 5:45 PM to be ready at 6:30 PM. 5 minutes to spare when saved at 5:40 PM.",
+  );
+  expect(container).not.toHaveTextContent(/late|Estimate/);
+});
+
+test("a dinner over midnight has a date on every time of the other day", () => {
+  const night = "2027-01-02T04:30:00Z";
+  const { container } = show(
+    dinner({
+      ready_by_at: "2027-01-02T05:15:00Z",
+      start_at: night,
+      finish_at: "2027-01-02T05:15:00Z",
+      dishes: [],
+      tasks: [
+        task("mash", "Boil", ["5", "35"], night, "2027-01-02T05:10:00Z"),
+        task(
+          null,
+          "Plating",
+          ["5", "0"],
+          "2027-01-02T05:10:00Z",
+          "2027-01-02T05:15:00Z",
+        ),
+      ],
+    }),
+  );
+  expect(container).toHaveTextContent(
+    "Times are for Saturday, January 2, 2027",
+  );
+  expect(container).toHaveTextContent(
+    "Start at Fri, Jan 1, 11:30 PM to be ready at 12:15 AM.",
+  );
+  expect(rows()).toEqual([
+    "Fri, Jan 1, 11:30 PM to 12:10 AM | Boil · Dish 1: mash | 5 minutes hands-on, then 35 minutes unattended. Unattended from Fri, Jan 1, 11:35 PM",
+    "12:10 AM to 12:15 AM | Plating · Every dish | 5 minutes hands-on",
+  ]);
+});
+
+test("a dinner started now is dated from when its work can start", () => {
+  const { container } = show(
+    dinner({
+      mode: "start_now",
+      ready_by_at: null,
+      saved_at: "2027-01-02T04:59:40Z",
+      from_at: "2027-01-02T05:00:00Z",
+      ...none,
+      start_at: "2027-01-02T05:00:00Z",
+      finish_at: "2027-01-02T05:45:00Z",
+      dishes: [],
+      tasks: [],
+    }),
+  );
+  expect(container).toHaveTextContent(
+    "Times are for Saturday, January 2, 2027, in America/New_York time.",
+  );
+});
+
+test("a late dinner says by how much and what it starts from", () => {
+  const { container } = show(
+    dinner({
+      saved_at: "2027-01-01T22:49:20+00:00",
+      from_at: at("17:50"),
+      start_at: at("17:50"),
+      finish_at: at("18:35"),
+      late_minutes: "5",
+      slack_minutes: null,
+      outcome: "impossible",
+    }),
+  );
+  expect(container).toHaveTextContent(
+    "5 minutes late. When saved at 5:49 PM, this could not be ready by 6:30 PM. Starting at 5:50 PM, it is ready at 6:35 PM. No task was shortened.",
+  );
+});
+
+test("tasks, holds and unattended time read in words", () => {
+  show(dinner(), ["greens"]);
+  expect(rows()).toEqual([
+    "5:45 PM to 6:20 PM | Boil · Dish 1: mash | 5 minutes hands-on, then 30 minutes unattended. Unattended from 5:50 PM | Cue: Until soft",
+    "5:50 PM to 5:50 PM | Salt · Dish 2: greens · Recorded | Takes no time",
+    "5:50 PM to 6:10 PM | Roast · Dish 2: greens · Recorded | 5 minutes hands-on, then 15 minutes unattended. Unattended from 5:55 PM",
+    "From 6:10 PM | Hold · Dish 2: greens · Recorded | Ready. It waits 15 minutes for the others.",
+    "6:20 PM to 6:25 PM | Mash · Dish 1: mash | 5 minutes hands-on",
+    "6:25 PM to 6:30 PM | Plating · Every dish | 5 minutes hands-on",
+  ]);
+});
+
+test("missing times claim nothing firm", () => {
+  const today = dinner({
+    ...none,
+    mode: "start_now",
+    ready_by_at: null,
+    earliest_finish_at: at("18:25"),
+    dishes: [],
+    tasks: [
+      untimed,
+      task("mash", "Boil", ["5", "30"], "17:40", "18:15", {
+        reason: "after_untimed_step",
+      }),
+    ],
+  });
+  const { container } = show(today);
+  expect(container).toHaveTextContent(
+    "No finish can be given, because 1 task could not be timed. Starting at 5:40 PM, it is ready no earlier than 6:25 PM.",
+  );
+  expect(container).not.toHaveTextContent(/Start at|late|to spare/);
+  expect(rows()).toEqual([
+    "Not before 5:40 PM | Boil · Dish 1: mash | 5 minutes hands-on, then 30 minutes unattended | It comes after a step without a time. It ends not before 6:15 PM.",
+    "No clock time | Dress · Dish 3: salad | Hands-on time not recorded | Cue: Until it glistens | Its hands-on or unattended minutes are not recorded.",
+  ]);
+});
+
+test("an untimed task leaves tomorrow only a latest start, and today a least delay", () => {
+  const tasks = dinner().tasks.map((each) => ({
+    ...each,
+    start_at: null,
+    finish_at: null,
+  }));
+  const { container, unmount } = render(
+    <Timeline
+      schedule={dinner({
+        ...none,
+        outcome: "unproven",
+        ready_by_at: "2027-01-02T23:30:00Z",
+        latest_start_at: "2027-01-02T22:45:00Z",
+        dishes: [],
+        tasks: [...tasks, untimed],
+      })}
+      parts={parts}
+      recorded={new Set()}
+      onOpenRecipe={vi.fn()}
+    />,
+  );
+  expect(container).toHaveTextContent(
+    "Times are for Saturday, January 2, 2027",
+  );
+  expect(container).toHaveTextContent(
+    "Start by 5:45 PM at the latest to be ready by 6:30 PM, and earlier to fit the work without a time.",
+  );
+  expect(rows()).toHaveLength(6);
+  expect(rows().every((row) => row.startsWith("No clock time | "))).toBe(true);
+  expect(container).not.toHaveTextContent(/Starting at|ready at/);
+  unmount();
+  const late = show(
+    dinner({
+      ...none,
+      outcome: "impossible",
+      from_at: at("17:50"),
+      saved_at: at("17:50"),
+      earliest_finish_at: at("18:35"),
+      dishes: [],
+      tasks: [task("mash", "Boil", ["5", "30"], "17:50", "18:25"), untimed],
+    }),
+  );
+  expect(late.container).toHaveTextContent(
+    /At least 5 minutes late\. When saved at 5:50 PM, this could not be ready by 6:30 PM\. No finish can be given/,
+  );
+  expect(rows()[0]).toMatch(/^5:50 PM to 6:25 PM \| Boil/);
+});
+
+test("an estimate never says impossible", () => {
+  const { container } = show(
+    dinner({
+      finish_at: at("18:48"),
+      late_minutes: "18",
+      slack_minutes: null,
+      outcome: "unproven",
+      estimate: true,
+    }),
+  );
+  expect(container).toHaveTextContent(
+    "18 minutes late. No order found so far is ready by 6:30 PM.",
+  );
+  expect(container).toHaveTextContent(
+    "Estimate. The search for the best order stopped early, so a faster order may exist.",
+  );
+  expect(container).not.toHaveTextContent("could not be ready");
+});
+
+test("repair names the task and opens its recipe", async () => {
+  const waits = task("mash", "Serve", ["5", "0"], null, null, {
+    reason: "waits",
+  });
+  const { onOpenRecipe } = show(
+    dinner({
+      ...none,
+      mode: "start_now",
+      ready_by_at: null,
+      tasks: [untimed, waits],
+    }),
+  );
+  const repair = screen.getByRole("region", { name: "Tasks without a time" });
+  expect(repair).toHaveTextContent("helps only future cooks");
+  expect(repair).toHaveTextContent(
+    "Dress · Dish 3: salad · Its hands-on or unattended minutes are not recorded.",
+  );
+  // Nothing in the recipe of a task that only waits needs repair.
+  expect(within(repair).getAllByRole("button")).toHaveLength(1);
+  await userEvent.click(
+    within(repair).getByRole("button", {
+      name: "Open the recipe for Dress in Dish 3: salad",
+    }),
+  );
+  expect(onOpenRecipe).toHaveBeenCalledWith("recipe-salad");
+});
+
+test("the words stay true after the save", () => {
+  vi.setSystemTime(new Date(at("19:40")));
+  const { container } = show(dinner());
+  expect(container).toHaveTextContent(
+    "5 minutes to spare when saved at 5:40 PM",
+  );
+  expect(container).toHaveTextContent(
+    "It plans, from the beginning, every dish and batch that was not recorded when it was saved at 5:40 PM. It does not know what you have checked or already started.",
+  );
+  vi.useRealTimers();
+});
+
+test("another zone and a clock change show the right hours", () => {
+  // Neither zone is this device's, whichever it is.
+  const first = render(
+    <Timeline
+      schedule={dinner({ time_zone: "Asia/Calcutta" })}
+      parts={parts}
+      recorded={new Set()}
+      onOpenRecipe={vi.fn()}
+    />,
+  );
+  expect(first.container).toHaveTextContent(
+    "Times are for Saturday, January 2, 2027, in Asia/Calcutta time.",
+  );
+  expect(first.container).toHaveTextContent(
+    "Start at 4:15 AM to be ready at 5:00 AM.",
+  );
+  first.unmount();
+  const { container } = show(
+    dinner({
+      ready_by_at: "2027-11-07T06:30:00Z",
+      start_at: "2027-11-07T05:45:00Z",
+      finish_at: "2027-11-07T06:30:00Z",
+      dishes: [],
+      tasks: [
+        task(
+          "mash",
+          "Boil",
+          ["5", "40"],
+          "2027-11-07T05:45:00Z",
+          "2027-11-07T06:30:00Z",
+        ),
+      ],
+    }),
+  );
+  expect(container).toHaveTextContent(
+    "Start at 1:45 AM EDT to be ready at 1:30 AM EST.",
+  );
+});
+
+test("minutes that are fractions read as minutes and seconds", () => {
+  show(
+    dinner({
+      dishes: [],
+      tasks: [
+        task(
+          "mash",
+          "Whisk",
+          ["5/2", "1/3"],
+          "17:45",
+          "2027-01-01T22:47:50.000Z",
+        ),
+      ],
+    }),
+  );
+  expect(rows()).toEqual([
+    "5:45 PM to 5:47:50 PM | Whisk · Dish 1: mash | 2 minutes 30 seconds hands-on, then 20 seconds unattended. Unattended from 5:47:30 PM",
+  ]);
+});

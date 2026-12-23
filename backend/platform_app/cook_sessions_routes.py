@@ -1,4 +1,4 @@
-"""Start, read, check, pause and abandon a cook session, and run its timers."""
+"""Start, read, check, schedule, pause and abandon a cook session, and run its timers."""
 from fastapi import Depends
 
 from platform_app import cook_sessions
@@ -35,6 +35,10 @@ def install(app, authenticate, engine, clock):
     @app.post("/api/cook-sessions/{cook_session_id}/resume")
     def resume_cook_session(cook_session_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
         return cook_sessions.resume(engine, actor, cook_session_id, payload)
+
+    @app.put("/api/cook-sessions/{cook_session_id}/schedule")
+    def schedule_cook_session(cook_session_id: str, payload: cook_sessions.Schedule, actor=Depends(authenticate)):
+        return cook_sessions.schedule(engine, actor, cook_session_id, payload, clock)
 
     @app.post("/api/cook-sessions/{cook_session_id}/timers", status_code=201)
     def start_timer(cook_session_id: str, payload: cook_sessions.StartTimer, actor=Depends(authenticate)):
