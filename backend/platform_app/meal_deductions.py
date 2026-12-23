@@ -141,6 +141,8 @@ def prepared_lines(dish):
                 ("unmade", supply["unresolved"], "Its recipe could not be worked out, so nothing is taken"),
                 ("always", supply["stored"] if supply["coverage"] == "always" else "0",
                  "Always on hand, so nothing is taken"),
+                ("uncounted", supply["stored"] if supply["coverage"] == "uncounted" else "0",
+                 "This food was not counted when this was planned, so nothing is taken"),
                 ("extra", None if use["batch_id"] in broken and supply["unresolved"] == "0" else "0",
                  "The extra planned for it could not be worked out, so nothing is taken")):
             if amount != "0":
@@ -149,15 +151,17 @@ def prepared_lines(dish):
 
 
 def prepared_picks(dish, scopes=None):
-    """The food of each linked use that takes prepared stock, for these scopes of the dish or for all of a recipe.
+    """The food of each linked use that comes from stock or a purchase, for these scopes of the dish or for all of a recipe.
 
-    A recipe also keeps stock for a use beyond what that takes.
+    It counts too when nothing is deducted for it, since the review says which food that is. A recipe also keeps
+    stock for a use beyond what that takes.
     """
     users = _users(dish) if scopes is not None else {}
     found = []
     for use in dish["uses"]:
         supply, scope = use["supply"], users.get(tuple(use["path"][:-1]))
-        if supply["food"] and (scope in scopes and supply["shares"] if scopes is not None else supply["shares"] or supply["set_aside"]):
+        used = supply["stored"] != "0" or supply["bought"] != "0"
+        if supply["food"] and (scope in scopes and used if scopes is not None else used or supply["set_aside"]):
             found.append(Pick(supply["food"]["id"], use["revision_id"], output=use["output_id"], portion=True, at=(scope, use_line(use["path"]))))
     return found
 
@@ -180,7 +184,9 @@ def supplied_by(connection, household, supply, food):
                     continue
                 part = {**part, "amount": str(amount / size)}
             parts.append(part)
-    return {**supply, **found, "unmeasured": str(unmeasured), "food": {
+    # The food it was planned with was always on hand, and this one may be counted.
+    counted = supply["coverage"] == "always" and stock.setting(connection, household, food)[0] != "always"
+    return {**supply, **found, **({"coverage": "uncounted"} if counted else {}), "unmeasured": str(unmeasured), "food": {
         "id": food, "name": catalog.visible(connection, "foods", food, household)["name"]},
         "reviewed_food_id": supply.get("reviewed_food_id", supply["food"]["id"])}
 
@@ -216,6 +222,7 @@ def as_assigned(connection, household, identity, snapshot):
                 # A third food that was planned stays unless the split replaced it.
                 if row["food_id"] and assigned.moves(place, row["food_id"]):
                     rename(row, assigned.last(place))
+                    line["food"] = assigned.last(place).name
             for output in part["document"].get("outputs") or []:
                 move((scope, output["id"]), output)
                 for kept in part.get("retained", ()) if output["id"] == part.get("output_id") else ():

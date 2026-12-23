@@ -161,7 +161,8 @@ class _Household:
         # Only the output's linked food carries evidence. A label never does.
         if not food_id:
             return None
-        food = visible(self.connection, "foods", food_id, self.actor["household_id"])
+        # The measurements are listed for the food that stands for each now.
+        food = visible(self.connection, "foods", food_redirects.resolve(self.redirects, food_id), self.actor["household_id"])
         if self._records is None:
             self._records = usable_evidence(self.connection, self.actor)
         measured = ({"value": str(amount * source[2]), "unit": BASE_UNITS[source[1]]} if source

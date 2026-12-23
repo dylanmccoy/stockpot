@@ -7,7 +7,7 @@ import json
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import cook_plan, draw_down, food_redirects, food_uses, meal_deductions, operations, stock, stock_check
+from platform_app import catalog, cook_plan, draw_down, food_redirects, food_uses, meal_deductions, operations, stock, stock_check
 from platform_app.database import one, write_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Pick, Use, reading
 from platform_app.ingredient_models import requirements
@@ -115,7 +115,7 @@ def _live(row):
     snapshot = json.loads(row["snapshot"])
     again = json.loads(row["checked_again"] or "{}")
     plan, reviewed = snapshot["plan"], snapshot["review"]
-    raw = [again.get(line["requirement_id"], line) for line in reviewed["rows"] if not line.get("prepared")]
+    raw = [again.get(line["requirement_id"], {"row": line})["row"] for line in reviewed["rows"] if not line.get("prepared")]
     prepared = [line for line in reviewed["rows"] if line.get("prepared")]
     for use in plan["uses"]:
         if found := again.get(food_uses.use_line(use["path"])):
@@ -132,12 +132,14 @@ def check_again(c, household, foods, answers):
 
     Two foods that were one had one stock and the same measurements. `answers` has the food of each line that a
     split asked about, by review and line. The amounts of the recipe and what the cook chose stay as reviewed.
+    A line can be checked again by one split after another. Each starts from what was reviewed and from the food
+    that the earlier answers gave the ingredient, which is kept as `asks`.
     """
     redirects = food_redirects.saved(c, household)
     for review in execute(c, """SELECT r.*, v.document FROM cook_reviews r JOIN revisions v ON v.id=r.revision_id
             WHERE r.household_id=:h AND NOT EXISTS (SELECT 1 FROM cook_records k WHERE k.review_id=r.id)""", h=household).mappings().all():
         named, live = answers.get(review["id"], {}), _live(review)
-        plan, again = live["plan"], {}
+        plan, earlier, again = live["plan"], json.loads(review["checked_again"] or "{}"), {}
 
         def meant(line, food):
             return named.get(line) or food_redirects.resolve(redirects, food)
@@ -145,23 +147,32 @@ def check_again(c, household, foods, answers):
         for use in plan["uses"]:
             line, food = food_uses.use_line(use["path"]), use["supply"]["food"]
             if food and meant(line, food["id"]) in foods:
-                use["supply"] = meal_deductions.supplied_by(c, household, use["supply"], meant(line, food["id"]))
+                use["supply"] = meal_deductions.supplied_by(
+                    c, household, use.get("reviewed_supply", use["supply"]), meant(line, food["id"]))
                 again[line] = {"supply": use["supply"], "estimated": [
                     {**key._asdict(), "estimated": True, "held": "0"} for key, _ in _parts(use["supply"], "shares")
                     if (stock.balance(c, household, *key) or {}).get("estimated")]}
         lines = {row["requirement_id"]: (row, row["food_id"] and meant(row["requirement_id"], row["food_id"]))
                  for row in live["review"]["rows"] if not row.get("prepared")}
         if any(food in foods for _, food in lines.values()):
-            document = json.loads(review["document"])
+            document, asks = json.loads(review["document"]), {}
             for _, requirement in requirements(document):
-                for choice in requirement["choices"] if requirement["id"] in named else ():
-                    if food_redirects.resolve(redirects, choice["food_id"]) in foods:
-                        choice["food_id"] = named[requirement["id"]]
+                line = requirement["id"]
+                for choice in requirement["choices"]:
+                    # Only the alternative that was reviewed. An author's other one may have no food.
+                    if line in lines and choice["id"] == lines[line][0]["choice_id"] and choice.get("food_id"):
+                        asked = earlier.get(line, {}).get("asks", choice["food_id"])
+                        if line in named and food_redirects.resolve(redirects, asked) in foods:
+                            asked = named[line]
+                        choice["food_id"] = asks[line] = asked
             actor = {"id": review["actor_id"], "household_id": household}
-            again |= {row["requirement_id"]: row for row in _checked(c, actor, document, plan, lines) if lines[row["requirement_id"]][1] in foods}
+            for row in _checked(c, actor, document, plan, lines):
+                line = row["requirement_id"]
+                if lines[line][1] in foods:
+                    again[line] = {"row": row, **({"asks": asks[line]} if line in asks else {})}
         if again:
             execute(c, "UPDATE cook_reviews SET checked_again=:again WHERE id=:id", id=review["id"],
-                    again=encode({**json.loads(review["checked_again"] or "{}"), **again}))
+                    again=encode({**earlier, **again}))
 
 
 def _checked(c, actor, document, plan, lines):
@@ -170,7 +181,8 @@ def _checked(c, actor, document, plan, lines):
     for line in plan["requirements"]:
         if line["id"] in lines:
             row, food = lines[line["id"]]
-            chosen.append({**line, "selection": {**line["selection"], "choice_id": row["choice_id"], "explicit": True,
+            called = {"food": catalog.visible(c, "foods", food, actor["household_id"])["name"]} if food else {}
+            chosen.append({**line, **called, "selection": {**line["selection"], "choice_id": row["choice_id"], "explicit": True,
                                                  "stock_food_id": None if line["selection"]["substitute"] else food}})
     reserved, redirects = defaultdict(Fraction), food_redirects.saved(c, actor["household_id"])
     for use in plan["uses"]:
@@ -329,7 +341,8 @@ def _picks(snapshot, revision):
     rows = snapshot["review"]["rows"]
     picks = [Pick(row["food_id"], revision, row["requirement_id"], row["choice_id"], at=(None, row["requirement_id"]))
              for row in rows if row["food_id"] and not row.get("prepared")]
-    return picks + (meal_deductions.prepared_picks(snapshot["plan"]) if any(row.get("prepared") for row in rows) else [])
+    # A review from before prepared rows takes nothing for a linked use.
+    return picks + (meal_deductions.prepared_picks(snapshot["plan"]) if "not_taken" in snapshot["review"] else [])
 
 
 def naming(c, household, wanted):

@@ -785,6 +785,153 @@ def test_an_assigned_line_takes_the_form_it_asks_for(kitchen, pair):
     assert sorted(kitchen.query("SELECT state,value FROM stock_balances WHERE food_id=?", b)) == [("", "100"), ("chopped", "40")]
 
 
+def cook_by_the_cup(kitchen, made_as, **choice):
+    """A recipe that takes a quarter cup of a linked sauce made as this food, planned, reviewed and in a cook session."""
+    sauce = kitchen.recipe("Sauce", convention="metric", outputs=[{"label": "Sauce", "food_id": made_as, "yield": {"amount": "4", "unit": "cup"}}])
+    pasta = kitchen.recipe("Pasta", convention="metric", components=[use(sauce, "1/4", "cup")])
+    choice = {"path": [pasta["document"]["components"][0]["id"]], "revision_id": sauce["revision_id"],
+              "output_id": sauce["document"]["outputs"][0]["id"], "measurement_context": "level", **choice}
+
+    def start():
+        kitchen.put(f"/recipes/{pasta['id']}/cooking-plan", {
+            "base_revision": pasta["revision_id"], "version": 0, "scale": "1", "checked": [], "component_choices": [choice], "selections": {}})
+        return (kitchen.review(pasta, kitchen.checked(pasta)),
+                cook_session(kitchen.client, [dish_of(pasta, id="pasta", component_choices=[choice])]))
+    return start
+
+
+def open_review(kitchen, reviewed):
+    return only(kitchen.get(f"/recipes/{reviewed['recipe_id']}/cook-reviews")["cook_reviews"])
+
+
+def meal_line(kitchen, session):
+    return only(only(kitchen.send(f"/cook-sessions/{session['id']}/cook-reviews", {"version": 1})["scopes"])["lines"])
+
+
+def assign_cooking(kitchen, merged, food):
+    """Give this food to every line of a review, plan or session that asks, and split."""
+    kitchen.split(merged, *({"id": each["id"], "food_id": food if food in each["foods"] else each["foods"][0]}
+                            for each in kitchen.questions(merged) if each["required"]))
+
+
+@pytest.mark.parametrize("whose", ["mine", "hers"])
+def test_a_line_can_have_an_alternative_without_a_food(kitchen, mia, stocked, whose):
+    a, b = stocked
+    merged = kitchen.merge(a, b)
+    amount = {"value": "30", "unit": "g"}
+    soup = kitchen.send("/recipes", {"document": {"title": "Soup", "steps": [], "ingredients": [
+        {"text": "30 g garden scallions or leeks", "interpretation": {"requirements": [{"choices": [
+            {"food": "Garden scallions", "food_id": a, "amount": amount}, {"food": "leeks", "amount": amount}]}]}}]}})
+    cook = {"mine": kitchen, "hers": mia}[whose]
+    reviewed = cook.review(soup, cook.checked(soup))
+    assign_cooking(kitchen, merged, a)
+    assert only(cook.send("/cook-records", {"review_id": reviewed["id"]})["effects"])["food_id"] == a
+    assert (kitchen.on_hand(a), kitchen.on_hand(b)) == ("70", "150")
+
+
+@pytest.mark.parametrize("into", ["b", "c"])
+def test_a_portion_keeps_its_measurement_when_its_food_is_merged_again(kitchen, into):
+    a, b, c = kitchen.named("Garden sauce", "Market sauce", "Corner sauce")
+    for food in (a, b, c):
+        kitchen.stock(food, "300")
+    entry(kitchen, a, "240", "before")
+    start = cook_by_the_cup(kitchen, a)
+    merged = kitchen.merge(a, b)
+    reviewed, session = start()
+    assign_cooking(kitchen, merged, a)
+    again = kitchen.merge(a, {"b": b, "c": c}[into])
+    line = meal_line(kitchen, session)
+    assert (line["actual"], line["reason"], only(line["changes"])["amount"]) == ("125/2", "Deducted", "60")
+    assign_cooking(kitchen, again, a)
+    assert only(meal_line(kitchen, session)["changes"])["food_id"] == a
+    assert only(kitchen.send("/cook-records", {"review_id": reviewed["id"]})["effects"])["changes"][0]["amount"] == "60"
+    assert kitchen.on_hand(a) == "240"
+
+
+def test_a_portion_is_worked_out_again_from_what_was_reviewed(kitchen):
+    """Only B had a measurement at the first split. A was measured before the second."""
+    a, b = kitchen.named("Garden sauce", "Market sauce")
+    for food in (a, b):
+        kitchen.stock(food, "300")
+    entry(kitchen, b, "240", "before")
+    start = cook_by_the_cup(kitchen, a)
+    merged = kitchen.merge(a, b)
+    reviewed, session = start()
+    assign_cooking(kitchen, merged, a)
+    assert open_review(kitchen, reviewed)["rows"] == []
+    entry(kitchen, a, "240", "since")
+    assign_cooking(kitchen, kitchen.merge(a, b), a)
+    shown = open_review(kitchen, reviewed)
+    assert shown["not_taken"] == [] and (only(shown["rows"])["food_id"], only(shown["rows"])["requested"]) == (a, "125/2")
+    assert meal_line(kitchen, session)["actual"] == "125/2"
+
+
+@pytest.mark.parametrize("second", ["ab", "ba", "ac", "ca"])
+def test_a_second_split_remembers_the_first_answer(kitchen, pair, second):
+    """A satisfies B and has the only measurement. A line for B was planned with chives and assigned to A."""
+    foods = dict(zip("abc", (*pair, *kitchen.named("Corner scallions"))))
+    a, b, _ = foods.values()
+    chives, = kitchen.named("Chives")
+    for food in (*foods.values(), chives):
+        kitchen.stock(food, "500")
+    entry(kitchen, a, "80", "before")
+    kitchen.relate(a, b)
+    kitchen.relate(chives, a)
+    soup = kitchen.recipe("Soup", {"food": "Market scallions", "food_id": b, "amount": {"value": "2", "unit": "cup"}}, convention="metric")
+    merged = kitchen.merge(a, b)
+    selections = {line: {**chosen, "measurement_context": "level"} for line, chosen in kitchen.selections(soup, chives).items()}
+    reviewed = kitchen.review(soup, kitchen.put(f"/recipes/{soup['id']}/cooking-plan", {
+        "base_revision": soup["revision_id"], "version": 0, "scale": "1", "checked": [], "component_choices": [], "selections": selections}))
+    session = cook_session(kitchen.client, [dish_of(soup, id="soup", selections=selections)])
+
+    def check():
+        row = only(open_review(kitchen, reviewed)["rows"])
+        assert (row["food_id"], row["requested"], row["unit"], row["status"]) == (a, "160", "g", "sufficient") and "asks" not in row
+        line = meal_line(kitchen, session)
+        assert (line["actual"], only(line["changes"])["food_id"]) == ("160", a)
+    assign_cooking(kitchen, merged, a)
+    check()
+    assign_cooking(kitchen, kitchen.merge(*(foods[name] for name in second), "retire"), a)
+    check()
+    kitchen.send("/cook-records", {"review_id": reviewed["id"]})
+    assert kitchen.on_hand(a) == "340"
+
+
+@pytest.mark.parametrize("mode", ["always", "untracked"])
+def test_a_line_that_takes_nothing_names_its_assigned_food(kitchen, pair, mode):
+    a, b = pair
+    chives, = kitchen.named("Chives")
+    kitchen.stock(chives, "90")
+    kitchen.track(a, mode)
+    kitchen.track(b, "quantity")
+    kitchen.relate(chives, b)
+    soup = kitchen.cook("Soup", (a, "30"))
+    merged = kitchen.merge(a, b)
+    kitchen.plan(soup, chives)
+    reviewed = kitchen.review(soup, kitchen.checked(soup))
+    session = cook_session(kitchen.client, [dish_of(soup, id="soup", selections=kitchen.selections(soup, chives))])
+    assign_cooking(kitchen, merged, a)
+    line = meal_line(kitchen, session)
+    assert (line["food"], line["changes"]) == ("Garden scallions", [])
+    assert only(open_review(kitchen, reviewed)["rows"])["food"] == "Garden scallions"
+
+
+@pytest.mark.parametrize("bought", [True, False])
+def test_a_portion_that_takes_nothing_asks_for_its_food_too(kitchen, bought):
+    a, b = kitchen.named("Garden sauce", "Market sauce")
+    kitchen.stock(a, "300")
+    kitchen.track(b, "quantity" if bought else "always")
+    start = cook_by_the_cup(kitchen, a, **({"sourcing": "buy"} if bought else {}))
+    merged = kitchen.merge(a, b)
+    reviewed, session = start()
+    assert only(open_review(kitchen, reviewed)["not_taken"])["food"] == "Market sauce"
+    kitchen.blocked(merged, "cook_review", "cook_session")
+    reason = "Planned to be bought, so nothing is taken" if bought else "This food was not counted when this was planned, so nothing is taken"
+    assign_cooking(kitchen, merged, a)
+    for line in (only(open_review(kitchen, reviewed)["not_taken"]), meal_line(kitchen, session)):
+        assert (line["food"], line["reason"]) == ("Garden sauce", reason)
+
+
 def test_a_pending_meal_review_of_a_routed_line_is_replaced(kitchen, stocked):
     a, b = stocked
     merged = kitchen.merge(a, b)
@@ -960,6 +1107,20 @@ def test_a_replaced_measurement_counts_again(kitchen, pair):
     kitchen.split(again, {"id": question["id"], "food_id": b})
     # The second one, which the third corrected, was about A. For B the third corrects the first.
     assert (cup_of(kitchen, a), cup_of(kitchen, b)) == ("120", "130")
+
+
+@pytest.mark.parametrize("meant", ["a", "b"])
+def test_an_open_measurement_can_be_corrected_for_either_food(kitchen, pair, meant):
+    """It replaced one of A while the foods were one. Corrected as A, that one is replaced again."""
+    a, b = pair
+    first = entry(kitchen, a, "80", "first")
+    merged = kitchen.merge(a, b)
+    second = entry(kitchen, b, "90", "second", supersedes=first["id"])
+    kitchen.split(merged)
+    assert cup_of(kitchen, a) == "80"
+    third = entry(kitchen, {"a": a, "b": b}[meant], "95", "third", supersedes=second["id"])
+    assert (cup_of(kitchen, a), cup_of(kitchen, b)) == (("95", "unavailable") if meant == "a" else ("80", "95"))
+    assert {each["id"] for each in kitchen.get("/measurements/evidence")["evidence"]} == {third["id"], *([first["id"]] if meant == "b" else [])}
 
 
 def test_unclear_observations_stay_out_after_replay(kitchen, pair):

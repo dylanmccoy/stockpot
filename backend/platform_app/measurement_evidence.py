@@ -80,14 +80,15 @@ def every_entry(connection, actor):
     def replaces(entry):
         """What a measurement corrects. An answer can move it to another food than the one it was saved for.
 
-        It then corrects the newest one before it that is about its own food.
+        It then corrects the newest one before it that is about its own food. So does one that corrects a
+        measurement that a split left open.
         """
         older = corrected[entry["id"]]
-        if entry["id"] not in answers:
+        if entry["id"] not in answers and not entries.get(older, {}).get("unassigned"):
             return older
         if entry.get("unassigned"):
             return None
-        meant = food_redirects.resolve(redirects, entry["food_id"])
+        meant = entry.get("food_id") and food_redirects.resolve(redirects, entry["food_id"])
         while older in entries:
             other = entries[older]
             if not other.get("unassigned") and other.get("food_id") and food_redirects.resolve(redirects, other["food_id"]) == meant:
@@ -98,6 +99,8 @@ def every_entry(connection, actor):
     replaced = set()
     for entry in entries.values():
         if corrected[entry["id"]]:
+            if entries.get(corrected[entry["id"]], {}).get("unassigned") and not entry.get("unassigned"):
+                replaced.add(corrected[entry["id"]])  # The open one is settled now.
             entry["supersedes"] = replaces(entry)
             replaced.add(entry["supersedes"])
     return [{**entry, "superseded": entry["id"] in replaced} for entry in entries.values()]
