@@ -21,8 +21,6 @@ from platform_app.stale import stale_edit
 from platform_app.units import unit_info
 
 AMOUNTS = ("actual_amount", "used_amount", "retained_amount", "discarded_amount")
-# The balance a later linked use can draw on: no form and no package.
-LOOSE = {"state": "", "basis": ""}
 
 
 class NewFood(StrictModel):
@@ -195,9 +193,10 @@ def _add(connection, actor, output, batch, created, operation_id, reason):
         food_id = created.get(key(name)) or _create(connection, actor, name, operation_id)
         created[key(name)] = food_id
     food, balance = _target(connection, actor, food_id, unit)
+    # With no form and no package, or a later linked use could not draw on it.
     change = stock.change(connection, actor, stock.Change(
         operation_id=operation_id, food_id=food_id, action="add", version=balance["version"] if balance else 0,
-        amount=str(amount), unit=unit, reason=reason, **LOOSE))
+        amount=str(amount), unit=unit, reason=reason))
     return {"food_id": food_id, "food": food["name"], "new_food": bool(name), "unit": unit, "amount": str(amount),
             "before": balance["value"] if balance else "0", "after": change["value"], "stock_change_id": change["id"]}
 
@@ -206,7 +205,7 @@ def _create(connection, actor, name, operation_id):
     """Make a food and have it counted, with the same history as doing both by hand."""
     food_id = catalog.create_food(connection, actor, catalog.FoodCreate(operation_id=operation_id, name=name))["id"]
     asked = stock_settings.Preview(scope="food", target=food_id, mode="quantity")
-    digest = stock_settings.preview(connection, actor["household_id"], asked)["preview_digest"]
+    digest = str(stock_settings.preview(connection, actor["household_id"], asked)["preview_digest"])
     setting = stock_settings.apply(connection, actor, stock_settings.SettingChange(
         operation_id=operation_id, preview_digest=digest, **asked.model_dump()))
     for action, result, alternatives in (("catalog.food.drafted", "approved", None),

@@ -531,19 +531,24 @@ def _(k):
 @sample("POST /api/cook-sessions/{cook_session_id}/cook-reviews")
 def _(k):
     started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
-    return {"cook_session_id": started["id"]}, {"version": 1}, {}
+    return {"cook_session_id": started["id"]}, {"version": 1, "scope_ids": ["dish"]}, {"scope_ids": ["other"]}
 
 
 @sample("POST /api/cook-sessions/{cook_session_id}/complete")
 def _(k):
-    """The meal has a linked recipe, which the reply names too."""
+    """Records only the linked batch and keeps what was left. The reply names both recipes of the meal."""
     saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
     started = fixtures.cook_session(k.client, saved["dishes"], meal_id=saved["id"], version=1, multiplier=saved["multiplier"])
-    review = k.send("POST", f"/api/cook-sessions/{started['id']}/cook-reviews", {"version": 1})
+    shown = k.client.get(f"/api/cook-sessions/{started['id']}").json()
+    batch, = [scope["scope_id"] for scope in shown["snapshot"]["scopes"] if scope["batch_id"]]
+    review = k.send("POST", f"/api/cook-sessions/{started['id']}/cook-reviews", {"version": 1, "scope_ids": [batch]})
+    output = {"scope_id": batch, "actual_amount": "150", "used_amount": "100", "retained_amount": "50", "discarded_amount": "0",
+              "credit": {"new_food": {"name": "Leftover sauce", "mode": "quantity"}}}
     return ({"cook_session_id": started["id"]},
-            {"version": 1, "review_id": review["id"], "deduct": True, "edits": []},
+            {"version": 1, "review_id": review["id"], "deduct": True, "edits": [], "outputs": [output]},
             {"deduct": False, "review_id": "other",
-             "edits": [{"scope_id": "dish", "line_id": "line", "amount": "1"}]})
+             "edits": [{"scope_id": "dish", "line_id": "line", "amount": "1"}],
+             "outputs": [{**output, "credit": None}]})
 
 
 @sample("POST /api/cook-sessions/{cook_session_id}/timers")
