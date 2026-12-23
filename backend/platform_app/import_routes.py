@@ -9,7 +9,7 @@ from platform_app import operations, refresh, stages
 from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
-    Approval, Candidate, Correction, Review, capture, delete_import, existing_url_matches, imported_before,
+    Approval, Candidate, Correction, Rejection, capture, delete_import, existing_url_matches, imported_before,
     list_imports,
     read_import, record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
@@ -114,7 +114,7 @@ def install(app, authenticate, engine, path, inference):
         return review(engine, actor, import_id, payload, "approve")
 
     @app.post("/api/imports/{import_id}/reject")
-    def reject_import(import_id: str, payload: Review, actor=Depends(authenticate)):
+    def reject_import(import_id: str, payload: Rejection, actor=Depends(authenticate)):
         return review(engine, actor, import_id, payload, "reject")
 
     @app.delete("/api/imports/{import_id}")

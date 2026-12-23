@@ -10,17 +10,19 @@ live on each job row. A continuation raises one exhausted limit for one owner an
 task, and never touches another.
 """
 
+import hashlib
 import json
 import math
 
 from sqlalchemy import text
 
-from platform_app.persistence import encode, uid
+from platform_app.persistence import encode, storable, uid
 
 LEASE_SECONDS = 120
 CALL_LIMIT = 100
 RETRY_LIMIT = 3
 ACTIVE_LIMIT_SECONDS = 3600.0
+RAW_LIMIT = 20_000  # characters kept of any answer, here, by an import check and by an evaluation run
 SWEEP_PROBLEM = "lost_acknowledgement"
 RUNNING = ("queued", "sending", "submitted")  # states that move on without anyone acting
 STOPPABLE = (*RUNNING, "uncertain", "needs_attention")  # the others have ended
@@ -262,6 +264,19 @@ def request(conn, *, household_id, token, now, requested):
     return json.loads(row["requested"])
 
 
+def record_prompt(conn, *, household_id, token, now, messages):
+    """Name the exact messages about to be sent. Equal messages have equal hashes, whatever job sends them.
+
+    It commits with the claim: written after the call, it could come back to a job forgotten meanwhile.
+    """
+    row = _live(conn, token, now, household_id)
+    if row["state"] != "sending":
+        raise StaleClaim("Only a submission in flight carries a prompt.")
+    content = json.dumps(messages, sort_keys=True, separators=(",", ":")).encode()
+    conn.execute(text("UPDATE owned_jobs SET prompt_sha256 = :sha256, updated_at = :now WHERE id = :id"),
+                 {"sha256": hashlib.sha256(content).hexdigest(), "now": now, "id": row["id"]})
+
+
 def acknowledge(conn, *, household_id, token, remote_id, now, next_due=None):
     """The queue accepted the submission. Store its ID so a restart polls it instead of resubmitting.
 
@@ -284,11 +299,16 @@ def _earlier_doubt(calls):
     return "uncertain_submission" if calls else None
 
 
-def not_sent(conn, *, household_id, token, now, next_due):
-    """Nothing reached the queue. Give the call back and try again later, or finish a cancelled send."""
+def not_sent(conn, *, household_id, token, now, next_due, earlier_prompt):
+    """Nothing reached the queue. Give the call back and try again later, or finish a cancelled send.
+
+    `earlier_prompt` is the hash the job had before this claim. A forgotten job has none to get back.
+    """
     row = _live(conn, token, now, household_id)
     if row["state"] != "sending":
         raise StaleClaim("Only a submission in flight can be returned.")
+    conn.execute(text("""UPDATE owned_jobs SET prompt_sha256 = :earlier
+        WHERE id = :id AND prompt_sha256 IS NOT NULL"""), {"earlier": earlier_prompt, "id": row["id"]})
     if row["cancel_requested"]:
         _finish(conn, row, "cancelled", _earlier_doubt(row["calls"] - 1), now, unsent=True)
         return
@@ -363,6 +383,19 @@ def record_report(conn, *, household_id, token, now, status, execution):
                   "unknown": int(ended and seconds is None)})
     if ended and seconds is not None:
         record_active(conn, household_id=household_id, token=token, now=now, seconds=seconds)
+
+
+def keep_answer(conn, *, household_id, token, now, answer):
+    """Keep what the model said, for scoring later. A cancelled, replaced or forgotten job keeps nothing.
+
+    It can hold household wording, so no reply, export or log may include it.
+    """
+    row = _live(conn, token, now, household_id)
+    if row["state"] != "submitted" or row["cancel_requested"]:
+        raise StaleClaim("Only a job that still waits for its answer keeps it.")
+    conn.execute(text("""UPDATE owned_jobs SET answer = :answer, answer_cut = :cut, updated_at = :now
+        WHERE id = :id"""), {"answer": storable(answer[:RAW_LIMIT]), "cut": int(len(answer) > RAW_LIMIT),
+                             "now": now, "id": row["id"]})
 
 
 def complete(conn, *, household_id, token, owner_version, result, now):
@@ -496,12 +529,14 @@ def continue_budget(conn, *, household_id, owner_kind, owner_id, task, limit, op
 def forget(conn, *, household_id, owner_kind, owner_id, now):
     """Remove the wording an owner's jobs carry, when the owner record is removed for good.
 
-    A job at the queue keeps its row, blank and asked to cancel, so the worker can still end it.
+    A job at the queue keeps its row, blank and asked to cancel, so the worker can still end it. The
+    cancellation also keeps its late answer out.
     """
     owner = {"h": household_id, "k": owner_kind, "o": owner_id, "now": now}
     matches = "household_id = :h AND owner_kind = :k AND owner_id = :o"
     conn.execute(text(f"""UPDATE owned_jobs SET cancel_requested = 1, frozen_input = '', detail = NULL,
-        next_due = :now, backoff = 0, updated_at = :now WHERE {matches} AND state IN ('sending', 'submitted')"""),
+        prompt_sha256 = NULL, answer = NULL, answer_cut = 0, next_due = :now, backoff = 0, updated_at = :now
+        WHERE {matches} AND state IN ('sending', 'submitted')"""),
                  owner)
     conn.execute(text(f"DELETE FROM owned_jobs WHERE {matches} AND state NOT IN ('sending', 'submitted')"), owner)
 

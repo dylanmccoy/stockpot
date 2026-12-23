@@ -392,10 +392,15 @@ def _(k):
 
 
 @sample("POST /api/imports/{import_id}/approve")
-@sample("POST /api/imports/{import_id}/reject")
 def _(k):
     draft = k.capture()
     return {"import_id": draft["id"]}, {"draft_id": draft["draft_id"]}, {}
+
+
+@sample("POST /api/imports/{import_id}/reject")
+def _(k):
+    draft = k.capture()
+    return {"import_id": draft["id"]}, {"draft_id": draft["draft_id"], "reason": "wrong_recipe"}, {"reason": "other"}
 
 
 @sample("DELETE /api/imports/{import_id}")
@@ -771,6 +776,12 @@ def _(k):
 
 
 @sample("POST /api/engineering-conversions/{engineering_conversion_id}/reject")
+def _(k):
+    opened = k.conversion()
+    return ({"engineering_conversion_id": opened["id"]}, {"version": opened["version"], "reason": "wrong_content"},
+            {"reason": "missing_content"})
+
+
 @sample("POST /api/engineering-conversions/{engineering_conversion_id}/cancel")
 def _(k):
     opened = k.conversion()

@@ -18,10 +18,12 @@ from platform_app.recipes import canonical_reading
 AMOUNTS = ("quantity", "fraction", "remainder")
 
 
-def placed(text):
-    """Step text without markers, and where in that text each marker sat."""
+def placed(text, known=None):
+    """Step text without markers, and where in that text each marker sat. `known` limits what counts as one."""
     plain, markers, end = "", Counter(), 0
     for match in MARKER.finditer(text):
+        if known is not None and match[1] not in known:
+            continue
         plain += text[end:match.start()]
         markers[(len(plain.strip()), match[1])] += 1
         end = match.end()

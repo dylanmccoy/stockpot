@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field, field_validator
 
-from platform_app import conversion_jobs, operations
+from platform_app import conversion_jobs, operations, review_records
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
 from platform_app.conversion_transfer import merge, placed
 from platform_app.database import one, read_transaction
@@ -82,6 +82,10 @@ class Transfer(TransferPreview):
 class Decision(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
+
+
+class Rejection(review_records.Reason, Decision):
+    """Closing a review without a change to its recipe."""
 
 
 def _wording(document):
@@ -411,11 +415,11 @@ def listing(connection, actor, recipe_id):
              "provenance": json.loads(row["provenance"])} for row in rows]
 
 
-def _observe(connection, actor, operation_id, name, conversion_id, revision):
+def _observe(connection, actor, operation_id, name, conversion_id, revision, context=None):
     record(connection, operation_id, "conversion." + name, Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
         action="conversion." + name, source=conversion_id, revision=revision, result=name,
-        choice="deliberate"))
+        choice="deliberate", context=context))
 
 
 def _provenance(connection, actor, recipe):
@@ -518,8 +522,9 @@ def change(engine, actor, conversion_id, payload):
         if row["state"] != "review":
             raise refuse(409, "already_closed", f"This draft is already {row['state']}.")
         source = _source(connection, row["base_revision"])
-        document = _proposal(payload.document, source) if payload.document else json.loads(row["document"])
-        passages = (json.loads(row["passages"]) if payload.passages is None
+        held, marked = json.loads(row["document"]), json.loads(row["passages"])
+        document = _proposal(payload.document, source) if payload.document else held
+        passages = (marked if payload.passages is None
                     else [passage.model_dump() for passage in payload.passages])
         _require_own_lines(source, document, passages)
         conflicts = json.loads(row["conflicts"])
@@ -533,7 +538,7 @@ def change(engine, actor, conversion_id, payload):
         if rebased:
             # The next answer merges from the one these edits were made on, not from one never shown.
             bases.append({"from": row["version"] + 1, "record": base})
-        if (rebased or document != json.loads(row["document"]) or passages != json.loads(row["passages"])
+        if (rebased or document != held or passages != marked
                 or conflicts != json.loads(row["conflicts"])):
             execute(connection, """UPDATE conversions SET document = :document, passages = :passages,
                 warnings = :warnings, conflicts = :conflicts, generated = :generated, version = version + 1,
@@ -542,7 +547,8 @@ def change(engine, actor, conversion_id, payload):
                 document=encode(document), passages=encode(passages),
                 warnings=encode(field_warnings(source, document, passages)), conflicts=encode(conflicts),
                 now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
-            _observe(connection, actor, payload.operation_id, "corrected", conversion_id, row["base_revision"])
+            _observe(connection, actor, payload.operation_id, "corrected", conversion_id, row["base_revision"],
+                     review_records.corrected_conversion(held, document, marked, passages))
         return read(connection, actor, conversion_id)
     return operations.run(engine, actor, payload.operation_id, "conversion.change",
                           operations.sent(payload, conversion_id=conversion_id), action,
@@ -641,7 +647,8 @@ def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "
             updated_at = :now WHERE id = :id""", state=state, applied=applied,
             now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
         conversion_jobs.stop(connection, actor["household_id"], conversion_id)
-        _observe(connection, actor, payload.operation_id, state, conversion_id, applied or row["base_revision"])
+        _observe(connection, actor, payload.operation_id, state, conversion_id, applied or row["base_revision"],
+                 review_records.rejected(payload))
         if row["exchange_id"]:
             _close_exchange(connection, actor, payload.operation_id, row, state, applied)
         return read(connection, actor, conversion_id)

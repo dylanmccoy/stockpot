@@ -39,7 +39,7 @@ FOOD_ID = {
     "meal_cook_records": "result",
     "observations": "envelope event_key",
     "learning_runs": "result",
-    "owned_jobs": "frozen_input result",
+    "owned_jobs": "frozen_input result answer",
     "operations": "response about",
 }
 
@@ -110,7 +110,7 @@ NO_FOOD_ID = {
     "owned_job_grants": "operation_id owner_kind owner_id task extends",
     "owned_jobs": (
         "id owner_kind owner_id input_digest task state problem detail claim_token remote_id requested "
-        "provider_status execution"),
+        "provider_status execution prompt_sha256"),
     "personal_display_preferences": "mode",
     "platform_version": "version",
     "prompt_exchanges": "id state prompt_version prompt_sha256 draft_format created_at updated_at",

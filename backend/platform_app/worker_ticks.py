@@ -6,21 +6,18 @@ alternate between import stages here and owner jobs in `owner_work`.
 """
 
 import json
-import logging
 import time
 
 from platform_app import conversion_generate  # noqa: F401  registers the graph-conversion handler
 from platform_app import evaluation_queue  # noqa: F401  registers the evaluation run handler
 from platform_app import food_resolution  # noqa: F401  registers the food-rank handler
 from platform_app import recognition  # noqa: F401  registers the image-recognition handler
-from platform_app import import_decisions, import_limits, owner_work, queue_client, selection, stages
+from platform_app import import_decisions, import_limits, owned_jobs, owner_work, queue_client, selection, stages
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.persistence import encode, execute, uid
-
-log = logging.getLogger("stockpot.worker")
+from platform_app.worker_log import log_failure
 
 LEASE_SECONDS = 120
-RAW_LIMIT = 20_000
 
 DUE = """SELECT * FROM import_stages
     WHERE next_at <= :now AND (lease_until IS NULL OR lease_until <= :now)
@@ -112,7 +109,7 @@ class Worker:
                     return None
                 except Exception:
                     # Left queued, this stage would stay first in line and block every other one.
-                    log.exception("Cannot prepare stage %s", stage["id"])
+                    log_failure("Cannot prepare stage %s", stage["id"])
                     self._finish(connection, stage, "failed", problem="internal_error",
                                  detail="The check could not be prepared.")
                     return None
@@ -216,7 +213,11 @@ class Worker:
             elif failure:
                 self._retry_later(connection, current, problem="poll_failed", detail=str(failure))
             else:
-                self._apply(connection, current, view)
+                try:
+                    self._apply(connection, current, view)
+                except Exception:
+                    log_failure("Could not save what became of stage %s", stage["id"])
+                    raise
 
     def _apply(self, connection, stage, view):
         status = view["status"]
@@ -244,7 +245,7 @@ class Worker:
             content = queue_client.answer(view)
         except ValueError as error:
             return self._finish(connection, stage, "failed", problem="invalid_result", detail=str(error), **values)
-        values["raw_output"] = content[:RAW_LIMIT]
+        values["raw_output"] = content[:owned_jobs.RAW_LIMIT]
         outcome = import_decisions.evaluate(stage["task"], content, self._evidence(connection, stage),
                                             json.loads(stage["scope"]))
         if outcome.decisions:

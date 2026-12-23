@@ -41,7 +41,7 @@ The table below adds six later ones. The owner map covers the rest.
 | `import_stages` | `import_stages_due`, `import_stages_import`, `import_stages_budget` | `stage_schema.py` | Selection and notes attempts, lease, external_id, frozen scope, decisions and active time |
 | `import_stage_grants` | — | `stage_schema.py` | One row per confirmed extension. Raises one limit for one original import and task |
 | `prompt_exchanges` | — | `prompt_exchange.py` | Actor, base, prompt digest, draft and applied revision |
-| `owned_jobs` | `owned_jobs_due`, `owned_jobs_owner` | `owned_jobs.py` | Owner attempts and provider acknowledgement |
+| `owned_jobs` | `owned_jobs_due`, `owned_jobs_owner` | `owned_jobs.py` | Owner attempts, provider acknowledgement, prompt hash and the model’s answer |
 | `owned_job_grants` | `owned_job_grants_owner` | `owned_jobs.py` | One row per continuation, keyed by household and operation. Raises one limit for one owner and task |
 | `conversions` | — | `conversion.py` | Pinned engineering review and disposition, its exchange or transfer origin and conflicts |
 | `personal_display_preferences` | — | `measurements.py` | User's measurement display mode |
@@ -240,6 +240,11 @@ sending returns its call. Active time is unknown after a preemption that a poll
 saw, a lost acknowledgement or an end without start and finish times. Unknown time
 stops nothing. Check household, live claim, cancellation and
 owner version on return. Superseded work cannot publish.
+
+`prompt_sha256` names the messages sent last. `answer` keeps the first 20,000
+characters of what the model said, also when it was refused, and `answer_cut` says
+that more came. No job reply, log or export holds them. `forget` clears all three,
+and an answer that arrives after a removal is not stored. [P23A3](tickets/P23A3.md#ready-check)
 
 ## Proposed relationships
 

@@ -7,14 +7,12 @@ without a handler is stopped before it is sent. The storage rules live in `owned
 from collections.abc import Callable
 from dataclasses import dataclass
 import json
-import logging
 import math
 
 from platform_app import owned_jobs, queue_client
 from platform_app.database import read_transaction, write_transaction
-from platform_app.persistence import encode
-
-log = logging.getLogger("stockpot.worker")
+from platform_app.persistence import encode, storable
+from platform_app.worker_log import log_failure
 
 DETAIL_LIMIT = 500
 
@@ -78,7 +76,7 @@ class OwnerWork:
                 try:
                     handler.advance(self.engine, self.clock())
                 except Exception:
-                    log.exception("The %s handler could not queue its next job", kind)
+                    log_failure("The %s handler could not queue its next job", kind)
         with read_transaction(self.engine) as connection:
             if not owned_jobs.due(connection, now=self.clock(), registered=self.registered):
                 return False
@@ -104,13 +102,17 @@ class OwnerWork:
 
     def _record(self, job, write):
         """Run `write(connection, current job, claim)` if the claim still holds. A late answer changes nothing."""
-        with write_transaction(self.engine) as connection:
-            claim = self._claim_of(job)  # One reading of the clock, so the lease cannot expire halfway.
-            try:
-                current = owned_jobs.held(connection, **claim)
-            except owned_jobs.StaleClaim:
-                return
-            write(connection, current, claim)
+        try:
+            with write_transaction(self.engine) as connection:
+                claim = self._claim_of(job)  # One reading of the clock, so the lease cannot expire halfway.
+                try:
+                    current = owned_jobs.held(connection, **claim)
+                except owned_jobs.StaleClaim:
+                    return
+                write(connection, current, claim)
+        except Exception:
+            log_failure("Could not save what became of job %s", job["id"])
+            raise
 
     def _guarded(self, connection, job, claim, step, *, unsent):
         """Run an owner callback. Undo its writes and close the job if it raises. True when it succeeded."""
@@ -124,7 +126,7 @@ class OwnerWork:
         except Refused as error:
             owned_jobs.record_failed(connection, **claim, problem="refused", detail=_short(error))
         except Exception:
-            log.exception("The %s handler failed for job %s", job["owner_kind"], job["id"])
+            log_failure("The %s handler failed for job %s", job["owner_kind"], job["id"])
             owned_jobs.record_failed(connection, **claim, problem="internal_error",
                                      detail="The job could not be processed.")
         return False
@@ -143,6 +145,7 @@ class OwnerWork:
             built.append(queue_client.submission(messages, requested, task=job["task"],
                                                  group_id=handler.group(job) if handler.group else job["owner_id"],
                                                  idempotency_key=job["id"]))
+            owned_jobs.record_prompt(connection, **claim, messages=messages)
             encode(built[0])  # Unsendable messages are the handler's error, not the queue's.
 
         return built[0] if self._guarded(connection, job, claim, step, unsent=True) else None
@@ -158,7 +161,8 @@ class OwnerWork:
                 owned_jobs.acknowledge(connection, **claim, remote_id=remote_id,
                                        next_due=self.clock() + queue_client.retry_delay(0))
             elif isinstance(failure, queue_client.NotSent):
-                owned_jobs.not_sent(connection, **claim, next_due=self._retry_at(current))
+                owned_jobs.not_sent(connection, **claim, next_due=self._retry_at(current),
+                                    earlier_prompt=job["prompt_sha256"])
             elif not isinstance(failure, queue_client.Rejected):
                 owned_jobs.uncertain(connection, **claim)
             elif current["cancel_requested"]:
@@ -174,7 +178,7 @@ class OwnerWork:
         except queue_client.QueueError as error:
             view, failure = None, error
         # The owner's check may be slow, so it runs before the transaction.
-        outcome = self._judge(job, view) if view and view["status"] == "completed" else None
+        judged = self._judge(job, view) if view and view["status"] == "completed" else (None, None, None)
 
         def write(connection, current, claim):
             if failure:
@@ -202,28 +206,34 @@ class OwnerWork:
                 error = view.get("error")
                 owned_jobs.record_failed(connection, **claim,
                                          detail=error[:DETAIL_LIMIT] if isinstance(error, str) else None)
-            elif "problem" in outcome:
-                owned_jobs.record_failed(connection, **claim, **outcome)
             else:
-                self._publish(connection, current, claim, outcome["result"])
+                answer, result, refused = judged
+                if answer is not None:  # Before the result, whose own writes may be undone.
+                    owned_jobs.keep_answer(connection, **claim, answer=answer)
+                if refused:
+                    owned_jobs.record_failed(connection, **claim, problem=refused[0], detail=refused[1])
+                else:
+                    self._publish(connection, current, claim, result)
 
         self._record(job, write)
 
     def _judge(self, job, view):
-        """The validated result of a completed job, or the problem and detail that end it."""
-        if queue_client.substituted(view, json.loads(job["requested"])):
-            return {"problem": "model_substituted", "detail": "The queue ran a different model than the one selected."}
+        """What a completed job answered: its text, its validated result, and else the problem and detail that end it."""
         try:
-            text = queue_client.answer(view)
+            text, missing = queue_client.answer(view), None
         except ValueError as error:
-            return {"problem": "invalid_result", "detail": str(error)}
+            text, missing = None, ("invalid_result", str(error))
+        if queue_client.substituted(view, json.loads(job["requested"])):
+            return text, None, ("model_substituted", "The queue ran a different model than the one selected.")
+        if missing:
+            return None, None, missing
         try:
-            return {"result": self.handlers[job["owner_kind"]].validate(job, text)}
+            return text, self.handlers[job["owner_kind"]].validate(job, text), None
         except Invalid as error:
-            return {"problem": "invalid_result", "detail": _short(error)}
+            return text, None, ("invalid_result", _short(error))
         except Exception:
-            log.exception("The %s handler could not check job %s", job["owner_kind"], job["id"])
-            return {"problem": "internal_error", "detail": "The answer could not be checked."}
+            log_failure("The %s handler could not check job %s", job["owner_kind"], job["id"])
+            return text, None, ("internal_error", "The answer could not be checked.")
 
     def _publish(self, connection, job, claim, result):
         def step():
@@ -276,4 +286,4 @@ def _active_seconds(view, execution):
 
 def _short(error):
     """A bounded message that can be stored. A handler may echo a lone surrogate from the answer."""
-    return str(error).encode("utf-8", "replace").decode()[:DETAIL_LIMIT]
+    return storable(str(error))[:DETAIL_LIMIT]
