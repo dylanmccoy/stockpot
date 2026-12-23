@@ -74,7 +74,7 @@ export const exists = (doc: Document, source: Source) =>
     : !!producerOf(doc, source.source_id);
 
 /** The server's amount syntax. Anything else is unreadable. */
-function read(raw: string | undefined): Exact | null {
+export function read(raw: string | undefined): Exact | null {
   if (raw === undefined || raw.length > 32 || !/^\d+(\.\d+|\/\d+)?$/.test(raw))
     return null;
   const [value, over] = raw.split("/");

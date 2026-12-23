@@ -5,6 +5,7 @@ import {
   type EngineeringInput,
   type Recipe,
 } from "./api";
+import { read as readAmount } from "./connections";
 import { ConversionTransfer } from "./ConversionTransfer";
 import { actionText, amountText, type Share } from "./conversionText";
 import { sameValue } from "./draftMerge";
@@ -555,6 +556,62 @@ function heldBy(conflict: Conflict, document: Document): Held {
       ]),
     ),
   };
+}
+
+const AMOUNT_FIELDS =
+  /^(quantity|fraction|custom_factor|active_minutes|passive_minutes)$/;
+
+/** What a graph value says, without the defaults a save fills in or how an amount is written. */
+function meaning(value: unknown): unknown {
+  const reduced = (raw: string) => {
+    const amount = readAmount(raw);
+    if (!amount) return raw;
+    let [a, b] = amount;
+    while (b) [a, b] = [b, a % b];
+    return amount[0] / a + "/" + amount[1] / a;
+  };
+  return value
+    ? JSON.parse(
+        JSON.stringify(value, (key, part: unknown) => {
+          if (part === null || part === false) return undefined;
+          if (key === "scale_mode" && part === "proportional") return undefined;
+          if (key === "prerequisites") return [...(part as string[])].sort();
+          return typeof part === "string" && AMOUNT_FIELDS.test(key)
+            ? reduced(part)
+            : part;
+        }),
+      )
+    : null;
+}
+
+/** Whether taking a generated value would change nothing, because the draft already holds it. */
+function holdsGenerated(conflict: Conflict, document: Document) {
+  const same = (a: unknown, b: unknown) => sameValue(meaning(a), meaning(b));
+  const held = heldBy(conflict, document);
+  if ("action" in held) return same(held.action, conflict.previous);
+  const { total, shares } = conflict.previous as Allocation;
+  const seen = new Map<string, number>();
+  return (
+    same(held.total, total) &&
+    shares.every(({ action_id, quantity, fraction, remainder }) => {
+      const at = seen.get(action_id) ?? 0;
+      seen.set(action_id, at + 1);
+      const input = held.inputs[action_id]?.[at];
+      // A share with no amount was only a link, as in `putBack`.
+      return (
+        !!input &&
+        (!(quantity || fraction || remainder) ||
+          same(
+            { quantity, fraction, remainder },
+            {
+              quantity: input.quantity,
+              fraction: input.fraction,
+              remainder: input.remainder,
+            },
+          ))
+      );
+    })
+  );
 }
 
 function giveBack(
@@ -1249,7 +1306,7 @@ export function ConversionReview({
                     passages,
                     source,
                   );
-                  const resolution =
+                  const marked =
                     resolutions[conflict.id] ?? conflict.resolution;
                   const as = (value: "repaired" | "discarded") => ({
                     resolutions: { ...resolutions, [conflict.id]: value },
@@ -1265,9 +1322,12 @@ export function ConversionReview({
                           Object.keys(taken).indexOf(conflict.id) + 1
                         ],
                     );
-                  // Saved as used: the draft holds the generated value, and nothing here remembers what it replaced.
-                  const settled =
-                    resolution === "repaired" && !taken[conflict.id];
+                  // Saved as used, so nothing here remembers what the generated value replaced.
+                  const used =
+                    generated && marked === "repaired" && !taken[conflict.id];
+                  const settled = used && holdsGenerated(conflict, document);
+                  // Another device's choice, or a later edit, can leave the draft without it.
+                  const resolution = used && !settled ? null : marked;
                   const whyNotMine = later
                     ? "Press “Keep mine” for " +
                       later.label +
@@ -1297,6 +1357,12 @@ export function ConversionReview({
                               : "Generated version: ") + words.previous}
                       </p>
                       {resolution && <p>Marked {resolution}.</p>}
+                      {used && !settled && (
+                        <p>
+                          “{conflict.beside ? "Add as well" : "Use generated"}”
+                          was saved, but this draft holds something else.
+                        </p>
+                      )}
                       {!closed && generated && (
                         <>
                           <button
