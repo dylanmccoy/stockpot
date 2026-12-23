@@ -60,7 +60,7 @@ Each ticket has approved acceptance criteria and gets its [Ready check](implemen
 
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | --- | --- |
-| [H01](tickets/H01.md) · Accounts | Expert | 20 | Prove that a join code works once under a race, that no private draft crosses people, and that a late reply never reaches the next person. |
+| [H01](tickets/H01.md) · Accounts | Expert | 50 | Prove that a join code works once under a race, that no private draft crosses people, and that a late reply never reaches the next person. |
 | [H02](tickets/H02.md) · Real records | Expert | 16 | Kill a migration at every step and show the original file unchanged. Refuse any path that was not given. |
 | [H03](tickets/H03.md) · Deployment | Expert | 19 | Fail an update at every step and show the previous release running on its own copy. Leave v1 untouched. |
 
