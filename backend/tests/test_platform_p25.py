@@ -283,7 +283,7 @@ def test_export_delete_and_retry_are_scoped(tmp_path):
         payload = {"operation_id": op(), "capability": "food.choice", "subject": "food:onion"}
         first = client.post("/api/learning/delete", headers=alice, json=payload)
         assert first.status_code == 200, first.text
-        assert first.json()["deleted"] == 1
+        assert first.json()["deleted_count"] == 1
         assert client.post("/api/learning/delete", headers=alice, json=payload).json() == first.json()
         assert client.post("/api/learning/delete", headers=alice,
                            json={**payload, "subject": "food:butter"}).status_code == 409
@@ -652,7 +652,7 @@ def test_deleted_evidence_cannot_be_restored_by_retries(tmp_path):
         assert client.post("/api/learning/replay", headers=auth, json=run_request).status_code == 200
         deletion = {"operation_id": op(), "capability": "food.choice", "subject": "food:onion"}
         deleted = client.post("/api/learning/delete", headers=auth, json=deletion).json()
-        assert deleted["deleted"] == 2
+        assert deleted["deleted_count"] == 2
         assert client.post("/api/learning/rules", headers=auth, json=rule).json() == saved_rule
         assert client.post("/api/learning/override", headers=auth, json=override).status_code == 410
         assert client.post("/api/learning/replay", headers=auth, json=run_request).status_code == 410
