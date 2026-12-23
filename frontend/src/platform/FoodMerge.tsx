@@ -2,7 +2,12 @@ import { useRef, useState } from "react";
 import { FoodPicker, type Food } from "./Catalog";
 import { capabilities } from "./PreferencesPanel";
 import { measured } from "./readableAmount";
-import { errorText, usePanelRequest } from "./usePanelRequest";
+import {
+  errorText,
+  isFinal,
+  usePanelRequest,
+  whyRefused,
+} from "./usePanelRequest";
 import "./FoodMerge.css";
 
 type Choice = "keep" | "redirect" | "retire";
@@ -60,6 +65,8 @@ type Bucket = {
   form: string;
   active: string | null;
   stale: string | null;
+  /** The one balance the merge leaves, or null where words disagree. */
+  total: string | null;
   needs_count: boolean;
   in_use: boolean;
   amounts: Array<{
@@ -95,7 +102,7 @@ type Shown = {
   undecided: string;
   /** What is different from the preview before. */
   changes: Change[];
-  /** How many decisions were about a row that changed since. */
+  /** How many decisions were about something that changed since. */
   askAgain: number;
   note: string;
 };
@@ -227,7 +234,7 @@ function changesSince(before: Shown, after: MergePreview, undecided: string) {
   return changes;
 }
 
-/** The decisions whose conflict still has the same rows, none of them changed. */
+/** The decisions whose conflict still has the same rows and answers, none of them changed. */
 function stillApplying(
   decisions: Decisions,
   before: MergePreview | null,
@@ -246,6 +253,12 @@ function stillApplying(
       return (
         was &&
         is?.allowed.includes(choice) &&
+        // Keeping no setting means the category’s mode, which no row shows. Only a reply
+        // that took the decisions has the category chosen so far.
+        (is.kind !== "tracking" ||
+          choice !== "keep" ||
+          !is.decision ||
+          before.tracking.kept === after.tracking.kept) &&
         places(was).join("\n") === places(is).join("\n") &&
         places(is).every(
           (place) =>
@@ -454,10 +467,10 @@ function StockAmounts({
         <p>These amounts can change with the decisions above.</p>
       )}
       {buckets.map((bucket) => {
-        const about = (value: string, stale: boolean) =>
-          (bucket.amounts.some((a) => a.estimated && a.stale === stale)
-            ? "about "
-            : "") + sum(value, bucket.unit);
+        const total =
+          bucket.total !== null &&
+          (bucket.amounts.some((amount) => amount.estimated) ? "about " : "") +
+            sum(bucket.total, bucket.unit);
         const title = [
           bucket.unit === "presence"
             ? "Without an amount"
@@ -494,18 +507,16 @@ function StockAmounts({
               </p>
             ) : (
               <>
-                {bucket.active !== null && (
+                {total && !bucket.needs_count && (
                   <p>
-                    <strong>
-                      Proposed total · {about(bucket.active, false)}
-                    </strong>
-                    . This is not stock on hand.
+                    <strong>Proposed total · {total}</strong>. This is not stock
+                    on hand.
                   </p>
                 )}
                 {bucket.needs_count && (
                   <p>
-                    {bucket.stale !== null
-                      ? `Count needed: ${about(bucket.stale, true)} would not be used until you count it.`
+                    {total
+                      ? `Count needed: the merge leaves ${total}, and all of it waits for a count.`
                       : "Count needed: the foods disagree."}
                   </p>
                 )}
@@ -537,14 +548,28 @@ function Effective({ side, verb }: { side: Side; verb: string }) {
   );
 }
 
-/** Shows what merging a food into another would touch. Nothing here saves anything. */
-export function FoodMerge({ food }: { food: Food }) {
-  const { read, error, setError } = usePanelRequest();
+type Merged = { id: string; survivor_id: string };
+
+/** Shows what merging a food into another would touch, and merges it once that is confirmed. */
+export function FoodMerge({
+  food,
+  onMerged,
+}: {
+  food: Food;
+  /** Opens the food that was kept. */
+  onMerged: (survivor: string) => void;
+}) {
+  const { read, write, run, busy: saving, error, setError } = usePanelRequest();
   const [open, setOpen] = useState(false);
   const [survivor, setSurvivor] = useState<Food | null>(null);
   const [decisions, setDecisions] = useState<Decisions>({});
   const [shown, setShown] = useState<Shown | null>(null);
   const [busy, setBusy] = useState(false);
+  const [merged, setMerged] = useState<{ id: string; name: string } | null>(
+    null,
+  );
+  // The server may have merged them although no reply came.
+  const [unanswered, setUnanswered] = useState(false);
   // Only the latest preview may be shown. An earlier one can be for another food.
   const sequence = useRef(0);
 
@@ -552,7 +577,8 @@ export function FoodMerge({ food }: { food: Food }) {
     target: Food,
     chosen: Decisions,
     before: Shown | null,
-    decided = false,
+    /** Why this was asked, unless someone asked for it. */
+    cause?: "decided" | "refused",
   ) {
     const asked = ++sequence.current;
     setBusy(true);
@@ -585,17 +611,21 @@ export function FoodMerge({ food }: { food: Food }) {
         result,
         undecided: undecided.preview_digest,
         // A decision keeps what the last refresh found on screen.
-        changes: decided && !changes.length ? before!.changes : changes,
+        changes:
+          cause === "decided" && !changes.length ? before!.changes : changes,
         askAgain: result.conflicts.filter(
           ({ id }) => id in chosen && !(id in applying),
         ).length,
-        note: !before
-          ? "Preview ready."
-          : changes.length
-            ? "Some records changed since the last preview."
-            : decided
-              ? "Preview updated."
-              : "Nothing changed since the last preview.",
+        note:
+          cause === "refused"
+            ? "Nothing was merged, because these foods changed. Check the new preview and merge again."
+            : !before
+              ? "Preview ready."
+              : changes.length
+                ? "Some records changed since the last preview."
+                : cause
+                  ? "Preview updated."
+                  : "Nothing changed since the last preview.",
       });
     } catch (e) {
       if (asked === sequence.current) setError(errorText(e));
@@ -606,6 +636,7 @@ export function FoodMerge({ food }: { food: Food }) {
 
   function choose(target: Food) {
     setSurvivor(target);
+    setUnanswered(false);
     setShown(null);
     setDecisions({});
     void preview(target, {}, null);
@@ -616,8 +647,35 @@ export function FoodMerge({ food }: { food: Food }) {
     if (!survivor) return;
     const next = { ...decisions, [conflict]: choice };
     setDecisions(next);
-    void preview(survivor, next, shown, true);
+    setUnanswered(false);
+    void preview(survivor, next, shown, "decided");
   }
+
+  // A repeat of the same request is the same merge, so it can follow a lost reply.
+  const merge = () =>
+    run(async () => {
+      if (!survivor || !shown) return;
+      setUnanswered(false);
+      try {
+        const done = await write<Merged>("/foods/merges", "POST", {
+          source_id: food.id,
+          survivor_id: survivor.id,
+          decisions,
+          preview_digest: shown.result.preview_digest,
+        });
+        if (!done) return;
+        setMerged({ id: done.survivor_id, name: shown.result.survivor.name });
+        onMerged(done.survivor_id);
+      } catch (e) {
+        const refused = whyRefused(e);
+        if (refused?.code === "preview_changed") {
+          await preview(survivor, decisions, shown, "refused");
+          return;
+        }
+        setUnanswered(!isFinal(e));
+        throw e;
+      }
+    });
 
   const result = shown?.result;
   const conflicts = result?.conflicts ?? [];
@@ -640,10 +698,25 @@ export function FoodMerge({ food }: { food: Food }) {
   );
   const changed = new Set(shown?.changes.map((change) => change.place));
   const surviving = result ? foodName(result.survivor) : "";
+  const retired = result ? foodName(result.source) : "";
+  // The digest on screen must be of the decisions on screen.
+  const ready =
+    !!result?.confirmable && !busy && !conflicts.some((c) => isWaiting(c));
   // The categories and their settings wait for the same answer as the two foods.
   const categoryOpen = conflicts.some(
     (c) => c.kind === "category" && changesRows(c),
   );
+  if (merged)
+    return (
+      <section aria-label="Merge this food" className="food-merge">
+        <p role="status">
+          {foodName(food)} was merged into {merged.name}.
+        </p>
+        <button type="button" onClick={() => onMerged(merged.id)}>
+          Open {merged.name}
+        </button>
+      </section>
+    );
   return (
     <section aria-label="Merge this food" className="food-merge">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -663,18 +736,27 @@ export function FoodMerge({ food }: { food: Food }) {
           {survivor && (
             <button
               type="button"
+              disabled={saving}
               onClick={() => void preview(survivor, decisions, shown)}
             >
               Preview again
             </button>
           )}
           <p role="status">
-            {busy ? "Working out the merge…" : error ? "" : shown?.note}
+            {busy
+              ? "Working out the merge…"
+              : saving
+                ? "Merging…"
+                : error
+                  ? ""
+                  : shown?.note}
           </p>
           {error && (
             <p role="alert">
               {error}
-              {shown && " The last preview is still shown."}
+              {unanswered
+                ? " It is not known whether the foods were merged. Merge again to find out. It cannot merge them twice."
+                : shown && " The last preview is still shown."}
             </p>
           )}
           {!!shown?.changes.length && (
@@ -688,15 +770,15 @@ export function FoodMerge({ food }: { food: Food }) {
                   <li key={n}>{change.text}</li>
                 ))}
               </ul>
-              {shown.askAgain > 0 && (
-                <p>
-                  {shown.askAgain === 1
-                    ? "One decision was about a changed value. Decide it again."
-                    : shown.askAgain +
-                      " decisions were about changed values. Decide them again."}
-                </p>
-              )}
             </section>
+          )}
+          {!!shown?.askAgain && (
+            <p>
+              {shown.askAgain === 1
+                ? "One decision was about a changed value. Decide it again."
+                : shown.askAgain +
+                  " decisions were about changed values. Decide them again."}
+            </p>
           )}
           {shown && result && (
             <>
@@ -724,6 +806,7 @@ export function FoodMerge({ food }: { food: Food }) {
                               type="radio"
                               name={"merge " + conflict.id}
                               checked={decisions[conflict.id] === choice}
+                              disabled={saving}
                               onChange={() => decide(conflict.id, choice)}
                             />
                             {answers[choice]}
@@ -788,15 +871,22 @@ export function FoodMerge({ food }: { food: Food }) {
                   .
                 </p>
               </section>
-              <button type="button" disabled aria-describedby="merge-reason">
+              <button
+                type="button"
+                disabled={!ready || saving}
+                aria-describedby="merge-reason"
+                onClick={() => void merge()}
+              >
                 Merge foods
               </button>
               <p id="merge-reason">
                 {impossible
                   ? "These foods cannot be merged, because their forms are different."
                   : undecided.length
-                    ? `Decide ${undecided.length} more first. Merging is also not available yet.`
-                    : "Merging is not available yet. This only previews it."}
+                    ? `Decide ${undecided.length} more first.`
+                    : ready || busy
+                      ? `Retires ${retired} and moves its stock and saved choices to ${surviving}. A merge cannot be undone yet.`
+                      : "The last decision was not saved in the preview. Preview again first."}
               </p>
             </>
           )}

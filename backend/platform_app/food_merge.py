@@ -385,7 +385,10 @@ def _reads(mode, unit):
 
 
 def _bucket(place, amounts, mode):
-    """`in_use` is whether the proposed tracking reads this unit at all. Presence words are never added."""
+    """`in_use` is whether the proposed tracking reads this unit at all. Presence words are never added.
+
+    `total` is the one balance that the merge leaves. All of it needs a count if any part of it does.
+    """
     presence = place["unit"] == "presence"
 
     def combined(values):
@@ -397,7 +400,7 @@ def _bucket(place, amounts, mode):
 
     active, stale = ([amount["value"] for amount in amounts if amount["stale"] == wanted] for wanted in (False, True))
     differ = presence and len(set(active)) > 1
-    return {**place, "active": combined(active), "stale": combined(stale),
+    return {**place, "active": combined(active), "stale": combined(stale), "total": combined([*active, *stale]),
             "estimated": any(amount["estimated"] for amount in amounts), "needs_count": bool(stale) or differ,
             "in_use": _reads(mode, place["unit"]), "amounts": amounts}
 

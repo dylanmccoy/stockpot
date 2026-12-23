@@ -113,8 +113,8 @@ test("preview scallions by keyboard, then again after a purchase", async ({
   await page.keyboard.press("ArrowDown");
   await expect(size.getByLabel(/^Use the retired food’s: 50 g/)).toBeChecked();
   await expect(merge.getByRole("status").last()).toHaveText("Preview updated.");
-  await expect(button(merge, "Merge foods")).toBeDisabled();
-  await expect(merge).toContainText("Merging is not available yet.");
+  // The preview alone merges nothing.
+  await expect(button(merge, "Merge foods")).toBeEnabled();
 
   await send(page, "/stock/change", bought(scallions, "50", 1));
   await pressEnter(button(merge, "Preview again"));

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
@@ -60,6 +60,61 @@ test("physical check uses the current balance version and refreshes history", as
     amount: "400",
     estimated: true,
   });
+});
+
+test("names the entries of a merge", async () => {
+  const user = userEvent.setup();
+  const moved = {
+    action: "transfer",
+    before_value: "100",
+    after_value: "0",
+    unit: "g",
+    state: "",
+    basis: "",
+    actor: "alice",
+    created_at: "2026-12-23",
+    estimated: 0,
+  };
+  serve({
+    [AVAILABLE]: { foods: [butter] },
+    [ALL]: { foods: [butter] },
+    [CATEGORIES]: { categories: [] },
+    [HISTORY]: {
+      changes: [
+        {
+          ...moved,
+          id: "in",
+          before_value: "150",
+          after_value: "250",
+          reason: "Merged with Farm butter",
+        },
+        { ...moved, id: "out", reason: "Merged into Butter" },
+        { ...moved, id: "bought", action: "add", reason: "Bought" },
+      ],
+    },
+  });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
+  await user.click(
+    screen.getByRole("button", { name: "Browse tracking settings" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: /Butter.*quantity/ }),
+  );
+  const line = async (words: RegExp) =>
+    (await screen.findByText(words)).closest("li")!;
+  const [into, out] = [
+    await line(/Merged with Farm butter/),
+    await line(/Merged into Butter/),
+  ];
+  expect(into).toHaveTextContent("moved by a food merge · 150 → 250 g");
+  expect(out).toHaveTextContent("moved by a food merge · 100 → 0 g");
+  for (const entry of [into, out])
+    expect(within(entry).queryByRole("button")).toBeNull();
+  expect(
+    within(await line(/Bought/)).getByRole("button", {
+      name: "Reverse change",
+    }),
+  ).toBeInTheDocument();
 });
 
 test("category changes require a preview and explicit confirmation", async () => {
