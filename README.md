@@ -76,8 +76,8 @@ matching the backend defaulting to registration-closed.
 request, as parallel jobs. `.github/actions/setup` installs the locked
 dependencies and caches them:
 
-- **backend** — `uv run pytest -n auto --dist worksteal`, split in three with
-  `--shard 1/3` to `--shard 3/3`.
+- **backend** — `uv run pytest -n auto --dist worksteal`, split in four with
+  `--shard 1/4` to `--shard 4/4`.
 - **backend-checks** — `uv run ruff check`, `uv run basedpyright` and the
   ticket check.
 - **frontend** — `npm run test:run`.
