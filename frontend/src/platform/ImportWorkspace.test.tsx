@@ -208,6 +208,37 @@ test("lines saved by a correction whose reply was lost keep their identity", asy
   });
 });
 
+test("no decision is offered while a lost correction is being confirmed", async () => {
+  const saved = {
+    ...review,
+    draft_id: "two",
+    document: { ...soup, title: "Soup verde" },
+  };
+  let answer!: (reply: unknown) => void;
+  serve({
+    [LOAD]: inTurn(review, saved),
+    [SAVE]: inTurn(lost, () => new Promise((resolve) => (answer = resolve))),
+  });
+  const user = userEvent.setup();
+  const page = renderPanel(
+    <ImportWorkspace onClose={() => {}} initialId="import" />,
+  );
+  await user.type(await screen.findByLabelText("Reviewed title"), " verde");
+  await user.click(
+    screen.getByRole("button", { name: "Save review corrections" }),
+  );
+  await screen.findByText("Failed to fetch");
+  page.unmount();
+  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  await waitFor(() => expect(answer).toBeDefined());
+  expect(screen.queryByRole("button", { name: "Reject import" })).toBeNull();
+  answer(saved);
+  expect(await screen.findByLabelText("Reviewed title")).toHaveValue(
+    "Soup verde",
+  );
+  expect(screen.queryByText("Newer review available")).toBeNull();
+});
+
 test("keeping edits takes an output food the reader never changed from the latest review", async () => {
   const jar = (food_id: string) => ({
     ...soup,
@@ -234,7 +265,7 @@ test("keeping edits takes an output food the reader never changed from the lates
   await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
   expect(sent(calls, SAVE)[1].body.document).toMatchObject({
     title: "Soup verde",
-    ...{ outputs: [{ id: "o", label: "Jar", food_id: "food:onion" }] },
+    outputs: [{ id: "o", label: "Jar", food_id: "food:onion" }],
   });
 });
 

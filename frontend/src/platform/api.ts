@@ -222,7 +222,8 @@ export function reconcileDraftWithLatest(
       groups: [...(latest[groupField] ?? []), ...keptTempGroups],
       lines: draft[field].map((line) => ({
         ...line,
-        ...(draft.engineering && !ids.has(line.id) && line.interpretation
+        // Its reading's names belong to the line it was, which the latest revision dropped.
+        ...(!ids.has(line.id) && line.interpretation
           ? {
               interpretation: {
                 ...line.interpretation,

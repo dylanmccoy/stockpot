@@ -76,7 +76,7 @@ const recipeDraft: DraftKind<Recipe | null, RecipeDraft> = {
     ...draft,
     document: reconcileDraftWithLatest(
       draft.document,
-      latest.document,
+      latest?.document ?? empty(),
       base.document,
     ),
   }),

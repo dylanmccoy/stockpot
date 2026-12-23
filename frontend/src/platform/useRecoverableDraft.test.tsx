@@ -36,7 +36,7 @@ function screen(opened?: Note) {
         })),
       // Shows which of the three versions reached the merge.
       merge: (lines, latest, base) => [
-        line("merged", [lines, latest, base].map(texts).join(" | ")),
+        line("merged", [lines, latest.lines, base].map(texts).join(" | ")),
       ],
       send,
     }),
@@ -127,6 +127,18 @@ it("says when this tab could not keep the edits, and when it can again", () => {
   full.mockRestore();
   draft.change(line("a", "Peppers"));
   expect(draft.now.stored).toBe(true);
+});
+
+it("a reload goes back to the last edits this tab could keep", () => {
+  const draft = screen(saved);
+  draft.change(line("a", "Kept"));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Full", "QuotaExceededError");
+  });
+  draft.change(line("a", "Kept and lost"));
+  expect(draft.now.stored).toBe(false);
+  draft.unmount();
+  expect(texts(screen(saved).now.value)).toBe("Kept");
 });
 
 it("still repeats a lost save unchanged when this tab cannot store it", async () => {
@@ -228,8 +240,8 @@ it("a reload settles a save the server had already made", async () => {
   let answer!: (reply: Note) => void;
   send.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
   const draft = screen(next);
-  // Not offered as someone else's change while the answer is on its way.
-  expect(draft.now.latest).toBeNull();
+  // No decision can be made about it while the answer is on its way.
+  expect(draft.now).toMatchObject({ value: null, record: null, latest: null });
   await draft.failedSave();
   await act(async () => answer(next));
   expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
@@ -340,6 +352,80 @@ it.each(["reply", "refusal"])(
     expect(copies()).toEqual([expect.stringContaining("note%3An/1")]);
   },
 );
+
+it("a late reply leaves the same record alone once it was closed and reopened", async () => {
+  const draft = screen(saved);
+  draft.change(line("a", "Pepper"));
+  const next = note("2", line("a", "Pepper"));
+  let answer!: (reply: Note) => void;
+  send.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  let saving!: Promise<unknown>;
+  act(() => {
+    saving = draft.now.save();
+  });
+  act(() => draft.now.close());
+  act(() => void draft.now.open(saved));
+  draft.change(line("a", "Peppers"));
+  answer(next);
+  await act(async () => expect(await saving).toBeNull());
+  expect(texts(draft.now.value)).toBe("Peppers");
+  // Saving again repeats the first request and finds out.
+  send.mockResolvedValueOnce(next);
+  expect(await draft.save()).toEqual({ saved: next, edited: true });
+  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+});
+
+it("edits made while a save is on its way wait for a review", async () => {
+  const draft = screen(saved);
+  draft.change(line("a", "Pepper"));
+  const next = note("2", line("a", "Pepper"));
+  let answer!: (reply: Note) => void;
+  send.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  let saving!: Promise<unknown>;
+  act(() => {
+    saving = draft.now.save();
+  });
+  draft.change(line("a", "Peppers"));
+  answer(next);
+  await act(async () =>
+    expect(await saving).toEqual({ saved: next, edited: true }),
+  );
+  expect(texts(draft.now.value)).toBe("Peppers");
+  expect(draft.now.latest).toBe(next);
+});
+
+it("a reply that is not this screen's changes nothing", async () => {
+  const draft = screen(saved);
+  draft.change(line("a", "Pepper"));
+  send.mockResolvedValueOnce(null);
+  expect(await draft.save()).toBeNull();
+  expect(draft.now).toMatchObject({ unconfirmed: true, revision: "1" });
+});
+
+it("closing while a save is being confirmed keeps this tab's copy", async () => {
+  await loseReply();
+  const next = note("2", line("a", "Pepper"));
+  let answer!: (reply: Note) => void;
+  send.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const draft = screen(next);
+  act(() => draft.now.close());
+  await act(async () => answer(next));
+  expect(draft.now.value).toBeNull();
+  expect(copies()).toHaveLength(1);
+});
+
+it("keeping the edits gives up on a save that is still unconfirmed", async () => {
+  await loseReply();
+  const next = note("2", line("a", "Pepper"));
+  send.mockImplementationOnce(lost).mockResolvedValueOnce(note("3"));
+  const draft = screen();
+  await act(() => expect(draft.now.open(next)).rejects.toThrow());
+  act(() => void draft.now.keep());
+  expect(draft.now.unconfirmed).toBe(false);
+  await draft.save();
+  expect(send.mock.calls[2][0]).toMatchObject({ revision: "2" });
+  expect(send.mock.calls[2][0].id).not.toBe(send.mock.calls[0][0].id);
+});
 
 it("discard drops this tab's copy and close leaves it", () => {
   const draft = screen(saved);

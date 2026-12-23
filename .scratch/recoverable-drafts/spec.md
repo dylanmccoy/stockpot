@@ -36,12 +36,12 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 | `prepare(value)` | The draft as it will be sent. New parts get a `temp:` name |
 | `adopt(draft, sent, saved)` | The draft with the names the server gave |
 | `merge(draft, latest, base)` | The draft moved onto a newer record |
-| `send(save, saved)` | One request. Null when the reply is no longer this screen's |
+| `send(save, saved)` | One request. Null when the reply is no longer this screen's. `saved` only identifies the record, because a retry can come with a newer one |
 
 `draft` is what the screen uses:
 
 - `open(saved, proposed?)` restores this tab's copy or starts a draft. `start(saved)` drops the draft and edits `saved` as it stands.
-- `change(value)`, then `save()`, which gives `{ saved, edited }`. `edited` means the reply confirmed an earlier save and later edits remain.
+- `change(value)`, then `save()`, which gives `{ saved, edited }`. `edited` means the draft changed after the confirmed save was first sent.
 - `review(latest)`, then `keep()` or `start(latest)`.
 - `discard()` drops this tab's copy. `close()` leaves it.
 - `value`, `record`, `revision`, `latest`, `changed`, `unconfirmed`, `stored`.
@@ -53,6 +53,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - The module writes on every change, in the same step. No screen writes for itself.
 - No copy is kept while the draft equals what it started from.
 - `stored` is false after a write that failed. The recipe editor then says so instead of promising.
+- A failed write leaves the last copy that worked at that revision. A reload goes back to that.
 - A copy belongs to one sign-in. Signing out clears it.
 
 **Unconfirmed saves**
@@ -60,7 +61,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - A save is frozen with its idempotency key before it is sent. Every retry sends exactly that.
 - `isFinal` in `usePanelRequest` decides when it ends. Lost replies, 401, 408, 429 and 5xx keep it.
 - Edits made since are never sent in its place. The save is confirmed first, then the cook reviews.
-- `open` confirms it when the record has moved. If nothing was edited since and the record is that save, there is nothing to review.
+- `open` confirms it when the record has moved. If nothing was edited since and the record is that save, there is nothing to review. The screen shows no draft until this settles.
 - If it cannot be confirmed on `open`, the latest record is shown and the next `open` tries again.
 - `keep` gives up on a save that is still unconfirmed. Its new lines are then new again.
 
@@ -69,11 +70,13 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - New lines have no ID until a save is sent. `prepare` names them, in the draft as well as the request.
 - The server keeps the order of every list, so the names it gave are found by position in what was sent, never in the current draft.
 - A graph follows the lines it refers to. A reading takes the server's names while it is unchanged.
+- A line that the latest record no longer has becomes new again, and so does its reading. Its group goes if that was removed too, as for any saved group.
 
 **Saved elsewhere**
 
 - `base` travels with the draft through storage, so a merge always has the common ancestor.
-- Nothing is sent while `latest` waits for a decision.
+- Nothing new is sent while `latest` waits for a decision.
+- `record` can be newer than the edits after a reload. A decision about the draft names `revision`, so the server refuses it if the record moved.
 
 **Late replies**
 
@@ -102,6 +105,12 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 | --- | --- |
 | 1 | This spec, the module, the recipe editor and import corrections |
 | 2 and later | Cooking plan, groceries, image, conversion and meals, wherever the module fits without per-screen flags. If one does not fit, it stays and this file says why |
+
+Expected before starting them:
+
+- Meals hold several drafts at once, and their saves outlive the screen. `mealDrafts.ts` probably stays.
+- Conversion polls and refreshes its record while edits exist. The screen can hold that record itself.
+- Groceries build the request from fields of the record. Those must go into the value.
 
 Decisions that stay as they are ([followups](../../docs/platform/followups.md#decisions)):
 

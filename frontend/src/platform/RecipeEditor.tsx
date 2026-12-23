@@ -344,7 +344,7 @@ export function RecipeEditor({
       )}
       {!stored && (
         <p role="alert">
-          This tab cannot keep a copy. Unsaved changes will be lost if you
+          This tab cannot keep a copy. Your latest changes will be lost if you
           reload or close this page.
         </p>
       )}

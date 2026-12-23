@@ -64,7 +64,8 @@ export function ImportWorkspace({
     value: (item) => item.document,
     prepare: prepareDraft,
     adopt: adoptIdentities,
-    merge: reconcileDraftWithLatest,
+    merge: (draft, latest, base) =>
+      reconcileDraftWithLatest(draft, latest.document, base),
     send: ({ id, revision, value }, item) =>
       write<ImportDraft>("/imports/" + item.id, "PUT", {
         operation_id: id,
