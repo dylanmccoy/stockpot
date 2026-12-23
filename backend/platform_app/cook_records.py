@@ -1,11 +1,12 @@
 """Pinned cook reviews and atomic, retry-safe stock deductions."""
 from datetime import datetime, timezone
+from fractions import Fraction
 import json
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import cook_plan, draw_down, food_redirects, operations, stock_check
+from platform_app import cook_plan, draw_down, food_redirects, meal_deductions, operations, stock_check
 from platform_app.database import one, write_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.measurements import trusted_estimates
@@ -38,6 +39,58 @@ class Complete(Strict):
     feedback: str = Field(default="", max_length=4000)
 
 
+def _prepared(recipe_id, plan):
+    """The prepared portions a plan takes from stock, as rows of a review, and the portions that take nothing.
+
+    What a linked use takes is decided once, in `meal_deductions`, for a meal and for a single recipe.
+    """
+    uses = {tuple(use["path"]): use for use in plan["uses"]}
+    batches = {batch["batch_id"]: batch for batch in plan["batches"]}
+    estimated = {_balance(shown) for shown in plan["prepared_stock"] if shown["estimated"]}
+
+    def named(path):
+        """The linked recipe as the plan names it, below the ones that lead to it."""
+        steps = (uses[path[:depth]] for depth in range(1, len(path) + 1))
+        return {"recipe": " › ".join(step["title"] or step["label"] for step in steps), "original": uses[path]["label"]}
+
+    rows, not_taken = [], []
+    dish = {"dish_id": recipe_id, "uses": plan["uses"], "batches": plan["batches"]}
+    for line in meal_deductions.prepared_lines(dish):
+        reason = line.reason
+        if line.row:
+            source, = line.row["deduction_resources"]
+            if draw_down.recordable(line.row["requested"], str(Fraction(line.row["requested"]) / Fraction(source["factor"]))):
+                rows.append({**line.row, **named(line.path), "prepared": True, "explicit": line.explicit,
+                             "deduction_priority": -1,
+                             "estimated_stock": draw_down.BalanceKey(*source["key"]) in estimated})
+                continue
+            reason = meal_deductions.TOO_PRECISE
+        not_taken.append({**named(line.path), "food": line.view["food"], "unit": line.view["unit"],
+                          "requested": line.view["requested"], "reason": reason})
+    for _, use in meal_deductions.fresh_uses(dish):
+        supply, batch = use["supply"], batches[use["batch_id"]]
+        not_taken.append({
+            **named(tuple(use["path"])), "food": supply["food"]["name"] if supply["food"] else use["label"],
+            "unit": supply["unit"], "requested": supply["made"],
+            "reason": f"Planned to use it from the {batch['title']} batch, whose ingredients are not taken either"})
+    return rows, not_taken
+
+
+def _balance(shown):
+    """The balance that one entry of a plan's `prepared_stock` describes."""
+    return draw_down.BalanceKey(shown["food_id"], shown["unit"], shown["state"], shown["basis"])
+
+
+def _held(snapshot):
+    """What the plan keeps for linked uses beyond their portions, which no ingredient line may use.
+
+    A review from before prepared rows deducts as it did then.
+    """
+    if "not_taken" not in snapshot["review"]:
+        return {}
+    return {_balance(shown): Fraction(shown["held"]) for shown in snapshot["plan"]["prepared_stock"]}
+
+
 def review(engine, actor, recipe_id, payload):
     def change(c):
         opened = cook_plan.open_plan(c, actor, recipe_id, before="starting a new cook review",
@@ -50,10 +103,11 @@ def review(engine, actor, recipe_id, payload):
             raise stale_edit("cooking_plan_changed", "Cooking choices changed. Reload the plan before reviewing.",
                              version=plan["version"])
         identity = uid()
+        prepared, not_taken = _prepared(recipe_id, plan)
         result = {"trusted_estimates": trusted_estimates(c, actor["household_id"])["enabled"],
                   "id": identity, "recipe_id": recipe_id, "revision_id": plan["revision_id"],
-                  "plan_version": plan["version"], "rows": draw_down.proposed(plan["stock_check"]["rows"]),
-                  "unresolved": plan["unresolved"]}
+                  "plan_version": plan["version"], "rows": [*prepared, *draw_down.proposed(plan["stock_check"]["rows"])],
+                  "not_taken": not_taken, "expansion": plan["expansion"], "unresolved": plan["unresolved"]}
         execute(c, """INSERT INTO cook_reviews(id,actor_id,household_id,recipe_id,revision_id,snapshot)
             VALUES (:id,:actor,:household,:recipe,:revision,:snapshot)""",
             id=identity, actor=actor["id"], household=actor["household_id"], recipe=recipe_id,
@@ -77,7 +131,15 @@ def complete(engine, actor, payload):
         rows = snapshot["review"]["rows"]
         record_id = uid()
         effects = draw_down.take(c, actor, rows, payload.edits, operation_id=payload.operation_id,
-                                 reason="Cook " + record_id, deduct=payload.deduct)
+                                 reason="Cook " + record_id, deduct=payload.deduct, held=_held(snapshot))
+        by_id = {r["requirement_id"]: r for r in rows}
+        edits = {e.requirement_id: e for e in payload.edits}
+        for effect in effects:
+            row, edit = by_id[effect["requirement_id"]], edits.get(effect["requirement_id"])
+            if row.get("prepared"):
+                effect.update({name: row[name] for name in ("prepared", "recipe", "original")})
+                if payload.deduct and edit and edit.skip:
+                    effect["reason"] = "Skipped by the cook"
         result = {"id": record_id, "review_id": payload.review_id, "recipe_id": review["recipe_id"],
                   "revision_id": review["revision_id"], "effects": effects, "discrepancies": payload.discrepancies,
                   "retained": payload.retained, "rating": payload.rating, "feedback": payload.feedback,
@@ -86,8 +148,6 @@ def complete(engine, actor, payload):
             VALUES (:id,:review,:actor,:h,:recipe,:revision,:time,:result)""", id=record_id,
             review=payload.review_id, actor=actor["id"], h=actor["household_id"], recipe=review["recipe_id"],
             revision=review["revision_id"], time=datetime.now(timezone.utc).isoformat(), result=encode(result))
-        by_id = {r["requirement_id"]: r for r in rows}
-        edits = {e.requirement_id: e for e in payload.edits}
         req_by_id = {r["id"]: r for r in snapshot["plan"].get("requirements", [])}
         for effect in effects:
             row = by_id[effect["requirement_id"]]
@@ -99,7 +159,8 @@ def complete(engine, actor, payload):
                 row["food_id"],
             )
             edit = edits.get(row["requirement_id"])
-            deliberate = bool(not payload.deduct or selection.get("explicit") or draw_down.edited(row, edit))
+            explicit = row["explicit"] if row.get("prepared") else selection.get("explicit")
+            deliberate = bool(not payload.deduct or explicit or draw_down.edited(row, edit))
             record(c, payload.operation_id, "cook.consume." + row["requirement_id"], Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
                 action="cook.consume", source=review["recipe_id"], revision=review["revision_id"],
@@ -133,7 +194,9 @@ def proposal(c, actor, cook_id):
     document = current["document"]
     original = json.loads(row["original"])
     review = one(c, "SELECT snapshot FROM cook_reviews WHERE id=:id", id=row["review_id"])
-    lines = {r["requirement_id"]: r["ingredient_id"] for r in json.loads(review["snapshot"])["review"]["rows"]}
+    # A prepared portion comes from another recipe, so it has no line here to reword.
+    lines = {r["requirement_id"]: r["ingredient_id"] for r in json.loads(review["snapshot"])["review"]["rows"]
+             if not r.get("prepared")}
     original_lines = {line["id"]: line for line in original["ingredients"]}
     effects = json.loads(row["result"])
     for effect in effects["effects"]:

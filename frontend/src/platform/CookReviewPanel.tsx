@@ -1,24 +1,41 @@
 import { useEffect, useRef, useState } from "react";
 import { type Document } from "./api";
 import { MealHistory } from "./MealRecord";
-import { exact, readable } from "./readableAmount";
+import { exact, measured, readable } from "./readableAmount";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
-type Row = {
+/** What a linked recipe supplies: its titles from this recipe down, and what this recipe calls it. */
+type Portion = { recipe: string; original: string };
+type Row = Partial<Portion> & {
   requirement_id: string;
+  /** Stock made earlier that covers a linked recipe. It is no line of this recipe. */
+  prepared?: true;
+  /** The amount is exact, but the balance it comes from is an estimate. */
+  estimated_stock?: boolean;
   food: string;
   unit: string | null;
   requested: string | null;
   estimated: boolean;
   default_skip: boolean;
   included: boolean;
-  status: string;
+  /** How stock covers an ingredient. A prepared portion has none. */
+  status?: string;
+};
+/** A portion of a linked recipe that does not come out of stock, and why. */
+type NotTaken = Portion & {
+  food: string;
+  unit: string;
+  requested: string | null;
+  reason: string;
 };
 type Review = {
   trusted_estimates?: boolean;
   id: string;
   revision_id: string;
   rows: Row[];
+  /** Left out of reviews saved before prepared portions were recorded. */
+  not_taken?: NotTaken[];
+  expansion?: { problem: string | null };
   unresolved: Array<{ text: string }>;
 };
 type Change = {
@@ -29,7 +46,8 @@ type Change = {
   amount: string;
   estimated: boolean;
 };
-type Effect = {
+type Effect = Partial<Portion> & {
+  prepared?: true;
   requirement_id: string;
   food: string;
   unit: string | null;
@@ -56,6 +74,12 @@ type Edit = {
   note: string;
   proposed_text: string;
 };
+
+/** The linked recipe, with this recipe's own name for it when that says more. */
+const linked = ({ recipe, original }: Partial<Portion>) =>
+  recipe + (original === recipe ? "" : " (" + original + ")");
+const foodOf = (line: Row | Effect) =>
+  line.food + (line.prepared ? " · Prepared portion of " + linked(line) : "");
 
 export function CookReviewPanel({
   recipeId,
@@ -243,7 +267,8 @@ export function CookReviewPanel({
           {review.rows.map((r) => (
             <fieldset key={r.requirement_id}>
               <legend>
-                {r.food} · {r.status}
+                {foodOf(r)}
+                {r.status && " · " + r.status}
                 {r.default_skip ? " · Skipped by default" : ""}
               </legend>
               {r.requested && r.unit && (
@@ -267,7 +292,7 @@ export function CookReviewPanel({
                 />{" "}
                 Skip deduction
               </label>
-              {r.estimated && (
+              {(r.estimated || r.estimated_stock) && (
                 <p>
                   {review.trusted_estimates
                     ? "Household policy permits estimated deductions. Policy is checked when recording."
@@ -295,17 +320,44 @@ export function CookReviewPanel({
                   }
                 />
               </label>
-              <label>
-                Suggested ingredient wording (optional)
-                <input
-                  value={edits[r.requirement_id].proposed_text}
-                  onChange={(e) =>
-                    update(r.requirement_id, { proposed_text: e.target.value })
-                  }
-                />
-              </label>
+              {!r.prepared && (
+                <label>
+                  Suggested ingredient wording (optional)
+                  <input
+                    value={edits[r.requirement_id].proposed_text}
+                    onChange={(e) =>
+                      update(r.requirement_id, {
+                        proposed_text: e.target.value,
+                      })
+                    }
+                  />
+                </label>
+              )}
             </fieldset>
           ))}
+          {!!review.not_taken?.length && (
+            <section aria-label="Portions that take nothing from stock">
+              <h4>Portions that take nothing from stock</h4>
+              <ul>
+                {review.not_taken.map((each, i) => (
+                  <li key={i}>
+                    <strong>{each.food}</strong>
+                    {linked(each) !== each.food && <> · {linked(each)}</>}
+                    {each.requested !== null && (
+                      <> · {measured(each.requested, each.unit)}</>
+                    )}{" "}
+                    · Not taken from stock. {each.reason}.
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {review.expansion?.problem && (
+            <p>
+              This plan links to too many recipes to work out, so nothing is
+              taken from stock for any linked recipe.
+            </p>
+          )}
           {review.unresolved.map((r, i) => (
             <p key={i}>Skipped unresolved · {r.text}</p>
           ))}
@@ -362,7 +414,7 @@ export function CookReviewPanel({
           <ul>
             {result.effects.map((e) => (
               <li key={e.requirement_id}>
-                {e.food} · Requested{" "}
+                {foodOf(e)} · Requested{" "}
                 {readable(e.requested ?? "unknown", e.unit)} · Actual{" "}
                 {readable(e.actual, e.unit)} {e.unit} · {e.reason} {e.note}
                 {!!e.changes?.length && (

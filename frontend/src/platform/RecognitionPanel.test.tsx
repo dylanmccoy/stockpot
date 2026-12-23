@@ -894,6 +894,35 @@ test("an approved image keeps its reading without controls", async () => {
     expect(screen.queryByRole("button", { name })).toBeNull();
 });
 
+// The same cases as `test_punctuation_joins_the_word_before_it`.
+test.each([
+  [
+    ["Simmer for", "35 minutes", ", then drain."],
+    "Simmer for 35 minutes, then drain.",
+  ],
+  [
+    ["soften the leeks for", "12 minutes", "."],
+    "soften the leeks for 12 minutes.",
+  ],
+  [
+    ["cook for", "90 seconds", ". Whisk in the milk."],
+    "cook for 90 seconds. Whisk in the milk.",
+  ],
+  [
+    ["Bake at 190°C (", "375°F", ") for", "25 minutes"],
+    "Bake at 190°C (375°F) for 25 minutes",
+  ],
+  [["Add", ".5 cup", "milk"], "Add .5 cup milk"],
+  [["1", ",5 dl", "milk"], "1 ,5 dl milk"],
+  [["Add", "(optional)", "salt"], "Add (optional) salt"],
+  [["Rest", "[unreadable]", ", then serve"], "Rest [unreadable], then serve"],
+])("the parts %j read as one line", (words, line) => {
+  const parts = words.map((word, i) =>
+    span(`s${i}`, 1, [0, 0, 1, 1], "text", word),
+  );
+  expect(assemble(parts, {})).toBe(line);
+});
+
 test("the replacement text matches the server’s worked page", () => {
   expect(assemble(SPANS, DECISIONS)).toBe(ACCEPTED);
   expect(assemble(SPANS.slice(2, 5), { s3: { action: "leave_out" } })).toBe(
