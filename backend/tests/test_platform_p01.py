@@ -47,7 +47,7 @@ def test_auth_isolation_and_login(client):
     alice = register(client)
     bob = register(client, "bob")
     recipe = save(client, alice).json()
-    assert client.get("/api/recipes", headers=bob).json() == []
+    assert client.get("/api/recipes", headers=bob).json()["recipes"] == []
     assert client.get("/api/recipes/" + recipe["id"], headers=bob).status_code == 404
     assert save(client, bob, "foreign", recipe["document"], recipe["id"], recipe["revision_id"]).status_code == 404
     assert client.post("/api/login", json={"username": "alice", "password": "wrongpass"}).status_code == 401

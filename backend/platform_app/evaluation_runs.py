@@ -22,12 +22,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import evaluation, evaluation_queue, evaluation_workflows as workflows, operations, owned_jobs
 from platform_app.database import one, read_transaction, write_transaction
+from platform_app.lists import capped
 from platform_app.persistence import encode, execute, uid
 
 BACKEND = Path(__file__).resolve().parents[1]
 # The only replayable datasets. All of them are synthetic fixtures.
 MANIFESTS = {"p09": BACKEND / "tests/fixtures/p09/manifest.json"}
 TIME_LIMIT, GRACE, MAX_REPORT = 60.0, 15.0, 5_000_000
+LIST_LIMIT = 50
 # The child gets no database path, registration code or queue setting.
 CHILD_ENVIRONMENT = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")
 ERRORS = {
@@ -395,11 +397,13 @@ def install(app, authenticate, engine, provider, worker_status):
         reconcile(engine, actor["household_id"])
         with read_transaction(engine) as connection:
             rows = execute(connection, """SELECT * FROM evaluation_runs WHERE household_id = :household
-                ORDER BY started_at DESC, id DESC LIMIT 50""", household=actor["household_id"]).mappings()
+                ORDER BY started_at DESC, id DESC LIMIT :limit""", household=actor["household_id"],
+                limit=LIST_LIMIT + 1).mappings()
             runs = [_summary(row) for row in rows]
         reason = unavailable_reason(provider)
         refusals = evaluation_queue.refusals()
-        return {"manifest_ids": sorted(MANIFESTS), "baselines": sorted(evaluation.BASELINES), "runs": runs,
+        return {"manifest_ids": sorted(MANIFESTS), "baselines": sorted(evaluation.BASELINES),
+                **capped("runs", runs, LIST_LIMIT),
                 "workflows": [{"id": name, "label": label, "available": reason is None, "reason": reason}
                               for name, label in workflows.WORKFLOWS.items()],
                 "model_policies": [{"id": name, "available": name != "exact" or not refusals,

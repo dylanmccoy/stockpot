@@ -65,5 +65,5 @@ test("physical stock checks protect later counts across reload", async ({
   const result = await request.get("/api/stock/history/food:butter", {
     headers: { Authorization: "Bearer " + token },
   });
-  expect((await result.json())[0].after_value).toBe("500");
+  expect((await result.json()).changes[0].after_value).toBe("500");
 });

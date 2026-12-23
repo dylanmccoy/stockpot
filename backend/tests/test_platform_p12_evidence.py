@@ -81,7 +81,7 @@ def test_search_distinguishes_same_name_target_forms(tmp_path):
                 if kind == "substitute":
                     payload.update(quantity_factor="1", requested_unit="g", substitute_unit="g")
                 post("foods/" + blend["id"] + "/relations", payload)
-        results = client.get("/api/catalog/search?q=mint", headers=auth).json()
+        results = client.get("/api/catalog/search?q=mint", headers=auth).json()["foods"]
         relations = next(food for food in results if food["id"] == blend["id"])["relationships"]
         assert {(r["kind"], r["target_form"]) for r in relations} == {
             (kind, form) for kind in ("satisfies", "substitute") for form in ("fresh", "dried")}

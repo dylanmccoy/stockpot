@@ -413,7 +413,7 @@ def test_limit_ends_the_run_with_its_results(bench):
 
 def test_imports_and_runs_take_turns(bench):
     response = bench.alice.post("/api/imports", content=IMPORT_PAGE,
-                                headers={"Content-Type": "text/html", "X-Import-Key": "import-1"})
+                                headers={"Content-Type": "text/html", "X-Operation-Key": "import-1"})
     assert response.status_code == 201, response.text
     run_id = bench.start(repetitions=1)
 
@@ -772,7 +772,7 @@ def test_failure_saving_the_reply_changes_nothing(bench):
 
 def test_runs_leave_imports_and_learning_unchanged(bench):
     bench.alice.post("/api/imports", content=IMPORT_PAGE,
-                     headers={"Content-Type": "text/html", "X-Import-Key": "import-1"})
+                     headers={"Content-Type": "text/html", "X-Operation-Key": "import-1"})
     fixtures.recipe(bench.alice)
     mine = ("operations", "evaluation_runs", "evaluation_cases", "evaluation_attempts", "owned_jobs",
             "import_stages")

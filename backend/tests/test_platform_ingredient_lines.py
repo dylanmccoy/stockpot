@@ -81,8 +81,8 @@ class Kitchen:
         if name not in self.foods:
             identity = SEEDED.get(name) or self.post("/api/catalog/foods", name=name, form="")["id"]
             setting = {"operation_id": self.key(), "scope": "food", "target": identity, "mode": "quantity"}
-            token = self.post("/api/stock/settings/preview", **setting)["token"]
-            self.post("/api/stock/settings", **setting, preview_token=token)
+            token = self.post("/api/stock/settings/preview", **setting)["preview_digest"]
+            self.post("/api/stock/settings", **setting, preview_digest=token)
             self.foods[name] = identity
         return self.foods[name]
 
@@ -103,7 +103,7 @@ class Kitchen:
                 food = self.food(option["food"])
                 recipe = self.read(recipe)
                 proposal = self.post(
-                    f"/api/recipes/{recipe['id']}/food-proposals", (201, 422), revision_id=recipe["revision_id"],
+                    f"/api/recipes/{recipe['id']}/food-proposals", (201, 422), base_revision=recipe["revision_id"],
                     occurrence_id=recipe["document"]["ingredients"][0]["id"], rank=False,
                     choice={"requirement": position, "choice": choice})
                 if "id" in proposal:
@@ -112,12 +112,12 @@ class Kitchen:
         return self.read(recipe)
 
     def plan(self, recipe, scale):
-        return self.post(f"/api/recipes/{recipe['id']}/cook-plan/preview", revision_id=recipe["revision_id"],
+        return self.post(f"/api/recipes/{recipe['id']}/cook-plan/preview", base_revision=recipe["revision_id"],
                          version=0, scale=scale, selections={})
 
     def draft(self, recipe, scale):
         saved = self.client.put(f"/api/recipes/{recipe['id']}/cook-plan", json={
-            "operation_id": self.key(), "revision_id": recipe["revision_id"], "version": 0, "scale": scale,
+            "operation_id": self.key(), "base_revision": recipe["revision_id"], "version": 0, "scale": scale,
             "selections": {}})
         assert saved.status_code == 200, saved.text
         return self.post(f"/api/recipes/{recipe['id']}/cook-plan/groceries", version=saved.json()["version"])

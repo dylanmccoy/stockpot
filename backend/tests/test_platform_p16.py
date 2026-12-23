@@ -20,7 +20,7 @@ def register(client, name):
 def change(client, auth, op, action, version, **kwargs):
     return client.post("/api/stock/change", headers=auth, json={
         "operation_id": op, "food_id": "food:butter", "action": action,
-        "expected_version": version, "reason": "Physical kitchen record", **kwargs})
+        "version": version, "reason": "Physical kitchen record", **kwargs})
 
 
 def setting(client, auth, op, scope, target, mode):
@@ -28,7 +28,7 @@ def setting(client, auth, op, scope, target, mode):
     preview = client.post("/api/stock/settings/preview", headers=auth, json=data)
     assert preview.status_code == 200, preview.text
     return client.post("/api/stock/settings", headers=auth,
-                       json={**data, "preview_token": preview.json()["token"]})
+                       json={**data, "preview_digest": preview.json()["preview_digest"]})
 
 
 def test_count_reversal_privacy_and_backup(tmp_path):
@@ -48,10 +48,10 @@ def test_count_reversal_privacy_and_backup(tmp_path):
         denied = change(client, a, "reverse", "reverse", 3, reverse_id=deduction["id"])
         assert denied.status_code == 409 and "present-day" in denied.text
         assert change(client, b, "foreign", "reverse", 0, reverse_id=deduction["id"]).status_code == 404
-        assert client.get("/api/stock/history/food:butter", headers=b).json() == []
-        history = client.get("/api/stock/history/food:butter", headers=a).json()
+        assert client.get("/api/stock/history/food:butter", headers=b).json()["changes"] == []
+        history = client.get("/api/stock/history/food:butter", headers=a).json()["changes"]
         assert len(history) == 3 and history[0]["after_value"] == "600" and history[0]["estimated"]
-        assert client.get("/api/stock", headers=b).json() == []
+        assert client.get("/api/stock", headers=b).json()["foods"] == []
     restored = tmp_path / "restored.sqlite"
     manifest, result = restore_backup(path, restored)
     assert result["platform_db_version"] == manifest["platform_db_version"]
@@ -72,22 +72,22 @@ def test_presence_modes_bulk_override_and_stale_counts(tmp_path):
         assert change(client, a, "butter", "add", 0, amount="100").status_code == 200
         assert setting(client, a, "override", "food", "food:butter", "quantity").status_code == 200
         assert setting(client, a, "category", "category", "category:dairy", "untracked").status_code == 200
-        foods = client.get("/api/stock?view=all", headers=a).json()
+        foods = client.get("/api/stock?view=all", headers=a).json()["foods"]
         assert next(f for f in foods if f["id"] == "food:butter")["mode"] == "quantity"
         assert next(f for f in foods if f["id"] == "food:milk")["mode"] == "untracked"
-        assert next(f for f in client.get("/api/stock?view=all", headers=b).json()
+        assert next(f for f in client.get("/api/stock?view=all", headers=b).json()["foods"]
                     if f["id"] == "food:milk")["mode"] == "quantity"
         assert setting(client, a, "off", "food", "food:butter", "always").status_code == 200
         assert setting(client, a, "back", "food", "food:butter", "quantity").status_code == 200
-        mode_history = client.get("/api/stock/history/food:butter", headers=a).json()
+        mode_history = client.get("/api/stock/history/food:butter", headers=a).json()["changes"]
         assert [(e["before_value"], e["after_value"]) for e in mode_history if e["action"] == "mode"] == [
             ("always", "quantity"), ("quantity", "always")]
-        food = client.get("/api/stock?q=Butter&view=all", headers=a).json()[0]
+        food = client.get("/api/stock?q=Butter&view=all", headers=a).json()["foods"][0]
         version = food["balances"][0]["version"]
         assert food["balances"][0]["stale"]
         assert change(client, a, "stale", "add", version, amount="10").status_code == 409
         assert change(client, a, "fresh", "recalibrate", version, amount="80").status_code == 200
-        assert client.get("/api/stock/history/food:butter", headers=a).json()[0]["after_value"] == "80"
+        assert client.get("/api/stock/history/food:butter", headers=a).json()["changes"][0]["after_value"] == "80"
     app.state.engine.dispose()
 
 
@@ -110,7 +110,7 @@ def test_concurrent_add_and_failed_history_rollback(tmp_path):
         with app.state.engine.begin() as c:
             c.execute(text("DROP TRIGGER fail_stock_history"))
         assert change(client, a, "fail", "add", 2, amount="50").json()["value"] == "250"
-        history = client.get("/api/stock/history/food:butter", headers=a).json()
+        history = client.get("/api/stock/history/food:butter", headers=a).json()["changes"]
         assert len(history) == 3
         with app.state.engine.begin() as c:
             assert c.execute(text("SELECT count(*) FROM observations WHERE json_extract(envelope,'$.action')='stock.add'")).scalar_one() == 3
@@ -132,7 +132,7 @@ def test_compatible_buckets_reversal_and_preview_conflict(tmp_path):
         preview = client.post("/api/stock/settings/preview", headers=a, json=payload).json()
         assert change(client, a, "intervene", "add", 3, amount="5").status_code == 200
         assert client.post("/api/stock/settings", headers=a,
-                           json={**payload, "preview_token": preview["token"]}).status_code == 409
+                           json={**payload, "preview_digest": preview["preview_digest"]}).status_code == 409
     app.state.engine.dispose()
 
 
@@ -142,7 +142,7 @@ def test_preview_race_filters_units_and_observations(tmp_path):
     with TestClient(app) as client:
         a = register(client, "alice")
         def inventory(view):
-            return {f["id"]: f for f in client.get("/api/stock", params={"view": view}, headers=a).json()}
+            return {f["id"]: f for f in client.get("/api/stock", params={"view": view}, headers=a).json()["foods"]}
         assert "food:cumin" in inventory("unknown")
         assert "food:cumin" not in inventory("available")
         assert inventory("all")["food:tap-water"]["mode"] == "always"
@@ -159,7 +159,7 @@ def test_preview_race_filters_units_and_observations(tmp_path):
         preview = client.post("/api/stock/settings/preview", headers=a, json=payload).json()
         assert setting(client, a, "category", "category", "category:dairy", "presence").status_code == 200
         assert client.post("/api/stock/settings", headers=a,
-                           json={**payload, "preview_token": preview["token"]}).status_code == 409
+                           json={**payload, "preview_digest": preview["preview_digest"]}).status_code == 409
         with app.state.engine.begin() as c:
             events = [json.loads(e) for e in c.execute(text("SELECT envelope FROM observations")).scalars()]
         assert any(e["action"] == "stock.recalibrate" and e["alternatives"] ==

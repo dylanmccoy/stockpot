@@ -26,7 +26,7 @@ def register(client, name):
 
 def quantity(client, auth, food, value, unit="g"):
     response = client.post("/api/stock/change", headers=auth, json={
-        "operation_id": op(), "food_id": food, "action": "recalibrate", "expected_version": latest_version(client, auth, food, unit),
+        "operation_id": op(), "food_id": food, "action": "recalibrate", "version": latest_version(client, auth, food, unit),
         "amount": value, "unit": unit, "reason": "Count"})
     assert response.status_code == 200, response.text
 
@@ -37,7 +37,7 @@ def latest_version(client, auth, food, unit="g"):
 
 
 def latest(client, auth, food, unit="g"):
-    for row in client.get("/api/stock/history/" + food, headers=auth).json():
+    for row in client.get("/api/stock/history/" + food, headers=auth).json()["changes"]:
         if row["unit"] == unit:
             return row
     return None
@@ -71,7 +71,7 @@ def recipe(client, auth, lines, title="Receipt check"):
 def draft(client, auth, r):
     url = "/api/recipes/" + r["id"] + "/cook-plan"
     plan = client.get(url, headers=auth).json()
-    saved = client.put(url, headers=auth, json={"operation_id": op(), "revision_id": plan["revision_id"],
+    saved = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": plan["revision_id"],
         "version": 0, "scale": "1", "selections": plan["selections"]})
     assert saved.status_code == 200, saved.text
     created = client.post(url + "/groceries", headers=auth, json={"operation_id": op(), "version": saved.json()["version"]})
@@ -171,10 +171,10 @@ def test_two_500g_packs_credit_once_as_1000g(tmp_path):
         r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
         current = mark(client, auth, draft(client, auth, r))
         line = line_for(current, "food:flour")
-        before = len(client.get("/api/stock/history/food:flour", headers=auth).json())
+        before = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
         response = receive(client, auth, current, [{"id": line["id"], "packages": 2}])
         assert response.status_code == 200, response.text
-        history = client.get("/api/stock/history/food:flour", headers=auth).json()
+        history = client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]
         assert len(history) == before + 1
         assert history[0]["after_value"] == "1000"
         assert history[0]["action"] == "add"
@@ -227,7 +227,7 @@ def test_presence_receipt_sets_available_without_quantity(tmp_path):
     with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
         auth = register(client, "alice")
         response = client.post("/api/stock/change", headers=auth, json={"operation_id": op(),
-            "food_id": "food:salt", "action": "recalibrate", "expected_version": 0,
+            "food_id": "food:salt", "action": "recalibrate", "version": 0,
             "presence": "out", "reason": "Shelf check"})
         assert response.status_code == 200, response.text
         r = recipe(client, auth, [("Salt to taste", [{"food": "Salt", "food_id": "food:salt",
@@ -238,7 +238,7 @@ def test_presence_receipt_sets_available_without_quantity(tmp_path):
         current = mark(client, auth, current)
         response = receive(client, auth, current, [{"id": line["id"]}])
         assert response.status_code == 200, response.text
-        salt = next(f for f in client.get("/api/stock?view=all", headers=auth).json() if f["id"] == "food:salt")
+        salt = next(f for f in client.get("/api/stock?view=all", headers=auth).json()["foods"] if f["id"] == "food:salt")
         assert salt["states"] == ["available"]
         assert latest(client, auth, "food:salt", "presence")["after_value"] == "available"
         assert latest(client, auth, "food:salt", "presence")["reason"].startswith("Received purchase")
@@ -288,7 +288,7 @@ def test_failed_second_credit_rolls_back_everything(tmp_path, monkeypatch):
         ])
         current = mark(client, auth, draft(client, auth, r))
         flour, butter = line_for(current, "food:flour"), line_for(current, "food:butter")
-        stock_before = len(client.get("/api/stock/history/food:flour", headers=auth).json())
+        stock_before = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
         original = stock_module.change
         calls = []
 
@@ -304,7 +304,7 @@ def test_failed_second_credit_rolls_back_everything(tmp_path, monkeypatch):
                                                  {"id": butter["id"], "packages": 1}], operation=operation)
         monkeypatch.setattr(stock_module, "change", original)
         assert failed.status_code == 409
-        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()) == stock_before
+        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]) == stock_before
         assert balance(client, auth, "food:flour") == "0"
         assert balance(client, auth, "food:butter") == "0"
         unchanged = client.get("/api/groceries/" + current["id"], headers=auth).json()
@@ -335,7 +335,7 @@ def test_tracking_change_leaves_line_outstanding_while_others_credit(tmp_path):
         body = {"operation_id": op(), "scope": "food", "target": "food:flour", "mode": "presence"}
         preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
         assert client.post("/api/stock/settings", headers=auth,
-                           json={**body, "preview_token": preview.json()["token"]}).status_code == 200
+                           json={**body, "preview_digest": preview.json()["preview_digest"]}).status_code == 200
         response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}, {"id": butter["id"], "packages": 1}])
         assert response.status_code == 200, response.text
         assert response.json()["skipped"] == [{"id": flour["id"], "food": "Wheat flour",
@@ -357,7 +357,7 @@ def test_untracked_line_is_skipped_and_nothing_credited_is_rejected(tmp_path):
         body = {"operation_id": op(), "scope": "food", "target": "food:flour", "mode": "untracked"}
         preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
         assert client.post("/api/stock/settings", headers=auth,
-                           json={**body, "preview_token": preview.json()["token"]}).status_code == 200
+                           json={**body, "preview_digest": preview.json()["preview_digest"]}).status_code == 200
         response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}])
         assert response.status_code == 422
         assert "Not stock-tracked" in response.json()["detail"]
@@ -431,10 +431,10 @@ def test_repeated_receipt_returns_original_outcome_once(tmp_path):
         line = line_for(current, "food:flour")
         key = op()
         first = receive(client, auth, current, [{"id": line["id"], "packages": 2}], operation=key)
-        history_count = len(client.get("/api/stock/history/food:flour", headers=auth).json())
+        history_count = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
         again = receive(client, auth, current, [{"id": line["id"], "packages": 2}], operation=key)
         assert again.status_code == 200 and again.json() == first.json()
-        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()) == history_count
+        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]) == history_count
         assert len(observations(db, "purchase.receive")) == 1
 
 
@@ -463,7 +463,7 @@ def test_simultaneous_receipts_credit_once(tmp_path):
             thread.join()
         assert sorted(results) == [200, 409]
         assert balance(first, auth, "food:flour") == "1000"
-        assert len([row for row in first.get("/api/stock/history/food:flour", headers=auth).json()
+        assert len([row for row in first.get("/api/stock/history/food:flour", headers=auth).json()["changes"]
                     if row["reason"].startswith("Received purchase")]) == 1
 
 
@@ -529,7 +529,7 @@ def test_fraction_recalibration_uses_known_package_size(tmp_path):
         for fraction, amount in expected.items():
             response = client.post("/api/stock/recalibrate-package", headers=auth, json={
                 "operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                "fraction": fraction, "expected_version": latest_version(client, auth, "food:flour")})
+                "fraction": fraction, "version": latest_version(client, auth, "food:flour")})
             assert response.status_code == 200, response.text
             assert balance(client, auth, "food:flour") == amount
             row = latest(client, auth, "food:flour")
@@ -542,10 +542,10 @@ def test_removing_too_much_is_a_bad_entry_not_a_stale_balance(tmp_path):
         auth = register(client, "alice")
         quantity(client, auth, "food:flour", "1", "lb")
         body = {"food_id": "food:flour", "action": "remove", "unit": "g", "reason": "Used",
-                "expected_version": latest_version(client, auth, "food:flour")}
+                "version": latest_version(client, auth, "food:flour")}
         for amount, version, status in (("454", 0, 422), ("454", -1, 409), ("45359237/100000", 0, 200)):
             response = client.post("/api/stock/change", headers=auth, json={
-                **body, "operation_id": op(), "amount": amount, "expected_version": body["expected_version"] + version})
+                **body, "operation_id": op(), "amount": amount, "version": body["version"] + version})
             assert response.status_code == status, response.text
         assert balance(client, auth, "food:flour") == "0"
 
@@ -558,7 +558,7 @@ def test_removing_too_much_from_an_uncounted_balance_asks_for_a_count(tmp_path):
             connection.exec_driver_sql("UPDATE stock_balances SET stale = 1")
         response = client.post("/api/stock/change", headers=auth, json={
             "operation_id": op(), "food_id": "food:flour", "action": "remove", "unit": "g", "reason": "Used",
-            "amount": "900", "expected_version": latest_version(client, auth, "food:flour")})
+            "amount": "900", "version": latest_version(client, auth, "food:flour")})
         assert (response.status_code, response.json()["detail"]) == (409, "Count this stock before using it again")
 
 
@@ -570,7 +570,7 @@ def test_package_check_history_reads_as_a_number(tmp_path):
         quantity(client, auth, "food:flour", "500")
         response = client.post("/api/stock/recalibrate-package", headers=auth, json={
             "operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-            "fraction": "1/2", "expected_version": latest_version(client, auth, "food:flour")})
+            "fraction": "1/2", "version": latest_version(client, auth, "food:flour")})
         assert response.status_code == 200, response.text
         row = latest(client, auth, "food:flour")
         assert row["reason"] == "Physical check: 1/2 of a 453.5924 g package"
@@ -582,7 +582,7 @@ def test_fraction_requires_known_package_size(tmp_path):
         auth = register(client, "alice")
         quantity(client, auth, "food:flour", "500")
         body = {"operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                "fraction": "1/2", "expected_version": latest_version(client, auth, "food:flour")}
+                "fraction": "1/2", "version": latest_version(client, auth, "food:flour")}
         assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 422
         purchase_size(client, auth, "food:flour", "g", "500")
         assert client.post("/api/stock/recalibrate-package", headers=auth,
@@ -600,12 +600,12 @@ def test_fraction_recalibration_retry_records_once(tmp_path):
         quantity(client, auth, "food:flour", "500")
         key = op()
         body = {"operation_id": key, "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                "fraction": "1/4", "expected_version": latest_version(client, auth, "food:flour")}
+                "fraction": "1/4", "version": latest_version(client, auth, "food:flour")}
         first = client.post("/api/stock/recalibrate-package", headers=auth, json=body)
-        count = len(client.get("/api/stock/history/food:flour", headers=auth).json())
+        count = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
         again = client.post("/api/stock/recalibrate-package", headers=auth, json=body)
         assert again.json() == first.json()
-        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()) == count
+        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]) == count
         assert balance(client, auth, "food:flour") == "125"
 
 
@@ -614,7 +614,7 @@ def test_stock_lists_remembered_package_sizes_for_fraction_checks(tmp_path):
         auth = register(client, "alice")
         quantity(client, auth, "food:flour", "500")
         purchase_size(client, auth, "food:flour", "g", "500")
-        flour = next(f for f in client.get("/api/stock?view=all", headers=auth).json() if f["id"] == "food:flour")
+        flour = next(f for f in client.get("/api/stock?view=all", headers=auth).json()["foods"] if f["id"] == "food:flour")
         assert [(p["unit"], p["size"]) for p in flour["package_sizes"]] == [("g", "500")]
 
 
@@ -633,7 +633,7 @@ def test_other_user_cannot_receive(tmp_path):
                              json={"operation_id": op(), "version": current["version"]}).status_code == 404
         # Bob has no remembered size, and his recalibration never touches Alice's balance.
         fraction = {"operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                    "fraction": "1/2", "expected_version": 0}
+                    "fraction": "1/2", "version": 0}
         assert client.post("/api/stock/recalibrate-package", headers=other, json=fraction).status_code == 422
         assert balance(client, auth, "food:flour") == "0"
 
@@ -656,7 +656,7 @@ def test_received_draft_survives_staged_restore(tmp_path):
     with TestClient(create_app(restored, "fixture")) as client:
         auth = {"Authorization": "Bearer " + client.post("/api/login", json={
             "username": "alice", "password": "password123"}).json()["token"]}
-        drafts = client.get("/api/groceries", headers=auth).json()
+        drafts = client.get("/api/groceries", headers=auth).json()["grocery_lists"]
         restored_draft = client.get("/api/groceries/" + drafts[0]["id"], headers=auth).json()
         flour = line_for(restored_draft, "food:flour")
         assert flour["received_packages"] == 1 and len(flour["receipts"]) == 1
@@ -687,7 +687,7 @@ def test_recalibration_retry_records_one_observation(tmp_path):
         quantity(client, auth, "food:flour", "500")
         key = op()
         body = {"operation_id": key, "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                "fraction": "1/2", "expected_version": latest_version(client, auth, "food:flour")}
+                "fraction": "1/2", "version": latest_version(client, auth, "food:flour")}
         assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 200
         assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 200
         assert len(observations(db, "stock.recalibrate-package")) == 1
@@ -733,7 +733,7 @@ def test_unresolved_line_is_skipped_with_a_reason_while_others_credit(tmp_path):
 def set_mode(client, auth, food, mode):
     body = {"operation_id": op(), "scope": "food", "target": food, "mode": mode}
     preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
-    response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_token": preview.json()["token"]})
+    response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_digest": preview.json()["preview_digest"]})
     assert response.status_code == 200, response.text
 
 
@@ -762,11 +762,11 @@ def test_line_needing_a_stock_count_is_skipped_while_others_credit(tmp_path):
         assert kept["selected"] is True and kept["receipts"] == []
 
         # A tracking change moves the balance version without adding history, so read the live balance.
-        stock = client.get("/api/stock?view=all", headers=auth).json()
+        stock = client.get("/api/stock?view=all", headers=auth).json()["foods"]
         item = next(food for food in stock if food["id"] == "food:flour")
         version = next(b["version"] for b in item["balances"] if b["unit"] == "g")
         counted = client.post("/api/stock/change", headers=auth, json={
-            "operation_id": op(), "food_id": "food:flour", "action": "recalibrate", "expected_version": version,
+            "operation_id": op(), "food_id": "food:flour", "action": "recalibrate", "version": version,
             "amount": "100", "unit": "g", "reason": "Count"})
         assert counted.status_code == 200, counted.text
         assert receive(client, auth, received, [{"id": flour["id"], "packages": 2}]).status_code == 200
@@ -777,7 +777,7 @@ def test_presence_line_needing_a_check_is_skipped_while_others_credit(tmp_path):
     with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
         auth = register(client, "alice")
         checked = client.post("/api/stock/change", headers=auth, json={
-            "operation_id": op(), "food_id": "food:salt", "action": "recalibrate", "expected_version": 0,
+            "operation_id": op(), "food_id": "food:salt", "action": "recalibrate", "version": 0,
             "presence": "out", "reason": "Check"})
         assert checked.status_code == 200, checked.text
         quantity(client, auth, "food:butter", "0")

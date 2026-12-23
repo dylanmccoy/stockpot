@@ -111,7 +111,7 @@ test("quick conversion is a separate keyboard control and retains original evide
     expect(request).toHaveBeenLastCalledWith(
       "/recipes/r/measurements",
       "POST",
-      expect.objectContaining({ mode: "metric", revision_id: "v1" }),
+      expect.objectContaining({ mode: "metric", base_revision: "v1" }),
     ),
   );
   expect(screen.getByText(/Measurement evidence/)).toBeVisible();
@@ -139,8 +139,8 @@ test("failed stock writes never appear confirmed and stale entries require revie
   };
   let writes = 0;
   request.mockImplementation(async (path) => {
-    if (path.startsWith("/stock?")) return [food];
-    if (path.includes("/history/")) return [];
+    if (path.startsWith("/stock?")) return { foods: [food] };
+    if (path.includes("/history/")) return { changes: [] };
     if (path === "/stock/change") {
       writes++;
       if (writes === 1) throw new Error("Connection lost");

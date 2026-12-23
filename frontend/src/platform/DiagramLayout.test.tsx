@@ -132,7 +132,7 @@ test("a branch moves by keyboard, keeps focus and writes nothing until saved", a
   expect(state.saves).toHaveLength(1);
   expect(state.saves[0]).toMatchObject({
     recipe_id: "r1",
-    revision_id: "rev1",
+    base_revision: "rev1",
     version: 0,
     rows: ["flour", "sugar", "egg", "milk", "lemon", "heat"],
     widths: {},
@@ -283,7 +283,7 @@ test("a changed recipe offers a reload and saves against the new revision", asyn
   expect(rowText()).toEqual(SWAPPED);
   expect(screen.queryByRole("button", { name: "Reload recipe" })).toBeNull();
   await user.click(button("Save layout"));
-  expect(state.saves[1]).toMatchObject({ revision_id: "rev2" });
+  expect(state.saves[1]).toMatchObject({ base_revision: "rev2" });
 });
 
 test("a lost save is retried with the same key", async () => {

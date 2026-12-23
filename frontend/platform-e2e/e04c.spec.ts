@@ -56,7 +56,7 @@ async function kitchen(page: Page) {
   });
   const mode = { scope: "food", target: food.id, mode: "quantity" };
   const operation = crypto.randomUUID();
-  const preview = await call<{ token: string }>(
+  const preview = await call<{ preview_digest: string }>(
     page,
     "POST",
     "/stock/settings/preview",
@@ -65,12 +65,12 @@ async function kitchen(page: Page) {
   await call(page, "POST", "/stock/settings", {
     ...mode,
     operation_id: operation,
-    preview_token: preview.token,
+    preview_digest: preview.preview_digest,
   });
   await call(page, "POST", "/stock/change", {
     food_id: food.id,
     action: "recalibrate",
-    expected_version: 0,
+    version: 0,
     amount: "150",
     unit: "g",
     reason: "Count",
@@ -219,10 +219,14 @@ test("stored sauce is shared, then bought, saved and listed by keyboard on a pho
     page.getByRole("button", { name: "Create or open grocery list" }),
   );
   await expect(page.getByText("Grocery list ready.")).toBeVisible();
-  const draft = await call<Array<{ id: string }>>(page, "GET", "/groceries");
+  const saved = await call<{ grocery_lists: Array<{ id: string }> }>(
+    page,
+    "GET",
+    "/groceries",
+  );
   const { lines } = await call<{
     lines: Array<{ food: string; shortfall: string }>;
-  }>(page, "GET", "/groceries/" + draft[0].id);
+  }>(page, "GET", "/groceries/" + saved.grocery_lists[0].id);
   expect(lines.map((l) => [l.food, l.shortfall])).toEqual([
     ["Red sauce", "50"],
   ]);

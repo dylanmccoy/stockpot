@@ -745,10 +745,11 @@ export function ConversionReview({
 
   useEffect(() => {
     void run(async () => {
-      const items = await read<Conversion[]>(
+      const saved = await read<{ engineering_conversions: Conversion[] }>(
         "/recipes/" + recipe.id + "/conversions",
       );
-      if (!items) return;
+      if (!saved) return;
+      const items = saved.engineering_conversions;
       const unfinished = items.find((item) => item.state === "review") ?? null;
       setReviews(items);
       setEnded(unfinished ? "" : (items[0]?.state ?? ""));

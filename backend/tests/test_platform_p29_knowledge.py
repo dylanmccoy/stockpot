@@ -18,7 +18,7 @@ def test_food_details_scope_evidence_defaults_and_history(tmp_path):
         assert client.post("/api/groceries/purchase-defaults", headers=auth, json={"operation_id": "size",
             "food_id": food, "unit": "g", "size": "250", "version": 0}).status_code == 200
         assert client.post("/api/stock/change", headers=auth, json={"operation_id": "count", "food_id": food,
-            "action": "recalibrate", "expected_version": 0, "unit": "g", "amount": "100", "reason": "Count"}).status_code == 200
+            "action": "recalibrate", "version": 0, "unit": "g", "amount": "100", "reason": "Count"}).status_code == 200
         own = client.get("/api/catalog/foods/" + food, headers=auth).json()["knowledge"]
         assert len(own["evidence"]) == len(own["accounting"]) == len(own["purchase_defaults"]) == 1
         assert len(own["stock"]) == len(own["history"]) == 1
