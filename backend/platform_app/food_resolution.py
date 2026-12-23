@@ -222,7 +222,7 @@ def _shortlist(connection, household, wanted, required_form):
         kind, relation = foods.classify(wanted, required_form, identity)
         food = {"food_id": identity, "name": found["name"], "form": found["form"]}
         if kind in ELIGIBLE:
-            candidates.append({**food, "status": found["status"], "match": kind,
+            candidates.append({**food, "state": found["state"], "match": kind,
                                "relation_id": relation["id"] if relation else None})
         elif kind == "substitutes":
             substitutes.append({**food, "relation_id": relation["id"], **{

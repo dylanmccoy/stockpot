@@ -133,7 +133,6 @@ Revisit the version rule before anything outside this repository calls the API.
 | Import routes | `revision` holds an import draft ID | [Stale edits](#stale-edits) |
 | Stock changes and package counts | `expected_version`, `expected_default_version` | [Stale edits](#stale-edits) |
 | Stock settings, permanent removal, import regeneration | `preview_token`, `confirmation`, `input_digest` | [Stale edits](#stale-edits) |
-| Foods | Lifecycle called `status` | [Approvals and states](#approvals-and-states) |
 | Lists of recipes, engineering conversions, food proposals and prompt exchanges | Every record in full | [Lists](#lists) |
 | Saving a cooking plan | `PUT`. `scale` and `selections` left out are reset, but `checked` and `component_choices` keep their saved values | [Updates](#updates) |
 | Saving a grocery list or the recipe view | `PUT` that keeps the saved value of anything left out | [Updates](#updates) |

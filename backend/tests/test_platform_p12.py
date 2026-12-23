@@ -44,7 +44,7 @@ def test_catalog_scoping_relationships_and_retry(tmp_path):
         assert client.get("/api/catalog/foods/" + food["id"], headers=b).status_code == 404
         assert all(f["id"] != food["id"] for f in search("Garden garlic", b))
         assert post("foods", {"operation_id": "foreign-category", "name": "Other", "category_id": category["id"]}, b).status_code == 404
-        assert post("foods/" + food["id"] + "/approve", {"operation_id": "approve"}).json()["status"] == "approved"
+        assert post("foods/" + food["id"] + "/approve", {"operation_id": "approve"}).json()["state"] == "approved"
         alias = post("foods/" + food["id"] + "/aliases", {"operation_id": "alias", "name": "My garlic"})
         assert alias.status_code == 201
         assert search("my garlic")[0]["id"] == food["id"]
@@ -138,7 +138,7 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
 def test_fresh_file_has_curated_foods(tmp_path):
     engine = open_database(tmp_path / "fresh.sqlite")
     with engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM foods WHERE status='curated'")).scalar_one() >= 10
+        assert c.execute(text("SELECT count(*) FROM foods WHERE state='curated'")).scalar_one() >= 10
     engine.dispose()
 
 

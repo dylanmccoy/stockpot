@@ -279,7 +279,7 @@ test("every control names its food or line", async () => {
           id: "food:red-onion",
           name: "Red onion",
           form: "fresh",
-          status: "curated",
+          state: "curated",
         },
       ],
     }),
@@ -488,7 +488,7 @@ test("choosing by hand stops once to show an amount nobody can read", async () =
     "GET /recipes/r": () => recipe,
     "GET /catalog/search?q=onion": () => ({
       foods: [
-        { id: "food:onion", name: "Onion", form: "fresh", status: "curated" },
+        { id: "food:onion", name: "Onion", form: "fresh", state: "curated" },
       ],
     }),
   });
@@ -516,9 +516,7 @@ test("a food chosen by hand rechecks an amount nobody could read", async () => {
   const { user } = await open(proposal({ unread_amount: "1 head" }), {
     "GET /food-proposals/p": () => proposal({ unread_amount: null }),
     "GET /catalog/search?q=onion": () => ({
-      foods: [
-        { id: "food:new", name: "Head onion", form: "", status: "draft" },
-      ],
+      foods: [{ id: "food:new", name: "Head onion", form: "", state: "draft" }],
     }),
   });
   await user.click(
@@ -547,7 +545,7 @@ test("choosing by hand sends no ranking", async () => {
           id: "food:red-onion",
           name: "Red onion",
           form: "fresh",
-          status: "curated",
+          state: "curated",
         },
       ],
     }),
@@ -811,7 +809,7 @@ test("a refused first approval keeps the typed search and its results", async ()
           id: "food:green-onion",
           name: "Green onion",
           form: "fresh",
-          status: "curated",
+          state: "curated",
         },
       ],
     }),

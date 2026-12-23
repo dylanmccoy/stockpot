@@ -219,7 +219,7 @@ def create_food(c, actor, payload):
         AND (household_id IS NULL OR household_id=:h)""", n=key(name), form=key(payload.form), h=h):
         raise HTTPException(409, "Food already exists; select its identity")
     identity = uid()
-    execute(c, """INSERT INTO foods(id,household_id,name,normalized,form,category_id,status)
+    execute(c, """INSERT INTO foods(id,household_id,name,normalized,form,category_id,state)
         VALUES (:id,:h,:name,:n,:form,:category,'draft')""", id=identity, h=h, name=name,
         n=key(name), form=key(payload.form), category=payload.category_id)
     return visible(c, "foods", identity, h)
@@ -230,7 +230,7 @@ def approve_food(c, actor, identity):
     food = visible(c, "foods", identity, h)
     if food["household_id"] != h:
         raise HTTPException(403, "Curated foods are read-only")
-    execute(c, "UPDATE foods SET status='approved' WHERE id=:id", id=identity)
+    execute(c, "UPDATE foods SET state='approved' WHERE id=:id", id=identity)
     return visible(c, "foods", identity, h)
 
 
