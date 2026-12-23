@@ -113,12 +113,12 @@ class Kitchen:
 
     def plan(self, recipe, scale):
         return self.post(f"/api/recipes/{recipe['id']}/cook-plan/preview", base_revision=recipe["revision_id"],
-                         version=0, scale=scale, selections={})
+                         version=0, scale=scale, selections={}, checked=[], component_choices=[])
 
     def draft(self, recipe, scale):
         saved = self.client.put(f"/api/recipes/{recipe['id']}/cook-plan", json={
             "operation_id": self.key(), "base_revision": recipe["revision_id"], "version": 0, "scale": scale,
-            "selections": {}})
+            "checked": [], "component_choices": [], "selections": {}})
         assert saved.status_code == 200, saved.text
         return self.post(f"/api/recipes/{recipe['id']}/cook-plan/groceries", version=saved.json()["version"])
 

@@ -109,7 +109,7 @@ STALE = {
     "POST /api/food-proposals/{proposal_id}/approve": {"base_revision": "recipe_changed"},
     "POST /api/food-proposals/{proposal_id}/retry-term": {"job_id": "proposal_changed"},
     "POST /api/food-proposals/{proposal_id}/approve-terms": {"base_revision": "recipe_changed"},
-    "PUT /api/preferences/recipe-view": {"version": "view_preferences_changed"},
+    "PATCH /api/preferences/recipe-view": {"version": "view_preferences_changed"},
     "PUT /api/preferences/kitchen-view": {"version": "kitchen_settings_changed"},
     "PUT /api/preferences/diagram-layout": {"version": "layout_changed", "base_revision": "recipe_changed"},
 }
@@ -176,7 +176,7 @@ class Kitchen:
         url = f"/api/recipes/{recipe['id']}/cook-plan"
         view = self.client.get(url).json()
         return recipe, self.send("PUT", url, {"base_revision": view["revision_id"], "version": 0, "scale": "1",
-                                              "selections": view["selections"]})
+                                              "checked": [], "component_choices": [], "selections": view["selections"]})
 
     def reviewable(self):
         recipe, plan = self.plan()
@@ -190,7 +190,8 @@ class Kitchen:
                   {"food_id": "food:flour", "unit": "g", "size": "500", "version": 0})
         recipe, plan = self.plan()
         draft = self.send("POST", f"/api/recipes/{recipe['id']}/cook-plan/groceries", {"version": plan["version"]})
-        line = {"id": draft["lines"][0]["id"], "package_size": "500", "packages": 2, "selected": True}
+        line = {"id": draft["lines"][0]["id"], "package_size": "500", "packages": 2, "selected": True,
+            "unit": None, "purchase_amount": None}
         return self.send("PUT", f"/api/groceries/{draft['id']}", {"version": draft["version"], "lines": [line]})
 
     def review(self):
@@ -425,8 +426,10 @@ def _(k):
     chosen = deepcopy(view["selections"])
     next(iter(chosen.values()))["explicit"] = True
     return ({"recipe_id": recipe["id"]},
-            {"base_revision": view["revision_id"], "version": 0, "scale": "1", "selections": view["selections"]},
-            {"scale": "2", "selections": chosen, "checked": ["line"], "component_choices": []})
+            {"base_revision": view["revision_id"], "version": 0, "scale": "1", "checked": [], "component_choices": [],
+                "selections": view["selections"]},
+            {"scale": "2", "selections": chosen, "checked": ["line"],
+             "component_choices": [{"path": ["use"], "revision_id": "v", "output_id": "o"}]})
 
 
 @sample("DELETE /api/recipes/{recipe_id}/cook-plan")
@@ -450,7 +453,8 @@ def _(k):
 @sample("PUT /api/groceries/{identity}")
 def _(k):
     draft = k.draft()
-    line = {"id": draft["lines"][0]["id"], "package_size": "1000", "packages": 1, "selected": True}
+    line = {"id": draft["lines"][0]["id"], "package_size": "1000", "packages": 1, "selected": True,
+        "unit": None, "purchase_amount": None}
     return ({"identity": draft["id"]}, {"version": draft["version"], "lines": [line]},
             {"lines": [{**line, "packages": 2}]})
 
@@ -702,7 +706,7 @@ def _(k):
 # Preferences and learning
 
 
-@sample("PUT /api/preferences/recipe-view")
+@sample("PATCH /api/preferences/recipe-view")
 def _(k):
     first, second = k.recipe(), k.recipe("Stew")
     return ({}, {"version": 0, "format": "engineering", "recipe_id": first["id"], "recipe_format": "engineering"},

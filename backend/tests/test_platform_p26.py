@@ -10,7 +10,8 @@ def choose_size(client, auth, current, size):
     line = current["lines"][0]
     response = client.put("/api/groceries/" + current["id"], headers=auth, json={
         "operation_id": op(), "version": current["version"], "lines": [{
-            "id": line["id"], "selected": True, "unit": "g", "package_size": size, "packages": 1,
+            "id": line["id"], "selected": True,
+                "purchase_amount": None, "unit": "g", "package_size": size, "packages": 1,
         }]})
     assert response.status_code == 200, response.text
     return response.json()
@@ -82,7 +83,8 @@ def test_optional_preferences_and_pinned_cooks(tmp_path):
             selections = plan["selections"]
             selections[key].update(included=included, inclusion_explicit=True)
             response = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": r["revision_id"],
-                "version": plan["version"], "selections": selections})
+                "version": plan["version"], "scale": "1", "selections": selections, "checked": [],
+                "component_choices": []})
             assert response.status_code == 200, response.text
             plan = response.json()
         response = client.request("DELETE", url, headers=auth, json={"operation_id": op(), "version": plan["version"]})
@@ -91,7 +93,7 @@ def test_optional_preferences_and_pinned_cooks(tmp_path):
         assert plan["selections"][key]["included"] is False
         assert plan["requirements"][0]["optional_preference"]["origin"] == "learned"
         response = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": r["revision_id"],
-            "version": 0, "selections": plan["selections"]})
+            "version": 0, "scale": "1", "selections": plan["selections"], "checked": [], "component_choices": []})
         assert response.status_code == 200, response.text
         pinned = response.json()
         assert client.post("/api/learning/control", headers=auth, json={

@@ -11,7 +11,7 @@ import json
 from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from platform_app import conversion_jobs, operations
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
@@ -53,11 +53,18 @@ class Create(StrictModel):
 class Change(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
-    document: Document
+    document: Document | None = None
     passages: list[Passage] | None = Field(default=None, max_length=200)
     resolutions: dict[str, Literal["repaired", "discarded"]] | None = Field(default=None, max_length=2000)
     # The saved version the edits started from, when the reviewer kept them over a newer one.
     drafted_from: int | None = Field(default=None, ge=1)
+
+    @field_validator("document", "passages", "resolutions", "drafted_from")
+    @classmethod
+    def never_empty(cls, value):
+        if value is None:
+            raise ValueError("Leave a field out to keep its saved value")
+        return value
 
 
 class TransferPreview(StrictModel):
@@ -495,7 +502,7 @@ def change(engine, actor, conversion_id, payload):
         if row["state"] != "review":
             raise HTTPException(409, {"message": f"This draft is already {row['state']}."})
         source = _source(connection, row["base_revision"])
-        document = _proposal(payload.document, source)
+        document = _proposal(payload.document, source) if payload.document else json.loads(row["document"])
         passages = (json.loads(row["passages"]) if payload.passages is None
                     else [passage.model_dump() for passage in payload.passages])
         _require_own_lines(source, document, passages)

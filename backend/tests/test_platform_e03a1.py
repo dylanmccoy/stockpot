@@ -1368,3 +1368,16 @@ def test_a_marked_amount_is_not_read_twice_from_one_name(client):
     saved = marked(client, auth, conversion, conversion["document"],
                    [passage(conversion, "Add 60 g butter, 80 g now")]).json()
     assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
+
+
+def test_a_change_keeps_what_it_leaves_out(client):
+    auth = register(client)
+    recipe = save(client, auth, butter_document())
+    opened = start(client, auth, recipe).json()
+    saved = change(client, auth, opened, butter_split(recipe)).json()
+    url = "/api/conversions/" + opened["id"]
+    kept = client.patch(url, headers=auth, json={"operation_id": "none", "version": saved["version"]})
+    assert kept.status_code == 200 and kept.json()["document"] == saved["document"]
+    for name in ("document", "passages", "resolutions", "drafted_from"):
+        refused = client.patch(url, headers=auth, json={"operation_id": name, "version": saved["version"], name: None})
+        assert refused.status_code == 422, name

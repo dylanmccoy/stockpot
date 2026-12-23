@@ -172,7 +172,8 @@ def test_pinned_measurement_evidence_survives_correction_and_backup(tmp_path):
         for selection in plan["selections"].values():
             selection["measurement_context"] = "level"
         saved_plan = client.put(plan_url, headers=auth, json={"operation_id": "plan",
-            "version": 0, "base_revision": plan["revision_id"], "scale": "1", "selections": plan["selections"]})
+            "version": 0, "base_revision": plan["revision_id"], "scale": "1", "checked": [], "component_choices": [],
+            "selections": plan["selections"]})
         assert saved_plan.status_code == 200, saved_plan.text
         current = review(client, auth, r, "review")
         correction = client.post("/api/measurements/evidence", headers=auth, json={**evidence,

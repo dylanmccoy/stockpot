@@ -436,7 +436,8 @@ def test_linking_adds_no_shopping_demand_or_stock_effect(client):
     parent = create(client, auth, "parent", {
         "title": "Lasagna", "ingredients": [{"text": "250 g pasta"}], "components": [use(child)]})
     plan = client.put(url(parent) + "/cook-plan", headers=auth, json={"operation_id": "plan",
-        "base_revision": parent["revision_id"], "version": 0, "scale": "1", "selections": {}})
+        "base_revision": parent["revision_id"], "version": 0, "scale": "1", "checked": [], "component_choices": [],
+        "selections": {}})
     assert plan.status_code == 200, plan.text
     draft = client.post(url(parent) + "/cook-plan/groceries", headers=auth,
                         json={"operation_id": "shop", "version": plan.json()["version"]})

@@ -105,7 +105,7 @@ async function seed(page: Page, request: APIRequestContext, heat = true) {
       recipe.document.ingredients[i].id,
     ]),
   );
-  const format = await request.put(apiUrl + "/api/preferences/recipe-view", {
+  const format = await request.patch(apiUrl + "/api/preferences/recipe-view", {
     headers,
     data: { operation_id: "format", version: 0, format: "engineering" },
   });

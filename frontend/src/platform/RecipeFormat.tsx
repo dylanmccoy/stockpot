@@ -309,7 +309,7 @@ export function RecipeFormat({
     try {
       const next = await put<ViewPreference>(
         "/preferences/recipe-view",
-        "PUT",
+        "PATCH",
         { ...body, operation_id },
       );
       if (!next || !live()) return;

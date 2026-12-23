@@ -89,7 +89,7 @@ function mockServer(options: Options = {}) {
     ...options.view,
   };
   request.mockImplementation(async (path, method, body) => {
-    if (path.startsWith("/preferences/recipe-view") && method === "PUT") {
+    if (path.startsWith("/preferences/recipe-view") && method === "PATCH") {
       if (options.putError) throw options.putError;
       const write = body as {
         format?: string;
@@ -132,7 +132,7 @@ function show(props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) {
   );
 }
 
-const puts = () => request.mock.calls.filter((c) => c[1] === "PUT");
+const saves = () => request.mock.calls.filter((c) => c[1] === "PATCH");
 const pressed = (name: string) =>
   screen.getByRole("button", { name }).getAttribute("aria-pressed");
 
@@ -165,7 +165,7 @@ test("a temporary switch overrides the saved view without writing", async () => 
   expect(screen.getByRole("status")).toHaveTextContent("this reading only");
   await user.click(screen.getByRole("button", { name: "Engineering" }));
   expect(screen.getByRole("table")).toBeInTheDocument();
-  expect(puts()).toHaveLength(0);
+  expect(saves()).toHaveLength(0);
 });
 
 test("both formats show the plan's scaled amount", async () => {
@@ -209,7 +209,7 @@ test("explicit saves write one override, default or clear", async () => {
   await user.click(
     screen.getByRole("button", { name: "Save for this recipe" }),
   );
-  expect(puts()[0][2]).toMatchObject({
+  expect(saves()[0][2]).toMatchObject({
     version: 0,
     recipe_id: "r1",
     recipe_format: "engineering",
@@ -217,12 +217,12 @@ test("explicit saves write one override, default or clear", async () => {
   await user.click(
     await screen.findByRole("button", { name: "Make this my default" }),
   );
-  expect(puts()[1][2]).toMatchObject({ version: 1, format: "engineering" });
-  expect(puts()[1][2]).not.toHaveProperty("recipe_id");
+  expect(saves()[1][2]).toMatchObject({ version: 1, format: "engineering" });
+  expect(saves()[1][2]).not.toHaveProperty("recipe_id");
   await user.click(
     screen.getByRole("button", { name: "Clear saved view for this recipe" }),
   );
-  expect(puts()[2][2]).toMatchObject({ recipe_format: null });
+  expect(saves()[2][2]).toMatchObject({ recipe_format: null });
   expect(pressed("Engineering")).toBe("true");
 });
 
@@ -269,7 +269,7 @@ test("a lost response keeps the operation key for an identical retry", async () 
   await user.click(engineering);
   await user.click(save);
   await user.click(await screen.findByRole("button", { name: "Retry save" }));
-  const keys = puts().map(
+  const keys = saves().map(
     (c) => (c[2] as { operation_id: string }).operation_id,
   );
   expect(keys).toHaveLength(2);
@@ -279,7 +279,7 @@ test("a lost response keeps the operation key for an identical retry", async () 
 test("a late response for a previous recipe is dropped", async () => {
   let resolvePut!: (value: unknown) => void;
   request.mockImplementation(async (path, method) => {
-    if (path.startsWith("/preferences/recipe-view") && method === "PUT")
+    if (path.startsWith("/preferences/recipe-view") && method === "PATCH")
       return new Promise((resolve) => {
         resolvePut = resolve;
       });
@@ -367,7 +367,7 @@ test("the reader's selection stays intact until a conflicting save has refreshed
   let resolveRefresh!: (value: unknown) => void;
   let reads = 0;
   request.mockImplementation(async (path, method) => {
-    if (path.startsWith("/preferences/recipe-view") && method === "PUT")
+    if (path.startsWith("/preferences/recipe-view") && method === "PATCH")
       return new Promise((_, reject) => {
         rejectPut = reject;
       });
@@ -1034,7 +1034,7 @@ test("printing the other format and cancelling keeps format, layout, trace and c
     "Tracing 125 g flour",
   );
   expect(screen.getByText("Amounts for scale 2.")).toBeInTheDocument();
-  expect(puts()).toEqual([]);
+  expect(saves()).toEqual([]);
   expect(request.mock.calls.filter((c) => c[1] && c[1] !== "GET")).toEqual([]);
 });
 

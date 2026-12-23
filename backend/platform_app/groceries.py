@@ -37,10 +37,10 @@ class Create(Operation):
 class LineEdit(Model):
     id: str = Field(min_length=1, max_length=128)
     selected: bool
-    package_size: str | None = Field(default=None, max_length=60)
-    packages: int | None = Field(default=None, ge=1, le=1000000)
-    purchase_amount: str | None = Field(default=None, max_length=60)
-    unit: str | None = Field(default=None, max_length=80)
+    package_size: str | None = Field(max_length=60)
+    packages: int | None = Field(ge=1, le=1000000)
+    purchase_amount: str | None = Field(max_length=60)
+    unit: str | None = Field(max_length=80)
     remember_size: bool = False
     default_version: int | None = Field(default=None, ge=0)
 
@@ -186,8 +186,8 @@ def update(engine, actor, identity, payload):
         if draft["version"] != payload.version:
             raise stale_edit("grocery_list_changed", "Grocery list changed. Reload before editing.", version=draft["version"])
         lines = {line["id"]: line for line in draft["lines"]}
-        if len({e.id for e in payload.lines}) != len(payload.lines) or set(e.id for e in payload.lines) - lines.keys():
-            raise HTTPException(422, "Unknown or duplicate grocery line")
+        if len(payload.lines) != len(lines) or {e.id for e in payload.lines} != lines.keys():
+            raise HTTPException(422, "Send every grocery line once")
         saved_defaults = {}
         for edit in payload.lines:
             line = lines[edit.id]
