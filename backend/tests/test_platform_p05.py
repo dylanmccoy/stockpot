@@ -110,20 +110,14 @@ def test_shared_artifact_deletion_isolation_and_rollback(tmp_path):
             imp1, imp2, lone = state["imp1"], state["imp2"], state["lone"]
 
             # Cross-household deletion is refused (404) and unauthenticated is refused (401)
-            assert client.delete(
-                f"/api/imports/{imp1['id']}",
-                headers={"X-Operation-Key": "no-auth"},
-            ).status_code == 401
-            assert client.delete(
-                f"/api/imports/{imp1['id']}",
-                headers={**bob, "X-Operation-Key": "bob-del"},
-            ).status_code == 404
+            assert client.request("DELETE", f"/api/imports/{imp1['id']}",
+                                  json={"operation_id": "no-auth"}).status_code == 401
+            assert client.request("DELETE", f"/api/imports/{imp1['id']}", headers=bob,
+                                  json={"operation_id": "bob-del"}).status_code == 404
 
-            # Reusing a capture X-Operation-Key across DELETE returns 409
-            assert client.delete(
-                f"/api/imports/{imp1['id']}",
-                headers={**alice, "X-Operation-Key": "shared-1"},
-            ).status_code == 409
+            # Reusing a capture's key for a delete returns 409
+            assert client.request("DELETE", f"/api/imports/{imp1['id']}", headers=alice,
+                                  json={"operation_id": "shared-1"}).status_code == 409
 
             # Rollback when import.deleted observation fails
             with write_transaction(app.state.engine) as conn:
@@ -132,29 +126,23 @@ def test_shared_artifact_deletion_isolation_and_rollback(tmp_path):
                     "WHEN NEW.event_key = 'import.deleted' BEGIN SELECT RAISE(ABORT, 'fixture'); END"
                 )
             with pytest.raises(IntegrityError):
-                client.delete(
-                    f"/api/imports/{imp1['id']}",
-                    headers={**alice, "X-Operation-Key": "del-rollback"},
-                )
+                client.request("DELETE", f"/api/imports/{imp1['id']}", headers=alice,
+                               json={"operation_id": "del-rollback"})
             assert client.get(f"/api/imports/{imp1['id']}", headers=alice).status_code == 200
             with write_transaction(app.state.engine) as conn:
                 conn.exec_driver_sql("DROP TRIGGER fail_del_obs")
 
             # Deleting one reference of a shared artifact preserves source_blobs and the other reference
-            del1 = client.delete(
-                f"/api/imports/{imp1['id']}",
-                headers={**alice, "X-Operation-Key": "del-shared-1"},
-            )
+            del1 = client.request("DELETE", f"/api/imports/{imp1['id']}", headers=alice,
+                                  json={"operation_id": "del-shared-1"})
             assert del1.status_code == 200
             body1 = del1.json()
             assert body1["source_deleted"] is True
             assert body1["blob_deleted"] is False
             assert body1["remaining_blob_references"] == 1
             # Idempotent retry returns identical saved reply
-            retry = client.delete(
-                f"/api/imports/{imp1['id']}",
-                headers={**alice, "X-Operation-Key": "del-shared-1"},
-            )
+            retry = client.request("DELETE", f"/api/imports/{imp1['id']}", headers=alice,
+                                   json={"operation_id": "del-shared-1"})
             assert retry.status_code == 200
             assert retry.json() == body1
 
@@ -164,10 +152,8 @@ def test_shared_artifact_deletion_isolation_and_rollback(tmp_path):
             assert client.get(f"/api/recipes/{state['app2']['recipe_id']}", headers=alice).status_code == 200
 
             # Deleting the unreferenced lone import removes its unique blob cleanly
-            del_lone = client.delete(
-                f"/api/imports/{lone['id']}",
-                headers={**alice, "X-Operation-Key": "del-lone"},
-            )
+            del_lone = client.request("DELETE", f"/api/imports/{lone['id']}", headers=alice,
+                                      json={"operation_id": "del-lone"})
             assert del_lone.status_code == 200
             assert del_lone.json()["blob_deleted"] is True
             assert del_lone.json()["remaining_blob_references"] == 0
@@ -216,10 +202,8 @@ def test_backup_status_staged_restore_and_never_overwrites_live(tmp_path):
     # Delete one reference before backing up so backup contains both shared survival & deletion observation
     app = create_app(state["db_path"], "fixture-code")
     with TestClient(app) as client:
-        assert client.delete(
-            f"/api/imports/{state['imp1']['id']}",
-            headers={**state["alice"], "X-Operation-Key": "pre-backup-del"},
-        ).status_code == 200
+        assert client.request("DELETE", f"/api/imports/{state['imp1']['id']}", headers=state["alice"],
+                              json={"operation_id": "pre-backup-del"}).status_code == 200
     app.state.engine.dispose()
 
     created = create_platform_backup(state["db_path"], backup_dir)

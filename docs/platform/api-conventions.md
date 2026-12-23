@@ -91,5 +91,3 @@ Revisit the version rule before anything outside this repository calls the API.
 | Foods | Lifecycle called `status` | [Approvals and states](#approvals-and-states) |
 | Most lists, including recipes, meals and groceries | Bare arrays | [Lists](#lists) |
 | Evaluation runs | Stops at 50 without saying so | [Lists](#lists) |
-| Starting an import | Key sent as `X-Import-Key` | [Retried writes](#retried-writes) |
-| Deleting an import | Key sent as a header with no upload | [Retried writes](#retried-writes) |

@@ -206,8 +206,8 @@ def test_regenerate_replays_original_run(client, auth, monkeypatch):
                    **{**submission(glaze, view), "input_digest": "0" * 64})
     assert changed.status_code == 409
 
-    assert client.delete(f"/api/imports/{first['proposal_import_id']}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{first['proposal_import_id']}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
     regenerate(client, auth, glaze, view=view, status=404)
 
 
@@ -228,8 +228,8 @@ def test_stale_regeneration_is_refused(app, client, auth, monkeypatch, field, va
 def test_removed_evidence_creates_no_run(app, client, auth):
     glaze = approve(client, auth, card(client, auth))
     view = preview(client, auth, glaze)
-    assert client.delete(f"/api/imports/{glaze['id']}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{glaze['id']}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
     before = snapshot(app, "imports", "import_runs", "import_stages", "operations")
 
     preview(client, auth, glaze, status=404)
@@ -655,8 +655,8 @@ def test_retry_and_regeneration_share_call_100(monkeypatch, client, auth, queue,
     assert check(client, auth, saved)["guards"]["calls"] == {"used": used + 2, "limit": used + 2}
     view = preview(client, auth, saved, "source-selection")
     assert f"{used + 2} queue calls" in view["blocked_reason"]
-    assert client.delete(f"/api/imports/{proposal_id}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{proposal_id}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
     assert check(client, auth, saved)["guards"]["calls"]["used"] == used + 2
 
 
@@ -1035,8 +1035,8 @@ def test_removed_recipe_and_deleted_original(app, client, auth, monkeypatch):
     result = regenerate(client, auth, glaze)
     proposal = refreshes(client, auth, glaze["recipe_id"])["regenerated"]
 
-    assert client.delete(f"/api/imports/{glaze['id']}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{glaze['id']}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
 
     assert client.get(f"/api/imports/{result['proposal_import_id']}/source", headers=auth).content == TWO_CARDS
     orphaned = refreshes(client, auth, glaze["recipe_id"])["regenerated"]
@@ -1077,8 +1077,8 @@ def test_merge_and_proposal_deletion_keep_the_first_evidence(client, auth, monke
 
     # The recipe moved on, and the same request still returns its first result.
     assert regenerate(client, auth, glaze, view=view) == first
-    deleted = client.delete(f"/api/imports/{first['proposal_import_id']}",
-                            headers={**auth, "X-Operation-Key": "drop-proposal"})
+    deleted = client.request("DELETE", f"/api/imports/{first['proposal_import_id']}", headers=auth,
+                             json={"operation_id": "drop-proposal"})
 
     assert deleted.status_code == 200, deleted.text
     assert client.get(f"/api/imports/{glaze['id']}/source", headers=auth).content == TWO_CARDS
@@ -1098,8 +1098,8 @@ def test_regeneration_keeps_recipe_and_evidence(app, client, auth, monkeypatch):
                 revision=proposal["revision"]).status_code == 200
 
     assert snapshot(app, "recipes", "revisions", "source_blobs") == before
-    assert client.delete(f"/api/imports/{proposal['id']}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{proposal['id']}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
     assert client.get(f"/api/imports/{glaze['id']}/source", headers=auth).content == TWO_CARDS
     assert rows(app, "SELECT * FROM import_runs WHERE import_id = :id", id=glaze["id"]) == first_run
 

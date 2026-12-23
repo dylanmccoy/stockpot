@@ -496,7 +496,7 @@ def test_outputs_and_links_added_during_import_review_reach_the_recipe(client):
     auth = register(client)
     child = create(client, auth, "child", made("Sauce"))
     draft = client.post("/api/imports", content=b"<h1>Lasagna</h1><h2>Ingredients</h2><ul><li>Pasta</li></ul>",
-                        headers={**auth, "Content-Type": "text/html", "X-Import-Key": "paste"}).json()
+                        headers={**auth, "Content-Type": "text/html", "X-Operation-Key": "paste"}).json()
     document = {**draft["document"], "components": [use(child)],
                 "outputs": [{"id": "temp:dish", "label": "Dish"}]}
     corrected = client.put(f"/api/imports/{draft['id']}", headers=auth, json={

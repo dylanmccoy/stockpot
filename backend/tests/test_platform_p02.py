@@ -32,7 +32,7 @@ def client(app):
 
 def capture(client, auth, key="capture", body=HTML, media="text/html", **headers):
     return client.post("/api/imports", content=body, headers={
-        **auth, "Content-Type": media, "X-Import-Key": key, **headers})
+        **auth, "Content-Type": media, "X-Operation-Key": key, **headers})
 
 
 def decision(client, auth, draft, kind, key):

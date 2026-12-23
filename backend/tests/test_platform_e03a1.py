@@ -121,7 +121,7 @@ def test_provenance_from_paste_and_url(client, monkeypatch):
     html = (b"<html><h1>Soup</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>"
             b"<h2>Directions</h2><ol><li>Melt.</li></ol></html>")
     pasted = client.post("/api/imports", content=html, headers={
-        **auth, "Content-Type": "text/html", "X-Import-Key": "paste",
+        **auth, "Content-Type": "text/html", "X-Operation-Key": "paste",
         "X-Source-Origin": "https://example.org/paste?token=private"}).json()
     monkeypatch.setattr("platform_app.import_routes.destination", lambda url: (url, None, None))
     monkeypatch.setattr("platform_app.import_routes.fetch_public",

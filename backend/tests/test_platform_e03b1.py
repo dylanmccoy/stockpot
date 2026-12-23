@@ -885,12 +885,12 @@ def test_text_import_and_image_share_one_release(platform):
     source = upload(alice)
     digest = alice.get(f"{URL}/{source['id']}").json()["digest"]
     capture = lambda key: alice.post("/api/imports", content="Soup\nIngredients\nSalt", headers={
-        "Content-Type": "text/plain", "X-Import-Key": key}).json()
+        "Content-Type": "text/plain", "X-Operation-Key": key}).json()
     draft = capture("one")
     with closing(sqlite3.connect(platform.path)) as db:  # no text file can hold a picture's bytes
         db.execute("UPDATE import_sources SET digest = ?", (digest,))
         db.commit()
-    gone = alice.delete(f"/api/imports/{draft['id']}", headers={"X-Operation-Key": "d"}).json()
+    gone = alice.request("DELETE", f"/api/imports/{draft['id']}", json={"operation_id": "d"}).json()
     assert (gone["blob_deleted"], gone["remaining_blob_references"]) == (False, 1)
     assert stored(alice, source)
     draft = capture("two")

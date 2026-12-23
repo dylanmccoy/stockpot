@@ -307,8 +307,6 @@ def delete_import(engine, actor, import_id, key):
 
     Never deletes approved recipes, immutable recipe revisions, or prior observations.
     """
-    valid_key(key)
-
     def change(connection):
         row = one(connection, """SELECT i.id, i.source_id, s.digest
             FROM imports i JOIN import_sources s ON s.id = i.source_id
