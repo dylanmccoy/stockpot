@@ -1,9 +1,11 @@
-"""Resolve a plan against one household stock snapshot without changing balances."""
+"""Resolve plans against one household stock snapshot without changing balances."""
 from collections import defaultdict
+from dataclasses import dataclass, field
 from fractions import Fraction as F
 import math
 from itertools import permutations
 import re
+from typing import Any
 
 from fastapi import HTTPException
 
@@ -25,7 +27,7 @@ def canonical_unit(raw, convention):
     return opaque_unit(raw)
 
 
-def normalize_units(value):
+def normalize_units(value) -> Any:
     if isinstance(value, list):
         return [normalize_units(v) for v in value]
     if isinstance(value, dict):
@@ -35,6 +37,14 @@ def normalize_units(value):
             result.pop("source_unit", None)
         return result
     return value
+
+
+def in_stock_units(choice):
+    """A choice with named units as stock spells them. A bare number counts items."""
+    amount = choice["amount"]
+    if not amount.get("unit") and not amount.get("sum") and bounds(amount):
+        choice = {**choice, "amount": {**amount, "unit": "unit"}}
+    return normalize_units(choice)
 
 
 def bounds(amount):
@@ -86,6 +96,24 @@ def preferred_unit(choice, convention):
     if part.get("sum"):
         part = part["sum"][0]
     return canonical_unit(part.get("unit"), convention)
+
+
+def planned_amount(choice, convention, evidence, context=""):
+    """How much a scaled choice asks for in its own unit, however the food is tracked.
+
+    Returns the unit, the lowest and highest amount and whether that is an estimate. The amount is
+    None without a measurement, and so is the unit unless there is one that cannot be added up.
+    """
+    amount = choice["amount"]
+    if amount.get("kind", "measured") != "measured":
+        return None, None, False
+    choice = in_stock_units(choice)
+    unit = preferred_unit(choice, convention)
+    need, estimated, _ = converted(choice, unit, convention, evidence, context)
+    if need:
+        return unit, need, estimated
+    # A unit without a conversion, such as a sprig, still counts by its own name.
+    return key(amount.get("unit") or "") or unit, bounds(amount), bool(amount.get("approximate"))
 
 
 def snapshot(c, household):
@@ -368,69 +396,99 @@ def summarize(statuses):
     return "ready"
 
 
-def check(c, actor, document, plan, reserved=None, purchases=()):
-    """Allocate stock to the plan's lines.
+@dataclass(frozen=True)
+class Part:
+    """One recipe's planned lines. A meal checks its dishes and batches together, one part each."""
 
-    `reserved` is what linked uses already take from each balance, and `purchases`
-    are the prepared portions the plan buys.
+    document: dict
+    plan: dict
+    # What every row of this part also says, such as its dish and batch.
+    scope: dict = field(default_factory=dict)
+
+
+def check(c, actor, document, plan, reserved=None, purchases=()):
+    """Allocate stock to one plan's lines. See `check_parts`."""
+    (choices,), checked = check_parts(c, actor, [Part(document, plan)], reserved, purchases)
+    return choices, checked
+
+
+def _worth_offering(option, requested, wanted):
+    """Whether an option can take part. A food that only satisfies the line must have some left.
+
+    Otherwise a shortage moves to it, and the household is told to buy two foods instead of one.
     """
-    foods, relations, balances = snapshot(c, actor["household_id"])
-    modes = {}
-    tracking = stock.tracking_preferences(c, actor["household_id"])
-    food_preferences = preferences.read(c, actor, "food.choice").known()
+    return (option["status"] != "quantity" or option["food_id"] in (requested, *wanted)
+            or any(resource["capacity"] for resource in option["resources"]))
+
+
+def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tracking, food_preferences, reserved):
+    """What each line of one part could use, for `allocate`."""
     # These are read-only request-local dependencies, passed explicitly to the resolver.
-    convention = document.get("convention") or "us_customary"
-    purchase_defaults = preferences.purchase_sizes(c, actor)
-    evidence = list_evidence(c, actor)
-    requirements = {r["id"]: r for line in document.get("ingredients", [])
+    convention = part.document.get("convention") or "us_customary"
+    requirements = {r["id"]: r for line in part.document.get("ingredients", [])
                     for r in (line.get("interpretation") or {}).get("requirements", [])}
-    items = []
-    for req in plan["requirements"]:
+    for req in part.plan["requirements"]:
         selected = req["selection"]
-        requirement = requirements[req["id"]]
-        choices = requirement["choices"]
+        choices = requirements[req["id"]]["choices"]
         allowed = [ch for ch in choices if ch["id"] == selected["choice_id"]] if selected["explicit"] else choices
         if selected.get("stock_food_id"):
             allowed = [ch for ch in allowed if ch["id"] == selected["choice_id"]]
-        all_options = []
+        preference = None
+        if not selected["explicit"] and len(choices) == 1 and not choices[0].get("substitution"):
+            preference = food_preferences.get(choices[0].get("food_id"))
+        pinned = selected.get("stock_food_id")
+        favourite = preference["value"] if preference else None
+        all_options, options = [], []
         for ch in choices:
-            scaled = scale_choice(ch, F(req["scale_factor"]))
-            amount = scaled["amount"]
-            if not amount.get("unit") and not amount.get("sum") and bounds(amount):
-                scaled = {**scaled, "amount": {**amount, "unit": "unit"}}
+            scaled = in_stock_units(scale_choice(ch, F(req["scale_factor"])))
             if selected.get("substitute") and ch["id"] == selected["choice_id"]:
-                scaled = {"food": selected["substitute"], "amount": req["amount"]}
-            scaled = normalize_units(scaled)
+                scaled = normalize_units({"food": selected["substitute"], "amount": req["amount"]})
             options_for_choice = candidates(scaled, scaled.get("food_id"), foods, relations, balances, modes,
                                             convention, evidence, c, actor["household_id"],
                                             selected.get("measurement_context", ""), tracking)
             for option in options_for_choice:
                 for resource in option.get("resources", []):
-                    resource["capacity"] -= min(resource["capacity"], (reserved or {}).get(resource["key"], F(0)))
+                    resource["capacity"] -= min(resource["capacity"], reserved.get(resource["key"], F(0)))
                 option = {**option, "choice_id": ch["id"]}
                 if not req["included"]:
                     option = {**option, "status": "omitted"}
                 all_options.append(option)
-        options = [o for o in all_options if o["choice_id"] in {ch["id"] for ch in allowed}]
-        preference = None
-        if not selected["explicit"] and len(choices) == 1 and not choices[0].get("substitution"):
-            preference = food_preferences.get(choices[0].get("food_id"))
-            if preference:
-                options.sort(key=lambda o: o.get("food_id") != preference["value"])
-        pinned = selected.get("stock_food_id")
+                if ch in allowed and _worth_offering(option, scaled.get("food_id"), (pinned, favourite)):
+                    options.append(option)
+        if favourite:
+            options.sort(key=lambda o: o.get("food_id") != favourite)
         if pinned:
             options = [o for o in options if o.get("food_id") == pinned]
             if not options:
-                raise HTTPException(422, "Selected stock food does not satisfy this requirement")
+                raise HTTPException(422, {"message": "Selected stock food does not satisfy this requirement",
+                                          **part.scope})
         # Omitted lines never compete for stock.
         if not options:
             options = [{"choice_id": selected["choice_id"], "food_id": None, "food": req["food"], "status": "unresolved"}]
-        items.append({"req": req, "optional": req["optional"], "options": options, "all_options": all_options,
-                      "preference": preference})
+        yield {"req": req, "scope": part.scope, "optional": req["optional"], "options": options,
+               "all_options": all_options, "preference": preference}
+
+
+def check_parts(c, actor, parts, reserved=None, purchases=()):
+    """Allocate one stock snapshot to the lines of every part together.
+
+    `reserved` is what linked uses already take from each balance, and `purchases`
+    are the prepared portions the plan buys. Returns each part's chosen alternatives and one check.
+    """
+    foods, relations, balances = snapshot(c, actor["household_id"])
+    modes = {}
+    tracking = stock.tracking_preferences(c, actor["household_id"])
+    food_preferences = preferences.read(c, actor, "food.choice").known()
+    purchase_defaults = preferences.purchase_sizes(c, actor)
+    evidence = list_evidence(c, actor)
+    choices, items = [{} for _ in parts], []
+    for position, part in enumerate(parts):
+        items += [{**item, "part": position} for item in _part_items(
+            c, actor, part, foods, relations, balances, modes, evidence, tracking, food_preferences, reserved or {})]
     chosen, limited = allocate(items)
     # Evaluate in the same constrained order used by the search.
     order = allocation_order(items, range(len(items)))
-    remaining, rows, choices = {}, {}, {}
+    remaining, rows = {}, {}
     for priority, i in enumerate(order):
         item = items[i]
         req = item["req"]
@@ -449,11 +507,11 @@ def check(c, actor, document, plan, reserved=None, purchases=()):
         remaining = consume(option, remaining, resource_order)
         if i in limited and status not in ("sufficient", "available", "always", "omitted"):
             status = "unknown"
-        choices[req["id"]] = option["choice_id"]
+        choices[item["part"]][req["id"]] = option["choice_id"]
         need = option.get("need")
         available = used if need else None
         low_short = max(F(0), need[0] - used) if need else None
-        row = {"requirement_id": req["id"], "ingredient_id": req["ingredient_id"], "original": req["original"],
+        row = {**item["scope"], "requirement_id": req["id"], "ingredient_id": req["ingredient_id"], "original": req["original"],
                "choice_id": option["choice_id"], "food_id": option.get("food_id"), "food": option["food"],
                "optional": req["optional"], "included": req["included"], "status": status,
                "unit": option.get("unit"), "state": option.get("state") or "", "basis": option.get("basis") or "", "needed": [str(v) for v in need] if need else None,
@@ -473,14 +531,15 @@ def check(c, actor, document, plan, reserved=None, purchases=()):
             row["package_size"] = str(option["package_size"])
         rows[i] = row
     ordered_rows = [rows[i] for i in range(len(items))]
-    suggestions = grocery_suggestions([*ordered_rows, *purchases], plan["unresolved"], purchase_defaults)
+    unresolved = [{**line, **part.scope} for part in parts for line in part.plan["unresolved"]]
+    suggestions = grocery_suggestions([*ordered_rows, *purchases], unresolved, purchase_defaults)
     def readiness_status(row):
         if row.get("quantity_unverified") or (row.get("estimated") and row["status"] == "sufficient"):
             return "unknown"
         return row["status"]
     required = [readiness_status(r) for r in ordered_rows if r["included"] and not r["optional"]]
     optional = [readiness_status(r) for r in ordered_rows if r["included"] and r["optional"]]
-    for line in plan["unresolved"]:
+    for line in unresolved:
         (optional if line.get("optional") else required).append("unknown")
     required += ["short"] * len(purchases)
     return choices, {"required": summarize(required), "optional": summarize(optional), "rows": ordered_rows,
@@ -501,6 +560,11 @@ def availability_known(row):
     return any(o["food_id"] and o["status"] in _KNOWN for o in row["options"])
 
 
+def _own_scope(line):
+    """The dish and batch of a line that shopping cannot merge with another dish's."""
+    return {name: line[name] for name in ("dish_id", "batch_id") if name in line}
+
+
 def grocery_suggestions(rows, unresolved, defaults):
     groups = {}
     for row in rows:
@@ -512,15 +576,16 @@ def grocery_suggestions(rows, unresolved, defaults):
         default = defaults.get((row.get("food_id"), row.get("unit"), row.get("state") or "", row.get("basis") or ""))
         size = default["size"] if default else row.get("package_size")
         identity = (row.get("food_id"), row.get("unit"), row.get("state"), row.get("basis"))
+        own = {} if row.get("food_id") and row.get("unit") else _own_scope(row)
         if not row.get("food_id") or not row.get("unit"):
-            identity = (*identity, row["requirement_id"])
+            identity = (*identity, row["requirement_id"], *own.values())
         if identity not in groups:
             groups[identity] = {"food_id": row.get("food_id"), "food": row["food"], "unit": row.get("unit"),
                 "shortfall": "0" if short is not None else None, "package_size": size,
                 "state": row.get("state") or "", "basis": row.get("basis") or "", "default_version": default["version"] if default else 0,
                 "optional": True, "required_shortfall": "0", "optional_shortfall": "0", "estimated": row["estimated"],
                 "uncertain": row["status"] in ("unknown", "unresolved"), "original": row["original"],
-                "requirements": []}
+                "requirements": [], **own}
             if default:
                 groups[identity].update(package_origin=default["origin"], package_reason=default["reason"])
         group = groups[identity]
@@ -537,7 +602,8 @@ def grocery_suggestions(rows, unresolved, defaults):
         group["uncertain"] |= row["status"] in ("unknown", "unresolved")
         group["requirements"].append(row["requirement_id"])
     for line in unresolved:
-        groups[("unresolved", line["ingredient_id"])] = {"food_id": None, "food": line["text"], "unit": None,
+        own = _own_scope(line)
+        groups[("unresolved", line["ingredient_id"], *own.values())] = {**own, "food_id": None, "food": line["text"], "unit": None,
             "shortfall": None, "package_size": None, "optional": bool(line.get("optional")), "estimated": False,
             "uncertain": True, "original": line["text"], "requirements": []}
     for group in groups.values():

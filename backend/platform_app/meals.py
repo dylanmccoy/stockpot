@@ -4,11 +4,12 @@ import json
 from typing import Annotated
 
 from fastapi import HTTPException
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
-from platform_app import operations
+from platform_app import component_batches, operations, preferences
 from platform_app.catalog import visible
 from platform_app.components import identify
+from platform_app.cook_plan import ComponentChoice, optional_default, optional_lines
 from platform_app.database import one
 from platform_app.ingredient_models import requirements
 from platform_app.observations import Observation, record
@@ -28,6 +29,20 @@ class Dish(StrictModel):
     included: bool = True
     factor: str = Field(default="1", max_length=20)
     selections: dict[str, Selection] = Field(default_factory=dict, max_length=15000)
+    component_choices: list[ComponentChoice] = Field(default_factory=list, max_length=component_batches.MAX_PATHS)
+
+    @model_validator(mode="after")
+    def one_choice_per_path(self):
+        if len({tuple(choice.path) for choice in self.component_choices}) != len(self.component_choices):
+            raise ValueError("Choose each component path once")
+        return self
+
+    def linked_choices(self):
+        """The choices for linked recipes, as stored and returned."""
+        return sorted((choice.data() for choice in self.component_choices), key=lambda choice: choice["path"])
+
+    def data(self):
+        return {**self.model_dump(exclude={"component_choices"}), "component_choices": self.linked_choices()}
 
 
 class Plan(StrictModel):
@@ -98,20 +113,31 @@ def check_links(connection, actor, payload):
         if not link:
             raise HTTPException(404, "Recipe or revision not found")
         stock_foods(connection, actor, dish)
+        document = json.loads(link["document"])
         if dish.selections:
-            document = json.loads(link["document"])
             resolve_plan({**document, "engineering": None}, "1", dish.selections)
+        component_batches.check_choices(connection, actor, document, dish.linked_choices())
 
 
 def title_of(revision_id, number, document):
     return {"revision_id": revision_id, "number": number, "title": document["title"]}
 
 
-def review_dish(connection, actor, multiplier, dish):
+def included_now(inclusion, dish, identity):
+    """Whether an optional requirement counts: this meal's choice, then what the reader usually does."""
+    selection = dish.selections.get(identity)
+    if selection and selection.inclusion_explicit:
+        return selection.included
+    return optional_default(inclusion, dish.recipe_id, identity)["value"] == "include"
+
+
+def review_dish(connection, actor, multiplier, dish, inclusion):
     stock_foods(connection, actor, dish)
+    choices = dish.linked_choices()
+    component_batches.check_foods(connection, actor, choices)
     link = linked(connection, actor, dish)
-    result = {**dish.model_dump(), "effective_factor": str(effective(multiplier, dish)),
-              "flags": [], "reviewed": None, "current": None, "requirements": [], "incompatible": []}
+    result = {**dish.data(), "effective_factor": str(effective(multiplier, dish)), "flags": [], "reviewed": None,
+              "current": None, "requirements": [], "incompatible": [], "incompatible_components": []}
     if not link:
         return {**result, "flags": ["missing"]}
     document = json.loads(link["document"])
@@ -121,22 +147,27 @@ def review_dish(connection, actor, multiplier, dish):
         result["flags"].append("archived")
     result["reviewed"] = title_of(dish.revision_id, link["number"], document)
     result["current"] = title_of(link["head_id"], link["head_number"], json.loads(link["head_document"]))
+    optional = optional_lines(document)
     result["requirements"] = [{"id": requirement["id"], "original": line["text"],
-        "optional": bool(requirement.get("optional") or line.get("optional")),
+        "optional": requirement["id"] in optional,
+        "included": requirement["id"] not in optional or included_now(inclusion, dish, requirement["id"]),
         "choices": [{"id": c["id"], "food": choice_label(c)} for c in requirement["choices"]]}
         for line, requirement in requirements(document)]
     result["incompatible"] = [identity for identity, selection in dish.selections.items()
                               if not fits(document, identity, selection)]
+    result["incompatible_components"] = component_batches.misfits(connection, actor, document, choices)
     return result
 
 
 def review(connection, actor, plan):
     """Link state for a saved or unsaved plan. Writes nothing."""
     factor(plan.multiplier)
-    dishes = [review_dish(connection, actor, plan.multiplier, dish) for dish in plan.dishes]
+    inclusion = preferences.read(connection, actor, "cook.optional")
+    dishes = [review_dish(connection, actor, plan.multiplier, dish, inclusion) for dish in plan.dishes]
     included = [dish for dish in dishes if dish["included"]]
     return {"multiplier": plan.multiplier, "dishes": dishes,
-            "ready": bool(included) and not any(d["flags"] or d["incompatible"] for d in included)}
+            "ready": bool(included) and not any(
+                d["flags"] or d["incompatible"] or d["incompatible_components"] for d in included)}
 
 
 def stored(connection, actor, identity):
@@ -144,10 +175,15 @@ def stored(connection, actor, identity):
                id=identity, household=actor["household_id"])
     if not meal:
         raise HTTPException(404, "Meal not found")
-    rows = execute(connection, """SELECT id, recipe_id, revision_id, included, factor, selections FROM meal_dishes
-        WHERE meal_id=:id ORDER BY position""", id=identity).mappings()
-    return {**meal, "dishes": [{**row, "included": bool(row["included"]), "selections": json.loads(row["selections"])}
-                               for row in rows]}
+    rows = execute(connection, """SELECT id, recipe_id, revision_id, included, factor, selections, component_choices
+        FROM meal_dishes WHERE meal_id=:id ORDER BY position""", id=identity).mappings()
+    return {**meal, "dishes": [{**row, "included": bool(row["included"]), "selections": json.loads(row["selections"]),
+                                "component_choices": json.loads(row["component_choices"])} for row in rows]}
+
+
+def check_version(meal, version):
+    if meal["version"] != version:
+        raise stale_edit("meal_changed", "This meal changed. Review the saved version.", version=meal["version"])
 
 
 def list_meals(connection, actor):
@@ -164,10 +200,13 @@ def read_meal(connection, actor, identity):
 
 
 def uses(connection, household, recipe_id):
-    """The meals that link a recipe, including from omitted dishes."""
+    """The meals that use a recipe as a dish, or pin its revision for a dish's linked recipe. Omitted dishes count."""
     return [dict(row) for row in execute(connection, """SELECT m.id, m.name FROM meals m
         WHERE m.household_id = :household AND EXISTS (
-            SELECT 1 FROM meal_dishes d WHERE d.meal_id = m.id AND d.recipe_id = :recipe)
+            SELECT 1 FROM meal_dishes d WHERE d.meal_id = m.id AND (d.recipe_id = :recipe OR EXISTS (
+                SELECT 1 FROM json_each(d.component_choices) choice
+                JOIN revisions v ON v.id = json_extract(choice.value, '$.revision_id')
+                WHERE v.recipe_id = :recipe)))
         ORDER BY m.name, m.id""", household=household, recipe=recipe_id).mappings()]
 
 
@@ -183,10 +222,10 @@ def _write(connection, actor, operation_id, meal, previous):
     execute(connection, "DELETE FROM meal_dishes WHERE meal_id=:id", id=meal["id"])
     for position, dish in enumerate(meal["dishes"]):
         execute(connection, """INSERT INTO meal_dishes VALUES
-            (:meal, :id, :position, :recipe, :revision, :included, :factor, :selections)""",
+            (:meal, :id, :position, :recipe, :revision, :included, :factor, :selections, :components)""",
             meal=meal["id"], id=dish["id"], position=position, recipe=dish["recipe_id"],
             revision=dish["revision_id"], included=int(dish["included"]), factor=dish["factor"],
-            selections=encode(dish["selections"]))
+            selections=encode(dish["selections"]), components=encode(dish["component_choices"]))
     record(connection, operation_id, "meal.saved", Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
         action="meal.saved", source=meal["id"], revision=None, result="edited" if previous else "created",
@@ -196,7 +235,7 @@ def _write(connection, actor, operation_id, meal, previous):
 
 def _planned(payload, identity, previous):
     return {"id": identity, "name": payload.name, "multiplier": payload.multiplier,
-            "dishes": identify([dish.model_dump() for dish in payload.dishes], previous)}
+            "dishes": identify([dish.data() for dish in payload.dishes], previous)}
 
 
 def create(engine, actor, payload):
@@ -212,8 +251,7 @@ def create(engine, actor, payload):
 def replace(engine, actor, identity, payload):
     def mutate(connection):
         previous = stored(connection, actor, identity)
-        if previous["version"] != payload.version:
-            raise stale_edit("meal_changed", "This meal changed. Review the saved version.", version=previous["version"])
+        check_version(previous, payload.version)
         check_shape(payload)
         meal = _planned(payload, identity, previous["dishes"])
         check_links(connection, actor, payload)
