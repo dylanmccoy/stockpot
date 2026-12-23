@@ -230,7 +230,8 @@ def load(connection, job):
 
 
 def validate(job, answer):
-    return page_reading.read(answer)
+    # The versions that read it. A retry repeats the frozen request, but with the rules of its own time.
+    return {**page_reading.read(answer), "versions": page_reading.VERSIONS}
 
 
 def apply(connection, job, result):

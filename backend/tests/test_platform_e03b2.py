@@ -324,6 +324,13 @@ def test_request_freezes_versions(bench):
     assert seen["execution"]["executed_model"] is None
 
 
+def test_a_retry_names_the_versions_that_read_it(bench, monkeypatch):
+    source = bench.image()
+    bench.read(source, UNKNOWN)
+    monkeypatch.setattr(page_reading, "VERSIONS", {**page_reading.VERSIONS, "prompt": "2"})
+    assert bench.read(source)["recognition"]["versions"]["prompt"] == "2"
+
+
 # Ownership, retries and concurrent requests
 
 

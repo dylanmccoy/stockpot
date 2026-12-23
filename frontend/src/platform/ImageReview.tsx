@@ -335,8 +335,11 @@ export function ImageReview({
     setOrigin("");
   }
 
-  /** What a refused write means for the text on screen, which is never replaced here. */
-  async function settle(e: unknown): Promise<never> {
+  /**
+   * What a refused write means for the text on screen. Typed text is never replaced. `adopt`
+   * takes a newer saved text at once when nothing was typed, so there is nothing to choose.
+   */
+  async function settle(e: unknown, adopt = false): Promise<never> {
     if (e instanceof RequestError && e.status === 404) {
       setGone(true);
       throw new Error(
@@ -348,7 +351,8 @@ export function ImageReview({
     if (why?.stale || why?.code === "blocked") {
       const next = await fetchSaved();
       const now = onScreen.current;
-      if (next?.transcript.text === now.text) draft.start(next);
+      if (next && (next.transcript.text === now.text || (adopt && !now.dirty)))
+        draft.start(next);
       else if (next && revisionOf(next) !== now.revision) draft.review(next);
     }
     throw e;
@@ -425,8 +429,9 @@ export function ImageReview({
         (rejecting
           ? "Reject this image? Its picture and text are deleted."
           : "Remove this image and its text?") +
-          (page?.recognition
-            ? " The local queue may keep its own copy of the picture."
+          // A request can have arrived although its reply never did.
+          (shownPage?.recognition || shownPage?.local.images
+            ? " If the picture was sent to the local queue, the queue may keep its own copy."
             : ""),
       )
     )
@@ -678,7 +683,7 @@ export function ImageReview({
                         : ""
                   }
                   onLook={() => look(source.id)}
-                  onRefused={settle}
+                  onRefused={(e) => settle(e, true)}
                   onAccepted={accepted}
                 />
               )}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AnswerSource,
   LatestRequest,
@@ -51,7 +51,13 @@ type Report = {
   onLook: () => Promise<unknown>;
   /** Shows what a refused write means for the text, then throws the error to show here. */
   onRefused: (e: unknown) => Promise<never>;
+  /** Loads the text an accepted reading saved. */
   onAccepted: () => Promise<void>;
+};
+/** The panel's requests. A reading uses them, so an error outlives the reading it was about. */
+type Requests = Pick<ReturnType<typeof usePanelRequest>, "write" | "busy"> & {
+  run: (action: () => Promise<void>) => Promise<void>;
+  alert: ReactNode;
 };
 
 const outcomes = ({ outcome }: Recognition): Outcomes => ({
@@ -205,9 +211,11 @@ function Reading({
   saved,
   editing,
   blocked,
+  requests,
   onRefused,
   onAccepted,
 }: Omit<Report, "onLook"> & {
+  requests: Requests;
   page: RecognizedPage;
   image: Blob | null;
   job: string;
@@ -217,7 +225,12 @@ function Reading({
   blocked: string;
 }) {
   const { spans } = reading;
-  const { write, run, busy, error } = usePanelRequest();
+  const { write, run, busy, alert } = requests;
+  // Known from the reply, so a failed reload cannot make the acceptance look lost.
+  const [done, setDone] = useState<{
+    version: number;
+    decisions: Decisions;
+  } | null>(null);
   const draft = useRecoverableDraft<Kept, Decisions>({
     scope: (kept) => "reading:" + kept.job,
     revision: (kept) => String(kept.version),
@@ -241,7 +254,16 @@ function Reading({
     },
   });
   const { open, review, keep, discard } = draft;
-  const choosing = editing && !reading.decisions;
+  const accepted: typeof done =
+    reading.decisions && reading.accepted_version
+      ? {
+          version: reading.accepted_version,
+          decisions: Object.fromEntries(
+            reading.decisions.map((item) => [item.span_id, item]),
+          ),
+        }
+      : done;
+  const choosing = editing && !accepted;
   const followed = useRef<number | null>(null);
   useEffect(() => {
     if (!choosing) {
@@ -251,20 +273,19 @@ function Reading({
     if (followed.current === saved.version) return;
     const kept = { job, version: saved.version };
     if (followed.current === null)
-      void run(async () => {
-        await open(kept);
-        keep();
-      });
+      // It may repeat an acceptance whose reply was lost. If that gets no answer either, the
+      // decisions move on to the newer text, and the server refuses a second acceptance.
+      void Promise.resolve(open(kept))
+        .catch(() => undefined)
+        .then(keep);
     else {
       review(kept);
       keep();
     }
     followed.current = saved.version;
-  }, [choosing, saved.version, job, open, review, keep, discard, run]);
+  }, [choosing, saved.version, job, open, review, keep, discard]);
 
-  const decisions: Decisions = reading.decisions
-    ? Object.fromEntries(reading.decisions.map((item) => [item.span_id, item]))
-    : (draft.value ?? {});
+  const decisions = accepted?.decisions ?? draft.value ?? {};
   const undecided = spans.flatMap((span, i) =>
     settled(span, decisions[span.id]) ? [] : [i + 1],
   );
@@ -279,7 +300,16 @@ function Reading({
 
   const accept = () =>
     run(async () => {
-      if (await draft.save().catch(onRefused)) await onAccepted();
+      const outcome = await draft.save().catch(onRefused);
+      if (!outcome) return;
+      setDone({ version: outcome.saved.version, decisions });
+      await load(outcome.saved.version);
+    });
+  const load = (version: number) =>
+    onAccepted().catch(() => {
+      throw new Error(
+        `The reading is saved as text version ${version}, but the text could not be loaded.`,
+      );
     });
 
   return (
@@ -291,8 +321,8 @@ function Reading({
       </p>
       {!choosing && (
         <p>
-          {reading.decisions
-            ? `Accepted as text version ${reading.accepted_version}.`
+          {accepted
+            ? `Accepted as text version ${accepted.version}.`
             : "This reading was not used."}
         </p>
       )}
@@ -305,7 +335,7 @@ function Reading({
             page={page}
             image={image}
             decision={decisions[span.id]}
-            disabled={busy}
+            disabled={busy || draft.unconfirmed}
             onDecide={
               choosing && draft.value
                 ? (decision) =>
@@ -337,9 +367,11 @@ function Reading({
             <p>This tab cannot keep your decisions if you reload.</p>
           )}
           {draft.unconfirmed && !busy && (
-            <p>The last reply was lost. Accept again to finish it.</p>
+            <p>
+              The last reply was lost, so the reading may already be saved.
+              Accept again to finish it. Until then the decisions stay as sent.
+            </p>
           )}
-          {error && <p role="alert">{error}</p>}
           <button
             type="button"
             disabled={busy || !!why || !draft.value}
@@ -350,6 +382,15 @@ function Reading({
           </button>
           {why && <p id="accept-reading-why">Accept unavailable: {why}</p>}
         </>
+      )}
+      {alert}
+      {editing && !busy && accepted && accepted.version > saved.version && (
+        <button
+          type="button"
+          onClick={() => void run(() => load(accepted.version))}
+        >
+          Load the saved text
+        </button>
       )}
     </section>
   );
@@ -375,21 +416,29 @@ export function RecognitionPanel({
   blocked: string;
 }) {
   const { write, run, busy, error } = usePanelRequest();
+  const [accepting, setAccepting] = useState(false);
+  // A request was saved, but what it did could not be loaded yet.
+  const [behind, setBehind] = useState(false);
   const { recognition, local } = page;
   const path = "/image-sources/" + page.id;
   usePoll({
-    watch: recognition && !recognition.done ? page.id : null,
+    watch: behind || (recognition && !recognition.done) ? page.id : null,
     ask: onLook,
-    show: () => undefined, // `onLook` already showed it.
+    show: () => setBehind(false), // `onLook` already showed the rest.
   });
 
   const send = (action: string, body: object) =>
     run(async () => {
-      if (await write(path + action, "POST", body).catch(onRefused))
-        await onLook();
+      setAccepting(false);
+      if (!(await write(path + action, "POST", body).catch(onRefused))) return;
+      await onLook().catch(() => setBehind(true));
     });
-  const why = blocked || local.reason;
+  const why =
+    blocked || (behind ? "The last request is loading." : local.reason);
   const reading = recognition?.reading;
+  const alert = error && <p role="alert">{error}</p>;
+  // Beside the button that caused it, while that is there.
+  const beside = accepting && editing && !!reading && !reading.decisions;
   if (!editing && !recognition) return null;
   return (
     <section aria-label="Local reading" className="local-request">
@@ -426,7 +475,13 @@ export function RecognitionPanel({
           {why && <p id="read-page-why">Request unavailable: {why}</p>}
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {!beside && alert}
+      {behind && (
+        <p role="status">
+          The request was saved. Its state could not be loaded, so it is asked
+          for again.
+        </p>
+      )}
       {recognition && (
         <LatestRequest
           job={recognition}
@@ -455,6 +510,15 @@ export function RecognitionPanel({
             saved={saved}
             editing={editing}
             blocked={blocked}
+            requests={{
+              write,
+              busy,
+              alert: beside && alert,
+              run: (action) => {
+                setAccepting(true);
+                return run(action);
+              },
+            }}
             onRefused={onRefused}
             onAccepted={onAccepted}
           />

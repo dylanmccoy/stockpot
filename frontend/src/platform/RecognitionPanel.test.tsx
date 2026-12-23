@@ -439,11 +439,12 @@ test("a conflict keeps typed corrections", async () => {
   expect(
     await screen.findByText("This transcript changed elsewhere."),
   ).toBeVisible();
-  expect(accept()).toHaveAccessibleDescription(
-    "Accept unavailable: Choose which text to keep first.",
-  );
+  // Nothing was typed in the box, so the newer text is simply the saved one.
+  expect(typed()).toHaveValue("Theirs");
+  expect(
+    screen.queryByRole("group", { name: "Text changed elsewhere" }),
+  ).toBeNull();
   expect(screen.getByLabelText("Correct text for part 3")).toHaveValue("½");
-  await user.click(button("Use the saved text"));
   expect(screen.getByLabelText("Saved text")).toHaveTextContent("Theirs");
   expect(screen.getByLabelText("Correct text for part 12")).toHaveValue(
     "35 minutes",
@@ -469,10 +470,133 @@ test("a lost acceptance is repeated unchanged", async () => {
   await decide(user);
   await user.click(accept());
   expect(await screen.findByText(/The last reply was lost/)).toBeVisible();
+  // What was sent may already be saved, so it cannot change until that is known.
+  expect(choice("Keep this reading for part 3")).toBeDisabled();
+  expect(screen.getByLabelText("Correct text for part 3")).toBeDisabled();
   await user.click(accept());
   await waitFor(() => expect(sent(calls, ACCEPT)).toHaveLength(2));
   const [first, second] = sent(calls, ACCEPT);
   expect(second).toEqual(first);
+});
+
+test.each(["GET /image-sources/s", "GET /image-sources/s/transcript"])(
+  "an acceptance whose reload fails still shows as accepted (%s)",
+  async (broken) => {
+    const user = userEvent.setup();
+    let accepted = false;
+    let online = false;
+    const routes: Record<string, () => unknown> = {
+      "GET /image-sources/s": () =>
+        image({ version: accepted ? 3 : 2, recognition: read() }),
+      "GET /image-sources/s/transcript": () =>
+        accepted ? words(3, ACCEPTED) : words(2),
+    };
+    const works = routes[broken];
+    routes[broken] = () => (accepted && !online ? lost() : works());
+    show({
+      ...routes,
+      [ACCEPT]: () => {
+        accepted = true;
+        return { id: "s", version: 3, job_id: "j" };
+      },
+    });
+    await screen.findByRole("region", { name: "Reading of this page" });
+    await decide(user);
+    await user.click(accept());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The reading is saved as text version 3, but the text could not be loaded.",
+    );
+    expect(screen.getByText("Accepted as text version 3.")).toBeVisible();
+    expect(part(12)).toHaveTextContent("Decision: Correct it · 35 minutes");
+    online = true;
+    await user.click(button("Load the saved text"));
+    await waitFor(() => expect(typed()).toHaveValue(ACCEPTED));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Load the saved text" }),
+    ).toBeNull();
+  },
+);
+
+test("a request whose reload fails is asked for again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  show({
+    "GET /image-sources/s": inTurn(
+      image(),
+      lost,
+      image({ recognition: recognition("submitted") }),
+    ),
+    [ASK]: { id: "s", version: 2, job_id: "j" },
+  });
+  await user.click(
+    await screen.findByRole("button", { name: "Read this page" }),
+  );
+  expect(await screen.findByText(/^The request was saved/)).toBeVisible();
+  expect(button("Read this page")).toBeDisabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  expect(await screen.findByText("Waiting in the local queue.")).toBeVisible();
+  expect(screen.queryByText(/^The request was saved/)).toBeNull();
+});
+
+test("a reading accepted on another device says so", async () => {
+  const user = userEvent.setup();
+  let moved = false;
+  show({
+    "GET /image-sources/s": () =>
+      image({
+        version: moved ? 3 : 2,
+        recognition: read({
+          reading: {
+            spans: SPANS,
+            accepted_version: moved ? 3 : null,
+            decisions: moved ? [{ span_id: "s3", action: "keep" }] : null,
+          },
+        }),
+      }),
+    "GET /image-sources/s/transcript": () =>
+      moved ? words(3, "Theirs") : words(2),
+    [ACCEPT]: () => {
+      moved = true;
+      return refuse(409, {
+        code: "transcript_changed",
+        message: "This transcript changed elsewhere.",
+        version: 3,
+      });
+    },
+  });
+  await screen.findByRole("region", { name: "Reading of this page" });
+  await decide(user);
+  await user.click(accept());
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This transcript changed elsewhere.",
+  );
+  expect(screen.getByText("Accepted as text version 3.")).toBeVisible();
+  expect(typed()).toHaveValue("Theirs");
+  expect(screen.queryByText(/Your own text is still/)).toBeNull();
+});
+
+test("a lost acceptance never blocks one for newer text", async () => {
+  const user = userEvent.setup();
+  const view = show({
+    "GET /image-sources/s": image({ recognition: read() }),
+    [ACCEPT]: lost,
+  });
+  await screen.findByRole("region", { name: "Reading of this page" });
+  await decide(user);
+  await user.click(accept());
+  await screen.findByText(/The last reply was lost/);
+  view.unmount();
+  show({
+    "GET /image-sources/s": image({ version: 3, recognition: read() }),
+    "GET /image-sources/s/transcript": words(3, "Saved on the phone"),
+    [ACCEPT]: inTurn(lost, { id: "s", version: 4, job_id: "j" }),
+  });
+  expect(await screen.findByLabelText("Correct text for part 3")).toBeEnabled();
+  await user.click(accept());
+  await waitFor(() => expect(sent(calls, ACCEPT)).toHaveLength(2));
+  expect(sent(calls, ACCEPT).map((call) => call.body.version)).toEqual([2, 3]);
 });
 
 test("words typed while accepting are offered beside the accepted text", async () => {
@@ -566,6 +690,12 @@ test("a newer reading replaces the one on screen", async () => {
   await decide(user);
   await user.click(accept());
   expect(await screen.findByText("Second reading")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "This page was read again. Check the newer reading.",
+  );
+  expect(
+    await screen.findByRole("radio", { name: "Keep this reading for part 1" }),
+  ).toBeEnabled();
   expect(accept()).toBeDisabled();
   expect(typed()).toHaveValue("Typed text");
   expect(
@@ -675,19 +805,28 @@ test("an abstention shows no reading and is not a failure", async () => {
 test("rejecting a sent page names the queue’s copy", async () => {
   const user = userEvent.setup();
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-  const view = show();
+  const view = show({
+    "GET /image-sources/s": image({ local: { ...local, images: false } }),
+  });
   await screen.findByLabelText("Transcription");
   await user.click(button("Reject image"));
   expect(confirm).toHaveBeenLastCalledWith(
     "Reject this image? Its picture and text are deleted.",
   );
   view.unmount();
-  show({ "GET /image-sources/s": image({ recognition: read() }) });
-  await screen.findByRole("region", { name: "Reading of this page" });
-  await user.click(button("Reject image"));
-  expect(confirm).toHaveBeenLastCalledWith(
-    "Reject this image? Its picture and text are deleted. The local queue may keep its own copy of the picture.",
-  );
+  // The second case is a request whose reply was lost.
+  for (const shown of [
+    image({ recognition: read(), local: { ...local, images: false } }),
+    image(),
+  ]) {
+    const next = show({ "GET /image-sources/s": shown });
+    await screen.findByLabelText("Transcription");
+    await user.click(button("Reject image"));
+    expect(confirm).toHaveBeenLastCalledWith(
+      "Reject this image? Its picture and text are deleted. If the picture was sent to the local queue, the queue may keep its own copy.",
+    );
+    next.unmount();
+  }
 });
 
 test("an approved image keeps its reading without controls", async () => {

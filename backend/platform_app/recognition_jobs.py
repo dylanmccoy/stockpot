@@ -75,7 +75,7 @@ def view(connection, row):
     frozen = json.loads(job["frozen_input"])
     result = json.loads(job["result"]) if job["result"] else None
     return {**owned_jobs.describe(job), "attempt": job["attempt"], "input_version": job["input_version"],
-            "image_digest": frozen["image_digest"], "versions": frozen["versions"],
+            "image_digest": frozen["image_digest"], "versions": (result or frozen)["versions"],
             "outcome": ("read" if result["decision"] == "read" else "abstained") if result else None,
             "provider_status": job["provider_status"],
             "requested": json.loads(job["requested"]) if job["requested"] else None,
