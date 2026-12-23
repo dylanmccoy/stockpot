@@ -147,7 +147,7 @@ def test_two_named_forms_cannot_merge(kitchen):
     fresh, dried = kitchen.food("Chives", form="fresh"), kitchen.food("Chives", form="dried")
     result = kitchen.impact(fresh, dried)
     assert only(result["conflicts"]) == {"id": "form", "kind": "form", "allowed": [], "decision": None,
-                                         "rows": [{"kind": "food", "id": fresh}, {"kind": "food", "id": dried}]}
+                                         "rows": [{"kind": "food", "id": dried}, {"kind": "food", "id": fresh}]}
     assert not result["confirmable"]
     for decision in ("keep", "redirect", "retire"):
         assert kitchen.refusal(fresh, dried, form=decision).status_code == 422
@@ -222,8 +222,8 @@ def test_a_different_saved_mode_needs_a_choice(kitchen, survivor_mode):
         kitchen.track(b, "always")
     before = "always" if survivor_mode == "saved" else "quantity"
     conflict = only(kitchen.impact(a, b)["conflicts"])
-    assert (conflict["id"], conflict["allowed"]) == ("tracking", ["keep", "redirect"])
-    kept, moved = kitchen.impact(a, b, tracking="keep"), kitchen.impact(a, b, tracking="redirect")
+    assert (conflict["id"], conflict["allowed"]) == ("tracking:" + a, ["keep", "redirect"])
+    kept, moved = (kitchen.impact(a, b, **{conflict["id"]: decision}) for decision in ("keep", "redirect"))
     assert (kept["tracking"]["proposed"], moved["tracking"]["proposed"]) == (before, "presence")
     assert [row["mode"] for row in used(kept, "setting")] == (["always"] if survivor_mode == "saved" else [])
     assert [row["mode"] for row in used(moved, "setting")] == ["presence"]
@@ -233,9 +233,9 @@ def test_a_category_choice_cannot_drop_a_saved_mode(kitchen):
     """The source is saved as quantity, as the survivor is now, but the source's category means presence."""
     a, b = kitchen.food("Scallions A", HERBS), kitchen.food("Scallions B")
     kitchen.track(a, "quantity")
-    assert {conflict["id"] for conflict in kitchen.impact(a, b)["conflicts"]} == {"category", "tracking"}
-    assert kitchen.impact(a, b, category="redirect", tracking="redirect")["tracking"]["proposed"] == "quantity"
-    assert kitchen.impact(a, b, category="redirect", tracking="keep")["tracking"]["proposed"] == "presence"
+    assert {conflict["id"] for conflict in kitchen.impact(a, b)["conflicts"]} == {"category", "tracking:" + a}
+    for decision, mode in (("redirect", "quantity"), ("keep", "presence")):
+        assert kitchen.impact(a, b, category="redirect", **{"tracking:" + a: decision})["tracking"]["proposed"] == mode
 
 
 def test_an_equal_saved_mode_carries_over(kitchen):
@@ -255,7 +255,7 @@ def test_package_defaults_need_a_choice(kitchen):
     result = kitchen.impact(b, a)
     conflict = only(result["conflicts"])
     place = {"unit": "g", "state": "", "basis": ""}
-    assert conflict == {"id": 'default:["g","",""]', "kind": "default", "allowed": ["keep", "redirect"], "decision": None,
+    assert conflict == {"id": f'default:["{b}","g","",""]', "kind": "default", "allowed": ["keep", "redirect"], "decision": None,
                         "rows": [{"kind": "default", "key": {"food_id": b, **place}}, {"kind": "default", "key": {"food_id": a, **place}}]}
     assert not result["confirmable"]
     for decision, size in (("redirect", "75"), ("keep", "50")):
@@ -268,7 +268,7 @@ def test_one_open_conflict_prevents_confirming(kitchen):
     a, b = kitchen.food("Scallions A", PANTRY), kitchen.food("Scallions B")
     kitchen.default(a, "50")
     kitchen.default(b, "75")
-    size = 'default:["g","",""]'
+    size = f'default:["{a}","g","",""]'
     assert not kitchen.impact(a, b, category="keep")["confirmable"]
     assert not kitchen.impact(a, b, **{size: "keep"})["confirmable"]
     assert kitchen.impact(a, b, category="keep", **{size: "keep"})["confirmable"]
@@ -282,7 +282,7 @@ def test_accounting_units_conflict_per_state_and_basis(kitchen):
     kitchen.count_in(b, "Scallions B", "bunch", basis="usable")
     result = kitchen.impact(a, b)
     conflict = only(result["conflicts"])
-    assert (conflict["id"], conflict["allowed"]) == ('accounting_unit:["","purchase"]', ["keep", "redirect"])
+    assert (conflict["id"], conflict["allowed"]) == (f'accounting_unit:["{a}","","purchase"]', ["keep", "redirect"])
     assert sorted((u["state"], u["basis"], u["unit"]) for u in used(result, "accounting_unit")) == [
         ("", "purchase", "bunch"), ("", "usable", "bunch"), ("chopped", "purchase", "g")]
     moved = kitchen.impact(a, b, **{conflict["id"]: "redirect"})
@@ -369,7 +369,7 @@ def test_a_version_or_hash_follows_its_row(kitchen):
     after = kitchen.impact(a, b)
     assert only(rows(after, "balance"))["version"] == 2
     for kind in ("food", "accounting_unit"):
-        assert rows(after, kind)[0]["hash"] != rows(before, kind)[0]["hash"]
+        assert {row["hash"] for row in rows(after, kind)} != {row["hash"] for row in rows(before, kind)}
 
 
 def test_curated_rows_are_marked(kitchen):
@@ -428,7 +428,7 @@ def test_duplicate_relationships_need_a_choice(kitchen):
     kitchen.relate(a, chive)
     result = kitchen.impact(a, b)
     conflict = only(result["conflicts"])
-    assert (conflict["kind"], conflict["allowed"]) == ("duplicate_relationship", ["keep", "redirect"])
+    assert (conflict["kind"], conflict["allowed"]) == ("duplicate", ["keep", "redirect"])
     assert {row["id"] for row in conflict["rows"]} == {ours, theirs}
     for decision, winner, loser in (("keep", ours, theirs), ("redirect", theirs, ours)):
         used_ids = {r["id"] for r in used(kitchen.impact(a, b, **{conflict["id"]: decision}), "relationship")}
@@ -454,7 +454,9 @@ def test_an_invalid_decision_is_refused(kitchen):
     a, b = kitchen.pair()
     kitchen.default(a, "50")
     kitchen.default(b, "75")
-    for decisions in ({'default:["g","",""]': "retire"}, {'default:["g","",""]': None}, {"category": "keep"}, {"no": "keep"}):
+    size = f'default:["{a}","g","",""]'
+    assert kitchen.impact(a, b, **{size: "keep"})["confirmable"]
+    for decisions in ({size: "retire"}, {size: None}, {"category": "keep"}, {"no": "keep"}):
         assert kitchen.refusal(a, b, **decisions).status_code == 422
 
 
@@ -491,17 +493,44 @@ def test_rows_of_an_earlier_merge_are_included(kitchen):
     for food_id, amount in ((a, "1"), (b, "10"), (old_a, "100"), (old_b, "1000")):
         kitchen.stock(food_id, amount)
     kitchen.default(old_a, "50")
-    kitchen.default(b, "75")
-    kitchen.default(old_b, "80")
-    kitchen.track(old_a, "presence")
     result = kitchen.impact(a, b, {old_a: a, old_b: b})
     assert {row["binding"] for row in rows(result, "balance")} == {a, b, old_a, old_b}
-    assert len(only(result["buckets"])["amounts"]) == 4
-    # The survivor's own size counts, not the one an earlier merge left behind.
+    bucket = only(result["buckets"])
+    assert (bucket["active"], len(bucket["amounts"])) == ("1111", 4)
+    assert only(used(result, "default"))["food_id"] == old_a and result["confirmable"]
+
+
+def test_a_value_left_by_an_earlier_merge_needs_a_choice(kitchen):
+    """Nothing says how an earlier merge decided, so a value that disagrees is never used or dropped silently."""
+    a, b, old_a, old_b = (kitchen.food("Scallions " + letter) for letter in "ABCD")
+    redirects = {old_a: b, old_b: b}
+    kitchen.default(old_a, "50")
+    kitchen.default(old_b, "75")
+    kitchen.track(old_a, "presence")
+    kitchen.stock(b, "100")
+    result = kitchen.impact(a, b, redirects)
+    assert result["tracking"]["proposed"] == "quantity" and only(result["buckets"])["in_use"]
+    assert only(conflicts(result, "tracking"))["id"] == "tracking:" + old_a
     sizes = only(conflicts(result, "default"))
-    assert [row["key"]["food_id"] for row in sizes["rows"]] == [old_a, b]
-    assert only(used(result, "default"))["size"] == "75"
-    assert result["tracking"]["source"] == "presence" and only(conflicts(result, "tracking"))
+    assert {row["key"]["food_id"] for row in sizes["rows"]} == {old_a, old_b}
+    # With three sizes, one at most replaces the survivor's.
+    kitchen.default(b, "20")
+    asked = [conflict["id"] for conflict in conflicts(kitchen.impact(a, b, redirects), "default")]
+    assert len(asked) == 2
+    assert kitchen.refusal(a, b, redirects, **dict.fromkeys(asked, "redirect")).status_code == 422
+    chosen = kitchen.impact(a, b, redirects, **{asked[0]: "keep", asked[1]: "redirect"})
+    assert only(used(chosen, "default"))["food_id"] in asked[1]
+
+
+def test_forms_of_earlier_merges_never_mix(kitchen):
+    plain, dried, fresh = (kitchen.food("Chives", form=form) for form in ("", "dried", "fresh"))
+    kitchen.stock(dried, "5")
+    kitchen.stock(fresh, "100")
+    for pair in ((fresh, plain), (plain, fresh)):
+        result = kitchen.impact(*pair, {dried: plain})
+        assert only(result["conflicts"])["allowed"] == [] and not result["confirmable"]
+        assert totals(result) == {("g", "", "", "dried"): ("5", None), ("g", "", "", "fresh"): ("100", None)}
+    assert kitchen.impact(plain, kitchen.food("Garlic chives"), {dried: plain})["confirmable"]
 
 
 def test_a_relationship_through_an_earlier_merge_is_compared(kitchen):
@@ -509,7 +538,11 @@ def test_a_relationship_through_an_earlier_merge_is_compared(kitchen):
     kitchen.relate(a, leek)
     kitchen.relate(b, old_leek)
     assert kitchen.impact(a, b)["conflicts"] == []
-    assert only(kitchen.impact(a, b, {old_leek: leek})["conflicts"])["kind"] == "duplicate_relationship"
+    assert only(kitchen.impact(a, b, {old_leek: leek})["conflicts"])["kind"] == "duplicate"
+    # Two rows of one side need the choice as well, because only one of them can be kept.
+    kitchen.relate(a, old_leek)
+    c = kitchen.food("Scallions C")
+    assert only(kitchen.impact(a, c, {old_leek: leek})["conflicts"])["kind"] == "duplicate"
 
 
 def test_foods_that_resolve_to_one_are_refused(kitchen):

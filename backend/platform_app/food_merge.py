@@ -1,9 +1,11 @@
 """What merging one food into another would change. Reads only.
 
 `impact` lists every catalog and stock row of both foods with the food it would belong to, adds
-up the balances that match and names each conflict a person must decide. A conflict exists or not
-whatever has been decided, so one decision never makes another invalid. Until it is decided, the
-result shows the survivor's own value.
+up the balances that match and names each conflict a person must decide. Whether a conflict exists
+never depends on another decision. Until one is decided, the result shows the survivor's own value.
+
+Foods that an earlier merge retired can still have rows. Their balances count. Any other value they
+hold that disagrees is a conflict like the source's, because nothing here says it was decided before.
 """
 from collections.abc import Mapping
 from fractions import Fraction
@@ -39,10 +41,6 @@ class Side(NamedTuple):
     @property
     def members(self):
         return [food["id"] for food in self.foods]
-
-    def nearest(self, rows):
-        """The row that counts for this food. An earlier merge left any behind it unused."""
-        return next((rows[food] for food in self.members if food in rows), None)
 
 
 def impact(connection, actor, source_id: str, survivor_id: str, *,
@@ -91,7 +89,9 @@ class _Merge:
         self.connection, self.actor, self.household = connection, actor, actor["household_id"]
         self.source, self.survivor = source, survivor
         self.redirects, self.decisions = redirects, decisions
-        self.members = [*source.members, *survivor.members]
+        # The survivor's own row comes first wherever only one can count.
+        self.foods_listed = [*survivor.foods, *source.foods]
+        self.members = [food["id"] for food in self.foods_listed]
         self.rows, self.conflicts = [], []
 
     def _visible_rows(self, table):
@@ -118,15 +118,23 @@ class _Merge:
                                "allowed": list(allowed), "decision": decision})
         return decision
 
+    def _pick(self, kind, own, others):
+        """Ask about each row that disagrees with `own`, and return the one that counts."""
+        chosen = [row for name, row in others
+                  if self._decide(f"{kind}:{name}", kind, [row, own] if own else [row], (KEEP, REDIRECT)) == REDIRECT]
+        if len(chosen) > 1:
+            raise HTTPException(422, "Only one value can replace the survivor's")
+        return chosen[0] if chosen else own
+
     def foods(self):
-        rows = {food["id"]: self._add("food", food, food["id"], self.survivor.id)
-                for food in [*self.source.foods, *self.survivor.foods]}
+        rows = {food["id"]: self._add("food", food, food["id"], self.survivor.id) for food in self.foods_listed}
         self.food_rows = [rows[self.source.id], rows[self.survivor.id]]
-        forms = [key(side.food["form"]) for side in (self.source, self.survivor)]
-        self.same_form = forms[0] == forms[1]
+        named = {key(food["form"]) for food in self.foods_listed} - {""}
+        self.same_form = len(named) < 2 and key(self.source.food["form"]) == key(self.survivor.food["form"])
         if not self.same_form:
             # A balance cannot record a form, so two named forms would mix.
-            self.same_form = self._decide("form", "form", self.food_rows, () if all(forms) else (KEEP,)) == KEEP
+            involved = [row for row in rows.values() if row["record"]["form"]] if len(named) > 1 else self.food_rows
+            self.same_form = self._decide("form", "form", involved, () if len(named) > 1 else (KEEP,)) == KEEP
 
     def categories(self):
         """Category is part of the food, so a curated survivor keeps its own."""
@@ -175,13 +183,11 @@ class _Merge:
                     row["proposed"] = None
             else:
                 alike.setdefault((relation["kind"], *after[identity]), []).append(row)
-        for (kind, *ends), found in alike.items():
-            theirs = [row for row in found if self.source.id in now[row["id"]]]
-            ours = [row for row in found if row not in theirs]
-            if theirs and ours:
-                decision = self._decide("duplicate:" + encode([kind, *ends]), "duplicate_relationship",
-                                        [*theirs, *ours], (KEEP, REDIRECT))
-                for row in ours if decision == REDIRECT else theirs:
+        for found in alike.values():
+            own, *others = sorted(found, key=lambda row: self.source.id in now[row["id"]])
+            winner = self._pick("duplicate", own, [(row["id"], row) for row in others])
+            for row in found:
+                if row is not winner:
                     row["proposed"] = None
 
     def settings(self):
@@ -189,29 +195,22 @@ class _Merge:
         tracking = stock.tracking_preferences(self.connection, self.household)
         saved = {row["target"]: dict(row) for row in execute(self.connection, """SELECT target,mode,version
             FROM stock_settings WHERE household_id=:h AND scope='food'""", h=self.household).mappings()}
-        own = {side.id: side.nearest(saved) for side in (self.source, self.survivor)}
-        for food, setting in own.items():
-            if setting:
-                tracking = tracking.with_saved(food, setting["mode"])
         source_mode, survivor_mode = (tracking.choose(side.id)["value"] for side in (self.source, self.survivor))
         rows = {food: self._add("setting", saved[food], food, None, place={"scope": "food", "target": food},
                                 version=saved[food]["version"]) for food in self.members if food in saved}
-        source_setting = own[self.source.id]
         # The survivor may inherit another mode if it takes the source's category.
         possible = {tracking.with_category(self.survivor.id, category).choose(self.survivor.id)["value"]
                     for category in self.categories_offered}
-        winner = own[self.survivor.id]
-        if source_setting and source_setting["mode"]:
-            if possible != {source_setting["mode"]}:
-                involved = [rows[setting["target"]] for setting in (source_setting, winner) if setting]
-                moves = self._decide("tracking", "tracking", involved, (KEEP, REDIRECT)) == REDIRECT
-            else:  # The mode stays the same, so a setting that only the source has carries over.
-                moves = not (winner and winner["mode"])
-            if moves:
-                winner = source_setting
-                tracking = tracking.with_saved(self.survivor.id, source_setting["mode"])
+        own = rows.get(self.survivor.id)
+        others = [(food, row) for food, row in rows.items() if row is not own and row["record"]["mode"]]
+        alike = [row for _, row in others if possible == {row["record"]["mode"]}]
+        winner = self._pick("tracking", own, [(food, row) for food, row in others if row not in alike])
+        if winner is own and alike and not (own and own["record"]["mode"]):
+            winner = alike[0]  # The mode stays the same, so a setting that only another food has carries over.
         if winner:
-            rows[winner["target"]]["proposed"] = self.survivor.id
+            winner["proposed"] = self.survivor.id
+            if winner is not own:
+                tracking = tracking.with_saved(self.survivor.id, winner["record"]["mode"])
         proposed = tracking.with_category(self.survivor.id, self.category).choose(self.survivor.id)["value"]
         return {"source": source_mode, "survivor": survivor_mode, "proposed": proposed,
                 "changed": [side.id for side, mode in ((self.source, source_mode), (self.survivor, survivor_mode))
@@ -240,13 +239,11 @@ class _Merge:
         self._one_value_each("accounting_unit", found, lambda record: record["unit"])
 
     def _one_value_each(self, kind, places, value):
-        """The survivor can hold one value in each place. One that only the source has carries over."""
+        """The survivor can hold one value in each place. One that only another food has carries over."""
         for place, rows in sorted(places.items()):
-            theirs, ours = self.source.nearest(rows), self.survivor.nearest(rows)
-            winner = ours or theirs
-            if theirs and ours and value(theirs["record"]) != value(ours["record"]):
-                if self._decide(f"{kind}:{encode(place)}", kind, [theirs, ours], (KEEP, REDIRECT)) == REDIRECT:
-                    winner = theirs
+            own, *others = (rows[food] for food in self.members if food in rows)
+            winner = self._pick(kind, own, [(encode([row["binding"], *place]), row) for row in others
+                                            if value(row["record"]) != value(own["record"])])
             winner["proposed"] = self.survivor.id
 
     def evidence(self):
@@ -256,7 +253,7 @@ class _Merge:
 
     def balances(self, tracking):
         """Add amounts only where unit, state and basis are equal. Every amount stays in some bucket."""
-        groups = {}
+        groups, forms = {}, {food["id"]: food["form"] for food in self.foods_listed}
         for balance in execute(self.connection, """SELECT * FROM stock_balances WHERE household_id=:h
                 ORDER BY unit,state,basis,food_id""", h=self.household).mappings():
             if balance["food_id"] not in self.members:
@@ -265,7 +262,7 @@ class _Merge:
             self._add("balance", dict(balance), balance["food_id"], self.survivor.id,
                       place={"food_id": balance["food_id"], **place}, version=balance["version"])
             side = self.source if balance["food_id"] in self.source.members else self.survivor
-            form = self.survivor.food["form"] if self.same_form else side.food["form"]
+            form = self.survivor.food["form"] if self.same_form else forms[balance["food_id"]]
             stale = bool(balance["stale"]) or side.id in tracking["changed"]
             groups.setdefault((*place.values(), form), []).append(
                 {"food_id": balance["food_id"], "value": balance["value"], "estimated": bool(balance["estimated"]),
