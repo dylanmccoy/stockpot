@@ -1,10 +1,13 @@
 """E05B: one dinner's quantities, choices and stock through the public API."""
 from fractions import Fraction
 import hashlib
+import itertools
+import random
 
 import pytest
 
 from platform_app.persistence import encode
+from platform_app.stock_check import certainly_missing
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import dish_of, food, installation, meal, platform, recipe, restore_backup  # noqa: F401
 from tests.test_platform_e04b import evidence, preview as plan_preview, reyield, sauce as plain_sauce, use, view as plan_view
@@ -844,3 +847,101 @@ def test_stock_of_another_food_that_would_do_keeps_a_shortage_uncertain(platform
     if oil:
         made = cook(client, "Only butter", butter("100"))
         assert plan(client, [dish_of(made)])["required"] == "short"
+
+
+UNSALTED = "food:unsalted-butter"
+
+
+def span(low, high, *foods):
+    return line(f"{low}-{high} g " + " or ".join(name for name, _ in foods), *(
+        {"food": name, "food_id": food_id, "amount": {"min": low, "max": high, "unit": "g"}} for name, food_id in foods))
+
+
+@pytest.mark.parametrize("turned", [False, True])
+def test_low_ends_that_fit_another_plan_are_not_short(platform, turned):
+    """The plan for the high ends uses both butters. The low ends need only the first."""
+    client = platform.register()
+    count(client, BUTTER, "100")
+    count(client, UNSALTED, "45")
+    dishes = [dish_of(cook(client, "Wide", span("50", "100", ("butter", BUTTER)))), dish_of(cook(client, "Thin", butter("50")))]
+    found = plan(client, dishes[::-1] if turned else dishes)
+    assert (need(found, "butter")["shortfall_min"], found["required"]) == ("0", "uncertain")
+
+
+def test_ranges_that_trade_their_alternatives_are_not_short(platform):
+    """60 + 40 g oil and 80 g butter fit."""
+    client = platform.register()
+    quantity_mode(client, OIL)
+    count(client, BUTTER, "100")
+    count(client, OIL, "100")
+    fats = ("butter", BUTTER), ("olive oil", OIL)
+    made = cook(client, "Fry", span("60", "100", *fats), span("40", "60", *fats), span("80", "100", fats[0]))
+    found = plan(client, [dish_of(made)])
+    assert found["required"] == "uncertain" and {entry["shortfall_min"] for entry in found["needs"]} == {"0"}
+
+
+def test_two_foods_can_cover_one_line_together(platform):
+    client = platform.register()
+    count(client, BUTTER, "60")
+    count(client, UNSALTED, "60")
+    dishes = [dish_of(cook(client, title, butter("100"))) for title in ("One", "Two")]
+    assert plan(client, dishes[:1])["required"] == "uncertain"
+    assert plan(client, dishes)["required"] == "short"
+
+
+def test_doubt_about_one_line_frees_stock_for_another(platform):
+    """Nobody knows about the lard. If it is there, the butter is free for the other dish."""
+    client = platform.register()
+    quantity_mode(client, OIL)
+    count(client, BUTTER, "100")
+    lard = line("100 g butter or lard", choice("butter", BUTTER, "100"), choice("lard", None, "100"))
+    dishes = [dish_of(cook(client, "Pie", lard)), dish_of(cook(client, "Fry", either("100")))]
+    assert plan(client, dishes)["required"] == "uncertain"
+
+
+def test_loose_and_packed_stock_of_one_food_is_plainly_short(platform):
+    client = platform.register()
+    count(client, BUTTER, "60")
+    count(client, BUTTER, "40", basis="250 g pack")
+    found = plan(client, [dish_of(cook(client, title, butter("100"))) for title in ("One", "Two")])
+    total = need(found, "butter")
+    assert (total["shortfall_min"], found["required"], found["search_limited"]) == ("100", "short", False)
+
+
+def test_a_line_left_out_never_limits_the_search(platform):
+    client = platform.register()
+    count(client, BUTTER, "60")
+    count(client, BUTTER, "40", basis="250 g pack")
+    garnish = line("5 g butter (optional)", choice("butter", BUTTER, "5"), optional=True)
+    made = cook(client, "Bake", butter("30"), butter("30"), garnish)
+    found = plan(client, [dish_of(made, selections=picked(made, 2, 0, included=False, inclusion_explicit=True))])
+    assert (found["required"], found["search_limited"]) == ("ready", False)
+
+
+def test_missing_in_the_best_case_means_no_plan_covers_it():
+    """Compares small random dinners with every way to share their stock."""
+    kinds = {"butter": ["butter", "unsalted"], "oil": ["oil"], "unsalted": ["unsalted"]}
+    seen = set()
+    for seed in range(400):
+        draw = random.Random(seed)
+        stock = {name: draw.choice([0, 20, 45, 60, 100, 140]) for name in ("butter", "unsalted", "oil")}
+        items, lines = [], []
+        for _ in range(draw.randint(2, 4)):
+            low = Fraction(draw.choice([20, 40, 50, 80, 100]))
+            wanted = draw.choice([["butter"], ["butter", "oil"], ["oil", "butter"], ["oil"], ["unsalted"]])
+            lines.append((low, wanted))
+            options = [{"choice_id": kind, "food_id": name, "status": "quantity", "need": (low, low * 2),
+                        "uncertain_stock": False, "resources": [
+                            {"key": name, "capacity": Fraction(stock[name]), "factor": Fraction(1)}]}
+                       for kind in wanted for name in kinds[kind]]
+            items.append({"optional": False, "eligible": options, "options": options})
+
+        def fits(picks):
+            # Each set of foods must hold what the lines that can use nothing else need.
+            return all(sum(low for (low, _), kind in zip(lines, picks) if set(kinds[kind]) <= set(held))
+                       <= sum(stock[name] for name in held)
+                       for size in range(4) for held in itertools.combinations(stock, size))
+        covered = any(fits(picks) for picks in itertools.product(*(wanted for _, wanted in lines)))
+        assert any(certainly_missing(items)) is not covered, seed
+        seen.add(covered)
+    assert seen == {True, False}

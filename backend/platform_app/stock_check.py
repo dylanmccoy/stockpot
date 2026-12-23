@@ -278,7 +278,7 @@ def consume(option, remaining, order=None):
 
 
 def penalty(status, fraction):
-    return (0, F(0)) if status in ("sufficient", "available", "always") else (1, fraction if fraction else F(1))
+    return (0, F(0)) if status in ("sufficient", "available", "always", "omitted") else (1, fraction if fraction else F(1))
 
 
 def allocation_order(items, group):
@@ -287,6 +287,25 @@ def allocation_order(items, group):
         return (items[i]["optional"], len(options),
                 min((len(o.get("resources", [])) for o in options), default=0), i)
     return sorted(group, key=constraint)
+
+
+def _splits_matter(options):
+    """Whether some way of splitting balances between lines could beat every order of using them whole.
+
+    It cannot when any two lines draw on nested or separate sets of balances at the same rates.
+    """
+    rates = set()
+    for option in options:
+        found = sorted((r["key"], r["factor"]) for r in option.get("resources", []))
+        rates.add(frozenset((name, factor / found[0][1]) for name, factor in found))
+    kinds = [dict(rate) for rate in rates if rate]
+    for i, one in enumerate(kinds):
+        for other in kinds[i + 1:]:
+            common = one.keys() & other.keys()
+            if len(common) > 0 and (common != one.keys() and common != other.keys()
+                                    or len({one[name] / other[name] for name in common}) > 1):
+                return True
+    return False
 
 
 def allocate(items):
@@ -344,8 +363,9 @@ def allocate(items):
             score, rank, order, remaining = min(possibilities, key=lambda p: p[0])
             greedy[i] = (rank, order)
         best_score, best, visits, limited = score, greedy, 0, False
-        competing = any(len(items[i]["options"]) > 1 or any(len(o.get("resources", [])) > 1
-                         for o in items[i]["options"]) for i in ordered)
+        # The order a balance is used in only matters when two lines draw on overlapping ones.
+        shared_split = len(group) > 1 and _splits_matter([o for i in group for o in items[i]["options"]])
+        competing = shared_split or any(len(items[i]["options"]) > 1 for i in ordered)
         if len(ordered) <= 50 and competing:
             def visit(pos, remaining, score, path):
                 nonlocal best_score, best, visits, limited
@@ -379,9 +399,6 @@ def allocate(items):
             limited = True
         selected.update(best)
         # Permuting whole balances does not exhaust fractional splits across requirements.
-        shared_split = len(group) > 1 and any(
-            len(o.get("resources", [])) > 1 and any(len(users[r["key"]]) > 1 for r in o["resources"])
-            for i in group for o in items[i]["options"])
         unresolved_split = shared_split and (best_score[0] or best_score[2])
         if limited or truncated or unresolved_split:
             incomplete.update(group)
@@ -439,14 +456,53 @@ def _holds_some(option):
                for row in option.get("stock_detail", []))
 
 
-def _doubtful(options, chosen):
-    """Whether another food this line accepts might cover it, so being short of the chosen one is not certain.
+def _at_best(item):
+    """One line as `allocate` sees it when everything in doubt goes the household's way.
 
-    An author's alternative counts whenever nobody can tell. A food that only satisfies the line
-    counts when some is on hand, as most of those are never recorded.
+    Every range is at its low end, a food nobody can compare is enough, and the foods that
+    satisfy one alternative add up. An author's alternative counts whenever nobody can tell. A food
+    that only satisfies it counts when some is on hand, as most of those are never recorded.
     """
-    return any(_might_cover(option) and (option["choice_id"] != chosen["choice_id"] or _holds_some(option))
-               for option in options if option.get("food_id") != chosen.get("food_id"))
+    found = {}
+    for option in item["eligible"] or item["options"]:
+        name = option["choice_id"]
+        known = found.get(name)
+        if known and not penalty(known["status"], None)[0]:
+            continue
+        measured = option["status"] == "quantity"
+        if _might_cover(option) and (known is None or _holds_some(option)) or measured and not option["need"][0]:
+            option = {"status": "available"}
+        elif measured:
+            low = option["need"][0]
+            so_far = known if known and known["status"] == "quantity" else {"need": (low, low), "resources": []}
+            whole = so_far["need"][0]
+            # Each food can state the need in its own unit, so compare them in the first one's.
+            held = [{**r, "factor": r["factor"] * whole / low} for r in option["resources"] if r["capacity"]]
+            option = {"status": "quantity", "need": so_far["need"], "uncertain_stock": False,
+                      "resources": [*so_far["resources"], *held]}
+        elif known and penalty(option["status"], None)[0]:
+            continue
+        found[name] = option
+    return {"optional": item["optional"], "options": list(found.values())}
+
+
+def certainly_missing(items):
+    """The part of each line, from 0 to 1, that is missing even in the household's best case.
+
+    This is a question of its own. The plan shown is chosen for the high end of every range, so
+    what it lacks says nothing about what another plan could cover.
+    """
+    best = [_at_best(item) for item in items]
+    chosen, limited = allocate(best)
+    remaining, missing = {}, [F(0)] * len(items)
+    for i in allocation_order(best, range(len(best))):
+        rank, order = chosen[i]
+        option = best[i]["options"][rank]
+        status, _, _, fraction = evaluate(option, remaining)
+        remaining = consume(option, remaining, order)
+        if i not in limited and status in ("short", "out"):
+            missing[i] = fraction or F(1)
+    return missing
 
 
 def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tracking, food_preferences, reserved):
@@ -518,7 +574,8 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
     chosen, limited = allocate(items)
     # Evaluate in the same constrained order used by the search.
     order = allocation_order(items, range(len(items)))
-    # `least_left` follows the same choices with every range at its low end. What is short there is certainly short.
+    missing = certainly_missing(items)
+    # `least_left` follows the shown choices with every range at its low end.
     remaining, least_left, rows = {}, {}, {}
     for priority, i in enumerate(order):
         item = items[i]
@@ -546,8 +603,11 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
             lowest = {**option, "need": (need[0], need[0])}
             low_short = evaluate(lowest, least_left)[1]
             least_left = consume(lowest, least_left, resource_order)
-        if status in ("short", "out") and (low_short == 0 or _doubtful(item["eligible"], option)):
+            low_short = min(low_short or F(0), need[0] * missing[i])
+        if status == "short" and not low_short or status == "out" and missing[i] < 1:
             status = "unknown"
+        if status != "short" and need:
+            low_short = F(0)
         row = {**item["scope"], "requirement_id": req["id"], "ingredient_id": req["ingredient_id"], "original": req["original"],
                "choice_id": option["choice_id"], "food_id": option.get("food_id"), "food": option["food"],
                "optional": req["optional"], "included": req["included"], "status": status,
@@ -579,6 +639,10 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
     for line in unresolved:
         (optional if line.get("optional") else required).append("unknown")
     required += ["short"] * len(purchases)
+    # The best case can lack another line than the plan shown, and the dinner is short all the same.
+    for item, part in zip(items, missing):
+        if part and item["req"]["included"]:
+            (optional if item["optional"] else required).append("short")
     return choices, {"required": summarize(required), "optional": summarize(optional), "rows": ordered_rows,
                      "suggestions": suggestions, "search_limited": bool(limited)}
 

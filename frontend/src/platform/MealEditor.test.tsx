@@ -1383,6 +1383,7 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
           contributions: [
             { ...shares(["c", "30", "30"])[0], ...open },
             { ...shares(["a", "30", "30"])[0], shortfall_min: "10" },
+            { ...shares(["b", "30"])[0], ...open, shortfall: null },
           ],
         }),
         need({ status: "unknown", shortfall_min: "0", shortfall: null }),
@@ -1447,7 +1448,7 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
     "Covered, going by an estimate",
     "On hand, amount not checked",
     "Running low, amount not checked",
-    "Short 0.03 kg",
+    "Short about 0.03 kg",
     "Stock unknown \u00b7 No food is linked",
   ]);
   expect(rows[8][0]).toBe(
@@ -1456,15 +1457,16 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
   for (const text of [
     /^Uncertain: something the dinner needs is not settled/,
     /Some optional ingredients are missing/,
-    /Too many lines compete/,
+    /Some lines compete for the same stock in more ways than were compared/,
     /links too many recipes, or links them too deeply/,
     /“a good glug” is not read as an ingredient.*dish 1: Steak/,
-    /“crushed” in “2 cloves garlic, crushed” was not read\. The rest of the line is counted/,
+    /“crushed” in “2 cloves garlic, crushed” was not read\. Check this line yourself/,
     /suet: check this substitute yourself.*dish 2: Mash/,
     /“1 bay leaf” is not counted until you confirm/,
     /A linked recipe is not worked out.*dish 3: Sauce/,
     /dish 3: Sauce · 30 g · up to 30 g not covered/,
     /dish 1: Steak · 30 g · 10–30 g not covered/,
+    /dish 2: Mash · 30 g · stock unknown/,
     /salt, to taste \(dish 2: Mash\) · Out/,
     /thyme, to taste \(dish 2: Mash\) · Stock unknown/,
   ])

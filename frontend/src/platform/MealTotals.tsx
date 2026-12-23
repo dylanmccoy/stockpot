@@ -27,6 +27,8 @@ const range = ([low, high]: [string, string], unit: string | null) =>
 
 /** What one line lacks, or nothing when stock covers it. */
 function uncovered(share: Contribution, unit: string | null): string {
+  if (!share.shortfall && /^(unknown|unresolved)$/.test(share.status))
+    return " · stock unknown";
   if (!share.shortfall || share.shortfall === "0") return "";
   const most = amount(share.shortfall, unit);
   if (share.shortfall_min === share.shortfall) return ` · ${most} not covered`;
@@ -52,10 +54,12 @@ function missing(need: Need): string {
       ? `Stock uncertain · up to ${say(told.shortfall)} short`
       : "Stock unknown";
   if (least === "0") return "Short, amount unknown";
-  if (told.shortfall === null) return `Short at least ${say(least)}`;
+  // Stock or a conversion can be an estimate, and so is what it leaves missing.
+  const about = told.estimated ? "about " : "";
+  if (told.shortfall === null) return `Short at least ${about}${say(least)}`;
   return told.shortfall === least
-    ? `Short ${say(least)}`
-    : `Short ${say(least)} to ${say(told.shortfall)}`;
+    ? `Short ${about}${say(least)}`
+    : `Short ${about}${say(least)} to ${say(told.shortfall)}`;
 }
 
 /** The dinner's needs as of one request. Read only: the editor owns the plan. */
@@ -109,7 +113,7 @@ function Worked({
     if (found.code === "unresolved_line")
       return `“${found.text}” is not read as an ingredient, so it is not counted.`;
     if (found.code === "unread_part")
-      return `“${found.fragments?.join("”, “")}” in “${found.text}” was not read. The rest of the line is counted.`;
+      return `“${found.fragments?.join("”, “")}” in “${found.text}” was not read. Check this line yourself.`;
     if (found.code === "unverified_substitute")
       return `${found.text}: check this substitute yourself. Stock cannot confirm it.`;
     if (found.code === "pending_scale")
@@ -138,8 +142,8 @@ function Worked({
       )}
       {plan.search_limited && (
         <p className="meal-flag">
-          Too many lines compete for the same stock to settle who gets it. Those
-          read as uncertain.
+          Some lines compete for the same stock in more ways than were compared.
+          Those not covered read as uncertain.
         </p>
       )}
       {!!plan.warnings.length && (
