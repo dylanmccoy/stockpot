@@ -310,16 +310,20 @@ class Roadmap:
                     )
 
     def _check_register(self) -> None:
-        """Each decision and gap ID has one row, and every ID a ticket cites has one."""
+        """Each decision and gap ID has one row or is retired, and so is every ID a ticket cites."""
         register = self.folder.parent / REGISTER
         text = register.read_text(encoding="utf-8") if register.exists() else ""
         entries = Counter(re.findall(rf"^\| ({ID}-[DG]\d+) \|", text, re.M))
+        listed = re.search(r"^## Retired\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+        retired = set(re.findall(rf"\b{ID}-[DG]\d+\b", listed[1])) if listed else set()
         for entry, count in entries.items():
             if count > 1:
                 self.invalid.append(f"{REGISTER} has {count} rows for {entry}")
+            if entry in retired:
+                self.invalid.append(f"{REGISTER} has a row for {entry}, which is retired")
         for file in self.files.values():
             for entry in dict.fromkeys(re.findall(rf"\b{ID}-[DG]\d+\b", file.text)):
-                if entry not in entries:
+                if entry not in entries and entry not in retired:
                     self.invalid.append(
                         f"{file.name} cites {entry}, which is not in {REGISTER}"
                     )

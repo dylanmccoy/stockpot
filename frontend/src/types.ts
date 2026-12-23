@@ -811,9 +811,24 @@ export interface HostedAIRequest extends LocalAIRequest {
 }
 
 export interface LocalAIProvider {
+  queued?: boolean;
   name: string;
   endpoint: string;
   model: string;
+}
+
+export interface LocalQueueStatus {
+  provider: string;
+  status:
+    | "queued"
+    | "paused"
+    | "running"
+    | "failed"
+    | "cancelled"
+    | "completed"
+    | "stale"
+    | "unknown"
+    | "unavailable";
 }
 
 export interface LocalAIPreview {
