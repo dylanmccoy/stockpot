@@ -9,7 +9,7 @@ import pytest
 from platform_app.persistence import encode
 from platform_app.stock_check import certainly_missing
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import dish_of, food, installation, meal, platform, recipe, restore_backup  # noqa: F401
+from tests.platform_fixtures import dish_of, food, installation, meal, platform, recipe, restore_backup
 from tests.test_platform_e04b import evidence, preview as plan_preview, reyield, sauce as plain_sauce, use, view as plan_view
 from tests.test_platform_e04c import count, prepared_food, quantity_mode
 from tests.test_platform_e05a import edit, everything, purge, put, removal, archive, review, rows, view

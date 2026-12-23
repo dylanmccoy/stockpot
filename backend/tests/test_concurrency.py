@@ -76,7 +76,7 @@ def _build_file_app(
         # Registered after make_engine's own `connect` listener, so this PRAGMA
         # runs last and lowers the 5000 ms default for the test.
         @event.listens_for(engine, "connect")
-        def _lower_busy_timeout(dbapi_conn, record):  # noqa: ANN001
+        def _lower_busy_timeout(dbapi_conn, record):
             del record
             cur = dbapi_conn.cursor()
             cur.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")

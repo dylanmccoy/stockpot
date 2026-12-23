@@ -29,7 +29,8 @@ export default defineConfig({
     minWorkers: 1,
     globals: true,
     setupFiles: ["./src/setupTests.ts"],
-    css: false,
+    // Styles are left out, except for the test that reads them as text.
+    css: { include: /\.css\?raw$/ },
     // A developer's own .env must not change results. Tests that need the flag stub it.
     env: { VITE_ENABLE_REGISTER: "" },
     // Playwright owns `e2e/` — keep its specs out of the Vitest run.

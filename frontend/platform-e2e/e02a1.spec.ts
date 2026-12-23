@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
@@ -166,7 +167,7 @@ for (const screen of [
       page,
       request,
     }) => {
-      const token = await signUp(page, `e02a1_${screen.name}_${Date.now()}`);
+      const token = await signUp(page, `e02a1_${screen.name}_${randomUUID()}`);
       const headers = { Authorization: "Bearer " + token };
       const created = await request.post(apiUrl + "/api/recipes", {
         headers,
@@ -175,7 +176,7 @@ for (const screen of [
       expect(created.status()).toBe(201);
       const recipe = await created.json();
       const press = (locator: Locator) =>
-        screen.touch ? locator.tap() : locator.press("Enter");
+        screen.touch ? locator.tap() : pressEnter(locator);
       const button = (name: string) =>
         page.getByRole("button", { name, exact: true });
       const table = page.getByRole("table");
@@ -351,7 +352,7 @@ test("a plain recipe stays prose and a draft offers a repair", async ({
   page,
   request,
 }) => {
-  const token = await signUp(page, "e02a1_plain_" + Date.now());
+  const token = await signUp(page, "e02a1_plain_" + randomUUID());
   const headers = { Authorization: "Bearer " + token };
   for (const [operation_id, document] of [
     [

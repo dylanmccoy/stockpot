@@ -1,21 +1,23 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { tabToken } from "./fixtures";
+import { pressEnter } from "./keyboard";
 
 test("personal units and household estimate policy survive a phone reload", async ({
   page,
   request,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  // Disabled until personal units load. A key press does not wait for that and would be lost.
+  // Disabled until personal units load.
   const updateMeasurements = page.getByRole("button", {
     name: "Update measurements",
   });
   await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p26_" + Date.now());
+  await page.getByLabel("Username").fill("p26_" + randomUUID());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
@@ -50,33 +52,29 @@ test("personal units and household estimate policy survive a phone reload", asyn
   });
   expect(created.status()).toBe(201);
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Flour preferences" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Flour preferences" }));
   await page.getByLabel("Display units").selectOption("personal");
-  await expect(updateMeasurements).toBeEnabled();
-  await updateMeasurements.press("Enter");
+  await pressEnter(updateMeasurements);
   await page.getByLabel(/Unit for Wheat flour/).selectOption("kg");
-  await page
-    .getByRole("button", { name: "Remember unit for food" })
-    .press("Enter");
+  await pressEnter(
+    page.getByRole("button", { name: "Remember unit for food" }),
+  );
   await expect(page.getByText("Personal food unit saved.")).toBeVisible();
-  await page
-    .getByRole("button", { name: "Household estimate policy" })
-    .press("Enter");
+  await pressEnter(
+    page.getByRole("button", { name: "Household estimate policy" }),
+  );
   await page.getByLabel("Trust estimated deductions").check();
-  await page
-    .getByRole("button", { name: "Save estimate policy" })
-    .press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Save estimate policy" }));
   await expect(page.getByText("Estimate policy saved.")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).press("Enter");
-  await page.getByRole("button", { name: "Flour preferences" }).press("Enter");
+  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await pressEnter(page.getByRole("button", { name: "Flour preferences" }));
   await page.getByLabel("Display units").selectOption("personal");
-  await expect(updateMeasurements).toBeEnabled();
-  await updateMeasurements.press("Enter");
+  await pressEnter(updateMeasurements);
   await expect(page.getByText("1/5 kg", { exact: true })).toBeVisible();
-  await page
-    .getByRole("button", { name: "Household estimate policy" })
-    .press("Enter");
+  await pressEnter(
+    page.getByRole("button", { name: "Household estimate policy" }),
+  );
   await expect(page.getByLabel("Trust estimated deductions")).toBeChecked();
 });

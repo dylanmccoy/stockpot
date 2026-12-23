@@ -116,6 +116,7 @@ test("cancelling downloads nothing", async ({ signedInPage: page }) => {
   await expect(shown(page)).toBeHidden();
   release();
   await (await answered).finished();
+  // eslint-disable-next-line no-restricted-syntax -- Nothing shows that no download starts.
   await page.waitForTimeout(300);
   expect(downloads).toBe(0);
 });

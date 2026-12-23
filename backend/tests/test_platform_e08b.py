@@ -19,7 +19,7 @@ from tests.test_platform_e05a import everything, rows
 from tests.test_platform_e07a import abandon, check, member, opened, step
 from tests.test_platform_e07b import refusal, saved, start as start_timer, write
 from tests.test_platform_e08a1a import action, dish, four_dishes, method, planned as solved, times
-from tests.test_platform_e08a1b import (UNTIMED, URL, cooking, dusk, four, kitchen, planned, put, set_clock,  # noqa: F401
+from tests.test_platform_e08a1b import (UNTIMED, URL, cooking, dusk, four, kitchen, planned, put, set_clock,
                                         shared_sauce, step_only, utc)
 from tests.test_platform_e08a2 import answer, overlaps
 from tests.test_platform_e09b import done, review
@@ -317,7 +317,7 @@ def said(name, **changes):
 
 
 @pytest.fixture
-def dinner(kitchen, dusk):  # noqa: F811
+def dinner(kitchen, dusk):
     """The four dishes with 5 minutes of plating, saved at 17:45 for 18:30, at version 2."""
     client = kitchen.register()
     identity, made = four(client)
@@ -405,7 +405,7 @@ def test_actual_times_are_kept(dinner):
         assert shown["ready_by_at"] == utc("19:30")
 
 
-def test_an_overlap_with_a_running_pan_is_named_and_resolved(kitchen, dusk):  # noqa: F811
+def test_an_overlap_with_a_running_pan_is_named_and_resolved(kitchen, dusk):
     client = kitchen.register()
     pan = {"equipment": "Pan"}
     identity, _ = cooking(client, method(action("boil", "5", "15"), action("fry", "5", after=["boil"], **pan)),
@@ -494,7 +494,7 @@ def test_seconds_make_no_dinner_late(dinner):
     assert dinner.plan(ready_by_at=utc("18:30"))["from_at"] == utc("18:21")
 
 
-def test_kept_plans_move_only_what_must(kitchen, dusk):  # noqa: F811
+def test_kept_plans_move_only_what_must(kitchen, dusk):
     client = kitchen.register()
     identity, _ = cooking(client, method(action("roll", "5")), method(action("chop", "5", "10")), method(action("bake", "0", "60")))
     cook = Cook(client, dusk, identity, plating_minutes="0")
@@ -510,7 +510,7 @@ def test_kept_plans_move_only_what_must(kitchen, dusk):  # noqa: F811
     assert clock_of(shown)[roll] == ("17:50", "17:55") and shown["finish_at"] == utc("18:45")
 
 
-def test_running_tasks_hold_hands_and_tools(kitchen, dusk):  # noqa: F811
+def test_running_tasks_hold_hands_and_tools(kitchen, dusk):
     client = kitchen.register()
     identity, _ = cooking(client, method(action("mix", "5")), method(action("chop", "10")), method(action("fold", "5")))
     cook = Cook(client, dusk, identity, plating_minutes="0")
@@ -533,7 +533,7 @@ def test_running_tasks_hold_hands_and_tools(kitchen, dusk):  # noqa: F811
     assert (shown["finish_at"], shown["conflicts"]) == (utc("18:12"), [])
 
 
-def test_resume_plans_from_now(dinner, dusk):  # noqa: F811
+def test_resume_plans_from_now(dinner, dusk):
     client, other = dinner.client, dinner.client
     set_clock(dusk, "17:00")
     early = dinner.plan(ready_by_at=utc("18:30"))
@@ -557,7 +557,7 @@ def test_resume_plans_from_now(dinner, dusk):  # noqa: F811
     assert shown["late_minutes"] == "15"
 
 
-def test_resume_without_a_schedule_plans_nothing(kitchen):  # noqa: F811
+def test_resume_without_a_schedule_plans_nothing(kitchen):
     client = kitchen.register()
     identity, _ = four(client)
     saved(write(client, identity, "pause", 1), 2)
@@ -568,7 +568,7 @@ def test_resume_without_a_schedule_plans_nothing(kitchen):  # noqa: F811
 # Missing times
 
 
-def fifth(kitchen, dusk, at, **request):  # noqa: F811
+def fifth(kitchen, dusk, at, **request):
     """The dinner with a fifth dish of one task without a time, saved at this time."""
     client = kitchen.register()
     identity, _ = four(client, UNTIMED)
@@ -579,7 +579,7 @@ def fifth(kitchen, dusk, at, **request):  # noqa: F811
 SALAD = "untimed:action:salad"
 
 
-def test_an_undated_plan_shows_only_actual_times(kitchen, dusk):  # noqa: F811
+def test_an_undated_plan_shows_only_actual_times(kitchen, dusk):
     cook = fifth(kitchen, dusk, "17:40", ready_by_at=utc("18:30"))
     assert set(clock_of(cook.shown).values()) == {(None, None)} and cook.shown["latest_start_at"] == utc("17:45")
     shown = cook.do(BOIL, "start", "17:45")
@@ -589,7 +589,7 @@ def test_an_undated_plan_shows_only_actual_times(kitchen, dusk):  # noqa: F811
     assert set(behind(shown).values()) == {None}
 
 
-def test_untimed_tasks_block_until_done(kitchen, dusk):  # noqa: F811
+def test_untimed_tasks_block_until_done(kitchen, dusk):
     cook = fifth(kitchen, dusk, "17:45", ready_by_at=utc("18:30"))
     refused = refusal(cook.send(MASH, "delay", **amounts("10")), "wrong_state")
     assert refused["task_id"] == MASH
@@ -612,7 +612,7 @@ def test_untimed_tasks_block_until_done(kitchen, dusk):  # noqa: F811
     assert clock_of(shown)["b:action:toast"] == ("17:55", "18:00") and shown["finish_at"] == utc("18:00")
 
 
-def test_a_written_step_that_is_done_holds_nothing_up(kitchen, dusk):  # noqa: F811
+def test_a_written_step_that_is_done_holds_nothing_up(kitchen, dusk):
     client = kitchen.register()
     identity, made = cooking(client, method(action("cut", "5"), steps=["temp:admire"]), step_only("Set the table."))
     cook = Cook(client, dusk, identity)
@@ -625,7 +625,7 @@ def test_a_written_step_that_is_done_holds_nothing_up(kitchen, dusk):  # noqa: F
     assert shown["finish_at"] == utc("17:55") and {each["reason"] for each in shown["tasks"]} == {None}
 
 
-def test_a_batch_without_a_step_holds_nothing_up_once_done(kitchen, dusk):  # noqa: F811
+def test_a_batch_without_a_step_holds_nothing_up_once_done(kitchen, dusk):
     client = kitchen.register()
     red = recipe(client, "red", {**method(action("simmer", "10", "20")), "title": "Red", "outputs": [
         {"id": "temp:red", "label": "Red", "yield": {"amount": "400", "unit": "g"}}]})
@@ -638,7 +638,7 @@ def test_a_batch_without_a_step_holds_nothing_up_once_done(kitchen, dusk):  # no
     assert clock_of(shown)["bake:action:fold"] == ("18:00", "18:05") and shown["finish_at"] == utc("18:05")
 
 
-def test_a_latest_start_is_never_too_early(kitchen, dusk):  # noqa: F811
+def test_a_latest_start_is_never_too_early(kitchen, dusk):
     cook = fifth(kitchen, dusk, "17:45")
     assert clock_of(cook.shown)[MASH] == ("18:20", "18:25")
     cook.delay(MASH, "60")
@@ -660,7 +660,7 @@ def test_tasks_done_out_of_order(dinner):
     assert clock_of(shown)[PLATING] == ("18:01", "18:06") and shown["finish_at"] == clock_at(shown, BOIL) == utc("18:41")
 
 
-def test_impossible_actions_are_refused(dinner, kitchen):  # noqa: F811
+def test_impossible_actions_are_refused(dinner, kitchen):
     client = dinner.client
     bare = cook_session(client, [dish_of(dinner.made[0], id="mash")], operation="bare")["id"]
     for what, fields in (("start", {}), ("complete", {}), ("delay", amounts("1")), ("undo", {"action": "start"})):
@@ -688,7 +688,7 @@ def test_impossible_actions_are_refused(dinner, kitchen):  # noqa: F811
         refused(ROAST, what, **fields)
 
 
-def test_a_task_is_named_in_the_path(kitchen, dusk):  # noqa: F811
+def test_a_task_is_named_in_the_path(kitchen, dusk):
     """The ID is percent-encoded already and is encoded once more in the path. A server decodes that once."""
     client = kitchen.register()
     made = recipe(client, "soup", {**method(action("boil", "5")), "title": "Soup"})
@@ -814,7 +814,7 @@ def test_undoing_all_in_any_order_gives_the_saved_plan(dinner, seed):
 
 
 @pytest.mark.parametrize("seed", range(8))
-def test_an_undone_report_leaves_no_trace(kitchen, dusk, seed):  # noqa: F811
+def test_an_undone_report_leaves_no_trace(kitchen, dusk, seed):
     """The plan is the one of a cook who never reported it."""
     pick, clients = random.Random(seed), [kitchen.register(name) for name in ("alice", "bob")]
     cooks = [Cook(client, dusk, four(client)[0], ready_by_at=utc("18:35")) for client in clients]
@@ -844,7 +844,7 @@ def test_an_undo_plans_what_was_not_recorded_by_then(dinner):
     assert SEAR not in clock_of(shown) and clock_of(shown)[ROAST] == PLANNED[ROAST]
 
 
-def test_undoing_a_delay_of_a_task_without_a_time_is_no_error(kitchen, dusk):  # noqa: F811
+def test_undoing_a_delay_of_a_task_without_a_time_is_no_error(kitchen, dusk):
     client = kitchen.register()
     identity, _ = cooking(client, method(action("rest", None, None), action("chop", "10")))
     cook = Cook(client, dusk, identity, mode="start_now")
@@ -857,7 +857,7 @@ def test_undoing_a_delay_of_a_task_without_a_time_is_no_error(kitchen, dusk):  #
     assert clock_of(cook.do(chop, "undo", action="delay")) == before
 
 
-def test_a_task_waits_for_all_before_it_after_an_undo(kitchen, dusk):  # noqa: F811
+def test_a_task_waits_for_all_before_it_after_an_undo(kitchen, dusk):
     client = kitchen.register()
     identity, _ = cooking(client, method(
         action("soak", "0", "20"), action("chop", "10", after=["soak"]), action("simmer", "0", "20", after=["soak", "chop"]),
@@ -891,7 +891,7 @@ def test_a_recorded_dish_leaves_the_plan(dinner):
     assert dinner.progress()[SEAR]["started_at"] == utc("17:45") and shown["finish_at"] == utc("18:30")
 
 
-def test_a_recorded_batch_is_made(kitchen, dusk):  # noqa: F811
+def test_a_recorded_batch_is_made(kitchen, dusk):
     client = kitchen.register()
     session, batch = shared_sauce(client)
     cook = Cook(client, dusk, session["id"], plating_minutes="0")
@@ -905,7 +905,7 @@ def test_a_recorded_batch_is_made(kitchen, dusk):  # noqa: F811
 # What stays apart
 
 
-def test_tasks_checks_and_timers_stay_apart(dinner, dusk):  # noqa: F811
+def test_tasks_checks_and_timers_stay_apart(dinner, dusk):
     client, identity = dinner.client, dinner.identity
     timer = dinner.keep(start_timer(client, identity, dinner.version, "Boil", action={"scope_id": "mash", "action_id": "boil"}))
     timer = dinner.reply["timers"]
@@ -928,7 +928,7 @@ def test_tasks_checks_and_timers_stay_apart(dinner, dusk):  # noqa: F811
     assert before["finish_at"] == utc("18:30") and planned_then["finish_at"] == utc("18:41")
 
 
-def test_guidance_keeps_progress(dinner, kitchen):  # noqa: F811
+def test_guidance_keeps_progress(dinner, kitchen):
     client, identity = dinner.client, dinner.identity
     dinner.keep(check(client, identity, dinner.version, ("mash", "step", step(dinner.made[0]))))
     dinner.do(BOIL, "start")
@@ -957,7 +957,7 @@ def test_progress_is_saved_while_paused_or_self_paced(dinner):
     assert dinner.progress()[BOIL]["completed_at"] == utc("18:20")
 
 
-def test_progress_writes_nothing_else(dinner, kitchen):  # noqa: F811
+def test_progress_writes_nothing_else(dinner, kitchen):
     made = dinner.made[0]
     url = f"/api/recipes/{made['id']}/cooking-plan"
     plan = dinner.client.put(url, json={
@@ -983,7 +983,7 @@ def test_progress_writes_nothing_else(dinner, kitchen):  # noqa: F811
 @pytest.mark.parametrize("fields", [
     amounts(), {"delay_minutes": "10"}, *(amounts(value) for value in ("-1", 5, None, "", "soon", "10081", "1/0", "9" * 33)),
     amounts(active="-1"), amounts(passive="10081"), {**amounts("5"), "extra": 1}])
-def test_invalid_progress_is_refused(dinner, kitchen, fields):  # noqa: F811
+def test_invalid_progress_is_refused(dinner, kitchen, fields):
     before = everything(kitchen)
     response = dinner.send(MASH, "delay", **fields)
     assert (response.status_code, response.json()["detail"]["code"]) == (422, "invalid_request"), response.text
@@ -997,7 +997,7 @@ def test_invalid_progress_is_refused(dinner, kitchen, fields):  # noqa: F811
     assert everything(kitchen) == before
 
 
-def test_minutes_are_added_only_to_recorded_ones(kitchen, dusk):  # noqa: F811
+def test_minutes_are_added_only_to_recorded_ones(kitchen, dusk):
     cook = fifth(kitchen, dusk, "17:45")
     before = everything(kitchen)
     for part in ({"active": "5"}, {"passive": "5"}):
@@ -1005,7 +1005,7 @@ def test_minutes_are_added_only_to_recorded_ones(kitchen, dusk):  # noqa: F811
     assert everything(kitchen) == before
 
 
-def test_a_stale_task_action_changes_nothing(dinner, kitchen):  # noqa: F811
+def test_a_stale_task_action_changes_nothing(dinner, kitchen):
     other = kitchen.login()
     dinner.do(BOIL, "start", "17:50")
     dinner.keep(guide(dinner.client, dinner.identity, dinner.version, "guided"))
@@ -1020,7 +1020,7 @@ def test_a_stale_task_action_changes_nothing(dinner, kitchen):  # noqa: F811
     assert everything(kitchen) == before
 
 
-def test_a_repeated_action_is_applied_once(dinner, kitchen):  # noqa: F811
+def test_a_repeated_action_is_applied_once(dinner, kitchen):
     discard_success(lambda: dinner.send(BOIL, "start", operation="same"))
     first = dinner.read()
     again = saved(dinner.send(BOIL, "start", "18:05", operation="same"), 3)
@@ -1043,7 +1043,7 @@ def test_a_repeated_action_is_applied_once(dinner, kitchen):  # noqa: F811
     assert everything(kitchen) == before
 
 
-def test_task_progress_stays_in_its_household(dinner, kitchen):  # noqa: F811
+def test_task_progress_stays_in_its_household(dinner, kitchen):
     stranger, guest = kitchen.register("bob"), kitchen.client()
     before = everything(kitchen)
     for who, status in ((stranger, 404), (guest, 401)):
@@ -1055,7 +1055,7 @@ def test_task_progress_stays_in_its_household(dinner, kitchen):  # noqa: F811
     dinner.keep(dinner.send(BOIL, "start", client=member(kitchen)))
 
 
-def test_two_devices_send_one_delay(dinner, kitchen):  # noqa: F811
+def test_two_devices_send_one_delay(dinner, kitchen):
     other, engine = kitchen.login(), kitchen.app.state.engine
     replies = race_writes(engine, *(lambda who=who: dinner.send(MASH, "delay", client=who, operation="one", **amounts("10"))
                                     for who in (dinner.client, other)))
@@ -1067,7 +1067,7 @@ def test_two_devices_send_one_delay(dinner, kitchen):  # noqa: F811
     assert sorted(reply.status_code for reply in apart) == [200, 409] and dinner.read()["version"] == 4
 
 
-def test_a_failed_action_keeps_the_earlier_plan(dinner, kitchen):  # noqa: F811
+def test_a_failed_action_keeps_the_earlier_plan(dinner, kitchen):
     before = everything(kitchen)
     with fail_after_write(kitchen.app.state.engine), pytest.raises(Exception, match="fixture failure"):
         dinner.send(BOIL, "start")
@@ -1075,7 +1075,7 @@ def test_a_failed_action_keeps_the_earlier_plan(dinner, kitchen):  # noqa: F811
     dinner.do(BOIL, "start")
 
 
-def test_an_action_that_cannot_be_planned_changes_nothing(dinner, kitchen):  # noqa: F811
+def test_an_action_that_cannot_be_planned_changes_nothing(dinner, kitchen):
     set_clock(dinner.clock, "9999-12-31 18:58")
     dinner.client = kitchen.login()  # The jump ended the first sign-in.
     before = everything(kitchen)
@@ -1085,7 +1085,7 @@ def test_an_action_that_cannot_be_planned_changes_nothing(dinner, kitchen):  # n
 
 
 @pytest.mark.parametrize("state", ["abandoned", "completed"])
-def test_a_closed_cook_session_takes_no_progress(dinner, kitchen, state):  # noqa: F811
+def test_a_closed_cook_session_takes_no_progress(dinner, kitchen, state):
     dinner.do(BOIL, "start")
     session = {"id": dinner.identity}
     if state == "abandoned":
@@ -1100,7 +1100,7 @@ def test_a_closed_cook_session_takes_no_progress(dinner, kitchen, state):  # noq
     assert dinner.progress()[BOIL]["started_at"] == utc("17:45")
 
 
-def test_task_progress_survives_restart_and_restore(tmp_path, dusk):  # noqa: F811
+def test_task_progress_survives_restart_and_restore(tmp_path, dusk):
     path, copy = tmp_path / "platform.sqlite", tmp_path / "restored.sqlite"
     with installation(path, clock=dusk) as instance:
         client = instance.register()

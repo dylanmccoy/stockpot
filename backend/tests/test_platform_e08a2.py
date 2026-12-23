@@ -16,7 +16,7 @@ from tests.test_platform_e05a import everything
 from tests.test_platform_e07a import abandon, check, member, opened, step
 from tests.test_platform_e07b import refusal, saved, start as start_timer, write
 from tests.test_platform_e08a1a import action, dish, four_dishes, method, pair, planned as solved, times
-from tests.test_platform_e08a1b import (URL, cooking, dusk, instant, kitchen, lines, planned, put, set_clock,  # noqa: F401
+from tests.test_platform_e08a1b import (URL, cooking, dusk, instant, kitchen, lines, planned, put, set_clock,
                                         shared_sauce, told, utc)
 from tests.test_platform_e09b import done, review
 

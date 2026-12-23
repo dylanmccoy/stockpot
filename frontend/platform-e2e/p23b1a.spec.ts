@@ -111,6 +111,7 @@ test("cancelling downloads nothing", async ({ signedInPage: page }) => {
   release();
   await (await answered).finished();
   await expect(box(page, /^rep_grouped_bread/)).toBeChecked();
+  // eslint-disable-next-line no-restricted-syntax -- Nothing shows that no download starts.
   await page.waitForTimeout(300);
   expect(downloads).toBe(0);
 });

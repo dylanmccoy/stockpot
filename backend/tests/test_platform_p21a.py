@@ -17,7 +17,7 @@ from tests.fake_queue import FakeQueue
 from tests.test_platform_p01 import register
 from tests.test_platform_p03 import page
 from tests.test_platform_p20 import rows as _rows
-from tests.test_platform_p20 import (  # noqa: F401 - fixtures
+from tests.test_platform_p20 import (
     ANSWER, PAGE, Clock, app, auth, capture, check, client, clock, drain, queue, rows, stage_of, worker, ask, correct,
 )
 

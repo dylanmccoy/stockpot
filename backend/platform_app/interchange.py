@@ -369,7 +369,7 @@ def parse_yaml(content: str) -> Any:
     _check_size(content)
     _scan_yaml_events(content)
     try:
-        data = yaml.load(content, Loader=_StrictYamlLoader)  # noqa: S506 - locked-down SafeLoader subclass
+        data = yaml.load(content, Loader=_StrictYamlLoader)  # A locked-down SafeLoader subclass.
     except InterchangeError:
         raise
     except yaml.YAMLError as exc:

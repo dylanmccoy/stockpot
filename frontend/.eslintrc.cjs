@@ -103,6 +103,26 @@ module.exports = {
         ],
       },
     },
+    {
+      files: ["platform-e2e/**/*.ts"],
+      excludedFiles: ["platform-e2e/keyboard.ts"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          {
+            selector:
+              "CallExpression[callee.property.name='press'][callee.object.property.name!='keyboard'] > Literal[value='Enter']",
+            message:
+              "Use pressEnter from ./keyboard. A key press does not wait for a disabled button and is lost.",
+          },
+          {
+            selector: "CallExpression[callee.property.name='waitForTimeout']",
+            message:
+              "Wait for what the page shows. If time itself is under test, disable this line and say so.",
+          },
+        ],
+      },
+    },
   ],
   ignorePatterns: [
     "dist-platform/",

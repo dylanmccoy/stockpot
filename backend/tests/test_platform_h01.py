@@ -15,10 +15,10 @@ from sqlalchemy import event
 from platform_app import accounts, evaluation_runs
 from platform_app.database import read_transaction
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform  # noqa: F401
+from tests.platform_fixtures import platform
 from tests.test_platform_p07 import Remote, page
 from tests.test_platform_persistence_contract import dump
-from tests.test_platform_write_contract import SAMPLES, Kitchen, installed, signed_up  # noqa: F401
+from tests.test_platform_write_contract import SAMPLES, Kitchen, installed, signed_up
 
 CODE = "7K3MQ9ZT4WXA0BCD"
 CODES = "/api/join-codes"
@@ -192,7 +192,7 @@ PRIVATE = {
 
 
 @pytest.fixture
-def couple(installed):  # noqa: F811
+def couple(installed):
     make(installed.alice, key="couple")
     response = installed.guest.post("/api/register", json={
         "username": "carol", "password": "password123", "join_code": CODE})
@@ -321,8 +321,8 @@ def test_a_cancel_races_a_registration(home):
         code = f"{turn}K3MQ9ZT4WXA0BCD"
         made = make(alice, code, f"make-{turn}")
         ended, added = fixtures.race_writes(
-            home.app.state.engine, lambda: cancel(alice, made["id"], f"cancel-{turn}"),  # noqa: B023
-            lambda: join(home, f"guest-{turn}", code))  # noqa: B023
+            home.app.state.engine, lambda: cancel(alice, made["id"], f"cancel-{turn}"),
+            lambda: join(home, f"guest-{turn}", code))
         if added.status_code == 201:
             assert refused(ended, 409, "already_closed")["state"] == "used"
         else:
@@ -727,7 +727,7 @@ def commits(engine):
 
 
 @pytest.mark.parametrize("route", SAMPLES)
-def test_every_write_answers_busy_and_saves_nothing(installed, route):  # noqa: F811
+def test_every_write_answers_busy_and_saves_nothing(installed, route):
     """Then the same request, sent again, commits once. More than one commit could save only a part."""
     values, body, _ = SAMPLES[route](Kitchen(installed.alice, installed.remote))
     method, path = route.split(" ")
@@ -805,7 +805,7 @@ def _bundle(k):
 
 
 @pytest.mark.parametrize("build", [_exchange_answer, _check_cancel, _review_cancel, _meal_review_cancel, _picture, _bundle])
-def test_a_write_without_an_operation_id_answers_busy(installed, build):  # noqa: F811
+def test_a_write_without_an_operation_id_answers_busy(installed, build):
     method, url, sent = build(Kitchen(installed.alice, installed.remote))
     engine = installed.app.state.engine
     before = installed.dump()
@@ -881,7 +881,7 @@ def test_a_busy_read_never_claims_a_save(home, monkeypatch):
     assert "could not be loaded" in refused(response, 503, "busy")["message"]
 
 
-def test_a_read_after_a_save_never_says_that_nothing_was_saved(installed):  # noqa: F811
+def test_a_read_after_a_save_never_says_that_nothing_was_saved(installed):
     """A conversion is read again once it is saved. Another connection takes the file in between."""
     route = "POST /api/recipes/{recipe_id}/engineering-conversions"
     values, body, _ = SAMPLES[route](Kitchen(installed.alice, installed.remote))

@@ -284,7 +284,7 @@ def batch_inputs(batch, planned):
     for requirement in planned["requirements"]:
         pending = requirement["id"] in batch.pending
         # Under "normal" the steps set the amount if they hold the line. A line they fix arrives as "fixed".
-        mode, recipe_scaling = requirement["selection"]["scale_mode"], held[requirement["id"]]
+        mode = requirement["selection"]["scale_mode"]
         fixed = held_scale(lines.get(requirement["ingredient_id"], [])) == "fixed"
         shown = {name: requirement[name] for name in ("amount", "display", "estimated", "scale_factor")}
         result.append({
@@ -292,8 +292,8 @@ def batch_inputs(batch, planned):
             "original": requirement["original"], "food": requirement["food"],
             "food_id": requirement["choice"].get("food_id"), "included": requirement["included"],
             "optional": requirement["optional"], "selection": requirement["selection"],
-            "recipe_scaling": recipe_scaling,
-            "set_by_recipe": recipe_scaling if mode == "normal" else fixed and mode == "fixed",
+            "recipe_scaling": requirement["recipe_scaling"],
+            "set_by_recipe": held[requirement["id"]] if mode == "normal" else fixed and mode == "fixed",
             "pending": "custom_scale" if pending else None,
             "proposed": shown if pending else None,
             **({name: None for name in shown} if pending else shown)})

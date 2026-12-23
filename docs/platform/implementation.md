@@ -318,7 +318,7 @@ Start in the screen that shows the feature, such as
 [api.ts](../../frontend/src/platform/api.ts) `request<T>("/recipes")` for
 JSON. It adds `/api` and the session token. Match the route's wire types,
 handle `RequestError`, and use the existing sign-out path on 401.
-Keep a component's styles in a `.css` file beside it, shared ones in `platform.css`, and follow the [interaction contract](spec.md#interaction-contract).
+Keep a component's styles in a `.css` file beside it and shared ones in `platform.css`. [A test](../../frontend/src/platform/styles.test.ts) refuses a class borrowed from another component's file. Follow the [interaction contract](spec.md#interaction-contract).
 
 Retain the payload and operation ID across a lost response. Give a changed
 submission a new ID. Preserve edits on conflict, distinguish failed refresh

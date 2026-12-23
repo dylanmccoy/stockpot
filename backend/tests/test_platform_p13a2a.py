@@ -12,7 +12,7 @@ from platform_app import food_redirects, merge_preview
 from platform_app.database import read_transaction
 from platform_app.preference_subjects import subject_key
 from tests.food_references import LOOKUP
-from tests.platform_fixtures import (cook_session, dish_of, installation, meal, measurement, platform,  # noqa: F401
+from tests.platform_fixtures import (cook_session, dish_of, installation, meal, measurement, platform,
                                      previewed, recipe, redirect, restore_backup)
 from tests.test_platform_e04b import use
 from tests.test_platform_e07a import member
