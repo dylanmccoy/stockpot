@@ -246,7 +246,7 @@ owner_work.HANDLERS[OWNER] = owner_work.Handler(
 
 # --- Decisions ------------------------------------------------------------------
 
-def _run_row(connection, actor, run_id):
+def run_row(connection, actor, run_id):
     row = one(connection, "SELECT * FROM evaluation_runs WHERE id = :id AND household_id = :household",
               id=run_id, household=actor["household_id"])
     if not row:
@@ -255,7 +255,7 @@ def _run_row(connection, actor, run_id):
 
 
 def cancel(connection, actor, run_id):
-    row = _run_row(connection, actor, run_id)
+    row = run_row(connection, actor, run_id)
     if row["kind"] != "queued" or row["state"] not in ("pending", "running"):
         raise HTTPException(409, {"message": "This run has already ended" if row["kind"] == "queued"
                                   else "Only a live run can be cancelled", "state": row["state"]})
@@ -267,7 +267,7 @@ def cancel(connection, actor, run_id):
 
 def _uncertain_job(connection, actor, run_id, attempt_id):
     """The job of an attempt that waits for someone to say whether its request arrived."""
-    run = _run_row(connection, actor, run_id)
+    run = run_row(connection, actor, run_id)
     attempt = one(connection, "SELECT * FROM evaluation_attempts WHERE id = :id AND run_id = :run",
                   id=attempt_id, run=run_id)
     if not attempt:
@@ -432,6 +432,30 @@ def passes(connection, run_id, repetitions):
             })
         ordered.append(cases)
     return ordered
+
+
+def evidence(connection, row):
+    """What a finished run can prove about its model. Holds the expected recipes, so no reply may return it whole."""
+    settings, attempts = json.loads(row["settings"]), _attempts(connection, row["id"])
+    executions = {attempt["id"]: _execution(attempt) for attempt in attempts}
+    cases = []
+    for case in execute(connection, "SELECT * FROM evaluation_cases WHERE run_id = :run ORDER BY rowid",
+                        run=row["id"]).mappings():
+        frozen = json.loads(case["frozen"])
+        cases.append({"id": case["case_id"], "blocked": case["blocked"],
+                      **{name: frozen[name] for name in ("split", "source_family", "expected")}})
+    return {
+        "requested_model": settings.get("model"), "identity": identity(settings, attempts), "cases": cases,
+        "attempts": [{
+            **{name: attempt[name] for name in ("id", "case_id", "repetition", "state", "error_code")},
+            "sent": attempt["job_id"] is not None, "saved": attempt["source_id"] is not None,
+            "calls": attempt["calls"] or 0, "completed": attempt["job_state"] == "complete",
+            "result": json.loads(attempt["result"]) if attempt["result"] else None,
+            "runtime_build": executions[attempt["id"]].get("runtime_build"),
+            "active_seconds": executions[attempt["id"]].get("compute_seconds"),
+            "queue_seconds": executions[attempt["id"]].get("queue_seconds"),
+        } for attempt in attempts],
+    }
 
 
 def view(connection, row):

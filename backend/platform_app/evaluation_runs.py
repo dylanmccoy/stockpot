@@ -314,7 +314,7 @@ def _case_side(case):
                for name, total in METRICS.items()}}
 
 
-def _split_side(report, split):
+def split_side(report, split):
     """Counts are pooled over the split's cases. The value is the scorer's mean per case."""
     sides = [_case_side(case) for case in report["cases"] if case["split"] == split]
     return {name: _metric(report["splits"][split][name], sum(side[name]["total"] for side in sides),
@@ -375,7 +375,7 @@ def compare(connection, prior, current):
                    "deterministic": all(result["deterministic"] for result in results)},
         "cases": [case_change(case_id) for case_id in
                   dict.fromkeys(case["id"] for report in (pairs[0][1], pairs[0][0]) for case in report["cases"])],
-        "splits": {split: {"prior": _split_side(pairs[0][0], split), "current": _split_side(pairs[0][1], split)}
+        "splits": {split: {"prior": split_side(pairs[0][0], split), "current": split_side(pairs[0][1], split)}
                    for split in evaluation.ALLOWED_SPLITS},
         "passes_compared": len(pairs),
         "provenance": {"prior": _provenance(prior), "current": _provenance(current)},

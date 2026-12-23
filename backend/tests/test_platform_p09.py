@@ -262,12 +262,12 @@ def test_block_network_prevents_outbound_sockets():
 
 
 def test_mixed_numbers_unsealed_missing_file_and_cross_split_leakage(tmp_path):
-    from platform_app.evaluation import _extract_numbers
+    from platform_app.evaluation import extract_numbers
 
     # Mixed numbers agree across plain, Unicode fraction, and decimal spellings
-    assert _extract_numbers("1 1/2 cups flour") == ["3/2"]
-    assert _extract_numbers("1½ cups flour") == ["3/2"]
-    assert _extract_numbers("1.5 cups flour") == ["3/2"]
+    assert extract_numbers("1 1/2 cups flour") == ["3/2"]
+    assert extract_numbers("1½ cups flour") == ["3/2"]
+    assert extract_numbers("1.5 cups flour") == ["3/2"]
 
     digest = _copy_fixture(tmp_path, "rep_jsonld_soup.html")
     # Unsealed held_out fixture is never opened even when missing from disk

@@ -80,7 +80,7 @@ def _normalize_text(value: str) -> str:
     return _WS_RE.sub(" ", _expand_unicode_fractions(value).casefold().strip())
 
 
-def _extract_numbers(value: str) -> list[str]:
+def extract_numbers(value: str) -> list[str]:
     text = _expand_unicode_fractions(value)
     normalized: list[str] = []
     for match in _NUMBER_RE.finditer(text):
@@ -440,8 +440,8 @@ def score_case(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, An
         ("steps", exp_steps, act_steps, step_pairs),
     ):
         for i, j in pairs:
-            e_nums = _extract_numbers(exp_list[i]["text"])
-            a_nums = _extract_numbers(act_list[j]["text"])
+            e_nums = extract_numbers(exp_list[i]["text"])
+            a_nums = extract_numbers(act_list[j]["text"])
             if e_nums != a_nums:
                 wrong_numbers.append(
                     {
