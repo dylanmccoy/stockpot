@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `7091724`, **55 of 90 tickets merged**. None is in progress, 29 tickets are planned and six are deferred. **[P23B1a](P23B1a.md), [P23B4](P23B4.md), [E03B2](E03B2.md) and [E05B](E05B.md) are ready.**
+At `origin/main` `469f6e6`, **56 of 90 tickets merged**. None is in progress, 28 tickets are planned and six are deferred. **[P23B1a](P23B1a.md), [E03B2](E03B2.md) and [E05B](E05B.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -108,7 +108,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P23B1b — Validate and import evaluation bundles](P23B1b.md) | P23B1a | Planned |
 | [P23B2 — Curate and replay challenge sets](P23B2.md) | P23B1b, P22B | Planned |
 | [P23B3 — Export reviewed training examples](P23B3.md) | P23B1a | Planned |
-| [P23B4 — Report advisory model qualification](P23B4.md) | P23A2 | Planned |
+| [P23B4 — Report advisory model qualification](P23B4.md) | P23A2 | Merged · #296 · `469f6e6` |
 
 ## Personalization and additional interfaces
 
