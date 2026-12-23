@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RequestError, type Document, type Recipe } from "./api";
+import type { Document, Recipe } from "./api";
 import {
   readPrivateDraft,
   removePrivateDraft,
@@ -27,7 +27,7 @@ import {
   readableFraction,
   readableText,
 } from "./readableAmount";
-import { usePanelRequest } from "./usePanelRequest";
+import { usePanelRequest, whyRefused } from "./usePanelRequest";
 
 function mergeSelection(
   base: Selection,
@@ -292,13 +292,9 @@ export function CookPlanPanel({
       try {
         await action();
       } catch (e) {
-        // A 409 that names paths means a linked recipe moved. The plan itself is still current.
-        if (
-          e instanceof RequestError &&
-          e.status === 409 &&
-          !(e.detail as { paths?: unknown } | undefined)?.paths
-        )
-          setStale(true);
+        // When a linked recipe moved, the plan itself is still current.
+        const why = whyRefused(e);
+        if (why?.stale && why.code !== "linked_recipe_changed") setStale(true);
         throw e;
       }
     });

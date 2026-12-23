@@ -412,6 +412,7 @@ test.each(["Keep my text", "Use the saved text"])(
             status: 409,
             body: {
               detail: {
+                code: "transcript_changed",
                 message: "This transcript changed elsewhere.",
                 version: latest.version,
               },
@@ -461,6 +462,7 @@ test("a draft approved elsewhere keeps unsaved text apart from the approved text
         status: 409,
         body: {
           detail: {
+            code: "blocked",
             message: "This transcript was approved. Edit the recipe instead.",
             version: 2,
           },
@@ -479,7 +481,7 @@ test("a draft approved elsewhere keeps unsaved text apart from the approved text
     }
     expect(
       await screen.findByRole("group", { name: "Text changed elsewhere" }),
-    ).toBeVisible();
+    ).toHaveTextContent("Another device approved this text as version 2.");
     expect(await box()).toHaveValue("Pancakes mine");
     expect(screen.getByText("Your unsaved text")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Keep my text" })).toBeNull();

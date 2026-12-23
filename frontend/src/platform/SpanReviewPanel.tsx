@@ -3,7 +3,7 @@ import type { Job, Line, Recipe } from "./api";
 import { sliceCodePoints } from "./codePoints";
 import type { Amount } from "./IngredientReview";
 import type { Convention, EvidenceInput } from "./measurementApi";
-import { isFinal, refusedDetail, usePanelRequest } from "./usePanelRequest";
+import { isFinal, usePanelRequest, whyRefused } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 import "./SpanReviewPanel.css";
 
@@ -211,15 +211,15 @@ export function SpanReviewPanel({
       try {
         await action();
       } catch (e) {
-        const detail = refusedDetail(e);
-        if (detail?.current_revision || detail?.applied_revision)
+        const why = whyRefused(e);
+        if (why?.code === "recipe_changed" || why?.applied_revision)
           setMoved(true);
         // Closed somewhere else. Its parts and ticks stay on screen, with nothing left to do to it.
-        const state = detail?.state as SpanReview["state"] | undefined;
+        const state = why?.state;
         if (state) setView((shown) => shown && { ...shown, state });
-        if (!detail?.proposal_id) throw e;
+        if (!why?.proposal_id) throw e;
         const existing = await read<SpanReview>(
-          "/food-proposals/" + detail.proposal_id,
+          "/food-proposals/" + why.proposal_id,
         );
         if (existing) setView(existing);
       }

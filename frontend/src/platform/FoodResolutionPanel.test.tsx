@@ -841,6 +841,7 @@ test("a recipe saved elsewhere keeps the selection through polling", async () =>
     [APPROVE]: () => {
       current = { ...live, stale: true };
       return refuse(409, {
+        code: "recipe_changed",
         message: "This recipe changed.",
         current_revision: "w",
       });
@@ -875,6 +876,7 @@ test("a failed reload after a refusal does not claim a save", async () => {
   const { user } = await open(proposal(), {
     [APPROVE]: () => {
       return refuse(409, {
+        code: "recipe_changed",
         message: "This recipe changed.",
         current_revision: "w",
       });
@@ -902,6 +904,7 @@ test("a comparison cancelled elsewhere gives way to a new one", async () => {
   const { user } = await open(proposal(), {
     [APPROVE]: () => {
       return refuse(409, {
+        code: "already_closed",
         message: "This comparison is already cancelled.",
         state: "cancelled",
         applied_revision: null,
@@ -1013,7 +1016,9 @@ test("a comparison closed elsewhere offers the latest recipe", async () => {
   const { user } = await open(proposal(), {
     [APPROVE]: () => {
       return refuse(409, {
+        code: "already_closed",
         message: "This comparison is already approved.",
+        state: "approved",
         applied_revision: "w",
       });
     },

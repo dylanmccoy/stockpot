@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Document } from "./api";
 import type { Conflict, Conversion } from "./ConversionReview";
 import { actionText } from "./conversionText";
-import { refusedDetail, usePanelRequest } from "./usePanelRequest";
+import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./ConversionTransfer.css";
 
 type Comparison = {
@@ -85,10 +85,10 @@ export function ConversionTransfer({
       try {
         await action();
       } catch (e) {
-        const detail = refusedDetail(e);
-        if (detail?.version || detail?.current_revision) setShown(null);
-        if (!detail?.current_revision) throw e;
-        setTarget(detail.current_revision);
+        const why = whyRefused(e);
+        if (why?.stale) setShown(null);
+        if (!why?.current_revision) throw e;
+        setTarget(why.current_revision);
         throw new Error(
           "The recipe changed again. Compare with the newest revision.",
         );

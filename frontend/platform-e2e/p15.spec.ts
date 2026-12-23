@@ -110,4 +110,27 @@ test("personal cooking choices scale and reopen without changing the recipe", as
     headers,
   });
   expect((await unchanged.json()).revision_id).toBe(original.revision_id);
+
+  // Archived on another device: the plan gives the reason and stays usable.
+  const archived = await request.post(
+    apiUrl + "/api/recipes/" + original.id + "/archive",
+    {
+      headers,
+      data: {
+        operation_id: "p15-archive",
+        base_revision: original.revision_id,
+      },
+    },
+  );
+  expect(archived.ok()).toBe(true);
+  for (const name of ["Preview plan", "Save cooking plan"]) {
+    await pressEnter(page.getByRole("button", { name }));
+    await expect(page.getByRole("alert")).toContainText("Unarchive");
+    await expect(
+      page.getByRole("region", { name: "Plan conflict" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Save cooking plan" }),
+    ).toBeEnabled();
+  }
 });

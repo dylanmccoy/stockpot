@@ -41,7 +41,7 @@ test("a stale review keeps edits and offers the latest revision", async () => {
       draft_id: "two",
       document: { ...draft.document, title: "Other soup" },
     }),
-    [SAVE]: refuse(409, "Conflict"),
+    [SAVE]: refuse(409, { code: "import_changed", message: "Conflict" }),
   });
   const user = userEvent.setup();
   renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
@@ -131,7 +131,7 @@ test("grouped import conflict merge clears removed groups and trims duplicate te
   const calls = serve({
     [LOAD]: inTurn(draft, { ...draft, draft_id: "two", document: latestDoc }),
     [SAVE]: inTurn(
-      refuse(409, "Conflict"),
+      refuse(409, { code: "import_changed", message: "Conflict" }),
       ({ document }: { document: unknown }) => ({
         ...draft,
         draft_id: "three",
@@ -249,7 +249,10 @@ test("keeping edits takes an output food the reader never changed from the lates
       { ...review, document: jar("food:garlic") },
       { ...review, draft_id: "two", document: jar("food:onion") },
     ),
-    [SAVE]: inTurn(refuse(409, "Conflict"), { ...review, draft_id: "three" }),
+    [SAVE]: inTurn(
+      refuse(409, { code: "import_changed", message: "Conflict" }),
+      { ...review, draft_id: "three" },
+    ),
   });
   const user = userEvent.setup();
   renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);

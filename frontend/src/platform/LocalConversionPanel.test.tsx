@@ -862,6 +862,7 @@ test("keeping my edits twice still names the version they started from", async (
       behind = false;
       server = { ...applied, version: 3 };
       return refuse(409, {
+        code: "engineering_conversion_changed",
         message: "This draft changed elsewhere.",
         version: 3,
       });
@@ -921,6 +922,7 @@ test("unsaved edits stay when a save finds the review closed on another device",
     }),
     "PATCH /engineering-conversions/c": () => {
       return refuse(409, {
+        code: "engineering_conversion_changed",
         message: "This draft changed elsewhere.",
         version: 2,
       });
@@ -1059,6 +1061,25 @@ test("a request another tab already sent is shown with its cancel button", async
   expect(screen.getByRole("alert")).toHaveTextContent(
     "A request is already running.",
   );
+});
+
+test("a recipe archived elsewhere stops further requests", async () => {
+  const reason = "Unarchive the recipe before converting it.";
+  serve({
+    ...opening(conversion),
+    "GET /engineering-conversions/c": () => ({
+      ...conversion,
+      local: { ...local, can_generate: false, reason },
+    }),
+    "POST /engineering-conversions/c/generate": () =>
+      refuse(409, { code: "recipe_archived", message: reason }),
+  });
+  const user = userEvent.setup();
+  show();
+  await panel();
+  await user.click(ask());
+  await waitFor(() => expect(ask()).toBeDisabled());
+  expect(screen.getByRole("alert")).toHaveTextContent(reason);
 });
 
 test("a generated amount disagreement shows the draft's own amounts", async () => {

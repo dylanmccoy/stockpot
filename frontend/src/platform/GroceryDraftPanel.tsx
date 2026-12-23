@@ -4,10 +4,9 @@ import {
   removePrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
-import { RequestError } from "./api";
 import { mergeValue, type DraftConflict } from "./draftMerge";
 import { exact, readable } from "./readableAmount";
-import { usePanelRequest } from "./usePanelRequest";
+import { usePanelRequest, whyRefused } from "./usePanelRequest";
 
 export type GroceryLine = {
   id: string;
@@ -151,7 +150,7 @@ export function GroceryDraftPanel({
       try {
         await action();
       } catch (e) {
-        if (e instanceof RequestError && e.status === 409) setStale(true);
+        if (whyRefused(e)?.stale) setStale(true);
         throw e;
       }
     });

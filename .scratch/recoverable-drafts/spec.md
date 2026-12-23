@@ -84,7 +84,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 
 **Refusals**
 
-- What a 409 means stays with the screen. `save` rethrows it, and the screen calls `review`.
+- What to do about a refusal stays with the screen. `save` rethrows it, and the screen calls `review` when `whyRefused` says it is `stale`.
 
 ## Left out
 

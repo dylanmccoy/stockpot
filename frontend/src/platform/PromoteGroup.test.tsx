@@ -429,3 +429,21 @@ test("new groups that saving merges are selected once", async () => {
   await screen.findByRole("region", { name: "References to repair" });
   expect(sent[0].body.instruction_group_ids).toEqual(["s-sauce"]);
 });
+
+test("an archived recipe is not offered as a newer revision", async () => {
+  const user = userEvent.setup();
+  panel();
+  await choose(user);
+  request.mockRejectedValue(
+    new RequestError("Unarchive the recipe before editing", 409, {
+      code: "recipe_archived",
+    }),
+  );
+  await user.click(button("Preview promotion"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Unarchive the recipe before editing",
+  );
+  expect(
+    screen.queryByRole("button", { name: "Load the latest revision" }),
+  ).toBeNull();
+});

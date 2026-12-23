@@ -32,7 +32,7 @@ import { RecipeLibrary, type LibraryPanel } from "./RecipeLibrary";
 import { RecipePage } from "./RecipePage";
 import { SignIn, type SignInInput } from "./SignIn";
 import { StockPanel } from "./StockPanel";
-import { SignOutContext } from "./usePanelRequest";
+import { SignOutContext, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft, type DraftKind } from "./useRecoverableDraft";
 
 /** What fills the page. "recipes" is the library, the open recipe or its editor. */
@@ -251,7 +251,7 @@ export function App() {
     try {
       outcome = await draft.save();
     } catch (error) {
-      if (current && error instanceof RequestError && error.status === 409) {
+      if (current && whyRefused(error)?.stale) {
         draft.review(await request<Recipe>("/recipes/" + current.id));
       }
       throw error;

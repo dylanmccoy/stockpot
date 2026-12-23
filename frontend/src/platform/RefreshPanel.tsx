@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RequestError, type Recipe } from "./api";
+import type { Recipe } from "./api";
 import { RegenerateStage, type Regenerated } from "./RegenerateStage";
-import { errorText, usePanelRequest } from "./usePanelRequest";
+import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./RefreshPanel.css";
 
 type Status = "unchanged" | "household" | "same" | "incoming" | "conflict";
@@ -265,7 +265,13 @@ export function RefreshPanel({
         );
         onChange(result.recipe);
       } catch (e) {
-        if (e instanceof RequestError && e.status === 409)
+        const why = whyRefused(e);
+        // A closed or blocked proposal reads differently once reloaded, too.
+        if (
+          why?.stale ||
+          why?.code === "already_closed" ||
+          why?.code === "blocked"
+        )
           await load()
             .then(adoptBoth)
             .catch(() => undefined);
