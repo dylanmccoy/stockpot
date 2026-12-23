@@ -35,10 +35,11 @@ BACKEND = Path(__file__).resolve().parents[1]
 # The registered datasets. All of them are synthetic fixtures. Imported cases are in `evaluation_namespaces`.
 MANIFESTS = {"p09": BACKEND / "tests/fixtures/p09/manifest.json"}
 TIME_LIMIT, GRACE, MAX_REPORT = 60.0, 15.0, 5_000_000
-# The most address space a child can take. A case within every import limit can ask for far more.
+# A child seen holding more memory than this is stopped. A case within every import limit can need far more.
 MEMORY_LIMIT = 1024 ** 3
-ADDRESS_LIMIT = 4 * MEMORY_LIMIT
 WATCH_EVERY = 0.05
+# The most address space a child can reserve, whether or not anyone watches it.
+ADDRESS_LIMIT = 4 * MEMORY_LIMIT
 LIST_LIMIT = 50
 ACTION = "evaluation.run"
 # The child gets no database path, registration code or queue setting.
@@ -154,7 +155,8 @@ def _watch(child):
     """Wait for the child. Return its exit code, or None as soon as it has used too much memory.
 
     A limit that makes its allocations fail would not do. The HTML readers swallow such a failure and
-    carry on, so the run would score a page as empty that they had only read in part.
+    carry on, so the run would score a page as empty that they had only read in part. A child that ends
+    between two looks keeps its report, because nothing was refused to it.
     """
     deadline = time.monotonic() + TIME_LIMIT
     while True:

@@ -726,6 +726,19 @@ def test_a_full_disk_starts_no_run(platform, folders, monkeypatch):
     assert again.status_code == 201 and again.json() == started.json()
 
 
+def test_unreadable_imported_cases_start_no_run(platform, monkeypatch):
+    alice = platform.register()
+    name = publish(alice).json()["namespace_id"]
+
+    def unreadable(_path):
+        raise ValueError("fixture hash does not match")
+
+    monkeypatch.setattr(evaluation_runs.evaluation, "load_manifest", unreadable)
+    response = alice.post(RUNS, json={"operation_id": "run", "manifest_id": name, "baseline": "platform_cards"})
+    assert (response.status_code, response.json()["detail"]["message"]) == (503, "The imported cases cannot be read")
+    assert alice.get(RUNS).json()["runs"] == []
+
+
 def test_live_runs_refuse_a_namespace(tmp_path):
     with fixtures.installation(tmp_path / "platform.sqlite", Provider("http://127.0.0.1:9")) as instance:
         alice = instance.register()
