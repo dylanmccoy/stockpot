@@ -94,6 +94,32 @@ test("guidance and task actions by keyboard", async ({ page }) => {
   expect(await now()).toMatchObject({ id, guidance: "self_paced" });
 });
 
+test("a running task past its planned end says so on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  await register(page);
+  await cook(page, meal);
+  await open(page, "Rice");
+  await guided(page).click();
+  await plan(page).getByText("Plan the times").click();
+  await button(page, "Save schedule").click();
+  await button(page, `Start Boil, ${RICE}`).click();
+  await expect(task(page, "Boil · ")).toContainText("Running");
+  await expect(plan(page)).not.toContainText("Overdue.");
+  // The boil takes 35 minutes. Only this device's clock moves, and nothing is sent.
+  await page.clock.fastForward("38:00");
+  await expect(task(page, "Boil · ")).toContainText(
+    /Overdue\. It should have ended \d+ minutes ago\./,
+  );
+  await fits(page);
+  await page.screenshot({ path: "shots/e08b/overdue.png", fullPage: true });
+  await button(page, `Done Boil, ${RICE}`).click();
+  await expect(task(page, "Boil · ")).toContainText("Done");
+  await expect(plan(page)).not.toContainText("Overdue.");
+});
+
 test("a reload keeps progress and signing out clears it", async ({ page }) => {
   await register(page);
   await cook(page, meal);

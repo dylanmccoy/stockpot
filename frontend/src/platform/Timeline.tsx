@@ -14,6 +14,7 @@ import { Equipment, useEquipmentAnswers } from "./Equipment";
 import { ScheduleForm } from "./ScheduleForm";
 import {
   duration,
+  LateFinish,
   LateStart,
   Reported,
   TaskActions,
@@ -309,10 +310,13 @@ export function Timeline({
         {guided &&
           !paused &&
           !done(task.scope_id) &&
-          !task.started_at &&
           !task.completed_at &&
-          task.start_at &&
-          !task.reason && <LateStart at={task.start_at} offset={offset} />}
+          !task.reason &&
+          (task.started_at ? (
+            <LateFinish task={task} offset={offset} />
+          ) : (
+            task.start_at && <LateStart at={task.start_at} offset={offset} />
+          ))}
         <Work task={task} time={time} />
         <Reported said={reported.get(task.id)} />
         {later(task.behind_minutes) && (
