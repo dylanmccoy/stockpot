@@ -1,4 +1,5 @@
 """P10 reviewed interpretations, identity, and HTTP boundaries."""
+from fractions import Fraction
 import json
 from pathlib import Path
 
@@ -175,3 +176,66 @@ def test_an_alternative_with_its_own_amount_does_not_take_the_first(line):
 def test_an_alternative_of_the_same_kind_takes_the_amount(line):
     first, second = interpret(line).requirements[0].choices
     assert first.amount == second.amount and first.amount.kind == "measured"
+
+
+def amounts(line):
+    result = interpret(line)
+    assert result.source_text == line
+    choices = [choice for requirement in result.requirements for choice in requirement.choices]
+    return [(choice.amount.value or f"{choice.amount.min}-{choice.amount.max}", choice.amount.unit, choice.food)
+            for choice in choices], result.unresolved
+
+
+@pytest.mark.parametrize("glyph,value", [
+    ("½", "1/2"), ("⅓", "1/3"), ("⅔", "2/3"), ("¼", "1/4"), ("¾", "3/4"), ("⅕", "1/5"), ("⅖", "2/5"), ("⅗", "3/5"), ("⅘", "4/5"),
+    ("⅙", "1/6"), ("⅚", "5/6"), ("⅐", "1/7"), ("⅛", "1/8"), ("⅜", "3/8"), ("⅝", "5/8"), ("⅞", "7/8"), ("⅑", "1/9"), ("⅒", "1/10"),
+])
+def test_every_fraction_character_is_read(glyph, value):
+    assert amounts(f"{glyph} cup flour") == ([(value, "cup", "flour")], [])
+    assert amounts(f"2{glyph} cups flour") == ([(str(2 + Fraction(value)), "cup", "flour")], [])
+
+
+@pytest.mark.parametrize("line,value,unit,food", [
+    ("1⁄2 cup sugar", "1/2", "cup", "sugar"), ("1 1⁄2 cups flour", "3/2", "cup", "flour"), (".5 cup milk", "1/2", "cup", "milk"),
+    ("1 and 1/2 cups milk", "3/2", "cup", "milk"), ("1 & ½ cups milk", "3/2", "cup", "milk"), ("2 and 1⁄2 onions", "5/2", None, "onions"),
+    ("about 1 and 1/2 cups milk", "3/2", "cup", "milk"), ("1 and 1/2 to 2 cups milk", "3/2-2", "cup", "milk"),
+    ("1‑2 cups flour", "1-2", "cup", "flour"), ("1 −2 cups flour", "1-2", "cup", "flour"), ("⅓ – ⅜ cup oil", "1/3-3/8", "cup", "oil"),
+    ("1 fl. oz. rum", "1", "fl oz", "rum"), ("2 Fl. Oz. rum", "2", "fl oz", "rum"),
+])
+def test_page_wording_of_a_number_is_read_whole(line, value, unit, food):
+    result = interpret(line)
+    assert amounts(line) == ([(value, unit, food)], [])
+    assert type(result).model_validate(result.model_dump()) == result, "It cannot be saved"
+
+
+def test_a_joined_fraction_stays_apart_from_the_next_food():
+    assert amounts("2 eggs and 1 and 1/2 cups flour") == ([("2", None, "eggs"), ("3/2", "cup", "flour")], [])
+    assert amounts("500 g flour type 55 and 1/2 tsp salt") == ([("500", "g", "flour type 55 and 1/2 tsp salt")], [])
+
+
+@pytest.mark.parametrize("line", [
+    "1 / 2 cups flour", "11⁄2 cups flour", "1¹⁄₂ cups flour", "1 .5 cup milk", "1. 2 cups flour", "1‑1/2 cups flour",
+    "1 and a half cups milk", "1 and 3/2 cups milk", "1 and 1/2-inch piece ginger", "1 pound and a half of beef",
+    "1 cup and a tablespoon flour", "1 cup and 2 tbsp flour", "2 large and 3 small eggs",
+    "1 lb 4 oz beef", "2 lbs. 8 oz. pork", "1 kg 200 g beef", "1 lb 4oz beef", "1 lb four ounces beef", "1 cup 2 tbsp flour",
+    "1 pint 5 fl. oz. cream", "1 cup - 2 cups flour", "1 cup to 2 cups flour", "3 to 4-pound chicken", "1 to two cups flour",
+    "12-ounce bag chips", "12‑ounce bag chips", "2 1/2-inch cinnamon sticks", "3-4-pound chicken", "2% milk", "2 percent milk",
+    "2 cups whole or 2% milk", "1 cup rice and 1 lb 4 oz beef",
+])
+def test_part_of_an_amount_is_never_the_whole(line):
+    assert amounts(line) == ([], [line])
+
+
+@pytest.mark.parametrize("line,value,unit,food", [
+    ("1 cup 2% milk", "1", "cup", "2% milk"), ("1 2-inch piece ginger", "1", None, "2-inch piece ginger"),
+    ("4 6-oz salmon fillets", "4", None, "6-oz salmon fillets"), ("4 6 oz salmon fillets", "4", None, "6 oz salmon fillets"),
+    ("1 14-ounce can beans", "1", "can", "beans"), ("2 (15-ounce) cans beans", "2", "can", "beans"),
+    ("2 cans 7-up", "2", "can", "7-up"), ("1 7-up", "1", None, "7-up"),
+    ("1 cup 1/2-inch diced carrots", "1", "cup", "1/2-inch diced carrots"), ("1 lb 16/20 shrimp", "1", "lb", "16/20 shrimp"),
+    ("6 slices 1 oz cheddar", "6", "slice", "1 oz cheddar"), ("1 dozen 2 oz eggs", "1", "dozen", "2 oz eggs"),
+    ("100 g / 3.5 oz chocolate", "100", "g", "/ 3.5 oz chocolate"), ("1 lb 2 t-bone steaks", "1", "lb", "2 t-bone steaks"),
+    ("1 lb - 85% lean beef", "1", "lb", "- 85% lean beef"), ("2 lb 3-4 oz fillets", "2", "lb", "3-4 oz fillets"),
+    ("1 cup all‑purpose flour", "1", "cup", "all‑purpose flour"), ("2 - 3 cups flour", "2-3", "cup", "flour"),
+])
+def test_a_size_or_a_name_with_a_number_is_not_part_of_the_amount(line, value, unit, food):
+    assert amounts(line) == ([(value, unit, food)], [])

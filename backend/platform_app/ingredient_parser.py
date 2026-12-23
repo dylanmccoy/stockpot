@@ -2,19 +2,21 @@
 
 from fractions import Fraction
 import re
+import unicodedata
 
 from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.units import unit_info
 
-VERSION = "ingredient-rules-6"
+VERSION = "ingredient-rules-7"
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
-GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
-NUMBER = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"
+GLYPHS = {glyph: unicodedata.normalize("NFKC", glyph).replace("⁄", "/") for glyph in "½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚⅐⅑⅒"}
+NUMBER = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d*\.\d+|\d+)"
+DASH = "[–—‐‑‒−-]"
 # "3 to 4 cups" is a range, but the 4 in "3 to 4-pound" is a size.
-PREFIX = re.compile(rf"^(?P<low>{NUMBER})(?:\s*[–—-]\s*(?P<high>{NUMBER})|\s+to\s+(?P<to>{NUMBER})(?=\s)(?!\s+(?:\d+/|-)))?\s*", re.I)
+PREFIX = re.compile(rf"^(?P<low>{NUMBER})(?:\s*{DASH}\s*(?P<high>{NUMBER})|\s+to\s+(?P<to>{NUMBER})(?=\s)(?!\s+(?:\d+/|-)))?\s*", re.I)
 UNITS = {
     "tsp": "tsp", "teaspoon": "tsp", "teaspoons": "tsp",
     "tbsp": "tbsp", "tablespoon": "tbsp", "tablespoons": "tbsp",
@@ -63,6 +65,20 @@ WORDS = {word: str(n) for n, word in enumerate(
     "one two three four five six seven eight nine ten eleven twelve".split(), 1)}
 SPELLED = re.compile(rf"^(?:(?P<half>half(?:\s+an?)?)|(?P<one>an?)|(?P<low>{'|'.join(WORDS)})"
                      rf"(?:\s+to\s+(?P<high>{'|'.join(WORDS)}))?)\s+(?P<rest>.+)$", re.I | re.S)
+# Page text writes "1⁄2" with its own slash. "11⁄2" is often 1½ with its space lost, so it stays as it is.
+FRACTION_SLASH = re.compile(r"(?<!\d)(\d+)[⁄∕](\d+)(?!\d)")
+# "1 and 1/2 cups" is one amount, where an amount may start.
+AND_FRACTION = re.compile(r"(^|\b(?:about|approximately|or|and|plus)\s+|[+&]\s*)(\d+)\s+(?:and|&)\s+(\d+)/(\d+)(?=\s+[^\W\d])", re.I)
+# What is left when only part of an amount was read. The number read is then wrong.
+_MEASURED = "|".join(sorted((word for word, unit in UNITS.items() if (unit_info(unit, "us_customary") or ("", ""))[1] in ("mass", "volume")),
+                            key=len, reverse=True))
+_SPELLED_PART = rf"(?:half|third|quarter|fourth|fifth|eighth|{'|'.join(WORDS)})\b"
+# "and a half cups", "to 4-pound chicken", "and 3 small eggs"
+REST_OF_AMOUNT = re.compile(rf"(?:and|&|to)\s+(?:\.?\d|(?:an?\s+)?{_SPELLED_PART}|an?\s+(?:{_MEASURED})\b)", re.I)
+# "/ 2 cups", "% milk", "-ounce bag chips"
+REST_OF_NUMBER = re.compile(rf"%|per\s?cent\b|[¹²³⁰-⁹⅟↉]|[/⁄∕.]\s*\d|{DASH}\s*(?:\d|(?:{'|'.join(UNITS)}|fl|fluid|in|inch|inches|cm|mm)(?!\w))", re.I)
+# "4 oz beef" after "1 lb". After a slash it restates the first amount.
+SECOND_MEASURE = re.compile(rf"(?:{DASH}\s*)?(?:{NUMBER}|(?:{'|'.join(WORDS)})\b)(?:\s|{DASH})*(?:fl(?:uid)?\.?\s*)?(?:{_MEASURED})(?!\w|-\w)", re.I)
 # The size of one container, as in "2 (15-ounce) cans", "2 x 400 g cans" or "1 14-ounce can".
 SIZE_UNIT = r"(g|grams?|kg|ml|oz|ounces?)\.?"
 CONTAINER = r"((?:can|jar|package|bag|block)s?|box(?:es)?)"
@@ -107,6 +123,24 @@ def unreadable(text):
 
 def fraction(s):
     return str(sum((Fraction(x) for x in s.split()), Fraction()))
+
+
+def _below_one(top, bottom):
+    return 0 < int(top) < int(bottom)
+
+
+def _plain_numbers(text):
+    """Write every fraction as "1 1/2"."""
+    for glyph, replacement in GLYPHS.items():
+        text = text.replace(glyph, " " + replacement + " ")
+    text = FRACTION_SLASH.sub(lambda said: f"{said[1]}/{said[2]}" if _below_one(said[1], said[2]) else said[0], text)
+    return AND_FRACTION.sub(lambda said: f"{said[1]}{said[2]} {said[3]}/{said[4]}" if _below_one(said[3], said[4]) else said[0], text)
+
+
+def _whole_amount(rest, *patterns):
+    """Leave the line unread when these words after an amount belong to it."""
+    if any(pattern.match(rest) for pattern in (REST_OF_AMOUNT, *patterns)):
+        raise ValueError("Only part of the amount was read")
 
 
 def _counted(word, several):
@@ -240,6 +274,7 @@ def _choice(text) -> Choice | None:
         except (ValueError, ZeroDivisionError):
             return None
         text = text[match.end():].strip()
+        _whole_amount(text, REST_OF_NUMBER)
     parts = [p.strip() for p in text.split(",")]
     text = parts[0]
     preparation = [PREPS[p.casefold()] for p in parts[1:] if p.casefold() in PREPS]
@@ -263,11 +298,11 @@ def _choice(text) -> Choice | None:
         for count in (3, 2):
             if len(tokens) < count:
                 continue
-            candidate = " ".join(tokens[:count]).casefold().rstrip(".")
+            original_unit = " ".join(token.rstrip(".") for token in tokens[:count])
+            candidate = original_unit.casefold()
             regional = candidate.startswith(("us ", "metric ", "uk ", "imperial "))
             if candidate in ("fl oz", "fluid ounce", "fluid ounces") or (regional and unit_info(candidate, "us_customary")):
                 amount.unit = candidate
-                original_unit = " ".join(tokens[:count]).rstrip(".")
                 if original_unit != candidate:
                     amount.source_unit = original_unit
                 tokens = tokens[count:]
@@ -295,6 +330,9 @@ def _choice(text) -> Choice | None:
         # The unit may follow the food. Without it, "4 garlic cloves" counts four whole garlics.
         # Any other word may be the real unit, as in "1 jar garlic cloves".
         amount.unit, amount.source_unit = "clove", tokens.pop()
+    if amount and amount.kind == "measured":
+        info = unit_info(amount.unit, "us_customary")
+        _whole_amount(" ".join(tokens), *([SECOND_MEASURE] if info and info[1] != "count" else []))
     before = bool(tokens and tokens[0].casefold() in PREPS)
     after_preparation = list(preparation)
     if before:
@@ -315,10 +353,7 @@ def _interpret(text: str) -> Interpretation:
     if unreadable(text):
         food = Choice(food=text.strip()[:300], amount=Amount(kind="unspecified"))
         return Interpretation(requirements=[Requirement(choices=[food])], unresolved=[UNREADABLE])
-    working = text.strip()
-    for glyph, replacement in GLYPHS.items():
-        working = working.replace(glyph, " " + replacement + " ")
-    working = working.strip()
+    working = _plain_numbers(text.strip()).strip()
     optional = bool(re.search(r"\boptional\b", working, re.I))
     divided = bool(re.search(r"\bdivided\b", working, re.I))
     working = re.sub(r"\s*\((?:optional|divided)\)", "", working, flags=re.I)
