@@ -231,9 +231,9 @@ function StartTimer({
       </div>
       {!!actions.length && (
         <label>
-          For
+          Step (optional)
           <select value={linked} onChange={(e) => setLinked(e.target.value)}>
-            <option value="">No particular step</option>
+            <option value="">No step</option>
             {actions.map(({ action, name }) => (
               <option key={name} value={JSON.stringify(action)}>
                 {name}
