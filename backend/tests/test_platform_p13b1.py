@@ -584,6 +584,28 @@ def test_a_prepared_portion_from_the_other_food_blocks(kitchen):
     kitchen.part(merged)
 
 
+def test_a_plan_that_keeps_the_extra_as_the_other_food_blocks(kitchen):
+    a, b = kitchen.named("Garden sauce", "Market sauce")
+    sauce = kitchen.recipe("Sauce", outputs=[{"label": "Sauce", "food_id": a, "yield": {"amount": "400", "unit": "g"}}])
+    pasta = kitchen.recipe("Pasta", components=[use(sauce, "50", "g")])
+
+    def keep(food, version):
+        kept = {"extra_amount": "100", "retained_food_id": food} if food else {}
+        choice = {"path": [pasta["document"]["components"][0]["id"]], "revision_id": sauce["revision_id"],
+                  "output_id": sauce["document"]["outputs"][0]["id"], **kept}
+        return kitchen.put(f"/recipes/{pasta['id']}/cooking-plan", {
+            "base_revision": pasta["revision_id"], "version": version, "scale": "1", "checked": [], "component_choices": [choice],
+            "selections": {}})["version"]
+    version = keep(a, 0)
+    merged = kitchen.merge(a, b)
+    assert kitchen.undoable(merged)["separable"]
+    # Chosen again after the merge, it is kept as B.
+    version = keep(b, keep(None, version))
+    kitchen.blocked(merged, "cooking_plan")
+    keep(None, version)
+    kitchen.part(merged)
+
+
 def test_a_recipe_saved_with_the_other_foods_name_blocks(kitchen, stocked):
     a, b = stocked
     leek = kitchen.food("Leek")
@@ -639,6 +661,43 @@ def test_a_later_merge_is_undone_first(kitchen, stocked, onward):
     kitchen.part(first)
     assert [kitchen.on_hand(food) for food in (a, b, c)] == ["100", "150", "5"]
     assert values(kitchen) == before
+
+
+def test_an_older_merge_of_a_food_that_joined_later_is_not_in_the_way(kitchen, stocked):
+    a, b = stocked
+    c, d = kitchen.named("Spring onions", "Welsh onions")
+    first, other, second = kitchen.merge(a, b), kitchen.merge(c, d), kitchen.merge(b, d)
+    assert only(kitchen.blocked(first, "food_merge"))["ref"] == second["id"]
+    kitchen.part(second)
+    kitchen.part(first)
+    assert kitchen.undoable(other)["separable"]
+
+
+def test_a_merge_and_undo_onto_a_food_tracked_another_way_ask_for_no_count(kitchen):
+    """C went from words to grams for B's stock, and back once that had left."""
+    a, b, c = (kitchen.food(name, HERBS) for name in ("Garden thyme", "Thyme sprigs", "Wild thyme"))
+    for food, amount in ((a, "100"), (b, "150")):
+        kitchen.track(food, "quantity")
+        kitchen.stock(food, amount)
+    first, second = kitchen.merge(a, b), kitchen.merge(b, c, "redirect")
+    assert only(kitchen.listed(c))["mode"] == "quantity"
+    kitchen.part(second)
+    assert only(kitchen.listed(c))["mode"] == "presence"
+    kitchen.part(first)
+    assert [(kitchen.on_hand(food), kitchen.held(food)["stale"]) for food in (a, b)] == [("100", 0), ("150", 0)]
+
+
+def test_tracking_under_a_food_two_merges_on_asks_for_a_count(kitchen):
+    kitchen.track(HERBS, "quantity", scope="category")
+    a, b, c, d = (kitchen.food(name, HERBS) for name in ("Garden thyme", "Thyme sprigs", "Wild thyme", "Lemon thyme"))
+    kitchen.stock(a, "100")
+    kitchen.stock(b, "150")
+    merges = [kitchen.merge(*pair) for pair in ((a, b), (b, c), (c, d))]
+    kitchen.track(d, "presence")
+    kitchen.track(d, None)
+    for merge in reversed(merges):
+        kitchen.part(merge)
+    assert [(kitchen.on_hand(food), kitchen.held(food)["stale"]) for food in (a, b)] == [("100", 1), ("150", 1)]
 
 
 def test_a_change_during_a_later_merge_still_counts(kitchen, stocked):
@@ -698,7 +757,8 @@ def test_blockers_name_records_but_not_another_members(kitchen, mia, stocked):
     named, hidden = ([row for row in blockers if bool(row.get("private")) is private] for private in (False, True))
     assert (only(named)["ref"], only(named)["name"]) == (mine["id"], "Soup")
     assert all(row.keys() == {"kind", "ref", "private", "reason"} for row in hidden)
-    assert len({row["reason"] for row in hidden}) == 1, "A reason would say what she did"
+    # A reason of its own would say what she did.
+    assert {row["reason"] for row in hidden} == {"It would be left with the wrong food."}
     choices = kitchen.bound(merged, "manual_preference")
     assert sorted(row.get("private", False) for row in choices) == [False, True]
     assert only([row for row in choices if row.get("private")]).keys() == {"kind", "label", "ref", "private"}

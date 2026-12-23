@@ -52,10 +52,12 @@ class Use:
 
 
 def selected(revision, selections, choices=()) -> list[Pick]:
-    """The foods a plan or a meal's dish picked, also for the ingredients of its linked recipes."""
-    return [Pick(selection["stock_food_id"], of, requirement, selection["choice_id"])
-            for of, chosen in ((revision, selections), *((choice["revision_id"], choice["selections"]) for choice in choices))
-            for requirement, selection in chosen.items() if selection.get("stock_food_id")]
+    """The foods a plan or a meal's dish picked, also for the ingredients of its linked recipes and what is kept of them."""
+    picks = [Pick(selection["stock_food_id"], of, requirement, selection["choice_id"])
+             for of, chosen in ((revision, selections), *((choice["revision_id"], choice["selections"]) for choice in choices))
+             for requirement, selection in chosen.items() if selection.get("stock_food_id")]
+    return picks + [Pick(choice["retained_food_id"], choice["revision_id"], output=choice["output_id"])
+                    for choice in choices if choice.get("retained_food_id")]
 
 
 def found(value, wanted: Set[str]) -> list[dict]:

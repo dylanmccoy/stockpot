@@ -40,6 +40,8 @@ OPEN_WORK = (groceries, cook_plan, meals, cook_records, cook_sessions, recipes)
 # Whether a place, or what is in it, goes back as it was, stays with the surviving food or belongs to both.
 SEPARABLE, INDEPENDENT, SHARED = "separable", "independent", "shared"
 MISFIT = "It uses a food for an ingredient that this food would no longer fit."
+# Of another member's record. It does not say what they did with it.
+PRIVATE_MISFIT = "It would be left with the wrong food."
 
 
 class Preview(BaseModel):
@@ -89,6 +91,7 @@ class _Journal:
     rows: dict[tuple[str, str], tuple[dict | None, dict | None]]
     # Its place among everything that merged or parted foods here.
     order: tuple[int, int]
+    # The last stock entry of a merge, or the last before an undo's own.
     stock_sequence: int
 
 
@@ -156,8 +159,12 @@ class _Undo:
         self.balances, self.bindings, self.blockers = [], [], []
         # Everything the digest covers that a reply leaves out.
         self.marks = []
-        together = alike(self.redirects, merge.survivor)
-        on_top = [each for each in later if not each.undone and each.survivor in together]
+        # An older merge of a food that joined later is not in the way.
+        together, on_top = {merge.survivor}, []
+        for each in later:
+            if not each.undone and {each.source, each.survivor} & together:
+                together |= {each.source, each.survivor}
+                on_top.append(each)
         for each in reversed(on_top):
             self._block("food_merge", each.id, f"{self.names.foods[each.source]} → {self.names.foods[each.survivor]} · "
                         + each.created_at[:10], "This later merge has to be undone first.", each.order)
@@ -301,12 +308,22 @@ class _Undo:
                     after = after.with_saved(food, row and _value(row))
         self.mode_after = {food: after.choose(food)["value"] for food in (self.merge.source, self.merge.survivor)}
         self.mode_before = {self.merge.source: mode["source"], self.merge.survivor: mode["survivor"]}
-        self.modes = {mode["after"], self.mode_now} | stock.modes_since(
-            self.connection, self.household, self.merge.survivor, self.merge.stock_sequence)
-        for each in self.later:
-            if each.source in self.foods and each.undone:  # Until then, this food was tracked as the other one.
-                self.modes |= {each.effects["mode"]["after"]} | stock.modes_since(
-                    self.connection, self.household, each.survivor, each.stock_sequence, each.undone.stock_sequence)
+        self.modes = {mode["after"], self.mode_now}
+        # Which food held the stock, and since which entry. Each later merge of that food moved it on, until it was undone.
+        holder, since, moved = self.merge.survivor, self.merge.stock_sequence, []
+        events = [(journal, each) for each in self.later for journal in (each, each.undone)]
+        for journal, each in sorted(events, key=lambda event: event[0].order):
+            if journal is each and each.source == holder:
+                moved.append(each)
+                following = each.survivor
+                self.modes.add(each.effects["mode"]["after"])
+            elif moved and journal is moved[-1].undone:
+                following = moved.pop().source
+            else:
+                continue
+            self.modes |= stock.modes_since(self.connection, self.household, holder, since, journal.stock_sequence)
+            holder, since = following, journal.stock_sequence
+        self.modes |= stock.modes_since(self.connection, self.household, holder, since)
 
     def _needs_count(self, side, stale):
         """Whether an amount from before the merge needs a count: nobody kept it while its food was tracked otherwise."""
@@ -422,7 +439,7 @@ class _Undo:
                 mark = [use.version, digest_of(use.content)]
                 if use.owner not in (None, self.actor["id"]):
                     hidden = self.hidden.row(use.owner, use.kind, use.place, mark)
-                    self.blockers.append({"kind": use.kind, "ref": hidden["ref"], "private": True, "reason": MISFIT})
+                    self.blockers.append({"kind": use.kind, "ref": hidden["ref"], "private": True, "reason": PRIVATE_MISFIT})
                     self.marks.append(hidden)
                 else:
                     self._block(use.kind, use.place if isinstance(use.place, str) else encode(use.place), use.name, reason, mark)
@@ -445,6 +462,7 @@ class _Undo:
     def save(self):
         time = datetime.now(timezone.utc).isoformat()
         source, survivor = self.merge.source, self.merge.survivor
+        last = one(self.connection, "SELECT COALESCE(MAX(sequence),0) AS sequence FROM stock_changes")
         moved = stock.transfer_back(
             self.connection, self.actor, survivor, self.back, merge=self.merge.id, time=time,
             reasons=(f"Merge with {self._name(source)} undone", f"Merge into {self._name(survivor)} undone"))
@@ -460,7 +478,6 @@ class _Undo:
         execute(self.connection, "DELETE FROM retired_relations WHERE household_id=:h AND merge_id=:m", h=self.household, m=self.merge.id)
         execute(self.connection, "DELETE FROM food_redirects WHERE household_id=:h AND source_id=:s", h=self.household, s=source)
         after = food_merge_commit.everything(self.connection, self.household, self.foods, survivor)
-        last = one(self.connection, "SELECT COALESCE(MAX(sequence),0) AS sequence FROM stock_changes")
         execute(self.connection, """INSERT INTO food_merge_undos(merge_id,household_id,actor_id,created_at,effects,stock_sequence)
             VALUES (:id,:h,:a,:time,:effects,:sequence)""", id=self.merge.id, h=self.household, a=self.actor["id"], time=time,
             effects=encode({"rows": food_merge_commit.journaled(self.current, after), "merges": self.merges}), sequence=last["sequence"])
