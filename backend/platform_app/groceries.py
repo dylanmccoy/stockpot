@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from platform_app import cook_plan, food_redirects, grocery_meals, meal_plan, operations, preferences, stock
 from platform_app.catalog import visible
 from platform_app.database import one, read_transaction
-from platform_app.food_uses import EDITABLE, Use, reading
+from platform_app.food_uses import EDITABLE, Pick, Use, reading
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.preference_subjects import parse_subject
@@ -493,13 +493,24 @@ def summaries(c, actor, recipe_id=None, kind=None):
 
 def naming(c, household, wanted):
     """Every list that names a wanted food. A recipe's list is its maker's alone."""
-    rows = execute(c, """SELECT l.id,l.actor_id,l.version,l.data,m.id AS meal,m.name,
+    rows = execute(c, """SELECT l.id,l.actor_id,l.version,l.data,l.revision_id,m.id AS meal,m.name,
             json_extract(v.document,'$.title') AS title FROM grocery_lists l
         LEFT JOIN grocery_meals m ON m.id=l.grocery_meal_id LEFT JOIN revisions v ON v.id=l.revision_id
         WHERE l.household_id=:h ORDER BY l.created_at DESC,l.id""", h=household).mappings()
     for row, uses in reading(rows, wanted, "data"):
         yield Use("grocery_list", EDITABLE, row["id"], row["title"] or row["name"] or "Meal", version=row["version"],
-                  uses=uses, owner=None if row["meal"] else row["actor_id"])
+                  uses=uses, owner=None if row["meal"] else row["actor_id"],
+                  picks=[pick for line in json.loads(row["data"]) if line.get("food_id") for pick in _picks(line, row["revision_id"])])
+
+
+def _picks(line, revision):
+    """What one line shops for. A meal's line says so in its contributions, for each dish."""
+    for source in line.get("contributions", ()):
+        if source["revision_id"]:
+            yield Pick(line["food_id"], source["revision_id"], source["requirement_id"])
+    for requirement in line.get("requirements", ()) if revision else ():
+        _, linked, path = requirement.partition("component:")
+        yield Pick(line["food_id"], revision, path=tuple(json.loads(path))) if linked else Pick(line["food_id"], revision, requirement)
 
 
 def install(app, authenticate, engine):

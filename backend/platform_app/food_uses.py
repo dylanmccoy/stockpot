@@ -17,6 +17,21 @@ WORDING = frozenset({"food", "text", "title", "label", "name", "note", "notes", 
 
 
 @dataclass(frozen=True)
+class Pick:
+    """A food that open work will use, and where a saved recipe says which food that is for."""
+
+    food: str
+    revision: str
+    # An ingredient of that revision, and the alternative chosen for it if that is known.
+    requirement: str | None = None
+    choice: str | None = None
+    # Without an ingredient it is for something made: an output of that revision, or of the recipe at the
+    # end of this path of linked uses. Any of its outputs if none is named.
+    output: str | None = None
+    path: tuple = ()
+
+
+@dataclass(frozen=True)
 class Use:
     """One saved record that names a wanted ID."""
 
@@ -32,6 +47,17 @@ class Use:
     uses: list[dict] = field(default_factory=list)
     # The one member who may read it, or None when the household shares it.
     owner: str | None = None
+    # The foods it will still take, shop for or make. Empty for a record of the past.
+    picks: list[Pick] = field(default_factory=list)
+
+
+def selected(revision, selections, choices=()) -> list[Pick]:
+    """The foods a plan or a meal's dish picked, also for the ingredients of its linked recipes and what is kept of them."""
+    picks = [Pick(selection["stock_food_id"], of, requirement, selection["choice_id"])
+             for of, chosen in ((revision, selections), *((choice["revision_id"], choice["selections"]) for choice in choices))
+             for requirement, selection in chosen.items() if selection.get("stock_food_id")]
+    return picks + [Pick(choice["retained_food_id"], choice["revision_id"], output=choice["output_id"])
+                    for choice in choices if choice.get("retained_food_id")]
 
 
 def found(value, wanted: Set[str]) -> list[dict]:

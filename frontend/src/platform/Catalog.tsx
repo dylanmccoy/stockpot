@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { FoodMerge } from "./FoodMerge";
+import { PastMerges } from "./FoodMergeUndo";
 import { readable } from "./readableAmount";
 import { stockAction } from "./StockPanel";
 import { usePanelRequest } from "./usePanelRequest";
@@ -74,6 +75,16 @@ type Detail = Food & {
   knowledge?: Knowledge;
 };
 
+const stockLine = (s: Knowledge["stock"][number]) =>
+  [
+    `${s.estimated ? "Approximately " : ""}${readable(s.value, s.unit)} ${s.unit}`,
+    s.state,
+    s.basis,
+    s.stale && "Count required",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 function FoodKnowledge({
   knowledge,
   open = false,
@@ -118,11 +129,7 @@ function FoodKnowledge({
       <h4>Stock and history</h4>
       <ul>
         {knowledge.stock.map((s, i) => (
-          <li key={"s" + i}>
-            {s.estimated ? "Approximately " : ""}
-            {readable(s.value, s.unit)} {s.unit} · {s.state} · {s.basis}
-            {s.stale ? " · Count required" : ""}
-          </li>
+          <li key={"s" + i}>{stockLine(s)}</li>
         ))}
         {knowledge.history.map((h) => (
           <li key={h.id}>
@@ -430,6 +437,9 @@ export function CatalogPanel({
   const [truncated, setTruncated] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [merged, setMerged] = useState("");
+  /** The food that undoing a merge parted from the one that is open. */
+  const [parted, setParted] = useState<Detail | null>(null);
+  const [undos, setUndos] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const [attention, setAttention] = useState<Attention[] | null>(null);
   const [categories, setCategories] = useState<Category[] | null>(null);
@@ -450,6 +460,7 @@ export function CatalogPanel({
     if (!food) return;
     setDetail(food);
     setMerged("");
+    setParted(null);
     setAlias("");
     setTarget("");
     setNote("");
@@ -462,6 +473,19 @@ export function CatalogPanel({
       await open(survivor);
       setMerged(survivor);
       // The button that had the focus is gone with the retired food.
+      heading.current?.focus();
+    });
+  /** Shows both foods of an undone merge, with the one that was kept open. */
+  const showParted = (source: string, survivor: string) =>
+    void run(async () => {
+      const other = await read<Detail>(
+        "/catalog/foods/" + encodeURIComponent(source),
+      );
+      if (!other) return;
+      await open(survivor);
+      setParted(other);
+      setUndos((count) => count + 1);
+      // The button that had the focus is gone with the preview.
       heading.current?.focus();
     });
   const change = (suffix: string, data: object) =>
@@ -527,6 +551,31 @@ export function CatalogPanel({
             <p role="status">
               The foods were merged into this one. Its stock is below.
             </p>
+          )}
+          {parted && (
+            <section aria-label="Foods after the undo">
+              <p role="status">
+                The merge was undone. These are two foods again.
+              </p>
+              {[parted, detail].map((food) => (
+                <section key={food.id} aria-label={food.name}>
+                  <h4>{foodLabel(food)}</h4>
+                  <ul>
+                    {food.knowledge?.stock.map((s, i) => (
+                      <li key={i}>{stockLine(s)}</li>
+                    ))}
+                  </ul>
+                  {!food.knowledge?.stock.length && <p>No stock.</p>}
+                </section>
+              ))}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run(() => open(parted.id))}
+              >
+                Open {foodLabel(parted)}
+              </button>
+            </section>
           )}
           <p>Status · {detail.state}</p>
           {detail.state === "draft" && (
@@ -646,11 +695,13 @@ export function CatalogPanel({
               </li>
             ))}
           </ul>
-          <FoodMerge
-            key={detail.id}
-            food={detail}
-            onMerged={(survivor) => showMerged(detail.id, survivor)}
-          />
+          <Fragment key={detail.id + " " + undos}>
+            <FoodMerge
+              food={detail}
+              onMerged={(survivor) => showMerged(detail.id, survivor)}
+            />
+            <PastMerges food={detail} onUndone={showParted} />
+          </Fragment>
         </section>
       )}
       <h3>Household categories</h3>

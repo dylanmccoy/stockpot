@@ -33,7 +33,7 @@ TABLES = {
     "stock_change": "stock_changes"}
 COPIES = {"operations", "observations", "learning_runs", "owned_jobs"}
 # Which food stands for which, and how that came about, is not a record of either. The preview follows it.
-IDENTITY = {"food_redirects", "food_merges"}
+IDENTITY = {"food_redirects", "food_merges", "food_merge_undos"}
 
 
 class Kitchen(Foods):

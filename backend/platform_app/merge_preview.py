@@ -72,6 +72,27 @@ def digest_of(value):
     return hashlib.sha256(encode(value).encode()).hexdigest()
 
 
+class Hidden:
+    """Lists the rows of other members without anything that says what is in them.
+
+    `ref` and `mark` are keyed by the owner's password hash and by the pair of foods. The mark changes with
+    the row, so a digest over it does too.
+    """
+
+    def __init__(self, connection, source_id, survivor_id):
+        self.connection, self.pair, self.keys = connection, (source_id, survivor_id), {}
+
+    def row(self, owner, kind, place, *content):
+        """The reference and the mark of one row."""
+        if owner not in self.keys:
+            self.keys[owner] = execute(self.connection, "SELECT password_hash FROM users WHERE id=:id", id=owner).scalar_one()
+        about = [*self.pair, kind, place]
+
+        def keyed(*parts):
+            return hmac.new(self.keys[owner].encode(), encode([*parts]).encode(), hashlib.sha256).hexdigest()
+        return {"ref": keyed("ref", about), "mark": keyed("mark", about, *content)}
+
+
 class _Preview:
     def __init__(self, connection, actor, merge):
         self.connection, self.actor, self.merge = connection, actor, merge
@@ -79,18 +100,18 @@ class _Preview:
         self.retired = set(merge.source.members)
         self.rows = {kind: [] for kind in KINDS}
         self.private = {kind: [] for kind in KINDS}
-        self.keys = {}
+        self.hidden = Hidden(connection, merge.source.id, self.survivor)
         self.uses = []
 
     def reply(self, found):
-        names = _Names(self.connection, self.household)
+        names = Names(self.connection, self.household)
         for row in found["rows"]:
             self._list({**row, "group": IMMUTABLE if row["kind"] == "evidence" else EDITABLE,
                         "treatment": self._treatment(row), "name": names.of(row)})
         self._learned(names)
         self._records()
         self._others_preferences()
-        conflicts = [{**conflict, "rows": [{"kind": row["kind"], "ref": _ref(row)} for row in conflict["rows"]]}
+        conflicts = [{**conflict, "rows": [{"kind": row["kind"], "ref": reference(row)} for row in conflict["rows"]]}
                      for conflict in found["conflicts"]]
         shown = {name: found[name] for name in ("source", "survivor", "buckets", "tracking", "confirmable")}
         return {**shown, "conflicts": conflicts, "not_listed": list(NOT_LISTED),
@@ -115,18 +136,12 @@ class _Preview:
         return "resolve" if row["kind"] in READ_AS_SURVIVOR else "move"
 
     def _list(self, row):
-        self.rows[row["kind"]].append({**row, "ref": _ref(row), "mark": digest_of([row.get("version") or row["hash"], row["group"]])})
+        self.rows[row["kind"]].append({**row, "ref": reference(row), "mark": digest_of([row.get("version") or row["hash"], row["group"]])})
 
     def _hide(self, owner, kind, group, treatment, place, content):
         """List a row of another member without anything that says what is in it."""
-        if owner not in self.keys:
-            self.keys[owner] = execute(self.connection, "SELECT password_hash FROM users WHERE id=:id", id=owner).scalar_one()
-        pair = [self.merge.source.id, self.survivor, kind, place]
-
-        def keyed(*parts):
-            return hmac.new(self.keys[owner].encode(), encode([*parts]).encode(), hashlib.sha256).hexdigest()
         self.private[kind].append({"kind": kind, "group": group, "treatment": treatment, "private": True,
-                                   "ref": keyed("ref", pair), "mark": keyed("mark", pair, group, content)})
+                                   **self.hidden.row(owner, kind, place, group, content)})
 
     def _learned(self, names):
         """What past choices taught about either food. It is worked out again on every read."""
@@ -196,12 +211,12 @@ class _Preview:
         return digest_of([self.merge.source.id, self.survivor, rows, shown["buckets"], shown["tracking"], conflicts])
 
 
-def _ref(row):
+def reference(row):
     """The ID of a row, or its key as text. Unique within its kind."""
     return row["id"] if "id" in row else encode(row["key"])
 
 
-class _Names:
+class Names:
     """Words for a row that say which one it is, also when only its mark is sent."""
 
     def __init__(self, connection, household):

@@ -62,10 +62,25 @@ test("physical check uses the current balance version and refreshes history", as
   });
 });
 
-test("names the entries of a merge", async () => {
+test.each([
+  {
+    title: "names the entries of a merge",
+    action: "transfer",
+    said: "moved by a food merge",
+    into: "Merged with Farm butter",
+    out: "Merged into Butter",
+  },
+  {
+    title: "names the entries of an undone merge",
+    action: "transfer_back",
+    said: "moved back by undoing a food merge",
+    into: "Merge into Butter undone",
+    out: "Merge with Farm butter undone",
+  },
+])("$title", async ({ action, said, ...reasons }) => {
   const user = userEvent.setup();
   const moved = {
-    action: "transfer",
+    action,
     before_value: "100",
     after_value: "0",
     unit: "g",
@@ -86,9 +101,9 @@ test("names the entries of a merge", async () => {
           id: "in",
           before_value: "150",
           after_value: "250",
-          reason: "Merged with Farm butter",
+          reason: reasons.into,
         },
-        { ...moved, id: "out", reason: "Merged into Butter" },
+        { ...moved, id: "out", reason: reasons.out },
         { ...moved, id: "bought", action: "add", reason: "Bought" },
       ],
     },
@@ -100,18 +115,15 @@ test("names the entries of a merge", async () => {
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
   );
-  const line = async (words: RegExp) =>
-    (await screen.findByText(words)).closest("li")!;
-  const [into, out] = [
-    await line(/Merged with Farm butter/),
-    await line(/Merged into Butter/),
-  ];
-  expect(into).toHaveTextContent("moved by a food merge · 150 → 250 g");
-  expect(out).toHaveTextContent("moved by a food merge · 100 → 0 g");
+  const line = async (words: string) =>
+    (await screen.findByText(new RegExp(words))).closest("li")!;
+  const [into, out] = [await line(reasons.into), await line(reasons.out)];
+  expect(into).toHaveTextContent(said + " · 150 → 250 g");
+  expect(out).toHaveTextContent(said + " · 100 → 0 g");
   for (const entry of [into, out])
     expect(within(entry).queryByRole("button")).toBeNull();
   expect(
-    within(await line(/Bought/)).getByRole("button", {
+    within(await line("Bought")).getByRole("button", {
       name: "Reverse change",
     }),
   ).toBeInTheDocument();
