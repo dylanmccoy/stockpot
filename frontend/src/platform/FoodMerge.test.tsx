@@ -631,7 +631,7 @@ test("foods that cannot be merged ask for no decision", async () => {
   expect(screen.queryByText(/not decided|Depends on a decision/)).toBeNull();
 });
 
-test("a decision that was not sent says so on its rows", async () => {
+test("an unsent decision says so on its rows", async () => {
   let fail = false;
   const answer = packs();
   await open((body: Record<string, unknown>) => (fail ? lost() : answer(body)));
