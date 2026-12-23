@@ -289,10 +289,13 @@ export const shareOf = (
   over: Partial<Contribution> = {},
 ): Contribution => ({
   dish_id,
+  revision_id: "v",
+  paths: [],
   batch_id: null,
   requirement_id: "r-" + line,
   original: line,
   optional: false,
+  unit: "g",
   needed: needed === null ? null : [needed, needed],
   shortfall: "0",
   shortfall_min: "0",

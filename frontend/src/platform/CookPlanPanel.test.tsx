@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { CookPlanPanel } from "./CookPlanPanel";
@@ -728,19 +728,16 @@ const bought = {
   version: 2,
   lines: [{ ...groceries.lines[0], selected: true }],
 };
+const checked = {
+  required: "ready",
+  optional: "ready",
+  rows: [],
+  search_limited: false,
+  suggestions: [],
+};
 /** Opens a grocery list from the plan and marks its line. */
 async function openGroceries() {
-  const user = await open({
-    ...linked,
-    version: 1,
-    stock_check: {
-      required: "ready",
-      optional: "ready",
-      rows: [],
-      search_limited: false,
-      suggestions: [],
-    },
-  });
+  const user = await open({ ...linked, version: 1, stock_check: checked });
   request.mockResolvedValueOnce(groceries);
   await user.click(
     screen.getByRole("button", { name: "Create or open grocery list" }),
@@ -797,6 +794,123 @@ test("receive amounts typed after reopening survive the reply to an earlier rece
   await user.type(amount, "950");
   await act(async () => answer({ ...bought, version: 3 }));
   expect(screen.getByLabelText(/^Amount received/)).toHaveValue("950");
+});
+
+/** The list as someone else saved it since. */
+const elsewhere = {
+  ...bought,
+  version: 3,
+  lines: [{ ...bought.lines[0], purchase_amount: "900" }],
+};
+const changedList = () =>
+  new RequestError("Grocery list changed. Reload before receiving.", 409, {
+    code: "grocery_list_changed",
+    version: 3,
+  });
+
+test("after a refused receipt the button shows the newer list", async () => {
+  request.mockResolvedValue({ cook_records: [], cook_reviews: [] });
+  const user = await openGroceries();
+  request.mockResolvedValueOnce(bought);
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText("Grocery list saved.");
+  request.mockRejectedValueOnce(changedList());
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  await screen.findByText(/Your edits are unsynced/);
+  request.mockResolvedValueOnce(elsewhere);
+  await user.click(
+    screen.getByRole("button", { name: "Create or open grocery list" }),
+  );
+  await screen.findByText("Grocery list ready.");
+  expect(screen.getByLabelText("Purchase amount (g)")).toHaveValue("900");
+  expect(screen.queryByText(/Your edits are unsynced/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  ).toBeEnabled();
+});
+
+test("unsaved grocery edits survive a refusal and the button", async () => {
+  request.mockResolvedValue({ cook_records: [], cook_reviews: [] });
+  const user = await openGroceries();
+  const amount = screen.getByLabelText("Purchase amount (g)");
+  await user.clear(amount);
+  await user.type(amount, "1200");
+  request.mockRejectedValueOnce(changedList());
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText(/Your edits are unsynced/);
+  request.mockResolvedValueOnce(elsewhere);
+  await user.click(
+    screen.getByRole("button", { name: "Create or open grocery list" }),
+  );
+  const latest = await screen.findByRole("region", {
+    name: "Latest grocery list",
+  });
+  expect(latest).toHaveTextContent("Flour · 900 g");
+  expect(screen.getByLabelText("Purchase amount (g)")).toHaveValue("1200");
+  await user.click(
+    screen.getByRole("button", { name: "Keep my edits against latest list" }),
+  );
+  expect(screen.getByLabelText("Purchase amount (g)")).toHaveValue("1200");
+});
+
+test("edits made after a receipt survive its late reply and a reload", async () => {
+  request.mockResolvedValue({ cook_records: [], cook_reviews: [] });
+  const user = await openGroceries();
+  request.mockResolvedValueOnce(bought);
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText("Grocery list saved.");
+  let answer!: (reply: unknown) => void;
+  request.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  await reopenPlan(user);
+  const amount = await screen.findByLabelText("Purchase amount (g)");
+  await user.clear(amount);
+  await user.type(amount, "1200");
+  await act(async () => answer(elsewhere));
+  expect(screen.getByLabelText("Purchase amount (g)")).toHaveValue("1200");
+
+  // A reload keeps only what the tab stored.
+  cleanup();
+  const again = await open({ ...linked, version: 1, stock_check: checked });
+  request.mockResolvedValueOnce(elsewhere);
+  await again.click(
+    screen.getByRole("button", { name: "Create or open grocery list" }),
+  );
+  expect(await screen.findByLabelText("Purchase amount (g)")).toHaveValue(
+    "1200",
+  );
+  expect(
+    screen.getByRole("region", { name: "Latest grocery list" }),
+  ).toHaveTextContent("Flour · 900 g");
+});
+
+test("a receipt answered after closing leaves nothing to review", async () => {
+  request.mockResolvedValue({ cook_records: [], cook_reviews: [] });
+  const user = await openGroceries();
+  request.mockResolvedValueOnce(bought);
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  const amount = await screen.findByLabelText(/^Amount received/);
+  await user.clear(amount);
+  await user.type(amount, "500");
+  let answer!: (reply: unknown) => void;
+  request.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Close cooking plan" }));
+  await act(async () => answer(elsewhere));
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  expect(await screen.findByLabelText("Purchase amount (g)")).toHaveValue(
+    "900",
+  );
+  expect(
+    screen.queryByRole("region", { name: "Latest grocery list" }),
+  ).toBeNull();
 });
 
 test("closing the plan while its grocery list saves shows the saved list on return", async () => {

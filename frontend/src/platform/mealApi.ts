@@ -56,10 +56,15 @@ export type Review = {
 /** What one line, or one portion to buy, adds to the dinner. */
 export type Contribution = {
   dish_id: string;
+  /** The revision whose line this is, a linked recipe's when `paths` has any. */
+  revision_id: string;
+  paths: string[][];
   batch_id: string | null;
   requirement_id: string | null;
   original: string;
   optional: boolean;
+  /** What its amounts are in. Shopping has no unit for a food nobody counts. */
+  unit: string | null;
   /** The lowest and highest amount, or null without a measured one. */
   needed: [string, string] | null;
   /** All that might be missing, or null when nobody can tell. */

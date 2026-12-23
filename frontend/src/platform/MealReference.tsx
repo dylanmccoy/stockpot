@@ -18,7 +18,7 @@ import {
   type Part,
   type Portion,
 } from "./mealGraph";
-import { range, uncovered } from "./MealTotals";
+import { shareText } from "./MealTotals";
 import { typedAmount } from "./readableAmount";
 import { stockWords, type StockWords } from "./stockWords";
 import { VerticalStages } from "./VerticalStages";
@@ -243,12 +243,7 @@ function Availability({
             <ul>
               {need.contributions.map((share, n) => (
                 <li key={n}>
-                  {ownerOf(share.dish_id, share.batch_id)} ·{" "}
-                  {share.needed
-                    ? range(share.needed, need.unit)
-                    : share.original}
-                  {uncovered(share, need.unit)}
-                  {share.optional && " · Optional"}
+                  {ownerOf(share.dish_id, share.batch_id)} · {shareText(share)}
                 </li>
               ))}
             </ul>

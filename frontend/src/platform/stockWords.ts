@@ -153,7 +153,7 @@ export function stockWords(plan: Totals, parts: Part[]): StockWords {
             : "");
         if (!counted) return [word];
         const { need, share } = counted;
-        const own = word + uncovered(share, need.unit);
+        const own = word + uncovered(share);
         // A covered line can still share its food with one that goes without.
         return need.contributions.length > 1 && lacking(need)
           ? [own, `${need.food} for every dish: ${needWord(need)}`]

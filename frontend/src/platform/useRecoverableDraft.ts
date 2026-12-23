@@ -71,6 +71,8 @@ type Draft<Saved, Value> = Kept<Value> & {
  *   need a review before they can be saved. Null means there is nothing to report.
  * - `review` offers a newer record. Nothing can be saved until `keep` moves the draft
  *   onto it or `start` takes it. Both give up on a save that is still unconfirmed.
+ * - `spent` says another request has used the draft as it read then. This tab's copy goes,
+ *   unless a later edit changed it, on this screen or on one opened since.
  * - `discard` drops the draft and this tab's copy. `close` only leaves it.
  *
  * What a refusal means is the screen's business: `save` rethrows it.
@@ -260,6 +262,14 @@ export function useRecoverableDraft<Saved, Value>(
       else start(reply.saved);
       return { saved: reply.saved, edited };
     }
+    function spent(value: Value) {
+      const draft = now.current;
+      if (!draft) return;
+      const { scope, revision, owner } = draft;
+      const kept = readPrivateDraft<Kept<Value>>(scope, revision, owner);
+      if (kept?.revision === revision && sameValue(kept.value.value, value))
+        removePrivateDraft(scope, revision);
+    }
     /** Returns the record the draft now edits. */
     function keep(): Saved | null {
       const draft = now.current;
@@ -276,6 +286,7 @@ export function useRecoverableDraft<Saved, Value>(
       start,
       save,
       keep,
+      spent,
       change: (value: Value) => update({ value }),
       review: (record: Saved) => update({ latest: { record } }),
       discard: () => {

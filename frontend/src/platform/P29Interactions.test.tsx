@@ -354,6 +354,7 @@ test("stale grocery edits require an explicit comparison before a new save", asy
     recipe_id: "r",
     revision_id: "v1",
     plan_version: 1,
+    meal: null,
     version: 1,
     lines: [
       {
@@ -405,7 +406,7 @@ test("stale grocery edits require an explicit comparison before a new save", asy
   );
   expect(screen.getByLabelText("Purchase amount (ml)")).toHaveValue("300");
   expect(
-    screen.getByRole("checkbox", { name: "Mark for purchase" }),
+    screen.getByRole("checkbox", { name: /^Mark for purchase/ }),
   ).not.toBeChecked();
   await user.click(screen.getByRole("button", { name: "Save grocery list" }));
   await screen.findByText("Grocery list saved.");

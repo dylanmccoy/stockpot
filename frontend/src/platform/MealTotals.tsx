@@ -20,13 +20,14 @@ const rounded = (value: string, unit: string | null) =>
   readable(value, unit && /^([km]?g|m?l)$/.test(unit) ? "g" : unit);
 const amount = (value: string, unit: string | null) =>
   rounded(value, unit) + (unit && unit !== "unit" ? " " + unit : "");
-export const range = ([low, high]: [string, string], unit: string | null) =>
+const range = ([low, high]: [string, string], unit: string | null) =>
   low === high
     ? amount(low, unit)
     : rounded(low, unit) + "–" + amount(high, unit);
 
 /** What one line lacks, or nothing when stock covers it. */
-export function uncovered(share: Contribution, unit: string | null): string {
+export function uncovered(share: Contribution): string {
+  const { unit } = share;
   if (!share.shortfall && /^(unknown|unresolved)$/.test(share.status))
     return " · stock unknown";
   if (!share.shortfall || share.shortfall === "0") return "";
@@ -36,6 +37,12 @@ export function uncovered(share: Contribution, unit: string | null): string {
     ? ` · up to ${most} not covered`
     : ` · ${rounded(share.shortfall_min, unit)}–${most} not covered`;
 }
+
+/** What one line asks for, in the author's words when it has no measured amount. */
+export const shareText = (share: Contribution) =>
+  (share.needed ? range(share.needed, share.unit) : share.original) +
+  (share.optional ? " · Optional" : "") +
+  uncovered(share);
 
 /** Stock for a line with no amount to compare. */
 const PRESENCE: Record<string, string> = { out: "Out", low: "Running low" };
@@ -239,10 +246,7 @@ function NeedRow({
       <ul>
         {need.contributions.map((share, i) => (
           <li key={i}>
-            {from(share)} ·{" "}
-            {share.needed ? range(share.needed, need.unit) : share.original}
-            {share.optional && " · Optional"}
-            {uncovered(share, need.unit)}
+            {from(share)} · {shareText(share)}
           </li>
         ))}
       </ul>

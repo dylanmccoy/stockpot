@@ -19,6 +19,7 @@ import {
   type ReviewedDish,
 } from "./mealApi";
 import * as drafts from "./mealDrafts";
+import { MealGroceries, MealGroceryLists } from "./MealGroceries";
 import { MealReference } from "./MealReference";
 import { MealTotals } from "./MealTotals";
 import { PlanBatches, type ComponentChoice } from "./PlanBatches";
@@ -108,9 +109,10 @@ export function MealEditor({
   const [reviewError, setReviewError] = useState("");
   const [message, setMessage] = useState("");
   const [totals, setTotals] = useState<
-    // A preview that was asked for again and failed is marked, and not drawn.
-    (ReviewedPlan & { plan: string; failed?: true }) | null
+    (ReviewedPlan & { plan: string }) | null
   >(null);
+  // Asked for again without success. They stay as totals but are not read as a meal.
+  const [unconfirmed, setUnconfirmed] = useState<typeof totals>(null);
   const [totalsError, setTotalsError] = useState("");
   const [working, setWorking] = useState(false);
   // One reply serves both views. Each shows only once the cook opens it.
@@ -215,7 +217,10 @@ export function MealEditor({
     };
   }, [plan, reviewRound]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const drawn = totals?.plan === plan && !totals.failed ? totals.result : null;
+  const drawn =
+    totals?.plan === plan && totals !== unconfirmed ? totals.result : null;
+  // Reading works them out too. Shopping and cooking start only from those on screen.
+  const shownTotals = totalled ? totals : null;
   // The meal being read follows every edit.
   useEffect(() => {
     if (!reading) return;
@@ -270,7 +275,7 @@ export function MealEditor({
     } catch (e) {
       if (!current() || !wanted()) return;
       const refusal = whyRefused(e);
-      setTotals((before) => before && { ...before, failed: true });
+      setUnconfirmed(totals);
       const at = dishes.findIndex((d) => d.id === refusal?.dish_id);
       setTotalsError(
         (at < 0 ? "" : `${dishName(dishes[at], at)}: `) + errorText(e),
@@ -434,7 +439,7 @@ export function MealEditor({
     `dish ${index + 1}: ${title(dish)}`;
   /** The dish as it was last worked out, unless it is another recipe or revision by now. */
   const worked = (dish: MealDish) =>
-    (totalled ? totals : null)?.result.plan?.dishes.find(
+    shownTotals?.result.plan?.dishes.find(
       (d) =>
         d.dish_id === dish.id &&
         d.recipe_id === dish.recipe_id &&
@@ -532,6 +537,7 @@ export function MealEditor({
             ) : (
               <p>No saved meals.</p>
             )}
+            <MealGroceryLists />
           </>
         ) : (
           <>
@@ -850,7 +856,7 @@ export function MealEditor({
                     void showTotals();
                   }}
                 >
-                  {totalled && totals && totals.plan !== plan
+                  {shownTotals && shownTotals.plan !== plan
                     ? "Update totals"
                     : "Show totals"}
                 </button>
@@ -869,16 +875,16 @@ export function MealEditor({
             {totalled && totalsError && (
               <p role="alert">Totals not worked out. {totalsError}</p>
             )}
-            {totalled && totals && (
+            {shownTotals && (
               <MealTotals
-                result={totals.result}
-                current={totals.plan === plan}
+                result={shownTotals.result}
+                current={shownTotals.plan === plan}
                 names={workedNames}
               />
             )}
             {reading && !!draft.dishes.length && (
               <MealReference
-                key={openKey}
+                key={"read:" + openKey}
                 result={drawn}
                 names={workedNames}
                 problems={problems}
@@ -886,14 +892,20 @@ export function MealEditor({
                 onRetry={() => void showTotals()}
               />
             )}
+            <MealGroceries
+              key={openKey}
+              work={work!}
+              plan={plan}
+              totals={shownTotals}
+              onRefresh={showTotals}
+            />
             {!!draft.dishes.length && (
               <StartCooking
-                reviewed={totals}
-                // Reading the meal works out the same totals without showing them.
+                reviewed={shownTotals}
                 blocked={
-                  totalled && totals?.plan === plan
+                  shownTotals?.plan === plan
                     ? null
-                    : totalled && totals
+                    : shownTotals
                       ? "The plan changed. Update the totals before you start."
                       : "Show the totals before you start."
                 }
