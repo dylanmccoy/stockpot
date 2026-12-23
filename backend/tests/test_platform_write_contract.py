@@ -802,7 +802,7 @@ def _(k):
 
 @sample("POST /api/foods/merges")
 def _(k):
-    source, survivor, other = (fixtures.food(k.client, name, name)["id"] for name in ("Garden scallions", "Scallions", "Leeks"))
+    source, survivor, other = (fixtures.food(k.client, name, name)["id"] for name in ("Garden scallions", "Market scallions", "Leeks"))
     for number, food in enumerate((source, survivor)):
         k.track(food, "quantity")
         fixtures.stock(k.client, food, "100", operation=f"stock-{number}")
