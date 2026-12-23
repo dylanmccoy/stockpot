@@ -201,7 +201,7 @@ test("says what returns and what stays without color", async () => {
   );
 });
 
-test("a blocked undo says why", async () => {
+test("says why it refuses an undo", async () => {
   const { calls } = show({
     [PREVIEW]: inTurn(
       {
