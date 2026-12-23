@@ -34,7 +34,7 @@ Keep the same candidate and report across all five tickets. Glimmer can gather e
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
 | [R01B1](tickets/R01B1.md) · Installation | Guided | 21 | Use a candidate manifest, populated restart and distinct rollback copy. Capture IDs, counts and incompatible-file refusal. |
-| [R01B2](tickets/R01B2.md) · Recovery | Guided | 32 | Script interruption, staged restore and replay with the same keys. Check 2 × 500 g less 800 g leaves 200 g and compare cross-household access. |
+| [R01B2](tickets/R01B2.md) · Recovery | Guided | 31 | Script interruption, staged restore and replay with the same keys. Check 2 × 500 g less 800 g leaves 200 g and compare cross-household access. |
 | [R01C1](tickets/R01C1.md) · Household journeys | Guided | 31 | Map each journey to same-build evidence. Include platform browser runs, actual saved effects and deterministic evaluation replay. |
 | [R01C2](tickets/R01C2.md) · Devices and cooking | Guided | 53 | Map all eight scenarios to devices and the same candidate. Plan A44–53 explicitly and leave missing device or visual proof open. |
 | [R01D](tickets/R01D.md) · Release verdict | Independent | 23 | Use a fresh independent session, on another model family if available. Reproduce disputed results and the required races on the pinned candidate. |
