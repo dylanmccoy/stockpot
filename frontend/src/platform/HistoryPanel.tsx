@@ -535,7 +535,9 @@ export function HistoryPanel({
                 {!!deps.dependent_prompt_exchanges.length && (
                   <p>
                     Unfinished prompt exchanges block removal (
-                    {deps.dependent_prompt_exchanges.length}).
+                    {deps.dependent_prompt_exchanges.length}). Unarchive the
+                    recipe, then use Convert to engineering to finish or discard
+                    them.
                   </p>
                 )}
                 {!!deps.finished_prompt_exchange_count && (

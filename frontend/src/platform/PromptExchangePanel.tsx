@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { Recipe } from "./api";
 import type { Conversion } from "./ConversionReview";
 import {
@@ -120,6 +120,15 @@ export function PromptExchangePanel({
   );
   const [checked, setChecked] = useState<Checked | null>(null);
   const [status, setStatus] = useState("");
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const errorLine = useRef<HTMLParagraphElement>(null);
+  // Discarding can remove the button that had focus, so focus moves to what it came to.
+  const discarding = useRef(false);
+  useEffect(() => {
+    if (busy || !discarding.current) return;
+    discarding.current = false;
+    (statusLine.current ?? errorLine.current)?.focus();
+  }, [busy]);
 
   const run = (action: () => Promise<void>) =>
     runOnce(async () => {
@@ -136,16 +145,17 @@ export function PromptExchangePanel({
       }
     });
 
+  /** Shows the newest unfinished exchange, if there is one, and returns it. */
   async function load() {
     const saved = await read<{ prompt_exchanges: ExchangeSummary[] }>(
       `/recipes/${recipe.id}/prompt-exchanges`,
     );
-    if (!saved) return;
+    if (!saved) return null;
     const listed = saved.prompt_exchanges.find(unfinished);
     const found = listed
       ? await read<Exchange>("/prompt-exchanges/" + listed.id)
       : null;
-    if (listed && !found) return;
+    if (listed && !found) return null;
     setExchange(found);
     if (found?.draft_response) {
       // Text typed here and not yet checked wins over the saved answer.
@@ -158,10 +168,13 @@ export function PromptExchangePanel({
             },
       );
     }
+    return found;
   }
 
   useEffect(() => {
-    void run(load);
+    void run(async () => {
+      await load();
+    });
     // Load once per recipe. The helpers only close over refs and state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe.id]);
@@ -296,6 +309,45 @@ export function PromptExchangePanel({
     onOpened(review);
   }
 
+  async function discard() {
+    let done;
+    try {
+      done = await write(
+        `/prompt-exchanges/${exchange!.id}/cancel`,
+        "POST",
+        {},
+      );
+    } catch (e) {
+      // A draft holds it, or it was approved elsewhere. Show how it is now and keep the text.
+      if (["blocked", "already_closed"].includes(whyRefused(e)?.code ?? ""))
+        await load().catch(() => undefined);
+      throw e;
+    }
+    if (!done) return;
+    if (released !== null) forgetPreview();
+    setExchange(null);
+    setChecked(null);
+    setResponse({ text: "", format: "yaml" });
+    setStatus("Exported prompt discarded.");
+    // A later export hid this one.
+    if (await load())
+      setStatus(
+        "Exported prompt discarded. An earlier unfinished one is shown below.",
+      );
+  }
+
+  function askDiscard() {
+    if (
+      response.text.trim() &&
+      !window.confirm(
+        "Discard this exported prompt and the response in the box? You cannot get the response back here.",
+      )
+    )
+      return;
+    discarding.current = true;
+    void run(discard);
+  }
+
   const answered =
     !!exchange &&
     exchange.draft_response === response.text &&
@@ -321,11 +373,19 @@ export function PromptExchangePanel({
       </p>
       <p>
         This recipe cannot be permanently removed while an exported prompt is
-        unfinished. To finish one, open a draft from its answer, then approve,
-        reject or cancel that draft.
+        unfinished. To finish one, use “Discard this exported prompt”, or open a
+        draft from its answer, then approve, reject or cancel that draft.
       </p>
-      {error && <p role="alert">{error}</p>}
-      {status && <p role="status">{status}</p>}
+      {error && (
+        <p role="alert" ref={errorLine} tabIndex={-1}>
+          {error}
+        </p>
+      )}
+      {status && (
+        <p role="status" ref={statusLine} tabIndex={-1}>
+          {status}
+        </p>
+      )}
       <fieldset disabled={busy} className="session">
         <label>
           Instructions for the tool (optional)
@@ -468,6 +528,9 @@ export function PromptExchangePanel({
               onClick={() => void run(openReview)}
             >
               Open draft
+            </button>
+            <button type="button" onClick={askDiscard}>
+              Discard this exported prompt
             </button>
             {whyNot && <p>{whyNot}</p>}
             {!!checked?.errors.length && (

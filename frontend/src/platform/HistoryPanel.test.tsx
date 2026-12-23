@@ -117,7 +117,9 @@ it("explains unfinished prompt exchanges and blocks permanent removal", async ()
   fireEvent.click(
     screen.getByRole("button", { name: "Preview permanent removal" }),
   );
-  await screen.findByText("Unfinished prompt exchanges block removal (1).");
+  await screen.findByText(
+    "Unfinished prompt exchanges block removal (1). Unarchive the recipe, then use Convert to engineering to finish or discard them.",
+  );
   fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
   expect(
     screen.getByRole("button", { name: "Remove permanently" }),

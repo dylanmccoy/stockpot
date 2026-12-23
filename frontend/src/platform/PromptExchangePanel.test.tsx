@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { type Recipe } from "./api";
 import * as fake from "./fakeServer";
-import { refuse, renderPanel, type Call } from "./fakeServer";
+import { lost, refuse, renderPanel, type Call } from "./fakeServer";
 import { PromptExchangePanel } from "./PromptExchangePanel";
 
 const recipe: Recipe = {
@@ -249,6 +249,185 @@ test("an answer for an older revision keeps its text and says why it cannot open
   expect(screen.getByLabelText("Pasted response")).toHaveValue(
     "title: Butter sauce",
   );
+});
+
+const discard = "Discard this exported prompt";
+const cancelled = { ...exported, state: "cancelled" };
+
+test.each([
+  ["a fresh export", exported],
+  ["a stale one", { ...exported, stale: true }],
+])("discards %s with no answer, without asking", async (_, item) => {
+  const confirm = vi.spyOn(window, "confirm");
+  let items: unknown[] = [item];
+  serve({
+    "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
+    "POST /prompt-exchanges/e/cancel": () => {
+      items = [cancelled];
+      return cancelled;
+    },
+  });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: discard }));
+  expect(await screen.findByText("Exported prompt discarded.")).toHaveFocus();
+  expect(
+    screen.queryByRole("group", { name: "Response" }),
+  ).not.toBeInTheDocument();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(posts().map((call) => call.body)).toEqual([
+    { operation_id: expect.any(String) },
+  ]);
+  confirm.mockRestore();
+});
+
+test("asks before discarding an answer, then clears it and the exported prompt", async () => {
+  const confirm = vi
+    .spyOn(window, "confirm")
+    .mockReturnValueOnce(false)
+    .mockReturnValueOnce(true);
+  let items: unknown[] = [];
+  serve({
+    "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
+    "POST /recipes/r/prompt-exchanges/preview": () => preview,
+    "POST /recipes/r/prompt-exchanges": () => ({
+      ...exported,
+      redacted_prompt: prompt,
+    }),
+    "POST /prompt-exchanges/e/cancel": () => {
+      items = [cancelled];
+      return cancelled;
+    },
+  });
+  const user = userEvent.setup();
+  const view = show();
+  await user.click(button("Preview prompt"));
+  await user.click(await screen.findByRole("checkbox"));
+  await user.click(button("Export prompt"));
+  await user.type(await screen.findByLabelText("Pasted response"), "title: a");
+
+  await user.click(button(discard));
+  expect(confirm).toHaveBeenLastCalledWith(
+    "Discard this exported prompt and the response in the box? You cannot get the response back here.",
+  );
+  expect(posts()).toHaveLength(2);
+  expect(screen.getByLabelText("Pasted response")).toHaveValue("title: a");
+  expect(button("Copy prompt")).toBeInTheDocument();
+
+  await user.click(button(discard));
+  await screen.findByText("Exported prompt discarded.");
+  expect(
+    screen.queryByRole("group", { name: "Prompt preview" }),
+  ).not.toBeInTheDocument();
+  expect(Object.values({ ...sessionStorage }).join()).not.toContain("title: a");
+  view.unmount();
+  items = [exported];
+  show();
+  expect(await screen.findByLabelText("Pasted response")).toHaveValue("");
+  confirm.mockRestore();
+});
+
+test("discarding the newest export shows the older unfinished one", async () => {
+  const older = { ...validated, id: "old" };
+  let items: unknown[] = [exported, older];
+  serve({
+    "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
+    "POST /prompt-exchanges/e/cancel": () => {
+      items = [cancelled, older];
+      return cancelled;
+    },
+    "POST /prompt-exchanges/old/cancel": () => {
+      items = [cancelled, { ...older, state: "cancelled" }];
+      return { ...older, state: "cancelled" };
+    },
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: discard }));
+  expect(
+    await screen.findByText(
+      "Exported prompt discarded. An earlier unfinished one is shown below.",
+    ),
+  ).toHaveFocus();
+  expect(screen.getByLabelText("Pasted response")).toHaveValue(
+    older.draft_response,
+  );
+  await user.click(button(discard));
+  expect(
+    await screen.findByText("Exported prompt discarded."),
+  ).toBeInTheDocument();
+  expect(posts().map((call) => call.path)).toEqual([
+    "/prompt-exchanges/e/cancel",
+    "/prompt-exchanges/old/cancel",
+  ]);
+  confirm.mockRestore();
+});
+
+test.each([
+  [
+    "a draft holds it",
+    { engineering_conversion_id: "c", state: "validated" },
+    { message: "A conversion draft holds this response. Finish it there." },
+  ],
+  [
+    "it was approved elsewhere",
+    { state: "approved" },
+    {
+      code: "already_closed",
+      message: "Cannot cancel an already approved exchange.",
+    },
+  ],
+])("a refusal because %s is shown and reloads", async (_, now, detail) => {
+  let items: unknown[] = [exported];
+  serve({
+    "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
+    "POST /prompt-exchanges/e/cancel": () => {
+      items = [{ ...exported, ...now }];
+      return refuse(409, detail);
+    },
+  });
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: discard }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(detail.message);
+  await waitFor(() => expect(alert).toHaveFocus());
+  expect(
+    screen.queryByRole("group", { name: "Response" }),
+  ).not.toBeInTheDocument();
+});
+
+test("a discard that fails keeps everything, and the retry repeats its key", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  let items: unknown[] = [validated];
+  const replies: Array<() => unknown> = [
+    lost,
+    () => refuse(503),
+    () => {
+      items = [cancelled];
+      return cancelled;
+    },
+  ];
+  serve({
+    "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
+    "POST /prompt-exchanges/e/cancel": () => replies.shift()!(),
+  });
+  const user = userEvent.setup();
+  show();
+  for (const message of ["Failed to fetch", "Refused"]) {
+    await user.click(await screen.findByRole("button", { name: discard }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByLabelText("Pasted response")).toHaveValue(
+      validated.draft_response,
+    );
+    expect(button("Open draft")).toBeEnabled();
+  }
+  await user.click(button(discard));
+  await screen.findByText("Exported prompt discarded.");
+  expect(new Set(posts().map((call) => call.body.operation_id)).size).toBe(1);
+  expect(posts()).toHaveLength(3);
+  confirm.mockRestore();
 });
 
 test("shows both unresolved component uses", async () => {
