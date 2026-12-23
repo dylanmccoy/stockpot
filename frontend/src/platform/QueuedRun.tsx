@@ -21,14 +21,18 @@ export type LiveSelection = {
   repetitions: number;
   uncached: boolean;
   model_policy: string;
+  /** Only an exact run names its model. */
+  model?: string;
 };
 export type Identity = {
-  requested: { model_policy: string; priority: number };
+  requested: { model_policy: string; model?: string; priority: number };
   reported_models: string[];
+  /** Null unless the queue's own report agrees for every request. */
   executed_model: string | null;
+  sha256: string | null;
   exact: { supported: boolean; reasons: Reason[] };
 };
-type Spread = {
+export type Spread = {
   known: number;
   unknown: number;
   median: number | null;
@@ -113,7 +117,7 @@ export const policyNames: Record<string, string> = {
 };
 /** The most requests one run may send. The server refuses more. */
 const REQUEST_LIMIT = 100;
-const consistencyWords = {
+export const consistencyWords = {
   same: "Same in every pass",
   changed: "Changed between passes",
   not_measured: "Not measured",
@@ -147,7 +151,7 @@ function cancelledWords(queued: Queued) {
   return "Cancelled. Nothing was waiting at the queue.";
 }
 
-const seconds = (spread: Spread) =>
+export const seconds = (spread: Spread) =>
   (spread.median === null
     ? "Unknown"
     : `median ${spread.median} s, p95 ${spread.p95} s`) +
@@ -162,7 +166,14 @@ function attemptWords(attempt: Attempt) {
   return attempt.score?.passed ? "Passed" : "Not passed";
 }
 
+/** What was asked for. An exact run names its model. */
+export const requestedModel = ({ requested }: Identity) =>
+  policyNames[requested.model_policy] +
+  (requested.model ? `, ${requested.model}` : "");
+
 export function ran(identity: Identity) {
+  if (identity.executed_model && identity.sha256)
+    return `Ran: ${identity.executed_model}, file ${identity.sha256.slice(0, 12)}, as the queue reported.`;
   const models = identity.reported_models;
   return models.length
     ? `Ran: unknown. The queue reported ${models.join(", ")}, which is not verified.`
@@ -191,6 +202,8 @@ export function LiveRunForm({
   const [passes, setPasses] = useState("1");
   const [uncached, setUncached] = useState(true);
   const [policy, setPolicy] = useState("default");
+  const [model, setModel] = useState("");
+  const exact = policy === "exact";
   const manifest = chosenManifest || manifests[0] || "";
   const chosen = workflows.find((w) => w.id === workflow) ?? workflows[0];
   const repetitions = Number(passes);
@@ -201,6 +214,7 @@ export function LiveRunForm({
     ...(policies.find((p) => p.id === policy)?.reasons ?? []).map(
       (r) => r.message,
     ),
+    exact && !model.trim() && "Write the name of the exact model.",
     typeof cases !== "number" && "The manifest cannot be read.",
     !(Number.isInteger(repetitions) && repetitions >= 1 && repetitions <= 10) &&
       "Choose 1 to 10 passes.",
@@ -263,6 +277,20 @@ export function LiveRunForm({
           ))}
         </select>
       </label>
+      {exact && (
+        <>
+          <label>
+            Model name, as the queue lists it
+            <input
+              value={model}
+              maxLength={128}
+              autoComplete="off"
+              onChange={(e) => setModel(e.target.value)}
+            />
+          </label>
+          <p>The queue waits until it can load this model.</p>
+        </>
+      )}
       {blocked.length === 0 && (
         <p>
           Sends up to {requests} requests with synthetic fixture pages to the
@@ -280,6 +308,7 @@ export function LiveRunForm({
             repetitions,
             uncached,
             model_policy: policy,
+            ...(exact && { model: model.trim() }),
           })
         }
       >
@@ -399,10 +428,11 @@ export function QueuedRunDetails({
         </button>
       )}
       <ul>
-        <li>Requested: {policyNames[identity.requested.model_policy]}</li>
+        <li>Requested: {requestedModel(identity)}</li>
         <li>{ran(identity)}</li>
         <li>
-          Exact verdict: not supported.{" "}
+          Exact verdict:{" "}
+          {identity.exact.supported ? "supported." : "not supported."}{" "}
           {identity.exact.reasons.map((r) => r.message).join(" ")}
         </li>
         <li>Independent answers: {measurements.independent}</li>
