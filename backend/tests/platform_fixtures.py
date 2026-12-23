@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event
+import time
 
 from fastapi.testclient import TestClient
 import pytest
@@ -43,10 +44,10 @@ class Platform:
 
 
 @contextmanager
-def installation(path, inference=None):
+def installation(path, inference=None, clock=time.time):
     """Open a test file, including a populated restart. Close clients before the engine."""
     with ExitStack() as stack:
-        app = create_app(path, "fixture-code", inference=inference)
+        app = create_app(path, "fixture-code", inference=inference, clock=clock)
         stack.callback(app.state.engine.dispose)
         yield Platform(path, app, stack)
 

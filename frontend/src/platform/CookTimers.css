@@ -1,0 +1,39 @@
+/* The time and state are always in words too, so the color only adds to them. */
+.cook-timers {
+  list-style: none;
+  padding: 0;
+}
+
+.cook-timer {
+  border-inline-start: 4px solid #285b9e;
+  margin-block: 0.5rem;
+  padding-inline-start: 0.5rem;
+}
+
+.cook-timer.overdue {
+  border-color: #9b1c1c;
+}
+
+.cook-timer p {
+  margin-block: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.cook-timer-time {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cook-timer.overdue .cook-timer-time {
+  color: #9b1c1c;
+  font-weight: 700;
+}
+
+.cook-timer-length {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.cook-timer-length label {
+  flex: 0 1 8rem;
+}
