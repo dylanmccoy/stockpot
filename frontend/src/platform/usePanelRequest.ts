@@ -57,6 +57,7 @@ export const OTHER_CODES = [
   "key_reused",
   "recipe_archived",
   "review_required",
+  "wrong_state",
   "sign_in_required",
   "not_allowed",
   "not_found",

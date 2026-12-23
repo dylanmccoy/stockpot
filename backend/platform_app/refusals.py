@@ -20,6 +20,7 @@ Code = Literal[
     "key_reused",
     "recipe_archived",
     "review_required",
+    "wrong_state",
 ]
 
 # What a refusal says when nothing more exact is known.
@@ -37,7 +38,7 @@ STATUS_CODES = {
 }
 
 
-def refuse(status: int, code: Code, message: str, **values):
+def refuse(status: int, code: Code, message: str, /, **values):
     """The refusal to raise. `values` are what the client needs to act on it."""
     return HTTPException(status, {"code": code, "message": message, **values})
 

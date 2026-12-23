@@ -107,7 +107,8 @@ def test_a_plain_dish_and_a_one_off_start(platform):
     response = send(client, "start", previewed(client, [dish_of(toast, id="temp:1")]))
     assert response.status_code == 201, response.text
     started = response.json()
-    assert started == {"id": started["id"], "version": 1, "state": "active", "checks": []}
+    assert started == {"id": started["id"], "version": 1, "state": "active", "checks": [], "checks_version": 1,
+                       "paused_at": None, "timers": []}
     found = opened(client, started["id"])
     assert (found["state"], found["version"], found["started_by"], found["checks"]) == ("active", 1, "alice", [])
     assert found["snapshot"]["meal"] is None and client.get("/api/meals").json() == {"meals": []}
@@ -305,7 +306,8 @@ def test_replies_replay_after_later_changes(platform):
     assert checked.json()["version"] == 2
     assert check(client, identity, 2, first, operation="untick", checked=False).json()["version"] == 3
     closed = abandon(client, identity, 3)
-    assert closed.json() == {"id": identity, "version": 4, "state": "abandoned", "checks": []}
+    assert closed.json() == {"id": identity, "version": 4, "state": "abandoned", "checks": [], "checks_version": 3,
+                             "paused_at": None, "timers": []}
     after = everything(platform)
     assert check(client, identity, 1, first, operation="tick").json() == checked.json()
     assert abandon(client, identity, 3).json() == closed.json()
@@ -474,7 +476,8 @@ def test_cook_sessions_survive_restart_and_restore(tmp_path):
     for file in (path, restored):
         with installation(file) as instance:
             client = instance.login()
-            assert opened(client, identity) == before and before["checks"] == as_checks(line_)
+            assert {**opened(client, identity), "read_at": before["read_at"]} == before
+            assert before["checks"] == as_checks(line_)
             assert {name: rows(instance, f"SELECT * FROM {name} ORDER BY 1, 2, 3") for name in tables} == kept
             archive(client, red)
             assert removal(client, red)["dependent_cook_session_count"] == 1
@@ -491,7 +494,8 @@ def test_checks_need_the_current_version(platform):
     first, second = ("mash", "step", step(made)), ("mash", "ingredient", ingredient(made))
     done = check(client, identity, 1, first, second)
     assert done.status_code == 200
-    assert done.json() == {"id": identity, "state": "active", "version": 2, "checks": as_checks(first, second)}
+    assert done.json() == {"id": identity, "state": "active", "version": 2, "checks": as_checks(first, second),
+                           "checks_version": 2, "paused_at": None, "timers": []}
     before = everything(platform)
     stale = check(client, identity, 1, first, checked=False)
     detail = stale.json()["detail"]
