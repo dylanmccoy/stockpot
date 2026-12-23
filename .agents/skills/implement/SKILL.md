@@ -61,8 +61,8 @@ If a command is wrong or unavailable, say so and do that step by hand.
    PRs and prerequisites, then makes or resumes the ticket’s worktree. Work only
    in the worktree it prints. If it refuses, report the reason and stop.
 2. Handoff references alone do not add prerequisites. Use `--trigger-met` only
-   after Dylan confirms a deferred trigger. R01D requires its own independent
-   Sol High session, even on Claude. Leave that gate pending if unavailable.
+   after Dylan confirms a deferred trigger. R01D requires its own fresh
+   session that built none of the candidate and gathered none of its evidence.
 3. Before any code, complete the criteria and Ready check in
    docs/platform/implementation.md. Have a fresh agent on the Spec reviewer's
    model write or check them, never the implementer. Commit the result alone

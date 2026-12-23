@@ -11,6 +11,12 @@ The named owner supplies the fix. Successor tickets repeat the checks in their o
 Unchecked boxes track implementation evidence separately from behavior approval.
 The commit recording this approval fixes the reviewed behavior for all 16 batches.
 
+**Added on 2026-12-23** · A review of the open tickets appended seven criteria for known gaps: E03B2-A28, E05B-A31 to A33, E05C-A27 and A28, and P13A1b-A28. Dylan accepted them the same day. E05C-A29 to A31 follow his choice to share meal grocery lists ([E05C-D1](followups.md#decisions)). All ten are outside the totals above. No approved criterion changed in that review.
+
+**Amended on 2026-12-23** · Dylan asked whether R01D needs one named model. It does not. R01D-A1 now requires a fresh session that built none of the candidate and gathered none of its evidence. It said “A fresh independent Sol High session owns the verdict.”
+
+The same day 21 criteria were reworded to match the code: E07A-A23, E05B-A22, E05C-A9, P13A1a-A1 and A14, P13A1b-A12 and A22, P13A2a-A16 and A17, P13A2b-A11, P13B1-A12, P13B2-A16, P23B4-A11, A13 to A15 and A20, P24-A12, A14 and A15, and P27B-A3. Dylan approved E07A-A23 and asked for the rest to follow the code. The commit that changed them holds the old wording and reasons.
+
 | Batch | Area | Tickets |
 | --- | --- | --- |
 | [1](#batch-1) | First review | P07B · P23A1 · R01A · E02A1 |

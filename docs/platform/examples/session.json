@@ -17,7 +17,7 @@
     "active_minutes": null, "passive_minutes": "0", "finish_at": null
   },
   "completion": {
-    "session_id": "cook1", "version": 2, "completion_id": "finish1",
+    "session_id": "cook1", "version": 2, "operation_id": "finish1",
     "recorded_batch_ids": ["b1"], "used_g": 200, "retained_g": 0, "discarded_g": 0,
     "effects": [
       {"batch_id": "b1", "food_id": "C", "unit": "g", "before": "350", "actual": "100", "after": "250"}
