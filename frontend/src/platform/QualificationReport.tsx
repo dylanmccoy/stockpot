@@ -364,11 +364,13 @@ function ReportView({
                 <details key={source.source_family}>
                   <summary>
                     {source.source_family}, {source.changed_cases.length} of{" "}
-                    {source.cases} changed
+                    {source.cases} changed or blocking
                   </summary>
                   <ScoreChanges scored={source} />
                   {source.changed_cases.length > 0 && (
-                    <p>Changed: {source.changed_cases.join(", ")}</p>
+                    <p>
+                      Changed or blocking: {source.changed_cases.join(", ")}
+                    </p>
                   )}
                 </details>
               ))}
@@ -387,9 +389,11 @@ function ReportView({
                 className={item.changed ? "evaluation-changed" : undefined}
               >
                 <strong>{item.id}</strong> · {item.split} ·{" "}
-                {item.changed
-                  ? "Differs between the sets"
-                  : "Same in both sets"}
+                {report.blockers.some((blocker) => blocker.case_id === item.id)
+                  ? "Blocks the verdict"
+                  : item.changed
+                    ? "Differs between the sets"
+                    : "Same in both sets"}
                 {sides.map((name) => {
                   const answers = item[name];
                   const open = answers.consistency === "changed";
@@ -487,9 +491,11 @@ export function QualificationReport({
   );
   const [report, setReport] = useState<Report | null>(null);
   const [comparing, setComparing] = useState(false);
-  const [rationale, setRationale] = useState("");
+  // Each reason is kept for the choice it was written about.
+  const [rationales, setRationales] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<Saved[] | null>(null);
   const [truncated, setTruncated] = useState(false);
+  const [listError, setListError] = useState("");
   const [opened, setOpened] = useState<Qualification | null>(null);
   const { read, error, setError } = usePanelRequest();
   const saving = usePanelRequest();
@@ -519,13 +525,14 @@ export function QualificationReport({
       if (!reply || ticket !== latestList.current) return;
       setSaved(reply.qualifications);
       setTruncated(reply.qualifications_truncated);
+      setListError("");
     } catch (e) {
       if (ticket === latestList.current)
-        setError(
+        setListError(
           "The saved qualifications could not be loaded. " + errorText(e),
         );
     }
-  }, [read, setError]);
+  }, [read]);
 
   useEffect(() => {
     void load();
@@ -553,6 +560,8 @@ export function QualificationReport({
     candidate_run_ids: idsOf("candidate"),
     findings: findings.map(({ kind, reason }) => ({ kind, reason })),
   };
+  const about = JSON.stringify(body);
+  const rationale = rationales[about] ?? "";
   const blocked = [
     ...sides.flatMap((side) => {
       const { length } = idsOf(side);
@@ -633,7 +642,7 @@ export function QualificationReport({
       if (ticket === choice.current) {
         choice.current++;
         setReport(null);
-        setRationale("");
+        setRationales(({ [about]: _, ...rest }) => rest);
       }
       void load();
       await open(
@@ -773,7 +782,9 @@ export function QualificationReport({
                 value={rationale}
                 maxLength={2000}
                 disabled={saving.busy}
-                onChange={(e) => setRationale(e.target.value)}
+                onChange={(e) =>
+                  setRationales((all) => ({ ...all, [about]: e.target.value }))
+                }
               />
             </label>
           )}
@@ -790,12 +801,13 @@ export function QualificationReport({
       )}
       {saving.error && <p role="alert">{saving.error}</p>}
       <h4>Saved qualifications</h4>
+      {listError && <p role="alert">{listError}</p>}
       {!saved ? (
-        error ? (
+        listError ? (
           <button
             type="button"
             onClick={() => {
-              setError("");
+              setListError("");
               void load();
             }}
           >

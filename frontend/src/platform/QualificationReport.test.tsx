@@ -205,7 +205,7 @@ test("shows counts by source and opens the evidence", async () => {
   expect(split).toHaveTextContent("Ingredient recall: 6/6 → 4/6");
   expect(split).toHaveTextContent("Passed: 2/2 → 0/2");
   expect(split).toHaveTextContent("Group retention: Unavailable → Unavailable");
-  expect(split).toHaveTextContent("family-soup-b, 1 of 1 changed");
+  expect(split).toHaveTextContent("family-soup-b, 1 of 1 changed or blocking");
 
   // The case that changed between passes leads to each of its answers.
   const soup = within(view).getByRole("listitem", {
@@ -500,6 +500,55 @@ test("a refused save keeps the runs, findings and reason", async () => {
   ).toHaveValue("baseline");
 });
 
+test("a reason belongs to the sets it was written about", async () => {
+  const { user } = open();
+  const label = "Why the lower quality is acceptable";
+  await compare(user);
+  await result();
+  await user.type(screen.getByLabelText(label), "Salt is optional.");
+
+  await choose(user, B, "Not used");
+  await choose(user, "more0000", "Candidate");
+  await user.click(button("Compare the two sets"));
+  await result();
+  expect(screen.getByLabelText(label)).toHaveValue("");
+  expect(button("Save this qualification")).toBeDisabled();
+
+  // Going back to the first two sets brings their reason back.
+  await choose(user, "more0000", "Not used");
+  await choose(user, B, "Candidate");
+  await user.click(button("Compare the two sets"));
+  await result();
+  expect(screen.getByLabelText(label)).toHaveValue("Salt is optional.");
+});
+
+test("a case that blocks without a difference says so", async () => {
+  const [soup] = needsReason.cases;
+  const { user } = open({
+    [COMPARE]: report("blocked", {
+      blockers: [
+        {
+          code: "invented_number",
+          message: "A baseline answer has it too.",
+          case_id: "soup",
+          split: "representative",
+          ...link(B, 1),
+          line: "2 cups lentils",
+        },
+      ],
+      cases: [soup, { ...soup, id: "bread" }],
+    }),
+  });
+  await compare(user);
+  const view = await result();
+  expect(
+    within(view).getByRole("listitem", { name: "Compared case soup" }),
+  ).toHaveTextContent("soup · representative · Blocks the verdict");
+  expect(
+    within(view).getByRole("listitem", { name: "Compared case bread" }),
+  ).toHaveTextContent("Differs between the sets");
+});
+
 test("a saved page that cannot be opened is still reported as saved", async () => {
   const { user } = open({
     [COMPARE]: report("eligible_for_review"),
@@ -538,11 +587,13 @@ test("shows the saved verdict beside the one newer rules give", async () => {
 
 test("retries a list that did not load", async () => {
   const { user } = open({ [LIST]: inTurn(refuse(503, "Busy"), list(saved)) });
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Retry loading saved qualifications",
-    }),
-  );
+  const retry = await screen.findByRole("button", {
+    name: "Retry loading saved qualifications",
+  });
+  // Other work in the panel does not hide that the list is missing.
+  await choose(user, A, "Baseline");
+  expect(screen.getByRole("alert")).toHaveTextContent("Busy");
+  await user.click(retry);
   expect(
     await screen.findByRole("button", { name: /^Open qualification/ }),
   ).toBeVisible();

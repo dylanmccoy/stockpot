@@ -415,6 +415,13 @@ def test_splits_count_by_source():
     assert report["splits"]["challenge"]["sources"][0]["changed_cases"] == []
 
 
+def test_a_blocked_case_is_listed_even_if_both_sets_agree():
+    wrong = ({SQUASH: bake("Bake at 375 degrees for 25 minutes.")},) * 2
+    report = compared(wrong, wrong)
+    assert [case["changed"] for case in report["cases"]] == [False, True, False]
+    assert report["splits"]["challenge"]["sources"][0]["changed_cases"] == [SQUASH]
+
+
 def test_inconsistent_cases_link_to_their_answers():
     broken = said(TOAST, steps=["Melt butter in skillet."])
     report = compared(({}, {TOAST: broken}), ({}, {TOAST: broken}))

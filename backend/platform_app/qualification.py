@@ -50,6 +50,7 @@ def judge(baseline, candidate, findings):
         *({"code": "recorded_finding", "message": f"Recorded by a person: {FINDINGS[finding['kind']].lower()}.",
            **finding} for finding in findings)]
     drops = [] if failed else _drops(sides, sendable)
+    rows = [] if failed else _cases(sides, sendable, {blocker.get("case_id") for blocker in blockers})
     recorded = {finding["kind"] for finding in findings}
     dataset = _shared([run["dataset"] for run in runs], key="manifest_sha256")
     return {
@@ -67,8 +68,8 @@ def judge(baseline, candidate, findings):
               if code not in recorded)],
         "not_sent": [{"case_id": case["id"], "split": case["split"], "source_family": case["source_family"],
                       "reason": case["blocked"]} for case in cases.values() if case["blocked"]],
-        "cases": [] if failed else _cases(sides, sendable, {blocker.get("case_id") for blocker in blockers}),
-        "splits": None if failed else _splits(sides, sendable),
+        "cases": rows,
+        "splits": None if failed else _splits(sides, sendable, {row["id"] for row in rows if row["changed"]}),
     }
 
 
@@ -340,9 +341,8 @@ def _cases(sides, cases, blocked):
     return rows
 
 
-def _splits(sides, cases):
+def _splits(sides, cases, changed):
     """Scores by split and source family, never pooled into one number."""
-    changed = {row["id"] for row in _cases(sides, cases, set()) if row["changed"]}
 
     def scores(members, split):
         reports = {}
