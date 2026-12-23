@@ -153,6 +153,7 @@ test("opening tests nothing", async () => {
 });
 
 test("testing the connection shows whether the queue answers", async () => {
+  const paused = "The queue is paused. A request waits there until it resumes.";
   let up = true;
   serve({
     ...opening(conversion),
@@ -161,8 +162,7 @@ test("testing the connection shows whether the queue answers", async () => {
         ? {
             destination: local.destination,
             available: true,
-            message:
-              "The queue answered. This does not show that a model is ready.",
+            message: paused,
           }
         : {
             destination: local.destination,
@@ -177,9 +177,7 @@ test("testing the connection shows whether the queue answers", async () => {
       name: "Test connection to the local queue",
     }),
   );
-  expect(
-    await screen.findByText(/^Available\. The queue answered\./),
-  ).toBeInTheDocument();
+  expect(await screen.findByText(paused)).toBeInTheDocument();
   up = false;
   await user.click(
     screen.getByRole("button", { name: "Test connection to the local queue" }),

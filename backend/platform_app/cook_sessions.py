@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from platform_app import meal_plan, meals, operations, session_schedule
+from platform_app import equipment, meal_plan, meals, operations, session_schedule
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
@@ -82,6 +82,26 @@ class StartTimer(Change):
     action: ScopedAction | None = None
 
 
+class EquipmentAnswer(StrictModel):
+    """What the cook said about one tool that these actions need: one at a time, or room for all at once."""
+
+    task_ids: list[Annotated[str, StringConstraints(min_length=1, max_length=4000)]] = Field(min_length=2, max_length=100)
+    tool: str = Field(min_length=1, max_length=300)
+    use: Literal["exclusive", "shared"]
+    # An oven's, for the actions whose own is unclear.
+    temperature: str | None = Field(max_length=100)
+
+    @model_validator(mode="after")
+    def answers_one_question(self):
+        if len(set(self.task_ids)) != len(self.task_ids):
+            raise ValueError("Name each action once")
+        if not self.tool.strip():
+            raise ValueError("Name the tool")
+        if self.temperature is not None and (self.use != "shared" or not equipment.heat(self.temperature)):
+            raise ValueError("Give one temperature with its unit, such as 180 °C, and only for a shared oven")
+        return self
+
+
 class Schedule(Change):
     """When to cook. It replaces any earlier schedule, so every field is required."""
 
@@ -89,6 +109,14 @@ class Schedule(Change):
     ready_by_at: str | None = Field(max_length=64)
     time_zone: str = Field(max_length=64)
     plating_minutes: str = Field(max_length=32)
+    equipment_answers: list[EquipmentAnswer] = Field(max_length=500)
+
+    @field_validator("equipment_answers", mode="after")
+    @classmethod
+    def one_answer_per_question(cls, value):
+        if len({frozenset(answer.task_ids) for answer in value}) != len(value):
+            raise ValueError("Answer once for the same actions")
+        return value
 
     @field_validator("ready_by_at", mode="after")
     @classmethod
@@ -198,10 +226,11 @@ def cook_records(connection, identity):
     return [{"id": record_id, "scope_ids": scopes} for record_id, scopes in found.items()]
 
 
-def _schedule(connection, identity):
+def _schedule(connection, identity, snapshot):
     """The schedule in force on the clock, or None before the first."""
     row = one(connection, "SELECT * FROM cook_session_schedules WHERE cook_session_id=:id", id=identity)
-    return row and session_schedule.dated({**row, "solution": json.loads(row["solution"])})
+    return row and session_schedule.dated(
+        {**row, **{name: json.loads(row[name]) for name in ("equipment_answers", "solution")}}, snapshot)
 
 
 def _progress(connection, row):
@@ -364,9 +393,14 @@ def schedule(engine, actor, identity, payload, clock):
         if (payload.mode == "ready_by") != (payload.ready_by_at is not None):
             raise HTTPException(422, "Send ready_by_at for ready_by, and null for start_now")
         recorded = {scope for record in cook_records(connection, identity) for scope in record["scope_ids"]}
-        asked = payload.model_dump(include={"mode", "ready_by_at", "time_zone", "plating_minutes"})
+        asked = payload.model_dump(include={"mode", "ready_by_at", "time_zone", "plating_minutes", "equipment_answers"})
+        snapshot = json.loads(row["snapshot"])
         try:
-            found = session_schedule.work_out(json.loads(row["snapshot"]), recorded, asked, moment(clock))
+            equipment.check(asked["equipment_answers"], equipment.uses(snapshot))
+        except ValueError as exc:
+            raise HTTPException(422, f"{exc}.") from exc
+        try:
+            found = session_schedule.work_out(snapshot, recorded, asked, moment(clock))
         except ScheduleError as exc:
             raise HTTPException(422, f"This cook session cannot be scheduled. {exc}.") from exc
         except OverflowError as exc:
@@ -374,10 +408,11 @@ def schedule(engine, actor, identity, payload, clock):
                                      "Its recorded minutes run past the last date there is.") from exc
         advance(connection, identity)
         execute(connection, """INSERT OR REPLACE INTO cook_session_schedules (cook_session_id, version, saved_at, from_at,
-            mode, ready_by_at, time_zone, plating_minutes, outcome, solution) VALUES (:id, :version, :saved_at, :from_at,
-            :mode, :ready_by_at, :time_zone, :plating_minutes, :outcome, :solution)""",
-                **{**found, "solution": encode(found["solution"])}, id=identity, version=row["version"] + 1)
-        return identity, {"schedule": _schedule(connection, identity)}
+            mode, ready_by_at, time_zone, plating_minutes, equipment_answers, outcome, solution) VALUES (:id, :version,
+            :saved_at, :from_at, :mode, :ready_by_at, :time_zone, :plating_minutes, :equipment_answers, :outcome, :solution)""",
+                **{**found, **{name: encode(found[name]) for name in ("equipment_answers", "solution")}},
+                id=identity, version=row["version"] + 1)
+        return identity, {"schedule": _schedule(connection, identity, snapshot)}
     return write(engine, actor, payload, "cook_session.schedule", change, cook_session_id=identity)
 
 
@@ -446,13 +481,13 @@ def list_active(connection, actor):
 def read(connection, actor, identity, clock):
     """The only reply that tells the server's time, and so what each timer has come to."""
     row = stored(connection, actor, identity)
-    progress, now = _progress(connection, row), moment(clock)
+    progress, now, snapshot = _progress(connection, row), moment(clock), json.loads(row["snapshot"])
     # The record that closed it. One that only has some of its parts is among `cook_records`.
     record_id = progress["cook_records"][-1]["id"] if row["state"] == "completed" else None
     return {**{name: row[name] for name in ("id", "state", "started_at", "started_by")}, **progress,
-            "cook_record_id": record_id, "schedule": _schedule(connection, identity),
+            "cook_record_id": record_id, "schedule": _schedule(connection, identity, snapshot),
             "timers": [{**timer, "status": _status(timer, now)} for timer in progress["timers"]],
-            "read_at": now.isoformat(), "snapshot": json.loads(row["snapshot"])}
+            "read_at": now.isoformat(), "snapshot": snapshot}
 
 
 def uses(connection, recipe_id):

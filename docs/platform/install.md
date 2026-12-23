@@ -63,6 +63,8 @@ uv run python -m platform_app.worker
 - One import may use 100 queue calls and 60 minutes of active time, shared by its checks, notes
   and regenerations. One check may use 4 attempts. The import review shows the counts. It can
   extend calls or active time for one task at a time, never attempts.
+- “Test connection to the local queue” says whether the queue is ready, paused or in another state. A paused
+  queue keeps requests until it resumes. It also reports `paused` when it only has no work.
 - The queue keeps its own history of prompts and results. Deleting an import does
   not delete that history.
 - The queue and the worker must share a loopback address. From WSL this needs

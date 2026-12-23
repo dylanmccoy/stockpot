@@ -63,7 +63,7 @@ def put(client, identity, version, operation=None, **changes):
     return client.put(f"{URL}/{identity}/schedule", json={
         "operation_id": operation or f"schedule-{version}", "version": version,
         "mode": "ready_by" if ready_by else "start_now", "ready_by_at": None, "time_zone": "America/New_York",
-        "plating_minutes": "5", **changes})
+        "plating_minutes": "5", "equipment_answers": [], **changes})
 
 
 def planned(client, identity, version=1, **changes):
@@ -349,7 +349,7 @@ def test_every_field_of_a_schedule_is_required(kitchen):
     client = kitchen.register()
     identity, _ = cooking(client, UNTIMED)
     body = {"operation_id": "whole", "version": 1, "mode": "start_now", "ready_by_at": None, "time_zone": "Asia/Calcutta",
-            "plating_minutes": "0"}
+            "plating_minutes": "0", "equipment_answers": []}
     before = everything(kitchen)
     for name in body:
         part = {field: value for field, value in body.items() if field != name}
