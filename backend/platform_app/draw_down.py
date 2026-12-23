@@ -1,0 +1,153 @@
+"""What cooking takes out of stock: the balances a checked plan would use, then the deductions.
+
+`stock_check` names each line's sources with `stored_sources`. A cook review keeps them until the
+cook is recorded, when `take` reads the live balances and deducts. A saved review outlives a
+release, so only this module knows how a source is stored, and it must keep reading old ones.
+"""
+from fractions import Fraction
+import re
+from typing import NamedTuple
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from platform_app import stock
+from platform_app.database import one
+from platform_app.measurements import trusted_estimates
+
+
+class BalanceKey(NamedTuple):
+    """The stock balance of one food in one unit, form and package basis."""
+
+    food_id: str
+    unit: str
+    state: str
+    basis: str
+
+
+class Edit(BaseModel):
+    """What the cook changed about one reviewed line."""
+
+    model_config = ConfigDict(extra="forbid")
+    requirement_id: str = Field(min_length=1, max_length=128)
+    amount: str | None = Field(default=None, max_length=60)
+    accept_estimate: bool = False
+    skip: bool = False
+    note: str = Field(default="", max_length=1000)
+    proposed_text: str = Field(default="", max_length=4000)
+
+
+def stored_sources(resources, order=None):
+    """The balances one line draws on, in the order to use them, as its stock row keeps them."""
+    ordered = resources if order is None else [resources[index] for index in order]
+    return [{"key": list(resource["key"]), "factor": str(resource["factor"]),
+             "conversion": resource["conversion"], "estimated": resource["estimated"]} for resource in ordered]
+
+
+def proposed(rows):
+    """Checked stock rows as a cook reviews them, with what each would take."""
+    result = []
+    for row in rows:
+        needed = row.get("needed")
+        result.append({**row, "requested": needed[1] if needed else None,
+                       "default_skip": not row["included"] or not row.get("food_id") or not needed})
+    return result
+
+
+def edited(row, edit):
+    """Whether the cook decided anything about this line."""
+    return bool(edit and (edit.accept_estimate or edit.skip != row["default_skip"] or edit.note or edit.proposed_text
+                          or (edit.amount is not None and (row["requested"] is None or
+                              Fraction(edit.amount) != Fraction(row["requested"])))))
+
+
+def quantity(value):
+    if not value or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", value):
+        raise HTTPException(422, "Enter a bounded nonnegative quantity")
+    try:
+        n = Fraction(value)
+    except (ValueError, ZeroDivisionError):
+        raise HTTPException(422, "Enter a bounded nonnegative quantity")
+    if n > 10**12 or n.denominator > 10**12:
+        raise HTTPException(422, "Enter a bounded nonnegative quantity")
+    return n
+
+
+def take(connection, actor, rows, edits, *, operation_id, reason, deduct=True):
+    """Deduct reviewed `rows` from live stock and return one effect per row, in the order used.
+
+    Runs in the caller's transaction, so an error undoes every deduction. Takes no more than a
+    balance holds, and no estimate the household or this cook has not approved. `deduct=False`
+    records what was cooked and leaves stock alone.
+    """
+    by_requirement = {edit.requirement_id: edit for edit in edits}
+    if len(by_requirement) != len(edits) or set(by_requirement) - {row["requirement_id"] for row in rows}:
+        raise HTTPException(422, "Unknown or repeated requirement")
+    trust = trusted_estimates(connection, actor["household_id"])["enabled"]
+    effects = []
+    for row in sorted(rows, key=lambda r: r.get("deduction_priority", 0)):
+        edit = by_requirement.get(row["requirement_id"])
+        raw = edit.amount if edit and edit.amount is not None else row["requested"]
+        requested = quantity(raw) if raw is not None else None
+        effect = {"requirement_id": row["requirement_id"], "food_id": row["food_id"],
+                  "food": row["food"], "unit": row["unit"], "requested": str(requested) if requested is not None else None,
+                  "actual": "0", "changes": [], "reason": "", "note": edit.note if edit else "",
+                  "proposed_text": edit.proposed_text if edit else "", "choice_id": row["choice_id"],
+                  "estimate_accepted": bool(edit and edit.accept_estimate), "estimated": row["estimated"],
+                  "options": row["options"]}
+        effects.append(effect)
+        approved = trust or bool(edit and edit.accept_estimate)
+        effect["reason"] = _untouched(connection, actor, row, edit, requested, approved, deduct)
+        if not effect["reason"]:
+            _deduct(connection, actor, row, effect, requested, approved, operation_id, reason)
+    return effects
+
+
+def _untouched(connection, actor, row, edit, requested, approved, deduct):
+    """Why this line takes nothing from stock, or an empty string."""
+    if not deduct:
+        return "Recorded without deduction"
+    if not row["included"] or row["default_skip"] or (edit and edit.skip):
+        return "Omitted or unresolved"
+    if row["estimated"] and not approved:
+        return "Estimate not approved"
+    if not requested or not row["unit"]:
+        return "No measurable quantity"
+    mode, _, _ = stock.setting(connection, actor["household_id"], row["food_id"])
+    if mode != "quantity":
+        return "Stock is not quantity tracked"
+    return ""
+
+
+def _deduct(connection, actor, row, effect, requested, approved, operation_id, reason):
+    """Take `requested` from the line's sources in turn, as far as today's balances allow."""
+    remaining, unapproved = requested, False
+    for source in row.get("deduction_resources", []):
+        key, factor = BalanceKey(*source["key"]), Fraction(source["factor"])
+        if factor <= 0 or key.food_id != row["food_id"]:
+            continue
+        balance = one(connection, """SELECT * FROM stock_balances WHERE household_id=:h AND food_id=:f
+            AND unit=:u AND state=:s AND basis=:b""", h=actor["household_id"], f=key.food_id,
+            u=key.unit, s=key.state, b=key.basis)
+        if not balance or balance["stale"]:
+            continue
+        if balance["estimated"] and not approved:
+            unapproved = True
+            continue
+        before = Fraction(balance["value"])
+        amount = min(before, remaining / factor)
+        if amount <= 0:
+            continue
+        changed = stock.change(connection, actor, stock.Change(
+            operation_id=operation_id, food_id=key.food_id, action="remove", version=balance["version"],
+            amount=str(amount), unit=key.unit, state=key.state, basis=key.basis,
+            estimated=bool(row["estimated"] or source.get("estimated")), reason=reason))
+        effect["changes"].append({"id": changed["id"], "unit": key.unit, "before": str(before),
+                                  "after": changed["value"], "amount": str(amount), "estimated": changed["estimated"],
+                                  "conversion": source.get("conversion"), "factor": source["factor"]})
+        remaining -= amount * factor
+        if not remaining:
+            break
+    effect["actual"] = str(requested - remaining)
+    effect["reason"] = ("Current stock is estimated; approval required" if remaining and unapproved else
+                        "Current stock limited deduction" if remaining else "Deducted")

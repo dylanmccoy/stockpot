@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from platform_app.backup import create_platform_backup, stage_restore
-from platform_app.cook_plan import resolve_plan
+from platform_app.plan_lines import resolve_plan
 from platform_app.main import create_app
 from tests.platform_fixtures import purge_preview
 

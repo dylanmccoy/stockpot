@@ -11,7 +11,8 @@ from platform_app.catalog_values import key
 from platform_app.measurement_evidence import choice_conversion, list_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import execute
-from platform_app import stock
+from platform_app.plan_lines import scale_choice
+from platform_app import draw_down, stock
 
 # A named unit stays opaque until a food-specific conversion establishes it.
 opaque_unit = stock.opaque_unit
@@ -198,7 +199,7 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
             ratio = need[1] / row_need[1]
             if need[0] != row_need[0] * ratio:
                 continue
-            identity = (actual, row["unit"], row["state"], row["basis"])
+            identity = draw_down.BalanceKey(actual, row["unit"], row["state"], row["basis"])
             resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier, "conversion": row_conversion, "estimated": row_estimate or bool(row["estimated"])})
             accepted.append(row)
             estimate |= row_estimate or bool(row["estimated"])
@@ -373,7 +374,6 @@ def check(c, actor, document, plan, reserved=None, purchases=()):
     `reserved` is what linked uses already take from each balance, and `purchases`
     are the prepared portions the plan buys.
     """
-    from platform_app.cook_plan import scale_choice
     foods, relations, balances = snapshot(c, actor["household_id"])
     modes = {}
     tracking = stock.tracking_preferences(c, actor["household_id"])
@@ -470,11 +470,7 @@ def check(c, actor, document, plan, reserved=None, purchases=()):
         if item["preference"]:
             row["food_preference"] = item["preference"]
         row["deduction_priority"] = priority
-        row["deduction_resources"] = [
-            {"key": list(option["resources"][j]["key"]), "factor": str(option["resources"][j]["factor"]),
-             "conversion": option["resources"][j]["conversion"], "estimated": option["resources"][j]["estimated"]}
-            for j in (resource_order if resource_order is not None else range(len(option.get("resources", []))))
-        ] if option.get("resources") else []
+        row["deduction_resources"] = draw_down.stored_sources(option.get("resources") or [], resource_order)
         if option.get("package_size"):
             row["package_size"] = str(option["package_size"])
         rows[i] = row
@@ -491,6 +487,20 @@ def check(c, actor, document, plan, reserved=None, purchases=()):
     required += ["short"] * len(purchases)
     return choices, {"required": summarize(required), "optional": summarize(optional), "rows": ordered_rows,
                      "suggestions": suggestions, "search_limited": bool(limited)}
+
+
+# A status that says something about stock. The others mean nobody has looked, or cannot tell.
+KNOWN = ("sufficient", "short", "out", "low", "available", "always")
+
+
+def available(row, name):
+    """The `name` of each option of a stock row that the household has some of."""
+    return list(dict.fromkeys(o[name] for o in row["options"] if o["available"] and o[name]))
+
+
+def availability_known(row):
+    """Whether stock says anything about this row, so having nothing available means something."""
+    return any(o["food_id"] and o["status"] in KNOWN for o in row["options"])
 
 
 def grocery_suggestions(rows, unresolved, defaults):

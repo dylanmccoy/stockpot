@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 from platform_app import stock, stock_check
+from platform_app.draw_down import BalanceKey
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode
 
@@ -67,7 +68,7 @@ class Supply:
                 "sourcing": self.sourcing,
                 "stock_amount": None if self.stock_amount is None else str(self.stock_amount),
                 "coverage": self.coverage, "review": self.review, "food": self.food,
-                "shares": [{"unit": balance.key[1], "state": balance.key[2], "basis": balance.key[3],
+                "shares": [{"unit": balance.key.unit, "state": balance.key.state, "basis": balance.key.basis,
                             "version": balance.version, "amount": str(amount), "covers": str(amount * covers)}
                            for balance, covers, amount in self.drawn],
                 "recorded": self.recorded}
@@ -88,7 +89,7 @@ class Supply:
 class Balance:
     """One stock balance while a plan shares it out, in the balance's own unit."""
 
-    key: tuple  # (food ID, unit, state, basis), as stock_check names a resource.
+    key: BalanceKey
     food: str
     version: int
     estimated: bool
@@ -97,8 +98,8 @@ class Balance:
     allocated: Fraction = Fraction()
 
     def view(self):
-        return {"food_id": self.key[0], "food": self.food, "unit": self.key[1], "state": self.key[2],
-                "basis": self.key[3], "version": self.version, "estimated": self.estimated,
+        return {"food_id": self.key.food_id, "food": self.food, "unit": self.key.unit, "state": self.key.state,
+                "basis": self.key.basis, "version": self.version, "estimated": self.estimated,
                 "recorded": str(self.recorded), "allocated": str(self.allocated),
                 "held": str(self.recorded - self.free - self.allocated),
                 "remaining": str(self.recorded - self.allocated)}
@@ -175,7 +176,7 @@ class Shelf:
         return size * supply.per_parent / converted if converted else None
 
     def _balance(self, row, food):
-        key = (row["food_id"], row["unit"], row["state"], row["basis"])
+        key = BalanceKey(row["food_id"], row["unit"], row["state"], row["basis"])
         if key not in self._balances:
             value = Fraction(row["value"])
             self._balances[key] = Balance(key, food["name"], row["version"], bool(row["estimated"]), value, value)
