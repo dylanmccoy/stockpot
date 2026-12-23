@@ -239,7 +239,7 @@ test("a failed reload is reported apart from the save", async () => {
 test("a refusal keeps the selection", async () => {
   for (const [status, detail] of [
     [422, "Resolve “cups” before saving the amount."],
-    [409, "This recipe changed."],
+    [409, "This choice already has a food."],
   ] as const) {
     const { user, view } = await open(review(), {
       [APPROVE]: () => {
@@ -535,6 +535,7 @@ test("a review closed somewhere else keeps the ticked parts", async () => {
   const { user } = await open(review(), {
     [APPROVE]: () => {
       const detail = {
+        code: "already_closed",
         message: "This comparison is already approved.",
         state: "approved",
         applied_revision: "w",

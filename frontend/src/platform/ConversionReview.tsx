@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
 import {
-  RequestError,
   type Document,
   type EngineeringAction,
   type EngineeringInput,
@@ -25,7 +24,7 @@ import {
   type LocalQueue,
 } from "./LocalConversionPanel";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
-import { errorText, refusedDetail, usePanelRequest } from "./usePanelRequest";
+import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./ConversionReview.css";
 
 /** Words in the pinned source that the cook says give one ingredient's amount. */
@@ -655,14 +654,15 @@ export function ConversionReview({
 
   /** Shows a refusal, and what the server has now when the draft or the recipe moved on. */
   async function explain(e: unknown) {
-    const detail = refusedDetail(e);
-    const moved = detail?.code === "recipe_changed";
+    const code = whyRefused(e)?.code;
+    const moved = code === "recipe_changed";
     setError(
       moved
         ? "The recipe changed since this draft was pinned. Your edits are preserved here. Compare them with the latest revision to carry them into a new draft."
         : errorText(e),
     );
-    if (!review || !(moved || detail?.version)) return;
+    if (!review || !(moved || code === "engineering_conversion_changed"))
+      return;
     const latest = await read<Conversion>(
       "/engineering-conversions/" + review.id,
     ).catch(() => null);
@@ -1121,13 +1121,8 @@ export function ConversionReview({
                   if (next) receive(next);
                 } catch (e) {
                   // Another tab or device may have asked first. Show its request, which can be cancelled here.
-                  const detail = refusedDetail(e);
-                  if (
-                    e instanceof RequestError &&
-                    e.status === 409 &&
-                    !detail?.version &&
-                    detail?.code !== "recipe_changed"
-                  ) {
+                  const code = whyRefused(e)?.code;
+                  if (code === "blocked" || code === "already_closed") {
                     const latest = await read<Conversion>(
                       "/engineering-conversions/" + review.id,
                     ).catch(() => null);

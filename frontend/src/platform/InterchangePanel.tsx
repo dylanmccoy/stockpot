@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { RequestError } from "./api";
-import { errorText, usePanelRequest } from "./usePanelRequest";
+import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 export type InterchangeFormat = "yaml" | "json";
 export type InterchangeErrorItem = {
@@ -151,19 +150,15 @@ export function InterchangePanel<TRecipe>({
       }
       if (saved) await onSaved(saved);
     } catch (err: unknown) {
-      const status = err instanceof RequestError ? err.status : undefined;
-      const detail = err instanceof RequestError ? err.detail : undefined;
-      if (status === 409) {
+      const why = whyRefused(err);
+      if (why?.stale) {
         setConflictMessage(
           "This recipe changed. Your edits are preserved. Reopen the latest version to continue.",
         );
-      } else if (
-        detail &&
-        typeof detail === "object" &&
-        "errors" in detail &&
-        Array.isArray((detail as { errors: unknown }).errors)
-      ) {
-        setErrors((detail as { errors: InterchangeErrorItem[] }).errors);
+      } else if (why?.code === "recipe_archived") {
+        setConflictMessage(why.message);
+      } else if (why?.errors) {
+        setErrors(why.errors);
       } else {
         setErrors([
           {

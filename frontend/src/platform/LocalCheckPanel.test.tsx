@@ -467,7 +467,14 @@ test("notes can be requested when no core check ran", async () => {
 
 test("an unanswered request repeats its key and a refused one does not", async () => {
   const { calls } = panel(view(null), {
-    [CHECK]: inTurn(lost, refuse(409, "The check changed."), refuse(409)),
+    [CHECK]: inTurn(
+      lost,
+      refuse(409, {
+        code: "import_task_changed",
+        message: "The check changed.",
+      }),
+      refuse(409),
+    ),
   });
   const start = await screen.findByRole("button", {
     name: "Run local AI check",
@@ -493,7 +500,11 @@ test("a reply for an earlier version of the review is not shown", async () => {
     await screen.findByRole("button", { name: "Run local AI check" }),
   );
   move("r2");
-  await act(async () => reply(refuse(409, "The review changed.")));
+  await act(async () =>
+    reply(
+      refuse(409, { code: "import_changed", message: "The review changed." }),
+    ),
+  );
   expect(screen.queryByText("The review changed.")).toBeNull();
   expect(
     screen.getByRole("button", { name: "Run local AI check" }),

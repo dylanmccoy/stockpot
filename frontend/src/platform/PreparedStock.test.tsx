@@ -439,7 +439,9 @@ test("a merge conflict says which source each side chose and keeps mine", async 
   );
   request
     .mockReset()
-    .mockRejectedValueOnce(new RequestError("Plan changed.", 409))
+    .mockRejectedValueOnce(
+      new RequestError("Plan changed.", 409, { code: "cooking_plan_changed" }),
+    )
     .mockResolvedValueOnce(
       plan([linked("Left")], {
         version: 5,

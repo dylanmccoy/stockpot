@@ -862,6 +862,7 @@ test("keeping my edits twice still names the version they started from", async (
       behind = false;
       server = { ...applied, version: 3 };
       return refuse(409, {
+        code: "engineering_conversion_changed",
         message: "This draft changed elsewhere.",
         version: 3,
       });
@@ -921,6 +922,7 @@ test("unsaved edits stay when a save finds the review closed on another device",
     }),
     "PATCH /engineering-conversions/c": () => {
       return refuse(409, {
+        code: "engineering_conversion_changed",
         message: "This draft changed elsewhere.",
         version: 2,
       });

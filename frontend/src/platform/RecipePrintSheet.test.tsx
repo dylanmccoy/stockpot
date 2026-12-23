@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import { type Recipe } from "./api";
+import type { Recipe } from "./api";
 import { alice, pancakes } from "./placements.fixture";
 import { renderPanel, scripted } from "./fakeServer";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";

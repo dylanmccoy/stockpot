@@ -1,12 +1,12 @@
 import { useEffect, useState, type ChangeEvent } from "react";
-import { type Recipe } from "./api";
+import type { Recipe } from "./api";
 import type { Conversion } from "./ConversionReview";
 import {
   readPrivateDraft,
   removePrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
-import { errorText, refusedDetail, usePanelRequest } from "./usePanelRequest";
+import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./PromptExchangePanel.css";
 
 /** The server's own size limit reports no path, so a larger paste is refused here. */
@@ -137,7 +137,7 @@ export function PromptExchangePanel({
         await action();
       } catch (e) {
         // The recipe moved on: reload so the exchange is shown as stale with its response kept.
-        if (refusedDetail(e)?.current_revision) {
+        if (whyRefused(e)?.code === "recipe_changed") {
           setError(errorText(e));
           await load().catch(() => undefined);
         }

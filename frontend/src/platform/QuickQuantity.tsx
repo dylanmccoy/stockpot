@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { readableText } from "./readableAmount";
-import { RequestError, type Line, type Recipe } from "./api";
+import { type Line, type Recipe } from "./api";
 import type { Amount } from "./IngredientReview";
-import { errorText, usePanelRequest } from "./usePanelRequest";
+import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 type UnitMode = "original" | "metric" | "us";
 type EvidenceAmount = {
@@ -120,7 +120,7 @@ export function QuickQuantity({
       setValues(result.lines[line.id] ?? []);
     } catch (e) {
       if (id !== sequence.current) return;
-      if (e instanceof RequestError && e.status === 409) {
+      if (whyRefused(e)?.stale) {
         setStale(true);
         setValues([]);
       }

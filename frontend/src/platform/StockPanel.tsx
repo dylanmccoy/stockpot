@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { RequestError } from "./api";
 import { exact, readable } from "./readableAmount";
-import { errorText, usePanelRequest } from "./usePanelRequest";
+import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 type View = "available" | "low" | "out" | "unknown" | "all";
 type Mode = "quantity" | "presence" | "always" | "untracked";
@@ -221,14 +220,15 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         if (shown()) await loadHistory(food.id);
       } catch (e) {
         if (confirmed) throw e;
-        if (e instanceof RequestError && e.status === 409 && shown()) {
+        const why = whyRefused(e);
+        if (why?.stale && shown()) {
           setStale(true);
           throw new Error(
-            e.message +
+            why.message +
               " Refresh the balance and review your entry before retrying.",
           );
         }
-        if (!(e instanceof RequestError))
+        if (!why)
           throw new Error(
             "Stock change unconfirmed. Retry safely after reconnecting. " +
               errorText(e),

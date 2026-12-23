@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RequestError } from "./api";
-import { usePanelRequest } from "./usePanelRequest";
+import { usePanelRequest, whyRefused } from "./usePanelRequest";
 
 export type KitchenSettings = {
   density: "comfortable" | "compact";
@@ -99,7 +98,7 @@ export function useKitchenSettings(open: boolean) {
         void flush();
       });
     } catch (error) {
-      if (error instanceof RequestError && error.status === 409) {
+      if (whyRefused(error)?.stale) {
         // Keep the reader's choice on screen and save it against the newer version.
         try {
           const next = await read<Saved>(PATH);

@@ -217,9 +217,15 @@ test("a changed remembered package requires refresh before retrying", async () =
   const calls = serve({
     [AVAILABLE]: inTurn({ foods: [old] }, { foods: [next] }),
     [HISTORY]: { changes: [] },
-    [PACKAGE]: inTurn(refuse(409, "Remembered package size changed."), {
-      id: "change",
-    }),
+    [PACKAGE]: inTurn(
+      refuse(409, {
+        code: "package_size_changed",
+        message: "Remembered package size changed.",
+      }),
+      {
+        id: "change",
+      },
+    ),
   });
   renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
@@ -330,4 +336,30 @@ test("removing the amount shown removes the exact balance", async () => {
   };
   expect(await remove("454")).toMatchObject({ amount: "45359237/100000" });
   expect(await remove("400")).toMatchObject({ amount: "400" });
+});
+
+test("a refusal that a refresh cannot fix only gives its reason", async () => {
+  const user = userEvent.setup();
+  serve({
+    [AVAILABLE]: { foods: [butter] },
+    [HISTORY]: { changes: [] },
+    [CHANGE]: refuse(409, "Count this stock before using it again"),
+  });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
+  await user.click(
+    await screen.findByRole("button", { name: /Butter.*quantity/ }),
+  );
+  await user.type(screen.getByLabelText("Quantity"), "5");
+  await user.type(screen.getByLabelText("Reason"), "Used some");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Count this stock before using it again",
+  );
+  expect(
+    screen.queryByRole("button", { name: "Refresh stock balance" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Save stock change" }),
+  ).toBeEnabled();
+  expect(screen.getByLabelText("Reason")).toHaveValue("Used some");
 });
