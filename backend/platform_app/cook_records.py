@@ -21,7 +21,7 @@ class Strict(BaseModel):
 class Review(Strict):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=0)
-    revision_id: str = Field(min_length=1, max_length=128)
+    base_revision: str = Field(min_length=1, max_length=128)
     choices: dict[str, tuple[str, str | None]] = Field(default_factory=dict, max_length=15000)
 
 
@@ -50,7 +50,7 @@ def review(engine, actor, recipe_id, payload):
         if cook_plan.read_recipe(c, actor, recipe_id).get("archived"):
             raise HTTPException(409, "Unarchive the recipe before starting a new cook review")
         plan = cook_plan.read_plan(c, actor, recipe_id)
-        if plan["version"] != payload.version or plan["revision_id"] != payload.revision_id:
+        if plan["version"] != payload.version or plan["revision_id"] != payload.base_revision:
             raise stale_edit("cooking_plan_changed", "Plan changed. Reload before reviewing.", version=plan["version"])
         actual = {r["requirement_id"]: (r["choice_id"], r["food_id"]) for r in plan["stock_check"]["rows"]}
         if actual != payload.choices:
@@ -155,7 +155,7 @@ def complete(engine, actor, payload):
                 if amount <= 0:
                     continue
                 changed = stock.change(c, actor, stock.Change(operation_id=payload.operation_id, food_id=food,
-                    action="remove", expected_version=balance["version"], amount=str(amount), unit=key[1],
+                    action="remove", version=balance["version"], amount=str(amount), unit=key[1],
                     state=key[2], basis=key[3], estimated=bool(row["estimated"] or resource.get("estimated")),
                     reason="Cook " + record_id))
                 effect["changes"].append({"id": changed["id"], "unit": key[1], "before": str(before),

@@ -9,6 +9,7 @@ import pytest
 from platform_app import view_preferences
 
 from platform_app.main import create_app
+from tests.platform_fixtures import purge_preview
 
 
 def register(client, name):
@@ -285,7 +286,7 @@ def test_reading_views_creates_no_effects(tmp_path):
         headers = register(client, "alice")
         recipe = create_recipe(client, headers)
         client.put("/api/recipes/" + recipe["id"] + "/cook-plan", headers=headers, json={
-            "operation_id": "plan", "revision_id": recipe["revision_id"], "version": 0, "scale": "2"})
+            "operation_id": "plan", "base_revision": recipe["revision_id"], "version": 0, "scale": "2"})
         def snapshot():
             with sqlite3.connect(path) as conn:
                 tables = [row[0] for row in conn.execute(
@@ -378,10 +379,10 @@ def test_archiving_preserves_view_and_purge_removes_only_its_override(tmp_path):
             "operation_id": "archive", "base_revision": recipe["revision_id"]})
         assert archived.status_code == 200, archived.text
         assert client.get(url, headers=headers, params={"recipe_id": recipe["id"]}).json()["recipe_override"] == "traditional"
-        preview = client.get(recipe_url + "/dependencies", headers=headers).json()
+        preview = purge_preview(client, recipe_url, headers=headers)
         purged = client.post(recipe_url + "/purge", headers=headers, json={
             "operation_id": "purge", "base_revision": archived.json()["revision_id"],
-            "confirmation": preview["confirmation"]})
+            "preview_digest": preview["preview_digest"]})
         assert purged.status_code == 200, purged.text
         assert client.get(url, headers=headers, params={"recipe_id": recipe["id"]}).status_code == 404
         assert client.put(url, headers=headers, json=override).status_code == 410

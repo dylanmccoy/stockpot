@@ -56,7 +56,7 @@ def worker(app, queue, clock):
 
 def capture(client, auth, key="capture", body=PAGE):
     response = client.post("/api/imports", content=body, headers={
-        **auth, "Content-Type": "text/html", "X-Import-Key": key})
+        **auth, "Content-Type": "text/html", "X-Operation-Key": key})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -130,7 +130,7 @@ def test_stage_declares_inputs_versions_and_policy(client, auth):
     stage = stage_of(client, auth, draft)
     assert stage["task"] == "source-selection" and stage["attempt"] == 1
     assert stage["input_digest"] == draft["source"]["digest"]
-    assert stage["input_revision"] == draft["revision"]
+    assert stage["input_revision"] == draft["draft_id"]
     assert stage["output_kind"] == "comparison"
     assert stage["versions"] == {"workflow": "source-selection/1", "prompt": "1", "schema": "1",
                                  "validator": "1", "preprocessing": draft["evidence"]["version"]}
@@ -379,7 +379,7 @@ def test_edits_stay_responsive_while_queue_call_blocks(client, auth, queue, cloc
             plan = client.get(f"/api/recipes/{recipe['id']}/cook-plan", headers=auth).json()
             reviewed = client.post(f"/api/recipes/{recipe['id']}/cook-reviews", headers=auth, json={
                 "operation_id": "review-" + step, "version": plan["version"],
-                "revision_id": plan["revision_id"], "choices": {}})
+                "base_revision": plan["revision_id"], "choices": {}})
             assert reviewed.status_code == 201, reviewed.text
             cooked = client.post("/api/cooks", headers=auth,
                                  json={"operation_id": "cook-" + step, "review_id": reviewed.json()["id"]})
@@ -394,7 +394,7 @@ def correct(client, auth, draft, text_, key="edit"):
     document = draft["document"]
     document["ingredients"][1]["text"] = text_
     response = client.put(f"/api/imports/{draft['id']}", headers=auth,
-                          json={"operation_id": key, "revision": draft["revision"], "document": document})
+                          json={"operation_id": key, "draft_id": draft["draft_id"], "document": document})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -415,12 +415,12 @@ def test_approve_while_waiting(client, auth, queue, clock, worker):
     draft = capture(client, auth)
     drain(worker, clock)
     approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth,
-                           json={"operation_id": "approve", "revision": draft["revision"]})
+                           json={"operation_id": "approve", "draft_id": draft["draft_id"]})
     assert approved.status_code == 200 and approved.json()["state"] == "approved"
     queue.complete(ANSWER)
     drain(worker, clock)
     assert (stage_of(client, auth, draft)["state"], stage_of(client, auth, draft)["stale"]) == ("complete", True)
-    assert len(client.get("/api/recipes", headers=auth).json()) == 1
+    assert len(client.get("/api/recipes", headers=auth).json()["recipes"]) == 1
 
 
 def test_cancel_before_submit(client, auth, queue, clock, worker):
@@ -485,7 +485,7 @@ def test_reject_cancels(client, auth, queue, clock, worker):
     draft = capture(client, auth)
     drain(worker, clock)
     rejected = client.post(f"/api/imports/{draft['id']}/reject", headers=auth,
-                           json={"operation_id": "no", "revision": draft["revision"]})
+                           json={"operation_id": "no", "draft_id": draft["draft_id"]})
     assert rejected.status_code == 200
     assert stage_of(client, auth, draft)["state"] == "cancelled"
     assert ask(client, auth, draft, stage_of(client, auth, draft)["job_id"]).status_code == 409
@@ -501,7 +501,8 @@ def test_delete_import_erases_results_and_cancels(app, client, auth, queue, cloc
     open_ = capture(client, auth, key="second", body=PAGE + b"<p>x</p>")
     drain(worker, clock)
     for draft, key in ((done, "d1"), (open_, "d2")):
-        assert client.delete(f"/api/imports/{draft['id']}", headers={**auth, "X-Operation-Key": key}).status_code == 200
+        assert client.request("DELETE", f"/api/imports/{draft['id']}", headers=auth,
+                              json={"operation_id": key}).status_code == 200
         assert client.get(f"/api/imports/{draft['id']}/check", headers=auth).status_code == 404
     assert rows(app, "SELECT result, raw_output, detail FROM import_stages") == [
         {"result": None, "raw_output": None, "detail": None}] * 2
@@ -594,7 +595,7 @@ def test_prompt_contains_only_source_spans(client, auth, queue, clock, worker):
         ["Soup", "Ingredients", "1 cup water", "Salt", "Steps", "Simmer"])]
     assert "untrusted" in system["content"]
     sent = json.dumps(queue.submissions[0])
-    assert "cook" not in sent and draft["revision"] not in json.dumps(queue.submissions[0]["payload"])
+    assert "cook" not in sent and draft["draft_id"] not in json.dumps(queue.submissions[0]["payload"])
     assert set(queue.submissions[0]["payload"]) == {"stream", "temperature", "response_format", "messages"}
 
 
@@ -826,7 +827,7 @@ def test_one_broken_stage_does_not_block_others(app, client, auth, queue, clock,
 def test_candidate_import_gets_a_check(client, auth, queue):
     draft = capture(client, auth, body=page())
     chosen = client.post(f"/api/imports/{draft['id']}/candidate", headers=auth,
-                         json={"operation_id": "choose", "revision": draft["revision"], "index": 1})
+                         json={"operation_id": "choose", "draft_id": draft["draft_id"], "index": 1})
     assert chosen.status_code == 200, chosen.text
     assert stage_of(client, auth, chosen.json())["state"] == "queued"
 

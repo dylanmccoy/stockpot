@@ -73,7 +73,6 @@ class Transfer(TransferPreview):
 class Decision(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
-    decision: Literal["approve", "reject", "cancel"]
 
 
 def _wording(document):
@@ -590,16 +589,16 @@ def _close_exchange(connection, actor, operation_id, row, state, applied):
         source=row["exchange_id"], revision=applied or row["base_revision"], result=state, choice="deliberate"))
 
 
-def decide(engine, actor, conversion_id, payload):
+def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "reject", "cancel"]):
     def action(connection):
         row = _open_row(connection, actor, conversion_id, payload.version)
         if row["state"] != "review":
             # A second approval finds the revision the first one appended.
-            if row["state"] == "approved" and payload.decision == "approve":
+            if row["state"] == "approved" and decision == "approve":
                 return read(connection, actor, conversion_id)
             raise HTTPException(409, {"message": f"This draft is already {row['state']}."})
         applied = None
-        if payload.decision == "approve":
+        if decision == "approve":
             recipe = read_recipe(connection, actor, row["recipe_id"])
             if recipe.get("archived"):
                 raise HTTPException(409, "Unarchive the recipe before approving")
@@ -614,7 +613,7 @@ def decide(engine, actor, conversion_id, payload):
                 normalize(Document.model_validate(document), recipe["document"]),
                 payload.operation_id, action="recipe.conversion_approved")
             applied = saved["revision_id"]
-        state = {"approve": "approved", "reject": "rejected", "cancel": "cancelled"}[payload.decision]
+        state = {"approve": "approved", "reject": "rejected", "cancel": "cancelled"}[decision]
         execute(connection, """UPDATE conversions SET state = :state, applied_revision = :applied,
             updated_at = :now WHERE id = :id""", state=state, applied=applied,
             now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
@@ -623,6 +622,6 @@ def decide(engine, actor, conversion_id, payload):
         if row["exchange_id"]:
             _close_exchange(connection, actor, payload.operation_id, row, state, applied)
         return read(connection, actor, conversion_id)
-    return operations.run(engine, actor, payload.operation_id, "conversion.decide",
+    return operations.run(engine, actor, payload.operation_id, "conversion." + decision,
                           operations.sent(payload, conversion_id=conversion_id), action,
                           about=lambda reply: [reply["recipe_id"]])

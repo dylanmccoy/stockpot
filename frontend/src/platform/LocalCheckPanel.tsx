@@ -222,11 +222,11 @@ function Comparison({ stage }: { stage: Stage }) {
 
 export function LocalCheckPanel({
   importId,
-  revision,
+  draftId,
   importState,
 }: {
   importId: string;
-  revision: string;
+  draftId: string;
   importState: string;
 }) {
   const stored = `check-extension:${importId}`;
@@ -245,7 +245,7 @@ export function LocalCheckPanel({
   );
   const path = `/imports/${importId}/check`;
   // A reply for an earlier version of the review changes nothing on screen.
-  const version = JSON.stringify([importId, revision, importState]);
+  const version = JSON.stringify([importId, draftId, importState]);
   const shown = useRef(version);
   shown.current = version;
 
@@ -460,7 +460,7 @@ export function LocalCheckPanel({
       {stage && !owed && open && (
         <RegenerateStage
           importId={importId}
-          revision={revision}
+          draftId={draftId}
           stage="source-selection"
           onRegenerated={() => setTick((value) => value + 1)}
         />
@@ -526,7 +526,7 @@ export function LocalCheckPanel({
           {notes && !notesOwed && open && (
             <RegenerateStage
               importId={importId}
-              revision={revision}
+              draftId={draftId}
               stage="supplemental-notes"
               onRegenerated={() => setTick((value) => value + 1)}
             />

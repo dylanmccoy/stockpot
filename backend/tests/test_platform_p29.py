@@ -15,20 +15,20 @@ def test_package_check_rejects_changed_default_and_replays_confirmed_operations(
         purchase_size(client, auth, food, "g", "500")
         quantity(client, auth, food, "400")
         body = {"operation_id": op(), "food_id": food, "unit": "g", "fraction": "1/2",
-                "expected_version": latest_version(client, auth, food), "expected_default_version": 1}
+                "version": latest_version(client, auth, food), "default_version": 1}
         purchase_size(client, auth, food, "g", "1000", version=1)
         rejected = client.post("/api/stock/recalibrate-package", headers=auth, json=body)
         assert rejected.status_code == 409
         assert (rejected.json()["detail"]["code"], rejected.json()["detail"]["version"]) == ("package_size_changed", 2)
         assert balance(client, auth, food) == "400"
-        updated = {**body, "expected_default_version": 2}
+        updated = {**body, "default_version": 2}
         saved = client.post("/api/stock/recalibrate-package", headers=auth, json=updated)
         assert saved.status_code == 200, saved.text
         assert balance(client, auth, food) == "500"
         purchase_size(client, auth, food, "g", "1500", version=2)
         assert client.post("/api/stock/recalibrate-package", headers=auth, json=updated).json() == saved.json()
         assert client.post("/api/stock/recalibrate-package", headers=auth,
-                           json={**updated, "expected_default_version": 3}).status_code == 409
+                           json={**updated, "default_version": 3}).status_code == 409
         assert balance(client, auth, food) == "500"
 
 
@@ -44,7 +44,7 @@ def test_checklist_is_revision_scoped_idempotent_and_restorable(tmp_path):
             observations = c.execute(text("SELECT count(*) FROM observations")).scalar_one()
         ingredient = "ingredient:" + recipe["document"]["ingredients"][0]["id"]
         step = "step:" + recipe["document"]["steps"][0]["id"]
-        body = {"revision_id": recipe["revision_id"], "version": 0, "scale": "1",
+        body = {"base_revision": recipe["revision_id"], "version": 0, "scale": "1",
                 "selections": initial["selections"], "checked": [ingredient, step]}
         assert client.post(url + "/preview", headers=auth, json={**body, "checked": ["step:foreign"]}).status_code == 422
         assert client.put(url, headers=auth, json={**body, "operation_id": "bad",

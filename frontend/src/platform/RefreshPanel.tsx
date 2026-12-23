@@ -15,7 +15,7 @@ type FieldView = {
   household: string[];
 };
 type Proposal = {
-  import: { id: string; revision: string; state: string };
+  import: { id: string; draft_id: string; state: string };
   preview: { base_revision: string; fields: FieldView[]; conflicts: string[] };
   blocked_reason?: string | null;
 };
@@ -251,7 +251,7 @@ export function RefreshPanel({
           "/imports/" + proposal.import.id + "/merge",
           "POST",
           {
-            revision: proposal.import.revision,
+            draft_id: proposal.import.draft_id,
             base_revision: proposal.preview.base_revision,
             choices,
           },
@@ -278,7 +278,7 @@ export function RefreshPanel({
       const rejected = await write(
         "/imports/" + proposal.import.id + "/reject",
         "POST",
-        { revision: proposal.import.revision },
+        { draft_id: proposal.import.draft_id },
       );
       if (!rejected) return;
       done(null);

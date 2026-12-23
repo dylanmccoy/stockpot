@@ -46,10 +46,10 @@ function panel(
   importState = "review",
 ) {
   const calls = serve({ [LOAD]: loads, ...actions });
-  const element = (revision: string) => (
+  const element = (draftId: string) => (
     <LocalCheckPanel
       importId="imp"
-      revision={revision}
+      draftId={draftId}
       importState={importState}
     />
   );

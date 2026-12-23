@@ -405,7 +405,7 @@ test("tracking needs its own confirmation", async () => {
     review(lemonTerms, { suggestions: { knowledge: null, tracking } }),
     {
       "POST /stock/settings/preview": () => ({
-        token: "t",
+        preview_digest: "t",
         affected: [{ mode: "quantity", next_mode: "presence" }],
       }),
       "POST /stock/settings": () => ({}),
@@ -428,7 +428,7 @@ test("tracking needs its own confirmation", async () => {
       scope: "food",
       target: "food:milk",
       mode: "presence",
-      preview_token: "t",
+      preview_digest: "t",
     }),
   ]);
 });
@@ -566,7 +566,7 @@ test("a lost tracking confirmation is sent again with the same key", async () =>
     review(lemonTerms, { suggestions: { knowledge: null, tracking } }),
     {
       "POST /stock/settings/preview": () => ({
-        token: "t",
+        preview_digest: "t",
         affected: [{ mode: "quantity", next_mode: "presence" }],
       }),
       "POST /stock/settings": () => {

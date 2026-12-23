@@ -168,7 +168,7 @@ class Bench:
 
     def capture(self, key="capture"):
         response = self.alice.post("/api/imports", content=PAGE,
-                                   headers={"Content-Type": "text/html", "X-Import-Key": key})
+                                   headers={"Content-Type": "text/html", "X-Operation-Key": key})
         assert response.status_code == 201, response.text
         return response.json()
 

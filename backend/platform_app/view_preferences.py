@@ -172,7 +172,7 @@ class DiagramLayoutWrite(BaseModel):
     operation_id: str = Field(min_length=1, max_length=128)
     recipe_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=0)
-    revision_id: str = Field(min_length=1, max_length=128)
+    base_revision: str = Field(min_length=1, max_length=128)
     rows: list[str] = Field(max_length=1000)
     widths: dict[str, Annotated[StrictInt, Field(ge=12, le=40)]] = Field(max_length=500)
 
@@ -219,7 +219,7 @@ def save_diagram_layout(engine, actor, payload: DiagramLayoutWrite):
         previous = read_diagram_layout(connection, actor, payload.recipe_id)
         if previous["version"] != payload.version:
             raise stale_edit("layout_changed", "Layout changed", version=previous["version"])
-        if recipe["revision_id"] != payload.revision_id:
+        if recipe["revision_id"] != payload.base_revision:
             raise recipe_changed(recipe)
         if not {*payload.rows, *payload.widths} <= set(_names(recipe["document"])):
             raise HTTPException(422, "This layout names an item that is not in the recipe")
@@ -229,13 +229,13 @@ def save_diagram_layout(engine, actor, payload: DiagramLayoutWrite):
             ON CONFLICT(user_id, recipe_id) DO UPDATE SET version = excluded.version,
                 source_revision = excluded.source_revision, rows = excluded.rows, widths = excluded.widths""",
             actor=actor["id"], recipe=payload.recipe_id, version=payload.version + 1,
-            revision=payload.revision_id, rows=encode(payload.rows), widths=encode(payload.widths))
+            revision=payload.base_revision, rows=encode(payload.rows), widths=encode(payload.widths))
         for part in ("rows", "widths"):
             if data[part] == previous[part]:
                 continue
             record(connection, payload.operation_id, "display.diagram_layout:" + part, Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
-                action="display.diagram_layout", source=payload.recipe_id, revision=payload.revision_id,
+                action="display.diagram_layout", source=payload.recipe_id, revision=payload.base_revision,
                 suggestion="custom" if previous[part] else "automatic", alternatives=["automatic", "custom"],
                 result="custom" if data[part] else "automatic", choice="deliberate"))
         return read_diagram_layout(connection, actor, payload.recipe_id)

@@ -23,7 +23,7 @@ from platform_app.queue_client import Provider
 from platform_app.recipes import encode
 from platform_app.worker import Worker
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import clock, queue
+from tests.platform_fixtures import clock, purge_preview, queue
 
 STEPS = ("Melt 60 g butter.", "Stir in the rest.", "Rest the sauce 5 minutes.")
 
@@ -104,8 +104,7 @@ class Bench:
         return response.json()
 
     def decide(self, review, decision="approve"):
-        return self.post(review, "decision", {
-            "operation_id": self.key(), "version": review["version"], "decision": decision})
+        return self.post(review, decision, {"operation_id": self.key(), "version": review["version"]})
 
     def worker(self, **provider):
         return Worker(self.engine, Provider(self.queue.url, **provider), clock=self.clock)
@@ -255,7 +254,7 @@ def test_url_recipe_progress(bench, monkeypatch):
     draft = bench.alice.post("/api/imports/url", json={"operation_id": "url", "url": "https://example.org/soup"})
     assert draft.status_code == 201, draft.text
     approved = bench.alice.post(f"/api/imports/{draft.json()['id']}/approve", json={
-        "operation_id": "approve", "revision": draft.json()["revision"]})
+        "operation_id": "approve", "draft_id": draft.json()["draft_id"]})
     assert approved.status_code == 200, approved.text
     recipe = bench.alice.get(f"/api/recipes/{approved.json()['recipe_id']}").json()
 
@@ -1266,10 +1265,10 @@ def test_purge(bench):
 
     def purge():
         current = bench.alice.get(f"/api/recipes/{recipe['id']}").json()
-        preview = bench.alice.get(f"/api/recipes/{recipe['id']}/dependencies").json()
+        preview = purge_preview(bench.alice, f"/api/recipes/{recipe['id']}")
         return bench.alice.post(f"/api/recipes/{recipe['id']}/purge", json={
             "operation_id": bench.key(), "base_revision": current["revision_id"],
-            "confirmation": preview["confirmation"]})
+            "preview_digest": preview["preview_digest"]})
 
     archived = bench.alice.post(f"/api/recipes/{recipe['id']}/archive", json={
         "operation_id": bench.key(), "base_revision": recipe["revision_id"]})

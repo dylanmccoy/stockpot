@@ -3,6 +3,7 @@ from fastapi import Depends, Query
 
 from platform_app import catalog
 from platform_app.database import read_transaction
+from platform_app.lists import capped
 from platform_app.recipes import execute
 import json
 
@@ -11,14 +12,15 @@ def install(app, authenticate, engine):
     @app.get("/api/catalog/search")
     def search(q: str = Query(min_length=1, max_length=300), actor=Depends(authenticate)):
         with read_transaction(engine) as c:
-            return catalog.search(c, actor["household_id"], q)
+            found = catalog.search(c, actor["household_id"], q, catalog.SEARCH_LIMIT + 1)
+        return capped("foods", found, catalog.SEARCH_LIMIT)
 
     @app.get("/api/catalog/categories")
     def categories(actor=Depends(authenticate)):
         with read_transaction(engine) as c:
-            return [dict(r) for r in execute(c, """SELECT * FROM food_categories
+            return {"categories": [dict(r) for r in execute(c, """SELECT * FROM food_categories
                 WHERE household_id IS NULL OR household_id=:h ORDER BY name""",
-                h=actor["household_id"]).mappings()]
+                h=actor["household_id"]).mappings()]}
 
     @app.post("/api/catalog/categories", status_code=201)
     def category(payload: catalog.CategoryCreate, actor=Depends(authenticate)):
@@ -67,4 +69,4 @@ def install(app, authenticate, engine):
                         lines.append({"id": line["id"], "text": line["text"]})
                 if lines:
                     result.append({"id": row["id"], "title": doc["title"], "lines": lines})
-            return result
+            return {"recipes": result}

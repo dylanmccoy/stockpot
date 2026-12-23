@@ -47,14 +47,14 @@ type Change = {
 type Category = { id: string; name: string };
 type Scope = "food" | "category";
 type Preview = {
-  token: string;
+  preview_digest: string;
   affected: Array<{
     id: string;
     name: string;
     mode: Mode;
     next_mode: Mode;
     overridden: boolean;
-    balances: number;
+    balance_count: number;
   }>;
 };
 const modes: Mode[] = ["quantity", "presence", "always", "untracked"];
@@ -111,16 +111,16 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   const food = foods.find((f) => f.id === selected);
   async function load(q = query, filter = view) {
     const serial = ++inventoryRequest.current;
-    const rows = await read<Food[]>(
+    const stock = await read<{ foods: Food[] }>(
       "/stock?q=" + encodeURIComponent(q) + "&view=" + filter,
     );
-    if (rows && serial === inventoryRequest.current) setFoods(rows);
+    if (stock && serial === inventoryRequest.current) setFoods(stock.foods);
   }
   useEffect(() => {
     const serial = ++inventoryRequest.current;
-    read<Food[]>("/stock?q=&view=available")
-      .then((rows) => {
-        if (rows && serial === inventoryRequest.current) setFoods(rows);
+    read<{ foods: Food[] }>("/stock?q=&view=available")
+      .then((stock) => {
+        if (stock && serial === inventoryRequest.current) setFoods(stock.foods);
       })
       .catch((e) => {
         if (serial === inventoryRequest.current) setError(errorText(e));
@@ -159,11 +159,11 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   }
   async function loadHistory(id: string) {
     const serial = ++historyRequest.current;
-    const rows = await read<Change[]>(
+    const found = await read<{ changes: Change[] }>(
       "/stock/history/" + encodeURIComponent(id),
     );
-    if (rows && serial === historyRequest.current && selection.current === id)
-      setHistory(rows);
+    if (found && serial === historyRequest.current && selection.current === id)
+      setHistory(found.changes);
   }
   /** Looking around never waits for a save. The latest choice wins. */
   async function browse(fn: () => Promise<void>) {
@@ -251,7 +251,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       "/stock/change",
       {
         action: reverse ? "reverse" : action,
-        expected_version: balanceVersion(u, s, b),
+        version: balanceVersion(u, s, b),
         unit: reverse ? u : unit,
         state: s,
         basis: b,
@@ -277,8 +277,8 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         state,
         basis,
         fraction,
-        expected_version: balanceVersion(u, state, basis),
-        expected_default_version: remembered.version,
+        version: balanceVersion(u, state, basis),
+        default_version: remembered.version,
       },
       label + " package check saved.",
     );
@@ -336,7 +336,8 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             clearSelection();
             await load("", "all");
             setCategories(
-              (await read<Category[]>("/catalog/categories")) ?? [],
+              (await read<{ categories: Category[] }>("/catalog/categories"))
+                ?.categories ?? [],
             );
           })
         }
@@ -617,7 +618,11 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
               onClick={() =>
                 void browse(async () =>
                   setCategories(
-                    (await read<Category[]>("/catalog/categories")) ?? [],
+                    (
+                      await read<{ categories: Category[] }>(
+                        "/catalog/categories",
+                      )
+                    )?.categories ?? [],
                   ),
                 )
               }
@@ -665,7 +670,6 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             void browse(async () => {
               setPreview(
                 await read<Preview>("/stock/settings/preview", {
-                  operation_id: crypto.randomUUID(),
                   scope,
                   target,
                   mode: mode === "default" ? null : mode,
@@ -682,7 +686,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
               {preview.affected.map((f) => (
                 <li key={f.id}>
                   {f.name} · {f.mode} → {f.next_mode}{" "}
-                  {f.overridden ? "(food override)" : ""} · {f.balances}{" "}
+                  {f.overridden ? "(food override)" : ""} · {f.balance_count}{" "}
                   balances
                 </li>
               ))}
@@ -697,7 +701,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                     scope,
                     target,
                     mode: mode === "default" ? null : mode,
-                    preview_token: preview.token,
+                    preview_digest: preview.preview_digest,
                   });
                   if (!saved) return;
                   setPreview(null);

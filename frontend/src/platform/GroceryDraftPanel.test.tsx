@@ -76,7 +76,7 @@ test("edits purchase packages separately from the checked shortfall", async () =
             package_size: "1000",
             packages: 1,
             remember_size: true,
-            expected_default_version: 3,
+            default_version: 3,
           }),
         ],
       }),

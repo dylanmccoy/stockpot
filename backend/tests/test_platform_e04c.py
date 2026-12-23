@@ -11,6 +11,7 @@ from tests.platform_fixtures import (discard_success, fail_after_write, installa
                                      race_writes, recipe, restore_backup)
 from tests.test_platform_e04b import (batches, choice_events, confirm, edit, line, plan_url, preview,
                                       rows, sauce, saved, use, used, view)
+from tests.platform_fixtures import unkeyed
 
 # Everything a preview, a refused save and a plan's sourcing must leave alone.
 STOCK = ("stock_balances", "stock_changes", "foods")
@@ -19,9 +20,9 @@ EVERYTHING = (*STOCK, "cook_plans", "operations", "observations", "recipes", "re
 
 def quantity_mode(client, food_id):
     body = {"operation_id": "mode-" + food_id, "scope": "food", "target": food_id, "mode": "quantity"}
-    previewed = client.post("/api/stock/settings/preview", json=body)
+    previewed = client.post("/api/stock/settings/preview", json=unkeyed(body))
     assert previewed.status_code == 200, previewed.text
-    response = client.post("/api/stock/settings", json={**body, "preview_token": previewed.json()["token"]})
+    response = client.post("/api/stock/settings", json={**body, "preview_digest": previewed.json()["preview_digest"]})
     assert response.status_code == 200, response.text
 
 
@@ -37,7 +38,7 @@ def prepared_food(client, name="Red sauce", form="", operation=None):
 def count(client, food_id, amount, unit="g", state="", basis="", operation=None, version=0, estimated=False):
     response = client.post("/api/stock/change", json={
         "operation_id": operation or " ".join(["count", food_id, unit, state, basis]), "food_id": food_id,
-        "action": "recalibrate", "expected_version": version, "amount": amount, "unit": unit, "state": state,
+        "action": "recalibrate", "version": version, "amount": amount, "unit": unit, "state": state,
         "basis": basis, "estimated": estimated, "reason": "Count"})
     assert response.status_code == 200, response.text
     return response.json()
@@ -301,21 +302,21 @@ def recount(client, food_id):
     """Change how the food is tracked and back, which leaves its balances stale."""
     for index, mode in enumerate(("untracked", "quantity")):
         body = {"operation_id": f"recount-{index}-{food_id}", "scope": "food", "target": food_id, "mode": mode}
-        token = client.post("/api/stock/settings/preview", json=body).json()["token"]
-        assert client.post("/api/stock/settings", json={**body, "preview_token": token}).status_code == 200
+        token = client.post("/api/stock/settings/preview", json=unkeyed(body)).json()["preview_digest"]
+        assert client.post("/api/stock/settings", json={**body, "preview_digest": token}).status_code == 200
 
 
 def track(client, food_id, mode):
     body = {"operation_id": mode + food_id, "scope": "food", "target": food_id, "mode": mode}
-    token = client.post("/api/stock/settings/preview", json=body).json()["token"]
-    assert client.post("/api/stock/settings", json={**body, "preview_token": token}).status_code == 200
+    token = client.post("/api/stock/settings/preview", json=unkeyed(body)).json()["preview_digest"]
+    assert client.post("/api/stock/settings", json={**body, "preview_digest": token}).status_code == 200
 
 
 def presence(client, food_id, state):
     track(client, food_id, "presence")
     response = client.post("/api/stock/change", json={
         "operation_id": "presence-" + food_id, "food_id": food_id, "action": "recalibrate",
-        "expected_version": 0, "presence": state, "reason": "Looked"})
+        "version": 0, "presence": state, "reason": "Looked"})
     assert response.status_code == 200, response.text
 
 
@@ -587,7 +588,7 @@ def test_buying_needs_a_mapped_food(platform):
 
     for response in (
         client.post(plan_url(dinner) + "/preview", json={
-            "revision_id": dinner["revision_id"], "version": 0, "selections": {}, "component_choices": choices}),
+            "base_revision": dinner["revision_id"], "version": 0, "selections": {}, "component_choices": choices}),
         confirm(client, dinner, 0, choices),
     ):
         assert response.status_code == 422, response.text
@@ -694,7 +695,7 @@ def test_old_and_lost_replies_replay(platform):
     food_id, red, dinner, filling, top, choices = confirmed(client)
     # A client from before sourcing existed sends only E04B's six choice fields.
     old_choices = [{**chosen(filling, red), "separate": False, "selections": {}, "measurement_context": ""}]
-    body = {"operation_id": "old", "revision_id": dinner["revision_id"], "version": 0, "scale": "1",
+    body = {"operation_id": "old", "base_revision": dinner["revision_id"], "version": 0, "scale": "1",
             "selections": {}, "checked": None, "component_choices": old_choices}
     fingerprint = fixtures.request_hash("cook_plan.save", {
         key: value for key, value in body.items() if key != "operation_id"}, recipe_id=dinner["id"])
@@ -739,7 +740,7 @@ def test_foreign_and_invalid_sourcing_changes_nothing(platform, change, status):
 
     for response in (
         client.post(plan_url(dinner) + "/preview", json={
-            "revision_id": dinner["revision_id"], "version": 0, "selections": {}, "component_choices": choices}),
+            "base_revision": dinner["revision_id"], "version": 0, "selections": {}, "component_choices": choices}),
         confirm(client, dinner, 0, choices),
     ):
         assert response.status_code == status, response.text
@@ -765,7 +766,7 @@ def test_another_household_and_signed_out_readers_get_nothing(platform):
     _, red, dinner, filling, _, choices = confirmed(client)
     other = platform.register("bob")
     stranger = platform.client()
-    body = {"revision_id": dinner["revision_id"], "version": 0, "selections": {}, "component_choices": choices}
+    body = {"base_revision": dinner["revision_id"], "version": 0, "selections": {}, "component_choices": choices}
     for caller, status in ((other, 404), (stranger, 401)):
         for response in (caller.get(plan_url(dinner)), caller.post(plan_url(dinner) + "/preview", json=body),
                          confirm(caller, dinner, 0, choices)):
@@ -774,7 +775,7 @@ def test_another_household_and_signed_out_readers_get_nothing(platform):
     # Bob's own recipe cannot reach Alice's sauce or her stock of it.
     theirs = recipe(other, "bob-dinner", {"title": "Dinner"})
     response = other.post(plan_url(theirs) + "/preview", json={
-        "revision_id": theirs["revision_id"], "version": 0, "selections": {}, "component_choices": choices})
+        "base_revision": theirs["revision_id"], "version": 0, "selections": {}, "component_choices": choices})
     assert response.status_code == 422 and "Red sauce" not in response.text
 
 

@@ -80,7 +80,7 @@ test("explicit choices and scaling are submitted separately from the recipe", as
       "PUT",
       expect.objectContaining({
         scale: "3/2",
-        revision_id: "rev",
+        base_revision: "rev",
         version: 0,
         selections: {
           herb: expect.objectContaining({
@@ -226,7 +226,7 @@ test.each([
 ])(
   "readiness says when linked ingredients are unchecked: %s",
   async (linked_unchecked, purchases) => {
-    request.mockResolvedValue([]);
+    request.mockResolvedValue({ cook_records: [], cook_reviews: [] });
     await open({
       ...linked,
       stock_check: {

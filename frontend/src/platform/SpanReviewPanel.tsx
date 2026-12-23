@@ -187,7 +187,7 @@ export function SpanReviewPanel({
   const [convention, setConvention] = useState<Convention>("us_customary");
   const [estimated, setEstimated] = useState("");
   const [preview, setPreview] = useState<{
-    token: string;
+    digest: string;
     mode: string;
     next: string;
   } | null>(null);
@@ -257,7 +257,7 @@ export function SpanReviewPanel({
   const start = () =>
     run(async () => {
       const next = await write<SpanReview>(base, "POST", {
-        revision_id: recipe.revision_id,
+        base_revision: recipe.revision_id,
         occurrence_id: line.id,
         task: TASK,
         choice: null,
@@ -331,15 +331,12 @@ export function SpanReviewPanel({
   const previewTracking = () =>
     run(async () => {
       const result = await read<{
-        token: string;
+        preview_digest: string;
         affected: Array<{ mode: string; next_mode: string }>;
-      }>("/stock/settings/preview", {
-        operation_id: crypto.randomUUID(),
-        ...tracking(),
-      });
+      }>("/stock/settings/preview", tracking());
       if (result)
         setPreview({
-          token: result.token,
+          digest: result.preview_digest,
           mode: result.affected[0].mode,
           next: result.affected[0].next_mode,
         });
@@ -351,7 +348,7 @@ export function SpanReviewPanel({
       try {
         done = await write("/stock/settings", "POST", {
           ...tracking(),
-          preview_token: preview!.token,
+          preview_digest: preview!.digest,
         });
       } catch (e) {
         // A refusal retires the preview. A lost reply keeps it, so the retry reuses its key.
