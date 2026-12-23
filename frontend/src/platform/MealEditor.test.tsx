@@ -812,7 +812,7 @@ test("refusal after leaving is shown on return", async () => {
   await release();
   mount();
   expect(await screen.findByText("Include at least one dish")).toBeVisible();
-  expect(titles()).toEqual(["Steak"]);
+  await waitFor(() => expect(titles()).toEqual(["Steak"]));
 });
 test("sign-out drops a late reply", async () => {
   const a = await supper();

@@ -19,7 +19,8 @@ from platform_app.database import write_transaction
 from platform_app.main import create_app
 from platform_app.queue_client import Provider
 from platform_app.selection_benchmark import replay
-from platform_app.worker import ALREADY_RUNNING, Worker, claim_single_instance, run, supervise
+from platform_app.worker import ALREADY_RUNNING, claim_single_instance, run, supervise
+from platform_app.worker_ticks import Worker
 from tests.platform_fixtures import Clock, clock, queue  # Re-export for P21A and P21B.
 from tests.test_platform_p01 import register
 from tests.test_platform_p03 import page

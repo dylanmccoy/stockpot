@@ -19,7 +19,7 @@ from sqlalchemy import text
 from platform_app import food_resolution, food_resolution_benchmark, owned_jobs
 from platform_app.database import read_transaction, write_transaction
 from platform_app.queue_client import Provider
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, purge_preview, queue
 from tests.test_platform_p20 import PAGE as IMPORT_PAGE
@@ -183,7 +183,7 @@ def test_request_freezes_comparison(bench):
     assert offered(view) == {ONION: "exact", RED_ONION: "satisfies", YELLOW_ONION: "satisfies"}
     assert refused(view) == {GREEN_ONION: "different"}
     assert view["versions"] == {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator": "1",
-                                "shortlist": "1", "parser": "ingredient-rules-4"}
+                                "shortlist": "1", "parser": "ingredient-rules-5"}
     assert view["ranking"]["state"] == "queued" and view["ranking"]["attempt"] == 1
 
     added = bench.food("Onion flakes")
@@ -1205,13 +1205,14 @@ def test_ownership(bench):
 
 
 def test_registration(bench):
-    code = ("from platform_app import owner_work, worker; "
+    code = ("from platform_app import owner_work, worker_ticks; "
             "print({kind: sorted(h.tasks) for kind, h in owner_work.HANDLERS.items()})")
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).parents[1])
     assert run.stdout.strip() == ("{'conversion': ['graph-conversion'], "
                                   "'evaluation_run': ['constrained-selection', 'hybrid-verification', "
-                                  "'structured-generation'], 'food_proposal': ['food-rank', 'measurement-spans']}")
+                                  "'structured-generation'], 'food_proposal': ['food-rank', 'measurement-spans'], "
+                                  "'image_source': ['image-recognition']}")
 
     response = bench.alice.post("/api/imports", content=IMPORT_PAGE,
                                 headers={"Content-Type": "text/html", "X-Operation-Key": "capture"})

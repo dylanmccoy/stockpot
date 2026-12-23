@@ -7,8 +7,10 @@ from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.units import unit_info
 
-VERSION = "ingredient-rules-4"
+VERSION = "ingredient-rules-5"
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
+# Written where a page could not be read. It may hide a number, so nothing beside it is exact.
+UNREADABLE = "[unreadable]"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
 NUMBER = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"
 # "3 to 4 cups" is a range, but the 4 in "3 to 4-pound" is a size.
@@ -56,6 +58,10 @@ SEASONINGS = re.compile(rf"({SEASONING})\s+(?:and|&)\s+({SEASONING})(\s+to\s+tas
 # Signs of a second amount or food, as in "a pound and a half of beef" or "1 bag of 6 lemons".
 ANOTHER = re.compile(rf"\b(?:and|with|minus|less|per|apiece|half|an?|{'|'.join(WORDS)})\b|[&/\d]", re.I)
 HEDGE = re.compile(r"^(?:about|approximately)\s+", re.I)
+
+
+def unreadable(text):
+    return UNREADABLE in text.casefold()
 
 
 def fraction(s):
@@ -221,6 +227,9 @@ def _interpret(text: str) -> Interpretation:
     """Return suggestions for review. Unrecognized wording stays on the occurrence."""
     if len(text) > 4000:
         raise ValueError("Ingredient exceeds 4000 characters")
+    if unreadable(text):
+        food = Choice(food=text.strip()[:300], amount=Amount(kind="unspecified"))
+        return Interpretation(requirements=[Requirement(choices=[food])], unresolved=[UNREADABLE])
     working = text.strip()
     for glyph, replacement in GLYPHS.items():
         working = working.replace(glyph, " " + replacement + " ")

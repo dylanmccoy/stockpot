@@ -1,0 +1,7 @@
+.local-request button {
+  min-height: 2.75rem;
+}
+
+.local-request :is(p, li, dd) {
+  overflow-wrap: anywhere;
+}

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { RequestError } from "./api";
 
-const POLL_MS = 3000;
+// The browser suite asks more often, so its journeys do not sit out the wait.
+const POLL_MS = Number(import.meta.env.VITE_PLATFORM_POLL_MS) || 3000;
 
 /**
  * Asks the server again every few seconds while `watch` names something. Each wait

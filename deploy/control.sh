@@ -33,9 +33,9 @@ _port_in_use() {
 # Refuse a port another process holds: its /api/health would pass for ours.
 # Allow a moment for an app that was just killed to let go of it.
 _require_free_port() {
-  for _ in $(seq 1 20); do
+  for _ in $(seq 1 100); do
     _port_in_use || return 0
-    sleep 0.25
+    sleep 0.05
   done
   _deploy_die "port $RECIPE_DEPLOY_PORT is already in use by another process — stop it first (ss -ltnp)"
 }
@@ -81,9 +81,9 @@ _stop() {
   if pid="$(deploy_pid_if_running)"; then
     echo "stopping recipe deployment (pid $pid)"
     kill -TERM "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-    for _ in $(seq 1 40); do
+    for _ in $(seq 1 200); do
       kill -0 "$pid" 2>/dev/null || break
-      sleep 0.25
+      sleep 0.05
     done
     if kill -0 "$pid" 2>/dev/null; then
       echo "deploy: pid $pid did not exit on SIGTERM, sending SIGKILL" >&2

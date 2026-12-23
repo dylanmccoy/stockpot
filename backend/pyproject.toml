@@ -27,6 +27,9 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# Temporary files are in memory (`tests/conftest.py`), so keep only what a failure needs.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 filterwarnings = [
     # Upstream: Starlette's TestClient still imports httpx. Not our warning to fix.
     "ignore:Using `httpx` with `starlette.testclient`:UserWarning",

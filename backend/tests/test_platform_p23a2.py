@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from platform_app import evaluation_queue, evaluation_runs, owner_work, queue_client
 from platform_app.database import read_transaction, write_transaction
 from platform_app.queue_client import Provider
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, queue
 from tests.test_platform_p20 import PAGE as IMPORT_PAGE

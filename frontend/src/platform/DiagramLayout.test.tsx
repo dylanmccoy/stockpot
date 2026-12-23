@@ -264,7 +264,7 @@ test("loading the saved layout after a conflict discards the arrangement", async
   await user.click(
     await screen.findByRole("button", { name: "Load the saved layout" }),
   );
-  expect(rowText()).toEqual(AUTOMATIC);
+  await waitFor(() => expect(rowText()).toEqual(AUTOMATIC));
   expect(screen.getByRole("spinbutton", { name: "Phase 1 width" })).toHaveValue(
     30,
   );
@@ -497,11 +497,11 @@ test("a saved layout that cannot reload after a conflict keeps the arrangement",
     await screen.findByRole("button", { name: "Load the saved layout" }),
   );
   expect(
-    screen.getByText(/could not load. Your arrangement is kept/),
+    await screen.findByText(/could not load. Your arrangement is kept/),
   ).toBeInTheDocument();
   expect(rowText()).toEqual(SWAPPED);
   await user.click(button("Load the saved layout"));
-  expect(rowText()).toEqual(AUTOMATIC);
+  await waitFor(() => expect(rowText()).toEqual(AUTOMATIC));
   expect(screen.getByRole("spinbutton", { name: "Phase 1 width" })).toHaveValue(
     20,
   );
