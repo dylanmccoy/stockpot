@@ -12,11 +12,11 @@ import json
 
 from fastapi import HTTPException
 
-from platform_app import components, prepared_stock
+from platform_app import components, food_redirects, prepared_stock
 from platform_app.catalog import visible
 from platform_app.database import one
 from platform_app.ingredient_models import requirements
-from platform_app.measurement_evidence import choice_conversion, list_evidence
+from platform_app.measurement_evidence import choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode
 from platform_app.plan_lines import Selection, factor, held_scale, recipe_inputs, resolve_plan
@@ -112,10 +112,14 @@ class _Use:
 
 
 class _Household:
-    """Cached, household-scoped reads for one expansion."""
+    """Cached, household-scoped reads for one expansion. Recipes come with the foods they stand for now.
+
+    A batch's ID is hashed from the cook's picks, so those keep the food IDs they were sent with.
+    """
 
     def __init__(self, connection, actor):
         self.connection, self.actor = connection, actor
+        self.redirects = food_redirects.saved(connection, actor["household_id"])
         self._documents, self._states, self._records = {}, {}, None
 
     def document(self, recipe_id, revision_id):
@@ -123,7 +127,8 @@ class _Household:
             row = one(self.connection, """SELECT v.document FROM revisions v JOIN recipes r ON r.id = v.recipe_id
                 WHERE v.id = :revision AND r.id = :recipe AND r.household_id = :household""",
                 revision=revision_id, recipe=recipe_id, household=self.actor["household_id"])
-            self._documents[(recipe_id, revision_id)] = json.loads(row["document"]) if row else None
+            self._documents[(recipe_id, revision_id)] = food_redirects.live_document(
+                self.redirects, json.loads(row["document"])) if row else None
         return self._documents[(recipe_id, revision_id)]
 
     def head(self, recipe_id):
@@ -139,6 +144,8 @@ class _Household:
             for side in ("reviewed", "current"):
                 if state[side]:
                     state[side] = {name: state[side][name] for name in ("revision_id", "number", "title", "output")}
+                    if state[side]["output"]:
+                        state[side]["output"] = food_redirects.live_choice(self.redirects, state[side]["output"])
             self._states[key] = state
         return self._states[key]
 
@@ -161,7 +168,7 @@ class _Household:
             return None
         food = visible(self.connection, "foods", food_id, self.actor["household_id"])
         if self._records is None:
-            self._records = list_evidence(self.connection, self.actor)
+            self._records = usable_evidence(self.connection, self.actor)
         measured = ({"value": str(amount * source[2]), "unit": BASE_UNITS[source[1]]} if source
                     else {"value": str(amount), "unit": unit})
         result = choice_conversion({"food": food["name"], "food_id": food["id"], "form_constraint": food["form"],
@@ -360,8 +367,9 @@ def _batch(root, members, shelf):
                 below.share = (fresh[use.path] + extras[use.path]) / amount
             food_id = use.choice.get("retained_food_id")
             if food_id and extras[use.path]:
-                retained.append({"path": list(use.path), "amount": str(extras[use.path]), "food_id": food_id,
-                                 "food": shelf.foods[food_id]["name"]})
+                food = shelf.foods[food_id]
+                retained.append({"path": list(use.path), "amount": str(extras[use.path]), "food_id": food["id"],
+                                 "food": food["name"]})
     for use in members:
         use.batch_id = batch_id
         if problem:

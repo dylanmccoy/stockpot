@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.engine import Connection
 
-from platform_app import component_batches, operations, preferences, prepared_stock, stock_check
+from platform_app import component_batches, food_redirects, operations, preferences, prepared_stock, stock_check
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.food_uses import EDITABLE, Use, reading
@@ -215,8 +215,10 @@ class OpenPlan:
     # The saved plan's version and pinned revision. Before the first save these are 0 and the latest one.
     version: int
     revision_id: str
+    # With the foods that its own foods stand for now. The saved choices keep their IDs.
     document: dict
     saved: dict
+    redirects: dict
 
     def show(self, asked: PlanPreview | None = None, *, confirming=False):
         """The whole plan as the client sees it, worked out against current stock.
@@ -228,15 +230,17 @@ class OpenPlan:
         choices, checked = self.saved.get("component_choices", []), self.saved.get("checked", [])
         if asked:
             stored, scale, selections = choices, asked.scale, asked.selections
-            choices = sorted((choice.data() for choice in asked.component_choices), key=lambda c: c["path"])
+            choices = food_redirects.picks_as_saved(self.redirects, sorted(
+                (choice.data() for choice in asked.component_choices), key=lambda c: c["path"]), stored)
             component_batches.check_choices(self.connection, self.actor, self.document, choices,
                                             confirmed=stored if confirming else None)
             checked = progress_checks(self.document, asked.checked)
-        return {"version": self.version, "revision_id": self.revision_id,
+        shown = {"version": self.version, "revision_id": self.revision_id,
                 "current_revision": self.recipe["revision_id"], "checked": checked,
                 "checklist": progress_lines(self.document),
                 **resolve_linked(self.connection, self.actor, self.recipe["id"], self.document, scale, selections,
                                  choices, pinned=self.saved.get("selections"))}
+        return food_redirects.live_picks(self.redirects, shown)
 
 
 def open_plan(connection, actor, recipe_id, *, before=None, version=None, base_revision=None):
@@ -265,7 +269,9 @@ def open_plan(connection, actor, recipe_id, *, before=None, version=None, base_r
     if row:
         document = json.loads(one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
                                   revision=revision_id, recipe=recipe_id)["document"])
-    return OpenPlan(connection, actor, recipe, current, revision_id, document, json.loads(row["data"]) if row else {})
+    redirects = food_redirects.saved(connection, actor["household_id"])
+    return OpenPlan(connection, actor, recipe, current, revision_id, food_redirects.live_document(redirects, document),
+                    json.loads(row["data"]) if row else {}, redirects)
 
 
 def read_plan(connection, actor, recipe_id):
@@ -291,6 +297,7 @@ def recipes_in(recipe_id, plan):
 def save_plan(engine, actor, recipe_id, payload):
     def change(connection):
         plan = _open_to_change(connection, actor, recipe_id, payload)
+        before = food_redirects.live_picks(plan.redirects, plan.saved)
         result = plan.show(payload, confirming=True)
         choices = result["component_choices"]
         version = secrets.randbelow(2**53 - 1) + 1
@@ -301,8 +308,8 @@ def save_plan(engine, actor, recipe_id, payload):
             ON CONFLICT(actor_id, recipe_id) DO UPDATE SET version=excluded.version, data=excluded.data""",
             actor=actor["id"], recipe=recipe_id, revision=plan.revision_id, version=version, data=data)
         record_component_choices(connection, actor, recipe_id, payload, plan.document,
-                                 plan.saved.get("component_choices", []), choices)
-        previous = plan.saved.get("selections", {})
+                                 before.get("component_choices", []), choices)
+        previous = before.get("selections", {})
         stock_rows = {r["requirement_id"]: r for r in result["stock_check"]["rows"]}
         for req in result["requirements"]:
             selection = req["selection"]

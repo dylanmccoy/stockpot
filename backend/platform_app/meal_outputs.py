@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field, model_validator
 
-from platform_app import catalog, meals, stock, stock_check, stock_settings
+from platform_app import catalog, food_redirects, meals, stock, stock_check, stock_settings
 from platform_app.catalog_values import key
 from platform_app.draw_down import quantity
 from platform_app.observations import Observation, record
@@ -75,27 +75,28 @@ def _foods(connection, actor, unit, linked, kept):
     """
     household = actor["household_id"]
     tracking = stock.tracking_preferences(connection, household)
+    # The cook session froze these, so one can stand for another food by now.
+    linked = linked and food_redirects.resolve(tracking.redirects, linked)
+    kept = [food_redirects.resolve(tracking.redirects, food) for food in kept]
     named = list(dict.fromkeys(filter(None, [linked, *kept])))
-    others = execute(connection, """SELECT id FROM foods WHERE household_id=:h OR household_id IS NULL
-        ORDER BY household_id IS NULL AND NOT EXISTS (
-            SELECT 1 FROM stock_balances b WHERE b.household_id=:h AND b.food_id=foods.id), name, id""",
-        h=household).scalars().all()
+    held = {}
+    for balance in stock.balances(connection, household, redirects=tracking.redirects):
+        held.setdefault(balance["food_id"], []).append(balance)
+    everything = execute(connection, "SELECT id, household_id, name FROM foods WHERE household_id=:h OR household_id IS NULL",
+                         h=household).mappings().all()
+    others = [food["id"] for food in sorted(everything, key=lambda food: (
+        food["household_id"] is None and food["id"] not in held, food["name"], food["id"]))
+        if food["id"] not in tracking.redirects]
     found = []
     for food_id in dict.fromkeys([*named, *others]):
         mode = stock.setting(connection, household, food_id, tracking)[0]
-        balances = _balances(connection, actor, food_id)
+        balances = held.get(food_id, [])
         if food_id not in named and (mode != "quantity" or not unit or _other_unit(balances, unit)):
             continue
         food = catalog.visible(connection, "foods", food_id, household)
         found.append({"id": food_id, "name": food["name"], "mode": mode, "needs_count": _uncounted(balances, unit),
                       "linked": food_id == linked, "planned": food_id in kept, "counted_in": _units(balances)})
     return found
-
-
-def _balances(connection, actor, food_id):
-    return execute(connection, """SELECT unit, state, basis, value, version, stale FROM stock_balances
-        WHERE household_id=:h AND food_id=:f ORDER BY unit, state, basis""",
-        h=actor["household_id"], f=food_id).mappings().all()
 
 
 def _units(balances):
@@ -170,14 +171,16 @@ def check_foods(connection, actor, outputs, batches):
 
 
 def _target(connection, actor, food_id, unit):
-    """The food and its loose balance in this unit, if it has one."""
+    """The food as it is now and its loose balance in this unit, if it has one."""
+    catalog.visible(connection, "foods", food_id, actor["household_id"])
+    food_id = food_redirects.resolve(food_redirects.saved(connection, actor["household_id"]), food_id)
     food = catalog.visible(connection, "foods", food_id, actor["household_id"])
 
     def refused(why):
         return stale_edit("stock_changed", f"{food['name']} {why}.", food_id=food_id)
     if stock.setting(connection, actor["household_id"], food_id)[0] != "quantity":
         raise refused("is not tracked by quantity, so nothing can be added to it")
-    balances = _balances(connection, actor, food_id)
+    balances = stock.balances(connection, actor["household_id"], food_id)
     if _other_unit(balances, unit):
         raise refuse(422, "other_unit", f"{food['name']} is counted in {', '.join(_units(balances))}, not in {unit}.",
                      food_id=food_id)
@@ -212,9 +215,9 @@ def _add(connection, actor, output, batch, created, operation_id, reason):
     food, balance = _target(connection, actor, food_id, unit)
     # With no form and no package, or a later linked use could not draw on it.
     change = stock.change(connection, actor, stock.Change(
-        operation_id=operation_id, food_id=food_id, action="add", version=balance["version"] if balance else 0,
+        operation_id=operation_id, food_id=food["id"], action="add", version=balance["version"] if balance else 0,
         amount=str(amount), unit=unit, reason=reason))
-    return {"food_id": food_id, "food": food["name"], "new_food": bool(name), "unit": unit, "amount": str(amount),
+    return {"food_id": food["id"], "food": food["name"], "new_food": bool(name), "unit": unit, "amount": str(amount),
             "before": balance["value"] if balance else "0", "after": change["value"], "stock_change_id": change["id"]}
 
 
