@@ -43,6 +43,20 @@ DESCRIPTIONS = frozenset(
     "small medium large big baby medium-sized fresh frozen dried ripe unripe raw cooked whole organic peeled unpeeled "
     "boneless skinless sweet white brown red yellow green black purple".split())
 
+# Measures nobody can convert, as in "a splash of milk".
+INFORMAL = frozenset("dab dash dollop drizzle drop drops glug smidgen splash sprinkle squeeze".split())
+# One food, though "and" is in its name.
+JOINED_NAMES = re.compile(r"(?<!\w)(?:half (?:and|&) half|mac(?:aroni)? (?:and|&) cheese|pork (?:and|&) beans)(?!\w)", re.I)
+# "peeled", "finely" and "skin-on" describe a food. "Seed", "seaweed" and "jelly" are foods.
+_DESCRIBES = re.compile(r"(?:(?<!e)ed|-(?:in|on|off|free))$")
+_DESCRIBING = {*DESCRIPTIONS, *PREPS, "pureed", "cut", "dry", "cold", "warm", "hot", "crisp", "thin", "thick", "lean",
+               "leaves", "stems", "tops", "finely", "thinly", "thickly", "roughly", "coarsely", "lightly", "freshly"}
+# No food starts with these, as in "1 cup milk or enough to cover" or "2 apples and 2 to serve".
+NOT_A_FOOD = re.compile(r"(?:to|as|at|for|more|less|enough|until|if|use|cut|set|none|omit|skip|leave|not|slightly|possibly"
+                        r"|whatever|any|extra(?=\s+(?:for|to|if|as)\b|\s*$))\b", re.I)
+# "1/4 cup liquid reserved" is part of a food the line already named.
+KEPT_BACK = re.compile(r"\b(?:reserved|removed|discarded)\b", re.I)
+
 WORDS = {word: str(n) for n, word in enumerate(
     "one two three four five six seven eight nine ten eleven twelve".split(), 1)}
 SPELLED = re.compile(rf"^(?:(?P<half>half(?:\s+an?)?)|(?P<one>an?)|(?P<low>{'|'.join(WORDS)})"
@@ -60,9 +74,15 @@ SEASONINGS = re.compile(rf"({SEASONING})\s+(?:and|&)\s+({SEASONING})(\s+to\s+tas
 # Signs of a second amount or food, as in "a pound and a half of beef" or "1 bag of 6 lemons".
 ANOTHER = re.compile(rf"\b(?:and|with|minus|less|per|apiece|half|an?|{'|'.join(WORDS)})\b|[&/\d]", re.I)
 JOINED = re.compile(r",?\s+(?:and|&)\s+", re.I)
-# No food starts with these, as in "1 cup milk or enough to cover" or "2 apples and 2 to serve".
-NOT_A_FOOD = re.compile(r"(?:to|as|for|more|less|extra|enough|until|if|use)\b", re.I)
+# Words that make an alternative too unlike the first food to take its amount, as in "broth or bouillon cubes".
+FORMS = frozenset("dried dry powder powdered cube cubes bouillon spray paste concentrate extract granules".split())
 HEDGE = re.compile(r"^(?:about|approximately)\s+", re.I)
+
+
+def names_food(text):
+    """Whether this wording names a food, rather than describing one or saying what to do with it."""
+    return not (NOT_A_FOOD.match(text.strip()) or KEPT_BACK.search(text)
+                or all(word in _DESCRIBING or _DESCRIBES.search(word) for word in text.casefold().split()))
 
 
 def unreadable(text):
@@ -132,12 +152,13 @@ def _each_measured(text):
     if len(parts) < 2 or re.search(r"\bor\b|[()]", text, re.I):
         return None
     for part in parts:
-        # Leave out what follows a comma. The caller reads it, or keeps it as unresolved.
-        choice = _choice(part.split(",")[0])
+        # What follows a comma is read by the caller. With a number, it may divide the first food,
+        # as in "2 lemons, 1 juiced and 1 cut into wedges".
+        named, *rest = part.split(",")
+        choice = _choice(named)
         if (not choice or choice.amount.kind != "measured" or not choice.food[0].isalpha()
-                or NOT_A_FOOD.match(choice.food)
-                or re.search(r"\d|\b(?:per|apiece)\b", choice.food, re.I)
-                or all(word.casefold() in DESCRIPTIONS for word in choice.food.split())):
+                or not names_food(choice.food) or re.search(r"\d|\b(?:per|apiece)\b", choice.food, re.I)
+                or any(ANOTHER.search(segment) for segment in rest)):
             return None
     return parts
 
@@ -150,15 +171,19 @@ def _share_amount(choices):
     """
     first, *others = choices
     terms = first.amount.sum or [first.amount]
-    if (first.amount.kind != "measured" or first.package or not all(unit_info(term.unit, "us_customary") for term in terms)
+    if (first.amount.kind != "measured" or first.package or ANOTHER.search(JOINED_NAMES.sub("", first.food)) or not all(unit_info(term.unit, "us_customary") for term in terms)
             or any(other.amount.kind == "measured" for other in others)):
         return
     for other in others:
-        if other.amount.kind == "unspecified" and not NOT_A_FOOD.match(other.food):
+        words = set(other.food.casefold().split())
+        own_amount = (ANOTHER.search(JOINED_NAMES.sub("", other.food))
+                      or words & {"of", "few", "several", "couple", "some", *INFORMAL, *UNITS, *COUNTED, *COUNTED.values()})
+        unlike = words & FORMS - set(first.food.casefold().split())
+        if other.amount.kind == "unspecified" and names_food(other.food) and not own_amount and not unlike:
             other.amount = first.amount.model_copy(deep=True)
 
 
-def _choice(text):
+def _choice(text) -> Choice | None:
     text = text.strip(" ,")
     approximate = bool(HEDGE.match(text))
     text = HEDGE.sub("", text)
@@ -170,7 +195,7 @@ def _choice(text):
         last = _choice(pieces[-1])
         if not last or any(not t or t.food != "ingredient" for t in terms):
             return None
-        amounts = [t.amount for t in terms] + [last.amount]
+        amounts = [t.amount for t in terms if t] + [last.amount]
         infos = [unit_info(a.unit, "us_customary") for a in amounts]
         if any(a.kind != "measured" or a.sum is not None for a in amounts) or not all(infos) or len({i[1] for i in infos if i}) != 1:
             return None
@@ -330,8 +355,9 @@ def _interpret(text: str) -> Interpretation:
                     choices = [choice]
             if any(choice is None for choice in choices):
                 return Interpretation(unresolved=[text])
-        _share_amount(choices)
-        requirements.append(Requirement(choices=choices, optional=optional, divided=divided))
+        readable = [choice for choice in choices if choice]
+        _share_amount(readable)
+        requirements.append(Requirement(choices=readable, optional=optional, divided=divided))
     return Interpretation(requirements=requirements, unresolved=unresolved[:30])
 
 

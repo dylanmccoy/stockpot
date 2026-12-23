@@ -714,6 +714,18 @@ def test_irregular_plurals_keep_their_count(bench, line, name):
     assert choice_of(bench.line(recipe))["amount"]["value"] == line.split()[0]
 
 
+def test_an_alternative_keeps_its_own_unread_amount(bench):
+    """"1 cup cream or a splash of milk" must never save a cup of milk."""
+    recipe, view = bench.propose("1 cup cream or a splash of milk", rank=False, choice={"requirement": 0, "choice": 1})
+    assert view["unread_amount"] == "a splash of"
+    assert bench.approve(view, "food:milk").status_code == 200
+    reading = bench.line(recipe)["interpretation"]
+    first, second = reading["requirements"][0]["choices"]
+    assert (first["amount"]["value"], first["amount"]["unit"]) == ("1", "cup")
+    assert (second["food_id"], second["amount"]["kind"]) == ("food:milk", "unspecified")
+    assert reading["unresolved"] == ["a splash of"]
+
+
 def test_an_unknown_word_split_from_its_food_is_not_counted(bench):
     recipe, view = bench.propose("1 head, garlic", rank=False)
     assert bench.approve(view, "food:garlic").status_code == 200

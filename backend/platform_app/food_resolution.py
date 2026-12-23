@@ -19,8 +19,8 @@ from platform_app import (catalog, challenge_decisions, operations, owned_jobs, 
                           span_resolution)
 from platform_app.catalog_values import counted, key, same_but_for_number
 from platform_app.database import one, read_transaction
-from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, PREPS, UNITS, VERSION as PARSER_VERSION, WORDS,
-                                            interpret)
+from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, UNITS,
+                                            VERSION as PARSER_VERSION, WORDS, interpret, names_food)
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
@@ -38,8 +38,7 @@ LIST_LIMIT = 50
 # Wording that states an amount the parser did not read, as in "two eggs" or "a handful of parsley".
 NUMBER_WORDS = "|".join([*WORDS, "half", "quarter"])
 MEASURES = "|".join(sorted(UNITS))
-HOLDERS = {*COUNTED, *COUNTED.values(), "dab", "dash", "dollop", "drizzle", "drop", "drops", "glug", "smidgen",
-           "splash", "sprinkle", "squeeze"}
+HOLDERS = {*COUNTED, *COUNTED.values(), *INFORMAL}
 SAYS_AMOUNT = re.compile(
     rf"\d|(?<!\w)(?:{NUMBER_WORDS}|couple|few|several|{MEASURES})(?!\w)|^an?(?!\w)|(?<!\w)(?:of|an?)$")
 # A second amount after the one the parser read, as in "1 lb 2 oz". One after a slash restates the first.
@@ -47,10 +46,6 @@ SECOND_AMOUNT = re.compile(
     rf"(?!\s*/).*?(?:\d|(?<!\w)(?:{NUMBER_WORDS}))[\s-]*(?:fl(?:uid)?\s+)?(?:{MEASURES})(?!\w)")
 # An amount for each person or piece, as in "1 cup rice per person". Nobody knows the whole amount.
 FOR_EACH = re.compile(r"(?<!\w)(?:per|apiece|each)(?!\w)")
-# One food, though "and" is in its name. A catalog that holds the food needs no entry here.
-JOINED_NAMES = re.compile(r"(?<!\w)(?:half (?:and|&) half|mac(?:aroni)? (?:and|&) cheese|pork (?:and|&) beans)(?!\w)")
-# "peeled" and "finely" describe a food. "Seed" and "jelly" are foods.
-DESCRIBES = re.compile(r"(?:(?<!se)ed|(?:fine|thin|rough|coarse|light|fresh)ly)$")
 FORM_LIMIT = 80  # `Choice.form_constraint`
 
 UNREADABLE = "Review this ingredient’s wording first."
@@ -180,9 +175,8 @@ class Foods:
         else:
             rest = wanted
         # "peeled and diced carrots" is one food, described twice.
-        foods = [part for part in re.split(r"\s(?:and|&)\s", JOINED_NAMES.sub("\0", rest)) if any(
-            word not in DESCRIPTIONS and word not in PREPS and not DESCRIBES.search(word) for word in part.split())]
-        return len(foods) > 1
+        parts = re.split(r"\s(?:and|&)\s", JOINED_NAMES.sub("\0", rest))
+        return sum("\0" in part or names_food(part) for part in parts) > 1
 
     def exact(self, wanted):
         """The foods the wording names in full. "onions" names Onion, unless a food is called "onions"."""

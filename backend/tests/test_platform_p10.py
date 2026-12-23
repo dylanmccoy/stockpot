@@ -130,3 +130,34 @@ def test_preview_is_valid_for_saving(wording):
     from platform_app.ingredient_models import Interpretation
     result = interpret(wording)
     assert Interpretation.model_validate(result.model_dump()) == result
+
+
+@pytest.mark.parametrize("line,food", [
+    ("2 lemons, 1 juiced and 1 cut into wedges", "lemons"),
+    ("2 onions, 1 chopped and 1 thinly sliced", "onions"),
+    ("4 tbsp butter, 2 tbsp melted and 2 tbsp softened", "butter"),
+    ("1 whole chicken, cut into 2 breasts and 2 thighs", "whole chicken"),
+    ("1 cup flour, 2 eggs and 1 cup milk", "flour"),
+])
+def test_preparation_wording_is_not_a_second_food(line, food):
+    result = interpret(line)
+    assert [[choice.food for choice in requirement.choices] for requirement in result.requirements] == [[food]]
+    assert result.unresolved
+
+
+@pytest.mark.parametrize("line", [
+    "2 cups flour and 1/4 cup set aside", "2 cups flour and 1/4 cup reserved", "1 cup oil and 1 for greasing",
+    "1 can chickpeas and 1/4 cup liquid reserved", "4 tbsp butter and 2 tbsp at room temperature",
+])
+def test_a_kept_back_amount_is_not_a_second_food(line):
+    assert len(interpret(line).requirements) == 1
+
+
+@pytest.mark.parametrize("line", [
+    "1 cup broth or a splash of wine", "1/4 cup lemon juice or juice of 2 lemons", "1 tsp thyme or a few sprigs rosemary", "1 tbsp butter or a drizzle of olive oil",
+    "2 lb potatoes and 1 lb carrots or parsnips", "1 cup white wine or none", "1 cup milk or a little more",
+    "1 tsp garlic powder or several cloves garlic", "1 tbsp fresh thyme or dried thyme", "1 tbsp vegetable oil or cooking spray", "1 cup rice per person or quinoa",
+])
+def test_an_alternative_with_its_own_amount_does_not_take_the_first(line):
+    first, second = interpret(line).requirements[0].choices
+    assert (first.amount.kind, second.amount.kind) == ("measured", "unspecified")
