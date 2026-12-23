@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./StoredPicture.css";
 
 /** A box on the picture, as fractions of its width and height. */
@@ -59,8 +59,20 @@ export function Picture({
   );
 }
 
-/** Only this part of the picture, at its own size or smaller. */
-export function PictureRegion({
+/** How far the local model's boxes can be from the words, as a share of the page height. The worst seen is 0.077. */
+const DRIFT = 0.1;
+
+/** The rows of the page to look in for the words a model placed at `region`, as fractions from the top. */
+export const rowsAround = ({ top, bottom }: Region) => ({
+  top: Math.max(0, top - DRIFT),
+  bottom: Math.min(1, bottom + DRIFT),
+});
+
+/**
+ * The page around a box the model drew, over the full width. The box itself is not shown, because it
+ * can sit on other words.
+ */
+export function PictureStrip({
   url,
   size,
   region,
@@ -71,29 +83,34 @@ export function PictureRegion({
   region: Region;
   alt: string;
 }) {
-  const across = region.right - region.left;
-  const down = region.bottom - region.top;
-  const aspect = (across * size.width) / (down * size.height);
+  const scroller = useRef<HTMLDivElement>(null);
+  const { left, right } = region;
+  // A narrow screen shows only a part of the strip. Start with the box in the middle, or at its first words.
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    const all = node.scrollWidth;
+    node.scrollLeft = Math.min(
+      ((left + right) * all - node.clientWidth) / 2,
+      left * all - 16,
+    );
+  }, [left, right]);
+  const { top, bottom } = rowsAround(region);
+  const down = bottom - top;
+  const aspect = size.width / (down * size.height);
   return (
     <div
-      role="img"
-      aria-label={alt}
-      className="picture-region"
-      style={{
-        aspectRatio: String(aspect),
-        width: `min(100%, ${across * size.width}px, ${40 * aspect}vh)`,
-      }}
+      ref={scroller}
+      className="picture-strip"
+      style={{ maxWidth: `min(${size.width}px, ${80 * aspect}vh)` }}
     >
-      <img
-        src={url}
-        alt=""
-        style={{
-          width: percent(1 / across),
-          height: percent(1 / down),
-          left: percent(-region.left / across),
-          top: percent(-region.top / down),
-        }}
-      />
+      <div role="img" aria-label={alt} style={{ aspectRatio: String(aspect) }}>
+        <img
+          src={url}
+          alt=""
+          style={{ height: percent(1 / down), top: percent(-top / down) }}
+        />
+      </div>
     </div>
   );
 }
