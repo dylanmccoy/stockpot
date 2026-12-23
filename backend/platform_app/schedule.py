@@ -634,7 +634,8 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
             for task in tasks if task.fixed}
     opens = {task: max(0, units(task.progress.not_before),
                        *(over[prior] for prior in task.needs if prior.fixed and not prior.loose),
-                       *(over[other] for group in groups if task in group for other in group if other.fixed))
+                       # One whose recorded minutes are none may need no tool at all.
+                       *(over[other] for group in groups if task in group and spans[task] for other in group if other.fixed))
              for task in left}
     free = max((units(task.progress.started) + units(task.active) for task in over if task.active and not task.done), default=0)
     around = opens, max(0, free), max([*over.values(), *([0] if left else [])], default=0)
@@ -696,7 +697,7 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
     ends = {task: None if not task.finishes else over[task] if task.fixed else begins[task] + spans[task] for task in tasks}
     first = min((units(each.started) for each in progress.values() if each.started is not None), default=None)
     if first is None:
-        first = (min((begins[task] for task in left if begins[task] is not None), default=None) if firm else
+        first = (min((begins[task] for task in left if begins[task] is not None), default=None) if firm or over else
                  0 if wanted is None else None)
     # Ready is when the dish itself is done. A batch that is only a planned extra still delays serving.
     late = {task.dish_id for task in tasks if not task.finishes}

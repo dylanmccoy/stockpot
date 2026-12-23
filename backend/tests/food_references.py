@@ -50,9 +50,11 @@ NO_FOOD_ID = {
     "cook_reviews": "id",
     "cook_session_checks": "scope_id kind line_id",
     "cook_session_schedules": (
-        "saved_at from_at mode ready_by_at time_zone plating_minutes equipment_answers outcome solution"),
+        "saved_at from_at mode ready_by_at time_zone plating_minutes equipment_answers outcome solution baseline"),
+    "cook_session_tasks": (
+        "task_id started_at completed_at delay_minutes added_active_minutes added_passive_minutes held_from_at held_minutes"),
     "cook_session_timers": "id label scope_id action_id started_at state deadline_at",
-    "cook_sessions": "id started_at state paused_at",
+    "cook_sessions": "id started_at state paused_at guidance",
     "evaluation_attempts": "id state result error_code error_detail finished_at",
     "evaluation_cases": "case_id frozen digest request_digest blocked",
     "evaluation_namespace_cases": "case_id entry",
