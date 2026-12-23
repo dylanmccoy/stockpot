@@ -49,6 +49,6 @@ Check all [R01B1 prerequisites](R01B1.md) on the same candidate. Run the five re
 
 [R01B1](R01B1.md) → [R01B2](R01B2.md) → [R01C1](R01C1.md) → [R01C2](R01C2.md) → [R01D](R01D.md)
 
-R01D needs a fresh independent `gpt-6.2-sol` high session in Codex. Collect affected evidence again if candidate code changes. Nothing is deployed.
+R01D needs a fresh session that built none of the candidate and gathered none of its evidence. Collect affected evidence again if candidate code changes. Nothing is deployed.
 
 Keep the six [deferred tickets](README.md#deferred-within-this-backlog) after R01D. Skip an unmet trigger without blocking the others. Rerun affected release checks for any that ship before household use.

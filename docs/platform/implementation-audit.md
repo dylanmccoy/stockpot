@@ -1,6 +1,6 @@
 # Choosing an implementer for the platform backlog
 
-**Opus 5.6 high can take every open ticket except [R01D](tickets/R01D.md).** The leads below say how hard a ticket is and which contract to settle first. Keep both independent reviews on every ticket.
+**Opus 5.6 high can take every open ticket.** [R01D](tickets/R01D.md) needs a fresh session. The leads below say how hard a ticket is and which contract to settle first. Keep both independent reviews on every ticket.
 
 These are judgments from the ticket text and the code on 2026-12-23. The [roadmap](tickets/README.md) controls eligibility. Merged tickets are no longer listed.
 
@@ -9,7 +9,7 @@ These are judgments from the ticket text and the code on 2026-12-23. The [roadma
 | Glimmer | 3 | 0 | Existing patterns cover most of it. |
 | Guided | 15 | 3 | One contract is tricky. Pin it with an exact failure case before coding. |
 | Expert | 10 | 3 | It owns a core algorithm, data integrity or isolation. Use a strong implementer. |
-| Independent | 1 | 0 | R01D needs a fresh `gpt-6.2-sol` high session in Codex. |
+| Independent | 1 | 0 | R01D needs a fresh session that built none of the candidate and gathered none of its evidence. |
 
 Each ticket has approved acceptance criteria and gets its [Ready check](implementation.md#criteria-and-ready-check) when it starts. The counts below exclude [shared criteria](acceptance.md#shared-criteria).
 
@@ -66,7 +66,7 @@ Keep the same candidate and report across all five tickets. Glimmer can gather e
 | [R01B2](tickets/R01B2.md) · Recovery | Guided | 32 | Script interruption, staged restore and replay with the same keys. Check 2 × 500 g less 800 g leaves 200 g and compare cross-household access. |
 | [R01C1](tickets/R01C1.md) · Household journeys | Guided | 31 | Map each journey to same-build evidence. Include platform browser runs, actual saved effects and deterministic evaluation replay. |
 | [R01C2](tickets/R01C2.md) · Devices and cooking | Guided | 53 | Map all eight scenarios to devices and the same candidate. Plan A44–53 explicitly and leave missing device or visual proof open. |
-| [R01D](tickets/R01D.md) · Release verdict | Independent | 23 | Use the mandatory fresh independent Sol High session. Reproduce disputed results and the required races on the pinned candidate. |
+| [R01D](tickets/R01D.md) · Release verdict | Independent | 23 | Use a fresh independent session, on another model family if available. Reproduce disputed results and the required races on the pinned candidate. |
 
 ## Deferred work
 
