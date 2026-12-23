@@ -93,6 +93,6 @@ def test_a_list_summarises_records_the_get_route_returns_whole(platform):  # noq
                                             "revision_id": soup["revision_id"]}).json()
     listed = {entry["id"]: entry for entry in alice.get("/api/recipes").json()["recipes"]}
     assert listed[fork["id"]] == {
-        "id": fork["id"], "revision_id": fork["revision_id"], "number": 1, "title": "Soup", "archived": False,
+        "id": fork["id"], "revision_id": fork["revision_id"], "number": 1, "title": "Soup (variant)", "archived": False,
         "outputs": fork["document"]["outputs"], "source_revision_id": soup["revision_id"], "family_id": soup["id"],
         "family_title": "Soup"}
