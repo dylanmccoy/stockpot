@@ -38,8 +38,8 @@ On 2026-12-20 Dylan chose a fresh development schema because no development SQL 
 | --- | --- | --- |
 | S19 | Upgrade a populated prior platform copy | Restart the populated current schema and compare records |
 | [P22A1a-A2](tickets/P22A1a.md#acceptance) | Migrate populated job storage | Restart and restore acknowledged and uncertain jobs |
-| [E05C-A22](tickets/E05C.md#receipt-and-history) | Preserve recipe list uniqueness through upgrade | Verify uniqueness after restart with both owner types |
-| [R01B1-A9–A14 and A19](tickets/R01B1.md#populated-restart-and-rollback) | Prior-schema upgrade and v10 → v11 grocery and cook rehearsal | Verify IDs, counts, receipts, history and sign-in across restart. Record independent results. A21 adds safe rejection of incompatible files. |
+| [E05C-A22](tickets/E05C.md#received-purchases-and-history) | Preserve recipe list uniqueness through upgrade | Verify uniqueness after restart with both owner types |
+| [R01B1-A9–A14 and A19](tickets/R01B1.md#populated-restart-and-rollback) | Prior-schema upgrade and v10 → v11 grocery and cook rehearsal | Verify IDs, counts, received purchases, history and sign-in across restart. Record independent results. A21 adds safe rejection of incompatible files. |
 
 The [original criteria](https://github.com/dylanmccoy/stockpot/tree/640456c/docs/platform) remain in Git. S18 still requires fresh creation and S20 still requires staged recovery. Retain version checks for records, payloads and manifests.
 
@@ -186,7 +186,7 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 **Meal plans** · Approved
 
 - **E05A** keeps one-offs local until an explicit save. E05C freezes a snapshot for shopping even for a one-off.
-- **E05B** prioritizes explicit choices, then feasible coverage over learned preferences. Exhausted search leaves an unresolved decision. A receipt credits the purchased pack, independent of the shortfall.
+- **E05B** prioritizes explicit choices, then feasible coverage over learned preferences. Exhausted search leaves an unresolved decision. Receiving a purchase credits the purchased pack, independent of the shortfall.
 
 - [E05A — Save named and temporary meals](tickets/E05A.md#acceptance)
 - [E05B — Resolve meal quantities and choices](tickets/E05B.md#acceptance)
@@ -207,7 +207,7 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 
 - **E07A** separates recipe checks from session progress. **E07B** takes time from the server. Pausing guidance leaves timer deadlines running unless a timer is paused separately.
 
-- [E07A — Start and resume a pinned cook](tickets/E07A.md#acceptance)
+- [E07A — Start and resume a pinned cook session](tickets/E07A.md#acceptance)
 - [E07B — Manage timers and pause cooking](tickets/E07B.md#acceptance)
 
 ## Batch 11
@@ -255,7 +255,7 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 
 **Release rehearsal** · Approved
 
-- **R01B1** records grocery receipts and a cook on the candidate’s fresh schema, restarts and records a second cook. The prior build uses its own compatible copy.
+- **R01B1** saves received purchases and a cook record on the candidate’s fresh schema, restarts and saves a second cook record. The prior build uses its own compatible copy.
 - **R01B2** requires reconciliation before restored queue work restarts. R01C1 and R01C2 share the same build. R01C2 verifies [correction transfer and component links](tickets/R01C2.md#recovery-across-features) together. **R01D** requires an independent reviewer to issue the verdict.
 
 - [R01B1 — Verify fresh installation and restart](tickets/R01B1.md#acceptance)

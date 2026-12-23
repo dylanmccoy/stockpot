@@ -13,7 +13,7 @@
   },
   "schedule": {
     "session_id": "cook1", "version": 1, "batch_id": "b1", "action_id": "mix",
-    "start_at": "2026-12-20T18:00:00-05:00", "zone": "America/New_York",
+    "start_at": "2026-12-20T23:00:00Z", "time_zone": "America/New_York",
     "active_minutes": null, "passive_minutes": "0", "finish_at": null
   },
   "completion": {

@@ -239,15 +239,15 @@ examples happen to use the same string.
 | E04B expansion | Within a resolved plan, one batch ID → one or more qualified use paths | E04C, E05B, E07A, E08A1b and E09B share only compatible revision, output and choices. Explicit separation stays separate | Stable on identical inputs. Recompute on review changes. Preview expires with inputs, copies live with the pin |
 | [E04C](tickets/E04C.md) prepared allocation | Actor preview + use path → zero or more compatible stock bucket shares plus buy and make amounts | E05B and shopping consume remaining availability. Allocate explicit then stable uses, expand only fresh remainder, fixed input once per batch | Snapshot balance versions. Discard preview without reserving stock. Freeze accepted shares on start |
 | [E05A](tickets/E05A.md) meals | Household meal ID → ordered dish IDs, each linked to one recipe and reviewed revision | E05B and E07A retain separate repeats, positive factors, inclusion and overrides. Protect linked recipes | Expected meal version. Unlink on replace or removal. One-off drafts stay local |
-| [E05B](tickets/E05B.md) resolution | Household working plan → one preview with many dish, batch and need shares | E05C and E07A validate the digest of revisions, choices, scale, allocations and stock versions. [E06A](tickets/E06A.md) renders dish, batch and use paths against one remaining pool | Optional saved meal version. Refresh stale digest. Preview writes nothing and expires on change |
+| [E05B](tickets/E05B.md) resolution | Household meal → one preview with many dish, batch and need shares | E05C and E07A validate the digest of revisions, choices, scale, allocations and stock versions. [E06A](tickets/E06A.md) renders dish, batch and use paths against one remaining pool | Optional saved meal version. Refresh stale digest. Preview writes nothing and expires on change |
 | [E05C](tickets/E05C.md) groceries | Household snapshot ID → one grocery list. Freeze linked revisions, dish choices and line contributions even for one-offs | P17, P18 and P13 read exactly one owner per list. Use a unique meal snapshot or the existing recipe, revision and plan version binding, preserving uniqueness on actor, recipe and plan version | Check E05B digest under lock. Freeze snapshot, version list edits, recheck tracking and package versions on receipt. Keep list and snapshot while receipts exist. Protect referenced revisions until release |
-| [E07A](tickets/E07A.md) cook sessions | Household session ID → one immutable snapshot, many scoped checks by dish, batch and occurrence | E08 and E09 read frozen instructions, graph, scale, choices, equipment, timing and references. Recheck digest and heads on start | Session version guards explicit updates. Active pins block purge. Abandon releases active work without stock changes. Preserve any recorded history |
+| [E07A](tickets/E07A.md) cook sessions | Household session ID → one immutable snapshot, many scoped checks by dish, batch and ingredient | E08 and E09 read frozen instructions, graph, scale, choices, equipment, timing and references. Recheck digest and heads on start | Session version guards explicit updates. Active pins block purge. Abandon releases active work without stock changes. Preserve any recorded history |
 | [E07B](tickets/E07B.md) timers | Household session + stable timer ID → one timer, optionally linked to a scoped action | Resumed devices, E08A1b and E08B keep the UTC deadline or paused remaining duration. Pausing guidance never pauses a timer | Session version guards changes. Keep expired deadlines until acknowledged, never revive cancelled timers. Remove with session |
-| [E08A1a](tickets/E08A1a.md) relative tasks | Each frozen household session graph → many tasks. Scope by dish occurrence or shared batch, then action ID or traditional step ID | E08A1b uses pinned prerequisites, handoffs and cues. Preserve unknown timing for steps without actions | Derived from a single snapshot version. Discard solver output on input change |
+| [E08A1a](tickets/E08A1a.md) relative tasks | Each frozen household session graph → many tasks. Scope by dish or shared batch, then action ID or traditional step ID | E08A1b uses pinned prerequisites, handoffs and cues. Preserve unknown timing for steps without actions | Derived from a single snapshot version. Discard solver output on input change |
 | [E08A1b](tickets/E08A1b.md) schedule | Household session + scoped task → dated active and passive intervals | E08A2, E08B and resumed devices read the pinned graph, preserve running deadlines and show uncertainty | Check session version on save. Replace unfinished schedule only. Remove with session |
 | [E09A](tickets/E09A.md) meal review | Household session and reviewing actor → pending review of pinned batches, revisions and proposed deductions | E09A and E09B compare live stock and accept edits without deducting on preview | Bind to session version, recheck stock at completion. Protect revisions until review is discarded or superseded by history |
 | [E09A](tickets/E09A.md) completion | Household session + completion ID → one saved reply. Unique session + batch across actors → at most one recording | E09B, cook history and stock read effects and dish shares. Reuse P19 deduction logic, clamp at zero and skip unapproved estimates | Check replay before session version. Keep immutable results, stock change IDs and revision references after close |
-| [E09B](tickets/E09B.md) partial output | Recorded batch → one conserved split and zero or one approved retained credit in household stock | Remaining review, history and future stock checks skip recorded raw inputs. Fresh handoff creates no credit | Session and stock versions. Retain partial receipts and shares through final completion. Corrections preserve original ledger |
+| [E09B](tickets/E09B.md) partial output | Recorded batch → one conserved split and zero or one approved retained credit in household stock | Remaining review, history and future stock checks skip recorded raw inputs. Fresh handoff creates no credit | Session and stock versions. Retain partial cook records and shares through final completion. Corrections preserve original ledger |
 | [P13A2a](tickets/P13A2a.md) catalog | Household + retired food → one active successor path, many sources may converge | Live consumers below. Reject loops, missing targets and foreign IDs. Test-only seeds until P13A2b | Per-edge version. Retain chain and original labels while referenced, including history |
 | [P13A2b](tickets/P13A2b.md) merge | Household merge ID → actor, decisions, prior bindings, transfers and redirect | P13 recovery and audit use original contributions. Recompute reviewed impact, keep incompatible buckets separate | Reject stale digest. Keep resulting versions and immutable evidence through reversal |
 | [P22A1b](tickets/P22A1b.md) dispatch | One registered handler per owner kind, many attempts per authorized owner | P22A2, P23A2 and E03A3 load, validate and apply through the owning feature. Synthetic registration only at first | Check input version and claim. Keep frozen attempts and grants. Invalidate pending publication before owner removal |
@@ -281,15 +281,15 @@ one (batch b1, action mix). Timers have their own identity even on that action.
   Detach imports, preserve source bytes and suppress resurrection from saved replies.
   Keep original evidence readable until authorized removal releases its final
   eligible reference. Extend both preview and commit checks for saved paths, meals,
-  meal grocery snapshots, active sessions, pending meal reviews and completion
-  history as each ships. A retained receipt or pending review protects all linked
-  revisions even if the working plan is gone.
+  meal grocery snapshots, active cook sessions, pending cook reviews of meals and
+  their cook records as each ships. A retained cook record or pending cook review
+  protects all linked revisions even if the meal or cooking plan is gone.
 - [Staged recovery](../../backend/platform_app/backup.py) must preserve households
   and memberships, every ID and link above, revision JSON and edits, private settings,
   source metadata and bytes, import attempts, owner jobs with budgets and remote
   IDs, stock balances and history, saved replies, observation order and learning state.
-  Restore both list owner shapes and their receipts, snapshot contributions,
-  pending meal reviews, session pins, scoped tasks, timer IDs and deadlines,
+  Restore both list owner shapes and their received purchases, snapshot contributions,
+  pending cook reviews of meals, cook session pins, scoped tasks, timer IDs and deadlines,
   completion shares, grants, redirects and frozen runs as each ships.
   Validate compatibility, integrity, foreign keys, blob hashes and nested ownership
   in staging. Reject a damaged candidate before publication, never overwrite a live
@@ -305,7 +305,7 @@ P13A2b alone publishes the merge.
 | Consumer | Live work | Retained evidence |
 | --- | --- | --- |
 | Catalog | Resolve aliases, category choices, relation endpoints and conversions. Review new self-links and ambiguous evidence | Original food labels, relationship decisions and measurement evidence |
-| Tracking and shopping | Resolve settings, package defaults, checks, compatible balances, open grocery bindings and purchases to C. Transfer compatible contributions once | Purchase receipts, stock changes and previous bucket identities |
+| Tracking and shopping | Resolve settings, package defaults, checks, compatible balances, open grocery bindings and purchases to C. Transfer compatible contributions once | Received purchases, stock changes and previous bucket identities |
 | Recipes and cooking | Resolve plan choices, prepared food links, lists, resumed deductions and approved partial credits to C | Revision text, original IDs, pinned instructions, recorded shares and earlier credits |
 | Learning | Rebuild rankings from attributed observations and review explicit overrides | Raw events, reset boundaries and historical choices. Missing alternatives prove no equivalence |
 
@@ -347,7 +347,7 @@ to 2 even though a firm finish remains unknown. The cook can finish manually.
 | Producer | Fields and meaning |
 | --- | --- |
 | E07A | `pin` object with `session_id`, initial `version`, `parent_revision_id`, child `recipe_id` and `revision_id`. Copy one `batch`, `step` and `action` object using the expansion shapes |
-| E08A1b | `schedule` object with `session_id`, expected `version`, `batch_id`, `action_id`, ISO 8601 `start_at` with offset and IANA `zone`. Minute fields `active_minutes` and `passive_minutes` are nullable. Null active time prevents a firm `finish_at` (nullable offset timestamp). Passive "0" is explicit |
+| E08A1b | `schedule` object with `session_id`, expected `version`, `batch_id`, `action_id`, ISO 8601 `start_at` in UTC and IANA `time_zone`. Minute fields `active_minutes` and `passive_minutes` are nullable. Null active time prevents a firm `finish_at` (nullable UTC timestamp). Passive "0" is explicit |
 | E09A | `completion` object with `session_id`, expected `version`, retry key `completion_id`, `recorded_batch_ids` array and `effects` array. Each illustrated deduction records `batch_id`, canonical `food_id`, `unit`, `before`, `actual` and `after` (g). This combines the effect and its single balance change for readability |
 | E09B | One recorded batch here. `used_g`, `retained_g`, `discarded_g` are nonnegative integer grams summing to 200. All 200 g go directly to the plates. No retained credit or second deduction |
 
