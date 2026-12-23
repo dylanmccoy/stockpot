@@ -47,8 +47,8 @@ _CODES = frozenset({
     "verification.correction_origin", "verification.verified_at", "versions.dataset", "versions.scorer",
     "versions.redaction", "media_type",
 })
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
-_FAMILY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+FAMILY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}")
 _MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
                      r"(?:Z|[+-][0-9]{2}:[0-9]{2})?")
 
@@ -277,7 +277,7 @@ def _lines(field, value):
     return lines
 
 
-def _is_moment(value):
+def is_moment(value):
     try:
         return bool(_MOMENT.fullmatch(value) and datetime.fromisoformat(value))
     except ValueError:
@@ -294,9 +294,9 @@ def _entry(case, page, dataset_version, identifiers):
     except UnicodeDecodeError as exc:
         raise _Unsupported("input is not UTF-8 text") from exc
     return {
-        "case_id": _written_code("case_id", case["id"], _NAME, identifiers),
+        "case_id": _written_code("case_id", case["id"], NAME, identifiers),
         "split": case["split"],
-        "source_family": _written_code("source_family", case["source_family"], _FAMILY, identifiers),
+        "source_family": _written_code("source_family", case["source_family"], FAMILY, identifiers),
         "input": {
             "media_type": _code("input.media_type", case.get("media_type", "text/html"),
                                 ("text/html", "text/plain").__contains__),
@@ -314,13 +314,13 @@ def _entry(case, page, dataset_version, identifiers):
             "correction_origin": None if case.get("correction_origin") is None else _code(
                 "verification.correction_origin", case["correction_origin"], "source_correction".__eq__),
             "verified_by": _text("verification.verified_by", verification["verified_by"]),
-            "verified_at": _code("verification.verified_at", verification["verified_at"], _is_moment),
+            "verified_at": _code("verification.verified_at", verification["verified_at"], is_moment),
             "reason": _text("verification.reason", verification["reason"]),
         },
         "provenance": _text("provenance", case.get("provenance"), optional=True),
         "license": _text("license", case.get("license"), optional=True),
         "versions": {
-            "dataset": _written_code("versions.dataset", dataset_version, _NAME, identifiers),
+            "dataset": _written_code("versions.dataset", dataset_version, NAME, identifiers),
             "scorer": evaluation.SCORER, "redaction": REDACTION,
         },
     }
