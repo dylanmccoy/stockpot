@@ -291,7 +291,7 @@ test("batch problems, unsettled uses and the use limit print their reason", asyn
   }
 });
 
-test("stock states stay off paper, and stored portions are only planned", async () => {
+test("stock states stay off paper, and stored portions say nothing is taken", async () => {
   const user = await open(
     withSauce(
       linkOf(

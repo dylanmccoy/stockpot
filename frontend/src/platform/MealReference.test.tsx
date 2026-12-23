@@ -918,7 +918,7 @@ const lines = (part: HTMLElement) =>
     .getAllByRole("listitem")
     .map((item) => item.textContent);
 
-test("Traditional tells planned, omitted and reserved amounts at lines and steps", async () => {
+test("Traditional tells scaled, omitted and reserved amounts at lines and steps", async () => {
   format = "traditional";
   const reserved = twice();
   await read(planOf([reserved.dishes[1], buttery()]), {
