@@ -286,6 +286,77 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
   );
 });
 
+test("an exported prompt is discarded, then its recipe is removed", async ({
+  page,
+}) => {
+  await register(page);
+  await seed(page, "Unanswered butter");
+  await openRecipe(page, "Unanswered butter");
+  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  const panel = page.getByRole("region", { name: "Prompt exchange" });
+  const discard = panel.getByRole("button", {
+    name: "Discard this exported prompt",
+  });
+  // A second export hides the first until it is discarded.
+  for (let i = 0; i < 2; i++) {
+    await panel.getByRole("button", { name: "Preview prompt" }).click();
+    await panel
+      .getByLabel("I read the free text and it holds nothing private")
+      .check();
+    await panel.getByRole("button", { name: "Export prompt" }).click();
+    await expect(panel.getByRole("status")).toContainText("Prompt exported.");
+  }
+  await panel.getByLabel("Pasted response").fill("title: half an answer");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await pressEnter(discard);
+  await expect(panel.getByRole("status")).toHaveText(
+    "Exported prompt discarded. An earlier unfinished one is shown below.",
+  );
+  await expect(panel.getByRole("status")).toBeFocused();
+  await expect(panel.getByLabel("Pasted response")).toHaveValue("");
+  await expect.poll(() => stored(page)).not.toContain("half an answer");
+
+  // Removal is refused while the first one is unfinished, and says what to do.
+  await openRecipe(page, "Unanswered butter");
+  const archive = async () => {
+    await page.getByRole("button", { name: "History and lifecycle" }).click();
+    await page.getByRole("button", { name: "Archive recipe" }).click();
+    await page.getByRole("button", { name: "Confirm archive" }).click();
+    await expect(
+      page.getByRole("button", { name: "Convert to engineering" }),
+    ).toBeDisabled();
+    await page.getByRole("button", { name: "History and lifecycle" }).click();
+    await page
+      .getByRole("button", { name: "Preview permanent removal" })
+      .click();
+  };
+  await archive();
+  await expect(
+    page.getByText("Unfinished prompt exchanges block removal (1)."),
+  ).toContainText("Unarchive the recipe");
+  await page.getByRole("button", { name: "Unarchive recipe" }).click();
+  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await pressEnter(discard);
+  await expect(panel.getByRole("status")).toHaveText(
+    "Exported prompt discarded.",
+  );
+  await expect(discard).toHaveCount(0);
+
+  await openRecipe(page, "Unanswered butter");
+  await archive();
+  await expect(
+    page.getByText("Its finished prompt exchanges are removed with it (2)."),
+  ).toBeVisible();
+  await page.getByLabel("Confirm permanent removal").check();
+  await page.getByRole("button", { name: "Remove permanently" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Recipe library" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Unanswered butter" }),
+  ).toHaveCount(0);
+});
+
 test("two devices share the saved response and keep unsaved corrections", async ({
   page,
   browser,

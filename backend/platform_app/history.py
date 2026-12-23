@@ -196,6 +196,8 @@ def dependencies(connection, actor, recipe_id):
     exchanges = [dict(row) for row in execute(connection, """SELECT id, state FROM prompt_exchanges
         WHERE recipe_id = :id AND household_id = :household ORDER BY id""",
         id=recipe_id, household=actor["household_id"]).mappings()]
+    unfinished = [row for row in exchanges if row["state"] in ("exported", "validated")]
+    finished = len(exchanges) - len(unfinished)
     cooks = one(connection, "SELECT COUNT(*) AS count FROM cook_records WHERE recipe_id=:id", id=recipe_id)["count"]
     reviews = one(connection, """SELECT COUNT(*) AS count FROM cook_reviews r
         WHERE r.recipe_id=:id AND NOT EXISTS (SELECT 1 FROM cook_records c WHERE c.review_id=r.id)""",
@@ -231,7 +233,8 @@ def dependencies(connection, actor, recipe_id):
             **({"food_proposal_count": len(proposals)} if proposals else {}),
             **({"challenge_candidate_count": examples} if examples else {}),
             **({"challenge_review_count": reviewed} if reviewed else {}),
-            "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
+            **({"finished_prompt_exchange_count": finished} if finished else {}),
+            "preserved_imports": imports, "dependent_prompt_exchanges": unfinished}
 
 
 # What refuses a permanent removal, in the order it is reported.
@@ -299,9 +302,10 @@ def operation(engine, actor, recipe_id, action, payload):
             execute(connection, "UPDATE image_sources SET recipe_id = NULL, approved_revision = NULL WHERE recipe_id = :id",
                     id=recipe_id)
             operations.forget(connection, recipe_id, "The recipe was permanently removed")
-            # Closed reviews no longer need the source. Open ones blocked removal above.
+            # Closed reviews and prompt exchanges no longer need the source. Open ones blocked removal above.
             conversion_jobs.forget_recipe(connection, actor["household_id"], recipe_id)
             execute(connection, "DELETE FROM conversions WHERE recipe_id = :id", id=recipe_id)
+            execute(connection, "DELETE FROM prompt_exchanges WHERE recipe_id = :id", id=recipe_id)
             food_resolution.forget_recipe(connection, actor["household_id"], recipe_id)
             cook_sessions.forget_recipe(connection, recipe_id)
             execute(connection, "DELETE FROM revisions WHERE recipe_id = :id", id=recipe_id)

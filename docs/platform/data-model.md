@@ -286,8 +286,9 @@ one (batch b1, action mix). Timers have their own identity even on that action.
 - [History dependencies](../../backend/platform_app/history.py) currently rechecks
   the removal preview and confirmation in the purge transaction. Archive first.
   Variants, retained parent links including historical revisions, plans, pending
-  cook reviews, cook records, grocery lists, open conversions and prompt exchanges
-  block removal. Closed conversions go with the recipe, as do view overrides.
+  cook reviews, cook records, grocery lists, open conversions and open prompt
+  exchanges block removal. Closed conversions and prompt exchanges go with the
+  recipe, as do view overrides.
   Detach imports, preserve source bytes and suppress resurrection from saved replies.
   Keep original evidence readable until authorized removal releases its final
   eligible reference. Extend both preview and commit checks for saved paths, meals,

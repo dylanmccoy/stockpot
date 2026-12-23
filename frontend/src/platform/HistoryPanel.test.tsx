@@ -96,7 +96,7 @@ it("creates a variant from the chosen revision", async () => {
   ]);
 });
 
-it("explains linked prompt exchanges and blocks permanent removal", async () => {
+it("explains unfinished prompt exchanges and blocks permanent removal", async () => {
   serve(
     routes(
       {
@@ -117,7 +117,9 @@ it("explains linked prompt exchanges and blocks permanent removal", async () => 
   fireEvent.click(
     screen.getByRole("button", { name: "Preview permanent removal" }),
   );
-  await screen.findByText("Linked prompt exchanges block removal (1).");
+  await screen.findByText(
+    "Unfinished prompt exchanges block removal (1). Unarchive the recipe, then use Convert to engineering to finish or discard them.",
+  );
   fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
   expect(
     screen.getByRole("button", { name: "Remove permanently" }),
@@ -380,6 +382,7 @@ it("repeats an unanswered change and signs out when the session has ended", asyn
 it.each([
   [{ dependent_cook_session_count: 2 }, "Abandon them", "block removal (2)"],
   [{ abandoned_cook_session_count: 1 }, undefined, "are removed with it (1)"],
+  [{ finished_prompt_exchange_count: 2 }, undefined, "are removed with it (2)"],
   [
     { challenge_review_count: 3 },
     undefined,
@@ -400,7 +403,7 @@ it.each([
     await screen.findByRole("button", { name: "Preview permanent removal" }),
   );
   expect(
-    await screen.findByText(/cook sessions|reviews of those/i),
+    await screen.findByText(/cook sessions|prompt exchanges|reviews of those/i),
   ).toHaveTextContent(text);
   fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
   expect(
