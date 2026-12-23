@@ -300,7 +300,7 @@ def test_prerequisites_say_what_is_missing():
                       after={"versions": {**VERSIONS, "prompt": "2", "schema": "2"}, "identity": unverified()})
     versions, passes, identity = report["failed_prerequisites"]
     assert versions["versions"] == ["prompt", "schema"]
-    assert (passes["independent_passes"], passes["saved_answers"]) == (1, 2)
+    assert (passes["independent_pass_count"], passes["saved_answer_count"]) == (1, 2)
     assert identity["reasons"] == [{"code": "identity_missing", "message": "Why."}]
     assert report["versions"] is None and report["workflow"] == GENERATION
     assert (report["baseline"]["model"], report["candidate"]["model"]) == (
@@ -327,7 +327,7 @@ def test_passes_count_across_runs():
     split = qualification.judge([evidence("old-2", {}), evidence("old-1", {})],
                                 [evidence("new-3", {}, {}, model="model-b")], [])
     assert split["verdict"] == "eligible_for_review"
-    assert split["baseline"]["measurements"]["independent_passes"] == 2
+    assert split["baseline"]["measurements"]["independent_pass_count"] == 2
     assert [run["run_id"] for run in split["baseline"]["runs"]] == ["old-1", "old-2"]
 
 
@@ -339,29 +339,39 @@ def bake(line):
     return said(SQUASH, steps=[TOSS, line])
 
 
+def soup(lentils="1 cup red lentils", water="4 cups water", salt="1/2 tsp salt"):
+    return said(SOUP, ingredients=[lentils, water, salt])
+
+
+NO_LENTILS = said(SOUP, ingredients=["4 cups water", "1/2 tsp salt"])
+ONE_STEP = said(TOAST, steps=["Melt butter in skillet."])
+
+
 @pytest.mark.parametrize("baseline, candidate, verdict, blockers, drops", [
     pytest.param(({}, {}), ({}, {}), "eligible_for_review", [], [], id="both-correct"),
     pytest.param(({SOUP: NO_SALT}, {}), ({}, {SQUASH: bake("Bake at 375 degrees for 25 minutes.")}), "blocked",
                  [("invented_number", ["375"], False)],
-                 ["pass_share", "step_precision", "step_recall", "wrong_numbers", "new_number_disagreement"],
+                 ["pass_share", "step_precision", "step_recall", "wrong_numbers", "new_number_disagreement",
+                  "line_lost", "line_wrong"],
                  id="average-improves"),
     pytest.param(({SQUASH: bake("Bake at 350 degrees F for 25 minutes.")},) * 2,
                  ({SQUASH: bake("Bake at 375 degrees F for 25 minutes.")},) * 2, "blocked",
-                 [("invented_number", ["375"], False)] * 2, ["wrong_numbers", "new_number_disagreement"],
+                 [("invented_number", ["375"], False)] * 2, ["wrong_numbers", "new_number_disagreement", "line_wrong"],
                  id="recall-unchanged"),
     pytest.param(({SQUASH: bake("Bake at 350 degrees F for 25 minutes.")},) * 2,
                  ({SQUASH: bake("Bake at 350 degrees until done.")},) * 2, "needs_rationale", [],
-                 ["wrong_numbers", "new_number_disagreement"], id="number-lost"),
+                 ["wrong_numbers", "new_number_disagreement", "line_wrong"], id="number-lost"),
     pytest.param(({}, {}), ({}, {SQUASH: said(SQUASH, ingredients=[
         "1 tbsp olive oil", "2 cups squash cubes", "1/2 tsp smoked paprika"])}), "blocked",
-        [("invented_number", ["1/2"], False)], ["pass_share", "ingredient_precision", "extra_lines"], id="extra-ingredient"),
+        [("invented_number", ["1/2"], False)], ["pass_share", "ingredient_precision", "extra_lines", "line_wrong"],
+        id="extra-ingredient"),
     pytest.param(({}, {}), ({}, {SQUASH: said(SQUASH, steps=[
         TOSS, "Bake at 350 degrees for 25 minutes.", "Rest 2 minutes before you eat."])}), "needs_rationale", [],
-        ["pass_share", "step_precision", "extra_lines"], id="extra-step-known-number"),
+        ["pass_share", "step_precision", "extra_lines", "line_wrong"], id="extra-step-known-number"),
     pytest.param(({}, {}), ({SOUP: NO_SALT}, {SOUP: NO_SALT}), "needs_rationale", [],
-                 ["pass_share", "ingredient_recall", "missing_lines"], id="missing-ingredient"),
+                 ["pass_share", "ingredient_recall", "missing_lines", "line_lost"], id="missing-ingredient"),
     pytest.param(({}, {}), ({}, {TOAST: said(TOAST, steps=["Melt butter in skillet."])}), "blocked",
-                 [("broken_regression", None, None)], ["pass_share", "step_recall", "missing_lines"], id="regression"),
+                 [("broken_regression", None, None)], ["pass_share", "step_recall", "missing_lines", "line_lost"], id="regression"),
     pytest.param(
         ({}, {TOAST: said(TOAST, steps=["Melt butter in skillet."])}),
         ({TOAST: said(TOAST, steps=["Melt butter in skillet."])}, {}), "eligible_for_review", [], [],
@@ -372,14 +382,23 @@ def bake(line):
                  [("invented_number", ["375"], True)], [], id="baseline-has-it-too"),
     pytest.param(({}, {}), ({}, {SQUASH: bake("Bake at 25 degrees for 350 minutes.")}), "blocked",
                  [("invented_number", ["25", "350"], False)],
-                 ["pass_share", "step_precision", "step_recall", "wrong_numbers", "new_number_disagreement"],
+                 ["pass_share", "step_precision", "step_recall", "wrong_numbers", "new_number_disagreement",
+                  "line_lost", "line_wrong"],
                  id="numbers-swapped"),
     # One wrong number replaces another, so every count and mean is equal.
     pytest.param(({SQUASH: bake("Bake at 350 degrees until done.")},) * 2,
                  ({SQUASH: bake("Bake until done, 25 minutes for squash.")},) * 2, "needs_rationale", [],
-                 ["new_number_disagreement"], id="another-lost-number"),
+                 ["new_number_disagreement", "line_wrong"], id="another-lost-number"),
+    # Each set loses one line, so every total is equal. A gain on one line hides no loss on another.
+    pytest.param(({SOUP: NO_SALT},) * 2, ({SOUP: NO_LENTILS},) * 2, "needs_rationale", [], ["line_lost"],
+                 id="another-line-lost"),
+    pytest.param(({SOUP: soup(salt="1/2 tbsp salt")},) * 2, ({SOUP: soup(water="4 tbsp water")},) * 2,
+                 "needs_rationale", [], ["line_lost", "line_wrong"], id="another-unit-wrong"),
+    pytest.param(({SOUP: soup(salt="1/2 tbsp salt")},) * 2, ({SOUP: soup(salt="1/2 cup salt")},) * 2,
+                 "needs_rationale", [], ["line_wrong"], id="same-line-worse-unit"),
     pytest.param(({}, {}), ({}, {SOUP: "Sorry, I cannot read this."}), "needs_rationale", [],
-                 ["pass_share", "ingredient_recall", "step_recall", "missing_lines", "rejected_answers"], id="rejected"),
+                 ["pass_share", "ingredient_recall", "step_recall", "missing_lines", "rejected_answers", "line_lost"],
+                 id="rejected"),
 ])
 def test_verdicts(baseline, candidate, verdict, blockers, drops):
     report = compared(baseline, candidate)
@@ -421,11 +440,48 @@ def test_the_reason_names_the_line_and_both_numbers():
     assert repeated["blockers"][0]["message"].endswith("A baseline answer has it too.")
 
 
+def test_a_lost_line_is_named():
+    report = compared(({SOUP: NO_SALT},) * 2, ({}, {SOUP: NO_LENTILS}))
+    [drop] = report["drops"]
+    assert (drop["code"], drop["lines"], drop["message"]) == (
+        "line_lost", ["1 cup red lentils"], "Right less often than for the baseline: “1 cup red lentils”.")
+    assert [link["repetition"] for link in drop["evidence"]] == [2]
+
+
+def test_groups_and_step_order_are_compared_line_by_line(monkeypatch):
+    """One group lost for another, and one swap for another, leave every total equal."""
+    names, steps = ("Dough", "Sauce"), ("Knead the dough.", "Simmer tomatoes.", "Bake everything together.")
+    lines = [{"text": text, "group": name} for text, name in zip(("flour", "tomatoes"), names)]
+    monkeypatch.setitem(EXPECTED, SOUP, {"title": "Pizza", "ingredients": lines,
+                                         "steps": [{"text": text, "group": None} for text in steps]})
+
+    def answer(lost, order):
+        return {"title": "Pizza", "steps": [{"text": steps[number], "group": None} for number in order],
+                "ingredients": [{**line, "group": None if line["group"] == lost else line["group"]} for line in lines]}
+
+    report = compared(({SOUP: answer("Dough", (1, 0, 2))},) * 2, ({SOUP: answer("Sauce", (0, 2, 1))},) * 2)
+    assert report["verdict"] == "needs_rationale"
+    assert [(drop["code"], drop["lines"]) for drop in report["drops"]] == [
+        ("group_lost", ["tomatoes"]), ("steps_swapped", list(steps[1:]))]
+
+
+@pytest.mark.parametrize("baseline, candidate, changed", [
+    (({}, {}), ({}, {}, {}), False),
+    (({}, {TOAST: ONE_STEP}), ({TOAST: ONE_STEP}, {}), False),
+    (({}, {TOAST: ONE_STEP}), ({}, {TOAST: ONE_STEP}, {}, {TOAST: ONE_STEP}), False),
+    (({}, {TOAST: ONE_STEP}), ({}, {}, {TOAST: ONE_STEP}), True),
+])
+def test_neither_pass_count_nor_order_makes_a_difference(baseline, candidate, changed):
+    report = compared(baseline, candidate)
+    assert [case["changed"] for case in report["cases"]] == [False, False, changed]
+    assert report["splits"]["regression"]["sources"][0]["changed_cases"] == ([TOAST] if changed else [])
+
+
 def test_splits_count_by_source():
     report = compared(candidate=({SOUP: NO_SALT}, {SOUP: NO_SALT}))
     assert list(report["splits"]) == ["representative", "challenge", "regression"]
     [soup] = report["splits"]["representative"]["sources"]
-    assert (soup["source_family"], soup["cases"], soup["changed_cases"]) == ("family-soup-b", 1, [SOUP])
+    assert (soup["source_family"], soup["case_count"], soup["changed_cases"]) == ("family-soup-b", 1, [SOUP])
     assert soup["baseline"]["ingredient_recall"] == {"hits": 6, "total": 6, "value": 1.0}
     assert soup["candidate"]["ingredient_recall"] == {"hits": 4, "total": 6, "value": 0.6667}
     assert (soup["baseline"]["passed"], soup["candidate"]["passed"]) == (
@@ -458,7 +514,7 @@ def test_measures_stay_apart():
     assert report["verdict"] == "needs_rationale"
     measured = report["candidate"]["measurements"]
     assert measured == {
-        "independent_passes": 2, "independent_answers": 5, "saved_answers": 0, "calls": 6,
+        "independent_pass_count": 2, "independent_answer_count": 5, "saved_answer_count": 0, "call_count": 6,
         "failures": {"rejected": 1, "no_answer": 1, "not_sent": 3},
         "active": {"known": 5, "unknown": 0, "median": 2.0, "p95": 2.0},
         "queue": {"known": 5, "unknown": 0, "median": 30.0, "p95": 30.0}, "correction_effort": None}
@@ -554,7 +610,7 @@ def test_a_saved_answer_is_not_a_second_pass(bench):
     candidate = bench.finished("model-b", uncached=False)
     report = compare(bench, sets(baseline, candidate))
     [failed] = report["failed_prerequisites"]
-    assert (report["verdict"], failed["code"], failed["side"], failed["saved_answers"]) == (
+    assert (report["verdict"], failed["code"], failed["side"], failed["saved_answer_count"]) == (
         "insufficient_evidence", "too_few_passes", "candidate", 3)
     # A second uncached run supplies the missing pass.
     more = bench.finished("model-b", repetitions=1)

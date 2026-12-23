@@ -31,7 +31,7 @@ type Item = Reason &
     evidence?: Link[];
   };
 type Scores = Record<"passed" | (typeof metrics)[number][0], Count>;
-type Scored = { cases: number; baseline: Scores; candidate: Scores };
+type Scored = { case_count: number; baseline: Scores; candidate: Scores };
 type CaseSide = {
   passed: Count;
   consistency: keyof typeof consistencyWords;
@@ -48,10 +48,10 @@ type RunSet = {
     reasons: Reason[];
   }>;
   measurements: {
-    independent_passes: number;
-    independent_answers: number;
-    saved_answers: number;
-    calls: number;
+    independent_pass_count: number;
+    independent_answer_count: number;
+    saved_answer_count: number;
+    call_count: number;
     failures: { rejected: number; no_answer: number; not_sent: number };
     active: Spread;
     queue: Spread;
@@ -235,10 +235,10 @@ function SetDetails({
         </li>
         {model && <li>Model file SHA-256: {model.sha256}</li>}
         <li>Runtime: {set.runtime_builds.join(", ") || "Unknown"}</li>
-        <li>Independent passes: {measurements.independent_passes}</li>
-        <li>Independent answers: {measurements.independent_answers}</li>
-        <li>Saved answers, not counted: {measurements.saved_answers}</li>
-        <li>Provider calls: {measurements.calls}</li>
+        <li>Independent passes: {measurements.independent_pass_count}</li>
+        <li>Independent answers: {measurements.independent_answer_count}</li>
+        <li>Saved answers, not counted: {measurements.saved_answer_count}</li>
+        <li>Provider calls: {measurements.call_count}</li>
         <li>Rejected answers: {failures.rejected}</li>
         <li>Requests without an answer: {failures.no_answer}</li>
         <li>Not sent, page without text: {failures.not_sent}</li>
@@ -357,14 +357,15 @@ function ReportView({
           {Object.entries(splits).map(([split, scored]) => (
             <section key={split} aria-label={"Split " + split}>
               <h6>
-                {split} ({scored.cases} {scored.cases === 1 ? "case" : "cases"})
+                {split} ({scored.case_count}{" "}
+                {scored.case_count === 1 ? "case" : "cases"})
               </h6>
               <ScoreChanges scored={scored} />
               {scored.sources.map((source) => (
                 <details key={source.source_family}>
                   <summary>
                     {source.source_family}, {source.changed_cases.length} of{" "}
-                    {source.cases} changed or blocking
+                    {source.case_count} changed or blocking
                   </summary>
                   <ScoreChanges scored={source} />
                   {source.changed_cases.length > 0 && (
@@ -693,7 +694,10 @@ export function QualificationReport({
       </fieldset>
       <fieldset disabled={saving.busy}>
         <legend>What you saw in the candidate’s answers</legend>
-        <p>Runs do not measure these. Any one you record blocks the verdict.</p>
+        <p>
+          Runs do not measure these. With any one recorded, the candidate is
+          never eligible.
+        </p>
         {findings.map((finding, index) => {
           const change = (values: Partial<Finding>) => {
             setFindings((all) =>

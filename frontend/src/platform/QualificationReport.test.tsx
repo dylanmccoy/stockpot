@@ -36,10 +36,10 @@ const set = (run_id: string, alias: string, extra: object = {}) => ({
     },
   ],
   measurements: {
-    independent_passes: 2,
-    independent_answers: 6,
-    saved_answers: 0,
-    calls: 7,
+    independent_pass_count: 2,
+    independent_answer_count: 6,
+    saved_answer_count: 0,
+    call_count: 7,
     failures: { rejected: 1, no_answer: 0, not_sent: 2 },
     active: spread(6),
     queue: spread(0),
@@ -61,7 +61,7 @@ const link = (run_id: string, repetition: number) => ({
   attempt_id: `${run_id}-${repetition}`,
 });
 const scored = {
-  cases: 1,
+  case_count: 1,
   baseline: scores(2, 6),
   candidate: scores(0, 4),
 };

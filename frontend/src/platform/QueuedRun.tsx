@@ -388,6 +388,12 @@ export function QueuedRunDetails({
 }) {
   const { progress, attention, measurements, identity } = queued;
   const open = state === "pending" || state === "running";
+  // A request that has not finished reports nothing yet, and every later one could still change the model.
+  const waiting =
+    open &&
+    identity.exact.reasons.every(
+      (reason) => reason.code === "identity_missing",
+    );
   return (
     <>
       <p>
@@ -432,8 +438,10 @@ export function QueuedRunDetails({
         <li>{ran(identity)}</li>
         <li>
           Exact verdict:{" "}
-          {identity.exact.supported ? "supported." : "not supported."}{" "}
-          {identity.exact.reasons.map((r) => r.message).join(" ")}
+          {waiting
+            ? "not known until the run ends."
+            : (identity.exact.supported ? "supported. " : "not supported. ") +
+              identity.exact.reasons.map((r) => r.message).join(" ")}
         </li>
         <li>Independent answers: {measurements.independent}</li>
         <li>Provider calls: {measurements.calls}</li>

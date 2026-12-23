@@ -595,10 +595,10 @@ const emptySet = (run_id: string) => ({
     },
   ],
   measurements: {
-    independent_passes: 0,
-    independent_answers: 0,
-    saved_answers: 0,
-    calls: 0,
+    independent_pass_count: 0,
+    independent_answer_count: 0,
+    saved_answer_count: 0,
+    call_count: 0,
     failures: { rejected: 0, no_answer: 0, not_sent: 0 },
     active: spread(null, null, 0),
     queue: spread(null, null, 0),
@@ -818,6 +818,33 @@ test("names the model of a verified run as the queue's own report", async () => 
     "Exact verdict: supported.",
   ])
     expect(within(opened).getByText(line)).toBeVisible();
+});
+
+test("an exact run has no verdict on its model before it ends", async () => {
+  const user = userEvent.setup();
+  const identity = {
+    requested: { model_policy: "exact", model: "model-a", priority: 0 },
+    reported_models: ["model-a"],
+    executed_model: null,
+    model_revision: null,
+    sha256: null,
+    exact: {
+      supported: false,
+      reasons: [
+        {
+          code: "identity_missing",
+          message: "At least one request reported no file hash.",
+        },
+      ],
+    },
+  };
+  serveLive("running", { identity });
+  mount();
+  const opened = await openLive(user);
+  expect(
+    within(opened).getByText("Exact verdict: not known until the run ends."),
+  ).toBeVisible();
+  expect(within(opened).queryByText(/reported no file hash/)).toBeNull();
 });
 
 test("opens a run from the comparison and moves to it", async () => {

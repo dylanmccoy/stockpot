@@ -5,6 +5,7 @@ and call it again on every read. Change `RULES` whenever a rule here changes.
 """
 from collections import Counter
 from datetime import datetime, timezone
+from fractions import Fraction
 import json
 import statistics
 from typing import Annotated, Literal
@@ -30,6 +31,10 @@ RATIOS = {"pass_share": "Share of answers that passed", "ingredient_precision": 
 COUNTS = {"missing_lines": "Missing lines", "extra_lines": "Extra lines", "wrong_numbers": "Lines with wrong numbers",
           "duplicate_ingredients": "Duplicate ingredients", "step_order_violations": "Steps out of order",
           "rejected_answers": "Rejected answers"}
+LINES = {"line_lost": "Right less often than for the baseline",
+         "group_lost": "Under the right group less often than for the baseline",
+         "line_wrong": "Wrong or extra more often than for the baseline",
+         "steps_swapped": "In the wrong order more often than for the baseline"}
 FINDINGS = {"unsafe_merge": "Unsafe merges", "privacy_failure": "Privacy failures",
             "overwritten_correction": "Overwritten corrections"}
 NOT_MEASURED = {"correction_effort": "Correction effort", "units": "Units", "yield": "Yield", "title": "Title"}
@@ -107,9 +112,13 @@ def _independent_passes(run):
     return sum(wanted <= cases for cases in answered.values())
 
 
+def _verified(run):
+    return run["kind"] == "queued" and run["identity"]["exact"]["supported"]
+
+
 def _identities(runs):
     return {(run["identity"]["executed_model"], run["identity"]["model_revision"], run["identity"]["sha256"])
-            for run in runs if run["kind"] == "queued" and run["identity"]["exact"]["supported"]}
+            for run in runs if _verified(run)}
 
 
 def _prerequisites(sides):
@@ -153,9 +162,9 @@ def _prerequisites(sides):
         if passes < PASSES_NEEDED:
             fail("too_few_passes", f"The {side} set has {passes} of the {PASSES_NEEDED} independent passes it needs. "
                  "A pass with a saved or missing answer does not count.", side,
-                 independent_passes=passes, saved_answers=saved)
+                 independent_pass_count=passes, saved_answer_count=saved)
     for side, run in live:
-        if not run["identity"]["exact"]["supported"]:
+        if not _verified(run):
             fail("identity_unverified", f"The model of a {side} run is not verified.", side, run,
                  reasons=run["identity"]["exact"]["reasons"])
     for side in SIDES:
@@ -264,7 +273,46 @@ def _drops(sides, cases):
                 "code": name, "message": f"{label} {'fell' if sign > 0 else 'rose'} from {said[0]} to {said[1]}.",
                 **_about(case), "baseline": means[0], "candidate": means[1],
                 "evidence": [_link(answer) for answer, value in known[1] if sign * value < sign * means[0]]})
-        found += _new_disagreements(case, before, after)
+        found += [*_new_disagreements(case, before, after), *_worse_lines(case, before, after)]
+    return found
+
+
+def _mistakes(case, answer):
+    """What one answer has wrong, line by line, as the scorer reads lines."""
+    output, score = answer["result"]["output"] or {}, answer["result"]["score"]
+
+    def lines(recipe, *names):
+        return Counter((field, *(evaluation.normalize_text(line.get(name) or "") for name in names))
+                       for field in ("ingredients", "steps") for line in recipe.get(field) or [])
+
+    expected, stated = lines(case["expected"], "text"), lines(output, "text")
+    grouped = Counter({line: count for line, count in lines(case["expected"], "text", "group").items() if line[2]})
+    return {"line_lost": expected - stated, "group_lost": grouped - lines(output, "text", "group"),
+            "line_wrong": stated - expected,
+            "steps_swapped": Counter(tuple(item["expected_order"]) for item in score["step_order_violations"]["items"])}
+
+
+def _worse_lines(case, before, after):
+    """Lines the candidate has wrong more often. Totals are equal when it gains one line and loses another."""
+    written = {(field, evaluation.normalize_text(line["text"])): line["text"]
+               for recipe in (*(answer["result"]["output"] or {} for answer in after), case["expected"])
+               for field in ("ingredients", "steps") for line in recipe.get(field) or []}
+    old, new = ([_mistakes(case, answer) for answer in answers] for answers in (before, after))
+    found, lost = [], set()
+    for code, label in LINES.items():
+        counts = [sum((mistakes[code] for mistakes in side), Counter()) for side in (old, new)]
+        worse = [key for key, count in counts[1].items() if count * len(old) > counts[0][key] * len(new)]
+        if code == "line_lost":
+            lost = set(worse)
+        if code == "group_lost":
+            worse = [key for key in worse if key[:2] not in lost]
+        if worse:
+            texts = list(dict.fromkeys(text for key in worse for text in (
+                key if code == "steps_swapped" else [written[key[:2]]])))
+            found.append({"code": code, "message": f"{label}: {', '.join(f'“{text}”' for text in texts)}.",
+                          **_about(case), "lines": texts,
+                          "evidence": [_link(answer) for answer, mistakes in zip(after, new)
+                                       if any(mistakes[code][key] for key in worse)]})
     return found
 
 
@@ -302,18 +350,17 @@ def _set(runs):
     answers = _answers(live)
     timed = [answer for answer in answers if answer["completed"]]
     identities = _identities(runs)
-    verified = len(identities) == 1 and all(
-        run["kind"] == "queued" and run["identity"]["exact"]["supported"] for run in runs)
+    verified = len(identities) == 1 and all(_verified(run) for run in runs)
     return {
         "model": dict(zip(("alias", "revision", "sha256"), *identities)) if verified else None,
         "runtime_builds": sorted({attempt["runtime_build"] for attempt in attempts if attempt["runtime_build"]}),
         "runs": [{**{name: run[name] for name in ("run_id", "kind", "state", "started_at", "requested_model")},
-                  "verified": run["kind"] == "queued" and run["identity"]["exact"]["supported"],
+                  "verified": _verified(run),
                   "reasons": run["identity"]["exact"]["reasons"] if run["kind"] == "queued" else []} for run in runs],
         "measurements": {
-            "independent_passes": sum(_independent_passes(run) for run in live),
-            "independent_answers": len(answers), "saved_answers": sum(attempt["saved"] for attempt in attempts),
-            "calls": sum(attempt["calls"] for attempt in attempts),
+            "independent_pass_count": sum(_independent_passes(run) for run in live),
+            "independent_answer_count": len(answers), "saved_answer_count": sum(attempt["saved"] for attempt in attempts),
+            "call_count": sum(attempt["calls"] for attempt in attempts),
             "failures": {
                 "rejected": sum(answer["result"]["outcome"] == "rejected" for answer in answers),
                 "no_answer": sum(attempt["state"] == "failed" and not attempt["result"]
@@ -325,14 +372,19 @@ def _set(runs):
     }
 
 
+def _shares(answers):
+    """How often a set gave each distinct answer, whatever its number of passes or their order."""
+    said = Counter(encode({name: answer["result"][name] for name in ("outcome", "output", "review")})
+                   for answer in answers)
+    return {answer: Fraction(count, len(answers)) for answer, count in said.items()}
+
+
 def _cases(sides, cases, blocked):
     rows = []
     for case in cases:
         answers = {side: _answers(sides[side], case["id"]) for side in SIDES}
-        said = [{encode({name: answer["result"][name] for name in ("outcome", "output", "review")})
-                 for answer in answers[side]} for side in SIDES]
         rows.append({"id": case["id"], "split": case["split"], "source_family": case["source_family"],
-                     "changed": case["id"] in blocked or said[0] != said[1],
+                     "changed": case["id"] in blocked or _shares(answers["baseline"]) != _shares(answers["candidate"]),
                      **{side: {"passed": _passed(answers[side]),
                                "consistency": evaluation_queue.consistency(
                                    [answer["result"] for answer in answers[side]]),
@@ -353,7 +405,7 @@ def _splits(sides, cases, changed):
                      "elapsed_ms": None, "checks": evaluation.CHECKS} for answer in answers]
             report = {"cases": rows, "splits": {split: evaluation.aggregate_split(rows)}}
             reports[side] = {"passed": _passed(answers), **evaluation_runs.split_side(report, split)}
-        return {"cases": len(members), **reports}
+        return {"case_count": len(members), **reports}
 
     result = {}
     for split in evaluation.ALLOWED_SPLITS:
