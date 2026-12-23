@@ -59,6 +59,23 @@ beforeEach(() => {
   sessionStorage.setItem("platform-token", "test");
 });
 
+test.each([
+  [true, "Use the recipe’s scaling"],
+  [false, "Use cooking scale"],
+])("the first scaling choice says what it does (%s)", async (own, says) => {
+  const [line] = plan.requirements;
+  request.mockResolvedValueOnce({
+    ...plan,
+    requirements: [{ ...line, recipe_scaling: own }],
+  });
+  renderPanel(<CookPlanPanel recipe={recipe} />);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Open cooking plan" }),
+  );
+  const scaling = await screen.findByLabelText("Scaling for this requirement");
+  expect(within(scaling).getAllByRole("option")[0]).toHaveTextContent(says);
+});
+
 test("an action's omitted line does not read as an unknown quantity", async () => {
   const input = { action_label: "Toast", resolved_quantity: null };
   request.mockResolvedValueOnce({

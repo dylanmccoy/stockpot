@@ -74,9 +74,9 @@ type BatchInput = {
   display: string | null;
   estimated: boolean | null;
   selection: PlanSelection;
-  /** Whether "normal" keeps the amount the recipe's steps give, whatever the batch scale. */
+  /** Whether "normal" gives the line the recipe's own scaling, not simply the batch scale. */
   recipe_scaling: boolean;
-  /** Whether that amount applies now. False once the cook gives the line a factor. */
+  /** The recipe holds the line at one amount at every batch scale, and that applies now. */
   set_by_recipe: boolean;
   pending: "custom_scale" | null;
   proposed: Amount | null;

@@ -144,6 +144,8 @@ function mergeChoices(
 
 type Requirement = {
   scale_factor: string;
+  /** Whether "normal" gives the line the recipe's own scaling, not simply the cooking scale. */
+  recipe_scaling: boolean;
   id: string;
   ingredient_id: string;
   original: string;
@@ -689,7 +691,11 @@ export function CookPlanPanel({
                             })
                           }
                         >
-                          <option value="normal">Use cooking scale</option>
+                          <option value="normal">
+                            {req.recipe_scaling
+                              ? "Use the recipe’s scaling"
+                              : "Use cooking scale"}
+                          </option>
                           <option value="fixed">Keep original amount</option>
                           <option value="custom">Custom multiplier</option>
                         </select>
