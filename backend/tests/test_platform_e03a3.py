@@ -182,6 +182,24 @@ def test_manual_recipe_needs_no_import(bench):
     assert after["document"]["engineering"]["complete"] is False
 
 
+def test_an_imported_recipe_takes_a_local_proposal(bench):
+    choice = {"food": "butter", "amount": {"value": "100", "unit": "g"}}
+    original = fixtures.recipe(bench.alice, bench.key(), {
+        "title": "Butter sauce", "steps": [{"text": step} for step in ("Melt 60 g butter.", "Stir in the rest.", "Rest 5 minutes.")],
+        "ingredients": [{"text": "100 g butter", "interpretation": {"requirements": [{"choices": [choice]}]}}]})
+    content = bench.alice.get(f"/api/recipes/{original['id']}/export").json()["content"]
+    copied = bench.alice.post("/api/interchange/import", json={
+        "operation_id": bench.key(), "format": "yaml", "content": content})
+    assert copied.status_code == 201, copied.text
+    review = bench.open(copied.json())
+    after = bench.proposed(review, graph(review))
+    assert (after["generation"]["state"], after["generation"]["outcome"]) == ("complete", "applied")
+    assert after["conflicts"] == []
+    assert [total["quantity"] for total in after["document"]["engineering"]["totals"]] == ["100"]
+    assert actions(after)["Melt"]["inputs"][0]["quantity"] == "60"
+    assert actions(after)["Stir"]["inputs"][0]["remainder"] is True
+
+
 def timed(bench, *steps, minutes):
     """Ask for one duration on each step and return the durations kept, in step order."""
     review = bench.open(bench.recipe(steps=steps))

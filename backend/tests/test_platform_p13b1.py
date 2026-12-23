@@ -11,7 +11,7 @@ import pytest
 from platform_app import food_redirects
 from platform_app.database import read_transaction
 from platform_app.preference_subjects import subject_key
-from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, meal, measurement,  # noqa: F401
+from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, meal, measurement,
                                      platform, race_writes, restore_backup)
 from tests.test_platform_e04b import use
 from tests.test_platform_e07a import member
@@ -96,12 +96,12 @@ class Kitchen(Merging):
 
 
 @pytest.fixture
-def kitchen(platform):  # noqa: F811
+def kitchen(platform):
     return Kitchen(platform)
 
 
 @pytest.fixture
-def mia(platform, kitchen):  # noqa: F811
+def mia(platform, kitchen):
     """Another member of the same household."""
     return kitchen.like(member(platform), "mia")
 
@@ -730,7 +730,7 @@ def test_foods_can_merge_again_after_an_undo(kitchen, stocked):
 # Who and when
 
 
-def test_a_foreign_merge_is_not_found(platform, kitchen, stocked, merged):  # noqa: F811
+def test_a_foreign_merge_is_not_found(platform, kitchen, stocked, merged):
     a, _ = stocked
     bob, before = Kitchen(platform, "bob"), kitchen.dump()
     asked = {"operation_id": "foreign", "preview_digest": kitchen.undoable(merged)["preview_digest"]}

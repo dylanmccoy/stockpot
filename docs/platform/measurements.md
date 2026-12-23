@@ -6,14 +6,13 @@
 
 One Pydantic contract accepts JSON and a safe YAML subset. Use ordered lists, strings, booleans and finite numbers. Accept positive fraction strings for exact ratios. Reject duplicate keys, custom constructors, aliases, excessive nesting, oversized collections, nonfinite values, invalid relationships and unsupported versions before saving. No arbitrary expressions. Report paths and repair hints. Preserve the input on failure. Validate references and household ownership again at approval. Import external IDs in a fresh namespace with internal references remapped. Resolve food names or portable keys to local candidates, never trust foreign database IDs.
 
-Only version and title are required in a document. Empty lists are valid. Abbreviated plain ingredient and step strings expand to occurrences and steps with fresh IDs. Emit stable IDs on full export. An occurrence owns original wording, optional source spans, a group and zero or more interpreted requirements. It may be marked `optional`, as a step may. A requirement has one or more choices, of which one is used. Independent requirements on one line all apply. A choice may carry food, amount, size, state, form constraint, preparation sequence, purpose, notes and measurement relationships. Unknown meanings stay in unresolved evidence and are excluded from math.
+Only version and title are required in a document. Empty lists are valid. Abbreviated plain ingredient and step strings expand to occurrences and steps with fresh IDs. Emit stable IDs on full export. An occurrence owns original wording, a group and zero or more interpreted requirements. It may be marked `optional`, as a step may. A requirement has one or more choices, of which one is used. Independent requirements on one line all apply. A choice may carry food, amount, size, state, form constraint, preparation sequence, purpose, notes and measurement relationships. Unknown meanings stay in unresolved evidence and are excluded from math.
 
 The user chooses the operation explicitly. External import creates a new recipe and remaps identifiers. In-place editing checks the expected base revision and preserves IDs belonging to that recipe, including step and action references. Assign new IDs only to additions. Preview removals and affected links. Reject duplicates, foreign references and stale edits. Formatting changes alone create no revision. A variant has its own identity and lineage. Restoring a revision preserves its internal links.
 
 ```yaml
 version: 1
 title: Chickpea skillet
-yield: {value: 2, unit: serving}
 convention: us_customary
 ingredient_groups:
   - {id: g1, title: Skillet}
@@ -62,7 +61,7 @@ steps:
   - {id: s2, group: m1, text: "Season to taste, if desired.", optional: true}
 ```
 
-Optional metadata includes source attribution, author, URL, yield wording, servings, prep/cook/total time ranges, equipment, notes, tags, cuisine and language. Preserve ranges and qualifiers. Keep missing timing separate from zero. Source references point to a snapshot and ordered element IDs or text spans. An imported line with no trustworthy parse remains usable with its original text. Optional engineering data references these same IDs. Full portable export includes approved structure and attribution, with private history and observations excluded by default.
+The document has no fields yet for attribution, author, URL, servings, times, equipment, notes, tags, cuisine or language. Unknown fields are refused. An imported line with no trustworthy parse remains usable with its original text. Optional engineering data references these same IDs. Full portable export includes approved structure. It leaves out private history and observations.
 
 ### Outputs and linked recipes
 

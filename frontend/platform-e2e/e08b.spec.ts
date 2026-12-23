@@ -29,6 +29,7 @@ const guided = (page: Page) => button(page, "Guided cooking");
 const task = (page: Page, name: string) =>
   plan(page).getByRole("listitem").filter({ hasText: name });
 /** A press within a second after a task changed does nothing. */
+// eslint-disable-next-line no-restricted-syntax -- The wait is the rule under test.
 const settle = (page: Page) => page.waitForTimeout(1100);
 
 /** Plans the open cook session for 18:30 on 2 January 2099. */

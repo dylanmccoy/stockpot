@@ -85,6 +85,18 @@ class Replace(StrictModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+def canonical_reading(reading):
+    """A reading without catalog IDs that are null. An import stores them, and a missing one means the same."""
+    def known(choice):
+        return {field: {k: v for k, v in value.items() if k != "relation_id" or v is not None}
+                if field in ("substitution", "satisfaction") and value else value
+                for field, value in choice.items() if field != "food_id" or value is not None}
+
+    return {**reading, "requirements": [
+        {**requirement, "choices": [known(choice) for choice in requirement["choices"]]}
+        for requirement in reading.get("requirements", [])]}
+
+
 def canonical_document(document):
     """Canonical representation for no-op comparison across P01 and Interchange v1."""
     return {
@@ -105,7 +117,7 @@ def canonical_document(document):
                 "group": line.get("group"),
                 "unresolved": bool(line.get("unresolved", False)),
                 **({"optional": True} if line.get("optional") else {}),
-                **({"interpretation": line["interpretation"]} if line.get("interpretation") else {}),
+                **({"interpretation": canonical_reading(line["interpretation"])} if line.get("interpretation") else {}),
             }
             for line in document.get("ingredients", [])
         ],

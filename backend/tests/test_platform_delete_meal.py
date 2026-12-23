@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from tests.platform_fixtures import (cook_session, discard_success, dish_of, fail_after_write, meal, platform,  # noqa: F401
+from tests.platform_fixtures import (cook_session, discard_success, dish_of, fail_after_write, meal, platform,
                                      race_writes)
 from tests.test_platform_e04c import count
 from tests.test_platform_e05a import archive, everything, purge, put, removal, rows, view

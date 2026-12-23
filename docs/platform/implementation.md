@@ -75,8 +75,8 @@ still be met.
 
 ## Using the foundation
 
-After [both queues](tickets/README.md#foundation) merge, use F01's shared
-examples, F02's isolated fixtures and F03's current schema for each applicable
+Use the [foundation](tickets/README.md#foundation): F01's shared examples,
+F02's isolated fixtures and F03's current schema for each applicable
 ticket. Follow F05's saved reply and registration pattern where the operation
 has the same semantics. Keep specialized owner checks.
 Use F04 to check dependencies and evidence. Reviewers still judge the results.
@@ -148,7 +148,7 @@ tests in [the test map](testing.md#choose-the-test).
 | --- | --- | --- | --- |
 | [Recipe saves and history](spec.md#capture-and-edit) | `recipes`, `history`, `interchange` | `main`, `HistoryPanel`, `InterchangePanel`, `draftStorage.ts` | P01, P06, P08 |
 | [Source capture and approval](import.md#from-noisy-html-to-a-draft) | `public_url`, `capture`, `cards`, `imports` | `ImportWorkspace`, `draftMerge.ts` | P02–P04 |
-| [Queued inference](import.md#durable-workflow) | `selection`, `stages`, `worker`, `queue_client` | `LocalCheckPanel` | P20, P21A/B |
+| [Queued inference](import.md#durable-workflow) | `selection`, `stages`, `worker_ticks`, `queue_client` | `LocalCheckPanel` | P20, P21A/B |
 | [Evaluation](evaluation.md#replay-and-promotion) or manual exchange | `evaluation`, `selection_benchmark`, `prompt_exchange` | `PromptExchangePanel`, `ConversionReview` | P09, P28 |
 | [Food identity](spec.md#household-catalog) and [measurement](measurements.md#calculation-rules) | `ingredient_parser`, `catalog_routes`, `catalog`, `units`, `measurements`, `measurement_evidence` | `IngredientReview`, `Catalog`, `MeasurementPanel`, `MeasurementEvidencePanel` | P10–P12, P14 |
 | [Stock and shopping](spec.md#tracking-and-purchases) | `stock_routes`, `stock`, `stock_check`, `groceries` | `StockPanel`, `GroceryDraftPanel` | P16–P18 |
@@ -172,11 +172,10 @@ Apply only the sections below that the change touches.
   including nested IDs and downloaded evidence. Use `read_transaction` for a
   consistent multi-query snapshot.
 - For a retryable write, follow [save_recipe](../../backend/platform_app/recipes.py).
-  Within one `write_transaction(engine)`, check the actor's operation ID and
-  request fingerprint **before** comparing the current revision. A lost
-  response can leave a successful client's base revision stale. Return the
-  original result for an identical retry, respect removal or cancellation
-  markers, and reject different input under the same key.
+  `operations.run` opens the transaction and checks the key and request **before**
+  your change compares the current revision. A lost response can leave a
+  successful client's base revision stale. It returns the saved reply for an
+  identical retry and refuses a key used for anything else.
 - For a new operation, recheck ownership, version and mutable constraints
   inside the transaction. Pass the same connection to helpers. Commit the
   effects, saved reply and [observations](spec.md#learning-without-maintenance)
@@ -319,7 +318,7 @@ Start in the screen that shows the feature, such as
 [api.ts](../../frontend/src/platform/api.ts) `request<T>("/recipes")` for
 JSON. It adds `/api` and the session token. Match the route's wire types,
 handle `RequestError`, and use the existing sign-out path on 401.
-Keep a component's styles in a `.css` file beside it, shared ones in `platform.css`, and follow the [interaction contract](spec.md#interaction-contract).
+Keep a component's styles in a `.css` file beside it and shared ones in `platform.css`. [A test](../../frontend/src/platform/styles.test.ts) refuses a class borrowed from another component's file. Follow the [interaction contract](spec.md#interaction-contract).
 
 Retain the payload and operation ID across a lost response. Give a changed
 submission a new ID. Preserve edits on conflict, distinguish failed refresh
@@ -329,7 +328,7 @@ account or revision. Scope private drafts and clear them on sign-out.
 ### Queued inference
 
 [Worker.tick](../../backend/platform_app/worker_ticks.py) alternates between import stages
-and jobs tied to a proposal, evaluation run or conversion. For a new task, enqueue
+and jobs tied to a proposal, evaluation run, conversion or image. For a new task, enqueue
 through [owned_jobs](../../backend/platform_app/owned_jobs.py) and register a `Handler`
 in `HANDLERS` of [owner_work](../../backend/platform_app/owner_work.py). Copy the
 synthetic one in [test_platform_p22a1b.py](../../backend/tests/test_platform_p22a1b.py).

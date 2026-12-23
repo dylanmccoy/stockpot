@@ -107,5 +107,4 @@ hardening, abuse controls, off-machine backups, account recovery, and hosting
 operations. Before admitting unrelated households to the same service, implement
 household ownership, membership, scoped authorization and uniqueness rules,
 and cross-household isolation tests. Opening registration alone is insufficient.
-See [ADR 0001](adr/0001-independent-households.md) and the
-[earlier deployment exploration](features.md#remote-deployment-exploration-informational-2026-09-04).
+See [ADR 0001](adr/0001-independent-households.md).

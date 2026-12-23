@@ -37,7 +37,7 @@ from pathlib import Path
 
 import pytest
 
-from app import models  # noqa: F401  — registers every table on Base.metadata
+from app import models  # Registers every table on Base.metadata.
 from app.database import Base
 from sqlalchemy import create_engine, insert
 
@@ -348,7 +348,7 @@ def test_control_start_refuses_a_port_another_server_answers_on(
     # A foreign server that passes the health check must not be mistaken for
     # this deployment.
     class Healthy(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802  pylint: disable=invalid-name
+        def do_GET(self):  # pylint: disable=invalid-name
             self.send_response(200)
             self.end_headers()
 

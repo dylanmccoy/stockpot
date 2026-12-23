@@ -1,6 +1,6 @@
 # One draft module for platform screens
 
-Status: PRs 1 and 2 merged ([#287](https://github.com/dylanmccoy/stockpot/pull/287), [#289](https://github.com/dylanmccoy/stockpot/pull/289)), PR 3 in review and last · Scope `frontend/src/platform/`
+Status: done 2026-12-23 ([#287](https://github.com/dylanmccoy/stockpot/pull/287), [#289](https://github.com/dylanmccoy/stockpot/pull/289), [#290](https://github.com/dylanmccoy/stockpot/pull/290)) · Scope `frontend/src/platform/`
 
 Seven platform screens keep unsaved work in this tab and recover it after a reload, a lost
 reply or a change made elsewhere. Each used to hand-write those rules and the copies disagreed.

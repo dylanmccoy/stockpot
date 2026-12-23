@@ -11,7 +11,7 @@ from platform_app import food_redirects, merge_preview
 from platform_app.persistence import encode
 from platform_app.preference_subjects import subject_key
 from tests.food_references import FOOD_ID
-from tests.platform_fixtures import (cook_session, dish_of, installation, meal, measurement, platform, previewed,  # noqa: F401
+from tests.platform_fixtures import (cook_session, dish_of, installation, meal, measurement, platform, previewed,
                                      purge_preview, recipe)
 from tests.test_platform_e07a import member
 from tests.test_platform_e09b import split

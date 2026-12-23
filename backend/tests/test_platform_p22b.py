@@ -21,7 +21,7 @@ from platform_app.learning import ACTIONS
 from platform_app.queue_client import Provider
 from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import clock, queue  # noqa: F401  (fixtures)
+from tests.platform_fixtures import clock, queue
 from tests.test_platform_p22a2 import Bench, choice_of, drain, edit, events, held_call
 from tests.platform_fixtures import purge_preview, unkeyed
 
@@ -120,7 +120,7 @@ class Reviews(Bench):
 
 
 @pytest.fixture
-def bench(tmp_path, queue, clock):  # noqa: F811
+def bench(tmp_path, queue, clock):
     clock.value = time.time()
     with fixtures.installation(tmp_path / "platform.sqlite", inference=Provider(queue.url)) as platform:
         yield Reviews(platform, queue, clock)
@@ -824,7 +824,7 @@ def test_unapproved_work_changes_nothing(bench):
     assert {table: bench.table(table) for table in tables} == before
 
 
-def test_without_a_provider(tmp_path, queue, clock):  # noqa: F811
+def test_without_a_provider(tmp_path, queue, clock):
     for name, provider, reason in (
             ("none", None, "Local AI is not configured"),
             ("disabled", Provider(queue.url, verification="disabled"), "Local AI checks are disabled"),

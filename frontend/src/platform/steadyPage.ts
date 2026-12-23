@@ -1,0 +1,191 @@
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+
+/** How long a page may keep its controls back for a slow reply. */
+export const OPENING_LIMIT_MS = 2000;
+/** How long the click may come after the finger or the button goes up. */
+const CLICK_MS = 100;
+/** A press this long is no tap. Some, like the one that opens a menu, never report their end. */
+const PRESS_MS = 1000;
+const CONTROLS =
+  "a[href], button, input, select, summary, textarea, [tabindex='0']";
+const WORDS = "h1, h2, h3, h4, li, p, td, th";
+
+/** Counts a read as part of opening the page. Call the result once it is answered. */
+export const OpeningContext = createContext<() => () => void>(
+  () => () => undefined,
+);
+
+/**
+ * Whether a page is still opening: something it asked for on arrival has no answer yet.
+ * Failures are answers too, and nothing holds it longer than `OPENING_LIMIT_MS`.
+ */
+export function useOpening() {
+  const [opening, setOpening] = useState(true);
+  const [answers, setAnswers] = useState(0);
+  const waiting = useRef(0);
+  const answered = useRef(0);
+  const begin = useCallback(() => {
+    waiting.current++;
+    return () => {
+      waiting.current--;
+      setAnswers(++answered.current);
+    };
+  }, []);
+  // Panels run their effects first, so one that asks again after an answer still counts.
+  // An effect from before the newest answer cannot know that yet, so it decides nothing.
+  useEffect(() => {
+    if (!waiting.current && answers === answered.current) setOpening(false);
+  }, [answers]);
+  const late = usePastLimit(opening);
+  return { opening: opening && !late, begin };
+}
+
+/** Whether `waiting` has lasted longer than a page may keep its controls back. */
+export function usePastLimit(waiting: boolean) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const limit = window.setTimeout(() => setLate(true), OPENING_LIMIT_MS);
+    return () => window.clearTimeout(limit);
+  }, [waiting]);
+  return late;
+}
+
+let press: { over: Promise<void>; end: () => void } | null = null;
+let used: Element | null = null;
+/** A click is being handled, so what changes now is the cook's own doing. */
+let acting = false;
+
+const endPress = () => {
+  press?.end();
+  press = null;
+};
+const use = (event: Event) => {
+  const control =
+    event.target instanceof Element ? event.target.closest(CONTROLS) : null;
+  used = control ?? used;
+};
+
+if (typeof window !== "undefined") {
+  let afterwards: number | undefined;
+  let own: number | undefined;
+  const on = (type: string, act: (event: Event) => void) =>
+    window.addEventListener(type, act, { capture: true, passive: true });
+  on("focusin", use);
+  on("pointerdown", (event) => {
+    use(event);
+    window.clearTimeout(afterwards);
+    afterwards = window.setTimeout(endPress, PRESS_MS);
+    if (press) return;
+    let end = () => undefined as void;
+    const over = new Promise<void>((resolve) => (end = resolve));
+    press = { over, end };
+  });
+  on("pointerup", () => {
+    window.clearTimeout(afterwards);
+    afterwards = window.setTimeout(endPress, CLICK_MS);
+  });
+  // The click's own handlers come first.
+  const act = () => {
+    acting = true;
+    window.clearTimeout(own);
+    own = window.setTimeout(() => {
+      acting = false;
+      endPress();
+    });
+  };
+  on("click", act);
+  on("change", act);
+  // Later, so that React draws a reply together with what it answers, as for any other reply.
+  on("pointercancel", () => window.setTimeout(endPress));
+  window.addEventListener("blur", () => window.setTimeout(endPress));
+}
+
+/** Set while a finger or button is down or its click is due. A reply drawn now could move the target. */
+export const pressOver = () => press?.over;
+
+/**
+ * Keeps the control last used, or else the topmost one in view, or else the topmost words, where
+ * it is on the screen when the page changes. It replaces the browser's own anchoring, which Safari
+ * lacks. `reading` names what is on the page, or null when it is not one to read.
+ */
+export function useSteadyPage(reading: string | null) {
+  useLayoutEffect(() => {
+    if (!reading) return;
+    const root = document.documentElement;
+    const { body } = document;
+    const anchoring = root.style.overflowAnchor;
+    root.style.overflowAnchor = "none";
+    const inView = (node: Element) => {
+      const { top, bottom, height } = node.getBoundingClientRect();
+      // The kitchen bar sticks to the top, so it says nothing about the page below it.
+      return (
+        height > 0 &&
+        bottom > 0 &&
+        top < window.innerHeight &&
+        !node.closest(".kitchen-bar") &&
+        getComputedStyle(node).visibility === "visible"
+      );
+    };
+    const place = (node: Element) =>
+      node.getBoundingClientRect().top + window.scrollY;
+    let kept: { node: Element; place: number } | null = null;
+    let scroll = 0;
+    let room = 0;
+    const leave = (next: number) => {
+      room = next;
+      body.style.paddingTop = room ? room + "px" : "";
+    };
+    const topmost = (kind: string) =>
+      Array.from(document.querySelectorAll(kind)).find(inView);
+    const mark = () => {
+      const node =
+        used?.isConnected && inView(used)
+          ? used
+          : (topmost(CONTROLS) ?? topmost(WORDS));
+      kept = node ? { node, place: place(node) } : null;
+      scroll = window.scrollY;
+    };
+    const steady = () => {
+      // A page that was scrolled meanwhile is where the reader or a panel wants it.
+      if (kept?.node.getClientRects().length && window.scrollY === scroll) {
+        let moved = place(kept.node) - kept.place;
+        if (moved > 0 && room) {
+          const back = Math.min(moved, room);
+          leave(room - back);
+          moved -= back;
+        }
+        if (Math.abs(moved) >= 1)
+          window.scrollBy({ top: moved, behavior: "instant" });
+        // At the top there is nothing to scroll back, so a late reply leaves the room it took.
+        const lost = scroll - window.scrollY + moved;
+        if (lost <= -1 && !acting) leave(room - lost);
+      }
+      mark();
+    };
+    mark();
+    const changes = new MutationObserver(steady);
+    changes.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    const events = ["scroll", "pointerdown", "focusin", "resize"];
+    const listen = { capture: true, passive: true };
+    for (const type of events) window.addEventListener(type, mark, listen);
+    return () => {
+      changes.disconnect();
+      for (const type of events) window.removeEventListener(type, mark, listen);
+      root.style.overflowAnchor = anchoring;
+      leave(0);
+    };
+  }, [reading]);
+}

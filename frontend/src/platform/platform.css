@@ -293,3 +293,10 @@ label:has(input[type="radio"]) {
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
 }
+
+/* The words show at once. A control waits until nothing above it can still move it
+   (steadyPage.ts). Its room is kept, and it takes neither taps nor focus. */
+.controls-later
+  :is(a, button, input, label, select, summary, textarea, [tabindex="0"]) {
+  visibility: hidden;
+}

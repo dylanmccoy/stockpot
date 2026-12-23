@@ -5,7 +5,7 @@ import json
 import pytest
 from sqlalchemy import text
 
-from tests.platform_fixtures import (cook_session, discard_success, dish_of, fail_after_write,  # noqa: F401
+from tests.platform_fixtures import (cook_session, discard_success, dish_of, fail_after_write,
                                      platform, race_writes, recipe, redirect)
 from tests.test_platform_e04b import line, plan_url, rows, saved, use, view
 from tests.test_platform_e04c import (chosen, count, direct, nested, prepared_food, presence, recount,

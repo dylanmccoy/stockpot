@@ -6,7 +6,7 @@ import pytest
 
 from platform_app.preference_subjects import subject_key
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import (discard_success, dish_of, fail_after_write, food, installation, meal,  # noqa: F401
+from tests.platform_fixtures import (discard_success, dish_of, fail_after_write, food, installation, meal,
                                      platform, race_writes, recipe, restore_backup)
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, prepared_food, quantity_mode

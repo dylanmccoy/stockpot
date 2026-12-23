@@ -5,14 +5,14 @@ import sqlite3
 
 import pytest
 
-from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, platform,  # noqa: F401
+from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, platform,
                                      race_writes, restore_backup)
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, track
 from tests.test_platform_e05a import archive, everything, purge, removal, rows
 from tests.test_platform_e05b import BUTTER, butter, choice, cook, line
 from tests.test_platform_e07a import abandon, check, member, opened, step
-from tests.test_platform_e07b import kitchen, noon, on, start as start_timer, write  # noqa: F401
+from tests.test_platform_e07b import kitchen, noon, on, start as start_timer, write
 from tests.test_platform_e09a import (RECORDS, URL, balance, change, discard, events, failing, pending, refused, told)
 
 WATER = "food:tap-water"

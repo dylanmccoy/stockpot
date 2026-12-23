@@ -20,7 +20,7 @@ from platform_app.worker_ticks import Worker
 from tests.platform_fixtures import fail_after_write, purge_preview, race_writes, restore_backup
 from tests.test_platform_p01 import register
 from tests.test_platform_p07 import URL, Remote, page
-from tests.test_platform_p20 import (  # noqa: F401 - fixtures
+from tests.test_platform_p20 import (
     app, auth, capture, check, client, clock, drain, queue, rows, stage_of, worker,
 )
 

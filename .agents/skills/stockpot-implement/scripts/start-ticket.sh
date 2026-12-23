@@ -6,7 +6,7 @@ set -euo pipefail
 
 ticket="${1:?usage: start-ticket.sh <ticket-ID> [--anyway] [--dry-run]}"
 shift
-anyway= dry=
+anyway='' dry=''
 for flag in "$@"; do
   case "$flag" in
     --anyway) anyway=1 ;;

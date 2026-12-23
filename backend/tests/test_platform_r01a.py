@@ -25,7 +25,7 @@ from platform_app.persistence import execute
 from platform_app.queue_client import Provider
 from platform_app.worker import ALREADY_RUNNING, INCOMPATIBLE, supervise
 from platform_app.worker_ticks import Worker
-from tests.platform_fixtures import queue  # noqa: F401  (fixture)
+from tests.platform_fixtures import queue
 from tests.test_platform_p01 import register
 from tests.test_platform_p20 import ANSWER, ask, capture, check, outcomes, rows
 

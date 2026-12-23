@@ -11,8 +11,8 @@ install: ## Install backend + frontend dependencies
 
 lint: lint-backend lint-frontend ## Run backend + frontend linters
 
-lint-backend: ## Lint Python with Google's Pylint profile
-	cd backend && uv run pylint app scripts tests
+lint-backend: ## Lint Python with Ruff, as CI does
+	cd backend && uv run ruff check
 
 lint-frontend: ## Lint TypeScript/JavaScript with Google TypeScript Style
 	cd frontend && npm run lint

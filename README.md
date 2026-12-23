@@ -5,14 +5,17 @@ logging with optional stock deduction, and netted grocery lists — served by a
 FastAPI + SQLAlchemy + SQLite backend, with a React + TypeScript (Vite)
 frontend as its client.
 
-> **Next release planning** — [Architecture, specification and tickets](docs/platform/README.md).
-> The commands below describe the existing app. Planning a fresh schema does
-> not authorize a database reset.
+> **Two apps live here.**
+>
+> - **The platform** is the replacement and gets all new work. Start with its
+>   [plan](docs/platform/README.md) and [installation guide](docs/platform/install.md).
+> - **V1** is what the household PC runs today. Everything below describes v1, and only fixes
+>   to keep it running are made. [H04](docs/platform/tickets/H04.md) removes it after the switch.
 
 ## Layout
 
-- `backend/` — FastAPI app (`app/`), pytest suite (`tests/`), managed with `uv`.
-- `frontend/` — Vite + React + TypeScript SPA, managed with `npm`.
+- `backend/` — v1 in `app/`, the platform in `platform_app/`, both suites in `tests/`. Managed with `uv`.
+- `frontend/` — v1 in `src/`, the platform in `src/platform/`. Vite, React and TypeScript, managed with `npm`.
 
 ## Common tasks (Makefile)
 
@@ -20,7 +23,7 @@ A root `Makefile` wraps the everyday commands. `make help` lists them.
 
 ```bash
 make install        # backend `uv sync` + frontend `npm install`
-make lint           # Pylint (Google profile) + Google-style ESLint
+make lint           # Ruff + Google-style ESLint, as in CI
 make test           # backend pytest + frontend vitest
 make dev-backend    # backend dev server (separate terminal)
 make dev-frontend   # frontend dev server (separate terminal)
@@ -36,12 +39,13 @@ cd backend
 uv sync                                 # install deps into .venv
 uv run uvicorn app.main:app --reload    # http://localhost:8000  (interactive docs at /docs)
 uv run pytest -n auto --dist worksteal  # run tests in parallel
-uv run pylint app scripts tests         # Google Python Style lint
+uv run ruff check                       # lint for mistakes, as in CI
+uv run pylint app scripts tests         # optional: Google Python Style lint
 ```
 
 The Python profile is intentionally the canonical upstream Google configuration.
-It currently reports pre-existing style debt, so the backend lint is available
-locally but is not yet a required CI step.
+It currently reports pre-existing style debt, so Pylint is available locally but
+is not a CI step.
 
 Tables are auto-created on startup — there are no migrations. Config is read
 from environment variables prefixed with `RECIPE_` (see `backend/.env.example`
@@ -92,7 +96,7 @@ dependencies and caches them:
     `playwright-integration-report-<shard>` artifact.
 - **production-smoke** — `npm run build && npm run test:e2e:production`.
   - Drives the built single-origin deployment (see "Production entry" below).
-  - Its own required check: the dev-proxy `integration` suite never exercises
+  - A separate job, because the dev-proxy `integration` suite never exercises
     `RECIPE_FRONTEND_DIST` or single-origin routing.
 - **deployment** — `npm run build && npm run test:e2e:deployment`.
   - Installs and serves the app through the real `deploy/` scripts
@@ -100,6 +104,8 @@ dependencies and caches them:
     existing household database in via a live snapshot (see "WSL deployment
     install" below). Distinct from `production-smoke`, which seeds a fresh
     database in place.
+  - Then `npm run test:e2e:deployment-update` drives `deploy/update.sh` against the same kind of
+    deployment and checks that its records survive.
   - On failure uploads the `playwright-deployment-report` artifact.
 
 ## Authentication
@@ -113,8 +119,8 @@ Sessions are opaque bearer tokens (`Authorization: Bearer <token>`), minted by
   registration off. See "First-user bootstrap" below.
 - **No self-service password reset.** `POST /api/auth/change-password` covers
   rotation by someone who already knows the current password (and signs out
-  every other device on success). A forgotten password is an operator task
-  against the database file — there is no recovery flow.
+  every other device on success). A forgotten password is an operator task:
+  see runbook 7.
 - Sessions expire on a fixed window from creation
   (`RECIPE_SESSION_TTL_DAYS`, `expires_at = created_at + TTL`); `0` is legal
   and means a token that is already expired the moment it's issued.
@@ -1293,57 +1299,3 @@ local origin itself (stub Tailscale CLI); it does **not** issue a second `apply`
 once Serve is mapped, even across a retried `run`; and with the flag unset it
 never touches the Tailscale CLI. The keeper/supervisor/app no-duplicate-instances
 guarantees are the runbook 17 cases.
-
-## v1 workflows
-
-The full contract lives in `.scratch/backend-v1/spec.md`; this is the shape of it.
-
-- **Recipes** — structured ingredients (each either a parsed line or a
-  pasted-string line the parser resolves), steps, tags. Full CRUD.
-- **Inventory** — food items with a canonical quantity + unit; `POST` is
-  additive (adds into an existing `(match_name, unit_bucket)` row), `PATCH`
-  sets an absolute quantity.
-- **Availability** — `GET /api/recipes/{id}/availability?multiplier=` checks a
-  recipe's ingredients against current stock, unit-aware, flagging
-  `have_uncertain` stock sitting in an incompatible unit.
-- **Cook** — `POST /api/recipes/{id}/cook` logs a cook and, unless
-  `deduct:false`, deducts stock. Deduction is **forward-only**: there is no
-  undo endpoint for a cook or its stock changes.
-- **Grocery lists** — generated from selected recipes' shortfalls (netted
-  against stock), with manual line add/edit, checking off lines, and
-  **forward-only** submit (checked lines get added back into inventory) and
-  archive. A submitted or archived list's lines are frozen (`409` on further
-  edits).
-
-## API surface
-
-Full request/response contract, including every status code and validation
-rule, is the live OpenAPI UI at `/docs` (unauthenticated — see "Accepted
-security posture" above) once the server is running. Routers:
-
-| Prefix | Covers |
-| --- | --- |
-| `/api/auth` | register, login, logout, `me`, change-password |
-| `/api/recipes` | recipe CRUD, availability, cook, per-recipe cook-logs |
-| `/api/inventory` | inventory CRUD |
-| `/api/grocery` | grocery list CRUD, lines, submit, archive |
-| `/api/cook-logs` | global (cross-recipe) cook-log reads |
-| `/api/health` | unauthenticated liveness check |
-
-## LAN serving
-
-This is a single-shared-household app meant for a trusted LAN, not the public
-internet (see "Accepted security posture"). To serve the frontend from another
-device on the LAN, add its origin to `RECIPE_CORS_ORIGINS` (a JSON list, e.g.
-`["http://192.168.1.50:5173"]`), or set it to `["*"]` — acceptable only for a
-trusted, non-credentialed LAN deployment, since a wildcard origin combined
-with real sessions is otherwise a CSRF-shaped risk.
-
-## Deferred work
-
-Anything not listed above — meal planning, staples/low-stock alerts, photo
-upload, URL import, recipe research, per-cook reviews, receipt OCR, migrations
-support, multi-user ownership, and more — is intentionally out of v1 scope.
-See `docs/features.md` for the complete deferred/excluded list and rationale.
-The pre-trim, full planning record (nine phases, wider v1 scope) is preserved
-at `git show 5144c25:docs/plan.md`.
