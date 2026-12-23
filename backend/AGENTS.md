@@ -19,5 +19,5 @@ invariants. Skip it for platform work.
 
 ## Commands
 
-Full table in root `AGENTS.md`. From `backend/`: `uv run pytest -n 4 --dist worksteal` (all),
+Full table in root `AGENTS.md`. From `backend/`: `uv run pytest -n auto --dist worksteal` (all),
 `uv run pytest tests/test_inventory.py::test_name` (one).

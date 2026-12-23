@@ -1,0 +1,59 @@
+name: Set up
+description: Install the locked dependencies, from a cache when the lock file has not changed.
+
+inputs:
+  backend:
+    description: Install uv and the backend packages.
+    default: "false"
+  frontend:
+    description: Install Node and the frontend packages.
+    default: "false"
+  browser:
+    description: Install headless Chromium for Playwright. Needs `frontend`.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.backend == 'true'
+      uses: astral-sh/setup-uv@v5
+      with:
+        python-version: "3.12"
+        enable-cache: true
+    - if: inputs.backend == 'true'
+      shell: bash
+      working-directory: backend
+      run: uv sync --frozen
+
+    - if: inputs.frontend == 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: "20"
+    - if: inputs.frontend == 'true'
+      id: packages
+      uses: actions/cache/restore@v4
+      with:
+        path: frontend/node_modules
+        key: node_modules-${{ runner.os }}-node20-${{ hashFiles('frontend/package-lock.json') }}
+    - if: inputs.frontend == 'true' && steps.packages.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: frontend
+      run: npm ci
+    # Save before any build or test writes into the folder.
+    - if: inputs.frontend == 'true' && steps.packages.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: frontend/node_modules
+        key: ${{ steps.packages.outputs.cache-primary-key }}
+
+    - if: inputs.browser == 'true'
+      id: browser
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: chromium-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+    # The runner image already has Chromium's system libraries.
+    - if: inputs.browser == 'true' && steps.browser.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: frontend
+      run: npx playwright install --only-shell chromium
