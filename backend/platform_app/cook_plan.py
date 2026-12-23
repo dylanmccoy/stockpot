@@ -16,6 +16,7 @@ from platform_app.measurements import convert_amount, scale_factor
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import read_recipe
+from platform_app.stale import recipe_changed, stale_edit
 
 
 class Strict(BaseModel):
@@ -423,9 +424,10 @@ def preview_plan(connection, actor, recipe_id, payload):
     row = one(connection, "SELECT revision_id, version, data FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
               actor=actor["id"], recipe=recipe_id)
     if (row["version"] if row else 0) != payload.version:
-        raise HTTPException(409, "Plan changed. Reload before previewing.")
+        raise stale_edit("cooking_plan_changed", "Plan changed. Reload before previewing.",
+                         version=row["version"] if row else 0)
     if (row["revision_id"] if row else current["revision_id"]) != payload.revision_id:
-        raise HTTPException(409, "Recipe changed. Reload before planning.")
+        raise recipe_changed(current, "Recipe changed. Reload before planning.")
     revision = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
                    revision=payload.revision_id, recipe=recipe_id)
     if not revision:
@@ -458,11 +460,12 @@ def save_plan(engine, actor, recipe_id, payload):
         row = one(connection, "SELECT * FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
                   actor=actor["id"], recipe=recipe_id)
         if (row["version"] if row else 0) != payload.version:
-            raise HTTPException(409, "Plan changed. Reload before saving.")
+            raise stale_edit("cooking_plan_changed", "Plan changed. Reload before saving.",
+                             version=row["version"] if row else 0)
         revision = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
                        revision=payload.revision_id, recipe=recipe_id)
         if not revision or (not row and payload.revision_id != current["revision_id"]):
-            raise HTTPException(409, "Recipe changed. Reload before planning.")
+            raise recipe_changed(current, "Recipe changed. Reload before planning.")
         if row and payload.revision_id != row["revision_id"]:
             raise HTTPException(409, "Discard the old plan before planning a new revision")
         pinned = json.loads(row["data"])["selections"] if row else None
@@ -543,7 +546,8 @@ def delete_plan(engine, actor, recipe_id, payload):
         row = one(connection, "SELECT version FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
                   actor=actor["id"], recipe=recipe_id)
         if not row or row["version"] != payload.version:
-            raise HTTPException(409, "Plan changed. Reload before discarding.")
+            raise stale_edit("cooking_plan_changed", "Plan changed. Reload before discarding.",
+                             version=row["version"] if row else 0)
         execute(connection, "DELETE FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
                 actor=actor["id"], recipe=recipe_id)
         return {"id": recipe_id, "deleted": True}

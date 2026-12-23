@@ -23,6 +23,7 @@ from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, UNITS, VERSIO
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
     promote_group_labels, read_recipe, uid)
+from platform_app.stale import recipe_changed, stale_edit
 
 OWNER = "food_proposal"
 TASK = "food-rank"
@@ -50,6 +51,7 @@ NO_CANDIDATES = "No catalog food matches this wording."
 NOT_CONFIGURED = "Local AI is not configured"
 DISABLED = "Local AI checks are disabled"
 GONE = "This food is no longer available."
+RANKING_CHANGED = "The ranking changed. Reload it."
 SHAPE = "The answer is not the expected shape."
 SHOWN = ("text", "wanted", "required_form", "reading", "saves_reading", "alternatives", "candidates", "excluded",
          "substitutes", "conflict")
@@ -354,7 +356,7 @@ def _rank_refusal(provider, frozen, job, after_attempt):
         return reason
     attempt, state = (job["attempt"], job["state"]) if job else (0, None)
     if attempt != after_attempt:
-        return "The ranking changed. Reload it."
+        return RANKING_CHANGED
     if state in LIVE:
         return "A ranking is already running."
     if state == "complete":
@@ -517,10 +519,6 @@ def _enqueue(connection, row, attempt, frozen_input=None, version=1):
                        else row["digest"], attempt=attempt, now=time.time())
 
 
-def _changed(recipe):
-    return HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
-
-
 def _editable(recipe):
     if recipe.get("archived"):
         raise HTTPException(409, "Restore the archived recipe before choosing a food")
@@ -594,7 +592,7 @@ def create(engine, actor, recipe_id, payload, provider):
         if payload.revision_id != recipe["revision_id"]:
             if one(connection, "SELECT id FROM revisions WHERE id = :id AND recipe_id = :recipe",
                    id=payload.revision_id, recipe=recipe_id):
-                raise _changed(recipe)
+                raise recipe_changed(recipe)
             raise HTTPException(404, "Revision not found")
         if payload.task == span_resolution.TASK:
             return _create_review(connection, actor, recipe, payload, provider)
@@ -633,9 +631,11 @@ def rank(engine, actor, proposal_id, payload, provider):
     def mutate(connection):
         row, recipe = _open(connection, actor, proposal_id)
         if recipe["revision_id"] != row["revision_id"]:
-            raise _changed(recipe)
+            raise recipe_changed(recipe)
         job = _latest_job(connection, row)
         refusal = _rank_refusal(provider, json.loads(row["frozen"]), job, payload.after_attempt)
+        if refusal == RANKING_CHANGED:
+            raise stale_edit("proposal_changed", refusal)
         if refusal:
             raise HTTPException(409, refusal)
         if job and job["state"] == "uncertain":
@@ -691,7 +691,7 @@ def approve(engine, actor, proposal_id, payload, provider):
     def mutate(connection):
         row, recipe = _open(connection, actor, proposal_id, task=TASK)
         if not payload.base_revision == recipe["revision_id"] == row["revision_id"]:
-            raise _changed(recipe)
+            raise recipe_changed(recipe)
         frozen = json.loads(row["frozen"])
         foods = Foods(connection, actor["household_id"])
         food_id = payload.food_id
@@ -730,10 +730,10 @@ def retry_term(engine, actor, proposal_id, payload, provider):
     def mutate(connection):
         row, recipe = _open(connection, actor, proposal_id, task=span_resolution.TASK)
         if recipe["revision_id"] != row["revision_id"]:
-            raise _changed(recipe)
+            raise recipe_changed(recipe)
         job = _latest_job(connection, row)
         if (job["attempt"] if job else 0) != payload.after_attempt:
-            raise HTTPException(409, "The review changed. Reload it.")
+            raise stale_edit("proposal_changed", "The review changed. Reload it.")
         terms = span_resolution.fold(_results(connection, row))
         refusal = _term_retry_refusal(provider, job, terms)
         if refusal or not terms:
@@ -755,7 +755,7 @@ def approve_terms(engine, actor, proposal_id, payload, provider):
     def mutate(connection):
         row, recipe = _open(connection, actor, proposal_id, task=span_resolution.TASK)
         if not payload.base_revision == recipe["revision_id"] == row["revision_id"]:
-            raise _changed(recipe)
+            raise recipe_changed(recipe)
         frozen = json.loads(row["frozen"])
         if frozen["conflict"] and not payload.reviewed_conflict:
             raise HTTPException(422, "Review the conflicting source evidence before approval")

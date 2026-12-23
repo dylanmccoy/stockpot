@@ -13,6 +13,7 @@ from platform_app.ingredient_models import Interpretation, identify_interpretati
 from platform_app.measurements import Convention
 from platform_app.engineering import Engineering, normalize_graph
 from platform_app import components as component_links, operations
+from platform_app.stale import recipe_changed
 
 
 class StrictModel(BaseModel):
@@ -382,7 +383,7 @@ def write_recipe(connection, actor, payload, recipe_id=None, *, restore_revision
     if recipe_id:
         current = read_recipe(connection, actor, recipe_id)
         if payload.base_revision != current["revision_id"]:
-            raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})
+            raise recipe_changed(current)
         if current.get("archived"):
             raise HTTPException(409, "Restore the archived recipe before editing")
     else:

@@ -199,7 +199,8 @@ test("approval of a changed source keeps the edits and explains the next step", 
     "GET /recipes/r/conversions": () => [conversion],
     "POST /conversions/c/decision": () => {
       return refuse(409, {
-        message: "Recipe changed",
+        code: "recipe_changed",
+        message: "This recipe changed.",
         current_revision: "w",
       });
     },
@@ -766,7 +767,8 @@ test("unsaved edits are saved before comparing, and a newer revision asks for a 
     "POST /conversions/c/transfer/preview": () => {
       if (!previews++)
         return refuse(409, {
-          message: "Recipe changed",
+          code: "recipe_changed",
+          message: "This recipe changed.",
           current_revision: "x",
         });
       return comparison;

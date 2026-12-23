@@ -187,10 +187,12 @@ def test_stale_versions_and_revisions_conflict(alice, recipe, path):
     before = snapshot(path)
     # The version is checked before the revision.
     stale = alice.save(recipe, "k2", 0)
-    assert (stale.status_code, stale.json()) == (409, {"detail": {"message": "Layout changed", "version": 1}})
+    assert (stale.status_code, stale.json()) == (409, {"detail": {
+        "code": "layout_changed", "message": "Layout changed", "version": 1}})
     behind = alice.save(recipe, "k3", 1)
     assert (behind.status_code, behind.json()) == (409, {"detail": {
-        "message": "Recipe changed", "current_revision": newer["revision_id"]}})
+        "code": "recipe_changed", "current_revision": newer["revision_id"],
+        "message": "This recipe changed. Your edits are preserved. Reopen the latest version to continue."}})
     assert snapshot(path) == before
 
 

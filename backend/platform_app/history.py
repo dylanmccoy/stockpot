@@ -13,6 +13,7 @@ from platform_app import components, conversion_jobs, food_resolution, meals, op
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
+from platform_app.stale import recipe_changed, stale_edit
 
 
 class Action(StrictModel):
@@ -224,7 +225,7 @@ def operation(engine, actor, recipe_id, action, payload):
     def change(connection):
         current = read_recipe(connection, actor, recipe_id)
         if current["revision_id"] != payload.base_revision:
-            raise HTTPException(409, "Recipe changed. Refresh before continuing.")
+            raise recipe_changed(current, "Recipe changed. Refresh before continuing.")
         now = datetime.now(timezone.utc)
         if action in ("archive", "unarchive"):
             execute(connection, "UPDATE recipes SET archived = :archived WHERE id = :id",
@@ -248,7 +249,7 @@ def operation(engine, actor, recipe_id, action, payload):
         elif action == "purge":
             preview = dependencies(connection, actor, recipe_id)
             if payload.confirmation != preview["confirmation"]:
-                raise HTTPException(409, "Dependencies changed. Review removal again.")
+                raise stale_edit("preview_changed", "Dependencies changed. Review removal again.")
             if preview["variants"]:
                 raise HTTPException(409, "Variants still depend on this recipe")
             if preview.get("dependent_recipes"):

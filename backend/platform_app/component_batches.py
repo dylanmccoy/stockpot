@@ -17,6 +17,7 @@ from platform_app.database import one
 from platform_app.measurement_evidence import choice_conversion, list_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode
+from platform_app.stale import stale_edit
 
 MAX_PATHS = 1000
 MAX_DEPTH = 20
@@ -483,8 +484,7 @@ def check_choices(connection, actor, document, choices, confirmed=None):
     if unbuyable:
         raise HTTPException(422, {"message": "Link a food to this output before buying it", "paths": unbuyable})
     if moved:
-        raise HTTPException(409, {"message": "A linked recipe changed again. Preview and review it.",
-                                  "paths": moved})
+        raise stale_edit("linked_recipe_changed", "A linked recipe changed again. Preview and review it.", paths=moved)
 
 
 def deliberate_choices(connection, actor, document, choices):

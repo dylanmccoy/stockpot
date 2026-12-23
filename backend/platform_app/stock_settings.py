@@ -2,13 +2,13 @@
 from datetime import datetime, timezone
 import hashlib
 
-from fastapi import HTTPException
 from pydantic import Field
 from typing import Literal
 
 from platform_app.catalog import visible
 from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
+from platform_app.stale import stale_edit
 from platform_app.stock import Mode, Mutation, default_mode, setting, tracking_preferences
 
 
@@ -60,7 +60,7 @@ def apply(c, actor, p):
     h = actor["household_id"]
     result = preview(c, h, p)
     if p.preview_token != result["token"]:
-        raise HTTPException(409, "Tracking settings or stock changed. Preview again.")
+        raise stale_edit("preview_changed", "Tracking settings or stock changed. Preview again.")
     execute(c, """INSERT INTO stock_settings(household_id,scope,target,mode,version)
         VALUES (:h,:s,:t,:m,1) ON CONFLICT(household_id,scope,target)
         DO UPDATE SET mode=excluded.mode,version=stock_settings.version+1""",

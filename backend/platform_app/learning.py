@@ -13,6 +13,7 @@ from platform_app.learning_scoring import Evidence, Rule, replay
 from platform_app.observations import Observation
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel
+from platform_app.stale import stale_edit
 
 
 class RuleCreate(StrictModel):
@@ -570,7 +571,7 @@ def activate(connection, actor, payload):
     if not row or scope(actor, row["capability"])[1] != row["owner_id"]:
         raise HTTPException(404, "Learning replay not found")
     if row["fingerprint"] != fingerprint(connection, actor, row["capability"]):
-        raise HTTPException(409, "Learning evidence changed. Replay again.")
+        raise stale_edit("learning_evidence_changed", "Learning evidence changed. Replay again.")
     household, owner = scope(actor, row["capability"])
     execute(connection, """INSERT INTO learning_state VALUES (:h,:o,:c,:v,1)
         ON CONFLICT(household_id,owner_id,capability) DO UPDATE SET active_version=excluded.active_version""",

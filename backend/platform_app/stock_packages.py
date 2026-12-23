@@ -9,6 +9,7 @@ from platform_app import stock
 from platform_app.catalog import visible
 from platform_app.database import one
 from platform_app.measurements import number_text
+from platform_app.stale import stale_edit
 
 
 class Recalibrate(stock.Mutation):
@@ -29,7 +30,8 @@ def package_check(c, actor, payload):
         AND unit=:u AND state=:s AND basis=:b""", h=actor["household_id"], f=payload.food_id,
         u=unit, s=payload.state, b=payload.basis)
     if payload.expected_default_version is not None and (not default or default["version"] != payload.expected_default_version):
-        raise HTTPException(409, "Remembered package size changed. Refresh and review the package.")
+        raise stale_edit("package_size_changed", "Remembered package size changed. Refresh and review the package.",
+                         version=default["version"] if default else 0)
     if not default:
         raise HTTPException(422, "Remember a package size before recalibrating by fraction")
     amount = F(default["size"]) * F(payload.fraction)

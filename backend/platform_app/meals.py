@@ -14,6 +14,7 @@ from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel
+from platform_app.stale import stale_edit
 
 Identity = Annotated[str, Field(min_length=1, max_length=128)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
@@ -203,8 +204,7 @@ def replace(engine, actor, identity, payload):
     def mutate(connection):
         previous = stored(connection, actor, identity)
         if previous["version"] != payload.version:
-            raise HTTPException(409, {"message": "This meal changed. Review the saved version.",
-                                      "version": previous["version"]})
+            raise stale_edit("meal_changed", "This meal changed. Review the saved version.", version=previous["version"])
         check_shape(payload)
         meal = _planned(payload, identity, previous["dishes"])
         check_links(connection, actor, payload)
