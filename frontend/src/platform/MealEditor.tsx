@@ -23,6 +23,7 @@ import { MealGroceries, MealGroceryLists } from "./MealGroceries";
 import { MealTotals } from "./MealTotals";
 import { PlanBatches, type ComponentChoice } from "./PlanBatches";
 import { typedChoices } from "./PreparedStock";
+import { StartCooking, type ReviewedPlan } from "./StartCooking";
 import {
   errorText,
   SignOutContext,
@@ -67,9 +68,12 @@ const wording = (value: unknown) => {
 export function MealEditor({
   onClose,
   onOpenRecipe,
+  onCook,
 }: {
   onClose: () => void;
   onOpenRecipe: (id: string) => void;
+  /** Opens the cook session that was just started. */
+  onCook: (id: string) => void;
 }) {
   const [meals, setMeals] = useState<MealSummary[]>([]);
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
@@ -103,10 +107,9 @@ export function MealEditor({
   // Kept apart from a refused save, which a later review must not erase.
   const [reviewError, setReviewError] = useState("");
   const [message, setMessage] = useState("");
-  const [totals, setTotals] = useState<{
-    plan: string;
-    result: MealPreview;
-  } | null>(null);
+  const [totals, setTotals] = useState<
+    (ReviewedPlan & { plan: string }) | null
+  >(null);
   const [totalsError, setTotalsError] = useState("");
   const [working, setWorking] = useState(false);
   // Only the last request for totals may answer.
@@ -224,21 +227,22 @@ export function MealEditor({
     setWorking(true);
     setTotalsError("");
     try {
-      const result = await read<MealPreview>("/meals/preview", {
+      const body = {
         multiplier,
         dishes,
         ...(sent.base && {
           meal_id: sent.base.id,
           version: sent.base.version,
         }),
-      });
+      };
+      const result = await read<MealPreview>("/meals/preview", body);
       if (!result || turn !== asked.current) return;
       if (!wanted()) {
         setTotalsError("The plan changed while they were worked out.");
         return;
       }
       const key = planKey(sent.draft);
-      setTotals({ plan: key, result });
+      setTotals({ plan: key, body, result });
       setReview({ plan: key, result });
       setKnown((before) => ({
         ...before,
@@ -842,6 +846,23 @@ export function MealEditor({
               totals={totals}
               onRefresh={showTotals}
             />
+            {!!draft.dishes.length && (
+              <StartCooking
+                reviewed={totals}
+                blocked={
+                  totals?.plan === plan
+                    ? null
+                    : totals
+                      ? "The plan changed. Update the totals before you start."
+                      : "Show the totals before you start."
+                }
+                names={Object.fromEntries(
+                  draft.dishes.map((d, i) => [d.id, dishName(d, i)]),
+                )}
+                onStale={() => void showTotals()}
+                onStarted={onCook}
+              />
+            )}
             <button type="button" onClick={() => void save(false)}>
               Save meal
             </button>

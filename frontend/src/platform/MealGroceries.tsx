@@ -6,8 +6,8 @@ import {
   type GrocerySummary,
 } from "./GroceryDraftPanel";
 import { dinnerName } from "./GroceryMeal";
-import type { MealPreview } from "./mealApi";
 import type { Work } from "./mealDrafts";
+import type { ReviewedPlan } from "./StartCooking";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./MealGroceries.css";
 
@@ -36,7 +36,8 @@ function OpenList({
   );
 }
 
-type Totals = { plan: string; result: MealPreview };
+/** What was last worked out, and the plan it is for. */
+type Totals = ReviewedPlan & { plan: string };
 
 /** Why no list can be made from what is on screen, or nothing. */
 function reason(
@@ -66,7 +67,6 @@ export function MealGroceries({
   work: Work;
   /** Names the dishes and multiplier on screen, so an edit is noticed. */
   plan: string;
-  /** What was last worked out, and for which plan. */
   totals: Totals | null;
   /** Works the totals out again. */
   onRefresh: () => Promise<void>;
@@ -89,14 +89,11 @@ export function MealGroceries({
   async function create() {
     const say = (text: string, next?: string) =>
       setNotice({ plan: onScreen.current, text, next });
-    const { draft, base } = work;
     setNotice(null);
     try {
       const made = await write<GroceryDraft>("/meals/groceries", "POST", {
-        multiplier: draft.multiplier,
-        dishes: draft.dishes,
-        ...(base && { meal_id: base.id, version: base.version }),
-        name: draft.name.trim() || null,
+        ...totals!.body,
+        name: work.draft.name.trim() || null,
         preview_digest: totals!.result.preview_digest,
       });
       if (!made) return;

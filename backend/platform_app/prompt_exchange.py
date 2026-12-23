@@ -237,8 +237,14 @@ def _is_cooking(digits: str) -> bool:
     return True
 
 
-def redact_text(value: str) -> tuple[str, int, list[str]]:
-    """Redact recognizable credentials, emails, and phone numbers from prompt text."""
+def redact_text(value: str, extra=(), first=()) -> tuple[str, int, list[str]]:
+    """Redact recognizable credentials, emails, and phone numbers from prompt text.
+
+    `extra` holds more rules, each a name, a pattern and its replacement. They run once the
+    credentials and addresses are gone, whose shape they could break, and before the phone
+    rule, which would leave part of a long code behind. `first` holds rules that run before the
+    credentials, whose removal would break the brackets those rules look for.
+    """
     text, total = _redact_private_keys(value)
     categories: list[str] = ["private_key"] if total else []
 
@@ -256,15 +262,19 @@ def redact_text(value: str) -> tuple[str, int, list[str]]:
     # Removing one value can uncover the edge of the next, so repeat until nothing changes.
     for _ in range(5):
         before = text
+        for name, pattern, replace in first:
+            text = apply(name, pattern, replace, text)
         for name, pattern in (*_SECRET_RULES, ("email", _EMAIL)):
             text = apply(name, pattern, _remove, text)
+        for name, pattern, replace in extra:
+            text = apply(name, pattern, replace, text)
         text = apply("phone", _DIGITS, lambda m: m[0] if _is_cooking(m[0]) else REDACTED, text)
         if text == before:
             break
     return text, total, categories
 
 
-def _refuse_leaks(document, note):
+def refuse_leaks(document, note=""):
     """A last look at every string that leaves, including the codes that are never redacted."""
     def visit(path, field, value):
         if _PRIVATE_KEY_BEGIN.search(value) or any(pattern.sub(_remove, value) != value
@@ -272,16 +282,16 @@ def _refuse_leaks(document, note):
             raise HTTPException(422, f"{path} still appears to contain a secret. Remove it before exporting.")
         return value
 
-    _walk(document, visit)
+    walk(document, visit)
     visit("instructions", None, note)
 
 
-def _walk(value, visit, path="", field=None):
+def walk(value, visit, path="", field=None):
     """Rebuild a document, passing each string with its path and field name."""
     if isinstance(value, dict):
-        return {key: _walk(item, visit, f"{path}.{key}" if path else key, key) for key, item in value.items()}
+        return {key: walk(item, visit, f"{path}.{key}" if path else key, key) for key, item in value.items()}
     if isinstance(value, list):
-        return [_walk(item, visit, f"{path}[{index}]", field) for index, item in enumerate(value)]
+        return [walk(item, visit, f"{path}[{index}]", field) for index, item in enumerate(value)]
     return visit(path, field, value) if isinstance(value, str) else value
 
 
@@ -298,10 +308,10 @@ def _redacted_export(document: dict[str, Any]):
             removed.append({"path": path, "categories": sorted(categories), "count": count})
         return cleaned
 
-    return exported, _walk(exported, visit), removed
+    return exported, walk(exported, visit), removed
 
 
-def _refuse_split_keys(exported):
+def refuse_split_keys(exported):
     """A key block that runs over several fields would leave its middle lines in the prompt."""
     def visit(path, field, value):
         position = 0
@@ -312,7 +322,7 @@ def _refuse_split_keys(exported):
             position = end.end()
         return value
 
-    _walk(exported, visit)
+    walk(exported, visit)
 
 
 def _refill(answer: str, shown: str, source: str) -> str | None:
@@ -391,12 +401,12 @@ def build_prompt_preview(
 ) -> dict[str, Any]:
     """Build a redacted, portable Interchange v1 prompt with zero household metadata or secrets."""
     exported, redacted, redactions = _redacted_export(document)
-    _refuse_split_keys(exported)
+    refuse_split_keys(exported)
     redacted_yaml = yaml.safe_dump(redacted, allow_unicode=True, sort_keys=False, default_flow_style=False)
     note, note_count, note_categories = redact_text(instructions.strip()) if instructions.strip() else ("", 0, [])
     if note_count:
         redactions.append({"path": "instructions", "categories": sorted(note_categories), "count": note_count})
-    _refuse_leaks(redacted, note)
+    refuse_leaks(redacted, note)
     version = ENGINEERING_VERSION if purpose == "engineering" else PROMPT_VERSION
 
     parts = [

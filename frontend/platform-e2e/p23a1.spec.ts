@@ -52,7 +52,7 @@ test("runs and compares offline evaluations for one household", async ({
   await expect(bread.getByText(/^Time: [\d.]+ ms$/)).toBeVisible();
   await opened(page).getByText("Frozen manifest and versions").click();
   await expect(
-    opened(page).getByText(/^Manifest hash: b00b2cc3/),
+    opened(page).getByText(/^Manifest hash: e9a080b4/),
   ).toBeVisible();
   await expect(
     opened(page).getByText(/^rep_grouped_bread: e9afee76/),

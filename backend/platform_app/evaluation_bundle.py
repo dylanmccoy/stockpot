@@ -1,0 +1,585 @@
+"""Redacted evaluation bundles: choose verified development cases, preview the exact file, download it.
+
+Preview and export call one `build` over current data, so they refuse the same things and
+the digest of a preview names one exact file. Nothing here writes to the database.
+"""
+from collections import defaultdict
+from datetime import datetime
+import hashlib
+import json
+import math
+import re
+from typing import Any, NamedTuple, cast
+
+from fastapi import Depends, HTTPException, Query, Response
+from pydantic import Field, ValidationInfo, field_validator
+
+from platform_app import evaluation, evaluation_runs, imports
+from platform_app.database import one, read_transaction
+from platform_app.lists import capped
+from platform_app.persistence import execute
+from platform_app.prompt_exchange import REDACTED, redact_text, refuse_leaks, refuse_split_keys, walk
+from platform_app.recipes import StrictModel
+from platform_app.refusals import refuse
+from platform_app.session_values import SessionValues
+from platform_app.stale import stale_edit
+
+FORMAT, VERSION = "stockpot-evaluation-bundle", 1
+# Names the rules of `_redact`. A change to them, or to `redact_text`, needs a new name.
+REDACTION = "bundle-redaction/1"
+CASE_LIMIT, IMPORT_LIMIT, BYTE_LIMIT = 500, 10, 10 * 1024 * 1024
+LISTED_CASES, LISTED_IMPORTS = 1000, 100
+FILE_NAME = "stockpot-evaluation-bundle-v1.json"
+
+REASONS = {
+    "sealed": "Held back for final testing, together with everything related to it.",
+    "household_preference_excluded": "This is a household preference, not a check against the source.",
+    "unreviewed": "Not reviewed yet.",
+    "accepted_not_verified": "Accepted, but not checked against its source.",
+    "missing_or_mismatched_verification": "Its verification is missing or names another source.",
+    "username_in_recipe": "Its recipe contains a word that is also a username in this household.",
+    "not_text": "This source is not readable text.",
+}
+
+# Sent unchanged. A field missing here is redacted.
+_CODES = frozenset({
+    "case_id", "split", "source_family", "input.media_type", "verification.review_level",
+    "verification.correction_origin", "verification.verified_at", "versions.dataset", "versions.scorer",
+    "versions.redaction", "media_type",
+})
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+_FAMILY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}")
+_MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
+                     r"(?:Z|[+-][0-9]{2}:[0-9]{2})?")
+
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+_RUN = re.compile(r"[A-Za-z0-9_-]{24,}")
+_MIXED = re.compile(r"[A-Za-z][0-9]|[0-9][A-Za-z]|[a-z][A-Z]")
+# A signed or encrypted web token. Its parts can be short, and hold what it says about a person.
+_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*){0,3}\.[A-Za-z0-9_-]+")
+# Standard base64, whose `+`, `/` and `=` would cut a run in pieces.
+_BASE64 = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/]{24,}+(?![_-])={0,2}")
+
+
+def encode_bundle(value) -> bytes:
+    """The canonical form. Digests, the preview and the file all use it."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                      allow_nan=False).encode("utf-8")
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+# --- Reading cases ----------------------------------------------------------------
+
+class Dataset(NamedTuple):
+    path: Any
+    manifest: dict[str, Any]
+
+
+def read_datasets() -> dict[str, Dataset]:
+    """Every dataset this household can read. All are needed, because a held-out case in one seals others."""
+    try:
+        return {manifest_id: Dataset(path, evaluation.load_manifest(path))
+                for manifest_id, path in sorted(evaluation_runs.MANIFESTS.items())}
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "The registered manifest cannot be read") from exc
+
+
+def _case_page(dataset, case) -> bytes:
+    try:
+        page = evaluation.case_input(dataset.path, case)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "The registered manifest cannot be read") from exc
+    if _sha256(page) != case["input_sha256"]:  # Changed since the manifest was read.
+        raise HTTPException(503, "The registered manifest cannot be read")
+    return page
+
+
+class Sealed(NamedTuple):
+    cases: set[tuple[str, str]]
+    inputs: set[str]
+
+
+def sealed_cases(datasets) -> Sealed:
+    """Every case related to a held-out one by family or equal input, through any number of steps.
+
+    Only recorded hashes are compared. No held-out file is opened.
+    """
+    related, waiting = defaultdict(list), []
+    for manifest_id, dataset in datasets.items():
+        for case in dataset.manifest["cases"]:
+            links = [("family", case["source_family"].casefold().strip())]
+            if isinstance(case.get("input_sha256"), str) and case["input_sha256"]:
+                links.append(("input", case["input_sha256"].casefold()))
+            entry = (manifest_id, case["id"]), links
+            for link in links:
+                related[link].append(entry)
+            if case["split"] == "held_out":
+                waiting.append(entry)
+    cases, seen = set(), set()
+    while waiting:
+        key, links = waiting.pop()
+        cases.add(key)
+        for link in links:
+            if link not in seen:
+                seen.add(link)
+                waiting.extend(related[link])
+    return Sealed(cases, {value for kind, value in seen if kind == "input"})
+
+
+def _ineligible(manifest_id, case, sealed):
+    """The first reason that needs no content. Sealed comes first, so nothing else describes such a case."""
+    return "sealed" if (manifest_id, case["id"]) in sealed.cases else evaluation.exclusion_reason(case)
+
+
+# --- Redaction --------------------------------------------------------------------
+
+class Identifiers:
+    """What names this household. IDs are found anywhere, usernames as whole words."""
+
+    def __init__(self, household_id, members):
+        ids = [household_id, *(member["id"] for member in members)]
+        self.ids = re.compile("|".join(map(re.escape, ids)), re.I)
+        names = sorted((member["username"] for member in members), key=len, reverse=True)
+        self.names = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?!\w)", re.I)
+        # A name such as "redacted" must not match a mark that is already there.
+        self.names_or_mark = re.compile(rf"{re.escape(REDACTED)}|{self.names.pattern}", re.I)
+
+
+def _token(match):
+    run = match[0]
+    if any(len(piece) >= 12 and re.search("[A-Za-z]", piece) and re.search("[0-9]", piece)
+           for piece in re.split("[-_]", run)) or (len(run) >= 40 and _MIXED.search(run)):
+        return REDACTED
+    return run
+
+
+def _mark(match):
+    return REDACTED
+
+
+def _base64(match):
+    run = match[0]
+    # A web address has slashes too, but seldom a plus sign or an equals sign at its end.
+    looks_encoded = "+" in run or "/" in run and run.endswith("=")
+    if all(re.fullmatch("[A-Z]?[a-z]*|[0-9]+", word) for word in re.split("[+/]", run)):
+        return run  # Words of a web address, as in `Easy+Chicken+Tacos`.
+    return REDACTED if looks_encoded and all(re.search(kind, run) for kind in ("[a-z]", "[A-Z]", "[0-9]")) else run
+
+
+# Sessions and web tokens, which `redact_text` does not know.
+_NESTED_SESSIONS = (("token", SessionValues(plain=False), _mark),)
+_SESSIONS = (("token", SessionValues(plain=True), _mark), ("token", _JWT, _mark), ("token", _BASE64, _base64))
+
+
+def _redact(value: str, identifiers: Identifiers) -> tuple[str, int, list[str]]:
+    """The text without credentials, contact details and household identifiers, and what was removed."""
+    text, count, kinds = redact_text(value, (
+        *_SESSIONS, ("identifier", identifiers.ids, _mark), ("identifier", _UUID, _mark), ("token", _RUN, _token)),
+        first=_NESTED_SESSIONS)
+    # Usernames go last, so that an address holding one is removed whole.
+    named = 0
+
+    def unnamed(match):
+        nonlocal named
+        if match[0].startswith("["):
+            return match[0]
+        named += 1
+        return REDACTED
+
+    text = identifiers.names_or_mark.sub(unnamed, text)
+    return text, count + named, sorted({*kinds, "username"} if named else kinds)
+
+
+def _cleaned(record, identifiers, kind, record_id, removals) -> dict[str, Any]:
+    """The record with every text field redacted. Adds what was removed to `removals`."""
+    def visit(path, field, value):
+        if path in _CODES:
+            return value
+        text, count, kinds = _redact(value, identifiers)
+        if count:
+            removals.append({"kind": kind, "id": record_id, "path": path, "categories": kinds, "count": count})
+        return text
+    return cast(dict[str, Any], walk(record, visit))
+
+
+# --- One entry --------------------------------------------------------------------
+
+class _Unsupported(Exception):
+    """The case does not fit a v1 entry. The message names the field, never its content."""
+
+
+def _refuse_unwritable(case):
+    """JSON has no form for these numbers and UTF-8 none for half a character, so nothing is built."""
+    def visit(value, path):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                visit(key, path)
+                visit(item, f"{path}.{key}")
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                visit(item, f"{path}[{index}]")
+        elif isinstance(value, float) and not math.isfinite(value):
+            raise HTTPException(422, _printable(f"{case['id']}: {path} is not a finite number."))
+        elif isinstance(value, str) and _printable(value) != value:
+            raise HTTPException(422, _printable(f"{case['id']}: {path} holds text that cannot be saved."))
+    for name in ("expected", "verification", "origin", "provenance", "license"):
+        visit(case.get(name), name)
+
+
+def _printable(value: str) -> str:
+    return value.encode("utf-8", "replace").decode("utf-8")
+
+
+def _code(field, value, allowed):
+    if not isinstance(value, str) or not allowed(value):
+        raise _Unsupported(f"{field} has a form that a bundle cannot hold")
+    return value
+
+
+def _written_code(field, value, form, identifiers):
+    """A code that someone wrote. It leaves unchanged, so one that would need redaction is refused."""
+    _code(field, value, form.fullmatch)
+    unnamed = _UUID.sub("", value)
+    # Numbers in a name can look like a phone number, so that finding says nothing here.
+    if set(redact_text(value, _SESSIONS, _NESTED_SESSIONS)[2]) - {"phone"} or _RUN.sub(_token, unnamed) != unnamed:
+        raise _Unsupported(f"{field} looks like it holds a secret or an address")
+    if identifiers.ids.search(value) or identifiers.names.search(value):
+        raise _Unsupported(f"{field} holds a name or an ID of this household")
+    return value
+
+
+def _text(field, value, *, optional=False):
+    if optional and (value is None or isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str):
+        raise _Unsupported(f"{field} is not text")
+    return value
+
+
+def _fields(field, value, names):
+    if not isinstance(value, dict) or value.keys() != names:
+        raise _Unsupported(f"{field} has a missing or further field")
+    return value
+
+
+def _lines(field, value):
+    if not isinstance(value, list):
+        raise _Unsupported(f"{field} is not a list")
+    lines = []
+    for index, line in enumerate(value):
+        at = f"{field}[{index}]"
+        _fields(at, line, {"text", "group"})
+        lines.append({"text": _text(f"{at}.text", line["text"]),
+                      "group": _text(f"{at}.group", line["group"], optional=True)})
+    return lines
+
+
+def _is_moment(value):
+    try:
+        return bool(_MOMENT.fullmatch(value) and datetime.fromisoformat(value))
+    except ValueError:
+        return False
+
+
+def _entry(case, page, dataset_version, identifiers):
+    """The v1 fields of a case, named one by one so that nothing else can leave. Not yet redacted."""
+    verification = case["verification"]
+    expected = _fields("expected", case.get("expected"), {"title", "ingredients", "steps"})
+    origin = _text("origin", case.get("origin"), optional=True)
+    try:
+        page = page.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise _Unsupported("input is not UTF-8 text") from exc
+    return {
+        "case_id": _written_code("case_id", case["id"], _NAME, identifiers),
+        "split": case["split"],
+        "source_family": _written_code("source_family", case["source_family"], _FAMILY, identifiers),
+        "input": {
+            "media_type": _code("input.media_type", case.get("media_type", "text/html"),
+                                ("text/html", "text/plain").__contains__),
+            # Query strings and fragments commonly hold private tokens.
+            "origin": origin and re.split("[?#]", origin, maxsplit=1)[0],
+            "text": page,
+        },
+        "expected": {
+            "title": _text("expected.title", expected["title"]),
+            "ingredients": _lines("expected.ingredients", expected["ingredients"]),
+            "steps": _lines("expected.steps", expected["steps"]),
+        },
+        "verification": {
+            "review_level": case["review_level"],
+            "correction_origin": None if case.get("correction_origin") is None else _code(
+                "verification.correction_origin", case["correction_origin"], "source_correction".__eq__),
+            "verified_by": _text("verification.verified_by", verification["verified_by"]),
+            "verified_at": _code("verification.verified_at", verification["verified_at"], _is_moment),
+            "reason": _text("verification.reason", verification["reason"]),
+        },
+        "provenance": _text("provenance", case.get("provenance"), optional=True),
+        "license": _text("license", case.get("license"), optional=True),
+        "versions": {
+            "dataset": _written_code("versions.dataset", dataset_version, _NAME, identifiers),
+            "scorer": evaluation.SCORER, "redaction": REDACTION,
+        },
+    }
+
+
+def _names_a_member(entry, identifiers):
+    lines = entry["expected"]["ingredients"] + entry["expected"]["steps"]
+    return any(identifiers.names.search(line["text"]) or identifiers.names.search(line["group"] or "")
+               for line in lines)
+
+
+# --- The bundle -------------------------------------------------------------------
+
+def _different(values, limit, what):
+    if len(values) > limit:
+        raise ValueError(f"Choose at most {limit} {what}.")
+    if len(set(values)) != len(values):
+        raise ValueError(f"Name each of the {what} once.")
+    return values
+
+
+_ID_LENGTH = Field(min_length=1, max_length=128)
+
+
+class Selection(StrictModel):
+    manifest_id: str = _ID_LENGTH
+    case_ids: list[str] = Field(min_length=1)
+    import_ids: list[str] = Field(default=[])
+
+    @field_validator("case_ids", "import_ids")
+    @classmethod
+    def usable(cls, values, info: ValidationInfo):
+        cases = info.field_name == "case_ids"
+        if any(not 1 <= len(value) <= 128 for value in values):
+            raise ValueError("An ID has 1 to 128 characters.")
+        if any(_printable(value) != value for value in values):
+            raise ValueError("An ID is plain text.")
+        return _different(values, CASE_LIMIT if cases else IMPORT_LIMIT, "cases" if cases else "sources")
+
+
+class ExportRequest(Selection):
+    preview_digest: str = _ID_LENGTH
+    reviewed_case_ids: list[str]
+    reviewed_import_ids: list[str] = Field(default=[])
+
+    @field_validator("reviewed_case_ids", "reviewed_import_ids")
+    @classmethod
+    def selected(cls, values, info: ValidationInfo):
+        field = str(info.field_name).removeprefix("reviewed_")
+        if not set(values) <= set(info.data.get(field, values)):
+            raise ValueError("Only something you selected can be marked as reviewed.")
+        return _different(values, CASE_LIMIT, "reviewed items")
+
+
+def _too_large(message, **values):
+    return HTTPException(413, {"message": message, "byte_limit": BYTE_LIMIT, **values})
+
+
+def _exclusion(kind, record_id, code, message=None):
+    return {"kind": kind, "id": record_id, "code": code, "message": message or REASONS[code]}
+
+
+def _not_found():
+    """One wording for a case, a dataset and another household's import, so none reveals that it exists."""
+    return HTTPException(404, "One of these cases or sources was not found.")
+
+
+def _sources(connection, actor, import_ids, sealed):
+    """The chosen sources of this household by import, and those left out."""
+    sources, exclusions = {}, []
+    for import_id in import_ids:
+        row = one(connection, """SELECT s.digest, s.media_type, b.byte_size FROM imports i
+            JOIN import_sources s ON s.id = i.source_id
+            JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
+            WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
+            id=import_id, household=actor["household_id"])
+        if row is None:
+            raise _not_found()
+        if row["digest"] in sealed.inputs:
+            exclusions.append(_exclusion("import", import_id, "sealed"))
+        else:
+            sources[import_id] = row
+    return sources, exclusions
+
+
+def _fitting(cases, dataset, identifiers):
+    """The v1 entries of the cases that fit one, not yet redacted, and the others with their reason."""
+    entries, exclusions = {}, []
+    for case, page in cases:
+        _refuse_unwritable(case)
+        try:
+            entry = _entry(case, page, dataset.manifest["dataset_version"], identifiers)
+        except _Unsupported as exc:
+            exclusions.append(_exclusion("case", case["id"], "unsupported_case",
+                                         f"A bundle cannot hold this case. {_printable(str(exc))}."))
+            continue
+        if _names_a_member(entry, identifiers):
+            exclusions.append(_exclusion("case", case["id"], "username_in_recipe"))
+        else:
+            entries[case["id"]] = entry
+    return entries, exclusions
+
+
+class Built(NamedTuple):
+    bundle: dict[str, Any] | None
+    data: bytes | None
+    import_ids: list[str]
+    removals: list[dict[str, Any]]
+    exclusions: list[dict[str, Any]]
+
+
+def build(engine, actor, selection: Selection):
+    """The exact file for a selection and what was left out or removed. Writes nothing."""
+    datasets = read_datasets()
+    dataset = datasets.get(selection.manifest_id)
+    if dataset is None:
+        raise _not_found()
+    known = {case["id"]: case for case in dataset.manifest["cases"]}
+    if not known.keys() >= set(selection.case_ids):
+        raise _not_found()
+    sealed = sealed_cases(datasets)
+
+    chosen, exclusions = [], []
+    for case_id in sorted(selection.case_ids):
+        case = known[case_id]
+        code = _ineligible(selection.manifest_id, case, sealed)
+        if code:
+            exclusions.append(_exclusion("case", case_id, code))
+        else:
+            chosen.append((case, _case_page(dataset, case)))
+
+    household = actor["household_id"]
+    with read_transaction(engine) as connection:
+        members = execute(connection, "SELECT id, username FROM users WHERE household_id = :household",
+                          household=household).mappings()
+        identifiers = Identifiers(household, [dict(row) for row in members])
+        rows, left_out = _sources(connection, actor, sorted(selection.import_ids), sealed)
+        fitting, unfit = _fitting(chosen, dataset, identifiers)
+        # Checked before anything large is decompressed or redacted.
+        if (sum(len(page) for case, page in chosen if case["id"] in fitting)
+                + sum(row["byte_size"] for row in rows.values())) > BYTE_LIMIT:
+            raise _too_large("These cases and sources hold more than 10 MiB of text. Choose fewer.")
+        stored = {import_id: imports.stored_bytes(connection, household, row["digest"])
+                  for import_id, row in rows.items()}
+
+    removals, entries, attachments = [], [], []
+    for case_id, entry in fitting.items():
+        # The checks report a path, so each record is named in front of its fields.
+        refuse_split_keys({case_id: entry})
+        entry = _cleaned(entry, identifiers, "case", case_id, removals)
+        refuse_leaks({case_id: entry})
+        entry["input"]["sha256"] = _sha256(entry["input"]["text"].encode())
+        entries.append({**entry, "digest": _sha256(encode_bundle(entry))})
+    for import_id, raw in stored.items():
+        try:
+            source = {"media_type": rows[import_id]["media_type"], "text": raw.decode("utf-8-sig")}
+        except UnicodeDecodeError:
+            left_out.append(_exclusion("import", import_id, "not_text"))
+            continue
+        name = f"source {import_id}"
+        refuse_split_keys({name: source})
+        source = _cleaned(source, identifiers, "import", import_id, removals)
+        refuse_leaks({name: source})
+        attachments.append((_sha256(source["text"].encode()), import_id, source))
+    exclusions = sorted(exclusions + unfit, key=lambda item: item["id"]) + left_out
+    if not entries:
+        return Built(None, None, [], [], exclusions)
+
+    attachments.sort(key=lambda item: item[:2])
+    bundle = {"format": FORMAT, "version": VERSION, "entries": entries,
+              "attachments": [{**source, "sha256": digest} for digest, _, source in attachments]}
+    data = encode_bundle(bundle)
+    if len(data) > BYTE_LIMIT:
+        raise _too_large("The finished file is larger than 10 MiB. Choose fewer cases or sources.",
+                         byte_size=len(data))
+    return Built(bundle, data, [import_id for _, import_id, _ in attachments], removals, exclusions)
+
+
+def preview(engine, actor, selection):
+    built = build(engine, actor, selection)
+    return {"bundle": built.bundle, "attachment_import_ids": built.import_ids,
+            "byte_size": len(built.data or b""), "preview_digest": built.data and _sha256(built.data),
+            "removals": built.removals, "exclusions": built.exclusions}
+
+
+def export(engine, actor, payload):
+    """The previewed bytes, once each part of them was marked as reviewed."""
+    built = build(engine, actor, payload)
+    if built.bundle is None or built.data is None or _sha256(built.data) != payload.preview_digest:
+        raise stale_edit("preview_changed", "This bundle changed after the preview. Preview it again.")
+    cases = [entry["case_id"] for entry in built.bundle["entries"] if entry["case_id"] not in payload.reviewed_case_ids]
+    sources = [import_id for import_id in built.import_ids if import_id not in payload.reviewed_import_ids]
+    if cases or sources:
+        raise refuse(422, "review_required", "Review every case and source before downloading.",
+                     case_ids=cases, import_ids=sources)
+    return built.data
+
+
+# --- Choices ----------------------------------------------------------------------
+
+def _shown(value):
+    return _printable(value) if isinstance(value, str) and value.strip() else None
+
+
+def choices(engine, actor, chosen=()):
+    """What can be chosen, and why a case cannot. A sealed case is only counted.
+
+    `chosen` names imports to list even past the limit, so one that is missing no longer exists.
+    """
+    datasets = read_datasets()
+    sealed = sealed_cases(datasets)
+    manifests = []
+    for manifest_id, dataset in datasets.items():
+        cases, held_back = [], 0
+        for case in dataset.manifest["cases"]:
+            code = _ineligible(manifest_id, case, sealed)
+            if code == "sealed":
+                held_back += 1
+                continue
+            expected = case.get("expected")
+            cases.append({
+                "case_id": _printable(case["id"]), "split": case["split"],
+                "title": _shown(expected.get("title")) if isinstance(expected, dict) else None,
+                "source_family": _printable(case["source_family"]), "license": _shown(case.get("license")),
+                "available": code is None, "code": code, "reason": code and REASONS[code]})
+        manifests.append({"manifest_id": manifest_id, "dataset_version": _printable(dataset.manifest["dataset_version"]),
+                          "sealed_count": held_back, **capped("cases", cases, LISTED_CASES)})
+    select = """SELECT i.id AS import_id, json_extract(d.document, '$.title') AS title, i.state,
+        s.media_type, s.captured_at, b.byte_size FROM imports i
+        JOIN import_sources s ON s.id = i.source_id
+        JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
+        JOIN import_drafts d ON d.id = i.head_id
+        WHERE i.household_id = :household AND s.household_id = :household"""
+    household = actor["household_id"]
+    with read_transaction(engine) as connection:
+        newest = execute(connection, select + " ORDER BY i.rowid DESC LIMIT :limit", household=household,
+                         limit=LISTED_IMPORTS + 1).mappings()
+        listed = capped("imports", [dict(row) for row in newest], LISTED_IMPORTS)
+        names = {row["import_id"] for row in listed["imports"]}
+        older = [one(connection, select + " AND i.id = :id", household=household, id=import_id)
+                 for import_id in dict.fromkeys(chosen) if import_id not in names]
+        listed["imports"] += [dict(row) for row in older if row]
+    return {"manifests": manifests, **listed,
+            "case_limit": CASE_LIMIT, "import_limit": IMPORT_LIMIT, "byte_limit": BYTE_LIMIT}
+
+
+def install(app, authenticate, engine):
+    @app.get("/api/evaluation-bundles/choices")
+    def bundle_choices(import_id: list[str] = Query(default=[], max_length=LISTED_IMPORTS),
+                       actor=Depends(authenticate)):
+        return choices(engine, actor, import_id)
+
+    @app.post("/api/evaluation-bundles/preview")
+    def preview_bundle(payload: Selection, actor=Depends(authenticate)):
+        return preview(engine, actor, payload)
+
+    @app.post("/api/evaluation-bundles/export")
+    def export_bundle(payload: ExportRequest, actor=Depends(authenticate)):
+        # The bytes themselves. JSON around them would leave the browser to rebuild the file.
+        return Response(export(engine, actor, payload), media_type="application/json", headers={
+            "Content-Disposition": f'attachment; filename="{FILE_NAME}"',
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})

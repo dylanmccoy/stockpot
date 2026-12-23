@@ -246,7 +246,9 @@ const press = async (user: User, name: string | RegExp) =>
 const creates = () => sent.filter((s) => s.path === "/meals/groceries");
 const panel = () => screen.findByRole("region", { name: "Grocery list" });
 const show = () =>
-  renderPanel(<MealEditor onClose={vi.fn()} onOpenRecipe={vi.fn()} />);
+  renderPanel(
+    <MealEditor onClose={vi.fn()} onOpenRecipe={vi.fn()} onCook={vi.fn()} />,
+  );
 
 async function open(name: RegExp = /^Steak dinner/) {
   const user = userEvent.setup();
