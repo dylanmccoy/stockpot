@@ -539,7 +539,7 @@ test("an unanswered overlap qualifies the start and finish", () => {
   expect(equipment()).not.toHaveTextContent("hold only if");
 });
 
-test("tools that were not compared or checked are named", () => {
+test("each task shows its equipment, and what was left out of the comparison", () => {
   const uses = { equipment: "Oven", temperature: "180 °C" };
   ask({
     tasks: [
