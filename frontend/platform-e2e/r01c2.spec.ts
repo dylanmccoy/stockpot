@@ -384,8 +384,7 @@ async function lasagna(page: Page) {
         },
       ],
     }),
-    // Plain text: an imported copy with an interpreted line refuses every answer (R01C2-G1).
-    ingredients: [{ id: "temp:pasta", text: "250 g pasta" }],
+    ingredients: [line("pasta", "250 g pasta", "250", ["pasta", null])],
   });
   await call(page, "POST", "/meals", {
     name: "Lasagna night",
