@@ -387,8 +387,9 @@ def transfer(c, actor, foods, counts, *, merge, time, reasons):
     """Move what each retired food holds to the row of the survivor, `foods[0]`. Returns how many amounts moved.
 
     Each amount is two entries, one out of the retired food and one into the survivor. `counts` says for
-    each unit, state and basis whether the whole then needs a count. `reasons` has the words for a retired
-    food's entry and for the survivor's. No version may fall, or a change read before the merge would pass.
+    each unit, state and basis whether the whole then needs a count, also where only the survivor has a row.
+    `reasons` has the words for a retired food's entry and for the survivor's. No version may fall, or a
+    change read before the merge would pass.
     """
     places = {}
     for row in execute(c, """SELECT * FROM stock_balances WHERE household_id=:h
@@ -421,6 +422,10 @@ def transfer(c, actor, foods, counts, *, merge, time, reasons):
             enter(dict(f=foods[0], before=held["value"], be=held["estimated"], after=value,
                        e=own["estimated"], v=own["version"], rev=None), reason=reasons[1], first=out, stale=stale)
             moved += 1
+        if own and own["stale"] != stale:
+            execute(c, """UPDATE stock_balances SET stale=:stale,version=version+1
+                WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b""",
+                stale=stale, h=actor["household_id"], f=foods[0], u=unit, s=state, b=basis)
     return moved
 
 

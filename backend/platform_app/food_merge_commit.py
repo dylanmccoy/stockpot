@@ -94,7 +94,9 @@ class _Commit:
         self._settle_values()
         self._set_category()
         tracking = self.shown["tracking"]
-        stock_settings.record_mode_changes(self.connection, self.actor, [{"id": self.survivor["id"], "mode": tracking["survivor"]}])
+        if tracking["proposed"] != tracking["survivor"]:
+            # Which amounts then need a count is settled above, as the preview said.
+            stock_settings.log_mode_change(self.connection, self.actor, self.survivor["id"], tracking["survivor"], tracking["proposed"])
         self._retire_relationships()
         execute(self.connection, "INSERT INTO food_redirects(household_id,source_id,target_id,version) VALUES (:h,:s,:t,1)",
                 h=self.household, s=self.source["id"], t=self.survivor["id"])

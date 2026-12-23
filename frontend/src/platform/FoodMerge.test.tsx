@@ -429,6 +429,11 @@ const DONE = {
   transfer_count: 1,
 };
 const confirm = () => screen.getByRole("button", { name: "Merge foods" });
+const canConfirm = () =>
+  waitFor(() => {
+    expect(confirm()).toBeEnabled();
+    expect(confirm()).toHaveAttribute("aria-disabled", "false");
+  });
 
 test("merging waits for every decision and says why", async () => {
   let fail = false;
@@ -448,7 +453,7 @@ test("merging waits for every decision and says why", async () => {
   expect(confirm()).toHaveAccessibleDescription(/Preview again first/);
   fail = false;
   again();
-  await waitFor(() => expect(confirm()).toBeEnabled());
+  await canConfirm();
   expect(confirm()).toHaveAccessibleDescription(
     "Retires Scallions and moves its stock and saved choices to Green onions. A merge cannot be undone yet.",
   );
@@ -523,7 +528,7 @@ test("asks again when keeping means another mode", async () => {
   fireEvent.click(keepIn(CATEGORY));
   await screen.findByText("Preview updated.");
   fireEvent.click(keepIn(TRACKING));
-  await waitFor(() => expect(confirm()).toBeEnabled());
+  await canConfirm();
   // The mode of the category was set by hand meanwhile, which no row shows.
   kept = "untracked";
   again();
@@ -534,7 +539,7 @@ test("asks again when keeping means another mode", async () => {
   expect(last(calls).decisions).toEqual({ category: "keep" });
   // Another category changes the mode too, and an unrelated preview does not.
   fireEvent.click(keepIn(TRACKING));
-  await waitFor(() => expect(confirm()).toBeEnabled());
+  await canConfirm();
   again();
   await screen.findByText("Nothing changed since the last preview.");
   expect(keepIn(TRACKING)).toBeChecked();
@@ -562,7 +567,7 @@ test("previews again when the foods changed, and keeps the decisions", async () 
   );
   const use = () => screen.getByLabelText(/Use the retired food’s: 50 g/);
   fireEvent.click(use());
-  await waitFor(() => expect(confirm()).toBeEnabled());
+  await canConfirm();
   categories = [foods, sizes(), category([row("alias", "Bulb")])];
   fireEvent.click(confirm());
   expect(await changed()).toHaveTextContent("Alias Bulb is new.");
@@ -574,7 +579,7 @@ test("previews again when the foods changed, and keeps the decisions", async () 
   // It waits for a new confirmation.
   expect(sent(calls, MERGE)).toHaveLength(1);
   expect(onMerged).not.toHaveBeenCalled();
-  await waitFor(() => expect(confirm()).toBeEnabled());
+  await canConfirm();
   fireEvent.click(confirm());
   await waitFor(() => expect(onMerged).toHaveBeenCalledOnce());
   const [first, second] = sent(calls, MERGE).map(({ body }) => body);
@@ -597,7 +602,7 @@ test("a late or missing reply never says merged", async () => {
   const keep = () => screen.getByLabelText(/Keep the surviving food’s: 75 g/);
   const merge = () => screen.getByRole("region", { name: "Merge this food" });
   fireEvent.click(keep());
-  await waitFor(() => expect(confirm()).toBeEnabled());
+  await canConfirm();
   fireEvent.click(confirm());
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "It is not known whether the foods were merged. Merge again to find out.",
@@ -613,6 +618,10 @@ test("a late or missing reply never says merged", async () => {
   fireEvent.click(confirm());
   await waitFor(() => expect(sent(calls, MERGE)).toHaveLength(3));
   expect(screen.getByText("Merging…")).toBeVisible();
+  // Another food cannot be chosen before the answer about this one.
+  expect(screen.getByRole("button", { name: "Select Chives" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Preview again" })).toBeDisabled();
+  expect(confirm()).toHaveAttribute("aria-disabled", "true");
   const keys = sent(calls, MERGE).map(({ body }) => body.operation_id);
   // Only the request without an answer is repeated as the same one.
   expect(keys[1]).toBe(keys[0]);

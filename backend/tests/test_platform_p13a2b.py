@@ -41,9 +41,21 @@ class Kitchen(Reader):
         return self.client.post(MERGE, json=body)
 
     def merge(self, source, survivor, choice="keep", **decisions):
-        response = self.confirm(self.reviewed(source, survivor, choice, **decisions))
+        body = self.reviewed(source, survivor, choice, **decisions)
+        shown = self.preview(source, survivor, **body["decisions"])
+        response = self.confirm(body)
         assert response.status_code == 201, response.text
+        # The survivor now holds what each bucket said, and needs a count only where that was said.
+        assert {(row["unit"], row["state"], row["basis"]): (row["value"], bool(row["stale"]), bool(row["estimated"])) for row in
+                map(dict, self.rows_of(shown["survivor"]["id"]))} == {
+            (each["unit"], each["state"], each["basis"]): (each["total"] or "unknown", each["needs_count"], each["estimated"])
+            for each in shown["buckets"]}
         return response.json()
+
+    def rows_of(self, food):
+        with self.engine.connect() as connection:
+            return connection.exec_driver_sql("SELECT * FROM stock_balances WHERE food_id=? AND household_id=?",
+                                              (food, self.actor["household_id"])).mappings().all()
 
     def refused(self, body, status, code):
         """This merge is refused with this code and nothing changes. Returns the message."""
@@ -376,15 +388,35 @@ def test_the_survivor_is_tracked_as_proposed(kitchen, choice, by_hand, mode):
         kitchen.prefer("stock.tracking", HERBS, by_hand)
     body = kitchen.reviewed(a, c, choice)
     assert kitchen.preview(a, c, **body["decisions"])["tracking"]["proposed"] == mode
-    assert kitchen.confirm(body).status_code == 201
+    kitchen.merge(a, c, **body["decisions"])
     shown = only(kitchen.listed(c))
     assert (shown["mode"], shown["origin"]) == (mode, "food" if choice == "redirect" else "manual_category" if by_hand else "curated")
     assert kitchen.query("SELECT target,mode FROM stock_settings") == ([(c, "quantity")] if choice == "redirect" else [])
     assert kitchen.journal()["effects"]["mode"] == {"source": "quantity", "survivor": by_hand or "presence", "after": mode}
     if choice == "redirect":
-        assert only(shown["balances"])["stale"] == 1, "A mode that changed needs a count"
+        assert kitchen.on_hand(c) == "100", "It was counted as this mode does, so it needs no new count"
         assert kitchen.query("SELECT before_value,after_value FROM stock_changes WHERE action='mode' AND food_id=? ORDER BY sequence",
                              c)[-1] == (by_hand or "presence", "quantity")
+
+
+@pytest.mark.parametrize("change", ["setting", "category"])
+def test_a_mode_change_asks_for_a_count_only_where_the_preview_does(kitchen, change):
+    """C goes from words to grams. A was counted in grams all along, and C's own old grams were not read."""
+    a, c, d = kitchen.food("Garden thyme", PANTRY), kitchen.food("Thyme sprigs", HERBS), kitchen.food("Dill", HERBS)
+    if change == "setting":
+        kitchen.track(a, "quantity")
+    kitchen.stock(a, "100")
+    for food in (c, d):
+        kitchen.present(food, "low")
+    chosen = {"category": "redirect"} if change == "category" else {}
+    kitchen.merge(a, c, "redirect", **chosen)
+    assert only(kitchen.listed(c))["mode"] == "quantity"
+    assert (kitchen.on_hand(c), kitchen.row(c, "presence")[2]) == ("100", 1)
+    kitchen.track(d, "quantity")
+    kitchen.stock(d, "50")
+    kitchen.track(d, "presence")
+    kitchen.merge(c, d, "redirect")
+    assert kitchen.row(d)[:3] == ("150", 0, 1)
 
 
 def test_a_changed_category_mode_needs_a_new_review(kitchen):

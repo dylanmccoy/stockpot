@@ -654,7 +654,7 @@ export function FoodMerge({
   // A repeat of the same request is the same merge, so it can follow a lost reply.
   const merge = () =>
     run(async () => {
-      if (!survivor || !shown) return;
+      if (!survivor || !shown || busy) return;
       setUnanswered(false);
       try {
         const done = await write<Merged>("/foods/merges", "POST", {
@@ -700,8 +700,8 @@ export function FoodMerge({
   const surviving = result ? foodName(result.survivor) : "";
   const retired = result ? foodName(result.source) : "";
   // The digest on screen must be of the decisions on screen.
-  const ready =
-    !!result?.confirmable && !busy && !conflicts.some((c) => isWaiting(c));
+  const covered = !!result?.confirmable && !conflicts.some((c) => isWaiting(c));
+  const waits = busy || saving;
   // The categories and their settings wait for the same answer as the two foods.
   const categoryOpen = conflicts.some(
     (c) => c.kind === "category" && changesRows(c),
@@ -728,11 +728,14 @@ export function FoodMerge({
             Choose the food to keep. {foodName(food)} would be retired.
             Previewing the merge saves nothing.
           </p>
-          <FoodPicker
-            initial=""
-            subject="the food to keep"
-            onSelect={(target) => choose(target)}
-          />
+          {/* The reply that is on its way is about the food chosen now. */}
+          <fieldset disabled={saving} className="merge-picker">
+            <FoodPicker
+              initial=""
+              subject="the food to keep"
+              onSelect={(target) => choose(target)}
+            />
+          </fieldset>
           {survivor && (
             <button
               type="button"
@@ -873,7 +876,9 @@ export function FoodMerge({
               </section>
               <button
                 type="button"
-                disabled={!ready || saving}
+                disabled={!covered}
+                // A disabled button would lose the focus, and the answer can be to press it again.
+                aria-disabled={waits}
                 aria-describedby="merge-reason"
                 onClick={() => void merge()}
               >
@@ -884,7 +889,7 @@ export function FoodMerge({
                   ? "These foods cannot be merged, because their forms are different."
                   : undecided.length
                     ? `Decide ${undecided.length} more first.`
-                    : ready || busy
+                    : covered || busy
                       ? `Retires ${retired} and moves its stock and saved choices to ${surviving}. A merge cannot be undone yet.`
                       : "The last decision was not saved in the preview. Preview again first."}
               </p>
