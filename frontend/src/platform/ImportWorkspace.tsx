@@ -12,12 +12,11 @@ import {
   originHeader,
   reconcileDraftWithLatest,
   refusal,
-  RequestError,
   sessionFetch,
   updateLineGroup,
   type Document,
 } from "./api";
-import { isFinal, usePanelRequest } from "./usePanelRequest";
+import { isFinal, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 type PendingCorrection = { id: string; draft_id: string; document: Document };
 type CachedImport = { document: Document; pending: PendingCorrection | null };
@@ -256,14 +255,15 @@ export function ImportWorkspace({
         decision,
       }),
     });
-    if (result.detail?.code === "imported_before") {
-      setMatches(result.detail.matches);
-      setMatchesTruncated(!!result.detail.matches_truncated);
+    const why = whyRefused(response.ok ? null : refusal(response, result));
+    if (why?.code === "imported_before") {
+      setMatches(why.matches ?? []);
+      setMatchesTruncated(!!why.matches_truncated);
       return;
     }
-    if (!response.ok) {
+    if (why) {
       setMatches([]);
-      const said = result.detail?.message && !result.detail.fields;
+      const said = why.code !== "request_failed" && !why.fields;
       throw refusal(
         response,
         said
@@ -283,7 +283,7 @@ export function ImportWorkspace({
   }
   /** After a conflict, shows what the server has beside the reader's edits. */
   async function showLatest(e: unknown, id: string) {
-    if (e instanceof RequestError && e.status === 409)
+    if (whyRefused(e)?.stale)
       setLatest(await read<ImportDraft>("/imports/" + id));
   }
   async function persist() {

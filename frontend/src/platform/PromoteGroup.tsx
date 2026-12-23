@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { typedAmount } from "./readableAmount";
 import { RequestError, type Document, type Recipe } from "./api";
 import { AMOUNT, AmountInput, yieldText } from "./ComponentLinks";
-import { errorText, usePanelRequest } from "./usePanelRequest";
+import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 type Measure = { amount: string; unit: string };
 type Picked = { ingredients: string[]; steps: string[] };
@@ -219,7 +219,7 @@ export function PromoteGroup({
       if (result && asked === sequence.current) setShown({ body, result });
     } catch (e) {
       if (asked !== sequence.current) return;
-      if (e instanceof RequestError && e.status === 409) setConflict(true);
+      if (whyRefused(e)?.stale) setConflict(true);
       setError(errorText(e));
     }
   }
@@ -278,7 +278,7 @@ export function PromoteGroup({
         );
       } catch (e) {
         if (e instanceof RequestError && e.status === 401) throw e;
-        if (e instanceof RequestError && e.status === 409) setConflict(true);
+        if (whyRefused(e)?.stale) setConflict(true);
         setError(errorText(e));
         return;
       }

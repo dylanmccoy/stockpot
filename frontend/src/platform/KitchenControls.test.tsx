@@ -474,7 +474,9 @@ test("changing back after a lost reply resends it first, then saves the newest c
 test("a version conflict keeps the choice and can save it again", async () => {
   const { user } = await ready();
   server = { ...DEFAULTS, version: 3, theme: "dark" };
-  loseNextReply(new RequestError("changed", 409));
+  loseNextReply(
+    new RequestError("changed", 409, { code: "kitchen_settings_changed" }),
+  );
   await user.click(button("150%"));
   expect(await screen.findByText(/changed elsewhere/)).toBeVisible();
   expect(pressed("150%")).toBe(true);

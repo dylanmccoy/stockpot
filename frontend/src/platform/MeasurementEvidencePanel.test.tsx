@@ -188,11 +188,11 @@ test("editing a failed submission uses a new operation ID and preserves fields o
     ["evidence", evidence, screen.getByLabelText("Source"), "new scale"],
     ["accounting", accounting, screen.getByLabelText("Accounting unit"), "oz"],
   ] as const) {
-    request
-      .mockRejectedValueOnce(new Error("Offline"))
-      .mockRejectedValueOnce(
-        new RequestError("Idempotency key was used for different input", 409),
-      );
+    request.mockRejectedValueOnce(new Error("Offline")).mockRejectedValueOnce(
+      new RequestError("Idempotency key was used for different input", 409, {
+        code: "key_reused",
+      }),
+    );
     await user.click(button);
     expect(await screen.findByText("Offline")).toBeVisible();
     await user.clear(input);

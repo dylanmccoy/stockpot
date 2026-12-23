@@ -126,7 +126,10 @@ it("reports an unchanged source without showing a proposal", async () => {
 it("recovers from a 409 by reloading the latest proposal", async () => {
   const calls = serve({
     [LOAD]: inTurn({ proposal }, { proposal: null }),
-    [MERGE]: refuse(409, "This recipe changed. Your edits are preserved."),
+    [MERGE]: refuse(409, {
+      code: "recipe_changed",
+      message: "This recipe changed. Your edits are preserved.",
+    }),
   });
   renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
   await screen.findByRole("form", { name: "Source changes" });
@@ -328,10 +331,10 @@ it("a refused regeneration keeps the field choices", async () => {
       current_version: { extractor: "recipe-cards/2" },
       blocked_reason: null,
     },
-    "POST /imports/s/regenerate": refuse(
-      409,
-      "The saved source or recipe changed.",
-    ),
+    "POST /imports/s/regenerate": refuse(409, {
+      code: "preview_changed",
+      message: "The saved source or recipe changed.",
+    }),
   });
   renderPanel(
     <RefreshPanel

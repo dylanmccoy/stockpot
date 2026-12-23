@@ -21,22 +21,85 @@ export const isFinal = (e: unknown) =>
   e.status < 500 &&
   ![401, 408, 429].includes(e.status);
 
-/** What the server said about a refusal, when it sent more than a message. */
-export const refusedDetail = (e: unknown) =>
-  e instanceof RequestError
-    ? (e.detail as
-        | {
-            /** Why, in a fixed form. Check this and never `message`, which can be reworded. */
-            code?: string;
-            message?: string;
-            version?: number;
-            state?: string;
-            proposal_id?: string;
-            current_revision?: string;
-            applied_revision?: string | null;
-          }
-        | undefined)
-    : undefined;
+/** The edit started from something no longer current. `stale.py` on the server lists them. */
+export const STALE_CODES = [
+  "cooking_plan_changed",
+  "engineering_conversion_changed",
+  "evidence_changed",
+  "grocery_list_changed",
+  "import_changed",
+  "import_task_changed",
+  "kitchen_settings_changed",
+  "layout_changed",
+  "learning_evidence_changed",
+  "linked_recipe_changed",
+  "meal_changed",
+  "package_size_changed",
+  "preview_changed",
+  "proposal_changed",
+  "recipe_changed",
+  "response_changed",
+  "stock_changed",
+  "transcript_changed",
+  "view_preferences_changed",
+] as const;
+
+/** Every other cause. `refusals.py` on the server lists them. */
+export const OTHER_CODES = [
+  "already_closed",
+  "already_exists",
+  "imported_before",
+  "invalid_credentials",
+  "key_reused",
+  "recipe_archived",
+  "sign_in_required",
+  "not_allowed",
+  "not_found",
+  "method_not_allowed",
+  "blocked",
+  "removed",
+  "too_large",
+  "unsupported_type",
+  "invalid_request",
+  "unavailable",
+  "request_failed",
+] as const;
+
+export type Refusal = {
+  /** Why, in a fixed form. Check this and never `message`, which can be reworded. */
+  code: (typeof STALE_CODES)[number] | (typeof OTHER_CODES)[number];
+  message: string;
+  /** Something changed since the edit started. Only then offer to compare or reload. */
+  stale: boolean;
+  /** What the server has now. */
+  version?: number;
+  current_revision?: string;
+  /** How a closed food proposal ended. */
+  state?: "approved" | "cancelled" | "superseded";
+  applied_revision?: string | null;
+  /** The food proposal that is already open. */
+  proposal_id?: string;
+  /** Earlier imports of the same source. */
+  matches?: Array<{
+    id: string;
+    title?: string;
+    state: "review" | "approved" | "rejected";
+  }>;
+  matches_truncated?: boolean;
+  /** Recipe text that could not be read. */
+  errors?: Array<{ path: string; message: string; hint: string }>;
+  /** Fields that failed validation. */
+  fields?: unknown[];
+};
+
+/** Why the server refused a request, or null when it gave no answer. */
+export function whyRefused(e: unknown): Refusal | null {
+  if (!(e instanceof RequestError)) return null;
+  const detail = e.detail as Partial<Refusal> | undefined;
+  const code = detail?.code ?? "request_failed";
+  const stale = (STALE_CODES as readonly string[]).includes(code);
+  return { ...detail, code, message: e.message, stale };
+}
 
 const sessionToken = () => sessionStorage.getItem("platform-token");
 
@@ -53,7 +116,8 @@ const sessionToken = () => sessionStorage.getItem("platform-token");
  *   action throws, and signs out on a 401 from an upload that cannot use `write`.
  *   Call the hook again for an action that may overlap.
  *
- * What a refusal means is the panel's business: catch it inside the action and rethrow.
+ * What to do about a refusal is the panel's business: catch it inside the action, read the
+ * cause with `whyRefused` and rethrow.
  */
 export function usePanelRequest() {
   const signOut = useContext(SignOutContext);

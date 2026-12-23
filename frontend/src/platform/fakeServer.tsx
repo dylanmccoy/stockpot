@@ -8,11 +8,32 @@ type Body = Record<string, unknown>;
 type Handler = (body: Body) => unknown;
 export type Call = { method: string; path: string; body: Body };
 
-/** The server's refusal, from its message or its whole `detail`. Return it from a route. */
+/** The code the server adds when a refusal has none of its own. */
+const STATUS_CODES: Record<number, string> = {
+  401: "sign_in_required",
+  403: "not_allowed",
+  404: "not_found",
+  409: "blocked",
+  410: "removed",
+  413: "too_large",
+  415: "unsupported_type",
+  422: "invalid_request",
+  503: "unavailable",
+};
+
+/**
+ * The server's refusal, from its message or its whole `detail`. Return it from a route.
+ * Without a `code` it gets the one for its status, so give a stale edit its real code.
+ */
 export const refuse = (status: number, detail: unknown = "Refused") =>
   new Response(
     JSON.stringify({
-      detail: typeof detail === "string" ? { message: detail } : detail,
+      detail: {
+        code: STATUS_CODES[status] ?? "request_failed",
+        ...(typeof detail === "string"
+          ? { message: detail }
+          : (detail as object)),
+      },
     }),
     { status },
   );

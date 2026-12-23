@@ -144,7 +144,8 @@ test("failed stock writes never appear confirmed and stale entries require revie
     if (path === "/stock/change") {
       writes++;
       if (writes === 1) throw new Error("Connection lost");
-      if (writes === 2) throw new RequestError("Changed", 409);
+      if (writes === 2)
+        throw new RequestError("Changed", 409, { code: "stock_changed" });
       return {};
     }
     throw new Error(path);
@@ -194,7 +195,10 @@ test("stale cooking progress is kept until the user compares and retries", async
   let saves = 0;
   request.mockImplementation(async (_path, method) => {
     if (method === "PUT") {
-      if (++saves === 1) throw new RequestError("Plan changed", 409);
+      if (++saves === 1)
+        throw new RequestError("Plan changed", 409, {
+          code: "cooking_plan_changed",
+        });
       return { ...plan, version: 3, checked: ["step:s"] };
     }
     return {
@@ -285,7 +289,10 @@ test("same-requirement edits merge and competing values require acknowledgment a
     },
   };
   request.mockImplementation(async (_path, method) => {
-    if (method === "PUT") throw new RequestError("Plan changed", 409);
+    if (method === "PUT")
+      throw new RequestError("Plan changed", 409, {
+        code: "cooking_plan_changed",
+      });
     return ++reads === 1 ? plan : remote;
   });
   const user = userEvent.setup();
@@ -369,7 +376,10 @@ test("stale grocery edits require an explicit comparison before a new save", asy
   let saves = 0;
   request.mockImplementation(async (_path, method) => {
     if (method === "PUT") {
-      if (++saves === 1) throw new RequestError("Draft changed", 409);
+      if (++saves === 1)
+        throw new RequestError("Draft changed", 409, {
+          code: "grocery_list_changed",
+        });
       return { ...draft, version: 3 };
     }
     return {

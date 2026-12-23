@@ -3,7 +3,15 @@ import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import { RequestError } from "./api";
 import { inTurn, lost, refuse, sent, serve } from "./fakeServer";
-import { SignOutContext, usePanelRequest } from "./usePanelRequest";
+import refusalsPy from "../../../backend/platform_app/refusals.py?raw";
+import stalePy from "../../../backend/platform_app/stale.py?raw";
+import {
+  OTHER_CODES,
+  SignOutContext,
+  STALE_CODES,
+  usePanelRequest,
+  whyRefused,
+} from "./usePanelRequest";
 
 function panel() {
   const signOut = vi.fn();
@@ -189,4 +197,50 @@ it("reports no save after a refusal or a changed sign-in", async () => {
   wait.resolve({});
   await answer;
   expect(onSaved).not.toHaveBeenCalled();
+});
+
+it("knows every code the server sends", () => {
+  const codes = (source: string, start: RegExp) =>
+    [
+      ...source
+        .split(start)[1]
+        .split(/^[\]}]/m)[0]
+        .matchAll(/"(\w+)"/g),
+    ].map((match) => match[1]);
+  const listed = /^Code = Literal\[/m;
+  expect([...STALE_CODES].sort()).toEqual(codes(stalePy, listed).sort());
+  expect([...OTHER_CODES].sort()).toEqual(
+    [
+      ...codes(refusalsPy, listed),
+      ...codes(refusalsPy, /^STATUS_CODES = \{/m),
+      "request_failed",
+    ].sort(),
+  );
+});
+
+it("tells a stale edit from any other refusal", async () => {
+  serve({
+    "GET /stale": refuse(409, {
+      code: "recipe_changed",
+      message: "This recipe changed.",
+      current_revision: "w",
+    }),
+    "GET /blocked": refuse(409, "Count this stock first"),
+    "GET /lost": lost,
+  });
+  const { result } = panel();
+  const why = (path: string) =>
+    result.current.read(path).then(() => null, whyRefused);
+  expect(await why("/stale")).toEqual({
+    code: "recipe_changed",
+    message: "This recipe changed.",
+    current_revision: "w",
+    stale: true,
+  });
+  expect(await why("/blocked")).toMatchObject({
+    code: "blocked",
+    message: "Count this stock first",
+    stale: false,
+  });
+  expect(await why("/lost")).toBeNull();
 });

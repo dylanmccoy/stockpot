@@ -266,6 +266,7 @@ test("a draft saved elsewhere lets the cook keep their edits", async () => {
     "PATCH /engineering-conversions/c": (body) => {
       if (!patched++)
         return refuse(409, {
+          code: "engineering_conversion_changed",
           message: "x",
           version: 2,
         });
@@ -1153,4 +1154,35 @@ test("a closed review is listed and read only", async () => {
   expect(
     screen.queryByRole("group", { name: "Engineering actions" }),
   ).not.toBeInTheDocument();
+});
+
+test("a comparison that went out of date has to be made again", async () => {
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [stale],
+    }),
+    "GET /engineering-conversions/c": () => stale,
+    "POST /engineering-conversions/c/transfer/preview": () => comparison,
+    "POST /engineering-conversions/c/transfer": () => {
+      return refuse(409, {
+        code: "preview_changed",
+        message: "The comparison changed. Compare the versions again.",
+      });
+    },
+  });
+  const user = userEvent.setup();
+  show();
+  await user.click(
+    await screen.findByRole("button", { name: "Compare with latest revision" }),
+  );
+  await screen.findByRole("region", { name: "Pinned source" });
+  await user.click(
+    screen.getByRole("button", { name: "Transfer to a new draft" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The comparison changed. Compare the versions again.",
+  );
+  expect(
+    screen.getByRole("button", { name: "Compare again" }),
+  ).toBeInTheDocument();
 });

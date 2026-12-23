@@ -160,7 +160,7 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
       throw new RequestError(
         "This meal changed. Review the saved version.",
         409,
-        { version: existing.version },
+        { code: "meal_changed", version: existing.version },
       );
     if (
       plan.dishes.some(

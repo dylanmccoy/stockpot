@@ -3,6 +3,7 @@
  * sent for whether or not anyone is looking. Tab storage is only a copy, read once after a reload.
  */
 import { request, RequestError, SessionChangedError } from "./api";
+import { whyRefused } from "./usePanelRequest";
 import {
   readPrivateDraft,
   removePrivateDraft,
@@ -271,10 +272,7 @@ export async function save(key: string, asCopy: boolean) {
     await deliver(key);
   } catch (e) {
     patch(key, { problem: e instanceof Error ? e.message : "Request failed" });
-    const moved =
-      e instanceof RequestError &&
-      e.status === 409 &&
-      (e.detail as { version?: number } | undefined)?.version;
+    const moved = whyRefused(e)?.code === "meal_changed";
     const base = find(key)?.base;
     if (moved && base)
       patch(key, { newer: await request<StoredMeal>("/meals/" + base.id) });

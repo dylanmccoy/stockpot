@@ -224,6 +224,7 @@ test("a stale save keeps the arrangement and offers both versions", async () => 
   await user.click(button("Move branch Whisk dry up"));
   state.saveFailures.push(
     new RequestError("Layout changed", 409, {
+      code: "layout_changed",
       message: "Layout changed",
       version: 2,
     }),
@@ -248,7 +249,10 @@ test("loading the saved layout after a conflict discards the arrangement", async
   const { user } = await open();
   await user.click(button("Move branch Whisk dry up"));
   state.saveFailures.push(
-    new RequestError("Layout changed", 409, { message: "Layout changed" }),
+    new RequestError("Layout changed", 409, {
+      code: "layout_changed",
+      message: "Layout changed",
+    }),
   );
   state.layout = stored({
     version: 1,
@@ -457,7 +461,10 @@ test("a conflicting reset keeps the unsaved arrangement", async () => {
   const { user } = await open();
   await user.click(button("Move branch Whisk dry up"));
   state.saveFailures.push(
-    new RequestError("Layout changed", 409, { message: "Layout changed" }),
+    new RequestError("Layout changed", 409, {
+      code: "layout_changed",
+      message: "Layout changed",
+    }),
   );
   state.layout = stored({
     version: 1,
@@ -474,7 +481,10 @@ test("a saved layout that cannot reload after a conflict keeps the arrangement",
   const { user } = await open();
   await user.click(button("Move branch Whisk dry up"));
   state.saveFailures.push(
-    new RequestError("Layout changed", 409, { message: "Layout changed" }),
+    new RequestError("Layout changed", 409, {
+      code: "layout_changed",
+      message: "Layout changed",
+    }),
   );
   state.layout = stored({
     version: 1,

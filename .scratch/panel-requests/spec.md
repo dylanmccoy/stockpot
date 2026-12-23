@@ -31,6 +31,7 @@ const { read, write, run, busy, error, setError } = usePanelRequest();
 - The server refuses fields it does not know. For a write that takes no key, such as cancelling a check, pass `operation_id: undefined`.
 - `write(path, method, body, onSaved)` calls `onSaved` when the server confirms the save, even if the panel has closed. The cooking plan and grocery panels use it to drop the draft kept in the tab. Kitchen settings use it to send a choice made during the save. Added in PR 5.
 - `run(action)` takes the submit lock, sets `busy`, and shows the error text if the action throws.
+- `whyRefused(e)` turns a caught error into its cause: a typed `code`, the `message`, `stale` and the values sent with it. It returns `null` when the server gave no answer. Added 2026-12-23.
 - `setError` shows an error from a read outside `run`, such as the first load or browsing where the latest choice wins. Added in PR 2.
 - It replaces `useGuardedRequest`, `useWrite`, `useMeasurementSession`, `useFailure` and `sessionGuard`.
 
@@ -68,8 +69,13 @@ private drafts or “recipe moved” handling.
 
 **Refusals**
 
-- The panel decides what a 409 means. It catches the error inside its action, then rethrows it.
-- CookPlan, Food and Span each read a 409 differently on purpose.
+- The panel decides what to do about a refusal. It catches the error inside its action, reads the cause with `whyRefused`, then rethrows it.
+- Check `code` or `stale`. Never test a bare 409, cast `detail` or match the text of `message`.
+- Only a `stale` refusal means the edit is out of date, so only it may lock a save until the cook compares or reloads. An archived recipe is not stale. Any other refusal shows the server's reason and keeps the panel usable.
+- A record closed or approved on another device is not stale either. ImageReview, Food and Span say so, and offer the approved text or the latest recipe.
+- After any other cause a panel may quietly fetch again what it shows.
+- CookPlan, Food and Span each act on a refusal differently on purpose.
+- The code lists live in `usePanelRequest.ts`. A test compares them with `stale.py` and `refusals.py` on the server.
 
 **“Send again” in Evaluation**
 

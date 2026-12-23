@@ -245,7 +245,11 @@ test.each(["Keep my edits against latest list", "Use latest list"])(
       ],
     };
     request
-      .mockRejectedValueOnce(new RequestError("Draft changed", 409))
+      .mockRejectedValueOnce(
+        new RequestError("Draft changed", 409, {
+          code: "grocery_list_changed",
+        }),
+      )
       .mockResolvedValueOnce(next);
     renderPanel(<GroceryDraftPanel initial={checked} onClose={vi.fn()} />);
     await user.clear(screen.getByLabelText(/Packages received/));
@@ -461,4 +465,16 @@ test("an ended session signs out", async () => {
     screen.getByRole("button", { name: "Save grocery list" }),
   );
   await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+});
+
+test("a list kept for its received purchases is not shown as changed", async () => {
+  const user = userEvent.setup();
+  request.mockRejectedValueOnce(
+    new RequestError("Keep this grocery list.", 409, { code: "blocked" }),
+  );
+  renderPanel(<GroceryDraftPanel initial={draft} onClose={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Remove grocery list" }));
+  await user.click(screen.getByRole("button", { name: "Confirm remove list" }));
+  await screen.findByText("Keep this grocery list.");
+  expect(screen.queryByText(/Your edits are unsynced/)).toBeNull();
 });

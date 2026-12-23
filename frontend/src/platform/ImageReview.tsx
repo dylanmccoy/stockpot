@@ -12,7 +12,7 @@ import {
   writePrivateDraft,
 } from "./draftStorage";
 import { ImageRefusal, readImageFile, type ImageFile } from "./imageFile";
-import { isFinal, usePanelRequest } from "./usePanelRequest";
+import { isFinal, usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./ImageReview.css";
 
 type Item = {
@@ -336,7 +336,9 @@ export function ImageReview({
         "This image was removed on another device. Your text is still here, so copy what you need.",
       );
     }
-    if (e instanceof RequestError && e.status === 409 && source) {
+    const why = whyRefused(e);
+    // It is also blocked once approved, which another device may have done.
+    if (source && (why?.stale || why?.code === "blocked")) {
       const path = "/image-sources/" + source.id;
       const [latest, transcript] = await Promise.all([
         read<ImageSource>(path),
@@ -555,8 +557,10 @@ export function ImageReview({
           {elsewhere && (
             <div role="group" aria-label="Text changed elsewhere">
               <p>
-                Another device saved this text as version {elsewhere.version}.
-                Your own text is still in the box below.
+                Another device{" "}
+                {source.state === "review" ? "saved" : "approved"} this text as
+                version {elsewhere.version}. Your own text is still in the box
+                below.
               </p>
               <pre>{elsewhere.text || "(empty)"}</pre>
               {source.state === "review" && (
