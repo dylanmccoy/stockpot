@@ -4,6 +4,7 @@
 cook is recorded, when `take` reads the live balances and deducts. A saved review outlives a
 release, so only this module knows how a source is stored, and it must keep reading old ones.
 """
+from collections import defaultdict
 from fractions import Fraction
 import re
 from typing import NamedTuple
@@ -77,13 +78,23 @@ def quantity(value):
     return n
 
 
-def take(connection, actor, rows, edits, *, operation_id, reason, deduct=True):
+def recordable(*amounts):
+    """Whether a stock record can hold these exact amounts."""
+    try:
+        return all(quantity(amount) is not None for amount in amounts)
+    except HTTPException:
+        return False
+
+
+def take(connection, actor, rows, edits, *, operation_id, reason, deduct=True, held=None):
     """Deduct reviewed `rows` from live stock and return one effect per row, in the order used.
 
     Runs in the caller's transaction, so an error undoes every deduction. Takes no more than a
     balance holds, and no estimate the household or this cook has not approved. `deduct=False`
-    records what was cooked and leaves stock alone.
+    records what was cooked and leaves stock alone. `held` is what a plan keeps in each balance for its
+    linked uses beyond their portions. Only a prepared portion can use that.
     """
+    held = _held_now(connection, actor, held)
     by_requirement = {edit.requirement_id: edit for edit in edits}
     if len(by_requirement) != len(edits) or set(by_requirement) - {row["requirement_id"] for row in rows}:
         raise HTTPException(422, "Unknown or repeated requirement")
@@ -103,8 +114,17 @@ def take(connection, actor, rows, edits, *, operation_id, reason, deduct=True):
         approved = trust or bool(edit and edit.accept_estimate)
         effect["reason"] = _untouched(connection, actor, row, edit, requested, approved, deduct)
         if not effect["reason"]:
-            _deduct(connection, actor, row, effect, requested, approved, operation_id, reason)
+            _deduct(connection, actor, row, effect, requested, approved, operation_id, reason, held)
     return effects
+
+
+def _held_now(connection, actor, held):
+    """The held amounts by the balance that each one is in now. Two foods can be one since the review."""
+    redirects = food_redirects.saved(connection, actor["household_id"]) if held else {}
+    found = defaultdict(Fraction)
+    for key, amount in (held or {}).items():
+        found[key._replace(food_id=food_redirects.resolve(redirects, key.food_id))] += amount
+    return found
 
 
 def _untouched(connection, actor, row, edit, requested, approved, deduct):
@@ -123,7 +143,7 @@ def _untouched(connection, actor, row, edit, requested, approved, deduct):
     return ""
 
 
-def _deduct(connection, actor, row, effect, requested, approved, operation_id, reason):
+def _deduct(connection, actor, row, effect, requested, approved, operation_id, reason, held):
     """Take `requested` from the line's sources in turn, as far as today's balances allow."""
     remaining, unapproved = requested, False
     # A review keeps the food it was made with, which can stand for another one by now.
@@ -139,7 +159,9 @@ def _deduct(connection, actor, row, effect, requested, approved, operation_id, r
         if balance["estimated"] and not approved:
             unapproved = True
             continue
-        amount = min(Fraction(balance["value"]), remaining / factor)
+        place = key._replace(food_id=wanted)
+        kept = Fraction() if row.get("prepared") else held[place]
+        amount = min(Fraction(balance["value"]) - kept, remaining / factor)
         if amount <= 0:
             continue
         changed, entries = stock.write(connection, actor, stock.Change(
@@ -151,6 +173,9 @@ def _deduct(connection, actor, row, effect, requested, approved, operation_id, r
                                "estimated": changed["estimated"], "conversion": source.get("conversion"),
                                "factor": source["factor"]} for entry in entries]
         remaining -= amount * factor
+        if row.get("prepared"):
+            # Using more than planned uses what was held for it.
+            held[place] = max(Fraction(), held[place] - max(Fraction(), amount - Fraction(row["requested"]) / factor))
         if not remaining:
             break
     effect["actual"] = str(requested - remaining)
