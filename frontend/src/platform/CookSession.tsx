@@ -2,73 +2,43 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Line } from "./api";
 import { CookingPart } from "./CookingPart";
-import {
-  partsOf,
-  startedAt,
-  type Checked,
-  type CheckKind,
-  type Progress,
-  type StoredCookSession,
-} from "./cookSessionApi";
-import { usePanelRequest, whyRefused } from "./usePanelRequest";
-import { useRecoverableDraft } from "./useRecoverableDraft";
+import { keyOf, partsOf, startedAt, type CheckKind } from "./cookSessionApi";
+import { CookTimers } from "./CookTimers";
+import { useCookSession } from "./useCookSession";
+import { usePanelRequest } from "./usePanelRequest";
+import { useWakeLock } from "./useWakeLock";
 import "./CookSession.css";
 
-/** The checks this device wants to change, by line. */
-type Changes = Record<string, boolean>;
-
-const keyOf = (scope: string, kind: CheckKind, line: string) =>
-  JSON.stringify([scope, kind, line]);
-const keysOf = (checks: Checked[]) =>
-  new Set(checks.map((c) => keyOf(c.scope_id, c.kind, c.line_id)));
 const controlId = (key: string) => "cook-check-" + encodeURIComponent(key);
+
+const WAKE_TEXT = {
+  off: "",
+  asking: "Asking to keep the screen awake…",
+  held: "The screen is staying awake.",
+  denied:
+    "The screen could not be kept awake. It may sleep while you cook. Timers go on.",
+  lost: "The device let the screen sleep again. Timers go on. Press the button to ask once more.",
+};
 
 /** One cook session, cooked from what was pinned at Start. Each check is saved as it is made. */
 export function CookSession({
   id,
+  keepAwake,
+  onKeepAwake,
   onList,
   onClose,
 }: {
   id: string;
+  /** Whether cooking in this tab keeps the screen awake. False after a denial or a loss. */
+  keepAwake: boolean;
+  onKeepAwake: (keep: boolean) => void;
   onList: () => void;
   onClose: () => void;
 }) {
-  const url = "/cook-sessions/" + encodeURIComponent(id);
-  const { read, write, run, busy, error } = usePanelRequest();
-  // Apart from `run`, so a line can be checked while an earlier check is on its way.
-  const saver = usePanelRequest();
-  const draft = useRecoverableDraft<StoredCookSession, Changes>({
-    scope: () => "cook-session:" + id,
-    revision: (saved) => String(saved.version),
-    value: () => ({}),
-    prepare: (changes) => changes,
-    adopt: (changes, sent) =>
-      Object.fromEntries(
-        Object.entries(changes).filter(([key, want]) => sent[key] !== want),
-      ),
-    merge: (changes) => changes,
-    send: async ({ id: operation_id, revision, value }, saved) => {
-      const progress = await saver.write<Progress>(url, "PATCH", {
-        operation_id,
-        version: Number(revision),
-        checks: Object.entries(value).map(([key, checked]) => {
-          const [scope_id, kind, line_id] = JSON.parse(key) as string[];
-          return { scope_id, kind, line_id, checked };
-        }),
-      });
-      return progress && { ...saved, ...progress };
-    },
-  });
-  const { record, latest } = draft;
-  const changes = draft.value ?? {};
-  // What the server has, which is newer than the edits after a conflict.
-  const shown = latest ?? record;
-  const saved = keysOf(shown?.checks ?? []);
-  // An unconfirmed save may have arrived, so even a line set back is not settled.
-  const pending = Object.keys(changes).filter(
-    (key) => draft.unconfirmed || saved.has(key) !== changes[key],
-  );
-  const [message, setMessage] = useState("");
+  const cook = useCookSession(id);
+  const { session: shown, checks, busy, error, message } = cook;
+  const { saved, changes, pending, conflict } = checks;
+  const guidance = usePanelRequest();
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [engineering, setEngineering] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -82,112 +52,26 @@ export function CookSession({
   // The line to focus once it can be checked again.
   const refocus = useRef("");
   useEffect(() => {
-    if (!refocus.current || latest) return;
+    if (!refocus.current || conflict) return;
     window.document.getElementById(controlId(refocus.current))?.focus();
     refocus.current = "";
   });
 
-  /** What the server says about a refused change. Anything else is shown as it is. */
-  async function settle(e: unknown, session: StoredCookSession) {
-    const why = whyRefused(e);
-    if (why?.code === "cook_session_changed") {
-      draft.review({
-        ...session,
-        version: why.version!,
-        checks: why.checks ?? [],
-      });
-      return why.code;
-    }
-    if (why?.code !== "already_closed") throw e;
-    draft.start({ ...session, state: "abandoned" });
-    setMessage(
-      "This cook session was already abandoned. Your last change was not saved.",
-    );
-    const now = await read<StoredCookSession>(url);
-    if (now) draft.start(now);
-    return why.code;
-  }
-  const load = () =>
-    run(async () => {
-      const found = await read<StoredCookSession>(url);
-      if (!found) return;
-      if (found.state !== "active") draft.start(found);
-      // Only this tab's own check came between, so there is nothing to compare.
-      else if (await draft.open(found)) draft.keep();
-    });
+  const active = shown?.state === "active";
+  const wake = useWakeLock();
+  const { status, request, withdraw } = wake;
   useEffect(() => {
-    void load();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Another device already made the same change, so there is nothing to choose.
-  const settled = !!latest && !pending.length;
+    if (!active) return;
+    if (keepAwake) request();
+    return withdraw;
+    // Only opening it asks. Afterwards the button decides.
+  }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (settled) draft.start(latest!);
-  }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /** Sends every check made here, and returns the cook session they leave. */
-  async function flush() {
-    for (;;) {
-      const outcome = await draft.save();
-      if (!outcome?.edited) return outcome?.saved ?? null;
-      // A line checked while another was on its way is sent straight after it.
-      draft.keep();
-    }
-  }
-  const save = () =>
-    saver.run(async () => {
-      setMessage("");
-      try {
-        await flush();
-      } catch (e) {
-        await settle(e, record!);
-      }
-    });
-  function check(key: string, checked: boolean) {
-    const next = { ...changes, [key]: checked };
-    // Undone before anything was sent.
-    if (!draft.unconfirmed && saved.has(key) === checked) delete next[key];
-    draft.change(next);
-    if (draft.unconfirmed || Object.keys(next).length) void save();
-  }
-  function apply() {
-    refocus.current = pending[0];
-    draft.keep();
-    void save();
-  }
-  const abandon = () =>
-    run(async () => {
-      setMessage("");
-      try {
-        // A check with no answer may have been saved, which moves the version.
-        const session = draft.unconfirmed && !latest ? await flush() : shown;
-        if (!session) return;
-        const closed = await write<Progress>(url + "/abandon", "POST", {
-          version: session.version,
-        });
-        if (!closed) return;
-        draft.start({ ...session, ...closed });
-        setMessage("Cook session abandoned. Nothing was taken from stock.");
-      } catch (e) {
-        if ((await settle(e, shown!)) === "cook_session_changed")
-          setMessage(
-            "Another device changed the checks, so it was not abandoned. Abandon it again if you still want to.",
-          );
-      }
-      setConfirming(false);
-      heading.current?.focus();
-    });
-  const refresh = () =>
-    run(async () => {
-      setMessage("");
-      const now = await read<StoredCookSession>(url);
-      if (!now) return;
-      draft.start(now);
-      setMessage("Progress is up to date.");
-    });
+    if (status === "denied" || status === "lost") onKeepAwake(false);
+  }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const parts = shown ? partsOf(shown) : [];
   const part = parts.find((p) => p.scope.scope_id === scopeId) ?? parts[0];
-  const active = shown?.state === "active";
   const title =
     shown?.snapshot.meal?.name ??
     shown?.snapshot.dishes.map((dish) => dish.title).join(", ");
@@ -225,9 +109,12 @@ export function CookSession({
         Back to recipes
       </button>
       {error && <p role="alert">{error}</p>}
+      {cook.behind && (
+        <p role="alert">The progress shown may be out of date. {cook.behind}</p>
+      )}
       {!shown && busy && <p role="status">Loading the cook session…</p>}
       {!shown && !busy && (
-        <button type="button" onClick={() => void load()}>
+        <button type="button" onClick={() => void cook.load()}>
           Load it again
         </button>
       )}
@@ -244,7 +131,63 @@ export function CookSession({
               can no longer change.
             </p>
           )}
-          {!!latest && !!pending.length && (
+          {active && (
+            <div role="group" aria-label="While cooking">
+              {shown.paused_at && (
+                <p className="cook-flag">
+                  <strong>Cooking is paused</strong> since{" "}
+                  {startedAt(shown.paused_at)}. Timers keep running.
+                </p>
+              )}
+              <button
+                type="button"
+                aria-disabled={guidance.busy}
+                onClick={() =>
+                  void guidance.run(
+                    async () => void (await cook.setPaused(!shown.paused_at)),
+                  )
+                }
+              >
+                {shown.paused_at ? "Resume cooking" : "Pause cooking"}
+              </button>
+              {guidance.busy && <p role="status">Sending…</p>}
+              {guidance.error && (
+                <p role="alert">
+                  Not confirmed. {guidance.error} Press the button again.
+                </p>
+              )}
+              <button
+                type="button"
+                aria-pressed={wake.requested}
+                disabled={!wake.supported}
+                onClick={() => {
+                  onKeepAwake(!wake.requested);
+                  if (wake.requested) withdraw();
+                  else request();
+                }}
+              >
+                Keep screen awake
+              </button>
+              {!wake.supported && (
+                <p>
+                  This browser cannot keep the screen awake. Timers go on
+                  without it.
+                </p>
+              )}
+              <p role="status">{WAKE_TEXT[status]}</p>
+            </div>
+          )}
+          {active && (
+            <CookTimers
+              timers={shown.timers}
+              offset={cook.offset}
+              parts={parts}
+              change={cook.changeTimer}
+              start={cook.startTimer}
+              forget={cook.forgetStart}
+            />
+          )}
+          {conflict && (
             <section aria-label="Changed on another device">
               <p role="alert">
                 Another device changed this cook session. Its current checks are
@@ -255,14 +198,21 @@ export function CookSession({
                   <li key={key}>{describe(key)}</li>
                 ))}
               </ul>
-              <button type="button" disabled={busy} onClick={apply}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  refocus.current = pending[0];
+                  checks.apply();
+                }}
+              >
                 Apply my changes again
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
-                  draft.start(latest);
+                  checks.drop();
                   heading.current?.focus();
                 }}
               >
@@ -270,22 +220,22 @@ export function CookSession({
               </button>
             </section>
           )}
-          {!latest && !!pending.length && (
+          {!conflict && !!pending.length && (
             <div className="cook-pending">
-              {saver.busy ? (
+              {checks.saving ? (
                 <p role="status">Saving…</p>
               ) : (
                 <>
                   <p role="alert">
                     Not saved yet: {pending.map(describe).join("; ")}.{" "}
-                    {saver.error}
+                    {checks.error}
                   </p>
-                  <button type="button" onClick={() => void save()}>
+                  <button type="button" onClick={checks.save}>
                     Save checks again
                   </button>
                 </>
               )}
-              {!draft.stored && (
+              {!checks.stored && (
                 <p>This tab cannot keep a copy if you leave before it saves.</p>
               )}
             </div>
@@ -337,7 +287,7 @@ export function CookSession({
                 const key = keyOf(part.scope.scope_id, kind, line.id!);
                 const waiting = pending.includes(key);
                 const checked =
-                  waiting && !latest ? changes[key] : saved.has(key);
+                  waiting && !conflict ? changes[key] : saved.has(key);
                 if (!active)
                   return (
                     <span>
@@ -351,8 +301,8 @@ export function CookSession({
                       id={controlId(key)}
                       type="checkbox"
                       checked={checked}
-                      disabled={busy || !!latest}
-                      onChange={(e) => check(key, e.target.checked)}
+                      disabled={busy || conflict}
+                      onChange={(e) => checks.check(key, e.target.checked)}
                     />
                     <span>
                       <span className="visually-hidden">
@@ -361,7 +311,7 @@ export function CookSession({
                       </span>
                       {line.text}
                       {waiting &&
-                        (latest
+                        (conflict
                           ? ` · Your change is not saved: ${changes[key] ? "check" : "uncheck"}`
                           : " · Not saved yet")}
                     </span>
@@ -374,8 +324,8 @@ export function CookSession({
             <>
               <button
                 type="button"
-                disabled={busy || saver.busy || !!pending.length}
-                onClick={() => void refresh()}
+                disabled={busy || checks.saving || !!pending.length}
+                onClick={() => void cook.refresh()}
               >
                 Refresh progress
               </button>
@@ -392,8 +342,13 @@ export function CookSession({
                   </p>
                   <button
                     type="button"
-                    disabled={busy || saver.busy}
-                    onClick={() => void abandon()}
+                    disabled={busy || checks.saving}
+                    onClick={() =>
+                      void cook.abandon(() => {
+                        setConfirming(false);
+                        heading.current?.focus();
+                      })
+                    }
                   >
                     Confirm abandon
                   </button>

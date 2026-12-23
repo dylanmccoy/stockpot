@@ -12,6 +12,10 @@ import {
 export type CheckKind = "ingredient" | "step";
 /** One checked line of one dish or batch. Every other line is unchecked. */
 export type Checked = { scope_id: string; kind: CheckKind; line_id: string };
+export const keyOf = (scope: string, kind: CheckKind, line: string) =>
+  JSON.stringify([scope, kind, line]);
+export const keysOf = (checks: Checked[]) =>
+  new Set(checks.map((c) => keyOf(c.scope_id, c.kind, c.line_id)));
 export type CookSessionSummary = {
   id: string;
   version: number;
@@ -20,12 +24,32 @@ export type CookSessionSummary = {
   meal_name: string | null;
   dish_titles: string[];
 };
-/** What starting, checking and abandoning return. */
+/** One action of one dish or batch. */
+export type ScopedAction = { scope_id: string; action_id: string };
+/** A timer that has not ended. It has a deadline while it runs and the seconds left while paused. */
+export type Timer = {
+  id: string;
+  label: string;
+  action: ScopedAction | null;
+  duration_seconds: number;
+  state: "running" | "paused";
+  deadline_at: string | null;
+  remaining_seconds: number | null;
+};
+export type TimerStatus =
+  Timer["state"] | "overdue" | "cancelled" | "acknowledged";
+/** What every write returns. It never tells the time, because a retry gets an old reply. */
 export type Progress = {
   id: string;
+  /** Every write raises it. */
   version: number;
   state: "active" | "abandoned";
   checks: Checked[];
+  /** The version that last changed a check. */
+  checks_version: number;
+  /** When guidance was paused, or null while it goes on. */
+  paused_at: string | null;
+  timers: Timer[];
 };
 export type PlannedRequirement = {
   id: string;
@@ -65,6 +89,8 @@ export type Scope = {
 export type StoredCookSession = Progress & {
   started_at: string;
   started_by: string;
+  /** The server's clock when it was read. */
+  read_at: string;
   /** Copied from the reviewed plan when cooking started. Never read the current recipe. */
   snapshot: {
     meal: { id: string; version: number; name: string } | null;

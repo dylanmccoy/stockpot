@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { CookSession } from "./CookSession";
 import { CookSessionList } from "./CookSessionList";
-import type { Checked } from "./cookSessionApi";
+import type { Checked, Progress, Timer } from "./cookSessionApi";
 import { clearPrivateDrafts } from "./draftStorage";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 
@@ -87,10 +87,17 @@ const scope = (scope_id: string, title = "Mash", over: object = {}) => ({
   title,
   ...over,
 });
-const session = (over: object = {}, snapshot: object = {}) => ({
+const session = (
+  over: Partial<Progress> & { read_at?: string } = {},
+  snapshot: object = {},
+) => ({
   id: "k",
   version: 1,
+  checks_version: over.version ?? 1,
   state: "active",
+  paused_at: null,
+  timers: [] as Timer[],
+  read_at: new Date().toISOString(),
   started_at: "2026-12-23T10:00:00+00:00",
   started_by: "alice",
   checks: [] as Checked[],
@@ -109,18 +116,24 @@ const step = (line_id: string, scope_id = "one"): Checked => ({
   kind: "step",
   line_id,
 });
+/** What a saved check returns. */
 const progress = (version: number, ...checks: Checked[]) => ({
   id: "k",
   version,
   state: "active",
   checks,
+  checks_version: version,
+  paused_at: null,
+  timers: [] as Timer[],
 });
+/** A refusal after someone changed the checks, or what `over` says. */
 const changed = (version: number, ...checks: Checked[]) =>
+  moved(progress(version, ...checks));
+const moved = ({ id, state, ...now }: ReturnType<typeof progress> | Progress) =>
   refuse(409, {
     code: "cook_session_changed",
-    message: "Moved",
-    version,
-    checks,
+    message: "Moved " + id + state,
+    ...now,
   });
 
 const READ = "GET /cook-sessions/k";
@@ -133,9 +146,14 @@ const box = (name: string) =>
 
 async function open(routes: Record<string, unknown>) {
   const calls = serve({ [READ]: session(), ...routes });
-  const props = { onList: vi.fn(), onClose: vi.fn() };
+  const props = {
+    keepAwake: true,
+    onKeepAwake: vi.fn(),
+    onList: vi.fn(),
+    onClose: vi.fn(),
+  };
   const view = renderPanel(<CookSession id="k" {...props} />);
-  await screen.findByRole("heading", { level: 3 });
+  await screen.findByText(/^Started /);
   return { calls, props, user: userEvent.setup(), ...view };
 }
 
@@ -191,7 +209,7 @@ test("lines checked while one is on its way are sent after it, against its versi
 });
 
 test("an unsaved check survives a reload and is sent only when applied", async () => {
-  const { calls, user, unmount } = await open({
+  const { calls, user, unmount, props } = await open({
     [CHECK]: inTurn(
       changed(2, step("s1", "two")),
       progress(4, step("s1"), step("s1", "two")),
@@ -213,7 +231,7 @@ test("an unsaved check survives a reload and is sent only when applied", async (
     [READ]: session({ version: 3, checks: [step("s1", "two")] }),
     [CHECK]: progress(4, step("s1"), step("s1", "two")),
   });
-  renderPanel(<CookSession id="k" onList={vi.fn()} onClose={vi.fn()} />);
+  renderPanel(<CookSession id="k" {...props} />);
   expect(await conflict()).toHaveTextContent("Check “Melt it” in Dish 1: Mash");
   expect(sent(calls, CHECK)).toHaveLength(1);
   expect(sent(reads, CHECK)).toEqual([]);
@@ -290,7 +308,7 @@ test("signing out clears an unsaved check from the tab", async () => {
 
 test("a late reply reaches no other account or cook session", async () => {
   let answer!: (reply: object) => void;
-  const { user, unmount } = await open({
+  const { user, unmount, props } = await open({
     [CHECK]: () => new Promise((resolve) => (answer = resolve)),
   });
   await user.click(box(melt));
@@ -299,8 +317,8 @@ test("a late reply reaches no other account or cook session", async () => {
   expect(box(rest)).not.toBeChecked();
   unmount();
   serve({ "GET /cook-sessions/other": session({ id: "other" }) });
-  renderPanel(<CookSession id="other" onList={vi.fn()} onClose={vi.fn()} />);
-  await screen.findByRole("heading", { level: 3 });
+  renderPanel(<CookSession id="other" {...props} />);
+  await screen.findByText(/^Started /);
   expect(box(melt)).not.toBeChecked();
 });
 
@@ -445,7 +463,7 @@ test("batches of one recipe are told apart, and an unlinked use has no method", 
   const names = parts.getAllByRole("button").map((b) => b.textContent);
   expect(new Set(names).size).toBe(3);
   await user.click(parts.getAllByRole("button")[2]);
-  expect(screen.getByRole("heading", { level: 3 }).textContent).toMatch(
+  expect(screen.getAllByRole("heading", { level: 3 })[1].textContent).toMatch(
     /^Sauce batch for .* in Dish 1: Pasta$/,
   );
   expect(
