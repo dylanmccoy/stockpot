@@ -14,6 +14,7 @@ import {
   serve,
   type Call,
 } from "./fakeServer";
+import joins from "../../../backend/tests/fixtures/reading_joins.json";
 import { assemble, type Decisions, type Span } from "./pageReading";
 import { rowsAround } from "./StoredPicture";
 
@@ -892,6 +893,16 @@ test("an approved image keeps its reading without controls", async () => {
   expect(screen.queryByRole("radio")).toBeNull();
   for (const name of ["Read this page", "Accept this reading"])
     expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+test.each(joins.cases)("the parts join as $text", ({ parts, text }) => {
+  const spans = parts.map((part, i) =>
+    span("s" + i, 1, [0, 0, 1, 1], "text", part),
+  );
+  const keep = Object.fromEntries(
+    spans.map(({ id }) => [id, { action: "keep" as const }]),
+  );
+  expect(assemble(spans, keep)).toBe(text);
 });
 
 test("the replacement text matches the server’s worked page", () => {

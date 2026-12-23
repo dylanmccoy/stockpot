@@ -133,6 +133,19 @@ def read(answer):
 
 # --- The accepted text --------------------------------------------------------
 
+# Punctuation that starts a part and belongs to the word before it. Only a space or the end may follow.
+_CLOSING = re.compile(r"[,.;:!?)]+(?: |\Z)")
+
+
+def _join(parts):
+    """One line from its parts. A mark joins a word. After a number it stays apart, so "1" and ". 5" stay two."""
+    line = parts[0]
+    for part in parts[1:]:
+        joins = _CLOSING.match(part) and not unicodedata.category(line[-1]).startswith("N")
+        line += part if joins else " " + part
+    return line
+
+
 def assemble(spans, decisions):
     """The text of a decided page. `decisions` maps a span ID to its action and text."""
     lines = {}
@@ -141,7 +154,7 @@ def assemble(spans, decisions):
         written = {"keep": span["reading"], "correct": text, "unreadable": UNREADABLE, "leave_out": None}[action]
         if written:
             lines.setdefault(span["line"], []).append(written)
-    return "\n".join(" ".join(lines[line]) for line in sorted(lines))
+    return "\n".join(_join(lines[line]) for line in sorted(lines))
 
 
 # --- For the replay score -----------------------------------------------------

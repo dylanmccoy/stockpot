@@ -1,0 +1,58 @@
+{
+  "about": "The parts of one line and the text they make. The server saves it and the screen previews it, so test_platform_e03b2.py and RecognitionPanel.test.tsx both run every case.",
+  "cases": [
+    {
+      "parts": ["Boil for", "35 minutes", ", then drain."],
+      "text": "Boil for 35 minutes, then drain."
+    },
+    { "parts": ["Bake", "35 minutes", "."], "text": "Bake 35 minutes." },
+    {
+      "parts": ["Rest", "1 hour", "; keep warm"],
+      "text": "Rest 1 hour; keep warm"
+    },
+    {
+      "parts": ["For the sauce", ": melt", "half of the", "butter"],
+      "text": "For the sauce: melt half of the butter"
+    },
+    { "parts": ["Add", "the rest", "!"], "text": "Add the rest!" },
+    {
+      "parts": ["Serve (about", "2 cups", "), then rest"],
+      "text": "Serve (about 2 cups), then rest"
+    },
+    {
+      "parts": ["Serve (about", "2 cups", ").", "Rest"],
+      "text": "Serve (about 2 cups). Rest"
+    },
+    {
+      "parts": ["Heat to", "180°C", ", then bake"],
+      "text": "Heat to 180°C, then bake"
+    },
+    {
+      "parts": ["Add", "[unreadable]", ", then stir"],
+      "text": "Add [unreadable], then stir"
+    },
+    { "parts": ["1 tsp", ". salt"], "text": "1 tsp. salt" },
+    { "parts": [", then drain", "."], "text": ", then drain." },
+
+    { "parts": ["Add", ".5", "cup milk"], "text": "Add .5 cup milk" },
+    { "parts": ["Add", ",5", "l milk"], "text": "Add ,5 l milk" },
+    { "parts": ["Add", ".½", "cup"], "text": "Add .½ cup" },
+    { "parts": ["1", ".5 kg", "flour"], "text": "1 .5 kg flour" },
+    { "parts": ["1", ". 5 kg", "flour"], "text": "1 . 5 kg flour" },
+    { "parts": ["1", ", 5 kg", "flour"], "text": "1 , 5 kg flour" },
+    { "parts": ["1", ".", "5 kg", "flour"], "text": "1 . 5 kg flour" },
+    { "parts": ["1 to 2", ". cups", "flour"], "text": "1 to 2 . cups flour" },
+    { "parts": ["½", ". cup", "milk"], "text": "½ . cup milk" },
+    { "parts": ["1", "1/2 cups", "sugar"], "text": "1 1/2 cups sugar" },
+    { "parts": ["1", "/2 cup", "sugar"], "text": "1 /2 cup sugar" },
+    { "parts": ["1", "½ cups", "sugar"], "text": "1 ½ cups sugar" },
+    { "parts": ["2", "-3 cups", "flour"], "text": "2 -3 cups flour" },
+    { "parts": ["2", "– 3 cups", "flour"], "text": "2 – 3 cups flour" },
+    { "parts": ["2 to 3", "cups", "flour"], "text": "2 to 3 cups flour" },
+    { "parts": ["1.5", "kg", "flour"], "text": "1.5 kg flour" },
+    { "parts": ["180", "°C"], "text": "180 °C" },
+    { "parts": ["10", "% cream"], "text": "10 % cream" },
+    { "parts": ["1", ":30 hours"], "text": "1 :30 hours" },
+    { "parts": ["Stir", "... then rest"], "text": "Stir... then rest" }
+  ]
+}

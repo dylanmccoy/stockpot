@@ -30,6 +30,7 @@ from tests.test_platform_e03b1 import approve, edit, remove, stored, transcript,
 
 URL = "/api/image-sources"
 CORPUS = Path(__file__).parent / "fixtures/recognition_e03b2.json"
+JOINS = json.loads((Path(__file__).parent / "fixtures/reading_joins.json").read_text(encoding="utf-8"))["cases"]
 IMAGES = "STOCKPOT_PLATFORM_INFERENCE_IMAGES"
 TYPED = "Lemon cake\nIngredients\n1 lemon\nSteps\nMix"
 UNKNOWN = {"decision": "unknown"}
@@ -1042,6 +1043,16 @@ def test_scorer_matches_in_page_order():
     swapped = page(span(region=there, reading="Mix"), span(2, here, reading="½ cup"))
     found = recognition_benchmark.score({"id": "x", "group": "x", "expected": expected, "answer": swapped})
     assert found["span_recall"] == {"correct": 1, "total": 2}
+
+
+@pytest.mark.parametrize("case", JOINS, ids=lambda case: case["text"])
+def test_parts_join_into_one_line(case):
+    spans = [{"id": str(i), "line": 1, "reading": part} for i, part in enumerate(case["parts"])]
+    assert page_reading.assemble(spans, {}) == case["text"]
+    # Joining only moves a mark. Every character, number and choice of words stays.
+    plain = " ".join(case["parts"])
+    assert case["text"].replace(" ", "") == plain.replace(" ", "")
+    assert page_reading.numbers(case["text"]) == page_reading.numbers(plain)
 
 
 @pytest.mark.parametrize("words, value", [
