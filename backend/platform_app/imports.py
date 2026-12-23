@@ -70,7 +70,7 @@ def operation(engine, actor, key, action, data, change):
 
 def valid_key(key):
     if not key or len(key) > 128:
-        raise HTTPException(422, "A valid operation key is required")
+        raise HTTPException(422, "A valid idempotency key is required")
 
 
 def _reply(connection, actor, saved):

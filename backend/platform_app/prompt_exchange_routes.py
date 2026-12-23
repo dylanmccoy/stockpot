@@ -29,7 +29,7 @@ def install(app, authenticate, engine):
         with engine.connect() as connection:
             current = read_recipe(connection, actor, recipe_id)
             if current.get("archived"):
-                raise HTTPException(409, "Restore the archived recipe before previewing an edit prompt")
+                raise HTTPException(409, "Unarchive the recipe before previewing an edit prompt")
         return build_prompt_preview(
             current["document"], current["revision_id"], payload.instructions, payload.purpose)
 

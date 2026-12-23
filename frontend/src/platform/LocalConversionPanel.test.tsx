@@ -407,7 +407,7 @@ test.each([
   "Local AI checks are turned off",
   "The recipe changed. Transfer your corrections to the latest version first.",
   "A request is already running.",
-  "This review has used its 3 retries.",
+  "This draft has used its 3 retries.",
 ])("disabled beside its reason: %s", async (reason) => {
   serve(
     opening({

@@ -1,4 +1,4 @@
-"""Grocery receipts, retry-safe credits, purchase observations and fractional recalibration."""
+"""Received purchases, retry-safe credits, purchase observations and fractional recalibration."""
 import json
 import sqlite3
 import threading
@@ -241,7 +241,7 @@ def test_presence_receipt_sets_available_without_quantity(tmp_path):
         salt = next(f for f in client.get("/api/stock?view=all", headers=auth).json() if f["id"] == "food:salt")
         assert salt["states"] == ["available"]
         assert latest(client, auth, "food:salt", "presence")["after_value"] == "available"
-        assert latest(client, auth, "food:salt", "presence")["reason"].startswith("Grocery receipt")
+        assert latest(client, auth, "food:salt", "presence")["reason"].startswith("Received purchase")
 
 
 def test_purchase_size_and_receipt_leave_recipe_unchanged(tmp_path):
@@ -269,7 +269,7 @@ def test_receipt_history_names_originating_purchase(tmp_path):
         response = receive(client, auth, current, [{"id": line["id"], "packages": 2}])
         assert response.status_code == 200, response.text
         receipt = response.json()["receipt_id"]
-        assert latest(client, auth, "food:flour")["reason"] == "Grocery receipt " + receipt
+        assert latest(client, auth, "food:flour")["reason"] == "Received purchase " + receipt
         entry = line_for(response.json(), "food:flour")["receipts"][-1]
         assert (entry["receipt_id"], entry["stock_change_id"]) == (receipt, latest(client, auth, "food:flour")["id"])
 
@@ -339,7 +339,7 @@ def test_tracking_change_leaves_line_outstanding_while_others_credit(tmp_path):
         response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}, {"id": butter["id"], "packages": 1}])
         assert response.status_code == 200, response.text
         assert response.json()["skipped"] == [{"id": flour["id"], "food": "Wheat flour",
-                                               "reason": "Tracking changed; reload the draft"}]
+                                               "reason": "Tracking changed; reload the grocery list"}]
         assert balance(client, auth, "food:butter") == "250"
         assert latest(client, auth, "food:flour", "g")["after_value"] == "0"
         kept = line_for(response.json(), "food:flour")
@@ -464,7 +464,7 @@ def test_simultaneous_receipts_credit_once(tmp_path):
         assert sorted(results) == [200, 409]
         assert balance(first, auth, "food:flour") == "1000"
         assert len([row for row in first.get("/api/stock/history/food:flour", headers=auth).json()
-                    if row["reason"].startswith("Grocery receipt")]) == 1
+                    if row["reason"].startswith("Received purchase")]) == 1
 
 
 def test_retry_does_not_undo_later_physical_count(tmp_path):

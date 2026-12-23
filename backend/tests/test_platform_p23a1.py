@@ -213,7 +213,7 @@ def test_early_exit_leaves_a_failed_run(platform, monkeypatch):
 
     assert submit(alice, "exit-1").json() == {"run_id": run_id}
     conflict = submit(alice, "exit-1", baseline="library_recipe_scrapers")
-    assert (conflict.status_code, conflict.json()) == (409, {"detail": "Operation key was used for different input"})
+    assert (conflict.status_code, conflict.json()) == (409, {"detail": "Idempotency key was used for different input"})
     assert submit(alice, "exit-2", manifest_id="../manifest.json").status_code == 422
     assert len(children.launches) == 1
 
@@ -338,7 +338,7 @@ def test_retry_returns_the_original_run(platform, monkeypatch):
                    {"manifest_id": "unregistered"}):
         conflict = submit(alice, **change)
         assert (conflict.status_code, conflict.json()) == (
-            409, {"detail": "Operation key was used for different input"})
+            409, {"detail": "Idempotency key was used for different input"})
     # A registry that can no longer be read does not take the saved answer away.
     monkeypatch.setitem(evaluation_runs.MANIFESTS, "p09", evaluation_runs.BACKEND / "missing.json")
     assert submit(alice).json() == original.json()

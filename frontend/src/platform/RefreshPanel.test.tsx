@@ -295,7 +295,7 @@ it("states, reasons and names are text", async () => {
       proposal: null,
       regenerated: {
         ...regenerated,
-        blocked_reason: "The recipe is archived. Restore it first.",
+        blocked_reason: "The recipe is archived. Unarchive it first.",
       },
     },
   });
@@ -304,7 +304,7 @@ it("states, reasons and names are text", async () => {
     await screen.findByRole("button", { name: "Apply regenerated fields" }),
   ).toBeDisabled();
   expect(
-    screen.getByText("The recipe is archived. Restore it first."),
+    screen.getByText("The recipe is archived. Unarchive it first."),
   ).toBeVisible();
   expect(
     screen.getByText("Source and household both changed. Choose one."),

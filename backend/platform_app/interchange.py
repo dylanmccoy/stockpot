@@ -848,7 +848,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
                                 if prior.get(attribute):
                                     choice[attribute] = prior[attribute]
                 except ValueError as exc:
-                    errors.append(_error(f"{field}[{index}].requirements", str(exc), "Keep identities from this occurrence or omit IDs for new entries."))
+                    errors.append(_error(f"{field}[{index}].requirements", str(exc), "Keep identities from this ingredient or omit IDs for new entries."))
             entry = {
                 "id": final_id,
                 "text": item.text,

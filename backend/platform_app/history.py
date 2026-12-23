@@ -237,7 +237,7 @@ def operation(engine, actor, recipe_id, action, payload):
                 recipe_id, restore_revision=payload.revision_id)
         elif action == "fork":
             if current.get("archived"):
-                raise HTTPException(409, "Restore the archived recipe before forking")
+                raise HTTPException(409, "Unarchive the recipe before making a variant")
             target = promote_group_labels(revision(connection, recipe_id, payload.revision_id)["document"])
             target["title"] = payload.title or target["title"][:290] + " (variant)"
             reidentify(target, temp_id=lambda: "temp:" + uid(), graph_id=uid)
@@ -257,15 +257,15 @@ def operation(engine, actor, recipe_id, action, payload):
             if preview.get("dependent_meals"):
                 raise HTTPException(409, "Replace or remove this recipe in its meals before permanent removal")
             if preview.get("dependent_cooks"):
-                raise HTTPException(409, "Cooking records retain this recipe and its revision")
+                raise HTTPException(409, "Cook records retain this recipe and its revision")
             if preview.get("dependent_cook_reviews"):
                 raise HTTPException(409, "Discard dependent cook reviews before permanent removal")
             if preview.get("dependent_cook_plans"):
                 raise HTTPException(409, "Discard dependent cooking plans before permanent removal")
             if preview.get("dependent_grocery_drafts"):
-                raise HTTPException(409, "Remove dependent grocery drafts before permanent removal")
+                raise HTTPException(409, "Remove dependent grocery lists before permanent removal")
             if preview.get("dependent_conversions"):
-                raise HTTPException(409, "Finish or cancel the conversion review before permanent removal")
+                raise HTTPException(409, "Finish or cancel the conversion draft before permanent removal")
             if preview["dependent_prompt_exchanges"]:
                 raise HTTPException(409, "Prompt exchanges still depend on this recipe")
             if not current.get("archived"):
