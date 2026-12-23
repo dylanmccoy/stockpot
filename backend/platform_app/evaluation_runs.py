@@ -2,6 +2,9 @@
 
 The evaluator patches sockets for its whole process, so it only ever runs in a child
 process. No write transaction is open while that child runs.
+
+A run is measured on a registered dataset or on one namespace of imported cases. Imported cases
+replay offline only, so no text from a file reaches a model.
 """
 from datetime import datetime, timezone
 import importlib.metadata
@@ -9,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import resource
 import signal
 import subprocess
 import sys
@@ -21,14 +25,17 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import evaluation, evaluation_queue, evaluation_workflows as workflows, operations, owned_jobs
+from platform_app import evaluation_namespaces as namespaces
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
 from platform_app.persistence import encode, execute, uid
 
 BACKEND = Path(__file__).resolve().parents[1]
-# The only replayable datasets. All of them are synthetic fixtures.
+# The registered datasets. All of them are synthetic fixtures. Imported cases are in `evaluation_namespaces`.
 MANIFESTS = {"p09": BACKEND / "tests/fixtures/p09/manifest.json"}
 TIME_LIMIT, GRACE, MAX_REPORT = 60.0, 15.0, 5_000_000
+# The most address space a child can take. A case within every import limit can ask for far more.
+MEMORY_LIMIT = 1024 ** 3
 LIST_LIMIT = 50
 # The child gets no database path, registration code or queue setting.
 CHILD_ENVIRONMENT = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")
@@ -79,9 +86,9 @@ def _timestamp():
     return datetime.fromtimestamp(now(), timezone.utc).isoformat()
 
 
-def _freeze(manifest_id, versions):
+def _freeze(manifest_id, path, versions, *, synthetic=True):
     """What a run is measured against, and its eligible cases. Held-out recipes, paths and hashes stay out."""
-    manifest = evaluation.load_manifest(MANIFESTS[manifest_id])
+    manifest = evaluation.load_manifest(path)
     inputs, exclusions, cases = [], [], []
     for case in manifest["cases"]:
         reason = evaluation.exclusion_reason(case)
@@ -93,7 +100,7 @@ def _freeze(manifest_id, versions):
                            "media_type": case.get("media_type", "text/html"),
                            "input_sha256": case["input_sha256"]})
     return {
-        "manifest_id": manifest_id, "synthetic": True, "schema_version": manifest["schema_version"],
+        "manifest_id": manifest_id, "synthetic": synthetic, "schema_version": manifest["schema_version"],
         "dataset_version": manifest["dataset_version"], "frozen_at": manifest.get("frozen_at"),
         "manifest_sha256": manifest["manifest_sha256"], "inputs": inputs, "exclusions": exclusions,
         "versions": versions,
@@ -121,7 +128,14 @@ def _matches(report, run_id, baseline, frozen):
         return False
 
 
-def _replay(run_id, baseline, frozen):
+def _limit_memory(pid):
+    try:
+        resource.prlimit(pid, resource.RLIMIT_AS, (MEMORY_LIMIT, MEMORY_LIMIT))
+    except ProcessLookupError:
+        pass  # It has already ended.
+
+
+def _replay(run_id, baseline, frozen, manifest):
     """Run the evaluator once within the time limit. Return a report or an error code."""
     try:
         workspace = TemporaryDirectory(prefix="stockpot-evaluation-")
@@ -131,12 +145,13 @@ def _replay(run_id, baseline, frozen):
         output = Path(directory) / "report.json"
         try:
             child = subprocess.Popen(
-                command(MANIFESTS[frozen["manifest_id"]], baseline, run_id, output), cwd=BACKEND,
+                command(manifest, baseline, run_id, output), cwd=BACKEND,
                 env={name: os.environ[name] for name in CHILD_ENVIRONMENT if name in os.environ},
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, start_new_session=True)
         except OSError:
             return {"error": "launch_failed"}
         try:
+            _limit_memory(child.pid)
             code = child.wait(timeout=TIME_LIMIT)
         except subprocess.TimeoutExpired:
             return {"error": "timed_out"}
@@ -184,19 +199,29 @@ def reconcile(engine, household_id):
 
 def start(engine, actor, payload):
     """Reserve the run with its saved reply, then replay it in this request only."""
+    if payload.manifest_id in MANIFESTS or not namespaces.is_id(payload.manifest_id):
+        return _start(engine, actor, payload, MANIFESTS.get(payload.manifest_id), synthetic=True)
+    with namespaces.manifest_file(engine, actor, payload.manifest_id) as path:
+        return _start(engine, actor, payload, path, synthetic=False)
+
+
+def _start(engine, actor, payload, path, *, synthetic):
+    """`path` is the manifest to replay, or None if this household can use none with that name."""
     selection = {"manifest_id": payload.manifest_id, "baseline": payload.baseline}
-    registered = payload.manifest_id in MANIFESTS and payload.baseline in evaluation.BASELINES
+    registered = path is not None and payload.baseline in evaluation.BASELINES
     frozen = None
     if registered:
         try:
-            frozen, _ = _freeze(payload.manifest_id, {
+            frozen, _ = _freeze(payload.manifest_id, path, {
                 "baseline": evaluation.BASELINES[payload.baseline][0], "python": platform.python_version(),
-                "recipe_scrapers": importlib.metadata.version("recipe-scrapers")})
+                "recipe_scrapers": importlib.metadata.version("recipe-scrapers")}, synthetic=synthetic)
         except (OSError, ValueError):
             pass  # Reported only for a new run. A retry still gets its saved answer.
     reserved = []
 
     def mutate(connection):
+        if path is None and not synthetic:
+            raise namespaces.not_found()
         if not registered:
             raise HTTPException(422, "Choose a registered manifest and baseline")
         if frozen is None:
@@ -217,7 +242,7 @@ def start(engine, actor, payload):
     result = operations.run(engine, actor, payload.operation_id, "evaluation.run", operations.sent(payload), mutate,
                             about=[])
     if reserved:  # The reservation committed, and no other request launches it.
-        finish(engine, result["run_id"], **_replay(result["run_id"], payload.baseline, frozen))
+        finish(engine, result["run_id"], **_replay(result["run_id"], payload.baseline, frozen, path))
     return result
 
 
@@ -238,7 +263,7 @@ def start_live(engine, actor, payload, provider):
     if registered:
         try:
             path = MANIFESTS[payload.manifest_id]
-            manifest, eligible = _freeze(payload.manifest_id, {})
+            manifest, eligible = _freeze(payload.manifest_id, path, {})
             cases = [(case, workflows.prepare(payload.workflow, case, evaluation.case_input(path, case)))
                      for case in eligible]
             if cases:
@@ -387,7 +412,7 @@ def _eligible_cases():
     counts = {}
     for manifest_id in sorted(MANIFESTS):
         try:
-            counts[manifest_id] = len(_freeze(manifest_id, {})[1])
+            counts[manifest_id] = len(_freeze(manifest_id, MANIFESTS[manifest_id], {})[1])
         except (OSError, ValueError):
             counts[manifest_id] = None
     return counts
