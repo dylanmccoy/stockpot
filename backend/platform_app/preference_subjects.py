@@ -109,10 +109,14 @@ def unit_of(capability, subject):
 def validate_subject(connection, household, capability, subject):
     if capability == "food.identity":
         alias, form = parse_subject(subject, "identity", 2)
-        row = one(connection, """SELECT a.id FROM food_aliases a JOIN foods f ON f.id=a.food_id
-            WHERE a.normalized=:n AND f.form=:f AND (a.household_id IS NULL OR a.household_id=:h)
-            AND (f.household_id IS NULL OR f.household_id=:h)""", n=alias, f=form, h=household)
-        if not row:
+        redirects = food_redirects.saved(connection, household)
+        named = execute(connection, """SELECT f.id FROM food_aliases a JOIN foods f ON f.id=a.food_id
+            WHERE a.normalized=:n AND (a.household_id IS NULL OR a.household_id=:h)
+            AND (f.household_id IS NULL OR f.household_id=:h)""", n=alias, h=household).scalars().all()
+        # A name of a merged food was taught under its own form, and since then under the survivor's.
+        foods = {food for each in named for food in (each, food_redirects.resolve(redirects, each))}
+        if not one(connection, "SELECT id FROM foods WHERE form=:f AND id IN (SELECT value FROM json_each(:foods))",
+                   f=form, foods=encode(sorted(foods))):
             raise HTTPException(404, "Approved alias not found in this form")
         return
     if capability == "food.substitution":

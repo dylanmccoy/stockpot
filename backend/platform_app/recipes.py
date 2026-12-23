@@ -388,6 +388,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                     actor_id=actor["id"], household_id=actor["household_id"],
                     time=datetime.fromisoformat(timestamp), action="recipe.output_food_selected",
                     source=recipe_id, revision=revision, result=output["food_id"], choice="deliberate"))
+            redirects = food_redirects.saved(connection, actor["household_id"])
             old_choices = {ch["id"]: ch for line in (previous or {}).get("ingredients", [])
                 for req in (line.get("interpretation") or {}).get("requirements", [])
                 for ch in req["choices"] if ch.get("id")}
@@ -404,8 +405,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                             if action_name == "food.selected":
                                 from platform_app.catalog_values import key
                                 # A name of a food merged into the chosen one is as good as its own.
-                                foods = food_redirects.alike(
-                                    food_redirects.saved(connection, actor["household_id"]), choice["food_id"])
+                                foods = food_redirects.alike(redirects, choice["food_id"])
                                 alias = one(connection, """SELECT a.normalized,f.form FROM food_aliases a
                                     JOIN foods f ON f.id=:food WHERE a.food_id IN (SELECT value FROM json_each(:foods))
                                     AND a.normalized=:name AND (a.household_id IS NULL OR a.household_id=:h) LIMIT 1""",

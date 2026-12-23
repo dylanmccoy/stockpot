@@ -821,6 +821,22 @@ def test_a_relationship_can_be_used_under_either_form(kitchen, retired, survivor
     assert kitchen.client.post("/api/recipes", json={"operation_id": "frozen", "document": refused}).status_code == 422
 
 
+@pytest.mark.parametrize("retired,survivor", [("fresh", ""), ("", "fresh")])
+def test_a_name_taught_under_either_form_can_be_forgotten(kitchen, retired, survivor):
+    old, new = kitchen.food("Basil leaves", form=retired), kitchen.food("Basil", form=survivor)
+    kitchen.send(f"/catalog/foods/{old}/aliases", {"name": "Green leafy"})
+    kitchen.recipe("Soup", {"food": "Green leafy", "food_id": old})
+    kitchen.merge(old, new)
+    kitchen.recipe("Stew", {"food": "Green leafy", "food_id": new})
+    for form in (retired, survivor):
+        subject = subject_key("identity", "green leafy", form)
+        assert len(kitchen.taught("food.identity", subject)) == 1
+        kitchen.forget("food.identity", subject)
+    unknown = subject_key("identity", "green leafy", "frozen")
+    assert kitchen.client.get("/api/learning/explain", params={
+        "capability": "food.identity", "subject": unknown}).status_code == 404
+
+
 def test_an_old_recipe_saves_unchanged(kitchen, pair):
     a, c = pair
     leek = kitchen.food("Leek")
@@ -1023,12 +1039,25 @@ def test_batch_and_line_ids_are_stable(kitchen, pair):
         shown = kitchen.send(url + "/cook-reviews", {"version": 1})
         return sorted(line["line_id"] for scope in shown["scopes"] for line in scope["lines"])
     told = lines()
+    planned = only(kitchen.put(f"/recipes/{pasta['id']}/cooking-plan", {
+        "base_revision": pasta["revision_id"], "version": 0, "scale": "1", "checked": [], "selections": {},
+        "component_choices": choices})["batches"])["batch_id"]
     assert before and told
     kitchen.merge(a, c)
     after, reopened, _ = batches()
     assert only(only(reopened)["component_choices"])["selections"] != only(only(dishes)["component_choices"])["selections"]
     assert after == before
     assert lines() == told
+    # The same plan for the recipe alone keeps its batch too, also once it is saved again.
+    alone = f"/recipes/{pasta['id']}/cooking-plan"
+    assert only(kitchen.get(alone)["component_choices"])["selections"] == only(only(reopened)["component_choices"])["selections"]
+    for _ in range(2):
+        opened = kitchen.get(alone)
+        batch = only(opened["batches"])["batch_id"]
+        kept = kitchen.put(alone, {
+            "base_revision": pasta["revision_id"], "version": opened["version"], "scale": "1", "checked": [],
+            **{name: opened[name] for name in ("selections", "component_choices")}})
+        assert only(kept["batches"])["batch_id"] == only(kitchen.get(alone)["batches"])["batch_id"] == batch == planned
     # Changing something else in the meal keeps the pick, and its batch, as saved.
     opened = kitchen.get(f"/meals/{dinner['id']}")
     renamed = kitchen.put(f"/meals/{dinner['id']}", {

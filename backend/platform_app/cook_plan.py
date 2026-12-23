@@ -301,8 +301,10 @@ def save_plan(engine, actor, recipe_id, payload):
         result = plan.show(payload, confirming=True)
         choices = result["component_choices"]
         version = secrets.randbelow(2**53 - 1) + 1
-        data = encode({"scale": payload.scale, "selections": result["selections"], "checked": result["checked"],
-                       **({"component_choices": choices} if choices else {})})
+        # A pick that stays keeps its ID as saved, and so do the batches hashed from it.
+        data = encode(food_redirects.picks_as_saved(plan.redirects, {
+            "scale": payload.scale, "selections": result["selections"], "checked": result["checked"],
+            **({"component_choices": choices} if choices else {})}, plan.saved))
         execute(connection, """INSERT INTO cook_plans (actor_id, recipe_id, revision_id, version, data)
             VALUES (:actor, :recipe, :revision, :version, :data)
             ON CONFLICT(actor_id, recipe_id) DO UPDATE SET version=excluded.version, data=excluded.data""",

@@ -2,7 +2,8 @@
 
 A food that others were merged into can have several rows for one unit, state and basis, one for
 each food. `balances` reads them as one balance and `write` changes them as one. Nothing else may
-read or write `stock_balances`, apart from the merge preview, which lists the rows themselves.
+read or write `stock_balances`, apart from the merge preview, which lists the rows themselves, and a
+change of tracking mode, which marks them all as needing a count.
 """
 from datetime import datetime, timezone
 from fractions import Fraction
