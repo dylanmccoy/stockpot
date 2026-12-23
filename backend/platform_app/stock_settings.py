@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 import hashlib
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
 from platform_app.catalog import visible
@@ -19,7 +19,8 @@ class SettingChange(Mutation):
     preview_digest: str = Field(min_length=1, max_length=128)
 
 
-class Preview(Mutation):
+class Preview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     scope: Literal["food", "category"]
     target: str = Field(min_length=1, max_length=128)
     mode: Mode | None
@@ -51,7 +52,7 @@ def preview(c, h, p):
         next_mode = food_mode or category_mode or (learned.get(food["category_id"]) or {}).get("value") or default_mode(food)
         snapshot.append([food["id"], mode, next_mode, dict(own) if own else None, balances])
         affected.append(dict(id=food["id"], name=food["name"], mode=mode, next_mode=next_mode, origin=origin,
-                             overridden=bool(own and own["mode"]), balances=len(balances)))
+                             overridden=bool(own and own["mode"]), balance_count=len(balances)))
     digest = hashlib.sha256(encode([h, p.scope, p.target, p.mode, dict(current) if current else None, snapshot]).encode()).hexdigest()
     return dict(preview_digest=digest, current=current["mode"] if current else None, affected=affected)
 

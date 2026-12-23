@@ -6,6 +6,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from platform_app.main import create_app
+from tests.platform_fixtures import unkeyed
 
 
 def op():
@@ -213,7 +214,7 @@ def test_explicit_choices_and_category_overrides_win(tmp_path):
         for scope, target, mode in [("category", "category:produce", "presence"),
                                     ("food", "food:onion", "quantity")]:
             body = {"operation_id": op(), "scope": scope, "target": target, "mode": mode}
-            preview = client.post("/api/stock/settings/preview", headers=auth, json=body).json()
+            preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(body)).json()
             response = client.post("/api/stock/settings", headers=auth,
                                    json={**body, "preview_digest": preview["preview_digest"]})
             assert response.status_code == 200, response.text
@@ -282,7 +283,7 @@ def test_export_delete_and_retry_are_scoped(tmp_path):
         payload = {"operation_id": op(), "capability": "food.choice", "subject": "food:onion"}
         first = client.post("/api/learning/delete", headers=alice, json=payload)
         assert first.status_code == 200, first.text
-        assert first.json()["deleted"] == 1
+        assert first.json()["deleted_count"] == 1
         assert client.post("/api/learning/delete", headers=alice, json=payload).json() == first.json()
         assert client.post("/api/learning/delete", headers=alice,
                            json={**payload, "subject": "food:butter"}).status_code == 409
@@ -458,7 +459,7 @@ def test_category_learning_remains_visible_after_inheriting(tmp_path):
         auth = register(client)
         for mode in ("presence", "presence", None):
             body = {"operation_id": op(), "scope": "category", "target": "category:produce", "mode": mode}
-            preview = client.post("/api/stock/settings/preview", headers=auth, json=body).json()
+            preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(body)).json()
             response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_digest": preview["preview_digest"]})
             assert response.status_code == 200, response.text
         tracking = explain(client, auth, "stock.tracking", "food:red-onion")
@@ -651,7 +652,7 @@ def test_deleted_evidence_cannot_be_restored_by_retries(tmp_path):
         assert client.post("/api/learning/replay", headers=auth, json=run_request).status_code == 200
         deletion = {"operation_id": op(), "capability": "food.choice", "subject": "food:onion"}
         deleted = client.post("/api/learning/delete", headers=auth, json=deletion).json()
-        assert deleted["deleted"] == 2
+        assert deleted["deleted_count"] == 2
         assert client.post("/api/learning/rules", headers=auth, json=rule).json() == saved_rule
         assert client.post("/api/learning/override", headers=auth, json=override).status_code == 410
         assert client.post("/api/learning/replay", headers=auth, json=run_request).status_code == 410

@@ -337,10 +337,7 @@ export function SpanReviewPanel({
       const result = await read<{
         preview_digest: string;
         affected: Array<{ mode: string; next_mode: string }>;
-      }>("/stock/settings/preview", {
-        operation_id: crypto.randomUUID(),
-        ...tracking(),
-      });
+      }>("/stock/settings/preview", tracking());
       if (result)
         setPreview({
           digest: result.preview_digest,

@@ -116,13 +116,6 @@ def identify(entries, previous):
     return entries
 
 
-def preview_error(refusal):
-    """A save this module would refuse, in the shape the interchange preview lists."""
-    detail = refusal.detail
-    return {"path": "outputs and components", "hint": "Repair the outputs or linked recipes.",
-            "message": detail["message"] if isinstance(detail, dict) else detail}
-
-
 def chosen_foods(connection, recipe_id, previous, outputs, offered):
     """The outputs whose food this save chose, rather than carried over.
 

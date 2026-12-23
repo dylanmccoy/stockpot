@@ -12,6 +12,7 @@ import pytest
 from tests import platform_fixtures as fixtures
 from tests.test_platform_p07 import Remote
 from tests.test_platform_write_contract import PROVIDER, SAMPLES, Kitchen
+from tests.platform_fixtures import purge_preview
 
 # Tables these writes leave empty, with the reason or the suite that proves them.
 UNFILLED = {
@@ -82,7 +83,7 @@ def test_purge_removes_or_refuses_every_recipe(full, tmp_path):
                 if not recipe.get("archived"):
                     archived = client.post(url + "/archive", json={"operation_id": "a" + recipe["id"], "base_revision": head})
                     assert archived.status_code == 200, archived.text
-                seen = client.get(url + "/dependencies").json()
+                seen = purge_preview(client, url)
                 purged = client.post(url + "/purge", json={"operation_id": "p" + recipe["id"], "base_revision": head,
                                                            "preview_digest": seen["preview_digest"]})
                 assert purged.status_code in (200, 409), purged.text

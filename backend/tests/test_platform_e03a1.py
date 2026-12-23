@@ -17,6 +17,7 @@ from platform_app.database import open_database, read_transaction, write_transac
 from platform_app.main import create_app
 from tests.test_platform_p01 import register
 from tests.test_platform_p20 import PAGE, capture
+from tests.platform_fixtures import purge_preview
 
 
 @pytest.fixture
@@ -348,13 +349,13 @@ def test_purge_blocked_by_open_review(client):
             "operation_id": key, "base_revision": recipe["revision_id"], **fields})
 
     assert lifecycle("archive", "archive").status_code == 200
-    preview = client.get(url + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url, headers=auth)
     assert preview["dependent_conversions"] == 1
     blocked = lifecycle("purge", "purge", preview_digest=preview["preview_digest"])
     assert blocked.status_code == 409
     assert "conversion" in blocked.json()["detail"]
     assert decide(client, auth, conversion, "cancel").status_code == 200
-    preview = client.get(url + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url, headers=auth)
     assert "dependent_conversions" not in preview
     removed = lifecycle("purge", "purge-again", preview_digest=preview["preview_digest"])
     assert removed.status_code == 200, removed.text
@@ -1110,7 +1111,7 @@ def test_purge_rechecks_reviews_opened_after_the_preview(client, app):
     auth = register(client)
     recipe = save(client, auth, butter_document())
     url = "/api/recipes/" + recipe["id"]
-    preview = client.get(url + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url, headers=auth)
     conversion = start(client, auth, recipe).json()
 
     def lifecycle(action, key, **fields):

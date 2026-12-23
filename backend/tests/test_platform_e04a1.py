@@ -11,6 +11,7 @@ from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.main import create_app
 from tests import platform_fixtures as fixtures
 from tests.test_platform_p01 import app, client, register, save
+from tests.platform_fixtures import purge_preview
 
 
 def url(recipe):
@@ -211,7 +212,7 @@ def test_archive_and_purge_protect_a_child_with_two_parents(client):
     parents[0] = edit(client, auth, parents[0], "lighter", lighter).json()
 
     archived = lifecycle(client, auth, child, "archive", "archive").json()
-    preview = client.get(url(child) + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url(child), headers=auth)
     assert preview["dependent_recipes"] == sorted([
         {"id": parents[0]["id"], "title": "Lasagna", "current": False},
         {"id": parents[1]["id"], "title": "Pasta", "current": True}], key=lambda item: item["id"])
@@ -224,14 +225,14 @@ def test_archive_and_purge_protect_a_child_with_two_parents(client):
 
     for number, parent in enumerate(parents):
         gone = lifecycle(client, auth, parent, "archive", f"a{number}").json()
-        confirmation = client.get(url(parent) + "/dependencies", headers=auth).json()["preview_digest"]
+        confirmation = purge_preview(client, url(parent), headers=auth)["preview_digest"]
         assert lifecycle(client, auth, gone, "purge", f"p{number}", preview_digest=confirmation).status_code == 200
         if number == 0:
-            held = client.get(url(child) + "/dependencies", headers=auth).json()
+            held = purge_preview(client, url(child), headers=auth)
             assert [item["id"] for item in held["dependent_recipes"]] == [parents[1]["id"]]
             assert lifecycle(client, auth, archived, "purge", "one-left",
                              preview_digest=held["preview_digest"]).status_code == 409
-    preview = client.get(url(child) + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url(child), headers=auth)
     assert "dependent_recipes" not in preview
     assert lifecycle(client, auth, archived, "purge", "removed",
                      preview_digest=preview["preview_digest"]).json() == {"removed": child["id"]}
@@ -241,7 +242,7 @@ def test_a_link_added_after_the_preview_stops_the_purge(client):
     auth = register(client)
     child = create(client, auth, "child", made("Sauce"))
     archived = lifecycle(client, auth, child, "archive", "archive").json()
-    preview = client.get(url(child) + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url(child), headers=auth)
     create(client, auth, "parent", made("Lasagna", use(child)))
     assert lifecycle(client, auth, archived, "purge", "purge",
                      preview_digest=preview["preview_digest"]).status_code == 409

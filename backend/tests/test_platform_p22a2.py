@@ -21,7 +21,7 @@ from platform_app.database import read_transaction, write_transaction
 from platform_app.queue_client import Provider
 from platform_app.worker import Worker
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import clock, queue
+from tests.platform_fixtures import clock, purge_preview, queue
 from tests.test_platform_p20 import PAGE as IMPORT_PAGE
 
 ONION, RED_ONION, YELLOW_ONION, GREEN_ONION = "food:onion", "food:red-onion", "food:yellow-onion", "food:green-onion"
@@ -1284,7 +1284,7 @@ def test_purge(bench):
     bench.submit(worker)
     head = {"base_revision": recipe["revision_id"]}
     assert bench.alice.post(url + "/archive", json={"operation_id": "archive", **head}).status_code == 200
-    seen = bench.alice.get(url + "/dependencies").json()
+    seen = purge_preview(bench.alice, url)
     assert seen["food_proposals"] == 1
 
     assert bench.alice.post(url + "/unarchive", json={"operation_id": "unarchive", **head}).status_code == 200
@@ -1293,7 +1293,7 @@ def test_purge(bench):
     stale = bench.alice.post(url + "/purge", json={
         "operation_id": "purge", "preview_digest": seen["preview_digest"], **head})
     assert stale.status_code == 409
-    seen = bench.alice.get(url + "/dependencies").json()
+    seen = purge_preview(bench.alice, url)
     purged = bench.alice.post(url + "/purge", json={
         "operation_id": "purge", "preview_digest": seen["preview_digest"], **head})
     assert purged.status_code == 200, purged.text

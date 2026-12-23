@@ -2,6 +2,7 @@
 from fastapi.testclient import TestClient
 
 from platform_app.main import create_app
+from tests.platform_fixtures import unkeyed
 
 
 def register(client, name):
@@ -20,7 +21,7 @@ def quantity(client, auth, food, value, unit="g", **extra):
 
 def quantity_mode(client, auth, food):
     body = {"operation_id": "mode-" + food, "scope": "food", "target": food, "mode": "quantity"}
-    preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
+    preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(body))
     assert preview.status_code == 200, preview.text
     response = client.post("/api/stock/settings", headers=auth,
                            json={**body, "preview_digest": preview.json()["preview_digest"]})

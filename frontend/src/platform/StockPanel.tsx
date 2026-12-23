@@ -54,7 +54,7 @@ type Preview = {
     mode: Mode;
     next_mode: Mode;
     overridden: boolean;
-    balances: number;
+    balance_count: number;
   }>;
 };
 const modes: Mode[] = ["quantity", "presence", "always", "untracked"];
@@ -670,7 +670,6 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             void browse(async () => {
               setPreview(
                 await read<Preview>("/stock/settings/preview", {
-                  operation_id: crypto.randomUUID(),
                   scope,
                   target,
                   mode: mode === "default" ? null : mode,
@@ -687,7 +686,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
               {preview.affected.map((f) => (
                 <li key={f.id}>
                   {f.name} · {f.mode} → {f.next_mode}{" "}
-                  {f.overridden ? "(food override)" : ""} · {f.balances}{" "}
+                  {f.overridden ? "(food override)" : ""} · {f.balance_count}{" "}
                   balances
                 </li>
               ))}

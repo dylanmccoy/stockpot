@@ -18,7 +18,7 @@ from platform_app.main import create_app
 from platform_app.prompt_exchange import build_prompt_preview
 from platform_app.recipes import Document, normalize
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import fail_after_write, race_writes
+from tests.platform_fixtures import fail_after_write, purge_preview, race_writes
 from tests.test_platform_p01 import register
 
 SECRET_STEP = 'Text chef@example.org or 555-123-4567 with password: "abc 123". Then stir.'
@@ -1260,7 +1260,7 @@ def test_exchange_after_preview_blocks_purge(client, app):
     archived = client.post(url + "/archive", headers=auth, json={
         "operation_id": "archive", "base_revision": recipe["revision_id"]})
     assert archived.status_code == 200, archived.text
-    shown = client.get(url + "/dependencies", headers=auth).json()
+    shown = purge_preview(client, url, headers=auth)
     client.post(url + "/unarchive", headers=auth, json={
         "operation_id": "unarchive", "base_revision": recipe["revision_id"]})
     export(client, auth, recipe)

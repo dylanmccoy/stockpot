@@ -421,6 +421,8 @@ def read_plan(connection, actor, recipe_id):
 
 def preview_plan(connection, actor, recipe_id, payload):
     current = read_recipe(connection, actor, recipe_id)
+    if current.get("archived"):
+        raise HTTPException(409, "Unarchive the recipe before changing its plan")
     row = one(connection, "SELECT revision_id, version, data FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
               actor=actor["id"], recipe=recipe_id)
     if (row["version"] if row else 0) != payload.version:

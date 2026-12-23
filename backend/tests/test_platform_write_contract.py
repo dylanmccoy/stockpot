@@ -29,6 +29,7 @@ from platform_app.worker import Worker
 from tests import platform_fixtures as fixtures
 from tests.fake_queue import FakeQueue
 from tests.test_platform_p07 import URL, Remote, page
+from tests.platform_fixtures import purge_preview, unkeyed
 
 UNKEYED = {
     "POST /api/register": "creates the account that would own the key",
@@ -47,7 +48,8 @@ UNKEYED = {
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
     "POST /api/conversions/{conversion_id}/transfer/preview": "read only",
     "POST /api/conversions/{conversion_id}/availability": "read only, one question to the local queue",
-    "POST /api/stock/settings/preview": "read only, and carries the key of the write it previews",
+    "POST /api/stock/settings/preview": "read only",
+    "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
     "DELETE /api/cook-reviews/{review_id}": "names the review, which is cancelled once",
@@ -285,7 +287,7 @@ def _(k):
 def _(k):
     recipe = k.recipe()
     k.send("POST", f"/api/recipes/{recipe['id']}/archive", {"base_revision": recipe["revision_id"]})
-    seen = k.client.get(f"/api/recipes/{recipe['id']}/dependencies").json()
+    seen = purge_preview(k.client, f"/api/recipes/{recipe['id']}")
     return ({"recipe_id": recipe["id"]},
             {"base_revision": recipe["revision_id"], "preview_digest": seen["preview_digest"]}, {})
 
@@ -583,7 +585,7 @@ def _(k):
 @sample("POST /api/stock/settings")
 def _(k):
     body = {"operation_id": "key", "scope": "food", "target": "food:butter", "mode": "quantity"}
-    preview = k.client.post("/api/stock/settings/preview", json=body).json()
+    preview = k.client.post("/api/stock/settings/preview", json=unkeyed(body)).json()
     return {}, {**body, "preview_digest": preview["preview_digest"]}, {}
 
 

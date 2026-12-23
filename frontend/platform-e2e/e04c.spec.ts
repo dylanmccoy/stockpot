@@ -20,7 +20,11 @@ async function call<T = Seeded>(
   );
   const response = await page.request.fetch("/api" + path, {
     method,
-    data: body && { operation_id: crypto.randomUUID(), ...body },
+    // A preview writes nothing, so it takes no key.
+    data:
+      body && !path.endsWith("/preview")
+        ? { operation_id: crypto.randomUUID(), ...body }
+        : body,
     headers: { Authorization: "Bearer " + token },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
@@ -60,7 +64,7 @@ async function kitchen(page: Page) {
     page,
     "POST",
     "/stock/settings/preview",
-    { ...mode, operation_id: operation },
+    mode,
   );
   await call(page, "POST", "/stock/settings", {
     ...mode,

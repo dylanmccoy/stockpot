@@ -86,6 +86,11 @@ def install(app, authenticate, engine):
     def fork_revision(recipe_id: str, payload: lifecycle.Fork, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "fork", payload)
 
+    @app.post("/api/recipes/{recipe_id}/purge/preview")
+    def preview_purge(recipe_id: str, payload: lifecycle.PurgePreview, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return lifecycle.purge_preview(connection, actor, recipe_id, payload)
+
     @app.post("/api/recipes/{recipe_id}/purge")
     def purge_recipe(recipe_id: str, payload: lifecycle.Purge, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "purge", payload)

@@ -112,6 +112,19 @@ def stock(client, food_id="food:butter", amount="600", unit="g", operation="init
     return response.json()
 
 
+def unkeyed(body):
+    """A write's body as its preview takes it, without the key."""
+    return {name: value for name, value in body.items() if name != "operation_id"}
+
+
+def purge_preview(client, url, headers=None):
+    """What removing the recipe at `url` for good would touch, with the digest that confirms it."""
+    current = client.get(url, headers=headers).json()
+    response = client.post(url + "/purge/preview", headers=headers, json={"base_revision": current["revision_id"]})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def discard_success(send):
     """Require a successful write, but give the caller no response to build its retry from."""
     with closing(send()) as response:

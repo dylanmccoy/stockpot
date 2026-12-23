@@ -17,7 +17,7 @@ from platform_app.main import create_app
 from platform_app.queue_client import Provider
 from platform_app.selection_benchmark import replay
 from platform_app.worker import Worker
-from tests.platform_fixtures import fail_after_write, race_writes, restore_backup
+from tests.platform_fixtures import fail_after_write, purge_preview, race_writes, restore_backup
 from tests.test_platform_p01 import register
 from tests.test_platform_p07 import URL, Remote, page
 from tests.test_platform_p20 import (  # noqa: F401 - fixtures
@@ -1048,7 +1048,7 @@ def purge(client, auth, recipe_id):
     archived = post(client, auth, f"/api/recipes/{recipe_id}/archive", operation_id="archive",
                     base_revision=current["revision_id"])
     assert archived.status_code == 200, archived.text
-    review = client.get(f"/api/recipes/{recipe_id}/dependencies", headers=auth).json()
+    review = purge_preview(client, f"/api/recipes/{recipe_id}", headers=auth)
     removed = post(client, auth, f"/api/recipes/{recipe_id}/purge", operation_id="purge",
                    base_revision=recipe(client, auth, recipe_id)["revision_id"], preview_digest=review["preview_digest"])
     assert removed.status_code == 200, removed.text
