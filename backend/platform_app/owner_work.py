@@ -207,8 +207,8 @@ class OwnerWork:
 
     def _judge(self, job, view):
         """The validated result of a completed job, or the problem and detail that end it."""
-        if queue_client.substituted(view, json.loads(job["requested"])["model_policy"]):
-            return {"problem": "model_substituted", "detail": "The queue ran a different model than it selected."}
+        if queue_client.substituted(view, json.loads(job["requested"])):
+            return {"problem": "model_substituted", "detail": "The queue ran a different model than the one selected."}
         try:
             text = queue_client.answer(view)
         except ValueError as error:

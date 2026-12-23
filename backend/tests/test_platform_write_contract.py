@@ -44,6 +44,7 @@ UNKEYED = {
     "POST /api/meals/review": "read only",
     "POST /api/recipes/{recipe_id}/promote-group/preview": "read only",
     "POST /api/interchange/preview": "read only",
+    "POST /api/evaluation-runs/compare": "read only",
     "POST /api/imports/{import_id}/regenerate/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
     "POST /api/engineering-conversions/{engineering_conversion_id}/transfer/preview": "read only",
@@ -801,6 +802,17 @@ def _(k):
         connection.execute(text("UPDATE owned_jobs SET state = 'uncertain' WHERE owner_id = :run"), {"run": run_id})
     attempt = k.client.get(f"/api/evaluation-runs/{run_id}").json()["queued"]["attention"]["attempt_id"]
     return {"run_id": run_id, "attempt_id": attempt}, {}, {}
+
+
+@sample("POST /api/evaluation-qualifications")
+def _(k):
+    """Only an ended run can be judged. No worker runs here, so both are cancelled."""
+    runs = [k.send("POST", "/api/evaluation-runs/live", LIVE)["run_id"] for _ in range(2)]
+    for run_id in runs:
+        k.send("POST", f"/api/evaluation-runs/{run_id}/cancel", {})
+    return {}, {"variable": "model", "baseline_run_ids": runs[:1], "candidate_run_ids": runs[1:]}, {
+        "baseline_run_ids": runs[1:], "candidate_run_ids": runs[:1],
+        "findings": [{"kind": "unsafe_merge", "reason": "Two salts became one."}]}
 
 
 @pytest.fixture(scope="module")

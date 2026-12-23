@@ -186,7 +186,7 @@ test("works on a phone by touch and writes its states in words", async ({
 
   await page.getByLabel("Model policy for the live run").selectOption("exact");
   await expect(
-    page.getByText("No model fingerprint can be verified."),
+    page.getByText("Write the name of the exact model."),
   ).toBeVisible();
   await expect(startLive(page)).toBeDisabled();
   await page
