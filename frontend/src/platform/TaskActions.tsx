@@ -99,8 +99,8 @@ export function LateStart({ at, offset }: { at: string; offset: number }) {
 }
 
 /**
- * Says that a running task should be over. It counts from the recorded minutes and not from
- * `finish_at`, because each new plan moves the end of a task that ran over to that moment.
+ * Says that a running task should be over. It counts its minutes from the second it started. The
+ * plan has whole minutes, and moves the end of a task that ran over to the moment of each new plan.
  */
 export function LateFinish({
   task,
@@ -109,13 +109,13 @@ export function LateFinish({
   task: ScheduledTask;
   offset: number;
 }) {
-  const { start_at, active_minutes, passive_minutes } = task;
-  if (!start_at || active_minutes === null || passive_minutes === null)
+  const { started_at, active_minutes, passive_minutes } = task;
+  if (!started_at || active_minutes === null || passive_minutes === null)
     return null;
   const minutes = minutesOf(active_minutes) + minutesOf(passive_minutes);
   return (
     <SinceNote
-      at={Date.parse(start_at) + minutes * 60_000}
+      at={Date.parse(started_at) + minutes * 60_000}
       offset={offset}
       now={
         <>

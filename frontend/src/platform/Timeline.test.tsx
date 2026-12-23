@@ -975,7 +975,10 @@ test("a running task past its planned end reads as overdue", () => {
   const guiding = { guidance: "guided" as const, offset: 600_000 };
   show(delayed(), [], guiding);
   expect(overdue()).toEqual([]);
-  act(() => void vi.advanceTimersByTime(60_000));
+  // It started 20 seconds into its minute, so it is not over at 18:20 yet.
+  act(() => void vi.advanceTimersByTime(79_000));
+  expect(overdue()).toEqual([]);
+  act(() => void vi.advanceTimersByTime(1_000));
   expect(overdue()).toEqual([
     expect.stringMatching(
       / · Running \| Boil · .* \| Due to end now\. It should be done\. \|/,
