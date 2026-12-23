@@ -255,6 +255,27 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
     onSuccess: apply,
   });
 
+  const queueAction = useMutation({
+    mutationFn: async ({
+      provider,
+      token,
+    }: {
+      provider: string;
+      token: string;
+    }) => {
+      const saved = await saveAndApply();
+      await api.queueLocal(saved.id, saved.revision, provider, token);
+    },
+  });
+  const retrieveAction = useMutation({
+    mutationFn: () => api.applyLocalQueue(draft.id, draft.revision),
+    onSuccess: apply,
+  });
+  const canRetrieve =
+    proposal === JSON.stringify(draft.proposal, null, 2) &&
+    sourceText === draft.source_text &&
+    JSON.stringify(reviewed) === JSON.stringify(draft.reviewed_flags);
+
   const action = useMutation({
     mutationFn: async (
       kind:
@@ -305,7 +326,11 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
       </section>
     );
 
-  const busy = action.isPending || aiConvert.isPending;
+  const busy =
+    action.isPending ||
+    aiConvert.isPending ||
+    queueAction.isPending ||
+    retrieveAction.isPending;
 
   async function handleResponseFile(input: HTMLInputElement) {
     const file = input.files?.[0];
@@ -412,6 +437,16 @@ function DraftReview({ initial }: { initial: ConversionDraft }) {
             )}
             <LocalConversion
               draftId={draft.id}
+              draftRevision={draft.revision}
+              canApply={canRetrieve}
+              onQueue={async (provider, token) => {
+                await queueAction.mutateAsync({ provider, token });
+              }}
+              onApply={async () => {
+                if (!canRetrieve)
+                  throw new Error("Reload the saved draft before retrieving.");
+                await retrieveAction.mutateAsync();
+              }}
               onGenerate={async (provider, token) => {
                 await aiConvert.mutateAsync({ kind: "local", provider, token });
               }}

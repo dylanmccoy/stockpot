@@ -136,7 +136,7 @@ def sample(route):
     """Register `kitchen -> (path values, body, other values)` for one route.
 
     The test invents another value for each plain field. Give one in the third item where
-    it cannot, or `None` with a comment for a field that must not change the outcome.
+    it cannot.
     """
     def register(build):
         assert route not in SAMPLES, route

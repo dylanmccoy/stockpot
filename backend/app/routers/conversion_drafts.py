@@ -4,15 +4,16 @@ import hashlib
 import json
 import re
 import secrets
+from uuid import uuid4
 from copy import deepcopy
-from typing import Literal
+from typing import Literal, NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.database import SessionDep, TransactionRoute
-from app.models import ConversionDraft, Recipe
+from app.models import ConversionDraft, LocalConversionJob, Recipe
 from app.routers.recipes import create_recipe, update_recipe
 from app.schemas.recipe import RecipeCreate, RecipeRead, RecipeUpdate
 from app.schemas.conversion_drafts import DraftEdit, DraftImport, DraftRead, DraftRevision, DraftStart, LocalDraftRequest, HostedDraftRequest, ManualPromptSource
@@ -561,14 +562,14 @@ def _preview_token(draft_id, name, provider, prompt):
     return hashlib.sha256(material.encode()).hexdigest()
 
 
-def _local_error(error):
+def _local_error(error) -> NoReturn:
     raise HTTPException(status_code=error.status, detail=str(error)) from error
 
 
 @router.get("/local-ai/providers")
 def local_providers(request: Request, user: CurrentUser):
     return [
-        {"name": name, "endpoint": provider.endpoint, "model": provider.model}
+        {"name": name, "endpoint": provider.endpoint, "model": provider.model, "queued": provider.queued}
         for name, provider in request.app.state.settings.local_ai_providers.items()
     ]
 
@@ -591,6 +592,155 @@ def local_preview(draft_id: int, provider: str, request: Request, user: CurrentU
     prompt = _local_prompt(draft)
     return {"endpoint": configured.endpoint, "model": configured.model, "prompt": prompt,
             "token": _preview_token(draft.id, provider, configured, prompt)}
+
+
+def _queue_provider_binding(name, provider):
+    material = [name, provider.model_dump()]
+    return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _queue_binding(draft, name, provider):
+    material = [draft.id, draft.revision, name, provider.model_dump(), _local_prompt(draft)]
+    return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _queue_provider(request, name):
+    provider = _provider(request, name)
+    if not provider.queued:
+        raise HTTPException(status_code=409, detail="This provider does not support queued conversion.")
+    return provider
+
+
+def _queue_current(draft, job, provider):
+    return (draft.status == "review" and draft.revision == job.revision
+            and secrets.compare_digest(job.binding, _queue_binding(draft, job.provider, provider)))
+
+
+def _queue_result(draft, job, request) -> dict:
+    provider = request.app.state.settings.local_ai_providers.get(job.provider)
+    if not provider or not provider.queued or not _queue_current(draft, job, provider):
+        return {"provider": job.provider, "status": "stale"}
+    return {"provider": job.provider, "status": "queued" if job.job_id else "unknown"}
+
+
+@router.get("/{draft_id}/local-ai/queue")
+def queue_read(draft_id: int, request: Request, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    job = db.get(LocalConversionJob, draft_id)
+    if job is None:
+        return None
+    result = _queue_result(draft, job, request)
+    job_id = job.job_id
+    if result["status"] != "queued" or job_id is None:
+        return result
+    provider = _queue_provider(request, job.provider)
+    db.rollback()
+    try:
+        state = local_ai.queue_status(provider, job_id)
+    except local_ai.LocalAIError:
+        # Keep the owned request visible and discardable while the adapter is offline.
+        state = {"status": "unavailable"}
+    # A concurrent edit or cancellation can invalidate the result during the request.
+    draft = _get(db, draft_id, user)
+    current = db.get(LocalConversionJob, draft_id)
+    if current is None or current.job_id != job_id:
+        raise HTTPException(status_code=409, detail="Local queue request changed.")
+    result = _queue_result(draft, current, request)
+    if result["status"] == "queued":
+        result["status"] = state["status"]
+    return result
+
+
+@router.post("/{draft_id}/local-ai/queue")
+def queue_start(draft_id: int, payload: LocalDraftRequest, request: Request, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    _editable(draft, payload.revision)
+    provider = _queue_provider(request, payload.provider)
+    prompt = _local_prompt(draft)
+    if not secrets.compare_digest(payload.preview_token, _preview_token(draft.id, payload.provider, provider, prompt)):
+        raise HTTPException(status_code=409, detail="Local request preview changed. Reload the preview.")
+    existing = db.get(LocalConversionJob, draft_id)
+    if existing:
+        if existing.provider != payload.provider or not _queue_current(draft, existing, provider):
+            raise HTTPException(status_code=409, detail="Discard the previous local request first.")
+        return _queue_result(draft, existing, request)
+    binding = _queue_binding(draft, payload.provider, provider)
+    request_key = str(uuid4())
+    db.add(LocalConversionJob(draft_id=draft_id, request_key=request_key, provider=payload.provider,
+                              revision=draft.revision, binding=binding,
+                              provider_binding=_queue_provider_binding(payload.provider, provider)))
+    # Reserve before submitting so concurrent requests cannot enqueue twice.
+    db.commit()
+    try:
+        job_id = local_ai.queue_submit(provider, prompt)
+    except local_ai.LocalAIError as error:
+        # An interrupted submission may have reached the provider. Keep the reservation
+        # until the user explicitly discards it.
+        _local_error(error)
+    draft = _get(db, draft_id, user)
+    job = db.get(LocalConversionJob, draft_id)
+    if job is None or job.request_key != request_key:
+        db.rollback()
+        try:
+            local_ai.queue_cancel(provider, job_id)
+        except local_ai.LocalAIError:
+            pass
+        raise HTTPException(status_code=409, detail="Local queue request was discarded.")
+    job.job_id = job_id
+    return _queue_result(draft, job, request)
+
+
+@router.post("/{draft_id}/local-ai/queue/apply", response_model=DraftRead)
+def queue_apply(draft_id: int, payload: DraftRevision, request: Request, user: CurrentUser, db: SessionDep):
+    draft = _get(db, draft_id, user)
+    _editable(draft, payload.revision)
+    job = db.get(LocalConversionJob, draft_id)
+    if not job or not job.job_id:
+        raise HTTPException(status_code=409, detail="No local queue result is available.")
+    provider = _queue_provider(request, job.provider)
+    if not _queue_current(draft, job, provider):
+        raise HTTPException(status_code=409, detail="Draft changed. Discard the old request.")
+    job_id, binding = job.job_id, job.binding
+    db.rollback()
+    try:
+        state = local_ai.queue_status(provider, job_id)
+        if state["status"] != "completed":
+            raise HTTPException(status_code=409, detail="Local queue result is not ready.")
+        response, uncertainties = local_ai.parse_result(state.get("response") or "")
+    except local_ai.LocalAIError as error:
+        _local_error(error)
+    draft = _get(db, draft_id, user)
+    _editable(draft, payload.revision)
+    job = db.get(LocalConversionJob, draft_id)
+    current_provider = request.app.state.settings.local_ai_providers.get(job.provider) if job else None
+    if (not job or job.job_id != job_id or job.binding != binding or not current_provider
+            or not current_provider.queued or not _queue_current(draft, job, current_provider)):
+        raise HTTPException(status_code=409, detail="Local queue request changed.")
+    result = _finish_ai(draft, response, uncertainties, "local_ai")
+    db.delete(job)
+    return result
+
+
+@router.post("/{draft_id}/local-ai/queue/discard")
+def queue_discard(draft_id: int, request: Request, user: CurrentUser, db: SessionDep):
+    _get(db, draft_id, user)
+    job = db.get(LocalConversionJob, draft_id)
+    if not job:
+        return {"cancelled": False}
+    provider = request.app.state.settings.local_ai_providers.get(job.provider)
+    job_id = job.job_id
+    can_cancel = (provider and provider.queued and
+                  secrets.compare_digest(job.provider_binding, _queue_provider_binding(job.provider, provider)))
+    # Remove the local reference first. A running provider job may continue.
+    db.delete(job)
+    db.commit()
+    cancelled = False
+    if can_cancel and job_id:
+        try:
+            cancelled = local_ai.queue_cancel(provider, job_id)
+        except local_ai.LocalAIError:
+            pass
+    return {"cancelled": cancelled}
 
 
 def _run_ai_conversion(
@@ -620,6 +770,8 @@ def _run_ai_conversion(
 def local_convert(draft_id: int, payload: LocalDraftRequest, request: Request, user: CurrentUser, db: SessionDep):
     def prepare(draft):
         provider = _provider(request, payload.provider)
+        if provider.queued:
+            raise HTTPException(status_code=409, detail="Use the local queue for this provider.")
         prompt = _local_prompt(draft)
         if not secrets.compare_digest(
             payload.preview_token, _preview_token(draft.id, payload.provider, provider, prompt),

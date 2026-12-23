@@ -180,24 +180,38 @@ and serves its own unminified development bundle, which polls every 50 ms.
 A successful browser run alone cannot verify the production build.
 
 Include the [roadmap and evidence checks](#check-the-roadmap-and-evidence).
-In the assigned ticket, record the tested commit and link each acceptance
-criterion to its test or inspection evidence. Include changed contracts,
-fixture versions, commands and outcomes. Separate passed, failed and unrun
-checks. Record the original failure and retry result if a rerun passes.
+In the assigned ticket, fill in one `## Verification` section with the tested
+commit, commands and outcomes, one [proof table](#record-a-result) and changed
+contracts. State final results only and update them in place.
 
 Leave partial, failed and unverified criteria unticked, including the ticket's
 [shared criteria](acceptance.md#shared-criteria). Each one **blocks the
 ticket**, with no waivers. The ticket is finished only when every criterion is
-met and its PR is ready. A draft PR is unfinished work. Log decisions and
-pre-existing bugs or gaps in the [register](followups.md), never unmet criteria.
+met and its PR is ready. A draft PR is unfinished work. Log pre-existing bugs,
+gaps and [decisions that qualify](followups.md#what-to-log) in the register,
+never unmet criteria.
+
+| Goes in | What |
+| --- | --- |
+| Ticket | Tested commit, commands, proof table, changed contracts, downstream handoffs, register IDs |
+| [PR comment](#review-comments) | Review rounds, the attack pass, diagnoses |
+| PR body | A failure that passed on rerun. If it is not from this ticket, log it as a gap too |
+| Nowhere | Fix history, differences from the plan, screenshots described one by one |
+
+A ticket whose criteria commit predates this rule may keep the form it started with.
+
+### Review comments
+
+Post one PR comment per review round, and one for the attack pass if it ran.
 
 ```md
-- [ ] <ticket ID>-A1 <criterion> — <fixture and action> → <expected result> — <test path and name>
-- Tested <commit> with <command> on <environment or fixture version> — <actual result>
-- Contract changes — <API, data, observation or UI change>
-- Blocking — <unmet criterion ID and reason, or none>
-- Follow-ups — <register IDs, or none>
+**Review round 1** · `<reviewed SHA>` · Spec (<model>) · Standards (<model>)
+- SPEC-1 blocking · <finding in one line> → fixed in `<sha>`, `<test>`
+- Open blockers · <IDs, or none>
 ```
+
+- List blocking findings only. Say who closed or withdrew each one.
+- Never commit review history to the ticket or write a commit only to record a round.
 
 ### Python type baseline
 
@@ -288,31 +302,37 @@ uv run python -m scripts.platform_tickets --sync-merged --pr-snapshot /tmp/prs.j
 
 ### Record a result
 
-Put evidence under its box, or in a table or list led by criterion IDs under a `## Verification` or `## Evidence` heading.
+Use one table under `## Verification`, with one row per proof. It is the only place that maps criteria to tests. Put nothing under the boxes.
 
-- Name the tests and nothing else, such as `` `test_meal_saves` ``, or lead with `Passed`, `Failed`, `Partial` or `Not run`.
-- Lead with `Passed` when the proof is a command, a link, an inspection or a test with a comment.
-- The last stated result decides the group. Naming a test does not clear an earlier failure. Record `Passed` for the retry.
+- Start it at the Ready check with the planned tests. Correct a row when its test changes. The tick says that it passed.
+- Group criteria that share a proof, such as `A1, A4–A6`.
+- Name backend tests and nothing else, such as `` `test_meal_saves` ``.
+- Lead with `Passed` once a browser test, command, link or inspection has passed. Until then lead with `Not run`, `Partial` or `Failed`.
 
 ```md
 - [x] E05A-A1 Saving a meal keeps its dishes.
-  - Evidence: `test_meal_keeps_dishes`.
 - [x] E05A-A2 A retry saves once.
-  - Evidence: Failed · `test_retry_saves_once` at `1a2b3c4`, two rows.
-  - Evidence: Passed · `test_retry_saves_once` at `5d6e7f8`.
-- [ ] E05A-A3 A stale save returns 409.
-  - Evidence: Failed · `test_stale_save` returns 200.
-- [ ] E05A-A4 The list shows every meal.
-  - Evidence: Partial · first page only.
-- [ ] E05A-A5 A phone user can save by touch.
-  - Evidence: Not run · needs a device.
+- [x] E05A-A3 A phone user can save by touch.
+- [ ] E05A-A4 A stale save returns 409.
+- [ ] E05A-A5 The list shows every meal.
+- [ ] E05A-A6 A keyboard user can save.
+
+## Verification
+
+| Criteria | Proof |
+| --- | --- |
+| A1, A2 | `test_meal_saves_once` |
+| A3 | Passed · `e05a.spec.ts` “by touch at 390 px” |
+| A4 | Failed · `test_stale_save` returns 200 |
+| A5 | Partial · first page only |
+| A6 | Not run · `e05a.spec.ts` “by keyboard” |
 ```
 
 - A `Planned` line, a plan column, a proof plan or a “Verification steps” section is not evidence. A ticked box without evidence is unverified.
 - Other wording is unclear and is not passed. A pass beside a word such as `failed`, `blocked` or `not run` does not count either, even in code or quotes. Put a failure the test provokes in the criterion, not in its evidence.
 - A result word in a heading, an introduction or a column title applies to the rows below it.
 - `--check` lists unclear evidence for the reviewer without failing. `--evidence` fails on it.
-- On the box line, end the criterion with a full stop before the evidence: ``- [x] E05A-A6 Two devices agree. — `test_devices` ``.
-- Record the run as ``Tested `5d6e7f8` ``, then each command with its result in a `Command`, `Result` table or a bullet. Keep the failed run beside its retry.
+- Record the run as ``Tested `5d6e7f8` ``, then each command with its final result in a `Command`, `Result` table.
+- Merged tickets hold evidence under or on their boxes. The tool still reads both forms.
 - For S18–S20 add a box or an exclusion with a reason, such as `Inapplicable · S18–S20 no new persistence`.
 - The report shows what a ticket records. Reviewers judge whether it is true and whether an exclusion is right.

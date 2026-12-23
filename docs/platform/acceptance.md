@@ -118,7 +118,7 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 
 **Assisted review** · Approved
 
-- **P22A1a** owns durable terminal states and refusal of cancelled or superseded work, including after lease expiry. **P22A1b** records provider outcomes through those transitions. Verify [P22A1a-D1 through D3](followups.md#decisions) on the merged prerequisite.
+- **P22A1a** owns durable terminal states and refusal of cancelled or superseded work, including after lease expiry. **P22A1b** records provider outcomes through those transitions. Verify [P22A1a-D1 through D3](followups.md#retired) on the merged prerequisite.
 - Polls cost no calls. Explicit same-attempt resubmission costs one. Continuation extends the selected budget without resetting spent retries.
 - **P22B** owns local unverified discovery. P23B2 owns review and export.
 

@@ -30,6 +30,7 @@ interface AiConversionPanelProps<
   emptyProvidersLabel: string;
   providerLabel: string;
   previewQueryKeyPrefix: string;
+  previewRevision?: number;
   fetchPreview: (draftId: number, provider: string) => Promise<TPreview>;
   refreshLabel: string;
   showPreviewRetry?: boolean;
@@ -38,6 +39,8 @@ interface AiConversionPanelProps<
   materialValue: (preview: TPreview) => string;
   cancelLabel?: string;
   busy?: boolean;
+  /** Shown while the panel is open, whichever provider is chosen. */
+  status?: ReactNode;
   onResetGate: () => void;
   onGenerate: (provider: string, token: string) => Promise<void>;
   onGenerateSettled?: () => void;
@@ -57,6 +60,7 @@ export function AiConversionPanel<
   emptyProvidersLabel,
   providerLabel,
   previewQueryKeyPrefix,
+  previewRevision,
   fetchPreview,
   refreshLabel,
   showPreviewRetry = false,
@@ -65,6 +69,7 @@ export function AiConversionPanel<
   materialValue,
   cancelLabel,
   busy = false,
+  status,
   onResetGate,
   onGenerate,
   onGenerateSettled,
@@ -78,7 +83,7 @@ export function AiConversionPanel<
     enabled: open,
   });
   const preview = useQuery({
-    queryKey: [previewQueryKeyPrefix, draftId, provider],
+    queryKey: [previewQueryKeyPrefix, draftId, provider, previewRevision],
     queryFn: () => fetchPreview(draftId, provider),
     enabled: open && !!provider,
   });
@@ -129,6 +134,7 @@ export function AiConversionPanel<
           </select>
         </label>
       )}
+      {status}
       {provider && (
         <>
           {preview.isPending && <p role="status">Loading request preview…</p>}
