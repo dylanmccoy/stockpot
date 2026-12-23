@@ -31,7 +31,7 @@ def test_a_field_added_later_leaves_an_older_request_the_same():
 
 def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
     alice = platform.register()
-    capture = {"Content-Type": "text/plain", "X-Import-Key": "capture"}
+    capture = {"Content-Type": "text/plain", "X-Operation-Key": "capture"}
     draft = alice.post("/api/imports", content=b"Soup\nIngredients\nSalt\nMethod\nBoil", headers=capture)
     assert draft.is_success, draft.text
     approve = f"/api/imports/{draft.json()['id']}/approve"
@@ -46,7 +46,7 @@ def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
 def test_a_key_works_for_one_write_across_features(platform):  # noqa: F811
     alice = platform.register()
     fixtures.recipe(alice, "shared")
-    stock = {"operation_id": "shared", "food_id": "food:flour", "action": "add", "expected_version": 0,
+    stock = {"operation_id": "shared", "food_id": "food:flour", "action": "add", "version": 0,
              "amount": "1", "reason": "Bought"}
     category = {"operation_id": "shared", "name": "Tins"}
     for path, body in (("/api/stock/change", stock), ("/api/catalog/categories", category)):

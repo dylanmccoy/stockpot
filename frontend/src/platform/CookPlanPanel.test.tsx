@@ -226,7 +226,7 @@ test.each([
 ])(
   "readiness says when linked ingredients are unchecked: %s",
   async (linked_unchecked, purchases) => {
-    request.mockResolvedValue([]);
+    request.mockResolvedValue({ cook_records: [], cook_reviews: [] });
     await open({
       ...linked,
       stock_check: {

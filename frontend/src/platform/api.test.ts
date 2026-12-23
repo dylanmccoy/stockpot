@@ -87,13 +87,13 @@ test("an unchanged session keeps results, refusals and network failures", async 
 test("only the current token is sent, beside the caller's headers", async () => {
   const sent = sessionFetch("/imports", {
     method: "POST",
-    headers: { "X-Import-Key": "k" },
+    headers: { "X-Operation-Key": "k" },
   });
   answer(reply(200, {}));
   await sent;
   expect(fetch).toHaveBeenCalledWith("/api/imports", {
     method: "POST",
-    headers: { "X-Import-Key": "k", Authorization: "Bearer alice" },
+    headers: { "X-Operation-Key": "k", Authorization: "Bearer alice" },
   });
   sessionStorage.clear();
   const guest = sessionFetch("/login", { method: "POST" });

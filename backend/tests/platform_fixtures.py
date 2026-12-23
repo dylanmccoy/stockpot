@@ -107,7 +107,7 @@ def measurement(client, food, operation="measure"):
 def stock(client, food_id="food:butter", amount="600", unit="g", operation="initial"):
     response = client.post("/api/stock/change", json={
         "operation_id": operation, "food_id": food_id, "action": "recalibrate",
-        "expected_version": 0, "amount": amount, "unit": unit, "reason": "Physical kitchen record"})
+        "version": 0, "amount": amount, "unit": unit, "reason": "Physical kitchen record"})
     assert response.status_code == 200, response.text
     return response.json()
 

@@ -33,7 +33,7 @@ test("signed-in recipe survives reload and preserves duplicate line identities",
     sessionStorage.getItem("platform-token"),
   );
   const headers = { Authorization: "Bearer " + token };
-  const recipes = await (
+  const { recipes } = await (
     await page.request.get(apiUrl + "/api/recipes", { headers })
   ).json();
   const recipe = recipes[0];

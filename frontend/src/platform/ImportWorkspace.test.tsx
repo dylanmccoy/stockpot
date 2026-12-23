@@ -219,7 +219,10 @@ test("an ended session signs out from a load and from an upload", async () => {
 test("a source imported before offers its earlier import", async () => {
   serve({
     "POST /imports/url": inTurn(
-      refuse(409, { matches: [{ id: "import", title: "Soup" }] }),
+      refuse(409, {
+        matches: [{ id: "import", title: "Soup" }],
+        matches_truncated: true,
+      }),
       refuse(422, [{ msg: "bad" }]),
     ),
   });
@@ -233,6 +236,9 @@ test("a source imported before offers its earlier import", async () => {
   await user.click(fetchUrl);
   expect(
     await screen.findByRole("button", { name: /Open existing import Soup/ }),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Only the first 1 earlier imports are shown."),
   ).toBeVisible();
   await user.click(fetchUrl);
   expect(await screen.findByRole("alert")).toHaveTextContent(

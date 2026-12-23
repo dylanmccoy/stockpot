@@ -71,7 +71,7 @@ test("public URL review, duplicate choices and reload without AI", async ({
     page.getByRole("button", { name: "Approve and save recipe" }),
   );
   await expect(page.getByText("Status · approved")).toBeVisible();
-  const recipes = await page.evaluate(async () => {
+  const { recipes } = await page.evaluate(async () => {
     const response = await fetch("/api/recipes", {
       headers: {
         Authorization: "Bearer " + sessionStorage.getItem("platform-token"),

@@ -5,6 +5,7 @@ import, which only a confirmed merge applies. Source selection and notes queue a
 new card-scoped check on the same import.
 """
 
+import hashlib
 from typing import Literal
 
 from fastapi import Depends, HTTPException
@@ -15,7 +16,7 @@ from platform_app.database import one, read_transaction
 from platform_app.imports import (add_import, extract_document, normalized_candidate, now, read_import,
                                   source_bytes)
 from platform_app.observations import Observation, record
-from platform_app.recipes import StrictModel, read_recipe
+from platform_app.recipes import StrictModel, encode, read_recipe
 from platform_app.stale import stale_edit
 
 EXTRACTION = "extraction"
@@ -30,9 +31,7 @@ class Preview(StrictModel):
 
 class Submit(Preview):
     operation_id: str = Field(min_length=1, max_length=128)
-    input_digest: str = Field(min_length=1, max_length=128)
-    previous_id: str | None = Field(max_length=128)
-    base_revision: str | None = Field(max_length=128)
+    preview_digest: str = Field(min_length=1, max_length=128)
 
 
 def _recipe(connection, actor, imported):
@@ -112,13 +111,13 @@ def _inspect(connection, actor, import_id, draft_id, stage, provider):
             input_digest=planned["stage_digest"],
             blocked_reason=_queued_block(connection, actor, imported, provider, stage, previous, planned))
         context.update(previous=previous, planned=planned)
-    return view, context
+    shown = [view["input_digest"], view["previous_id"], view["base_revision"]]
+    return {**view, "preview_digest": hashlib.sha256(encode(shown).encode()).hexdigest()}, context
 
 
 def _require_current(view, payload):
     """The submission names what it previewed. Anything that moved since is refused before anything else."""
-    if (payload.input_digest, payload.previous_id, payload.base_revision) != (
-            view["input_digest"], view["previous_id"], view["base_revision"]):
+    if payload.preview_digest != view["preview_digest"]:
         raise stale_edit("preview_changed", "The saved source or recipe changed. Preview it again.")
     if view["blocked_reason"]:
         raise HTTPException(409, view["blocked_reason"])
@@ -175,7 +174,7 @@ def _record(connection, actor, operation_id, import_id, revision, outcome):
         source=import_id, revision=revision, result=outcome, choice="deliberate"))
 
 
-def _propose(connection, actor, payload, context, document, evidence):
+def _propose(connection, actor, payload, view, context, document, evidence):
     imported, recipe = context["imported"], context["recipe"]
     import_id = imported["id"]
     response = {"import_id": import_id, "stage": EXTRACTION, "outcome": "no_change", "run_id": None,
@@ -185,7 +184,7 @@ def _propose(connection, actor, payload, context, document, evidence):
         return response
     retained = imported["evidence"]
     link = {"source_import_id": import_id, "budget_import_id": stages.budget_of(retained, import_id),
-            "baseline_import_id": import_id, "stage_digest": payload.input_digest}
+            "baseline_import_id": import_id, "stage_digest": view["input_digest"]}
     kept = {"url_identity": retained["url_identity"]} if "url_identity" in retained else {}
     proposal_id, revision, run_id = add_import(
         connection, actor, imported["source"]["source_id"], document,
@@ -217,7 +216,7 @@ def submit(engine, actor, import_id, payload, provider):
         view, context = _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)
         _require_current(view, payload)
         if prepared:
-            return _propose(connection, actor, payload, context, *prepared)
+            return _propose(connection, actor, payload, view, context, *prepared)
         run_id = stages.queue_check(
             connection, actor, import_id, provider, request_key="internal:regenerate:" + payload.operation_id,
             choice="deliberate", previous=context["previous"], task=payload.stage, planned=context["planned"])

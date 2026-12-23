@@ -711,7 +711,7 @@ def test_p02_source_import_id_and_ordinary_editor_round_trip(client, app):
     captured = client.post(
         "/api/imports",
         content=raw_html,
-        headers={**alice, "Content-Type": "text/html", "X-Import-Key": "p02-src"},
+        headers={**alice, "Content-Type": "text/html", "X-Operation-Key": "p02-src"},
     )
     assert captured.status_code == 201
     draft = captured.json()
@@ -963,7 +963,7 @@ def test_p03_extracted_grouped_recipe_round_trip_single_representation(client, a
     captured = client.post(
         "/api/imports",
         content=raw_html,
-        headers={**alice, "Content-Type": "text/html", "X-Import-Key": "p03-rt"},
+        headers={**alice, "Content-Type": "text/html", "X-Operation-Key": "p03-rt"},
     )
     assert captured.status_code == 201
     draft = captured.json()
@@ -1109,7 +1109,7 @@ def test_duplicate_temp_group_id_rejected_and_128_char_draft_group_approves(clie
     captured = client.post(
         "/api/imports",
         content=b"<html><h1>Long ID</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Steps</h2><ol><li>Stir</li></ol></html>",
-        headers={**alice, "Content-Type": "text/html", "X-Import-Key": "long-id"},
+        headers={**alice, "Content-Type": "text/html", "X-Operation-Key": "long-id"},
     ).json()
     long_id = "g" * 128
     long_doc = {

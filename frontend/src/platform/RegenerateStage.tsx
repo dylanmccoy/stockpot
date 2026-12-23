@@ -20,11 +20,10 @@ type Result = {
 type Preview = {
   selected: { index: number; title: string };
   input_digest: string;
-  previous_id: string | null;
+  preview_digest: string;
   previous_version: Record<string, string> | null;
   previous_result: Result | null;
   current_version: Record<string, string>;
-  base_revision: string | null;
   blocked_reason: string | null;
 };
 
@@ -130,9 +129,7 @@ function StageRerun({ importId, draftId, stage, onRegenerated }: Props) {
       const result = await write<Regenerated>(`${base}/regenerate`, "POST", {
         draft_id: shown.draft_id,
         stage,
-        input_digest: shown.preview.input_digest,
-        previous_id: shown.preview.previous_id,
-        base_revision: shown.preview.base_revision,
+        preview_digest: shown.preview.preview_digest,
       });
       if (!result) return;
       setShown(null);

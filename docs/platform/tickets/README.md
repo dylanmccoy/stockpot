@@ -143,7 +143,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E05C — Shop from a resolved meal](E05C.md) | E05B | Planned |
 | [E06A — Read grouped dishes and meal availability](E06A.md) | E02A2, E05B | Planned |
 | [E06B — Use kitchen and print views for meals](E06B.md) | E06A, E02A3, E02A4, E05C | Planned |
-| [E07A — Start and resume a pinned cook](E07A.md) | E05B, E02A2 | Planned |
+| [E07A — Start and resume a pinned cook session](E07A.md) | E05B, E02A2 | Planned |
 | [E07B — Manage timers and pause cooking](E07B.md) | E07A, E02A3 | Planned |
 | [E08A1a — Solve a one-cook schedule](E08A1a.md) | E07B | Planned |
 | [E08A1b — Save and display dated schedules](E08A1b.md) | E08A1a | Planned |

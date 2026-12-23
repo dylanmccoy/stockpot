@@ -86,7 +86,7 @@ def preview(client, auth, draft, stage="extraction", status=200):
 
 def submission(draft, view, stage="extraction", key="regenerate"):
     return {"operation_id": key, "draft_id": draft["draft_id"], "stage": stage,
-            **{name: view[name] for name in ("input_digest", "previous_id", "base_revision")}}
+            "preview_digest": view["preview_digest"]}
 
 
 def regenerate(client, auth, draft, stage="extraction", key="regenerate", status=200, view=None):
@@ -143,13 +143,13 @@ def test_regenerate_b_keeps_a_and_corrected_sugar(client, auth, monkeypatch):
     before = recipe(client, auth, cake["recipe_id"])
 
     newer_extractor(monkeypatch)
-    count = len(client.get("/api/imports", headers=auth).json())
+    count = len(client.get("/api/imports", headers=auth).json()["imports"])
     view = preview(client, auth, glaze)
     assert view["selected"] == {"index": 1, "title": "Glaze"}
     result = regenerate(client, auth, glaze, view=view)
 
     assert (result["outcome"], result["stage"]) == ("proposed", "extraction")
-    listed = client.get("/api/imports", headers=auth).json()
+    listed = client.get("/api/imports", headers=auth).json()["imports"]
     proposal = client.get(f"/api/imports/{result['proposal_import_id']}", headers=auth).json()
     assert len(listed) == count + 1
     assert (proposal["document"]["title"], lines(proposal["document"])) == ("Glaze", ["30 g sugar", "1 egg"])
@@ -203,16 +203,15 @@ def test_regenerate_replays_original_run(client, auth, monkeypatch):
 
     assert regenerate(client, auth, glaze, view=view) == first
     changed = post(client, auth, f"/api/imports/{glaze['id']}/regenerate",
-                   **{**submission(glaze, view), "input_digest": "0" * 64})
+                   **{**submission(glaze, view), "preview_digest": "0" * 64})
     assert changed.status_code == 409
 
-    assert client.delete(f"/api/imports/{first['proposal_import_id']}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{first['proposal_import_id']}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
     regenerate(client, auth, glaze, view=view, status=404)
 
 
-@pytest.mark.parametrize("field, value", [("draft_id", "old"), ("input_digest", "old"), ("previous_id", "old"),
-                                          ("base_revision", None)])
+@pytest.mark.parametrize("field, value", [("draft_id", "old"), ("preview_digest", "old")])
 def test_stale_regeneration_is_refused(app, client, auth, monkeypatch, field, value):
     glaze = approve(client, auth, card(client, auth))
     newer_extractor(monkeypatch)
@@ -228,8 +227,8 @@ def test_stale_regeneration_is_refused(app, client, auth, monkeypatch, field, va
 def test_removed_evidence_creates_no_run(app, client, auth):
     glaze = approve(client, auth, card(client, auth))
     view = preview(client, auth, glaze)
-    assert client.delete(f"/api/imports/{glaze['id']}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{glaze['id']}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
     before = snapshot(app, "imports", "import_runs", "import_stages", "operations")
 
     preview(client, auth, glaze, status=404)
@@ -655,8 +654,8 @@ def test_retry_and_regeneration_share_call_100(monkeypatch, client, auth, queue,
     assert check(client, auth, saved)["guards"]["calls"] == {"used": used + 2, "limit": used + 2}
     view = preview(client, auth, saved, "source-selection")
     assert f"{used + 2} queue calls" in view["blocked_reason"]
-    assert client.delete(f"/api/imports/{proposal_id}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{proposal_id}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
     assert check(client, auth, saved)["guards"]["calls"]["used"] == used + 2
 
 
@@ -1035,8 +1034,8 @@ def test_removed_recipe_and_deleted_original(app, client, auth, monkeypatch):
     result = regenerate(client, auth, glaze)
     proposal = refreshes(client, auth, glaze["recipe_id"])["regenerated"]
 
-    assert client.delete(f"/api/imports/{glaze['id']}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{glaze['id']}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
 
     assert client.get(f"/api/imports/{result['proposal_import_id']}/source", headers=auth).content == TWO_CARDS
     orphaned = refreshes(client, auth, glaze["recipe_id"])["regenerated"]
@@ -1051,7 +1050,7 @@ def purge(client, auth, recipe_id):
     assert archived.status_code == 200, archived.text
     review = client.get(f"/api/recipes/{recipe_id}/dependencies", headers=auth).json()
     removed = post(client, auth, f"/api/recipes/{recipe_id}/purge", operation_id="purge",
-                   base_revision=recipe(client, auth, recipe_id)["revision_id"], confirmation=review["confirmation"])
+                   base_revision=recipe(client, auth, recipe_id)["revision_id"], preview_digest=review["preview_digest"])
     assert removed.status_code == 200, removed.text
 
 
@@ -1077,8 +1076,8 @@ def test_merge_and_proposal_deletion_keep_the_first_evidence(client, auth, monke
 
     # The recipe moved on, and the same request still returns its first result.
     assert regenerate(client, auth, glaze, view=view) == first
-    deleted = client.delete(f"/api/imports/{first['proposal_import_id']}",
-                            headers={**auth, "X-Operation-Key": "drop-proposal"})
+    deleted = client.request("DELETE", f"/api/imports/{first['proposal_import_id']}", headers=auth,
+                             json={"operation_id": "drop-proposal"})
 
     assert deleted.status_code == 200, deleted.text
     assert client.get(f"/api/imports/{glaze['id']}/source", headers=auth).content == TWO_CARDS
@@ -1098,8 +1097,8 @@ def test_regeneration_keeps_recipe_and_evidence(app, client, auth, monkeypatch):
                 draft_id=proposal["draft_id"]).status_code == 200
 
     assert snapshot(app, "recipes", "revisions", "source_blobs") == before
-    assert client.delete(f"/api/imports/{proposal['id']}",
-                         headers={**auth, "X-Operation-Key": "drop"}).status_code == 200
+    assert client.request("DELETE", f"/api/imports/{proposal['id']}", headers=auth,
+                          json={"operation_id": "drop"}).status_code == 200
     assert client.get(f"/api/imports/{glaze['id']}/source", headers=auth).content == TWO_CARDS
     assert rows(app, "SELECT * FROM import_runs WHERE import_id = :id", id=glaze["id"]) == first_run
 
@@ -1141,10 +1140,9 @@ def test_regeneration_requires_household(app, client, auth, queue, clock, worker
     ("/regenerate/preview", {"draft_id": "r"}),
     ("/regenerate/preview", {"draft_id": "r", "stage": "cards"}),
     ("/regenerate/preview", {"draft_id": "r", "stage": "extraction", "force": True}),
-    ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "k", "input_digest": "d",
-                     "previous_id": None}),
-    ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "internal:k", "input_digest": "d",
-                     "previous_id": None, "base_revision": None}),
+    ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "k"}),
+    ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "internal:k",
+                     "preview_digest": "d"}),
     ("/check", {"operation_id": "k", "after": None, "budget": "attempts", "continue": True}),
     ("/check", {"operation_id": "internal:k", "after": None}),
 ])

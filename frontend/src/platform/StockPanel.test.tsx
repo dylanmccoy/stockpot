@@ -31,10 +31,10 @@ const butter = {
 test("physical check uses the current balance version and refreshes history", async () => {
   const user = userEvent.setup();
   const calls = serve({
-    [AVAILABLE]: [butter],
-    [ALL]: [butter],
-    [CATEGORIES]: [],
-    [HISTORY]: [],
+    [AVAILABLE]: { foods: [butter] },
+    [ALL]: { foods: [butter] },
+    [CATEGORIES]: { categories: [] },
+    [HISTORY]: { changes: [] },
     [CHANGE]: { id: "change" },
   });
   renderPanel(<StockPanel onClose={vi.fn()} />);
@@ -56,7 +56,7 @@ test("physical check uses the current balance version and refreshes history", as
   expect(sent(calls, CHANGE)[0].body).toMatchObject({
     food_id: "food:butter",
     action: "recalibrate",
-    expected_version: 3,
+    version: 3,
     amount: "400",
     estimated: true,
   });
@@ -65,10 +65,10 @@ test("physical check uses the current balance version and refreshes history", as
 test("category changes require a preview and explicit confirmation", async () => {
   const user = userEvent.setup();
   const calls = serve({
-    [AVAILABLE]: [butter],
-    [CATEGORIES]: [{ id: "category:dairy", name: "Dairy" }],
+    [AVAILABLE]: { foods: [butter] },
+    [CATEGORIES]: { categories: [{ id: "category:dairy", name: "Dairy" }] },
     "POST /stock/settings/preview": {
-      token: "snapshot",
+      preview_digest: "snapshot",
       affected: [
         { id: "food:butter", name: "Butter", mode: "quantity", balances: 1 },
       ],
@@ -94,7 +94,7 @@ test("category changes require a preview and explicit confirmation", async () =>
     scope: "category",
     target: "category:dairy",
     mode: "untracked",
-    preview_token: "snapshot",
+    preview_digest: "snapshot",
   });
 });
 
@@ -106,9 +106,9 @@ test("switching foods clears the draft and ignores delayed history", async () =>
     resolveButter = resolve;
   });
   serve({
-    [AVAILABLE]: [butter, milk],
+    [AVAILABLE]: { foods: [butter, milk] },
     [HISTORY]: () => delayed,
-    "GET /stock/history/food%3Amilk": [],
+    "GET /stock/history/food%3Amilk": { changes: [] },
   });
   renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
@@ -119,7 +119,9 @@ test("switching foods clears the draft and ignores delayed history", async () =>
   await user.click(screen.getByRole("button", { name: /Milk.*quantity/ }));
   expect(screen.getByLabelText("Quantity", { exact: true })).toHaveValue("");
   expect(screen.getByLabelText("Reason")).toHaveValue("");
-  resolveButter([{ id: "old", action: "add", reason: "Butter history" }]);
+  resolveButter({
+    changes: [{ id: "old", action: "add", reason: "Butter history" }],
+  });
   await waitFor(() =>
     expect(screen.queryByText(/Butter history/)).not.toBeInTheDocument(),
   );
@@ -127,7 +129,7 @@ test("switching foods clears the draft and ignores delayed history", async () =>
 
 test("fractional package checks retain exact decimal quantities", async () => {
   const user = userEvent.setup();
-  serve({ [AVAILABLE]: [butter], [HISTORY]: [] });
+  serve({ [AVAILABLE]: { foods: [butter] }, [HISTORY]: { changes: [] } });
   renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
@@ -151,8 +153,8 @@ test("remembered package sizes offer fraction checks through the recalibration e
     ],
   };
   const calls = serve({
-    [AVAILABLE]: [remembered],
-    [HISTORY]: [],
+    [AVAILABLE]: { foods: [remembered] },
+    [HISTORY]: { changes: [] },
     [PACKAGE]: { id: "change", fraction: "1/2" },
   });
   renderPanel(<StockPanel onClose={vi.fn()} />);
@@ -167,8 +169,8 @@ test("remembered package sizes offer fraction checks through the recalibration e
     state: "",
     basis: "",
     fraction: "1/2",
-    expected_version: 3,
-    expected_default_version: 1,
+    version: 3,
+    default_version: 1,
   });
 });
 
@@ -181,8 +183,8 @@ test("a confirmed package check stays confirmed when history refresh fails", asy
     ],
   };
   const calls = serve({
-    [AVAILABLE]: [remembered],
-    [HISTORY]: inTurn([], refuse(500, "History unavailable")),
+    [AVAILABLE]: { foods: [remembered] },
+    [HISTORY]: inTurn({ changes: [] }, refuse(500, "History unavailable")),
     [PACKAGE]: { id: "change" },
   });
   renderPanel(<StockPanel onClose={vi.fn()} />);
@@ -208,8 +210,8 @@ test("a changed remembered package requires refresh before retrying", async () =
     package_sizes: [{ ...old.package_sizes[0], size: "1000", version: 2 }],
   };
   const calls = serve({
-    [AVAILABLE]: inTurn([old], [next]),
-    [HISTORY]: [],
+    [AVAILABLE]: inTurn({ foods: [old] }, { foods: [next] }),
+    [HISTORY]: { changes: [] },
     [PACKAGE]: inTurn(refuse(409, "Remembered package size changed."), {
       id: "change",
     }),
@@ -229,14 +231,14 @@ test("a changed remembered package requires refresh before retrying", async () =
   await screen.findByText("Half package check saved.");
   expect(calls[calls.length - 1].path).toBe("/stock/history/food%3Abutter");
   expect(sent(calls, PACKAGE)[1].body).toMatchObject({
-    expected_version: 3,
-    expected_default_version: 2,
+    version: 3,
+    default_version: 2,
   });
 });
 
 test("fraction checks are unavailable without a remembered size", async () => {
   const user = userEvent.setup();
-  serve({ [AVAILABLE]: [butter], [HISTORY]: [] });
+  serve({ [AVAILABLE]: { foods: [butter] }, [HISTORY]: { changes: [] } });
   renderPanel(<StockPanel onClose={vi.fn()} />);
   await user.click(
     await screen.findByRole("button", { name: /Butter.*quantity/ }),
@@ -251,9 +253,9 @@ test("looking at another food still works while a change is being saved", async 
   const milk = { ...butter, id: "food:milk", name: "Milk" };
   let finish: (value: unknown) => void = () => undefined;
   const calls = serve({
-    [AVAILABLE]: [butter, milk],
-    [HISTORY]: [],
-    "GET /stock/history/food%3Amilk": [],
+    [AVAILABLE]: { foods: [butter, milk] },
+    [HISTORY]: { changes: [] },
+    "GET /stock/history/food%3Amilk": { changes: [] },
     [CHANGE]: () => new Promise((resolve) => (finish = resolve)),
   });
   renderPanel(<StockPanel onClose={vi.fn()} />);
@@ -277,8 +279,8 @@ test("looking at another food still works while a change is being saved", async 
 test("an unanswered change repeats and an ended session signs out", async () => {
   const user = userEvent.setup();
   const calls = serve({
-    [AVAILABLE]: [butter],
-    [HISTORY]: [],
+    [AVAILABLE]: { foods: [butter] },
+    [HISTORY]: { changes: [] },
     [CHANGE]: inTurn(lost, refuse(401, "Sign in again")),
   });
   const { signOut } = renderPanel(<StockPanel onClose={vi.fn()} />);
@@ -306,8 +308,8 @@ test("removing the amount shown removes the exact balance", async () => {
     balances: [{ ...butter.balances[0], value: "45359237/100000" }],
   };
   const calls = serve({
-    [AVAILABLE]: [pound],
-    [HISTORY]: [],
+    [AVAILABLE]: { foods: [pound] },
+    [HISTORY]: { changes: [] },
     [CHANGE]: { id: "change" },
   });
   renderPanel(<StockPanel onClose={vi.fn()} />);

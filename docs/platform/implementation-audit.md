@@ -40,7 +40,7 @@ For **P23A1**, [evaluation.py](../../backend/platform_app/evaluation.py) replace
 | [E07B](tickets/E07B.md) · Timers | Guided | 22 | Write a clock-driven transition table for guidance pause, timer pause, expiry, acknowledgement and cross-device reload. |
 | [E09A](tickets/E09A.md) · Meal completion | Expert | 29 | Design the transaction around replay before version checks and one effect per batch across actors. Race different keys and inject failure. |
 | [E09B](tickets/E09B.md) · Partial completion | Expert | 27 | Prove conservation and exactly one credit through partial, retry and final completion. Separate fresh handoffs from later stock use. |
-| [E05C](tickets/E05C.md) · Meal shopping | Guided | 26 | Pin both grocery owner shapes and uniqueness rules. Test stale digests, retry, receipt and restart for both. |
+| [E05C](tickets/E05C.md) · Meal shopping | Guided | 26 | Pin both grocery owner shapes and uniqueness rules. Test stale digests, retry, received purchases and restart for both. |
 | [E02A4](tickets/E02A4.md) · Recipe print | Glimmer | 22 | Inspect a multipage PDF in both formats for clipping, last instruction and repeated headers. Test cancel separately. |
 | [E02B1](tickets/E02B1.md) · Diagram edits | Glimmer | 20 | Use one draft edit for keyboard and drag. Invalid moves preserve dirty fields and the last valid graph. |
 | [E02B2](tickets/E02B2.md) · Saved layout | Guided | 19 | Define a sparse override fixture across revisions with obsolete IDs, invalid moves and two users. Preserve recipe content. |

@@ -56,7 +56,7 @@ def worker(app, queue, clock):
 
 def capture(client, auth, key="capture", body=PAGE):
     response = client.post("/api/imports", content=body, headers={
-        **auth, "Content-Type": "text/html", "X-Import-Key": key})
+        **auth, "Content-Type": "text/html", "X-Operation-Key": key})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -420,7 +420,7 @@ def test_approve_while_waiting(client, auth, queue, clock, worker):
     queue.complete(ANSWER)
     drain(worker, clock)
     assert (stage_of(client, auth, draft)["state"], stage_of(client, auth, draft)["stale"]) == ("complete", True)
-    assert len(client.get("/api/recipes", headers=auth).json()) == 1
+    assert len(client.get("/api/recipes", headers=auth).json()["recipes"]) == 1
 
 
 def test_cancel_before_submit(client, auth, queue, clock, worker):
@@ -501,7 +501,8 @@ def test_delete_import_erases_results_and_cancels(app, client, auth, queue, cloc
     open_ = capture(client, auth, key="second", body=PAGE + b"<p>x</p>")
     drain(worker, clock)
     for draft, key in ((done, "d1"), (open_, "d2")):
-        assert client.delete(f"/api/imports/{draft['id']}", headers={**auth, "X-Operation-Key": key}).status_code == 200
+        assert client.request("DELETE", f"/api/imports/{draft['id']}", headers=auth,
+                              json={"operation_id": key}).status_code == 200
         assert client.get(f"/api/imports/{draft['id']}/check", headers=auth).status_code == 404
     assert rows(app, "SELECT result, raw_output, detail FROM import_stages") == [
         {"result": None, "raw_output": None, "detail": None}] * 2

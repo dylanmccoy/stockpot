@@ -209,7 +209,7 @@ def test_obeying_answer_with_an_invented_id_is_rejected(client, auth, queue, clo
 
 def test_plain_text_completed_answer_reads_with_a_comparison(app, client, auth, queue, clock, worker):
     response = client.post("/api/imports", content=b"Soup\n1 cup water\nSalt\nSimmer", headers={
-        **auth, "Content-Type": "text/plain", "X-Import-Key": "plain"})
+        **auth, "Content-Type": "text/plain", "X-Operation-Key": "plain"})
     assert response.status_code == 201, response.text
     draft = response.json()
     drain(worker, clock)

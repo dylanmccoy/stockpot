@@ -177,7 +177,7 @@ export function GroceryDraftPanel({
             ? exact(e.amount, line.purchase_amount, line.unit) || null
             : null,
         remember_size: e.mode === "package" && e.remember,
-        expected_default_version:
+        default_version:
           e.mode === "package" && e.remember
             ? (currentDefault?.version ?? line.default_version ?? 0)
             : null,

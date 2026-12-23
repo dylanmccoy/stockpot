@@ -80,7 +80,7 @@ def test_independent_approval_and_privacy(tmp_path):
                 json={"operation_id": "approve-bread", "draft_id": draft["draft_id"],
                       "reviewed_conflicts": True})
             assert response.status_code == 200
-            assert len(client.get("/api/recipes", headers=alice).json()) == 2
+            assert len(client.get("/api/recipes", headers=alice).json()["recipes"]) == 2
     finally:
         app.state.engine.dispose()
 

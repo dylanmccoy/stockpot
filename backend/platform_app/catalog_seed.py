@@ -30,7 +30,7 @@ RELATIONS = (("yellow-onion", "onion"), ("red-onion", "onion"),
 SEEDS = (
     *(("INSERT INTO food_categories(id, household_id, name, normalized) VALUES (?,NULL,?,?)",
        ("category:" + slug, name, key(name))) for slug, name in CATEGORIES),
-    *(("""INSERT INTO foods(id, household_id, name, normalized, form, category_id, status)
+    *(("""INSERT INTO foods(id, household_id, name, normalized, form, category_id, state)
         VALUES (?,NULL,?,?,?,?,'curated')""",
        ("food:" + slug, name, key(name), form, "category:" + category)) for slug, name, form, category in FOODS),
     *(("INSERT INTO food_aliases(id, household_id, food_id, name, normalized) VALUES (?,NULL,?,?,?)",
