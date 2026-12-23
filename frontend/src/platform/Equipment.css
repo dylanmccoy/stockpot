@@ -1,0 +1,13 @@
+.equipment-questions {
+  list-style: none;
+  padding: 0;
+}
+
+.equipment-questions fieldset label {
+  align-items: flex-start;
+  padding-block: 0.4rem;
+}
+
+.equipment-questions input[type="radio"] {
+  flex: none;
+}

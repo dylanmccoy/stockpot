@@ -313,7 +313,8 @@ def test_an_unclear_temperature_needs_the_cook(kitchen):
         return planned(client, identity, version, plating_minutes="0",
                        equipment_answers=[answer("mash", "asparagus", use=use, heat=heat)])
     unclear = [("unclear_temperature", "asparagus", "mash", utc("17:45"), utc("18:05"))]
-    assert overlaps(planned(client, identity, plating_minutes="0")) == unclear
+    open_question = planned(client, identity, plating_minutes="0")
+    assert overlaps(open_question) == unclear and open_question["unclear_task_ids"] == ["mash:action:bake"]
     assert overlaps(asked(2, None)) == unclear
     assert overlaps(asked(3, "180 °C")) == [] and asked(4, "180 °C")["finish_at"] == utc("18:05")
     # What the cook says of the unclear one does not match the other, so they cannot share.
@@ -412,7 +413,8 @@ def test_no_answers_change_no_schedule(kitchen):
         identity = cook_session(client, chosen, operation=name)["id"]
         shown[name] = [planned(client, identity, version, operation=f"save-{name}-{version}", ready_by_at=target)
                        for version, target in enumerate((None, utc("18:30"), utc("18:29"), utc("22:00")), 1)]
-    new = {"equipment", "temperature", "conflicts", "equipment_answers", "preview_digest"}
+    new = {"equipment", "temperature", "conflicts", "equipment_answers", "preview_digest",
+           "unclear_task_ids"}
     without = [[{**{field: value for field, value in each.items() if field not in new},
                  "tasks": [{field: value for field, value in task.items() if field not in new} for task in each["tasks"]]}
                 for each in shown[name]] for name in shown]

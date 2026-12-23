@@ -66,6 +66,11 @@ def uses(snapshot):
             if (action.get("equipment") or "").strip()}
 
 
+def unclear(found):
+    """The oven tasks whose temperature only the cook can tell."""
+    return sorted(name for name, each in found.items() if each.tool is OVEN and heat(each.temperature) is None)
+
+
 def check(answers, found):
     """Refuse an answer that these uses cannot have. Raises `ValueError` with what to tell the cook."""
     for answer in answers:

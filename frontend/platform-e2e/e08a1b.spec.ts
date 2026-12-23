@@ -169,6 +169,7 @@ test("a time that comes twice keeps its hour", async ({ page }) => {
     ready_by_at: "2099-11-01T06:30:00Z",
     time_zone: "America/New_York",
     plating_minutes: "0",
+    equipment_answers: [],
   });
   await page.reload();
   await open(page, "Stew");

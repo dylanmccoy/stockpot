@@ -6,6 +6,7 @@ import type {
   ScheduleRequest,
 } from "./cookSessionApi";
 import { inWords } from "./CookTimers";
+import { Equipment, useEquipmentAnswers } from "./Equipment";
 import { ScheduleForm } from "./ScheduleForm";
 import "./Timeline.css";
 
@@ -94,6 +95,9 @@ const REASONS: Record<NoTime, string> = {
 /** What a change to the recipe would settle. The other reasons follow from these. */
 const lacksTime = (task: ScheduledTask) =>
   !!task.reason && !["waits", "after_untimed_step"].includes(task.reason);
+/** Nobody can say how long it holds its tool. */
+const endless = (task: ScheduledTask) =>
+  !!task.reason && task.reason !== "after_untimed_step";
 
 /** What the schedule promises, and nothing that a missing time leaves open. */
 function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
@@ -208,12 +212,14 @@ export function Timeline({
   schedule,
   parts,
   recorded,
+  answers,
   onOpenRecipe,
 }: {
   schedule: Schedule;
   parts: Part[];
   /** The dishes and batches that are in a cook record by now. */
   recorded: Set<string>;
+  answers: ReturnType<typeof useEquipmentAnswers>;
   onOpenRecipe: (recipeId: string) => void;
 }) {
   const { time, minute, day, timeZone } = clockOf(schedule);
@@ -244,6 +250,14 @@ export function Timeline({
         </p>
         <Work task={task} time={time} />
         {task.cue && <p>Cue: {task.cue}</p>}
+        {task.equipment && (
+          <p>
+            Equipment: {task.equipment}
+            {task.temperature && ` · ${task.temperature}`}
+            {endless(task) &&
+              ". Not compared with other tasks, because it has no finish"}
+          </p>
+        )}
         {task.reason && (
           <p className="cook-flag">
             {REASONS[task.reason]}
@@ -286,6 +300,13 @@ export function Timeline({
           ` This browser does not know ${schedule.time_zone}.`}
       </p>
       <Outcome schedule={schedule} time={time} minute={minute} />
+      <Equipment
+        schedule={schedule}
+        parts={parts}
+        recorded={recorded}
+        answers={answers}
+        time={time}
+      />
       <p>
         It plans, from the beginning, every dish and batch that was not recorded
         when it was saved at {minute(schedule.saved_at)}. It does not know what
@@ -349,6 +370,8 @@ export function SessionSchedule({
   onReload: () => void;
   onOpenRecipe: (recipeId: string) => void;
 }) {
+  // Kept here, so a choice outlives a wait for a newer schedule.
+  const answers = useEquipmentAnswers(schedule, save);
   return (
     <section aria-label="Schedule" className="cook-schedule">
       <h3>Schedule</h3>
@@ -362,7 +385,7 @@ export function SessionSchedule({
           </button>
         </>
       ) : schedule ? (
-        <Timeline schedule={schedule} {...timeline} />
+        <Timeline schedule={schedule} answers={answers} {...timeline} />
       ) : (
         <p>No schedule. You can cook at your own pace.</p>
       )}

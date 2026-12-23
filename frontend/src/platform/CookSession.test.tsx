@@ -1561,6 +1561,9 @@ const planned = (version: number, over: Partial<Schedule> = {}): Schedule => ({
   ready_by_at: null,
   time_zone: "UTC",
   plating_minutes: "5",
+  equipment_answers: [],
+  conflicts: [],
+  unclear_task_ids: [],
   preview_digest: "digest",
   start_at: at("12:00"),
   finish_at: at("12:05"),
@@ -1614,6 +1617,7 @@ test("the form names its zone and starts plating at 0", async () => {
       // The same wall clock, read by this device.
       ready_by_at: new Date(2027, 0, 2, 0, 15).toISOString(),
       time_zone: zone,
+      equipment_answers: [],
       plating_minutes: "7",
     },
   ]);
@@ -1770,6 +1774,8 @@ test("a part recorded since the save is marked in the schedule", async () => {
     line_id: "boil",
     label: "Boil",
     cue: null,
+    equipment: null,
+    temperature: null,
     optional: false,
     depends_on: [],
     active_minutes: "5",
@@ -1787,6 +1793,160 @@ test("a part recorded since the save is marked in the schedule", async () => {
     "GET /cook-records/meals/r": refuse(404),
   });
   expect(plan()).toHaveTextContent("Boil · Dish 1: Mash · Recorded");
+});
+
+/** Two dishes whose melting needs the same pan, which overlaps until it is answered. */
+const melts = ["one:action:melt", "two:action:melt"];
+const clash = {
+  cause: "same_tool" as const,
+  task_ids: melts,
+  dish_ids: ["one", "two"],
+  start_at: at("12:00"),
+  finish_at: at("12:05"),
+};
+const turns = {
+  task_ids: melts,
+  tool: "Small pan",
+  use: "exclusive" as const,
+  temperature: null,
+};
+const withPans = (over: object) =>
+  session(over, {
+    dishes: ["one", "two"].map((id) =>
+      dish(id, {
+        ...mash,
+        document: { ...mash.document, engineering: graph },
+      }),
+    ),
+  });
+const oneAtATime = () => screen.getByRole("radio", { name: /^One at a time/ });
+const saveAnswers = () => button("Save answers and plan again");
+
+test("a new target keeps the answers and an answer keeps the target", async () => {
+  const target = {
+    mode: "ready_by" as const,
+    ready_by_at: at("23:00"),
+    time_zone: "Asia/Calcutta",
+    plating_minutes: "7",
+  };
+  const { calls, user } = await open({
+    [READ]: withPans({
+      version: 2,
+      schedule: planned(2, { ...target, conflicts: [clash] }),
+    }),
+    [SCHEDULE]: inTurn(
+      madeAt(3, { ...target, equipment_answers: [turns] }),
+      madeAt(4, { equipment_answers: [turns] }),
+    ),
+  });
+  await user.click(oneAtATime());
+  await user.click(saveAnswers());
+  await screen.findByText("The schedule is saved.");
+  expect(sent(calls, SCHEDULE)[0].body).toEqual({
+    operation_id: expect.any(String),
+    version: 2,
+    ...target,
+    equipment_answers: [turns],
+  });
+  expect(plan()).toHaveTextContent("Saved answer: one at a time.");
+  await user.click(screen.getByText("Change the schedule"));
+  await user.click(screen.getByLabelText("Start now"));
+  await user.click(button("Save a new schedule"));
+  await waitFor(() => expect(sent(calls, SCHEDULE)).toHaveLength(2));
+  expect(sent(calls, SCHEDULE)[1].body).toMatchObject({
+    version: 3,
+    mode: "start_now",
+    equipment_answers: [turns],
+  });
+});
+
+test("a refused answer stays, and cooking goes on", async () => {
+  const theirs = planned(4, {
+    conflicts: [clash],
+    plating_minutes: "9",
+    equipment_answers: [
+      { ...turns, task_ids: ["one:action:melt", "two:action:rest"] },
+    ],
+  });
+  const { calls, user } = await open({
+    [READ]: inTurn(
+      withPans({ version: 2, schedule: planned(2, { conflicts: [clash] }) }),
+      withPans({ version: 4, schedule: theirs, checks: [step("s1")] }),
+    ),
+    [CHECK]: { ...progress(3, step("s1")), schedule_version: 2 },
+    [SCHEDULE]: inTurn(
+      refuse(422, "Answer once for the same actions"),
+      moved({ ...scheduled(4, 4), checks: [step("s1")], checks_version: 3 }),
+      madeAt(5, { equipment_answers: [turns] }),
+    ),
+  });
+  expect(plan()).toHaveTextContent("You can cook without answering.");
+  await user.click(oneAtATime());
+  await user.click(saveAnswers());
+  await planText("Answer once for the same actions");
+  expect(oneAtATime()).toBeChecked();
+  expect(plan()).toHaveTextContent("Your choice below is not saved yet.");
+  // Cooking needs no answer.
+  await user.click(box(melt));
+  await waitFor(() => expect(sent(calls, CHECK)).toHaveLength(1));
+  // Another device saved a schedule meanwhile. It is shown, and the cook decides.
+  await user.click(saveAnswers());
+  await screen.findByText(/A schedule was saved in the meantime/);
+  await waitFor(() => expect(plan()).toHaveTextContent("Your other answers"));
+  expect(sent(calls, SCHEDULE)).toHaveLength(2);
+  expect(
+    screen.getAllByRole("radio", { name: /^One/, checked: true }),
+  ).toHaveLength(2);
+  await user.click(saveAnswers());
+  await screen.findByText("The schedule is saved.");
+  expect(sent(calls, SCHEDULE)[2].body).toMatchObject({
+    version: 4,
+    plating_minutes: "9",
+    equipment_answers: [turns, theirs.equipment_answers[0]],
+  });
+  expect(plan()).not.toHaveTextContent("not saved yet");
+});
+
+test("late replies and closed cook sessions show no answers", async () => {
+  let answer!: (reply: object) => void;
+  const asking = withPans({
+    version: 2,
+    schedule: planned(2, { conflicts: [clash] }),
+  });
+  const { user, unmount, props } = await open({
+    [READ]: asking,
+    [SCHEDULE]: () => new Promise((resolve) => (answer = resolve)),
+  });
+  await user.click(oneAtATime());
+  await user.click(saveAnswers());
+  await planText("Saving the answers…");
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => answer(madeAt(3, { equipment_answers: [turns] })));
+  expect(plan()).toHaveTextContent("No answer is saved.");
+  expect(screen.queryByText("The schedule is saved.")).toBeNull();
+  unmount();
+  for (const state of ["abandoned", "completed"] as const) {
+    serve({
+      [READ]: inTurn(
+        asking,
+        withPans({ version: 3, state, schedule: planned(2) }),
+      ),
+      [REVIEWS]: { cook_reviews: [] },
+      [SCHEDULE]: refuse(409, {
+        code: "already_closed",
+        message: "Closed",
+        state,
+      }),
+    });
+    const view = renderPanel(<CookSession id="k" {...props} />);
+    await user.click(await screen.findByRole("radio", { name: /^One/ }));
+    await user.click(saveAnswers());
+    await waitFor(() =>
+      expect(screen.queryByRole("radio", { name: /^One/ })).toBeNull(),
+    );
+    expect(screen.getByText(/already (recorded|abandoned)/)).toBeVisible();
+    view.unmount();
+  }
 });
 
 test("late replies and closed cook sessions show no schedule form", async () => {
