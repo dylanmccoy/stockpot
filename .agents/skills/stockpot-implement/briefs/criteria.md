@@ -10,10 +10,6 @@ Add only criteria that the ticket's outcome or a shared requirement needs. Count
 the `A` boxes. Over the [size limit](../../../../docs/platform/implementation.md#size-limit),
 also return the split to propose to Dylan.
 
-A smaller model implements this ticket. If the audit row says **Guided**, add an
-implementation plan that settles the difficult decisions for it:
-
-- the tricky contract, with exact fields and ownership
-- one failure fixture with exact expected results
-- acceptance groups in the order to build them, with the first failing test and
-  existing code to copy for each
+Keep the Ready check details within the
+[plan limit](../../../../docs/platform/implementation.md#plan-limit), whatever model
+implements the ticket. Spend the words on what an implementer would get wrong.
