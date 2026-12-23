@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { mergeValue, sameValue, type DraftConflict } from "./draftMerge";
 import { exact, readable } from "./readableAmount";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
@@ -161,6 +161,10 @@ export function GroceryDraftPanel({
   onChange,
   onClose,
 }: {
+  /**
+   * The newest version the parent holds. A newer one than this panel shows takes its
+   * place. Unsaved edits stay on screen beside it.
+   */
   initial: GroceryDraft;
   /**
    * A list the server confirmed, or null once it is removed. Called even if the panel has
@@ -177,6 +181,12 @@ export function GroceryDraftPanel({
     error,
     setError,
   } = usePanelRequest();
+  /** What this panel told the parent last. It comes back as `initial` and is no news. */
+  const told = useRef<GroceryDraft | null>(null);
+  function report(list: GroceryDraft | null) {
+    told.current = list;
+    onChange(list);
+  }
   const work = useRecoverableDraft<GroceryDraft, Work>({
     scope: (list) => "grocery:" + list.id,
     revision: (list) => String(list.version),
@@ -198,7 +208,7 @@ export function GroceryDraftPanel({
           version: value.list.version,
           lines: purchases(value),
         },
-        onChange,
+        report,
       ),
   });
   const [stale, setStale] = useState(false);
@@ -214,13 +224,23 @@ export function GroceryDraftPanel({
         throw e;
       }
     });
-  const { open, latest } = work;
-  // The parent holds newer lists as they are confirmed. An open panel keeps its own.
+  const { open, start, review, latest, changed, unconfirmed } = work;
   const [first] = useState(initial);
   useEffect(() => {
     const confirming = open(first);
     if (confirming) void runOnce(async () => void (await confirming));
   }, [first, open, runOnce]);
+  const known = latest ?? work.record;
+  useEffect(() => {
+    if (!known || initial === told.current || initial.version <= known.version)
+      return;
+    if (changed || unconfirmed) review(initial);
+    else {
+      start(initial);
+      setStale(false);
+      setError("");
+    }
+  }, [initial, known, changed, unconfirmed, review, start, setError]);
   if (!work.value)
     return (
       <section aria-label="Grocery list" className="grocery-draft">
@@ -240,8 +260,8 @@ export function GroceryDraftPanel({
   }
   /** Shows what the server confirmed, and forgets this tab's draft of it. */
   function accept(next: GroceryDraft) {
-    work.start(next);
-    onChange(next);
+    start(next);
+    report(next);
     setStale(false);
   }
   async function save() {
@@ -300,6 +320,7 @@ export function GroceryDraftPanel({
     );
   }
   async function receive() {
+    const used = work.value!;
     const checked = draft.lines.filter((line) => line.selected);
     const lines = checked.map((line) => {
       if (isPresence(line)) return { id: line.id };
@@ -317,9 +338,14 @@ export function GroceryDraftPanel({
       "/groceries/" + draft.id + "/receive",
       "POST",
       { version: draft.version, lines },
-      accept,
+      (saved) => {
+        work.spent(used);
+        report(saved);
+      },
     );
     if (!next) return;
+    start(next);
+    setStale(false);
     const skipped = next.skipped ?? [];
     setNotice(
       skipped.length
@@ -337,7 +363,7 @@ export function GroceryDraftPanel({
       { version: draft.version },
       () => {
         work.discard();
-        onChange(null);
+        report(null);
       },
     );
   }
@@ -392,7 +418,7 @@ export function GroceryDraftPanel({
           <button
             type="button"
             onClick={() => {
-              onChange(work.keep()!);
+              report(work.keep()!);
               setStale(false);
               setError("");
             }}

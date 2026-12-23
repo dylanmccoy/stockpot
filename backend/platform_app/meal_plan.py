@@ -2,7 +2,7 @@
 
 Linked uses of every dish take prepared stock first. Then the dishes' own lines and the
 ingredients of each batch compete together for what is left. Reads only: nothing here saves a
-choice, reserves stock or starts a grocery list.
+choice, reserves stock or starts a grocery list. `groceries.create_for_meal` shops for the result.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -281,7 +281,7 @@ class _Counted:
                 continue
             substitute = line["selection"]["substitute"]
             asked = {"food": substitute} if substitute else line["source_choice"]
-            unit, needed, estimated = row["unit"], row["needed"], row["estimated"]
+            unit, needed, estimated = row["unit"], row["needed"], row["approximate"]
             if needed:
                 needed = tuple(Fraction(value) for value in needed)
             else:
