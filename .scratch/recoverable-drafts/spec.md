@@ -1,18 +1,19 @@
 # One draft module for platform screens
 
-Status: PR 1 merged ([#287](https://github.com/dylanmccoy/stockpot/pull/287)), PR 2 in review · Scope `frontend/src/platform/`
+Status: PRs 1 and 2 merged ([#287](https://github.com/dylanmccoy/stockpot/pull/287), [#289](https://github.com/dylanmccoy/stockpot/pull/289)), PR 3 in review and last · Scope `frontend/src/platform/`
 
 Seven platform screens keep unsaved work in this tab and recover it after a reload, a lost
-reply or a change made elsewhere. Each hand-writes those rules and the copies disagree. One
-module, `useRecoverableDraft`, will own a draft from the first edit to the confirmed save.
-Each screen says only how it merges.
+reply or a change made elsewhere. Each used to hand-write those rules and the copies disagreed.
+One module, `useRecoverableDraft`, now owns a draft from the first edit to the confirmed save on
+six of them. Each says only how it merges. [Meals](#why-meals-stay) keep their own module.
 
 Plain refactor PRs, not a platform ticket. They come from the architecture review of 2026-12-22.
 
 ## Faults this fixes
 
 PR 1 faults were traced in code at `49684da6`. All but the last have a screen test that failed
-there. Every PR 2 fault has a screen test that failed at `d811a9c5`.
+there. Every PR 2 fault has a screen test that failed at `d811a9c5`, and every PR 3 fault one
+that failed at `a67023ab`.
 
 | Fault | Fixed in |
 | --- | --- |
@@ -24,6 +25,9 @@ there. Every PR 2 fault has a screen test that failed at `d811a9c5`.
 | After a lost reply, a cooking plan or grocery list saved with later edits conflicts with the cook's own save. | PR 2 |
 | After a lost reply and a reload, a cooking plan or grocery list offers the cook's own save as a change made elsewhere. | PR 2 |
 | Closing and opening the cooking plan shows its grocery list as it was before the last save. | PR 2 |
+| After a lost reply, image text or a conversion draft saved with later edits conflicts with the cook's own save. | PR 3 |
+| After a lost reply, image text changed back to what it was cannot be saved, though the server may hold the other text. | PR 3 |
+| After a lost reply and a reload, or while a local answer is awaited, a conversion draft offers the cook's own save as a change made elsewhere. | PR 3 |
 
 ## Interface
 
@@ -66,6 +70,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - `isFinal` in `usePanelRequest` decides when it ends. Lost replies, 401, 408, 429 and 5xx keep it.
 - Edits made since are never sent in its place. The save is confirmed first, then the cook reviews.
 - `open` confirms it when the record has moved. If nothing was edited since and the record is that save, there is nothing to review. The screen shows no draft until this settles.
+- A copy that reads the same as the latest record needs no review, however the record got there.
 - If it cannot be confirmed on `open`, the latest record is shown and the next `open` tries again.
 - `keep` gives up on a save that is still unconfirmed. Its new lines are then new again.
 
@@ -74,6 +79,8 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - A cooking plan and a grocery list keep the record they show inside the value. The request reads package sizes and versions from it, so a retry is frozen with them.
 - The plan on screen can be a preview. It stays there after a reload. A draft that differs from a confirmed save only by its preview holds no later edits.
 - Merge conflicts that wait for the cook are part of the value too.
+- A conversion draft keeps the saved version its edits started from. After “Keep my edits” it differs from the version they are saved over, and the server needs both.
+- Approving an image closes its text without a new version, so its `revision` names the approval as well.
 
 **Identities**
 
@@ -87,13 +94,15 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 
 - `base` travels with the draft through storage, so a merge always has the common ancestor.
 - Nothing new is sent while `latest` waits for a decision.
+- Image text and conversion drafts keep the cook's edits whole, so nothing in them can conflict with the cook's own earlier save. When `save` returns `edited`, these screens call `keep` and save again in the same press.
+- A conversion draft is polled while a local answer is awaited. The screen shows what that says about the request and the recipe beside the draft. Only a newer version goes to `review`, and not while a save is unconfirmed.
 - `record` can be newer than the edits after a reload. A decision about the draft names `revision`, so the server refuses it if the record moved.
 
 **Late replies**
 
 - A reply for a draft that was closed or replaced changes nothing. The copy stays in this tab and the next `open` settles it.
 - `save` then gives null, so the screen does not learn that the server saved. The recipe editor and the import screen are disabled while a save is on its way, Cancel and “Back to library” included. The one way out is signing out of an open import, which ends the session. A screen that lets the cook leave during a save must reload what it shows by itself.
-- The cooking plan is read again whenever its panel is mounted.
+- The cooking plan, an image and a conversion draft are read again whenever their screen is mounted.
 - A grocery list can be closed with the plan while it saves. The panel tells the plan about every list the server confirms, even after closing. The plan holds the newest by version, and opening it again starts from there.
 - A grocery list opened again before that reply still shows its edits as unsaved. Saving repeats the same save and confirms it. An open panel never takes a list from its parent.
 
@@ -106,13 +115,23 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - Diagram layout, kitchen settings and the recipe view. They save themselves and have no draft to review.
 - `LocalCheckPanel` and `PromptExchangePanel`. They only park a value and stay on `draftStorage`.
 - A warning in the import screen when storage fails. It never promised a copy.
-- Merging line text. Both screens still keep the draft's lines, as before.
+- Merging line text. The recipe editor and the import screen still keep the draft's lines, as before.
 - Drafts stored by the previous version. A tab with unsaved edits when this deploys does not restore them on reload.
+
+### Why meals stay
+
+[mealDrafts.ts](../../frontend/src/platform/mealDrafts.ts) already keeps these rules in one place, for one screen. Moving it would need special cases in the module:
+
+- **Several drafts at once.** A tab holds one draft per meal and one for a meal not saved yet. The module holds one draft of a record that exists.
+- **A save outlives the screen.** Its meal stays locked until the reply lands, on whichever screen shows it (E05A-D9). The module drops a reply that arrives after its screen has gone.
+- **A save can make another meal.** “Save as copy” and a first save create a record, so a retry must also freeze whether it creates or updates, and the draft then moves to the new meal.
+
+Nothing merges either (E05A-D6), so the module's review step would add little.
 
 ## Tests
 
 - [The module's own](../../frontend/src/platform/useRecoverableDraft.test.tsx): lost reply, failed storage, conflict, late reply and reload.
-- Screens test their merge and wording. [p29-recovery](../../frontend/platform-e2e/p29-recovery.spec.ts) compares identities on the real server.
+- Screens test their merge and wording. [p29-recovery](../../frontend/platform-e2e/p29-recovery.spec.ts) loses replies on the real server.
 
 ## Rollout
 
@@ -120,12 +139,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 | --- | --- |
 | 1 | This spec, the module, the recipe editor and import corrections |
 | 2 | Cooking plan and groceries |
-| 3 and later | Image, conversion and meals, wherever the module fits without per-screen flags. If one does not fit, it stays and this file says why |
-
-Expected before starting them:
-
-- Meals hold several drafts at once, and their saves outlive the screen. `mealDrafts.ts` probably stays.
-- Conversion polls and refreshes its record while edits exist. The screen can hold that record itself.
+| 3 | Images and conversions. Meals [stay as they are](#why-meals-stay) |
 
 Decisions that stay as they are ([followups](../../docs/platform/followups.md#decisions)):
 

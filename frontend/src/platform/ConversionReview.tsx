@@ -7,11 +7,7 @@ import {
 } from "./api";
 import { ConversionTransfer } from "./ConversionTransfer";
 import { actionText, amountText, type Share } from "./conversionText";
-import {
-  readPrivateDraft,
-  removePrivateDraft,
-  writePrivateDraft,
-} from "./draftStorage";
+import { sameValue } from "./draftMerge";
 import {
   EngineeringEditor,
   EngineeringSummary,
@@ -25,6 +21,7 @@ import {
 } from "./LocalConversionPanel";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
+import { useRecoverableDraft } from "./useRecoverableDraft";
 import "./ConversionReview.css";
 
 /** Words in the pinned source that the cook says give one ingredient's amount. */
@@ -602,6 +599,35 @@ function giveBack(
   return { ...document, engineering: { ...graph, totals, actions } };
 }
 
+/** What a cook changes in a draft. */
+type Work = {
+  document: Document;
+  passages: Passage[];
+  resolutions: Resolutions;
+  taken: Record<string, Held>;
+  /** The saved version these edits started from. Keeping them over a newer one leaves it. */
+  from: number;
+};
+const untouched = (saved: Conversion): Work => ({
+  document: saved.document,
+  passages: saved.passages,
+  resolutions: {},
+  taken: {},
+  from: saved.version,
+});
+/** Edits that say what `saved` says are none, whichever version they started from. */
+function onto(work: Work, saved: Conversion): Work {
+  const clean = untouched(saved);
+  return sameValue({ ...work, from: clean.from }, clean) ? clean : work;
+}
+/** What the server reports about a draft while its saved version stays the same. */
+type Report = Partial<
+  Pick<
+    Conversion,
+    "generation" | "local" | "stale" | "current_revision" | "state"
+  >
+>;
+
 export function ConversionReview({
   recipe,
   onClose,
@@ -611,17 +637,10 @@ export function ConversionReview({
   onClose: () => void;
   onApproved: (recipe: Recipe) => void;
 }) {
-  const [review, setReview] = useState<Conversion | null>(null);
-  const [document, setDocument] = useState<Document | null>(null);
-  const [passages, setPassages] = useState<Passage[]>([]);
-  const [resolutions, setResolutions] = useState<Resolutions>({});
-  const [taken, setTaken] = useState<Record<string, Held>>({});
-  // The saved version these edits started from, once the cook has kept them over a newer one.
-  const [draftedFrom, setDraftedFrom] = useState<number | null>(null);
   const [reviews, setReviews] = useState<ConversionSummary[]>([]);
   const [comparing, setComparing] = useState(false);
   const [ended, setEnded] = useState("");
-  const [elsewhere, setElsewhere] = useState<Conversion | null>(null);
+  const [reported, setReported] = useState<Report>({});
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState("");
   const {
@@ -632,15 +651,75 @@ export function ConversionReview({
     error,
     setError,
   } = usePanelRequest();
-  const token = sessionStorage.getItem("platform-token");
+  const draft = useRecoverableDraft<Conversion, Work>({
+    scope: (saved) => "conversion:" + saved.id,
+    revision: (saved) => String(saved.version),
+    value: untouched,
+    prepare: (work) => work,
+    // Action IDs come from this screen, so a save names nothing new.
+    adopt: (work, sent, saved) => {
+      const since = <T,>(chosen: Record<string, T>) =>
+        Object.fromEntries(
+          Object.entries(chosen).filter(
+            ([id]) => work.resolutions[id] !== sent.resolutions[id],
+          ),
+        );
+      return {
+        document: sameValue(work.document, sent.document)
+          ? saved.document
+          : work.document,
+        passages: sameValue(work.passages, sent.passages)
+          ? saved.passages
+          : work.passages,
+        resolutions: since(work.resolutions),
+        taken: since(work.taken),
+        from: saved.from,
+      };
+    },
+    merge: (work, latest) =>
+      onto(
+        {
+          ...work,
+          resolutions: stillOpen(work.resolutions, latest),
+          taken: stillOpen(work.taken, latest),
+        },
+        latest,
+      ),
+    send: ({ id, revision, value }, saved) => {
+      const version = Number(revision);
+      const { document, passages, resolutions, from } = value;
+      return write<Conversion>(
+        "/engineering-conversions/" + saved.id,
+        "PATCH",
+        {
+          operation_id: id,
+          version,
+          document,
+          passages,
+          ...(Object.keys(resolutions).length ? { resolutions } : {}),
+          ...(from === version ? {} : { drafted_from: from }),
+        },
+      );
+    },
+  });
+  const { record, value: work, latest: elsewhere } = draft;
+  // A decision names the version on screen, which a reload can leave behind the record's.
+  const review = record && {
+    ...record,
+    ...reported,
+    version: Number(draft.revision),
+  };
+  const document = work?.document;
+  const { passages, resolutions, taken } = work ?? {
+    passages: [],
+    resolutions: {},
+    taken: {},
+  };
   const closed = !!review && review.state !== "review";
-  const dirty =
-    !!review &&
-    !closed &&
-    !!document &&
-    (Object.keys(resolutions).length > 0 ||
-      JSON.stringify([document, passages]) !==
-        JSON.stringify([review.document, review.passages]));
+  // After a lost reply the server may hold either version.
+  const dirty = !!review && !closed && (draft.changed || draft.unconfirmed);
+  const amend = (patch: Partial<Work>) =>
+    draft.change(onto({ ...work!, ...patch }, record!));
 
   const run = (action: () => Promise<void>) =>
     runOnce(async () => {
@@ -668,84 +747,55 @@ export function ConversionReview({
     ).catch(() => null);
     if (!latest) return;
     if (moved)
-      setReview((current) =>
-        current?.id === latest.id
-          ? {
-              ...current,
-              stale: true,
-              current_revision: latest.current_revision,
-            }
-          : current,
-      );
+      setReported((now) => ({
+        ...now,
+        stale: true,
+        current_revision: latest.current_revision,
+      }));
     // A closed review offers no choice to keep edits, so `receive` leaves them on screen.
     else if (dirty && latest.state !== review.state) receive(latest);
-    else setElsewhere(latest);
+    else draft.review(latest);
   }
 
-  function open(next: Conversion | null) {
-    const cached =
-      next?.state === "review"
-        ? readPrivateDraft<{
-            document: Document;
-            passages?: Passage[];
-            resolutions?: Resolutions;
-            version: number;
-            taken?: Record<string, Held>;
-            draftedFrom?: number | null;
-          }>("conversion:" + next.id, "draft", token)
-        : null;
-    const behind = !!cached && cached.value.version !== next!.version;
-    // Edits keep the version they started from until the cook chooses, so a reload asks again.
-    setReview(
-      next && behind ? { ...next, version: cached.value.version } : next,
-    );
-    setDocument(cached?.value.document ?? next?.document ?? null);
-    setPassages(cached?.value.passages ?? next?.passages ?? []);
-    setResolutions(
-      next ? stillOpen(cached?.value.resolutions ?? {}, next) : {},
-    );
-    setTaken(next ? stillOpen(cached?.value.taken ?? {}, next) : {});
-    setDraftedFrom(cached?.value.draftedFrom ?? null);
-    setElsewhere(behind ? next : null);
+  /** Shows `next` with this tab's edits to it. Waits while an unconfirmed save is settled. */
+  async function open(next: Conversion) {
+    setReported({});
     setComparing(false);
-    if (next)
-      setReviews((items) =>
-        items.some((item) => item.id === next.id)
-          ? items.map((item) => (item.id === next.id ? next : item))
-          : [next, ...items],
-      );
+    setReviews((items) =>
+      items.some((item) => item.id === next.id)
+        ? items.map((item) => (item.id === next.id ? next : item))
+        : [next, ...items],
+    );
+    if (next.state === "review") return draft.open(next);
+    draft.close();
+    draft.start(next);
   }
 
   /** A newer copy of the open review. Unsaved edits are never replaced without a choice. */
   function receive(next: Conversion) {
     if (next.id !== review?.id || next.version < review.version) return;
-    if (next.state !== review.state && dirty) {
+    const { generation, local, stale, current_revision, state } = next;
+    if (state !== review.state && dirty) {
       // A closed review shows its saved draft, which would hide what was typed here.
-      setReview({ ...review, generation: next.generation, local: next.local });
+      setReported((now) => ({ ...now, generation, local }));
       setError(
-        `This draft was ${next.state} elsewhere. Your unsaved edits are still shown. Copy what you need, ` +
+        `This draft was ${state} elsewhere. Your unsaved edits are still shown. Copy what you need, ` +
           "then open the recipe again.",
       );
       return;
     }
-    const reported = {
-      generation: next.generation,
-      local: next.local,
-      stale: next.stale,
-      current_revision: next.current_revision,
-      state: next.state,
-    };
     if (next.version === review.version) {
-      setReview({ ...review, ...reported });
+      setReported({ generation, local, stale, current_revision, state });
       return;
     }
     if (dirty || elsewhere) {
-      setReview({ ...review, generation: next.generation, local: next.local });
-      setElsewhere(next);
+      setReported((now) => ({ ...now, generation, local }));
+      // An unconfirmed save may be what made it newer. Saving again settles that first.
+      if (!draft.unconfirmed) draft.review(next);
       return;
     }
-    open(next);
-    if (next.generation?.outcome === "applied")
+    show(next);
+    if (generation?.outcome === "applied")
       setStatus("The local answer updated this draft.");
   }
 
@@ -763,39 +813,19 @@ export function ConversionReview({
       if (listed && !unfinished) return;
       setReviews(items);
       setEnded(unfinished ? "" : (items[0]?.state ?? ""));
-      open(unfinished);
-      setLoaded(true);
+      try {
+        if (unfinished) await open(unfinished);
+      } finally {
+        setLoaded(true);
+      }
     });
     // Load once per recipe. The helpers only close over refs and state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe.id]);
 
-  useEffect(() => {
-    if (!review || closed || !document) return;
-    if (dirty)
-      writePrivateDraft("conversion:" + review.id, "draft", token, {
-        document,
-        passages,
-        resolutions,
-        taken,
-        draftedFrom,
-        version: review.version,
-      });
-    else {
-      removePrivateDraft("conversion:" + review.id, "draft");
-      setDraftedFrom(null);
-    }
-  }, [
-    review,
-    closed,
-    document,
-    passages,
-    resolutions,
-    taken,
-    draftedFrom,
-    dirty,
-    token,
-  ]);
+  /** Opens what another panel brought, outside `run`. */
+  const show = (next: Conversion) =>
+    void open(next).catch((e) => setError(errorText(e)));
 
   async function start() {
     const next = await write<Conversion>(
@@ -813,24 +843,18 @@ export function ConversionReview({
         },
       },
     );
-    if (next) open(next);
+    if (next) await open(next);
   }
 
   async function save() {
-    const next = await write<Conversion>(
-      "/engineering-conversions/" + review!.id,
-      "PATCH",
-      {
-        version: review!.version,
-        document,
-        passages,
-        ...(Object.keys(resolutions).length ? { resolutions } : {}),
-        ...(draftedFrom ? { drafted_from: draftedFrom } : {}),
-      },
-    );
-    if (!next) return;
-    removePrivateDraft("conversion:" + next.id, "draft");
-    open(next);
+    let outcome = await draft.save();
+    if (outcome?.edited) {
+      // Only an earlier save of these same edits came first, so the rest can follow it.
+      draft.keep();
+      outcome = await draft.save();
+    }
+    if (!outcome) return;
+    await open(outcome.saved);
     setStatus("Draft saved.");
   }
 
@@ -843,11 +867,10 @@ export function ConversionReview({
       { version: review!.version },
     );
     if (!next) return;
-    removePrivateDraft("conversion:" + next.id, "draft");
+    draft.discard();
     setReviews((items) =>
       items.map((item) => (item.id === next.id ? next : item)),
     );
-    open(null);
     setEnded(next.state);
     if (decision !== "approve") {
       setStatus(
@@ -888,7 +911,7 @@ export function ConversionReview({
               type="button"
               aria-label={`Remove marked passage “${mark.text}”`}
               onClick={() =>
-                setPassages(passages.filter((item) => item !== mark))
+                amend({ passages: passages.filter((item) => item !== mark) })
               }
             >
               Remove
@@ -955,7 +978,7 @@ export function ConversionReview({
                       const next = await read<Conversion>(
                         "/engineering-conversions/" + item.id,
                       );
-                      if (next) open(next);
+                      if (next) await open(next);
                     })
                   }
                 >
@@ -982,7 +1005,7 @@ export function ConversionReview({
             recipe={recipe}
             onOpened={(next) => {
               setError("");
-              open(next);
+              show(next);
             }}
           />
         </>
@@ -994,18 +1017,15 @@ export function ConversionReview({
               <p>
                 {generatedElsewhere
                   ? "The local answer updated the saved draft."
-                  : "This draft was saved elsewhere."}{" "}
+                  : "This draft was saved again after you started these edits."}{" "}
                 Your edits are still here.
               </p>
               <button
                 type="button"
                 onClick={() => {
-                  setReview(elsewhere);
-                  setResolutions(stillOpen(resolutions, elsewhere));
-                  setTaken(stillOpen(taken, elsewhere));
-                  setElsewhere(null);
+                  draft.keep();
+                  setReported({});
                   setError("");
-                  setDraftedFrom(draftedFrom ?? review!.version);
                 }}
               >
                 Keep my edits
@@ -1013,14 +1033,8 @@ export function ConversionReview({
               <button
                 type="button"
                 onClick={() => {
-                  removePrivateDraft("conversion:" + elsewhere.id, "draft");
-                  setReview(elsewhere);
-                  setDocument(elsewhere.document);
-                  setPassages(elsewhere.passages);
-                  setTaken({});
-                  setDraftedFrom(null);
-                  setResolutions({});
-                  setElsewhere(null);
+                  draft.start(elsewhere);
+                  setReported({});
                   setError("");
                 }}
               >
@@ -1034,7 +1048,7 @@ export function ConversionReview({
               : "Draft · saved version " + review.version}
           </p>
           {closed && (
-            <button type="button" onClick={() => open(null)}>
+            <button type="button" onClick={draft.close}>
               Back to new draft
             </button>
           )}
@@ -1060,7 +1074,7 @@ export function ConversionReview({
                       "/engineering-conversions/" +
                         review.origin_engineering_conversion_id,
                     );
-                    if (next) open(next);
+                    if (next) await open(next);
                   })
                 }
               >
@@ -1094,7 +1108,7 @@ export function ConversionReview({
               review={review}
               onCancel={() => setComparing(false)}
               onTransferred={(next) => {
-                open(next);
+                show(next);
                 setError("");
                 setStatus(
                   "Opened a new draft on the latest revision. The earlier draft is unchanged.",
@@ -1222,8 +1236,9 @@ export function ConversionReview({
                   );
                   const resolution =
                     resolutions[conflict.id] ?? conflict.resolution;
-                  const settle = (value: "repaired" | "discarded") =>
-                    setResolutions({ ...resolutions, [conflict.id]: value });
+                  const as = (value: "repaired" | "discarded") => ({
+                    resolutions: { ...resolutions, [conflict.id]: value },
+                  });
                   const generated = GENERATED.test(conflict.id);
                   // Each choice holds what stood just before it, so choices that share a value come back newest first.
                   const later =
@@ -1275,17 +1290,17 @@ export function ConversionReview({
                             aria-label={"Keep mine for " + conflict.label}
                             onClick={() => {
                               const held = taken[conflict.id];
-                              if (held) {
-                                setDocument(giveBack(conflict, held, document));
-                                setTaken(
-                                  Object.fromEntries(
+                              amend({
+                                ...(held && {
+                                  document: giveBack(conflict, held, document),
+                                  taken: Object.fromEntries(
                                     Object.entries(taken).filter(
                                       ([id]) => id !== conflict.id,
                                     ),
                                   ),
-                                );
-                              }
-                              settle("discarded");
+                                }),
+                                ...as("discarded"),
+                              });
                             }}
                           >
                             Keep mine
@@ -1298,16 +1313,19 @@ export function ConversionReview({
                                 ? "Add " + conflict.label + " as well"
                                 : "Use generated for " + conflict.label
                             }
-                            onClick={() => {
-                              if (!taken[conflict.id])
-                                setTaken({
-                                  ...taken,
-                                  [conflict.id]: heldBy(conflict, document),
-                                });
-                              setDocument(repaired!.document);
-                              setPassages(repaired!.passages);
-                              settle("repaired");
-                            }}
+                            onClick={() =>
+                              amend({
+                                ...repaired!,
+                                ...as("repaired"),
+                                // Newest last. A value taken twice keeps what it first replaced.
+                                taken: taken[conflict.id]
+                                  ? taken
+                                  : {
+                                      ...taken,
+                                      [conflict.id]: heldBy(conflict, document),
+                                    },
+                              })
+                            }
                           >
                             {conflict.beside ? "Add as well" : "Use generated"}
                           </button>
@@ -1327,25 +1345,23 @@ export function ConversionReview({
                             type="button"
                             disabled={!repaired}
                             aria-label={"Put back " + conflict.label}
-                            onClick={() => {
-                              setDocument(repaired!.document);
-                              setPassages(repaired!.passages);
-                              settle("repaired");
-                            }}
+                            onClick={() =>
+                              amend({ ...repaired!, ...as("repaired") })
+                            }
                           >
                             Put it back
                           </button>
                           <button
                             type="button"
                             aria-label={"Mark repaired " + conflict.label}
-                            onClick={() => settle("repaired")}
+                            onClick={() => amend(as("repaired"))}
                           >
                             Mark repaired
                           </button>
                           <button
                             type="button"
                             aria-label={"Discard " + conflict.label}
-                            onClick={() => settle("discarded")}
+                            onClick={() => amend(as("discarded"))}
                           >
                             Discard
                           </button>
@@ -1376,12 +1392,14 @@ export function ConversionReview({
                 key={review.id}
                 source={source}
                 onMark={(mark) =>
-                  setPassages([
-                    ...passages.filter(
-                      (item) => JSON.stringify(item) !== JSON.stringify(mark),
-                    ),
-                    mark,
-                  ])
+                  amend({
+                    passages: [
+                      ...passages.filter(
+                        (item) => JSON.stringify(item) !== JSON.stringify(mark),
+                      ),
+                      mark,
+                    ],
+                  })
                 }
               />
               <section aria-label="Draft actions">
@@ -1390,7 +1408,7 @@ export function ConversionReview({
                   document={document}
                   flags={dirty ? [] : review.warnings}
                   onChange={(next) =>
-                    setDocument(dropUnlinkedReferences(next, source))
+                    amend({ document: dropUnlinkedReferences(next, source) })
                   }
                 />
                 <EngineeringSummary document={document} />

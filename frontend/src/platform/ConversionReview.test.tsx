@@ -204,6 +204,72 @@ test("saves edits before approval, keeps them across reload and reuses the retry
   ).toBeEnabled();
 });
 
+/** Saves " gently" on the first label, on a server that loses only that reply. */
+async function loseSave() {
+  let latest = conversion;
+  const replies = new Map<string, Conversion>();
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [latest],
+    }),
+    "GET /engineering-conversions/c": () => latest,
+    "PATCH /engineering-conversions/c": (body) => {
+      const { operation_id, version, document } = body as {
+        operation_id: string;
+        version: number;
+        document: Document;
+      };
+      const before = replies.get(operation_id);
+      if (before) return before;
+      if (version !== latest.version)
+        return refuse(409, {
+          code: "engineering_conversion_changed",
+          message: "This draft changed elsewhere.",
+        });
+      latest = { ...latest, version: version + 1, document };
+      replies.set(operation_id, latest);
+      if (replies.size === 1) return fake.lost();
+      return latest;
+    },
+  });
+  const user = userEvent.setup();
+  const view = show();
+  await screen.findByRole("region", { name: "Source" });
+  await user.type(screen.getAllByLabelText("label")[0], " gently");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await screen.findByRole("alert");
+  return { user, view, latest: () => latest };
+}
+const elsewhere = () =>
+  screen.queryByRole("group", { name: "Draft changed elsewhere" });
+
+test("edits made after a lost save reply are saved after that save is confirmed", async () => {
+  const { user, latest } = await loseSave();
+  await user.type(screen.getAllByLabelText("label")[0], " now");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  expect(await screen.findByText("Draft saved.")).toBeVisible();
+  expect(elsewhere()).toBeNull();
+  const [first, second, third] = calls("PATCH");
+  expect(second.body).toEqual(first.body);
+  expect(third.body).toMatchObject({ version: 2 });
+  expect(third.body).not.toHaveProperty("drafted_from");
+  expect(latest().document.engineering?.actions[0].label).toBe(
+    "Melt gently now",
+  );
+});
+
+test("a draft saved by a request whose reply was lost opens as saved", async () => {
+  const { view } = await loseSave();
+  view.unmount();
+  show();
+  expect(await screen.findByText("Draft · saved version 2")).toBeVisible();
+  expect(screen.getAllByLabelText("label")[0]).toHaveValue("Melt gently");
+  expect(elsewhere()).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Approve and save recipe" }),
+  ).toBeEnabled();
+});
+
 test("approval of a changed source keeps the edits and explains the next step", async () => {
   serve({
     "GET /recipes/r/engineering-conversions": () => ({

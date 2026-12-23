@@ -285,6 +285,36 @@ it("a reload offers the record when the save was refused", async () => {
   expect(draft.now).toMatchObject({ latest: head, unconfirmed: false });
 });
 
+it.each([
+  ["an unsaved draft", "never sent"],
+  ["a save that was refused", "refused"],
+  ["a save that was changed and changed back", "settled"],
+])(
+  "a reload offers no choice when the record reads as %s does",
+  async (_, how) => {
+    const first = screen(saved);
+    first.change(line("a", "Pepper"));
+    if (how !== "never sent") {
+      send.mockImplementationOnce(lost);
+      await first.failedSave();
+    }
+    first.unmount();
+    if (how === "refused") send.mockImplementationOnce(refused(409));
+    if (how === "settled")
+      send.mockResolvedValueOnce(note("2", line("a", "Pepper")));
+    const head = note("4", line("a", "Pepper"));
+    const draft = screen();
+    await act(async () => draft.now.open(head));
+    expect(draft.now).toMatchObject({
+      record: head,
+      revision: "4",
+      latest: null,
+      changed: false,
+    });
+    expect(copies()).toEqual([]);
+  },
+);
+
 it("a reload that cannot settle the save tries again on the next one", async () => {
   await loseReply();
   const next = note("2", line("a", "Pepper"));
