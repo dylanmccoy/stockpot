@@ -18,6 +18,7 @@ from platform_app.interchange import (
     remap_for_import,
 )
 from platform_app.main import create_app
+from tests.platform_fixtures import whole
 
 
 CORE_YAML = """version: 1
@@ -1090,20 +1091,17 @@ def test_duplicate_temp_group_id_rejected_and_128_char_draft_group_approves(clie
         json={
             "operation_id": "dup-temp",
             "base_revision": created["revision_id"],
-            "document": {
-                "version": 1,
+            "document": whole({
                 "title": "Soup",
                 "ingredient_groups": [
                     {"id": "temp:sauce", "title": "Sauce"},
                     {"id": "temp:sauce", "title": "Glaze"},
                 ],
-                "ingredients": [],
-                "steps": [],
-            },
+            }),
         },
         headers=alice,
     )
-    assert dup.status_code == 422
+    assert dup.status_code == 422 and "group identity" in dup.text
 
     # Draft with a 128-char group ID still approves cleanly via temp:<uid>
     captured = client.post(

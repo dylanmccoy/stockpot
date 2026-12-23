@@ -170,7 +170,7 @@ def edit(client, current, operation, change):
     document = deepcopy(current["document"])
     change(document)
     response = client.put("/api/recipes/" + current["id"], json={
-        "operation_id": operation, "document": document, "base_revision": current["revision_id"]})
+        "operation_id": operation, "document": fixtures.whole(document), "base_revision": current["revision_id"]})
     assert response.status_code == 200, response.text
     return response.json()
 

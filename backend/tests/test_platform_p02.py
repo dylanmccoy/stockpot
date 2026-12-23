@@ -170,3 +170,15 @@ def test_concurrent_corrections_conflict(client, app):
                 "document": document}).status_code
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(edit, range(2))) == [200, 409]
+
+
+def test_a_correction_names_every_field(client):
+    auth = register(client)
+    draft = capture(client, auth).json()
+    url = "/api/imports/" + draft["id"]
+    for field in draft["document"]:
+        document = {name: value for name, value in draft["document"].items() if name != field}
+        refused = client.put(url, headers=auth, json={"operation_id": field, "revision": draft["revision"],
+                                                      "document": document})
+        assert refused.status_code == 422, field
+    assert client.get(url, headers=auth).json() == draft

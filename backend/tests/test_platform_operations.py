@@ -82,7 +82,7 @@ def test_forgetting_a_record_erases_only_replies_about_it(platform):  # noqa: F8
 def test_the_record_in_the_url_is_part_of_the_request(platform):  # noqa: F811
     alice = platform.register()
     first, second = (fixtures.recipe(alice, key, {"title": key}) for key in ("one", "two"))
-    body = {"operation_id": "edit", "document": {"title": "New"}}
+    body = {"operation_id": "edit", "document": fixtures.whole({"title": "New"})}
     saved = alice.put(f"/api/recipes/{first['id']}", json={**body, "base_revision": first["revision_id"]})
     assert saved.status_code == 200
     other = alice.put(f"/api/recipes/{second['id']}", json={**body, "base_revision": first["revision_id"]})

@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
@@ -18,6 +18,23 @@ from platform_app.stale import recipe_changed
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+def require_all(schema):
+    schema["required"] = list(schema["properties"])
+
+
+class Whole(StrictModel):
+    """Add to a model that replaces a saved record. It refuses a body that leaves any field out."""
+
+    model_config = ConfigDict(json_schema_extra=require_all)
+
+    @model_validator(mode="after")
+    def every_field(self):
+        missing = sorted(type(self).model_fields.keys() - self.model_fields_set)
+        if missing:
+            raise ValueError("Send every field. Missing: " + ", ".join(missing))
+        return self
 
 
 class Group(StrictModel):
@@ -47,10 +64,21 @@ class Document(StrictModel):
     components: list[component_links.ComponentUse] = Field(default_factory=list, max_length=100)
 
 
+class WholeDocument(Whole, Document):
+    """The document that replaces a saved one."""
+
+
 class Save(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     document: Document
     base_revision: str | None = None
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class Replace(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
+    document: WholeDocument
+    base_revision: str
     reason: str | None = Field(default=None, max_length=500)
 
 
@@ -252,17 +280,11 @@ def normalize(document, previous):
         graph = normalize_graph(document.engineering, line_maps["ingredients"], line_maps["steps"], result)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    if graph is None:
-        result.pop("engineering", None)
-    else:
-        result["engineering"] = graph
+    result["engineering"] = graph
     for field in component_links.FIELDS:
         entries = [entry.model_dump(exclude_none=True) for entry in getattr(document, field)]
         component_links.identify(entries, (previous or {}).get(field, []))
-        if entries:
-            result[field] = entries
-        else:
-            result.pop(field, None)
+        result[field] = entries
     return result
 
 
@@ -298,13 +320,14 @@ def read_recipe(connection, actor, recipe_id):
 
 def persist_document(connection, actor, recipe_id, current, document, operation_id,
                      action="recipe.saved", *, reason=None, force=False, copied=False, offered=()):
-    """Write a normalized document as an immutable revision unless unchanged.
+    """Write a normalized document as an immutable revision unless unchanged. It names every field, empty or not.
 
     A copied document, from a fork or a restore, carries food choices nobody made just now.
     """
     if current and current.get("archived"):
         raise HTTPException(409, "Unarchive the recipe before editing")
     from platform_app.catalog import validate_choices
+    document = {**Document(title="Empty").model_dump(), **document}
     validate_choices(connection, document, actor["household_id"])
     component_links.validate_links(connection, actor, recipe_id, document)
     previous = current["document"] if current else None

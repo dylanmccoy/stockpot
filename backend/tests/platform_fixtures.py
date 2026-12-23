@@ -71,6 +71,12 @@ def request_hash(action, fields, **target):
                                      separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def whole(document):
+    """The document with every field it leaves out set to empty, as a replacement needs."""
+    return {"version": 1, "convention": None, "ingredient_groups": [], "ingredients": [], "instruction_groups": [],
+            "steps": [], "engineering": None, "outputs": [], "components": [], **document}
+
+
 def recipe(client, operation="create", document=None):
     response = client.post("/api/recipes", json={
         "operation_id": operation, "document": document if document is not None else {"title": "Soup"}})

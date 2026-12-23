@@ -24,7 +24,7 @@ def create(client, auth, key, document):
 
 
 def edit(client, auth, recipe, key, document):
-    return save(client, auth, key, document, recipe["id"], recipe["revision_id"])
+    return save(client, auth, key, fixtures.whole(document), recipe["id"], recipe["revision_id"])
 
 
 def sauce(**output):

@@ -67,7 +67,7 @@ def test_discarded_save_response_replays(platform):
     first = fixtures.recipe(alice)
     url = "/api/recipes/" + first["id"]
     edit = {"operation_id": "edit", "base_revision": first["revision_id"],
-            "document": {"title": "Updated soup"}}
+            "document": fixtures.whole({"title": "Updated soup"})}
     fixtures.discard_success(lambda: alice.put(url, json=edit))
     saved = alice.get(url).json()
     assert saved["number"] == 2 and saved["document"]["title"] == "Updated soup"
@@ -75,7 +75,7 @@ def test_discarded_save_response_replays(platform):
     replay = alice.put(url, json=edit)
     assert replay.status_code == 200 and replay.json() == saved
     assert alice.put(url, json={**edit, "operation_id": "stale"}).status_code == 409
-    assert alice.put(url, json={**edit, "document": {"title": "Changed"}}).status_code == 409
+    assert alice.put(url, json={**edit, "document": fixtures.whole({"title": "Changed"})}).status_code == 409
     assert alice.get(url).json() == saved
     assert save_counts(platform) == dict(recipes=1, revisions=2, operations=2, observations=2)
     with platform.app.state.engine.connect() as db:
