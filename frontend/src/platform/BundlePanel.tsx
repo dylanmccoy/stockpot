@@ -505,7 +505,7 @@ function BundleForm({ onClose }: { onClose: () => void }) {
     preview?.removals.filter((r) => r.kind === kind && r.id === id) ?? [];
 
   return (
-    <section aria-label="Evaluation bundle" className="evaluation-bundle">
+    <section aria-label="Evaluation bundle" className="export-review">
       <h3 ref={heading} tabIndex={-1}>
         Export cases
       </h3>

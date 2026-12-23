@@ -28,7 +28,7 @@ async function openPanel(page: Page) {
 async function allow(page: Page, id: string) {
   await button(page, `Allow ${id} for training`).click();
   await why(page, id).fill("We wrote this page ourselves");
-  await button(page, `Save permission for ${id}`).click();
+  await button(page, `Save consent for ${id}`).click();
   await expect(box(page, new RegExp("^Use " + id))).toBeEnabled();
 }
 
@@ -135,7 +135,7 @@ test("works on a phone by touch and by keyboard", async ({ browser }) => {
   await button(page, "Export training examples").tap();
   await button(page, "Allow rep_grouped_bread for training").tap();
   await why(page, "rep_grouped_bread").fill("We wrote this page ourselves");
-  await button(page, "Save permission for rep_grouped_bread").tap();
+  await button(page, "Save consent for rep_grouped_bread").tap();
   await box(page, /^Use rep_grouped_bread/).tap();
   await button(page, "Preview training examples").tap();
   await box(page, "I reviewed the example rep_grouped_bread").tap();
@@ -185,9 +185,9 @@ test("works on a phone by touch and by keyboard", async ({ browser }) => {
   await page.keyboard.type("We wrote it");
   await page.keyboard.press("Tab");
   await expect(
-    button(page, "Save permission for chal_temp_conflict"),
+    button(page, "Save consent for chal_temp_conflict"),
   ).toBeFocused();
-  await press("Save permission for chal_temp_conflict");
+  await press("Save consent for chal_temp_conflict");
   await expect(panel(page).getByText(/Reason: We wrote it$/)).toBeFocused();
   await toggle(/^Use chal_temp_conflict/);
   await press("Preview training examples");

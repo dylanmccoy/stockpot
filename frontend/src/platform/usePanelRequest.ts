@@ -174,7 +174,7 @@ export function usePanelRequest() {
     [guarded],
   );
 
-  /** A file the server builds from the body. Like `read`, it saves nothing there. */
+  /** A file the server builds from the body. It adds no key, so a body that saves something brings one. */
   const download = useCallback(
     (path: string, body: object) => guarded(() => requestFile(path, body)),
     [guarded],

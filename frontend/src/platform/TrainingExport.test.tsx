@@ -336,7 +336,7 @@ test("a decision about another case leaves a download on its way", async () => {
   await user.click(button("Download training examples"));
   await user.click(button("Allow new for training"));
   await user.type(screen.getByRole("textbox"), "Mine");
-  await user.click(button("Save permission for new"));
+  await user.click(button("Save consent for new"));
   await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   await act(async () => reply.resolve(file()));
   expect(saved).toHaveLength(1);
@@ -390,13 +390,13 @@ test("allows a case with a reason, then revokes it", async () => {
     name: "Why new may be used for training",
   });
   expect(why).toHaveFocus();
-  expect(button("Save permission for new")).toHaveAccessibleDescription(
+  expect(button("Save consent for new")).toHaveAccessibleDescription(
     "Write a reason first.",
   );
-  await user.click(button("Save permission for new"));
+  await user.click(button("Save consent for new"));
   expect(sent(calls, ALLOW)).toHaveLength(0);
   await user.type(why, "Mine");
-  await user.click(button("Save permission for new"));
+  await user.click(button("Save consent for new"));
   const decision = await screen.findByText(/Reason: Mine$/);
   expect(decision).toHaveFocus();
   expect(sent(calls, ALLOW)[0].body).toEqual({
@@ -437,7 +437,7 @@ test("a refusal keeps the reason and the selection", async () => {
   await user.click(box(/^Use two/));
   await user.click(button("Allow new for training"));
   await user.type(screen.getByRole("textbox"), "Mine");
-  await user.click(button("Save permission for new"));
+  await user.click(button("Save consent for new"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The decision about new was not confirmed. Someone decided since.",
   );
@@ -450,7 +450,7 @@ test("a refusal keeps the reason and the selection", async () => {
     screen.getByText("No longer available, so not selected: two."),
   ).toBeVisible();
   // The next try starts from the decision that is now on screen.
-  await user.click(button("Save permission for new"));
+  await user.click(button("Save consent for new"));
   await waitFor(() => expect(sent(calls, ALLOW)).toHaveLength(2));
   expect(sent(calls, ALLOW)[1].body).toMatchObject({
     version: 2,
@@ -495,6 +495,26 @@ test.each([
   const keys = sent(calls, DOWNLOAD).map((call) => call.body.operation_id);
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[1]);
+});
+
+test("a download without an answer keeps its key through another review", async () => {
+  const { user, calls } = await readyToDownload({
+    [DOWNLOAD]: inTurn(lost, file),
+  });
+  await user.click(button("Download training examples"));
+  await screen.findByRole("alert");
+  await user.click(button("Cancel training preview"));
+  await user.click(button("Preview training examples"));
+  for (let clicks = 0; clicks < 3; clicks++)
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: "I reviewed the example one",
+      }),
+    );
+  await user.click(button("Download training examples"));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  const [first, second] = sent(calls, DOWNLOAD);
+  expect(second.body).toEqual(first.body);
 });
 
 test("a decision that was saved is shown even if the list then fails", async () => {

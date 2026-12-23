@@ -133,7 +133,10 @@ def test_a_username_in_the_license_leaves_the_case_out(platform, dataset):
     cook = platform.register("fixture")
     assert allow(cook).status_code == 200
     shown = preview(cook).json()
-    assert codes(shown) == {"one": ["license_not_accepted"]} and shown["removals"] == []
+    assert shown["exclusions"] == [{"case_id": "one", "reasons": [{
+        "code": "license_not_accepted",
+        "message": "Its license contains a word that is also a username in this household."}]}]
+    assert shown["removals"] == []
 
 
 def test_a_sealed_sibling_excludes_its_family(platform, dataset):

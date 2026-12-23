@@ -210,7 +210,7 @@ function AllowForm({
         aria-disabled={blocked !== ""}
         aria-describedby="training-allow-blocked"
       >
-        Save permission for {caseId}
+        Save consent for {caseId}
       </button>{" "}
       <button type="button" onClick={onCancel}>
         Cancel allowing {caseId}
@@ -237,8 +237,8 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
   // Counts what the person did. A reply to anything but the latest is ignored.
   const latest = useRef(0);
   const latestList = useRef(0);
-  // Names one confirmed download. It outlives a lost reply, so another try adds no second record.
-  const confirmed = useRef<string | null>(null);
+  // The last download without an answer. Sent again unchanged, it keeps its key and adds no second record.
+  const unanswered = useRef<{ body: string; key: string } | null>(null);
   const shown = useRef(picked);
   shown.current = picked;
   // A preview is on screen or on its way.
@@ -253,7 +253,6 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
   /** Drops the preview, its review marks and any reply still on its way. An error on screen stays. */
   const dropPreview = useCallback(() => {
     latest.current++;
-    confirmed.current = null;
     setWorking(null);
     setPreview(null);
     setReviewed([]);
@@ -331,7 +330,6 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
       latest.current++;
       setWorking(null);
     }
-    confirmed.current = null;
     setStatus("");
     setReviewed((now) => toggled(now, id));
   }
@@ -424,6 +422,7 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
       setWorking(null);
       // Without an answer nothing is known to have changed, so the review stays for another try.
       if (isFinal(e)) {
+        if (kind === "download") unanswered.current = null;
         forget();
         previewButton.current?.focus();
         void load("");
@@ -445,19 +444,22 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
   };
 
   const saveFile = (digest: string) => {
-    confirmed.current ??= crypto.randomUUID();
-    const operation_id = confirmed.current;
+    const body = {
+      ...selection,
+      preview_digest: digest,
+      reviewed_case_ids: lines
+        .map((line) => line.case_id)
+        .filter((id) => reviewed.includes(id)),
+    };
+    const signature = JSON.stringify(body);
+    if (unanswered.current?.body !== signature)
+      unanswered.current = { body: signature, key: crypto.randomUUID() };
+    const operation_id = unanswered.current.key;
     return act(
       "download",
-      () =>
-        download("/training-exports/download", {
-          operation_id,
-          ...selection,
-          preview_digest: digest,
-          reviewed_case_ids: reviewed,
-        }),
+      () => download("/training-exports/download", { operation_id, ...body }),
       (file) => {
-        confirmed.current = null;
+        unanswered.current = null;
         save(file);
         setStatus(`${FILE_NAME} went to your browser’s downloads.`);
       },
@@ -484,10 +486,7 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
         : "";
 
   return (
-    <section
-      aria-label="Training examples"
-      className="evaluation-bundle training-export"
-    >
+    <section aria-label="Training examples" className="export-review">
       <h3 ref={heading} tabIndex={-1}>
         Training examples
       </h3>
@@ -569,7 +568,7 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
                     {fixed.length > 0 &&
                       ` It cannot be allowed. ${inWords(fixed)}`}
                   </p>
-                  {draft?.id === id ? (
+                  {draft?.id === id && draft.manifest === picked.manifest ? (
                     <AllowForm
                       caseId={id}
                       reason={draft.reason}
@@ -675,8 +674,8 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
               ))}
               <p>
                 The file is saved to this device. Stockpot sends it nowhere and
-                trains nothing with it. Stockpot records who downloaded which
-                cases and when, without their text.
+                trains nothing with it. Stockpot records who made the file, from
+                which cases and when, without their text.
               </p>
               <button
                 type="button"

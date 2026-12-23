@@ -235,7 +235,7 @@ def _printable(value: str) -> str:
 
 def _code(field, value, allowed):
     if not isinstance(value, str) or not allowed(value):
-        raise _Unsupported(f"{field} has a form that a bundle cannot hold")
+        raise _Unsupported(f"{field} has a form that an export cannot hold")
     return value
 
 
@@ -415,7 +415,7 @@ def _fitting(cases, dataset, identifiers):
             entry = _entry(case, page, dataset.manifest["dataset_version"], identifiers)
         except _Unsupported as exc:
             exclusions.append(_exclusion("case", case["id"], "unsupported_case",
-                                         f"A bundle cannot hold this case. {_printable(str(exc))}."))
+                                         f"An export cannot hold this case. {_printable(str(exc))}."))
             continue
         if _names_a_member(entry, identifiers):
             exclusions.append(_exclusion("case", case["id"], "username_in_recipe"))
@@ -461,7 +461,7 @@ def clean_entries(engine, actor, selection: Selection, datasets):
         # Checked before anything large is decompressed or redacted.
         if (sum(len(page) for case, page in chosen if case["id"] in fitting)
                 + sum(row["byte_size"] for row in rows.values())) > BYTE_LIMIT:
-            raise _too_large("These cases and sources hold more than 10 MiB of text. Choose fewer.")
+            raise _too_large("This selection holds more than 10 MiB of text. Choose less.")
         stored = {import_id: imports.stored_bytes(connection, household, row["digest"])
                   for import_id, row in rows.items()}
 

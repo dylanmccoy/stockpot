@@ -249,7 +249,8 @@ def build(engine, actor, payload: CaseSelection, standing: Standing) -> Built:
             manifest_id=payload.manifest_id, case_ids=eligible), standing.datasets)
         left_out.update({item["id"]: [{"code": item["code"], "message": item["message"]}] for item in unfit})
         # A username inside the license would leave a text that nobody has accepted.
-        left_out.update({entry["case_id"]: _described(["license_not_accepted"])
+        left_out.update({entry["case_id"]: [{"code": "license_not_accepted", "message":
+                                             "Its license contains a word that is also a username in this household."}]
                          for entry in entries if not _licensed(entry["license"])})
     lines = [_line(entry) for entry in entries if not left_out[entry["case_id"]]]
     written = [evaluation_bundle.encode_bundle(line) + b"\n" for line in lines]
