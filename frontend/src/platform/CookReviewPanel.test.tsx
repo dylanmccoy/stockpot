@@ -423,6 +423,20 @@ test("cook history names the batch a record holds", async () => {
       expansion: { complete: true, problem: null },
       scopes: [batch],
     },
+    "GET /cook-records/meals/rest": {
+      ...listed("rest", { meal_name: "Friday" }),
+      expansion: { complete: true, problem: null },
+      scopes: [
+        {
+          ...batch,
+          scope_id: "one",
+          batch_id: null,
+          title: "Pizza",
+          fresh: [{ batch_id: "b", label: "Base", amount: "400", unit: "g" }],
+          output: null,
+        },
+      ],
+    },
   });
   renderPanel(
     <CookReviewPanel
@@ -443,6 +457,13 @@ test("cook history names the batch a record holds", async () => {
     await screen.findByRole("region", { name: "Dough batch in Dish 1: Pizza" }),
   ).toHaveTextContent(
     "Made 1000 g · Used now 400 g · Kept 600 g · Thrown away 0 g · Added to stock: Pizza dough (new food) 0 g → 600 g",
+  );
+  // It cannot tell whether the batch was recorded, or how much of it was used.
+  await user.click(screen.getByRole("button", { name: /^Friday, / }));
+  expect(
+    await screen.findByRole("region", { name: "Dish 1: Pizza" }),
+  ).toHaveTextContent(
+    "Base · Planned to use 400 g from a batch that is not in this record. Nothing is taken from stock for it.",
   );
   await user.click(
     screen.getByRole("button", { name: "Show 1 earlier record" }),

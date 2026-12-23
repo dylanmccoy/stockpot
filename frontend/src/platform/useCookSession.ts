@@ -585,7 +585,11 @@ export function useCookSession(id: string) {
         }
         unanswered.current.delete(key);
         const why = whyRefused(e);
-        if (why?.food_id || why?.name)
+        if (
+          why?.code === "other_unit" ||
+          why?.code === "already_exists" ||
+          (why?.code === "stock_changed" && why.food_id)
+        )
           return {
             because: "food",
             food_id: why.food_id,

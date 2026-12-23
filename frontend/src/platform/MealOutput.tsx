@@ -6,7 +6,6 @@ import {
   type SentOutput,
 } from "./cookSessionApi";
 import { exact, measured, readable } from "./readableAmount";
-import "./MealOutput.css";
 
 type Exact = [bigint, bigint];
 const PARTS = ["used", "kept", "discarded"] as const;
@@ -150,7 +149,9 @@ export function OutputReview({
   const about = <span className="visually-hidden"> for {name}</span>;
   const problem = split && problemOf(split, output);
   const left = split && leftOf(split, unit);
-  const intended = foods.filter((food) => food.planned);
+  const intended = foods.filter(
+    (food) => food.planned && !unusable(food, stock_unit),
+  );
   const chosen = foods.find((food) => food.id === split?.food);
   const set = (patch: Partial<Split>) => onSplit({ ...split!, ...patch });
   return (
@@ -290,7 +291,10 @@ export function OutputReview({
   );
 }
 
-/** Portions that go straight from a batch of this meal into a dish or another batch. */
+/**
+ * Portions planned to go straight from a batch of this meal into a dish or another batch.
+ * What was used is in the record of the batch, if it has one.
+ */
 export function FreshPortions({
   fresh,
   names,
@@ -301,14 +305,14 @@ export function FreshPortions({
   if (!fresh.length) return null;
   return (
     <div>
-      <h5>Made fresh for this meal</h5>
+      <h5>From other parts of this meal</h5>
       <ul>
         {fresh.map((each, index) => (
           <li key={index}>
-            <strong>{each.label}</strong> · {measured(each.amount, each.unit)} ·
-            Straight from{" "}
-            {names[each.batch_id] ?? "a batch recorded separately"}, so nothing
-            is taken from stock for it.
+            <strong>{each.label}</strong> · Planned to use{" "}
+            {measured(each.amount, each.unit)} from{" "}
+            {names[each.batch_id] ?? "a batch that is not in this record"}.
+            Nothing is taken from stock for it.
           </li>
         ))}
       </ul>

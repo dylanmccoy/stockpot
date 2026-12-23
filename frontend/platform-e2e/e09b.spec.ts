@@ -232,7 +232,7 @@ test("record dough, reload and finish by keyboard", async ({ page }) => {
 
   // Only the pizza is left. Its 400 g came fresh from the batch.
   await press(page, button(page, "Review and record the rest of this meal"));
-  await expect(panel(page)).toContainText(`400 g · Straight from ${DOUGH}`);
+  await expect(panel(page)).toContainText(`Planned to use 400 g from ${DOUGH}`);
   await press(page, button(page, "Record this meal"));
   await expect(record(page, "Cook record 2 of 2")).toBeVisible();
   await expect(record(page, "Cook record 1 of 2")).toContainText("Kept 600 g");

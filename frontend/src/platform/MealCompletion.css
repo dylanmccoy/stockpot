@@ -20,19 +20,8 @@
   padding: 0;
 }
 
-.line-taking {
-  font-weight: 700;
-}
-
 /* The words say it changed. The bar only helps to find it. */
 .line-changed {
   border-inline-start: 4px solid #8a5a00;
   padding-inline-start: 0.5rem;
-}
-
-.line-controls {
-  align-items: end;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
 }

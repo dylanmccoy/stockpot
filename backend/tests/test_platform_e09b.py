@@ -298,7 +298,7 @@ def test_two_batches_cannot_share_a_food_in_two_units(platform):
     before = everything(platform)
     detail = refused(complete(client, session, shown, *(
         split(batch, "100", "40", "60", credit=named(name)) for batch, name in zip(batches, ("Leftovers", " leftovers ")))),
-        422, "invalid_request")
+        422, "other_unit")
     assert detail["name"].strip().lower() == "leftovers" and "food_id" not in detail
     assert everything(platform) == before
 
@@ -371,7 +371,8 @@ def test_a_unit_stock_cannot_hold_blocks_the_credit(platform, unit, counted):
     offered = {food["id"] for food in part(shown, loaves.batch)["output"]["foods"]}
     assert loaves.flour not in offered and (loaves.food in offered) is False
     before = everything(platform)
-    detail = refused(complete(client, loaves.session, shown, loaves.keep(made="4", used="3", kept="1")), 422, "invalid_request")
+    detail = refused(complete(client, loaves.session, shown, loaves.keep(made="4", used="3", kept="1")), 422,
+                     "other_unit" if counted else "invalid_request")
     assert detail.get("food_id") == (loaves.food if counted else None)
     assert everything(platform) == before
     made = done(client, loaves.session, shown, split(loaves.batch, "4", "3", "1"))

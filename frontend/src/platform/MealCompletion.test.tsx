@@ -789,7 +789,7 @@ test("a batch offers what is left and marks what is recorded", async () => {
   expect(
     screen.getByRole("region", { name: "Stock for " + PIZZA }),
   ).toHaveTextContent(
-    `Base · 400 g · Straight from ${DOUGH}, so nothing is taken from stock for it.`,
+    `Base · Planned to use 400 g from ${DOUGH}. Nothing is taken from stock for it.`,
   );
 });
 
@@ -842,6 +842,7 @@ test("two batches that cannot share a new food both lose that credit", async () 
   const { user } = await doughReviewed({
     [REVIEW]: inTurn(both("r"), both("r2")),
     [COMPLETE]: refuse(422, {
+      code: "other_unit",
       message: "Spare cannot be counted in both g and ml.",
       name: "Spare",
     }),

@@ -17,6 +17,7 @@ from platform_app.draw_down import quantity
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import StrictModel
+from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 from platform_app.units import unit_info
 
@@ -70,7 +71,7 @@ def _stock_unit(batch):
 def _foods(connection, actor, unit, linked, kept):
     """The output's own food, then the ones the plan would keep it as, then every other one that could take it.
 
-    Foods the household made or has counted come first. A name that is not here can be made as a new food.
+    Foods the household made or has counted come first. A food left out cannot take the credit now.
     """
     household = actor["household_id"]
     tracking = stock.tracking_preferences(connection, household)
@@ -164,8 +165,8 @@ def check_foods(connection, actor, outputs, batches):
         first = units.setdefault(key(name), unit)
         if first != unit:
             # It has no ID yet, so the refusal names it.
-            raise HTTPException(422, {"name": name, "message":
-                                      f"{name} cannot be counted in both {first} and {unit}. Keep each batch as its own food."})
+            raise refuse(422, "other_unit", f"{name} cannot be counted in both {first} and {unit}. "
+                         "Keep each batch as its own food.", name=name)
 
 
 def _target(connection, actor, food_id, unit):
@@ -178,8 +179,8 @@ def _target(connection, actor, food_id, unit):
         raise refused("is not tracked by quantity, so nothing can be added to it")
     balances = _balances(connection, actor, food_id)
     if _other_unit(balances, unit):
-        raise HTTPException(422, {"food_id": food_id, "message":
-                                  f"{food['name']} is counted in {', '.join(_units(balances))}, not in {unit}."})
+        raise refuse(422, "other_unit", f"{food['name']} is counted in {', '.join(_units(balances))}, not in {unit}.",
+                     food_id=food_id)
     if _uncounted(balances, unit):
         raise refused("waits for a count. Count it on the Stock screen first")
     return food, _loose(balances, unit)
