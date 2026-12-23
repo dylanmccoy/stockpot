@@ -1,4 +1,6 @@
-import type { ComponentChoice, PlanExpansion } from "./PlanBatches";
+import type { Document } from "./api";
+import type { ScaledInput } from "./EngineeringTable";
+import type { ComponentChoice, PlanBatch, PlanExpansion } from "./PlanBatches";
 import type { PreparedBalance } from "./PreparedStock";
 
 export type MealSelection = {
@@ -100,18 +102,53 @@ export type MealWarning = {
   text?: string;
   path?: string[];
 };
-export type PlannedDish = PlanExpansion & {
+type PlannedLine = {
+  id: string;
+  ingredient_id: string;
+  food: string;
+  display: string;
+  estimated: boolean;
+  included: boolean;
+  scale_factor: string;
+  explicit: boolean;
+  selection: {
+    choice_id: string;
+    substitute: string | null;
+    substitution_factor: string;
+  };
+  choices: Array<{ id: string; food: string }>;
+  choice: { id: string };
+};
+/** A fresh batch with its recipe. One with a `problem` has no planned lines. */
+export type PlannedBatch = PlanBatch & {
+  document: Document;
+  requirements?: PlannedLine[];
+  engineering_inputs?: ScaledInput[];
+};
+export type PlannedDish = Omit<PlanExpansion, "batches"> & {
   dish_id: string;
   recipe_id: string;
   revision_id: string;
+  title: string;
+  document: Document;
+  scale: string;
   adjustments: string[];
-  requirements: Array<{
-    id: string;
-    food: string;
-    explicit: boolean;
-    choices: Array<{ id: string; food: string }>;
-    choice: { id: string };
-  }>;
+  requirements: PlannedLine[];
+  engineering_inputs?: ScaledInput[];
+  batches?: PlannedBatch[];
+};
+/** What the one allocation says about one line of a dish or batch. */
+export type StockRow = {
+  dish_id: string;
+  batch_id: string | null;
+  requirement_id: string;
+  ingredient_id: string;
+  food: string;
+  included: boolean;
+  optional: boolean;
+  status: string;
+  estimated: boolean;
+  stock_detail: Array<{ value: string }>;
 };
 export type Totals = {
   required: "ready" | "short" | "uncertain";
@@ -119,6 +156,7 @@ export type Totals = {
   search_limited: boolean;
   expansion: { complete: boolean; problem: "too_many_paths" | null };
   dishes: PlannedDish[];
+  rows: StockRow[];
   needs: Need[];
   suggestions: Array<{
     food: string;

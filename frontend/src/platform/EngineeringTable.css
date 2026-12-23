@@ -141,6 +141,26 @@
   font-weight: 600;
 }
 
+/* Whose line or action this is, when several recipes share one diagram. */
+.reading-owner {
+  display: block;
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 400;
+  font-style: italic;
+}
+
+.reading-remark,
+.reading-stock {
+  display: block;
+  border-inline-start: 3px double currentColor;
+  padding-inline-start: 0.4rem;
+}
+
+.reading-stock {
+  font-weight: 600;
+}
+
 strong[data-omitted="true"] {
   text-decoration: line-through;
 }

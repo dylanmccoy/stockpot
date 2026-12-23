@@ -9,6 +9,14 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { RequestError, type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
+import {
+  batchOf,
+  dishOf,
+  planOf,
+  previewOf,
+  recipeOf,
+  linkOf,
+} from "./mealGraph.fixture";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 
 const request = scripted();
@@ -1125,4 +1133,216 @@ test("a late plan for another account never reaches the printed sheet", async ()
   printEvent("beforeprint");
   expect(sheet()).not.toHaveTextContent("250");
   sessionStorage.clear();
+});
+
+/** Lasagna takes sauce at its last step. The server answers with what the test plans. */
+function linking(over: Partial<Recipe> = {}): Recipe {
+  const document = recipeOf(
+    "Lasagna",
+    { butter: "10 g butter", salt: "1 g salt" },
+    ["Prep", "Layer"],
+    [{ id: "sauce", label: "Sauce", recipe_id: "sauce", into: "Layer" }],
+  );
+  return { id: "r1", revision_id: "rev1", number: 1, document, ...over };
+}
+const sauced = (title: string, factor: string) =>
+  planOf([
+    dishOf("temp:recipe", linking().document, factor, {
+      uses: [
+        linkOf(["sauce"], "b", { needed: "5", made: "5" }, { label: "Sauce" }),
+      ],
+      batches: [
+        batchOf(
+          "b",
+          recipeOf(title, { milk: "5 g milk" }, ["Stir"]),
+          [["sauce"]],
+          "5",
+        ),
+      ],
+    }),
+  ]);
+type Asked = { dishes: Array<Record<string, unknown> & { factor: string }> };
+/** Answers meal previews with `answer`, and the rest as the other tests do. */
+function mockLinked(
+  options: Options,
+  answer: (body: Asked, call: number) => unknown,
+) {
+  mockServer({ view: { format: "engineering" }, ...options });
+  const served = request.getMockImplementation()!;
+  const asked: Asked[] = [];
+  request.mockImplementation(async (path, method, body) => {
+    if (path !== "/meals/preview") return served(path, method, body);
+    asked.push(body as Asked);
+    return answer(body as Asked, asked.length);
+  });
+  return asked;
+}
+const stir = () => screen.findByRole("article", { name: /^Stir / });
+
+test("a recipe without links keeps its own diagram", async () => {
+  const asked = mockLinked({}, () => previewOf(null));
+  show();
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Show linked recipes" }),
+  ).toBeNull();
+  expect(asked).toHaveLength(0);
+});
+
+const line = (id: string, over: object = {}) => ({
+  id: "r-" + id,
+  ingredient_id: id,
+  food: id,
+  display: "20 g",
+  included: true,
+  scale_factor: "2",
+  selection: { choice_id: "oil", substitute: null, substitution_factor: "1" },
+  choices: [{ id: "butter" }, { id: "oil" }],
+  ...over,
+});
+const chosen = (over: object = {}) => ({
+  choice_id: "oil",
+  included: true,
+  inclusion_explicit: false,
+  explicit: false,
+  substitute: null,
+  substitution_factor: "1",
+  scale_mode: "normal",
+  custom_factor: "1",
+  ...over,
+});
+
+test("the cooking plan previews as one dish", async () => {
+  const component_choices = [{ path: ["sauce"], separate: true }];
+  const asked = mockLinked(
+    {
+      plan: {
+        revision_id: "rev1",
+        scale: "2",
+        component_choices,
+        // Stock picked the oil, and the cook left out the optional salt.
+        selections: {
+          "r-butter": chosen(),
+          "r-salt": chosen({ choice_id: "c-salt", included: false }),
+        },
+        requirements: [
+          line("butter"),
+          line("salt", { optional: true, choices: [{ id: "c-salt" }] }),
+        ],
+      } as unknown as CookPlanView,
+    },
+    (body) => previewOf(sauced("White sauce", body.dishes[0].factor)),
+  );
+  show({ recipe: linking() });
+  await stir();
+  expect(asked).toEqual([
+    {
+      multiplier: "1",
+      dishes: [
+        {
+          id: "temp:recipe",
+          recipe_id: "r1",
+          revision_id: "rev1",
+          included: true,
+          factor: "2",
+          component_choices,
+          selections: {
+            "r-butter": chosen({ explicit: true }),
+            "r-salt": chosen({
+              choice_id: "c-salt",
+              included: false,
+              inclusion_explicit: true,
+            }),
+          },
+        },
+      ],
+    },
+  ]);
+  expect(screen.queryByText("Serving point")).toBeNull();
+  expect(saves()).toHaveLength(0);
+
+  // Drawing the linked recipes again adds no second copy of what is beside them.
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Traditional" }));
+  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  await stir();
+  await user.click(screen.getByRole("button", { name: "Traditional" }));
+  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(screen.getAllByRole("button", { name: "Print" })).toHaveLength(1);
+});
+
+test("an earlier plan, hidden links and an archived recipe", async () => {
+  const asked = mockLinked({ plan: plan("rev0") }, (body) =>
+    previewOf(sauced("White sauce", body.dishes[0].factor)),
+  );
+  const user = userEvent.setup();
+  const view = show({ recipe: linking() });
+  await stir();
+  expect(screen.getByText(/plan is for an earlier revision/)).toBeVisible();
+  expect(asked[asked.length - 1].dishes[0]).toMatchObject({
+    factor: "1",
+    revision_id: "rev1",
+    selections: {},
+  });
+  // Only the recipe's own diagram has a saved arrangement to adjust.
+  expect(screen.queryByRole("button", { name: "Adjust layout" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show linked recipes" }));
+  expect(screen.getByRole("button", { name: "Adjust layout" })).toBeVisible();
+  expect(screen.queryByRole("article", { name: /^Stir / })).toBeNull();
+  expect(screen.getByRole("article", { name: "Layer" })).toBeVisible();
+  view.unmount();
+
+  const before = asked.length;
+  show({ recipe: linking({ archived: true }) });
+  expect(
+    await screen.findByText(/Unarchive it to draw its linked recipes/),
+  ).toBeVisible();
+  expect(await screen.findByRole("article", { name: "Layer" })).toBeVisible();
+  expect(asked).toHaveLength(before);
+});
+
+test("a late component view reaches no other recipe or revision", async () => {
+  const late: Array<() => void> = [];
+  mockLinked({ plan: plan("rev0") }, (body, call) =>
+    call > 1
+      ? previewOf(sauced("Red sauce", body.dishes[0].factor))
+      : new Promise((resolve) =>
+          late.push(() => resolve(previewOf(sauced("Old sauce", "1")))),
+        ),
+  );
+  const { rerender } = show({ recipe: linking() });
+  await waitFor(() => expect(late).toHaveLength(1));
+  expect(screen.queryByRole("table")).toBeNull();
+  rerender(
+    <RecipeFormat recipe={linking({ revision_id: "rev2" })}>
+      {prose}
+    </RecipeFormat>,
+  );
+  await screen.findByText(/Red sauce for Lasagna · makes/);
+  await act(async () => late[0]());
+  expect(screen.queryByText(/Old sauce/)).toBeNull();
+
+  rerender(
+    <RecipeFormat recipe={{ ...recipe(), id: "r2" }}>{prose}</RecipeFormat>,
+  );
+  expect(screen.queryByText(/sauce/)).toBeNull();
+});
+
+test("linked recipes that cannot be worked out leave the recipe's own diagram", async () => {
+  mockLinked({}, (body, call) => {
+    if (call === 1) throw new RequestError("Too busy.", 503);
+    if (call === 2) return previewOf(null);
+    return previewOf(sauced("White sauce", body.dishes[0].factor));
+  });
+  const user = userEvent.setup();
+  show({ recipe: linking() });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Too busy.");
+  expect(screen.getByRole("article", { name: "Layer" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent("are not drawn"),
+  );
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await stir();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

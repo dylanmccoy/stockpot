@@ -6,6 +6,7 @@ import { RequestError } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
 import { clearPrivateDrafts } from "./draftStorage";
 import { MealEditor } from "./MealEditor";
+import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
 import { forgetMealDrafts } from "./mealDrafts";
 import type { MealDish, SavedMeal } from "./mealApi";
 
@@ -1821,4 +1822,153 @@ test("a draft stored without linked choices opens with none", async () => {
   await click(again, "Show totals");
   await region();
   expect(previews()[0].body.dishes[0].component_choices).toEqual([]);
+});
+
+/** What the server draws the dinner from: each dish takes butter at its own factor. */
+const drawnDinner = (body: any) => {
+  const dishes = reviewed(body.multiplier, body.dishes).dishes.filter(
+    (d) => d.included,
+  );
+  return planOf(
+    dishes.map((d) => ({
+      ...dishOf(
+        d.id,
+        recipeOf(d.reviewed!.title, { butter: "10 g butter" }, [
+          "Cook " + d.recipe_id,
+        ]),
+        d.effective_factor,
+      ),
+      recipe_id: d.recipe_id,
+      revision_id: d.revision_id,
+    })),
+  );
+};
+const card = (name: string) => screen.queryByRole("article", { name });
+const reading = () => screen.getByRole("region", { name: "Meal to read" });
+
+test("the open view follows portions, a replacement and an omission", async () => {
+  totals = drawnDinner;
+  const view = await openDinner();
+  expect(previews()).toHaveLength(0);
+  await click(view, "Read the meal");
+  expect(await screen.findByRole("table")).toBeVisible();
+  // Opening the view does not open the totals.
+  expect(screen.queryByRole("region", { name: "Meal totals" })).toBeNull();
+  const amounts = () => screen.getByRole("list", { name: "Planned amounts" });
+  expect(amounts()).toHaveTextContent("dish 1: Steak · 2×");
+  await view.user.click(screen.getByRole("button", { name: /^Trace .*Steak/ }));
+  expect(screen.getByText(/^Tracing/)).toHaveTextContent("dish 1: Steak");
+
+  await view.user.type(
+    screen.getByLabelText("Meal multiplier"),
+    "{Backspace}4",
+  );
+  await waitFor(() => expect(amounts()).toHaveTextContent("Steak · 4×"));
+  expect(screen.getByRole("table")).toHaveTextContent("Plan: 40 g butter");
+
+  await click(view, "Replace dish 1: Steak");
+  await view.user.selectOptions(
+    screen.getByLabelText("Replacement for dish 1: Steak"),
+    "other",
+  );
+  expect(
+    await screen.findByRole("article", { name: /^Cook other/ }),
+  ).toBeVisible();
+  expect(reading()).not.toHaveTextContent("Steak");
+  expect(screen.queryByText(/^Tracing/)).toBeNull();
+
+  await view.user.click(screen.getByLabelText("Include dish 2: Mash"));
+  await waitFor(() => expect(card("Cook mash (dish 2: Mash)")).toBeNull());
+  await waitFor(() => expect(card("Cook sauce (dish 3: Sauce)")).toBeVisible());
+  expect(within(reading()).queryByText(/Mash/)).toBeNull();
+});
+
+test("a late preview draws no earlier plan, other meal or other account", async () => {
+  totals = drawnDinner;
+  const view = await openDinner();
+  let release = holdNext("/meals/preview");
+  await click(view, "Read the meal");
+  await view.user.click(screen.getByLabelText("Include dish 3: Sauce"));
+  await waitFor(() => expect(card("Cook steak (dish 1: Steak)")).toBeVisible());
+  await release();
+  expect(card("Cook sauce (dish 3: Sauce)")).toBeNull();
+
+  release = holdNext("/meals/preview");
+  await view.user.click(screen.getByLabelText("Include dish 3: Sauce"));
+  // Nothing of the earlier plan stays while the newer one is on its way.
+  expect(within(reading()).queryByRole("table")).toBeNull();
+  await click(view, "All meals");
+  await click(view, "New meal");
+  await release();
+  expect(screen.queryByRole("region", { name: "Meal to read" })).toBeNull();
+  expect(screen.queryByRole("table")).toBeNull();
+
+  await pick(view, "steak");
+  release = holdNext("/meals/preview");
+  await click(view, "Read the meal");
+  sessionStorage.setItem("platform-token", "bob");
+  await release();
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(view.signOut).not.toHaveBeenCalled();
+});
+
+test("an unready, failed or outdated preview draws nothing and keeps the draft", async () => {
+  totals = drawnDinner;
+  library[0].archived = true;
+  const view = await openDinner();
+  await click(view, "Read the meal");
+  await waitFor(() =>
+    expect(reading()).toHaveTextContent("dish 1: Steak needs unarchiving"),
+  );
+  expect(within(reading()).queryByRole("table")).toBeNull();
+  await click(view, "Unarchive recipe for dish 1: Steak");
+  expect(await screen.findByRole("table")).toBeVisible();
+
+  const refuse = (error: Error) =>
+    request.mockImplementation((async (
+      path: string,
+      method?: string,
+      body?: unknown,
+    ) => {
+      if (path === "/meals/preview") throw error;
+      return fake(path, method, body);
+    }) as typeof request);
+  refuse(new RequestError("Too busy.", 503));
+  await view.user.type(screen.getByLabelText("Meal multiplier"), "0");
+  expect(await within(reading()).findByRole("alert")).toHaveTextContent(
+    "Too busy.",
+  );
+  expect(within(reading()).queryByRole("table")).toBeNull();
+  request.mockImplementation(fake);
+  await click(view, "Try again");
+  expect(await screen.findByRole("table")).toBeVisible();
+
+  meals = meals.map((m) => ({ ...m, version: 2, name: "Sunday" }));
+  refuse(
+    new RequestError("This meal changed.", 409, {
+      code: "meal_changed",
+      version: 2,
+    }),
+  );
+  await view.user.type(screen.getByLabelText("Meal multiplier"), "{Backspace}");
+  expect(
+    await screen.findByRole("region", { name: "Saved version" }),
+  ).toHaveTextContent("Sunday");
+  expect(within(reading()).queryByRole("table")).toBeNull();
+  expect(screen.getByLabelText("Meal multiplier")).toHaveValue("2");
+});
+
+test("saving keeps the meal open to read, and another meal starts closed", async () => {
+  totals = drawnDinner;
+  const view = await openDinner();
+  await click(view, "Read the meal");
+  await screen.findByRole("table");
+  await view.user.type(screen.getByLabelText("Meal name"), "!");
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  await waitFor(() => expect(screen.getByRole("table")).toBeVisible());
+  await click(view, "All meals");
+  await click(view, /Steak dinner!/);
+  await screen.findByText("Ready to use.");
+  expect(screen.queryByRole("region", { name: "Meal to read" })).toBeNull();
 });

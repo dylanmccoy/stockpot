@@ -19,6 +19,7 @@ import {
   type ReviewedDish,
 } from "./mealApi";
 import * as drafts from "./mealDrafts";
+import { MealReference } from "./MealReference";
 import { MealTotals } from "./MealTotals";
 import { PlanBatches, type ComponentChoice } from "./PlanBatches";
 import { typedChoices } from "./PreparedStock";
@@ -108,6 +109,9 @@ export function MealEditor({
   } | null>(null);
   const [totalsError, setTotalsError] = useState("");
   const [working, setWorking] = useState(false);
+  // One reply serves both views. Each shows only once the cook opens it.
+  const [totalled, setTotalled] = useState(false);
+  const [reading, setReading] = useState(false);
   // Only the last request for totals may answer.
   const asked = useRef(0);
   const loads = useRef(0);
@@ -162,9 +166,11 @@ export function MealEditor({
     setTotals(null);
     setTotalsError("");
     setWorking(false);
+    setTotalled(false);
   }
   /** Shows a meal from the start, or the list. */
   function show(key?: string) {
+    if (key !== shown.current) setReading(false);
     shown.current = key;
     setOpenKey(key);
     setReview(null);
@@ -203,6 +209,11 @@ export function MealEditor({
       active = false;
     };
   }, [plan, reviewRound]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The meal being read follows every edit.
+  useEffect(() => {
+    if (reading && (totalsError || totals?.plan !== plan)) void showTotals();
+  }, [reading, plan, reviewRound, work?.base?.version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Works out the dinner against stock. Nothing reads stock before the cook asks for this. */
   async function showTotals() {
@@ -246,6 +257,9 @@ export function MealEditor({
     } catch (e) {
       if (!current() || !wanted()) return;
       const refusal = whyRefused(e);
+      // An earlier answer for this very plan no longer holds.
+      const failed = planKey(sent.draft);
+      setTotals((before) => (before?.plan === failed ? null : before));
       const at = dishes.findIndex((d) => d.id === refusal?.dish_id);
       setTotalsError(
         (at < 0 ? "" : `${dishName(dishes[at], at)}: `) + errorText(e),
@@ -409,12 +423,15 @@ export function MealEditor({
     `dish ${index + 1}: ${title(dish)}`;
   /** The dish as it was last worked out, unless it is another recipe or revision by now. */
   const worked = (dish: MealDish) =>
-    totals?.result.plan?.dishes.find(
+    (totalled ? totals : null)?.result.plan?.dishes.find(
       (d) =>
         d.dish_id === dish.id &&
         d.recipe_id === dish.recipe_id &&
         d.revision_id === dish.revision_id,
     );
+  const workedNames = Object.fromEntries(
+    (totals?.result.dishes ?? []).map((d, i) => [d.id, dishName(d, i)]),
+  );
   const fresh = review?.plan === plan ? review.result : null;
   const problems =
     fresh && !fresh.ready
@@ -814,23 +831,48 @@ export function MealEditor({
               </p>
             )}
             {!!draft.dishes.length && (
-              <button type="button" onClick={() => void showTotals()}>
-                {totals && totals.plan !== plan
-                  ? "Update totals"
-                  : "Show totals"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTotalled(true);
+                    void showTotals();
+                  }}
+                >
+                  {totalled && totals && totals.plan !== plan
+                    ? "Update totals"
+                    : "Show totals"}
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={reading}
+                  onClick={() => setReading(!reading)}
+                >
+                  Read the meal
+                </button>
+              </>
             )}
-            {working && <p role="status">Working out the totals…</p>}
-            {totalsError && (
+            {totalled && working && (
+              <p role="status">Working out the totals…</p>
+            )}
+            {totalled && totalsError && (
               <p role="alert">Totals not worked out. {totalsError}</p>
             )}
-            {totals && (
+            {totalled && totals && (
               <MealTotals
                 result={totals.result}
                 current={totals.plan === plan}
-                names={Object.fromEntries(
-                  totals.result.dishes.map((d, i) => [d.id, dishName(d, i)]),
-                )}
+                names={workedNames}
+              />
+            )}
+            {reading && (
+              <MealReference
+                key={openKey}
+                result={totals?.plan === plan ? totals.result : null}
+                names={workedNames}
+                problems={problems}
+                error={totalsError}
+                onRetry={() => void showTotals()}
               />
             )}
             <button type="button" onClick={() => void save(false)}>

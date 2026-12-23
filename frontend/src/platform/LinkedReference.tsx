@@ -1,0 +1,141 @@
+import { useEffect, useState, type ReactNode } from "react";
+import type { Recipe } from "./api";
+import type { MealPreview } from "./mealApi";
+import { MealDiagram, type MealReading } from "./MealReference";
+import type { CookPlanView } from "./RecipeFormat";
+import { errorText, usePanelRequest } from "./usePanelRequest";
+
+const DISH = "temp:recipe";
+
+/**
+ * A recipe and its cooking plan as a meal of one dish. The plan's choices are sent as the
+ * cook's own, since a meal refuses an alternative that only stock picked.
+ */
+function asMeal(recipe: Recipe, plan: CookPlanView | null) {
+  const selections = Object.fromEntries(
+    (plan?.requirements ?? []).flatMap((line) => {
+      const chosen = line.id && plan?.selections?.[line.id];
+      if (!chosen) return [];
+      return [
+        [
+          line.id,
+          {
+            ...chosen,
+            explicit: chosen.explicit || line.choices.length > 1,
+            inclusion_explicit: chosen.inclusion_explicit || !!line.optional,
+          },
+        ],
+      ];
+    }),
+  );
+  return {
+    multiplier: "1",
+    dishes: [
+      {
+        id: DISH,
+        recipe_id: recipe.id,
+        revision_id: recipe.revision_id,
+        included: true,
+        factor: plan?.scale ?? "1",
+        selections,
+        component_choices: plan?.component_choices ?? [],
+      },
+    ],
+  };
+}
+
+/** The recipe with the recipes it links to, or its own diagram when those cannot be drawn. */
+export function LinkedReference({
+  recipe,
+  plan,
+  waiting,
+  reading,
+  children,
+}: {
+  recipe: Recipe;
+  /** The cooking plan on the page, or null to read this revision as written. */
+  plan: CookPlanView | null;
+  /** Whether that plan is still on its way. */
+  waiting: boolean;
+  reading: MealReading;
+  /** This recipe's own diagram. */
+  children: ReactNode;
+}) {
+  const { read } = usePanelRequest();
+  const [shown, setShown] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [reply, setReply] = useState<{
+    asked: string;
+    result?: MealPreview;
+    error?: string;
+  } | null>(null);
+  const body = asMeal(recipe, plan);
+  const asked = JSON.stringify([body, attempt]);
+  const wanted = shown && !waiting && !recipe.archived;
+
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    read<MealPreview>("/meals/preview", body).then(
+      (result) => {
+        if (current && result) setReply({ asked, result });
+      },
+      (e) => {
+        if (current) setReply({ asked, error: errorText(e) });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [asked, wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (recipe.archived)
+    return (
+      <>
+        <p>
+          Only this recipe’s own steps are drawn. Unarchive it to draw its
+          linked recipes too.
+        </p>
+        {children}
+      </>
+    );
+  // A reply for another plan or revision is never drawn.
+  const answer = reply?.asked === asked ? reply : null;
+  return (
+    <>
+      <div className="layout-switch">
+        <button
+          type="button"
+          aria-pressed={shown}
+          onClick={() => setShown((on) => !on)}
+        >
+          Show linked recipes
+        </button>
+      </div>
+      {!shown ? (
+        children
+      ) : answer?.result?.plan ? (
+        <MealDiagram
+          plan={answer.result.plan}
+          names={{ [DISH]: recipe.document.title }}
+          reading={reading}
+          serve={false}
+        />
+      ) : !answer ? (
+        <p role="status">Working out the linked recipes…</p>
+      ) : (
+        <>
+          <p role="alert">
+            {answer.error
+              ? `The linked recipes could not be worked out. ${answer.error}`
+              : "The linked recipes are not drawn, because this recipe or a choice in its cooking plan has changed. Reload the recipe and review its plan."}
+          </p>
+          <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
+          {children}
+        </>
+      )}
+    </>
+  );
+}

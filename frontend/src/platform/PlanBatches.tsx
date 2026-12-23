@@ -45,7 +45,7 @@ type Snapshot = {
   title: string;
   output: RecipeOutput | null;
 };
-type PlanUse = {
+export type PlanUse = {
   path: string[];
   label: string;
   title: string | null;
@@ -78,7 +78,7 @@ type BatchInput = {
   pending: "custom_scale" | null;
   proposed: Amount | null;
 };
-type PlanBatch = {
+export type PlanBatch = {
   batch_id: string;
   revision_id: string;
   output_id: string;
@@ -114,7 +114,7 @@ const PROBLEMS = {
 };
 
 /** Why a batch with a problem is not expanded. A limit without a scale had no number to show. */
-const reason = (batch: PlanBatch) =>
+export const batchProblem = (batch: PlanBatch) =>
   batch.problem === "scale_limit" && !batch.scale
     ? "This batch's amount is too precise to calculate."
     : PROBLEMS[batch.problem!];
@@ -299,7 +299,7 @@ export function PlanBatches({
                   Not expanded ·{" "}
                   {batch.problem === "incompatible"
                     ? "Another use in its batch is blocked."
-                    : reason(batch)}
+                    : batchProblem(batch)}
                 </p>
               )}
               {changedHead && use.reviewed && use.current ? (
@@ -420,7 +420,7 @@ export function PlanBatches({
               {batch.title} batch for {used}
             </legend>
             {batch.problem ? (
-              <p>Not expanded · {reason(batch)}</p>
+              <p>Not expanded · {batchProblem(batch)}</p>
             ) : (
               <p>
                 {batch.output_label} made here, not something to get ·{" "}

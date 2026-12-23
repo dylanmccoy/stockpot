@@ -15,6 +15,7 @@ import {
   restInstruction,
   traceIngredient,
   type Kind,
+  type Layout,
   type ReferenceLink,
   type Selection,
 } from "./diagram";
@@ -102,8 +103,24 @@ export function formatAmount(raw: string, unit?: string, factor = "1"): string {
   return unit ? text + " " + unit : text;
 }
 
+/** What a diagram of several recipes needs to say that one recipe's does not. */
+export type ReadingScope = {
+  /** The dish, and linked recipe if any, that a line, step or action belongs to. */
+  owners: Map<string, string>;
+  /** How much each output is scaled by. Every recipe has its own. */
+  scales: Map<string, string>;
+  /** Actions that only show where work meets. No recipe gives them a time or a step. */
+  points: Set<string>;
+  /** Sentences to show under an action. */
+  remarks: Map<string, string[]>;
+  /** The state of stock for each line, while the reader asks for it. */
+  stock?: Map<string, string[]>;
+};
+
 export type EngineeringReadingProps = {
   document: Document;
+  /** Set when the document combines several recipes. */
+  scope?: ReadingScope;
   scaled?: ScaledInput[] | null;
   scale?: string;
   notes?: Map<string, PlanNote[]>;
@@ -169,6 +186,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     quantityControl,
     print,
     rowOrder,
+    scope,
   } = props;
   const unknown = print ? UNRESOLVED : "amount unknown";
   const graph: Engineering | undefined = doc.engineering ?? undefined;
@@ -189,7 +207,15 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
 
   const ingredients = doc.ingredients.filter((l) => l.id);
   const actionById = new Map(graph?.actions.map((a) => [a.id, a]) ?? []);
-  const labelOf = (id: string) => actionById.get(id)?.label ?? "action";
+  const ownerOf = (id: string) => scope?.owners.get(id);
+  /** An action's label. It names its recipe unless it is read beside one of the same recipe. */
+  const labelOf = (id: string, beside?: string) => {
+    const owner = ownerOf(id);
+    const label = actionById.get(id)?.label ?? "action";
+    return owner && (!beside || owner !== ownerOf(beside))
+      ? `${label} (${owner})`
+      : label;
+  };
   const outputs = new Map(
     graph?.actions.flatMap((a) => a.outputs).map((o) => [o.id, o]) ?? [],
   );
@@ -222,7 +248,11 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     selection.id === link.sourceId &&
     selection.actionId === use.actionId &&
     selection.position === use.position;
-  const scaleFactor = scaled ? (scale ?? "1") : "1";
+  const scaleOf = (outputId: string) =>
+    scope?.scales.get(outputId) ?? (scaled ? (scale ?? "1") : "1");
+  /** Tells a line's controls apart from those of an equal line. */
+  const lineTag = (id: string) =>
+    [`ingredient ${lineIndex(id) + 1}`, ownerOf(id)].filter(Boolean).join(", ");
   const collapsedGroupOf = new Map<string, string>();
   for (const line of ingredients)
     if (line.group && collapsed?.has(line.group))
@@ -320,10 +350,10 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         ? graph!.totals.find((t) => t.ingredient_id === input.source_id)?.unit
         : outputs.get(input.source_id)?.unit;
     if (input.quantity !== undefined)
-      return formatAmount(input.quantity, unit, scaleFactor);
+      return formatAmount(input.quantity, unit, scaleOf(input.source_id));
     const output = outputs.get(input.source_id);
     return output?.quantity !== undefined
-      ? formatAmount(output.quantity, output.unit, scaleFactor)
+      ? formatAmount(output.quantity, output.unit, scaleOf(output.id))
       : null;
   }
 
@@ -428,8 +458,9 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
 
   const renderAction = (id: string, vertical = false) => {
     const action = actionById.get(id)!;
-    const resting = rest(action);
-    const kind = classify(
+    const resting = scope?.points.has(id) ? null : rest(action);
+    const joins = !!scope?.points.has(id);
+    const found = classify(
       action,
       new Set(
         action.inputs
@@ -438,6 +469,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       ).size,
       !!resting?.isRest,
     );
+    const kind = joins ? null : found;
     const waits = kind !== "rest" && Number(action.passive_minutes ?? 0) > 0;
     const times = [
       action.active_minutes === undefined
@@ -465,7 +497,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           <p key={`use:${position}`}>
             {(output?.label ?? "Result") +
               " from " +
-              labelOf(producerOf.get(input.source_id) ?? "")}
+              labelOf(producerOf.get(input.source_id) ?? "", action.id)}
             {qty ? " · " + qty : ""}
             {link &&
               referenceUseButton(
@@ -506,7 +538,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
               aria-pressed={
                 selection?.kind === "ingredient" && selection.id === line.id
               }
-              aria-label={`Trace ${shownText} (ingredient ${lineIndex(line.id!) + 1}) from ${action.label}`}
+              aria-label={`Trace ${shownText} (${lineTag(line.id!)}) from ${action.label}`}
               onClick={() => traceFromAction(line.id!)}
             >
               Trace · collapsed
@@ -528,7 +560,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
               aria-pressed={
                 selection?.kind === "ingredient" && selection.id === line.id
               }
-              aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})${vertical ? " from " + action.label : ""}`}
+              aria-label={`Trace ${line.text} (${lineTag(line.id!)})${vertical ? " from " + action.label : ""}`}
               onClick={() => traceFromAction(line.id!)}
             >
               Trace
@@ -542,7 +574,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       const link = linkForOutput(output.id);
       const qty =
         output.quantity !== undefined
-          ? formatAmount(output.quantity, output.unit, scaleFactor)
+          ? formatAmount(output.quantity, output.unit, scaleOf(output.id))
           : null;
       return [
         <p key={`out:${output.id}`}>
@@ -561,7 +593,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         data-kind={kind ?? undefined}
         data-wait={waits ? "true" : undefined}
         data-traced={isTraced(id) || undefined}
-        aria-label={action.label}
+        aria-label={labelOf(id)}
         onClick={(event) => {
           if (
             (event.target as HTMLElement).closest(
@@ -585,17 +617,23 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           {kind && <span className="kind-tag">{KIND_TEXT[kind]}</span>}
           {isTraced(id) && <span className="in-trace-tag">In trace</span>}
         </h4>
-        <p>{times.join(" · ")}</p>
+        {ownerOf(id) && <p className="reading-owner">{ownerOf(id)}</p>}
+        {!joins && <p>{times.join(" · ")}</p>}
         {resting && <p>{resting.sentence}</p>}
         {action.temperature && <p>{action.temperature}</p>}
         {action.equipment && <p>{action.equipment}</p>}
         {action.cue && action.cue !== resting?.sentence && <p>{action.cue}</p>}
         {parents.length > 0 && (
-          <p>After {parents.map(labelOf).join(" and ")}</p>
+          <p>After {parents.map((p) => labelOf(p, id)).join(" and ")}</p>
         )}
         {inputLines}
+        {scope?.remarks.get(id)?.map((text, i) => (
+          <p key={"remark:" + i} className="reading-remark">
+            {text}
+          </p>
+        ))}
         {outputLines}
-        {!print && (
+        {!print && !joins && (
           <details>
             <summary>Full step</summary>
             <p>{stepText(action.step_id)}</p>
@@ -608,11 +646,20 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
   const lineText = (id: string | null) =>
     ingredients.find((l) => l.id === id)?.text ?? "Ingredient";
 
-  const renderIngredientHeader = (row: {
-    ingredientId: string | null;
-    shared?: boolean;
-    groupId?: string;
-  }) => {
+  /** Whose line this is, and what stock covers of it while the reader asks. */
+  const lineScope = (id: string) =>
+    scope && (
+      <>
+        <span className="reading-owner">{ownerOf(id)}</span>
+        {scope.stock?.get(id)?.map((text, i) => (
+          <span key={i} className="reading-stock">
+            {text}
+          </span>
+        ))}
+      </>
+    );
+
+  const renderIngredientHeader = (row: Layout["rows"][number]) => {
     if (row.groupId) {
       const title =
         doc.ingredient_groups?.find((g) => g.id === row.groupId)?.title ??
@@ -630,7 +677,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
             {members.map((m) => (
               <li key={m.id}>
                 <p>
-                  {m.text}{" "}
+                  {m.text} {lineScope(m.id!)}
                   {(notes?.get(m.id!) ?? []).map((change) => (
                     <span key={change.text} className="plan-note">
                       {"Plan: " + change.text}{" "}
@@ -642,7 +689,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
                     aria-pressed={
                       selection?.kind === "ingredient" && selection.id === m.id
                     }
-                    aria-label={`Trace ${m.text} (ingredient ${lineIndex(m.id!) + 1})`}
+                    aria-label={`Trace ${m.text} (${lineTag(m.id!)})`}
                     onClick={() => traceFromAction(m.id!)}
                   >
                     Trace
@@ -677,12 +724,26 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         </>
       );
     }
-    if (row.ingredientId === null)
+    if (row.ingredientId === null) {
+      const rowIndex = layout!.rows.indexOf(row);
+      const first =
+        row.laneId ??
+        layout!.actions.find((s) => s.row === rowIndex)?.actionIds[0];
       return (
-        <strong>
-          {row.shared ? "Shares ingredients above" : "No ingredients"}
-        </strong>
+        <>
+          <strong>
+            {row.shared
+              ? "Shares ingredients above"
+              : first && scope?.points.has(first)
+                ? "Ingredients with the written method"
+                : "No ingredients"}
+          </strong>
+          {first && ownerOf(first) && (
+            <span className="reading-owner">{ownerOf(first)}</span>
+          )}
+        </>
       );
+    }
     const line = ingredients.find((l) => l.id === row.ingredientId)!;
     const changes = notes?.get(row.ingredientId) ?? [];
     const wholeLine =
@@ -721,7 +782,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
               aria-pressed={
                 selection?.kind === "ingredient" && selection.id === line.id
               }
-              aria-label={`Trace ${line.text} (ingredient ${lineIndex(line.id!) + 1})`}
+              aria-label={`Trace ${line.text} (${lineTag(line.id!)})`}
               onClick={() => selectIngredient(line.id!)}
             >
               {line.text}
@@ -729,6 +790,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
           )}
         </strong>
         {print && <LineTags line={line} />}
+        {lineScope(line.id!)}
         {changes.map((change) => (
           <span key={change.text} className="plan-note">
             {"Plan: " + change.text}
@@ -749,7 +811,12 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         <h4>Steps without actions</h4>
         <ul>
           {loose.map((step) => (
-            <li key={step.id}>{step.text}</li>
+            <li key={step.id}>
+              {step.text}
+              {ownerOf(step.id!) && (
+                <span className="reading-owner">{ownerOf(step.id!)}</span>
+              )}
+            </li>
           ))}
         </ul>
       </section>
@@ -867,7 +934,7 @@ export function EngineeringTable(props: EngineeringReadingProps) {
       className="engineering-table-section"
     >
       <h3>Engineering table</h3>
-      {scaled && <p>Amounts for scale {scale ?? "1"}.</p>}
+      {scaled && !props.scope && <p>Amounts for scale {scale ?? "1"}.</p>}
       <div
         className="engineering-table-scroll"
         tabIndex={0}

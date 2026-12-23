@@ -118,7 +118,7 @@ function PrintSheet({
 }) {
   const doc = recipe.document;
   const applies = plan?.revision_id === recipe.revision_id;
-  const notes = plan && applies ? planNotes(recipe, plan) : undefined;
+  const notes = plan && applies ? planNotes(doc, plan) : undefined;
   const props: SheetProps = {
     document: doc,
     notes,
