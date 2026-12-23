@@ -1,7 +1,7 @@
 """Authenticated catalog HTTP boundary."""
 from fastapi import Depends, Query
 
-from platform_app import catalog, food_redirects, merge_preview, preferences, stock
+from platform_app import catalog, food_merge_commit, food_redirects, merge_preview, preferences, stock
 from platform_app.database import read_transaction
 from platform_app.groceries import defaults
 from platform_app.lists import capped
@@ -65,6 +65,11 @@ def install(app, authenticate, engine):
     def preview_merge(payload: merge_preview.Preview, actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             return merge_preview.preview(c, actor, payload)
+
+    @app.post("/api/foods/merges", status_code=201)
+    def merge(payload: food_merge_commit.Commit, actor=Depends(authenticate)):
+        return catalog.mutate(engine, actor, payload, "catalog.food.merged",
+                              lambda c: food_merge_commit.commit(c, actor, payload))
 
     @app.get("/api/catalog/attention")
     def attention(actor=Depends(authenticate)):
