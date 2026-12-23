@@ -1051,7 +1051,7 @@ test("every line of a food is noted", async () => {
   ).toEqual(["salt in " + total("1 g salt and pepper", "4 g salt")]);
 });
 
-test("a line without an amount says only what else it takes", async () => {
+test("a line without an amount or only partly read claims no more than is known", async () => {
   const salt = "Salt to taste, plus 1 tsp for the pasta water";
   const taste =
     (over: object, unresolved: string[] = []) =>
@@ -1077,11 +1077,21 @@ test("a line without an amount says only what else it takes", async () => {
       [{ display: "40 g" }, ["plus 1 tbsp for the crust"]],
       "40 g salt, “plus 1 tbsp for the crust” is not scaled",
     ],
+    [
+      "10 g salt, and 1 tbsp for the crust",
+      [{ display: "40 g" }, ["and 1 tbsp for the crust"]],
+      "40 g salt",
+    ],
   ];
   for (const [text, change, said] of cases) {
+    const unresolved = change[1];
     expect(
       await notesOf("Add the salt.", [[text, "salt"]], taste(...change)),
-    ).toEqual([total(text, said)]);
+    ).toEqual([
+      unresolved?.length
+        ? total(text, said).replace(":", " as far as the line was read:")
+        : total(text, said),
+    ]);
     expect(line()!.replace(" (partial interpretation)", "")).toBe(
       text + "Plan: " + said,
     );

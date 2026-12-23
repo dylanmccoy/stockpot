@@ -135,15 +135,15 @@ const lastWord = (food: string) => stems(food.split(/[,(]/)[0]).slice(-1)[0];
  * What the plan changes in the foods each step names, since its words stay as written.
  * Nobody knows how much of a line one written step takes, or which lines hold the same food.
  * So each note quotes one ingredient line and gives that line's total, which is true at any
- * step. A scaled or changed recipe has an entry for every
- * step, also for those that name no food, since its linked portions change too.
+ * step. A scaled or changed recipe has an entry for every step, also for those that name no
+ * food, since its linked portions change too.
  */
 export function stepNotes({
   document,
   requirements = [],
   notes,
   waiting,
-  scale = "1",
+  scale,
 }: {
   document: Document;
   requirements?: PlannedLine[];
@@ -151,12 +151,17 @@ export function stepNotes({
   notes: Map<string, PlanNote[]>;
   /** Lines whose own scaling the cook has not confirmed. */
   waiting: Set<string>;
-  scale?: string;
+  scale: string;
 }) {
   if (!notes.size && toNumber(scale) === 1) return new Map<string, string[]>();
   const foods = requirements.map((req) => {
     const { included, ingredient_id, choices, selection, food } = req;
-    const line = `“${document.ingredients.find((l) => l.id === ingredient_id)?.text}”`;
+    const source = document.ingredients.find((l) => l.id === ingredient_id);
+    const line = `“${source?.text}”`;
+    // Any part that nobody read may hold more of the food.
+    const read = source?.interpretation?.unresolved.length
+      ? " as far as the line was read"
+      : "";
     const shared =
       requirements.filter((r) => r.ingredient_id === ingredient_id).length > 1;
     const quoted = shared ? `${choices[0]?.food} in ${line}` : line;
@@ -175,7 +180,7 @@ export function stepNotes({
         : waiting.has(ingredient_id)
           ? `${quoted} ${WAITING}`
           : change
-            ? `${quoted}, in total for this recipe: ${change}`
+            ? `${quoted}, in total for this recipe${read}: ${change}`
             : toNumber(req.scale_factor) === 1
               ? `${quoted}: as written`
               : null,
