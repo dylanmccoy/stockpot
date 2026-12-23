@@ -266,7 +266,10 @@ test("signing out leaves no split behind", async ({ browser, page }) => {
   await page.getByRole("textbox", { name: /^Name of the new food/ }).fill("Q7");
   const kept = () =>
     page.evaluate(
-      () => JSON.stringify(sessionStorage) + JSON.stringify(localStorage),
+      // The random token can hold these characters by chance.
+      () =>
+        JSON.stringify({ ...sessionStorage, "platform-token": "" }) +
+        JSON.stringify(localStorage),
     );
   expect(await kept()).not.toMatch(/543|Q7/);
   await button(page, "Sign out").click();
