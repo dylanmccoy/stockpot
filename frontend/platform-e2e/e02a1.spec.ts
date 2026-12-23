@@ -188,7 +188,10 @@ for (const screen of [
       await press(button("Engineering"));
       if (screen.touch) await press(button("Table"));
       await expect(region).toBeVisible();
-      await expect(page.getByRole("status")).toContainText("this reading only");
+      // The print panel shows a status of its own while the plan loads.
+      await expect(
+        page.getByRole("status").filter({ hasText: /this reading only/ }),
+      ).toBeVisible();
       expect(await rowNames(table)).toEqual([
         "200 ml milk",
         "125 g flour",
