@@ -8,6 +8,9 @@ inputs:
   frontend:
     description: Install Node and the frontend packages.
     default: "false"
+  node:
+    description: Node version.
+    default: "20"
   browser:
     description: Install headless Chromium for Playwright. Needs `frontend`.
     default: "false"
@@ -28,13 +31,13 @@ runs:
     - if: inputs.frontend == 'true'
       uses: actions/setup-node@v4
       with:
-        node-version: "20"
+        node-version: ${{ inputs.node }}
     - if: inputs.frontend == 'true'
       id: packages
       uses: actions/cache/restore@v4
       with:
         path: frontend/node_modules
-        key: node_modules-${{ runner.os }}-node20-${{ hashFiles('frontend/package-lock.json') }}
+        key: node_modules-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
     - if: inputs.frontend == 'true' && steps.packages.outputs.cache-hit != 'true'
       shell: bash
       working-directory: frontend

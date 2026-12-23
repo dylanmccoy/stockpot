@@ -47,6 +47,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           frontend: "true"
+          node: "24" # The fast Vitest pool crashes on Node 20. Every build stays on 20.
       - run: npm run test:run
         working-directory: frontend
 
