@@ -35,7 +35,7 @@ type Choices = {
   case_limit: number;
   import_limit: number;
 };
-type Line = { text: string; group: string | null };
+export type Line = { text: string; group: string | null };
 type Entry = {
   case_id: string;
   split: string;
@@ -61,7 +61,7 @@ type Entry = {
 };
 type Attachment = { media_type: string; text: string; sha256: string };
 type Kind = "case" | "import";
-type Removal = {
+export type Removal = {
   kind: Kind;
   id: string;
   path: string;
@@ -114,7 +114,7 @@ function place(path: string) {
   );
 }
 
-function Removals({ items }: { items: Removal[] }) {
+export function Removals({ items }: { items: Removal[] }) {
   return (
     <>
       <p>
@@ -136,7 +136,7 @@ function Removals({ items }: { items: Removal[] }) {
   );
 }
 
-function Lines({ title, lines }: { title: string; lines: Line[] }) {
+export function Lines({ title, lines }: { title: string; lines: Line[] }) {
   return (
     <>
       <h6>{title}</h6>
@@ -156,7 +156,7 @@ function Lines({ title, lines }: { title: string; lines: Line[] }) {
   );
 }
 
-function Facts({ rows }: { rows: Array<[string, string]> }) {
+export function Facts({ rows }: { rows: Array<[string, string]> }) {
   return (
     <dl>
       {rows.map(([name, value]) => (
