@@ -341,9 +341,13 @@ IMPORT_CASES = {
     "reread": ([reading(preparation=["sifted"])], ["ingredient"]),
     "step reworded": ([line(1, "steps", text="Bake 40 minutes.")], ["step"]),
     "brackets that name no reference": ([line(0, "steps", text="Whisk the eggs.")], ["step"]),
+    "step reworded and linked": ([line(0, "steps", text="Beat the eggs [a]."), lambda d: acting(d, inputs=[
+        {"source": "ingredient", "source_id": d["ingredients"][2]["id"], "reference": "a"}])], ["step", "link"]),
+    "a new line in a step": ([line(1, "steps", text="Bake 30 minutes.\n")], ["step"]),
     "step removed": ([lambda d: d["steps"].pop()], ["step"]),
     "group": ([grouped], ["group"]),
     "yield": ([add("outputs", label="Cake", **{"yield": {"amount": "8", "unit": "slices"}})], ["amount"]),
+    "yield's food": ([add("outputs", label="Cake", food_id="food:flour")], ["link"]),
     "linked recipe": ([add("components", label="Icing", amount="1", unit="cup")], ["link"]),
     "cooking graph": ([acting], ["step"]),
     "convention": ([lambda d: d.update(convention="metric")], []),
@@ -375,6 +379,29 @@ def test_a_later_correction_is_compared_with_the_one_before(home):
     draft, _ = correct(home.alice, draft, line(0, "steps", text="Whisk the eggs [well] [a]."), lambda d: acting(d, inputs=[
         {"source": "ingredient", "source_id": d["ingredients"][2]["id"], "reference": "a"}]), key="third")
     assert parts(home) == ["link"]
+
+
+def test_confirming_a_reading_is_a_correction(home):
+    draft, _ = correct(home.alice, capture(home.alice), reading(food_id="food:flour"), key="read")
+    draft, _ = correct(home.alice, draft, line(0, text="2 cups flour, sifted"), key="reword")
+    shown = home.alice.get(f"/api/imports/{draft['id']}").json()["document"]["ingredients"][0]["interpretation"]
+    assert shown["needs_review"]
+    correct(home.alice, draft, line(0, interpretation={
+        **shown, "source_text": "2 cups flour, sifted", "needs_review": False}), key="confirm")
+    assert parts(home) == ["ingredient"]
+
+
+def test_one_of_two_equal_passages_is_removed(home):
+    recipe = fixtures.recipe(home.alice, document={"title": "Butter sauce", "ingredients": [{"text": "100 g butter"}],
+                                                   "steps": [{"text": "Melt half, then half."}]})
+    half = {"ingredient_id": recipe["document"]["ingredients"][0]["id"],
+            "line_id": recipe["document"]["steps"][0]["id"], "text": "half"}
+    review = home.alice.post(f"/api/recipes/{recipe['id']}/engineering-conversions", json={
+        "operation_id": "open", "base_revision": recipe["revision_id"], "document": recipe["document"],
+        "passages": [half, half]}).json()
+    assert home.alice.patch(f"/api/engineering-conversions/{review['id']}", json={
+        "operation_id": "edit", "version": review["version"], "passages": [half]}).status_code == 200
+    assert parts(home, "conversion.corrected") == ["amount"]
 
 
 def test_a_conversion_correction_names_its_parts(home):
@@ -486,6 +513,15 @@ def test_a_repeated_request_records_one_observation(home, kind):
         response = home.alice.post(url + "/reject", json=changed)
         assert (response.status_code, response.json()["detail"]["code"]) == (409, "key_reused")
     assert [event["context"] for event in observed(home, kind + ".rejected")] == [{"reason": "not_wanted"}]
+
+
+@KINDS
+def test_a_null_reason_is_the_same_request_as_none(home, kind):
+    url, body = opened(home, kind)
+    first, again = (home.alice.post(url + "/reject", json={"operation_id": "reject", **body, **extra})
+                    for extra in ({}, {"reason": None}))
+    assert (first.status_code, again.status_code) == (200, 200) and first.json() == again.json(), again.text
+    assert len(observed(home, kind + ".rejected")) == 1
 
 
 @KINDS

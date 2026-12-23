@@ -30,8 +30,8 @@ class Review(StrictModel):
     draft_id: str = Field(min_length=1, max_length=128)
 
 
-class Rejection(Review):
-    reason: review_records.RejectReason | None = None
+class Rejection(review_records.Reason, Review):
+    """Closing an import without a recipe."""
 
 
 class Approval(Review):

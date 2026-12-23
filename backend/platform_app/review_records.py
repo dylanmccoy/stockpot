@@ -6,7 +6,9 @@ Names only: no wording, amount or ID, since an observation outlives the recipe i
 from collections import Counter
 from typing import Any, Literal
 
-from platform_app.amount_evidence import MARKER
+from pydantic import BaseModel, model_validator
+
+from platform_app.conversion_transfer import placed
 from platform_app.ingredient_models import Interpretation
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode
@@ -18,6 +20,17 @@ _AMOUNTS = ("amount", "package", "per_item", "additional", "equivalents", "yield
 _FOODS = ("food", "food_id", "substitution", "satisfaction")
 _SHARES = ("quantity", "fraction", "remainder", "scale_mode", "custom_factor")
 _ACTION = ("step_id", "label", "equipment", "temperature", "active_minutes", "passive_minutes", "cue", "optional")
+
+
+class Reason(BaseModel):
+    """The optional field of a request that rejects."""
+    reason: RejectReason | None = None
+
+    @model_validator(mode="after")
+    def null_is_none(self):
+        if self.reason is None:  # So that a repeat with null is the same request as one without the field.
+            self.model_fields_set.discard("reason")
+        return self
 
 
 def _context(changed):
@@ -44,9 +57,9 @@ def corrected_import(before, after):
 def corrected_conversion(before, after, passages, corrected_passages):
     """Compares two versions of a proposal. Its wording cannot change, so a step differs only in its references."""
     changed = _graph_parts(before, after)
-    if [line["text"] for line in before["steps"]] != [line["text"] for line in after["steps"]]:
+    if [placed(line["text"]) for line in before["steps"]] != [placed(line["text"]) for line in after["steps"]]:
         changed.add("link")
-    if set(map(encode, passages)) != set(map(encode, corrected_passages)):
+    if Counter(map(encode, passages)) != Counter(map(encode, corrected_passages)):
         changed.add("amount")
     return _context(changed)
 
@@ -67,14 +80,19 @@ def _line_parts(old, new, part, tokens):
     if any(bool(old.get(flag)) != bool(new.get(flag)) for flag in ("unresolved", "optional")):
         yield part
     if old["text"] != new["text"]:
-        # Only a reference that the cooking graph declares is a link. Other words in brackets are wording.
-        yield "link" if part == "step" and _unlinked(old["text"], tokens) == _unlinked(new["text"], tokens) else part
+        yield from _step_parts(old["text"], new["text"], tokens) if part == "step" else (part,)
     elif part == "ingredient" and old.get("interpretation") != new.get("interpretation"):
         yield from _reading_parts(_reading(old), _reading(new))
 
 
-def _unlinked(text, tokens):
-    return MARKER.sub(lambda marker: "" if marker[1] in tokens else marker[0], text).strip()
+def _step_parts(old, new, tokens):
+    """Only a reference that the cooking graph declares is a link. Other words in brackets are wording."""
+    (words, places), (new_words, new_places) = placed(old, tokens), placed(new, tokens)
+    if words == new_words:
+        return {"link" if places != new_places else "step"}
+    # Other words move every place, so only the names tell.
+    names, new_names = (Counter(name for _, name in found.elements()) for found in (places, new_places))
+    return {"step"} if names == new_names else {"step", "link"}
 
 
 def _reading(line):
@@ -92,7 +110,7 @@ def _reading_parts(old, new):
         rest = [[{name: value for name, value in choice.items() if name not in (*_AMOUNTS, *_FOODS)}
                  for choice in found] for found in choices]
         flags = [(requirement["optional"], requirement["divided"]) for requirement in reading["requirements"]]
-        return {"amount": amounts, "link": foods, "ingredient": (rest, flags, reading["unresolved"])}
+        return {"amount": amounts, "link": foods, "ingredient": (rest, flags, reading["unresolved"], reading["needs_review"])}
 
     before, after = said(old), said(new)
     return {part for part in before if before[part] != after[part]}
@@ -121,8 +139,9 @@ def _linked_parts(before, after):
             != {key: making[key]["yield"] for key in making if "yield" in making[key]}
             or any(used[key][name] != using[key][name] for key in stay for name in ("amount", "unit"))):
         yield "amount"
-    if (used.keys() != using.keys() or any(made[key].get("food_id") != making[key].get("food_id")
-                                           for key in made.keys() & making.keys())
+    if (used.keys() != using.keys()
+            or {key: made[key]["food_id"] for key in made if "food_id" in made[key]}
+            != {key: making[key]["food_id"] for key in making if "food_id" in making[key]}
             or any(used[key].get(name) != using[key].get(name) for key in stay
                    for name in used[key].keys() | using[key].keys() if name not in ("amount", "unit"))):
         yield "link"

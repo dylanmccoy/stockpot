@@ -84,8 +84,8 @@ class Decision(StrictModel):
     version: int = Field(ge=1)
 
 
-class Rejection(Decision):
-    reason: review_records.RejectReason | None = None
+class Rejection(review_records.Reason, Decision):
+    """Closing a review without a change to its recipe."""
 
 
 def _wording(document):
