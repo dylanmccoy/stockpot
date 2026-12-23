@@ -96,6 +96,10 @@ After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend
 before the first tap or click. Late replies move the page, and the tap lands on another control.
 The comment on the function lists the few loads that it cannot see.
 
+To run one journey at the release sizes, loop over `SCREENS` from
+[./fixtures](../../frontend/platform-e2e/fixtures.ts), as in [P06](../../frontend/platform-e2e/p06.spec.ts).
+The copies run at the same time, so take unique names from `register` or `randomUUID`, not from the clock.
+
 In browser tests import `test` from [./fixtures](../../frontend/platform-e2e/fixtures.ts)
 and request `{ signedInPage: page }`. To set a phone viewport before registration,
 request `{ page }` and call `await register(page)` after resizing. Playwright
