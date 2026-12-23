@@ -88,7 +88,6 @@ Revisit the version rule before anything outside this repository calls the API.
 | Stock changes and package counts | `expected_version`, `expected_default_version` | [Stale edits](#stale-edits) |
 | Stock settings, permanent removal, import regeneration | `preview_token`, `confirmation`, `input_digest` | [Stale edits](#stale-edits) |
 | `/conversions/{id}/decision` | One route with the decision in the body | [Approvals and states](#approvals-and-states) |
-| Foods | Lifecycle called `status` | [Approvals and states](#approvals-and-states) |
 | Most lists, including recipes, meals and groceries | Bare arrays | [Lists](#lists) |
 | Evaluation runs | Stops at 50 without saying so | [Lists](#lists) |
 | Starting an import | Key sent as `X-Import-Key` | [Retried writes](#retried-writes) |

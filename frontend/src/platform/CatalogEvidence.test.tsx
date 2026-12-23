@@ -10,7 +10,7 @@ test("invalid substitution amounts can be corrected and restored", async () => {
         id: "powder",
         name: "Garlic powder",
         form: "dried",
-        status: "curated",
+        state: "curated",
         relationships: [
           {
             id: "rel",

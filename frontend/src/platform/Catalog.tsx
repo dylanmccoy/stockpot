@@ -19,7 +19,7 @@ export type Food = {
   id: string;
   name: string;
   form: string;
-  status: string;
+  state: string;
   category_id: string | null;
   household_id: string | null;
   relationship?: Relation;
@@ -222,7 +222,7 @@ export function FoodPicker({
           <ul>
             {results.map((food) => (
               <li key={food.id}>
-                {food.name} {food.form && "(" + food.form + ")"} · {food.status}
+                {food.name} {food.form && "(" + food.form + ")"} · {food.state}
                 {!food.relationships?.length && (
                   <button type="button" onClick={() => select(food)}>
                     Select {foodLabel(food)}
@@ -285,7 +285,7 @@ export function FoodPicker({
             {detail.name} {detail.form && "(" + detail.form + ")"}
           </h4>
           <p>
-            {detail.status} ·{" "}
+            {detail.state} ·{" "}
             {detail.aliases.map((a) => a.name).join(", ") || "No aliases"}
           </p>
           <ul>
@@ -476,8 +476,8 @@ export function CatalogPanel({
           <h3>
             {detail.name} {detail.form && "(" + detail.form + ")"}
           </h3>
-          <p>Status · {detail.status}</p>
-          {detail.status === "draft" && (
+          <p>Status · {detail.state}</p>
+          {detail.state === "draft" && (
             <button
               type="button"
               disabled={busy}

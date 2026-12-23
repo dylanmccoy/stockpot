@@ -10,7 +10,7 @@ test("shows satisfaction and substitution separately with distinguishable names"
         id: "yellow",
         name: "Onion",
         form: "yellow",
-        status: "curated",
+        state: "curated",
         relationships: [
           {
             id: "s",
@@ -81,7 +81,7 @@ test("offers each relationship to a distinct target form", async () => {
         id: "blend",
         name: "Mint blend",
         form: "",
-        status: "draft",
+        state: "draft",
         relationships: [
           {
             id: "fresh-s",
@@ -146,7 +146,7 @@ const mint = {
   id: "mint",
   name: "Mint",
   form: "",
-  status: "draft",
+  state: "draft",
   aliases: [],
   relations: [],
   recipes: [],
@@ -163,7 +163,7 @@ test("approving a food shows its new state, and a refusal gets a new key", async
   const approve = "POST /catalog/foods/mint/approve";
   const calls = serve({
     "GET /catalog/search?q=mint": [mint],
-    "GET /catalog/foods/mint": inTurn(mint, { ...mint, status: "curated" }),
+    "GET /catalog/foods/mint": inTurn(mint, { ...mint, state: "curated" }),
     [approve]: inTurn(refuse(409, "Food changed"), {}),
   });
   renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
