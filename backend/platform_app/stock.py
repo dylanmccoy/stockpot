@@ -193,7 +193,7 @@ def write(c, actor, p):
         if not targets:
             raise HTTPException(404, "Stock change not found")
         unit, state, basis = (targets[0][name] for name in ("unit", "state", "basis"))
-        if targets[0]["action"] in ("transfer", "transfer_back"):
+        if targets[0]["action"] in ("transfer", "transfer_back", "split"):
             raise HTTPException(409, "This stock moved with a food merge. Make a present-day adjustment.")
         if targets[0]["mode"] != mode or targets[0]["action"] not in ("add", "remove", "recalibrate"):
             raise HTTPException(409, "This change cannot be reversed in the current mode")
@@ -260,7 +260,7 @@ def _refuse_reversal(c, household, redirects, targets, mode):
     after = {food for target in targets for food in food_redirects.path(redirects, target["food_id"])}
     if one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods))
             AND sequence>:seq AND (action='mode' OR (unit=:u AND state=:s AND basis=:b
-            AND (:presence OR action IN ('recalibrate','reverse','transfer','transfer_back')))) LIMIT 1""", h=household, foods=encode(sorted(after)),
+            AND (:presence OR action IN ('recalibrate','reverse','transfer','transfer_back','split')))) LIMIT 1""", h=household, foods=encode(sorted(after)),
             seq=targets[-1]["sequence"], u=targets[0]["unit"], s=targets[0]["state"], b=targets[0]["basis"],
             presence=mode == "presence"):
         raise HTTPException(409, PROTECTED)
@@ -429,8 +429,10 @@ def transfer(c, actor, foods, counts, *, merge, time, reasons):
     return moved
 
 
-def transfer_back(c, actor, survivor, places, *, merge, time, reasons):
-    """Give foods their amounts from before a merge out of the row of its survivor. Returns how many moved.
+def transfer_back(c, actor, survivor, places, *, merge, time, reasons, action="transfer_back"):
+    """Give foods their amounts from before a merge, or their shares of a `split`, out of the row of its survivor.
+
+    Returns how many moved.
 
     `places` has, by unit, state and basis, the value, estimate and staleness that the row of each food then
     has, the survivor's among them. Each amount is two entries, as in `transfer`. Every one of these rows
@@ -443,7 +445,7 @@ def transfer_back(c, actor, survivor, places, *, merge, time, reasons):
             u=unit, s=state, b=basis, foods=encode(list(wanted))).mappings()}
         version, presence = sum(row["version"] for row in rows.values()) + 1, unit == "presence"
         enter = partial(_enter, c, actor, {"unit": unit, "state": state, "basis": basis},
-                        mode="presence" if presence else "quantity", action="transfer_back", time=time, merge=merge)
+                        mode="presence" if presence else "quantity", action=action, time=time, merge=merge)
         blank = {"value": "unknown" if presence else "0", "estimated": 0}
         own, versions, steps = rows.get(survivor, blank), dict.fromkeys(wanted, version), 0
         for food, back in wanted.items():

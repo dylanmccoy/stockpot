@@ -55,6 +55,7 @@ UNKEYED = {
     "POST /api/stock/settings/preview": "read only",
     "POST /api/foods/merges/preview": "read only",
     "POST /api/foods/merges/{merge_id}/undo/preview": "read only",
+    "POST /api/foods/merges/{merge_id}/split/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/evaluation-bundles/preview": "read only",
     "POST /api/training-exports/preview": "read only",
@@ -148,6 +149,7 @@ STALE = {
     "POST /api/stock/settings": {"preview_digest": "preview_changed"},
     "POST /api/foods/merges": {"preview_digest": "preview_changed"},
     "POST /api/foods/merges/{merge_id}/undo": {"preview_digest": "preview_changed"},
+    "POST /api/foods/merges/{merge_id}/split": {"preview_digest": "preview_changed"},
     "POST /api/food-proposals/{proposal_id}/rank": {"job_id": "proposal_changed"},
     "POST /api/food-proposals/{proposal_id}/approve": {"base_revision": "recipe_changed"},
     "POST /api/food-proposals/{proposal_id}/retry-term": {"job_id": "proposal_changed"},
@@ -852,8 +854,7 @@ def _(k):
     return {}, {**body, "preview_digest": preview["preview_digest"]}, {"survivor_id": other, "decisions": {}}
 
 
-@sample("POST /api/foods/merges/{merge_id}/undo")
-def _(k):
+def merged_foods(k):
     source, survivor = (fixtures.food(k.client, name, name)["id"] for name in ("Garden scallions", "Market scallions"))
     for key, food in (("stock-source", source), ("stock-survivor", survivor)):
         k.track(food, "quantity")
@@ -861,8 +862,27 @@ def _(k):
     body = {"source_id": source, "survivor_id": survivor, "decisions": {}}
     preview = k.client.post("/api/foods/merges/preview", json=body).json()
     merged = k.send("POST", "/api/foods/merges", {**body, "preview_digest": preview["preview_digest"]})
-    shown = k.client.post(f"/api/foods/merges/{merged['id']}/undo/preview", json={}).json()
-    return {"merge_id": merged["id"]}, {"preview_digest": shown["preview_digest"]}, {}
+    return source, survivor, merged["id"]
+
+
+@sample("POST /api/foods/merges/{merge_id}/undo")
+def _(k):
+    _, _, merge = merged_foods(k)
+    shown = k.client.post(f"/api/foods/merges/{merge}/undo/preview", json={}).json()
+    return {"merge_id": merge}, {"preview_digest": shown["preview_digest"]}, {}
+
+
+@sample("POST /api/foods/merges/{merge_id}/split")
+def _(k):
+    source, survivor, merge = merged_foods(k)
+    fixtures.stock(k.client, survivor, "50", operation="stock-later", action="add", version=4)
+    fixtures.measurement(k.client, {"id": survivor, "name": "Market scallions"})
+    asked = k.client.post(f"/api/foods/merges/{merge}/split/preview", json={"assignments": []}).json()["questions"]
+    answers = [{"id": each["id"], "shares": {source: "100", survivor: "150"}} if each["kind"] == "balance"
+               else {"id": each["id"], "food_id": source} for each in asked]
+    shown = k.client.post(f"/api/foods/merges/{merge}/split/preview", json={"assignments": answers}).json()
+    return {"merge_id": merge}, {"preview_digest": shown["preview_digest"], "assignments": answers}, {
+        "assignments": answers[:1]}
 
 
 @sample("POST /api/measurements/evidence")

@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { CatalogPanel } from "./Catalog";
-import { PastMerges, type UndoPreview } from "./FoodMergeUndo";
+import { PastMerges } from "./FoodMergeUndo";
+import type { UndoPreview } from "./foodMergeEffects";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 
 const LIST = "GET /foods/merges?food_id=b";
@@ -21,6 +22,7 @@ const merge = {
   created_at: "2026-12-23T10:00:00Z",
   actor: "alice",
   undone_at: null as string | null,
+  split: false,
   source: a,
   survivor: b,
 };
@@ -30,6 +32,8 @@ const older = {
   source: { id: "c", name: "Spring onions" },
   undone_at: "2026-12-22T10:00:00Z",
 };
+const at = "2026-12-23T09:00:00Z";
+const time = new Date(at).toLocaleString();
 const listed = (...merges: object[]) => ({ merges, merges_truncated: false });
 const held = (value: string, needs_count = false) => ({
   value,
@@ -64,10 +68,16 @@ const bought = {
   kind: "stock_change",
   ref: "s",
   name: "add · 2026-12-23",
+  action: "add",
+  amount: "50",
+  unit: "g",
+  at,
   reason: "It changed the g that both foods had.",
 };
-const blocked = (blockers = [bought], blocker_count = blockers.length) =>
-  reply({ separable: false, blockers, blocker_count });
+const blocked = (
+  blockers: UndoPreview["blockers"] = [bought],
+  blocker_count = blockers.length,
+) => reply({ separable: false, blockers, blocker_count });
 
 const press = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole("button", { name }));
@@ -132,7 +142,7 @@ test("says what returns and what stays without color", async () => {
           now: "2",
           source: null,
           survivor: held("2"),
-          later: [{ ref: "x", name: "add · 2026-12-23" }],
+          later: [{ ref: "x", action: "add", amount: "2", unit: "can", at }],
           later_truncated: true,
         },
         { ...grams, unit: "ml", now: "20", source: null, survivor: held("20") },
@@ -192,7 +202,7 @@ test("says what returns and what stays without color", async () => {
     "Another member’s manual preferenceReturnsAs before the merge, unless they changed it since",
   ]);
   expect(await said("Stays as it is")).toEqual([
-    "Stock in canStaysGreen onions: 2 canChanged since, only the newest 1 shown: add · 2026-12-23",
+    `Stock in canStaysGreen onions: 2 canChanged since, only the newest 1 shown: added 2 can · ${time}`,
     "Stock in mlStaysGreen onions: 20 ml",
     "Alias NegiStaysSaved after the merge. Stays with Green onions",
     "Manual preference Package sizeStaysCleared after the mergeScallions had 50 g before the merge and does not get it back",
@@ -215,7 +225,7 @@ test("says why it refuses an undo", async () => {
               ref: "p",
               private: true,
               reason: "It uses a food for an ingredient.",
-            } as never,
+            },
           ],
           60,
         ),
@@ -226,7 +236,7 @@ test("says why it refuses an undo", async () => {
           kind: "food_merge",
           ref: "z",
           name: "Green onions → Leeks · 2026-12-23",
-          reason: "This later merge has to be undone first.",
+          reason: "This later merge has to be undone or split first.",
         },
       ]),
     ),
@@ -239,29 +249,55 @@ test("says why it refuses an undo", async () => {
       .map((item) => item.textContent),
   ).toEqual([
     "Stock in gBlocks250 g now, for both foods",
-    "Stock change add · 2026-12-23BlocksIt changed the g that both foods had.",
+    `Stock change added 50 g · ${time}BlocksIt changed the g that both foods had.`,
     "Another member’s cooking planBlocksIt uses a food for an ingredient.",
   ]);
   expect(reasons).toHaveTextContent("Showing 2 of 60 records.");
   expect(confirm()).toBeDisabled();
   expect(confirm()).toHaveAccessibleDescription(
-    "This merge cannot be undone, because of the later changes listed above.",
+    "This merge cannot be undone, because of the later changes listed above. Split it to say what belongs to which food.",
   );
-  expect(undo).not.toHaveTextContent(/split/i);
+  expect(
+    within(undo).getByRole("button", {
+      name: "Split Scallions into Green onions",
+    }),
+  ).toBeEnabled();
   fireEvent.click(confirm());
   expect(sent(calls, UNDO)).toHaveLength(0);
 
   press("Preview the undo of Scallions into Green onions");
-  await screen.findByText("This later merge has to be undone first.");
+  await screen.findByText("This later merge has to be undone or split first.");
   expect(confirm()).toHaveAccessibleDescription(
-    "A later merge has to be undone first.",
+    "A later merge has to be undone or split first.",
   );
+  // Only the later merge can be split now.
+  expect(screen.queryByRole("button", { name: /^Split/ })).toBeNull();
   // The rest is no promise.
   expect(
     screen.getByRole("region", {
       name: "Would return if nothing blocked the undo",
     }),
   ).toBeInTheDocument();
+});
+
+test("tells two purchases on one day apart", async () => {
+  const second = {
+    ...bought,
+    ref: "t",
+    amount: "20",
+    at: "2026-12-23T17:30:00Z",
+  };
+  const undone = { ...bought, ref: "u", action: "reverse", amount: "-20" };
+  show({ [PREVIEW]: blocked([bought, second, undone]) });
+  await choose();
+  const items = within(await region("Blocks the undo")).getAllByRole(
+    "listitem",
+  );
+  expect(items.map((item) => item.firstChild!.textContent)).toEqual([
+    `Stock change added 50 g · ${time}`,
+    `Stock change added 20 g · ${new Date(second.at).toLocaleString()}`,
+    `Stock change undid a change, −20 g · ${time}`,
+  ]);
 });
 
 test("previews an undo again when the foods changed", async () => {
@@ -281,7 +317,7 @@ test("previews an undo again when the foods changed", async () => {
   expect(onUndone).not.toHaveBeenCalled();
 
   fireEvent.click(confirm());
-  await waitFor(() => expect(onUndone).toHaveBeenCalledWith("a", "b"));
+  await waitFor(() => expect(onUndone).toHaveBeenCalledWith("a", "b", "undo"));
   expect(sent(calls, UNDO).map(({ body }) => body.preview_digest)).toEqual([
     "one",
     "two",

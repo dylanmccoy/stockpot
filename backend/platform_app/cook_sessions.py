@@ -683,5 +683,5 @@ def naming(connection, household, wanted):
         name = snapshot["meal"]["name"] if snapshot["meal"] else ", ".join(dish["title"] for dish in snapshot["dishes"])
         active = row["state"] == "active"
         yield Use("cook_session", PINNED if active else IMMUTABLE, row["id"], name, version=row["version"], uses=uses,
-                  picks=meal_deductions.picks(snapshot, {
+                  picks=meal_deductions.picks(meal_deductions.as_assigned(connection, household, row["id"], snapshot), {
                       scope for made in cook_records(connection, row["id"]) for scope in made["scope_ids"]}) if active else [])

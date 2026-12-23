@@ -10,6 +10,8 @@ import json
 import re
 from typing import Any
 
+from platform_app.persistence import encode
+
 # What a merge may do to a record: change it, only read it as the surviving food, or leave it alone.
 EDITABLE, PINNED, IMMUTABLE = "editable", "pinned", "immutable"
 # What a person wrote or reads. It can never be an ID, whatever it says.
@@ -29,6 +31,10 @@ class Pick:
     # end of this path of linked uses. Any of its outputs if none is named.
     output: str | None = None
     path: tuple = ()
+    # Whether it is taken from stock for a linked use, and not made.
+    portion: bool = False
+    # Where its own record keeps it, for a split that has to change it there.
+    at: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -53,11 +59,28 @@ class Use:
 
 def selected(revision, selections, choices=()) -> list[Pick]:
     """The foods a plan or a meal's dish picked, also for the ingredients of its linked recipes and what is kept of them."""
-    picks = [Pick(selection["stock_food_id"], of, requirement, selection["choice_id"])
-             for of, chosen in ((revision, selections), *((choice["revision_id"], choice["selections"]) for choice in choices))
-             for requirement, selection in chosen.items() if selection.get("stock_food_id")]
-    return picks + [Pick(choice["retained_food_id"], choice["revision_id"], output=choice["output_id"])
+    dishes = ((None, revision, selections), *((use_line(choice["path"]), choice["revision_id"], choice["selections"]) for choice in choices))
+    picks = [Pick(selection["stock_food_id"], of, requirement, selection["choice_id"], at=(use, requirement))
+             for use, of, chosen in dishes for requirement, selection in chosen.items() if selection.get("stock_food_id")]
+    return picks + [Pick(choice["retained_food_id"], choice["revision_id"], output=choice["output_id"], at=(use_line(choice["path"]), None))
                     for choice in choices if choice.get("retained_food_id")]
+
+
+def repicked(selections, choices, foods):
+    """What `selected` reads, with another food in some of its places. `foods` maps the `at` of a pick to its food."""
+    def put(use, chosen):
+        return {requirement: {**selection, "stock_food_id": foods.get((use, requirement), selection.get("stock_food_id"))}
+                if (use, requirement) in foods else selection for requirement, selection in chosen.items()}
+
+    return put(None, selections), [
+        {**choice, "selections": put(use_line(choice["path"]), choice["selections"]),
+         **({"retained_food_id": foods[use_line(choice["path"]), None]} if (use_line(choice["path"]), None) in foods else {})}
+        for choice in choices]
+
+
+def use_line(path) -> str:
+    """The name of a linked use among the lines of a recipe, by the uses that lead to it."""
+    return encode(list(path))
 
 
 def found(value, wanted: Set[str]) -> list[dict]:

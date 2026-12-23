@@ -379,6 +379,8 @@ export function MeasurementEvidencePanel() {
                 {row.from_amount.unit} ={" "}
                 {typedAmount(row.to_amount.value ?? "")} {row.to_amount.unit}·{" "}
                 {row.certainty} · {row.source} · {row.context}
+                {row.unassigned &&
+                  " · Counts for no food since its foods were split. Correct it to use it again."}
                 <button
                   type="button"
                   disabled={busy}

@@ -7,6 +7,7 @@ credit stock except through checked purchases, which credit stock once and leave
 """
 from datetime import datetime, timezone
 from fractions import Fraction as F
+from functools import partial
 import json
 import math
 from typing import Annotated, Literal
@@ -505,12 +506,22 @@ def naming(c, household, wanted):
 
 def _picks(line, revision):
     """What one line shops for. A meal's line says so in its contributions, for each dish."""
+    pick = partial(Pick, line["food_id"], at=(line["id"],))
     for source in line.get("contributions", ()):
         if source["revision_id"]:
-            yield Pick(line["food_id"], source["revision_id"], source["requirement_id"])
+            yield pick(source["revision_id"], source["requirement_id"])
     for requirement in line.get("requirements", ()) if revision else ():
         _, linked, path = requirement.partition("component:")
-        yield Pick(line["food_id"], revision, path=tuple(json.loads(path))) if linked else Pick(line["food_id"], revision, requirement)
+        yield pick(revision, path=tuple(json.loads(path))) if linked else pick(revision, requirement)
+
+
+def assign(c, household, identity, foods):
+    """Make each of these lines about another food, by line ID. What was received of it stays as it was."""
+    lines = json.loads(one(c, "SELECT data FROM grocery_lists WHERE id=:id AND household_id=:h", id=identity, h=household)["data"])
+    for line in lines:
+        if line["id"] in foods:
+            line.update(food_id=foods[line["id"]], food=visible(c, "foods", foods[line["id"]], household)["name"])
+    execute(c, "UPDATE grocery_lists SET data=:data,version=version+1 WHERE id=:id", data=encode(lines), id=identity)
 
 
 def install(app, authenticate, engine):

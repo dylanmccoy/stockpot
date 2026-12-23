@@ -5,7 +5,9 @@ SCHEMA = Feature(ddl=(
     """CREATE TABLE cook_reviews (
         id TEXT PRIMARY KEY, actor_id TEXT NOT NULL REFERENCES users(id),
         household_id TEXT NOT NULL REFERENCES households(id), recipe_id TEXT NOT NULL REFERENCES recipes(id),
-        revision_id TEXT NOT NULL REFERENCES revisions(id), snapshot TEXT NOT NULL)""",
+        revision_id TEXT NOT NULL REFERENCES revisions(id), snapshot TEXT NOT NULL,
+        -- What a split of two foods made of its lines. The snapshot never changes.
+        checked_again TEXT)""",
     """CREATE TABLE cook_records (
         id TEXT PRIMARY KEY, review_id TEXT NOT NULL UNIQUE REFERENCES cook_reviews(id),
         actor_id TEXT NOT NULL REFERENCES users(id), household_id TEXT NOT NULL REFERENCES households(id),

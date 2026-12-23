@@ -45,7 +45,7 @@ SCHEMA = Feature(ddl=(
         BEGIN SELECT RAISE(ABORT,'A food merge is immutable'); END""",
     """CREATE TRIGGER immutable_merge_delete BEFORE DELETE ON food_merges
         BEGIN SELECT RAISE(ABORT,'A food merge is immutable'); END""",
-    # A merge that was undone. Its redirect is gone, and `effects` holds what the undo changed, like the merge's own.
+    # A merge that was undone or split. Its redirect is gone, and `effects` holds what that changed, like the merge's own.
     """CREATE TABLE food_merge_undos (
         merge_id TEXT PRIMARY KEY NOT NULL REFERENCES food_merges(id), household_id TEXT NOT NULL REFERENCES households(id),
         actor_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
@@ -55,6 +55,22 @@ SCHEMA = Feature(ddl=(
         BEGIN SELECT RAISE(ABORT,'An undone food merge is immutable'); END""",
     """CREATE TRIGGER immutable_merge_undo_delete BEFORE DELETE ON food_merge_undos
         BEGIN SELECT RAISE(ABORT,'An undone food merge is immutable'); END""",
+    # What a split decided about records that never change. Their readers ask `split_answers` which food each means.
+    # `line_id` is an ingredient, a linked use or an output, in the dish or batch `scope_id` of a cook session.
+    # No food means that it counts for neither. The record can be deleted, so its ID is no foreign key.
+    """CREATE TABLE food_split_routes (
+        merge_id TEXT NOT NULL REFERENCES food_merges(id), household_id TEXT NOT NULL REFERENCES households(id),
+        kind TEXT NOT NULL CHECK(kind IN ('evidence','observation','cook_session')),
+        record_id TEXT NOT NULL, scope_id TEXT, line_id TEXT, food_id TEXT REFERENCES foods(id),
+        replaces TEXT REFERENCES foods(id)
+    )""",
+    """CREATE UNIQUE INDEX split_route_place ON food_split_routes(
+        merge_id,kind,record_id,COALESCE(scope_id,''),COALESCE(line_id,''))""",
+    "CREATE INDEX split_route_record ON food_split_routes(household_id,kind,record_id)",
+    """CREATE TRIGGER immutable_split_route_update BEFORE UPDATE ON food_split_routes
+        BEGIN SELECT RAISE(ABORT,'A food split is immutable'); END""",
+    """CREATE TRIGGER immutable_split_route_delete BEFORE DELETE ON food_split_routes
+        BEGIN SELECT RAISE(ABORT,'A food split is immutable'); END""",
     # A relationship that one household stopped using in a merge. The merge is saved after its effects.
     """CREATE TABLE retired_relations (
         household_id TEXT NOT NULL REFERENCES households(id),

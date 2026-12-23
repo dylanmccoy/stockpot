@@ -75,3 +75,26 @@ export async function read<T>(page: Page, path: string) {
   expect(response.ok(), await response.text()).toBeTruthy();
   return (await response.json()) as T;
 }
+
+/** Merges the two scallions, keeping the package size of the second. */
+export async function merge(page: Page, [source_id, survivor_id]: string[]) {
+  const ask = { source_id, survivor_id };
+  const open = (await send(page, "/foods/merges/preview", {
+    ...ask,
+    decisions: {},
+    operation_id: undefined,
+  })) as unknown as { conflicts: Array<{ id: string }> };
+  const decisions = Object.fromEntries(
+    open.conflicts.map(({ id }) => [id, "keep"]),
+  );
+  const { preview_digest } = (await send(page, "/foods/merges/preview", {
+    ...ask,
+    decisions,
+    operation_id: undefined,
+  })) as unknown as { preview_digest: string };
+  await send(page, "/foods/merges", { ...ask, decisions, preview_digest });
+}
+
+export const past = (page: Page) =>
+  page.getByRole("region", { name: "Past merges" });
+export const NAME = "Garden scallions into Market scallions";
