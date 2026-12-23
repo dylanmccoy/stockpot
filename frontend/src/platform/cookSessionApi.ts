@@ -54,6 +54,67 @@ export type Progress = {
   timers: Timer[];
   /** Oldest first. A dish or batch is in one of them at most. */
   cook_records: RecordedParts[];
+  /** The version that last saved a schedule, or null before the first. */
+  schedule_version: number | null;
+};
+/** When to cook. `ready_by_at` is null to start now. */
+export type ScheduleRequest = {
+  mode: "start_now" | "ready_by";
+  ready_by_at: string | null;
+  time_zone: string;
+  plating_minutes: string;
+};
+/** Why a task has no firm time. Times beside a reason are only the earliest. */
+export type NoTime =
+  | "not_worked_out"
+  | "no_time"
+  | "incomplete_graph"
+  | "no_consuming_action"
+  | "waits"
+  | "after_untimed_step";
+/** Hands-on first, then unattended. Minutes are exact fractions, or null when not recorded. */
+export type ScheduledTask = {
+  id: string;
+  /** Its dish or batch. Null for plating. */
+  scope_id: string | null;
+  kind: "action" | "step" | "component" | "recipe" | "plating";
+  line_id: string | null;
+  label: string;
+  cue: string | null;
+  optional: boolean;
+  depends_on: string[];
+  active_minutes: string | null;
+  passive_minutes: string | null;
+  start_at: string | null;
+  finish_at: string | null;
+  reason: NoTime | null;
+};
+/** A saved schedule. It plans what was not recorded when it was saved, and null is not known. */
+export type Schedule = ScheduleRequest & {
+  /** The cook session's version when it was saved. */
+  version: number;
+  saved_at: string;
+  /** The earliest moment work could start, a whole minute. */
+  from_at: string;
+  preview_digest: string;
+  /** Known only when every task has a time. */
+  start_at: string | null;
+  finish_at: string | null;
+  /** Bounds for when a time is missing. */
+  latest_start_at: string | null;
+  earliest_finish_at: string | null;
+  late_minutes: string | null;
+  slack_minutes: string | null;
+  /** What the target came to. `unproven` means that it may still be met. */
+  outcome: "met" | "impossible" | "unproven" | null;
+  /** The search stopped before it proved its order the fastest. */
+  estimate: boolean;
+  dishes: Array<{
+    dish_id: string;
+    ready_at: string | null;
+    hold_minutes: string | null;
+  }>;
+  tasks: ScheduledTask[];
 };
 export type PlannedRequirement = {
   id: string;
@@ -88,6 +149,7 @@ export type Scope = {
   scope_id: string;
   dish_id: string;
   batch_id: string | null;
+  recipe_id: string;
   title: string;
 };
 export type StoredCookSession = Omit<Progress, "timers"> & {
@@ -97,6 +159,8 @@ export type StoredCookSession = Omit<Progress, "timers"> & {
   started_by: string;
   /** The record that completed it. */
   cook_record_id: string | null;
+  /** Older than `schedule_version` until the newer one is read. */
+  schedule: Schedule | null;
   /** The server's clock when it was read. */
   read_at: string;
   /** Copied from the reviewed plan when cooking started. Never read the current recipe. */

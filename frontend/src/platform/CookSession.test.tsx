@@ -8,6 +8,7 @@ import type {
   Checked,
   Progress,
   RecordedParts,
+  Schedule,
   StoredCookSession,
   Timer,
 } from "./cookSessionApi";
@@ -91,6 +92,7 @@ const scope = (scope_id: string, title = "Mash", over: object = {}) => ({
   scope_id,
   dish_id: scope_id,
   batch_id: null,
+  recipe_id: "recipe-" + scope_id,
   title,
   ...over,
 });
@@ -108,6 +110,8 @@ const session = (
   started_by: "alice",
   checks: [] as Checked[],
   cook_records: [] as RecordedParts[],
+  schedule_version: over.schedule?.version ?? null,
+  schedule: null,
   snapshot: {
     meal: null,
     scopes: [scope("one"), scope("two")],
@@ -135,6 +139,7 @@ const progress = (version: number, ...checks: Checked[]): Progress => ({
   paused_at: null,
   timers: [] as Timer[],
   cook_records: [],
+  schedule_version: null,
 });
 /** A refusal after someone changed the checks, or what `over` says. */
 const changed = (version: number, ...checks: Checked[]) =>
@@ -164,6 +169,7 @@ async function open(routes: Record<string, unknown>) {
   const props = {
     keepAwake: true,
     onKeepAwake: vi.fn(),
+    onOpenRecipe: vi.fn(),
     onList: vi.fn(),
     onClose: vi.fn(),
   };
@@ -478,7 +484,7 @@ test("batches of one recipe are told apart, and an unlinked use has no method", 
   const names = parts.getAllByRole("button").map((b) => b.textContent);
   expect(new Set(names).size).toBe(3);
   await user.click(parts.getAllByRole("button")[2]);
-  expect(screen.getAllByRole("heading", { level: 3 })[1].textContent).toMatch(
+  expect(screen.getAllByRole("heading", { level: 3 })[2].textContent).toMatch(
     /^Sauce batch for .* in Dish 1: Pasta$/,
   );
   expect(
@@ -1277,6 +1283,7 @@ function Tab() {
       id={id}
       keepAwake={keepAwake}
       onKeepAwake={onKeepAwake}
+      onOpenRecipe={vi.fn()}
       onList={() => setId(null)}
       onClose={vi.fn()}
     />
@@ -1539,4 +1546,241 @@ test("a part recorded elsewhere stops abandoning until the cook has seen it", as
     await screen.findByRole("region", { name: "Cook record" }),
   ).toBeVisible();
   expect(sent(calls, "POST /cook-sessions/k/abandon")).toHaveLength(1);
+});
+
+// Schedules
+
+const SCHEDULE = "PUT /cook-sessions/k/schedule";
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** A schedule of plating alone, saved at this version. */
+const planned = (version: number, over: Partial<Schedule> = {}): Schedule => ({
+  version,
+  saved_at: at("12:00"),
+  from_at: at("12:00"),
+  mode: "start_now",
+  ready_by_at: null,
+  time_zone: "UTC",
+  plating_minutes: "5",
+  preview_digest: "digest",
+  start_at: at("12:00"),
+  finish_at: at("12:05"),
+  latest_start_at: null,
+  earliest_finish_at: null,
+  late_minutes: null,
+  slack_minutes: null,
+  outcome: null,
+  estimate: false,
+  dishes: [],
+  tasks: [],
+  ...over,
+});
+/** Progress in which a schedule was last saved at `schedule_version`. */
+const scheduled = (
+  version: number,
+  schedule_version: number | null,
+  over: object = {},
+) => timed(version, [], { schedule_version, ...over });
+const madeAt = (version: number, over: Partial<Schedule> = {}) => ({
+  ...scheduled(version, version),
+  schedule: planned(version, over),
+});
+const plan = () => screen.getByRole("region", { name: "Schedule" });
+const planText = (text: string | RegExp) =>
+  waitFor(() => expect(plan()).toHaveTextContent(text));
+const plating = () => screen.getByLabelText(/Minutes to plate/);
+
+test("the form names its zone and starts plating at 0", async () => {
+  const { calls, user } = await open({
+    [SCHEDULE]: madeAt(2, { plating_minutes: "7" }),
+  });
+  await user.click(screen.getByText("Plan the times"));
+  expect(button("Save schedule")).toBeVisible();
+  expect(plating()).toHaveValue("0");
+  await user.click(screen.getByLabelText("Be ready by a time"));
+  await user.click(button("Save schedule"));
+  expect(plan()).toHaveTextContent("Give the date and time to be ready by.");
+  expect(sent(calls, SCHEDULE)).toEqual([]);
+  const target = screen.getByLabelText(new RegExp(`Ready by.*${zone}`));
+  await user.type(target, "2027-01-02T00:15");
+  await user.clear(plating());
+  await user.type(plating(), "7");
+  await user.click(button("Save schedule"));
+  await screen.findByText("The schedule is saved.");
+  expect(sent(calls, SCHEDULE).map((call) => call.body)).toEqual([
+    {
+      operation_id: expect.any(String),
+      version: 1,
+      mode: "ready_by",
+      // The same wall clock, read by this device.
+      ready_by_at: new Date(2027, 0, 2, 0, 15).toISOString(),
+      time_zone: zone,
+      plating_minutes: "7",
+    },
+  ]);
+  expect(plating()).toHaveValue("7");
+  expect(plan()).toHaveTextContent("Start at 12:00 PM to be ready at 12:05 PM");
+});
+
+test("a failed save keeps the input and the checks usable", async () => {
+  const { calls, user } = await open({
+    [SCHEDULE]: inTurn(
+      refuse(422, "Use nonnegative plating minutes, such as 5 or 1/2"),
+      lost,
+      madeAt(2, { plating_minutes: "2" }),
+    ),
+    // The repeated save returns its first reply, so the screen looks for anything newer.
+    [READ]: inTurn(
+      session(),
+      session({ version: 3, schedule: planned(2), checks: [step("s1")] }),
+    ),
+    [CHECK]: { ...progress(3, step("s1")), schedule_version: 2 },
+  });
+  await user.click(screen.getByText("Plan the times"));
+  await user.clear(plating());
+  await user.type(plating(), "x");
+  await user.click(button("Save schedule"));
+  await planText("It was not done. Use nonnegative plating minutes");
+  expect(plating()).toHaveValue("x");
+  expect(plan()).toHaveTextContent("No schedule.");
+  await user.clear(plating());
+  await user.type(plating(), "2");
+  await user.click(button("Save schedule"));
+  await planText("No answer came, so it may or may not have been done.");
+  expect(plating()).toHaveValue("2");
+  expect(plan()).toHaveTextContent("No schedule.");
+  expect(box(melt)).toBeEnabled();
+  expect(button("Start timer")).toBeInTheDocument();
+  await user.click(button("Save schedule"));
+  await screen.findByText("The schedule is saved.");
+  const [, second, third] = sent(calls, SCHEDULE).map((call) => call.body);
+  expect(third).toEqual(second);
+  await user.click(box(melt));
+  await waitFor(() => expect(box(melt)).toBeChecked());
+});
+
+test("a schedule is sent again after an unrelated change", async () => {
+  const { calls, user } = await open({
+    [SCHEDULE]: inTurn(
+      moved({ ...progress(4, step("s1")), paused_at: at("12:03") }),
+      moved({
+        ...progress(6, step("s1")),
+        cook_records: [{ id: "r", scope_ids: ["two"] }],
+      }),
+      { ...madeAt(7), checks: [step("s1")], checks_version: 4 },
+    ),
+    "GET /cook-records/meals/r": refuse(404),
+  });
+  await user.click(screen.getByText("Plan the times"));
+  await user.click(button("Save schedule"));
+  await screen.findByText("The schedule is saved.");
+  expect([versions(calls, SCHEDULE), keys(calls, SCHEDULE)]).toEqual([
+    [1, 4, 6],
+    3,
+  ]);
+});
+
+test("another device's schedule is shown before the cook replaces it", async () => {
+  const theirs = planned(2, { finish_at: at("12:30") });
+  const { calls, user } = await open({
+    [READ]: inTurn(session(), session({ version: 2, schedule: theirs })),
+    [SCHEDULE]: inTurn(moved(scheduled(2, 2)), madeAt(3)),
+  });
+  await user.click(screen.getByText("Plan the times"));
+  await user.clear(plating());
+  await user.type(plating(), "9");
+  await user.click(button("Save schedule"));
+  await screen.findByText(/Another device saved a schedule in the meantime/);
+  await planText("to be ready at 12:30 PM");
+  expect(plating()).toHaveValue("9");
+  expect(versions(calls, SCHEDULE)).toEqual([1]);
+  await user.click(button("Save a new schedule"));
+  await planText("to be ready at 12:05 PM");
+  expect(versions(calls, SCHEDULE)).toEqual([1, 2]);
+  expect(sent(calls, SCHEDULE)[1].body.plating_minutes).toBe("9");
+});
+
+test("a newer schedule replaces the one on screen", async () => {
+  const { user } = await open({
+    [READ]: inTurn(
+      session({ version: 2, schedule: planned(2) }),
+      refuse(503),
+      session({
+        version: 4,
+        schedule: planned(3, { finish_at: at("12:30") }),
+        checks: [step("s1")],
+      }),
+    ),
+    [CHECK]: { ...progress(4, step("s1")), schedule_version: 3 },
+  });
+  await planText("to be ready at 12:05 PM");
+  await user.click(box(melt));
+  await planText("Another schedule was saved. It is not on this screen yet.");
+  expect(plan()).not.toHaveTextContent("12:05 PM");
+  await screen.findByText(/The progress shown may be out of date/);
+  await user.click(button("Load the schedule"));
+  await planText("to be ready at 12:30 PM");
+});
+
+test("a part recorded since the save is marked in the schedule", async () => {
+  const boil = {
+    id: "one:action:boil",
+    scope_id: "one",
+    kind: "action" as const,
+    line_id: "boil",
+    label: "Boil",
+    cue: null,
+    optional: false,
+    depends_on: [],
+    active_minutes: "5",
+    passive_minutes: "0",
+    start_at: at("12:00"),
+    finish_at: at("12:05"),
+    reason: null,
+  };
+  await open({
+    [READ]: session({
+      version: 3,
+      schedule: planned(2, { tasks: [boil] }),
+      cook_records: [{ id: "r", scope_ids: ["one"] }],
+    }),
+    "GET /cook-records/meals/r": refuse(404),
+  });
+  expect(plan()).toHaveTextContent("Boil · Dish 1: Mash · Recorded");
+});
+
+test("late replies and closed cook sessions show no schedule form", async () => {
+  let answer!: (reply: object) => void;
+  const { user, unmount, props } = await open({
+    [SCHEDULE]: () => new Promise((resolve) => (answer = resolve)),
+  });
+  await user.click(screen.getByText("Plan the times"));
+  await user.click(button("Save schedule"));
+  await planText("Saving the schedule…");
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => answer(madeAt(2)));
+  expect(plan()).toHaveTextContent("No schedule.");
+  expect(screen.queryByText("The schedule is saved.")).toBeNull();
+  unmount();
+  for (const state of ["abandoned", "completed"] as const) {
+    serve({
+      [READ]: inTurn(
+        session(),
+        session({ version: 3, state, schedule: planned(2) }),
+      ),
+      [REVIEWS]: { cook_reviews: [] },
+      [SCHEDULE]: refuse(409, {
+        code: "already_closed",
+        message: "Closed",
+        state,
+      }),
+    });
+    const view = renderPanel(<CookSession id="k" {...props} />);
+    await user.click(await screen.findByText("Plan the times"));
+    await user.click(button("Save schedule"));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Schedule" })).toBeNull(),
+    );
+    expect(screen.getByText(/already (recorded|abandoned)/)).toBeVisible();
+    view.unmount();
+  }
 });

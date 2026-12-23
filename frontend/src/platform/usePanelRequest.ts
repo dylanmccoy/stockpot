@@ -91,6 +91,7 @@ export type Refusal = {
   checks_version?: number;
   paused_at?: string | null;
   timers?: Timer[];
+  schedule_version?: number | null;
   /** What a timer has come to, when that rules out the action. */
   status?: TimerStatus;
   /** How a closed food proposal or cook session ended. */
