@@ -194,7 +194,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
     .mockResolvedValueOnce({
       ok: false,
       status: 409,
-      json: async () => ({ detail: { message: "Recipe changed" } }),
+      json: async () => ({ detail: { code: "recipe_changed" } }),
     })
     .mockResolvedValueOnce({ ok: true, json: async () => latest })
     .mockImplementationOnce(async (_url: string, init: RequestInit) => {
@@ -959,7 +959,7 @@ test("a moved connection survives a conflict and is cleared by signing out", asy
       return reply({ recipes: [recipe("rev1", 1)] });
     if (init.method === "PUT") {
       sent.push(JSON.parse(String(init.body)));
-      return reply({ detail: { message: "Recipe changed" } }, 409);
+      return reply({ detail: { code: "recipe_changed" } }, 409);
     }
     if (url.endsWith("/api/recipes/r1"))
       return reply(recipe(sent.length ? "rev2" : "rev1", sent.length ? 2 : 1));

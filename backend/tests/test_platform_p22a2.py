@@ -490,7 +490,7 @@ def test_retry_limit(bench):
 
 def test_rank_refusals(bench):
     _, view = bench.propose(rank=False)
-    assert bench.rank(view, 1).json()["detail"] == "The ranking changed. Reload it."
+    assert bench.rank(view, 1).json()["detail"]["code"] == "proposal_changed"
     assert bench.rank(view, 0).status_code == 200
     worker = bench.worker()
 
@@ -505,7 +505,7 @@ def test_rank_refusals(bench):
     assert len(bench.jobs(view)) == 1
     bench.answer({"decision": "none"}, worker)
     assert bench.rank(view, 1).json()["detail"] == "This comparison already has a ranking."
-    assert bench.rank(view, 0).json()["detail"] == "The ranking changed. Reload it."
+    assert bench.rank(view, 0).json()["detail"]["code"] == "proposal_changed"
 
     _, empty = bench.propose(LINES["dragon"])
     assert bench.rank(empty, 0).json()["detail"] == "No catalog food matches this wording."
@@ -783,7 +783,8 @@ def test_stale_recipe_conflicts(bench):
     for response in (bench.approve(view, ONION), bench.approve(view, ONION, base_revision=saved["revision_id"]),
                      bench.rank(view, 1), bench.post(recipe)):
         assert response.status_code == 409, response.text
-        assert response.json()["detail"] == {"message": "Recipe changed", "current_revision": saved["revision_id"]}
+        detail = response.json()["detail"]
+        assert (detail["code"], detail["current_revision"]) == ("recipe_changed", saved["revision_id"])
     after = bench.view(view)
     assert after["state"] == "open" and after["stale"] is True and after["ranking"]["can_rank"] is False
 

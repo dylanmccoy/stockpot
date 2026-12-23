@@ -582,7 +582,9 @@ def test_child_changes_again_before_plan_save(platform):
     response = confirm(client, meal, 0, working)
 
     assert response.status_code == 409, response.text
-    assert response.json()["detail"]["paths"] == [list(p) for p in sorted([left, filling])]
+    detail = response.json()["detail"]
+    assert detail["code"] == "linked_recipe_changed"
+    assert detail["paths"] == [list(p) for p in sorted([left, filling])]
     assert stored(platform) == before
     again = preview(client, meal, component_choices=working)
     entry = used(again, left)

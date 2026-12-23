@@ -396,13 +396,14 @@ def test_stale_parent_or_changed_preview_is_refused(platform):
     digest = preview(client, parent).json()["preview_digest"]
 
     changed = promote(client, parent, preview_digest=digest, child_title="Ragu")
-    assert changed.status_code == 409 and changed.json()["detail"] == "The promotion changed. Preview it again."
+    assert changed.status_code == 409 and changed.json()["detail"]["code"] == "preview_changed"
 
     head = save_parent(client, parent, {**parent["document"], "title": "Lasagne"}).json()
     before = everything(platform.app)
     for response in (promote(client, parent, preview_digest=digest), preview(client, parent)):
         assert response.status_code == 409, response.text
-        assert response.json()["detail"] == {"message": "Recipe changed", "current_revision": head["revision_id"]}
+        detail = response.json()["detail"]
+        assert (detail["code"], detail["current_revision"]) == ("recipe_changed", head["revision_id"])
     assert everything(platform.app) == before
 
 

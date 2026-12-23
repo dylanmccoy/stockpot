@@ -226,6 +226,8 @@ Every new write uses `operations.run`. Rules for saved replies:
   reply first with `operations.prior`.
 - `about` lists the records whose removal must erase the reply. List every recipe
   the reply names, or the write contract fails. Removal calls `operations.forget`.
+- Refuse an out-of-date version with `stale_edit` from
+  [stale.py](../../backend/platform_app/stale.py) and list its code in the write contract.
 - Meal completion keys stay separate.
 
 See the [module tests](../../backend/tests/test_platform_operations.py), the

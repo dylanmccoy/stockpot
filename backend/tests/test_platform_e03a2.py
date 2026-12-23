@@ -259,7 +259,8 @@ def test_export_matches_reviewed_prompt(client, app):
     drifted = client.post(url, headers=auth, json={
         "operation_id": "drift", "purpose": "engineering", "base_revision": recipe["revision_id"],
         "prompt_sha256": "0" * 64})
-    assert drifted.status_code == 409 and "butter" not in drifted.text.lower()
+    assert drifted.status_code == 409 and drifted.json()["detail"]["code"] == "preview_changed"
+    assert "butter" not in drifted.text.lower()
 
     edited = client.put("/api/recipes/" + recipe["id"], headers=auth, json={
         "operation_id": "elsewhere", "base_revision": recipe["revision_id"],
@@ -269,6 +270,7 @@ def test_export_matches_reviewed_prompt(client, app):
         "operation_id": "stale", "purpose": "engineering",
         "base_revision": shown["base_revision"], "prompt_sha256": shown["prompt_sha256"]})
     assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "recipe_changed"
     assert stale.json()["detail"]["current_revision"] == edited.json()["revision_id"]
     assert "redacted_prompt" not in stale.text and "butter" not in stale.text.lower()
     assert [item["id"] for item in client.get(url, headers=auth).json()["prompt_exchanges"]] == [exchange["id"]]
@@ -508,7 +510,7 @@ def test_changed_response_cannot_open(client):
     replaced = validate(client, auth, exchange, answer(recipe, split(first="70"))).json()
     assert replaced["valid"] is True
     refused = open_review(client, auth, recipe, exchange["id"], digest)
-    assert refused.status_code == 409
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "response_changed"
     assert client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"] == []
 
 
@@ -1009,7 +1011,9 @@ def test_transfer_rechecks_both_versions(client, app):
     assert stored(app) == before
     newest = save_revision(client, auth, latest, lambda d: d.update(title="Again"), "second-edit")
     refused = carry(client, auth, review, latest, shown["preview_digest"], "late")
-    assert refused.status_code == 409 and refused.json()["detail"]["current_revision"] == newest["revision_id"]
+    detail = refused.json()["detail"]
+    assert refused.status_code == 409 and detail["code"] == "recipe_changed"
+    assert detail["current_revision"] == newest["revision_id"]
     assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"]) == 1
 
     shown = compare(client, auth, review, newest).json()

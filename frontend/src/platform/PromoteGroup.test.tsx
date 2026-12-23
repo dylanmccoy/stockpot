@@ -240,7 +240,9 @@ test("a conflict keeps every entry and offers the latest revision", async () => 
     }),
   );
   await screen.findByRole("region", { name: "Proposed recipe" });
-  request.mockRejectedValue(new RequestError("Recipe changed", 409));
+  request.mockRejectedValue(
+    new RequestError("This recipe changed.", 409, { code: "recipe_changed" }),
+  );
 
   await user.click(button("Promote group"));
 
@@ -386,7 +388,9 @@ test("a preview conflict offers the latest revision", async () => {
   const user = userEvent.setup();
   const { onReload } = panel();
   await choose(user);
-  request.mockRejectedValue(new RequestError("Recipe changed", 409));
+  request.mockRejectedValue(
+    new RequestError("This recipe changed.", 409, { code: "recipe_changed" }),
+  );
   await user.click(button("Preview promotion"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "This recipe changed.",

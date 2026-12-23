@@ -11,6 +11,7 @@ from platform_app.measurements import (
     scoped_display_preferences, sum_amounts,
 )
 from platform_app.recipes import read_recipe
+from platform_app.stale import recipe_changed
 
 
 def install(app, authenticate, engine):
@@ -56,7 +57,7 @@ def install(app, authenticate, engine):
         with read_transaction(engine) as connection:
             recipe = read_recipe(connection, actor, recipe_id)
             if payload.revision_id is not None and payload.revision_id != recipe["revision_id"]:
-                raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+                raise recipe_changed(recipe)
             records = list_evidence(connection, actor)
             accounting = read_accounting(connection, actor) if payload.accounting else []
             display, categories = scoped_display_preferences(connection, actor)

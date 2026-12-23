@@ -21,6 +21,7 @@ from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import Document, Save, StrictModel, latest_source, read_recipe, write_recipe
 from platform_app.stages import stop_import
+from platform_app.stale import recipe_changed, stale_edit
 
 FIELDS = {
     "title": ("title",),
@@ -263,10 +264,10 @@ def merge(engine, actor, import_id, payload):
         if not recipe_id or proposal["state"] != "review":
             raise HTTPException(409, "This refresh proposal is closed")
         if proposal["revision"] != payload.revision:
-            raise HTTPException(409, {"message": "Import changed", "current_revision": proposal["revision"]})
+            raise stale_edit("import_changed", "Import changed", current_revision=proposal["revision"])
         recipe = read_recipe(connection, actor, recipe_id)
         if recipe["revision_id"] != payload.base_revision:
-            raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+            raise recipe_changed(recipe)
         link = proposal["evidence"].get("regeneration")
         if link:
             baseline, blocked = _regeneration_base(connection, actor, recipe_id, link)

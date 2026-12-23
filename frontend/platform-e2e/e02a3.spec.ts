@@ -229,7 +229,12 @@ test("errors stay visible in kitchen view", async ({ page, request }) => {
   await openRecipe(page, title);
   await button(page, "Kitchen view").click();
   await page.route("**/measurements", (route) =>
-    route.fulfill({ status: 409, json: { detail: "Recipe changed" } }),
+    route.fulfill({
+      status: 409,
+      json: {
+        detail: { code: "recipe_changed", message: "This recipe changed." },
+      },
+    }),
   );
   await page.getByRole("button", { name: /Convert quantity for/ }).click();
   await expect(page.getByRole("alert")).toBeVisible();
