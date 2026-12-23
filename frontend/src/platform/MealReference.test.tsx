@@ -6,7 +6,8 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
+import { serve } from "./fakeServer";
 import type { Totals } from "./mealApi";
 import {
   batchOf,
@@ -24,9 +25,25 @@ import { MealReference } from "./MealReference";
 
 const names = { a: "dish 1: Steak", b: "dish 2: Mash", c: "dish 3: Sauce" };
 
-function read(plan: Totals, called: Record<string, string> = names) {
+let format: string;
+beforeEach(() => {
+  format = "engineering";
+  serve({ "GET /preferences/recipe-view": () => ({ version: 0, format }) });
+});
+const inFormat = (name: string) =>
+  waitFor(() =>
+    expect(screen.getByRole("button", { name })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    ),
+  );
+
+/** Reads a dinner in Engineering, or in what `format` names. */
+async function read(plan: Totals, called: Record<string, string> = names) {
   render(
     <MealReference
+      title="Dinner"
+      unsaved=""
       result={previewOf(plan)}
       names={called}
       problems={[]}
@@ -34,6 +51,7 @@ function read(plan: Totals, called: Record<string, string> = names) {
       onRetry={() => undefined}
     />,
   );
+  await inFormat(format === "engineering" ? "Engineering" : "Traditional");
   return userEvent.setup();
 }
 const row = (text: string | RegExp) =>
@@ -45,8 +63,8 @@ const showStock = (user: ReturnType<typeof userEvent.setup>) =>
 
 const meal = { a: "dish 1: Lasagna" };
 
-test("a simple dish opens unified", () => {
-  read(
+test("a simple dish opens unified", async () => {
+  await read(
     planOf([dishOf("a", recipeOf("Steak", { beef: "200 g beef" }, ["Sear"]))]),
   );
   expect(screen.getAllByRole("table")).toHaveLength(1);
@@ -55,7 +73,7 @@ test("a simple dish opens unified", () => {
 });
 
 test("linked lasagna opens by component and collapses each one", async () => {
-  const user = read(planOf([lasagna()]), meal);
+  const user = await read(planOf([lasagna()]), meal);
   const groups = within(screen.getByRole("group", { name: "Linked recipes" }));
   expect(groups.getAllByRole("button").map((b) => b.textContent)).toEqual([
     "Ragù (1)",
@@ -79,8 +97,8 @@ test("linked lasagna opens by component and collapses each one", async () => {
   expect(card("Simmer (Ragù for dish 1: Lasagna)")).toBeVisible();
 });
 
-test("a shared batch shows each portion at the action that takes it", () => {
-  read(planOf([lasagna()]), meal);
+test("a shared batch shows each portion at the action that takes it", async () => {
+  await read(planOf([lasagna()]), meal);
   const whisk = card("Whisk sauce (Béchamel for dish 1: Lasagna)");
   expect(whisk).toHaveTextContent("· 60 g");
   expect(card("Bake (dish 1: Lasagna)")).toHaveTextContent("· 40 g");
@@ -89,7 +107,7 @@ test("a shared batch shows each portion at the action that takes it", () => {
 });
 
 test("tracing cheese opens the collapsed béchamel", async () => {
-  const user = read(planOf([lasagna()]), meal);
+  const user = await read(planOf([lasagna()]), meal);
   const sauce = () => button("Béchamel (1)");
   await user.click(sauce());
   await user.click(button(/^Trace 50 g parmesan/));
@@ -149,7 +167,7 @@ const twice = () => {
 const pair = { a: "dish 1: Carbonara", b: "dish 2: Carbonara" };
 
 test("two dishes with [A] keep their own endpoints and names", async () => {
-  const user = read(twice(), pair);
+  const user = await read(twice(), pair);
   await user.click(button("[A] to Emulsify (dish 2: Carbonara)"));
   const end = button("[A] from Boil (dish 2: Carbonara)");
   await waitFor(() => expect(end).toHaveFocus());
@@ -196,10 +214,13 @@ test("a divided line names its dish at every control", async () => {
     top.inputs.push({ ...half });
     return document;
   };
-  const user = read(planOf([dishOf("a", cheesy()), dishOf("b", cheesy())]), {
-    a: "dish 1: Bake",
-    b: "dish 2: Bake",
-  });
+  const user = await read(
+    planOf([dishOf("a", cheesy()), dishOf("b", cheesy())]),
+    {
+      a: "dish 1: Bake",
+      b: "dish 2: Bake",
+    },
+  );
   expect(
     within(card("Top (dish 2: Bake)")).getByRole("button", {
       name: "[C] from 50 g parmesan (dish 2: Bake)",
@@ -218,8 +239,8 @@ test("a divided line names its dish at every control", async () => {
   }
 });
 
-test("each reserve reads at its own scale", () => {
-  read(twice(), pair);
+test("each reserve reads at its own scale", async () => {
+  await read(twice(), pair);
   for (const [name, amount] of [
     ["dish 1: Carbonara", "150 ml"],
     ["dish 2: Carbonara", "300 ml"],
@@ -236,8 +257,8 @@ const buttered = (title: string, value: string, step: string) =>
 const plain = (title: string, value: string) =>
   recipeOf(title, { butter: value + " g butter" }, ["Melt", "Stir"], [], false);
 
-test("the serving point names each dish and invents nothing", () => {
-  read(
+test("the serving point names each dish and invents nothing", async () => {
+  await read(
     planOf([
       dishOf("a", buttered("Steak", "10", "Sear")),
       dishOf("b", plain("Mash", "10")),
@@ -252,8 +273,8 @@ test("the serving point names each dish and invents nothing", () => {
   expect(within(serving).queryByRole("group")).toBeNull();
 });
 
-test("a plain dish keeps its prose and shows its scaled amounts", () => {
-  read(
+test("a plain dish keeps its prose and shows its scaled amounts", async () => {
+  await read(
     planOf([
       dishOf("a", buttered("Steak", "10", "Sear")),
       dishOf("b", plain("Mash", "10"), "4"),
@@ -273,7 +294,7 @@ test("a plain dish keeps its prose and shows its scaled amounts", () => {
 });
 
 test("groups and the continuous table switch both ways", async () => {
-  const user = read(
+  const user = await read(
     planOf([
       dishOf("a", buttered("Steak", "10", "Sear")),
       dishOf("b", buttered("Mash", "20", "Boil")),
@@ -326,7 +347,7 @@ const dinner = () =>
 const availability = () => screen.getByRole("region", { name: "Availability" });
 
 test("the butter shortfall is shared by its dishes", async () => {
-  const user = read(dinner());
+  const user = await read(dinner());
   await showStock(user);
   expect(availability()).toHaveTextContent("Butter · Short 30 g");
   expect(
@@ -348,7 +369,7 @@ test("the butter shortfall is shared by its dishes", async () => {
 });
 
 test("availability starts off and leaves nothing behind", async () => {
-  const user = read(dinner());
+  const user = await read(dinner());
   const before = document.body.innerHTML;
   expect(document.body).not.toHaveTextContent(/Sufficient|Short|Missing/);
   await showStock(user);
@@ -420,7 +441,7 @@ test.each([
 ] as const)(
   "each stock status has one word: %s %j",
   async (status, over, said) => {
-    const user = read(oneLine(status, over as never));
+    const user = await read(oneLine(status, over as never));
     await showStock(user);
     const words = row(/^10 g butter/).querySelectorAll(".reading-stock");
     expect([...words].map((w) => w.textContent)).toEqual([
@@ -459,7 +480,7 @@ test("a line whose satisfying food went to another dish is short, not missing", 
       },
     );
   const mash = () => row(/^50 g butter .*dish 2: Mash/);
-  let user = read(
+  let user = await read(
     plan({ food_id: "food:unsalted", stock_detail: [{ value: "50" }] }),
   );
   await showStock(user);
@@ -467,7 +488,9 @@ test("a line whose satisfying food went to another dish is short, not missing", 
   expect(mash()).not.toHaveTextContent("Missing");
   cleanup();
   // A food that would not do for this line makes no difference to it.
-  user = read(plan({ food_id: "food:oil", stock_detail: [{ value: "50" }] }));
+  user = await read(
+    plan({ food_id: "food:oil", stock_detail: [{ value: "50" }] }),
+  );
   await showStock(user);
   expect(mash()).toHaveTextContent("Missing · 50 g not covered");
 });
@@ -492,11 +515,11 @@ test("a line pinned to one food goes by that food alone", async () => {
     });
   };
   const mash = () => row(/^50 g butter .*dish 2: Mash/);
-  let user = read(pinned());
+  let user = await read(pinned());
   await showStock(user);
   expect(mash()).toHaveTextContent("Missing · 50 g not covered");
   cleanup();
-  user = read(pinned({ stock_detail: [{ value: "50" }] }));
+  user = await read(pinned({ stock_detail: [{ value: "50" }] }));
   await showStock(user);
   expect(mash()).toHaveTextContent("Short · 50 g not covered");
 });
@@ -508,7 +531,7 @@ test("a line with alternatives names the food its state is about", async () => {
   const [line] = plan.dishes[0].requirements!;
   line.explicit = true;
   line.choices.push({ id: "c-oil", food: "olive oil" });
-  const user = read(plan);
+  const user = await read(plan);
   await showStock(user);
   expect(row(/^10 g butter/)).toHaveTextContent("butter: Missing");
 });
@@ -526,7 +549,7 @@ test("a line that was only partly read never reads as covered in full", async ()
       text: "10 g butter, plus some for greasing",
     },
   ];
-  const user = read(plan);
+  const user = await read(plan);
   await showStock(user);
   expect(row(/^10 g butter/)).toHaveTextContent(
     "Sufficient for the part that was read",
@@ -539,7 +562,7 @@ test("a line left out has no state, and one nobody read is not counted", async (
   });
   dish.requirements[0].included = false;
   dish.document.ingredients.push({ id: "herbs", text: "Some herbs" });
-  const user = read(
+  const user = await read(
     planOf([dish], {
       rows: [rowOf("a", "butter", "omitted", { included: false })],
     }),
@@ -551,7 +574,7 @@ test("a line left out has no state, and one nobody read is not counted", async (
 
 test("a line in cups keeps cups beside stock in grams", async () => {
   const document = recipeOf("Cake", { flour: "2 cups flour" }, ["Mix"]);
-  const user = read(
+  const user = await read(
     planOf([dishOf("a", document)], {
       rows: [
         rowOf("a", "flour", "short", { stock_detail: [{ value: "100" }] }),
@@ -579,7 +602,7 @@ test("a line in cups keeps cups beside stock in grams", async () => {
 
 test("doubt never reads as a definite shortage", async () => {
   const doubt = { shortfall: "30", shortfall_min: "0", status: "unknown" };
-  const user = read(
+  const user = await read(
     planOf(
       [
         dishOf("a", buttered("Steak", "40", "Sear")),
@@ -620,13 +643,13 @@ test("a need is missing only when every line of it is", async () => {
   const plan = dinner();
   plan.rows = plan.rows.map((r) => ({ ...r, status: "out", stock_detail: [] }));
   plan.needs[0].shortfall = plan.needs[0].shortfall_min = "130";
-  const user = read(plan);
+  const user = await read(plan);
   await showStock(user);
   expect(availability()).toHaveTextContent("Butter · Missing 130 g");
 });
 
 test("a collapsed group keeps its stock states", async () => {
-  const user = read(dinner());
+  const user = await read(dinner());
   await showStock(user);
   await user.click(button("dish 3: Sauce (1)"));
   expect(row(/dish 3: Sauce \(1 ingredients\)/)).toHaveTextContent(
@@ -642,7 +665,7 @@ test("a portion made here has no stock state", async () => {
     { needed: "40", bought: "40" },
     { label: "Topping" },
   );
-  const user = read(plan, meal);
+  const user = await read(plan, meal);
   expect(card("Bake (dish 1: Lasagna)")).toHaveTextContent(
     /Topping: 40 g to buy(?! ·)/,
   );
@@ -686,7 +709,7 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
     cleanup();
     return read(plan);
   };
-  show(
+  await show(
     linking(
       linkOf(["sauce"], null, lost, { ...named, flags: ["changed"] }),
       [],
@@ -698,7 +721,7 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
   );
   expect(toss).not.toHaveTextContent("50 g");
 
-  show(
+  await show(
     linking(linkOf(["sauce"], "b", lost, named), [
       batchOf("b", sauce(), [["sauce"]], "50", "1", {
         problem: "scale_conflict",
@@ -718,7 +741,7 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
   const waiting = batchOf("b", sauce(), [["sauce"]], "100", "2", {
     inputs: [{ requirement_id: "r-tomato", pending: "custom_scale" } as never],
   });
-  show(
+  await show(
     linking(linkOf(["sauce"], "b", { needed: "100", made: "100" }, named), [
       waiting,
     ]),
@@ -728,7 +751,7 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
   expect(tomato).toHaveTextContent("amount unknown · Stew");
   expect(tomato).not.toHaveTextContent("400 g");
 
-  show(
+  await show(
     linking(linkOf(["sauce"], null, lost), [], {
       expansion: { complete: false, problem: "too_many_paths" },
     }),
@@ -738,8 +761,8 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
   );
 });
 
-test("a linked recipe without a graph keeps its prose", () => {
-  read(
+test("a linked recipe without a graph keeps its prose", async () => {
+  await read(
     linking(
       linkOf(["sauce"], "b", { needed: "50", made: "50" }, { label: "Sauce" }),
       [batchOf("b", sauce(false), [["sauce"]], "50")],
@@ -756,11 +779,15 @@ test("a linked recipe without a graph keeps its prose", () => {
   );
 });
 
-test("nothing is drawn while a preview is missing, refused or not ready", () => {
-  const show = (props: Partial<Parameters<typeof MealReference>[0]>) => {
+test("nothing is drawn while a preview is missing, refused or not ready", async () => {
+  const show = (
+    props: Partial<Omit<Parameters<typeof MealReference>[0], "title">>,
+  ) => {
     cleanup();
     render(
       <MealReference
+        title="Dinner"
+        unsaved=""
         result={null}
         names={names}
         problems={[]}
@@ -771,8 +798,10 @@ test("nothing is drawn while a preview is missing, refused or not ready", () => 
     );
     expect(screen.queryByRole("table")).toBeNull();
   };
+  // Print says that it waits, just above.
+  const said = () => screen.getAllByRole("status").slice(-1)[0];
   show({});
-  expect(screen.getByRole("status")).toHaveTextContent("Working out the meal");
+  expect(said()).toHaveTextContent("Working out the meal");
   show({ error: "No.", result: previewOf(dinner()) });
   expect(screen.getByRole("alert")).toHaveTextContent("No.");
   expect(button("Try again")).toBeVisible();
@@ -780,7 +809,5 @@ test("nothing is drawn while a preview is missing, refused or not ready", () => 
     result: previewOf(null),
     problems: ["dish 1: Steak needs replacing"],
   });
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "dish 1: Steak needs replacing",
-  );
+  expect(said()).toHaveTextContent("dish 1: Steak needs replacing");
 });

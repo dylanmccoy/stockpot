@@ -150,7 +150,7 @@
   font-style: italic;
 }
 
-strong[data-omitted="true"] {
+[data-omitted="true"] {
   text-decoration: line-through;
 }
 

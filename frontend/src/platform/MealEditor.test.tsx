@@ -35,6 +35,8 @@ let meals: SavedMeal[];
 let sent: Array<{ path: string; method: string; body: any }>;
 let receipts: Record<string, SavedMeal>;
 let loseReply: boolean;
+/** The format this reader opens recipes in. */
+let usual: string;
 /** What the server works out for a ready meal. */
 let totals: (body: any) => any;
 let startCooking: (body: any) => any;
@@ -175,6 +177,7 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
         })),
     };
   if (path === "/groceries?kind=meal") return { grocery_lists: [] };
+  if (path === "/preferences/recipe-view") return { version: 0, format: usual };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
   if (path === "/meals/preview") {
     const review = reviewed(body.multiplier, body.dishes);
@@ -292,6 +295,7 @@ beforeEach(() => {
   sent = [];
   receipts = {};
   loseReply = false;
+  usual = "engineering";
   keepsIds = false;
   totals = () => worked();
   startCooking = () => ({ id: "cooking" });

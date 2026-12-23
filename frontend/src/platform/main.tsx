@@ -140,7 +140,9 @@ export function App() {
     }
   }, [document, editFocus]);
   const running = useRef(false);
-  const [kitchenView, setKitchenView] = useState(false);
+  const [openMeal, setOpenMeal] = useState<string | null>(null);
+  // What kitchen view was opened for. It never carries over to anything else.
+  const [kitchenFor, setKitchenFor] = useState<string | null>(null);
 
   /** Names the screen to leave, so a late reply cannot close the one opened since. */
   function leave(at: Screen["at"]) {
@@ -148,7 +150,7 @@ export function App() {
   }
 
   function clearDraft() {
-    setKitchenView(false);
+    setKitchenFor(null);
     setScreen({ at: "recipes" });
     draft.close();
     setError("");
@@ -328,13 +330,17 @@ export function App() {
   }
   // A plan belongs to the revision it was made for.
   const planKey = current ? current.id + ":" + current.revision_id : "";
-  // The recipe itself is on screen, not an editor or another panel.
-  const reading = signedIn && !!current && screen.at === "recipes" && !document;
+  // The recipe itself, or a meal opened to read, is on screen, not an editor or another panel.
+  const reading = !signedIn
+    ? null
+    : current && screen.at === "recipes" && !document
+      ? "recipe:" + current.id
+      : openMeal && screen.at === "meals"
+        ? "meal:" + openMeal
+        : null;
   // Kitchen view hides these rather than unmounting them, so unsaved work stays.
-  const kitchen = reading && kitchenView;
-  useEffect(() => {
-    if (!reading) setKitchenView(false);
-  }, [reading]);
+  const kitchen = !!reading && kitchenFor === reading;
+  useEffect(() => setKitchenFor(null), [reading]);
   return (
     <main>
       <h1 hidden={kitchen}>Stockpot</h1>
@@ -357,11 +363,11 @@ export function App() {
       ) : (
         <SignOutContext.Provider value={expireSession}>
           {/* Outside the fieldset, so exit works while a request is pending. */}
-          {reading && current && (
+          {reading && (
             <KitchenControls
-              key={current.id}
-              open={kitchenView}
-              onOpenChange={setKitchenView}
+              key={reading}
+              open={kitchen}
+              onOpenChange={(open) => setKitchenFor(open ? reading : null)}
             />
           )}
           <fieldset disabled={busy} className="session">
@@ -385,6 +391,8 @@ export function App() {
                   openRecipe(id);
                 }}
                 onCook={(id) => setScreen({ at: "cooking", id })}
+                kitchen={kitchen}
+                onReading={setOpenMeal}
               />
             ) : screen.at === "cooking" && screen.id ? (
               <CookSession

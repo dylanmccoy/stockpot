@@ -113,6 +113,8 @@ export type ReadingScope = {
   points: Set<string>;
   /** Sentences to show under an action. */
   remarks: Map<string, string[]>;
+  /** What the plan changes in the foods a step names, by step. */
+  stepNotes?: Map<string, string[]>;
   /** The state of stock for each line, while the reader asks for it. */
   stock?: Map<string, string[]>;
 };
@@ -131,6 +133,8 @@ export type EngineeringReadingProps = {
   quantityControl?: (line: Line, index: number) => ReactNode;
   /** Paper has no controls, and the sheet prints full steps once, below. */
   print?: boolean;
+  /** Whose table this is. Its header row repeats on every page, and so does this. */
+  title?: string;
   /** The stage columns to show, for a table split across pages. */
   columns?: number[];
   /** The reader's row order; empty or absent for the automatic order. */
@@ -647,6 +651,11 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
               )}
             </summary>
             <p>{stepText(action.step_id)}</p>
+            {scope?.stepNotes?.get(action.step_id)?.map((text) => (
+              <p key={text} className="plan-note">
+                {"Plan: " + text}
+              </p>
+            ))}
           </details>
         )}
       </article>
@@ -823,6 +832,11 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
               {ownerOf(step.id!) && (
                 <span className="reading-owner">{ownerOf(step.id!)}</span>
               )}
+              {scope?.stepNotes?.get(step.id!)?.map((text) => (
+                <span key={text} className="plan-note">
+                  {"Plan: " + text}
+                </span>
+              ))}
             </li>
           ))}
         </ul>
@@ -950,6 +964,13 @@ export function EngineeringTable(props: EngineeringReadingProps) {
             joins the rows it covers.
           </caption>
           <thead>
+            {props.title && (
+              <tr>
+                <th scope="colgroup" colSpan={columns.length + 1}>
+                  {props.title}
+                </th>
+              </tr>
+            )}
             <tr>
               <th scope="col" className="sticky-ingredients">
                 Ingredients and amounts
