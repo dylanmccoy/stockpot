@@ -2,9 +2,10 @@
 
 The snapshot is copied from the preview worked out inside the Start transaction and never changes.
 A scope is one dish or one of its batches. Checks name the scope they belong to, so the same line
-in two dishes is checked apart. Nothing here changes stock, a cooking plan or a cook record.
+in two dishes is checked apart. Nothing here changes stock, a cooking plan or a cook record. `meal_completion`
+reviews and records a cook session, and closes it with `close`.
 
-Every write raises the one `version`. `checks_version` is the version that last changed a check, so a
+Every write raises the one `version`, apart from opening a cook review, which changes no progress. `checks_version` is the version that last changed a check, so a
 client can tell a changed check from a changed timer. The server's clock decides when a timer is overdue.
 That is worked out on each read and never stored, and pausing guidance leaves every timer alone.
 """
@@ -24,6 +25,7 @@ from platform_app.stale import stale_edit
 
 LINES = {"ingredient": "ingredients", "step": "steps"}
 WEEK = 7 * 24 * 60 * 60
+CLOSED = {"abandoned": "This cook session was abandoned.", "completed": "This cook session was already recorded."}
 # What each timer action needs the timer to be.
 ALLOWED = {"pause": {"running"}, "resume": {"paused"}, "cancel": {"running", "paused"}, "acknowledge": {"overdue"}}
 
@@ -153,11 +155,17 @@ def _progress(connection, row):
             "timers": _timers(connection, row["id"])}
 
 
-def _now(clock):
+def moment(clock):
     return datetime.fromtimestamp(clock(), timezone.utc)
 
 
-def _stored(connection, actor, identity):
+def pinned(connection, identity):
+    """Every recipe revision a cook session names."""
+    return [dict(row) for row in execute(connection, """SELECT recipe_id, revision_id FROM cook_session_pins
+        WHERE cook_session_id=:id ORDER BY recipe_id, revision_id""", id=identity).mappings()]
+
+
+def stored(connection, actor, identity):
     row = one(connection, """SELECT s.*, u.username AS started_by FROM cook_sessions s JOIN users u ON u.id = s.actor_id
         WHERE s.id=:id AND s.household_id=:household""", id=identity, household=actor["household_id"])
     if not row:
@@ -165,11 +173,17 @@ def _stored(connection, actor, identity):
     return row
 
 
-def _open(connection, actor, identity, version):
-    """The cook session to change. A closed one says so, whatever version the client has."""
-    row = _stored(connection, actor, identity)
+def open_now(connection, actor, identity):
+    """The cook session, unless it is closed. A closed one says how it ended."""
+    row = stored(connection, actor, identity)
     if row["state"] != "active":
-        raise refuse(409, "already_closed", "This cook session was abandoned.")
+        raise refuse(409, "already_closed", CLOSED[row["state"]], state=row["state"])
+    return row
+
+
+def opened(connection, actor, identity, version):
+    """The cook session to change. A closed one says so, whatever version the client has."""
+    row = open_now(connection, actor, identity)
     if row["version"] != version:
         raise stale_edit("cook_session_changed", "This cook session changed on another device. Review its progress.",
                          **_progress(connection, row))
@@ -180,21 +194,21 @@ def _advance(connection, identity):
     execute(connection, "UPDATE cook_sessions SET version = version + 1 WHERE id=:id", id=identity)
 
 
-def _write(engine, actor, payload, action, change, **target):
+def write(engine, actor, payload, action, change, **target):
     """Commit `change(connection)`, which returns the cook session's ID and what to add to its progress.
 
     The snapshot is left out of the reply, so saved replies stay small.
     """
-    pinned = []
+    recipes = []
 
     def changed(connection):
         identity, made = change(connection)
-        pinned.extend(execute(connection, """SELECT DISTINCT recipe_id FROM cook_session_pins
+        recipes.extend(execute(connection, """SELECT DISTINCT recipe_id FROM cook_session_pins
             WHERE cook_session_id=:id ORDER BY recipe_id""", id=identity).scalars())
-        row = _stored(connection, actor, identity)
+        row = stored(connection, actor, identity)
         return {"id": identity, "state": row["state"], **_progress(connection, row), **made}
     return operations.run(engine, actor, payload.operation_id, action, operations.sent(payload, **target), changed,
-                          about=lambda _: pinned)
+                          about=lambda _: recipes)
 
 
 def start(engine, actor, payload, clock):
@@ -209,17 +223,17 @@ def start(engine, actor, payload, clock):
         execute(connection, """INSERT INTO cook_sessions (id, household_id, actor_id, started_at, state, version,
             checks_version, snapshot) VALUES (:id, :household, :actor, :now, 'active', 1, 1, :snapshot)""",
                 id=identity, household=actor["household_id"], actor=actor["id"],
-                now=_now(clock).isoformat(), snapshot=encode(snapshot))
+                now=moment(clock).isoformat(), snapshot=encode(snapshot))
         for recipe_id, revision_id in _pins(plan):
             execute(connection, "INSERT INTO cook_session_pins VALUES (:id, :recipe, :revision)",
                     id=identity, recipe=recipe_id, revision=revision_id)
         return identity, {}
-    return _write(engine, actor, payload, "cook_session.start", change)
+    return write(engine, actor, payload, "cook_session.start", change)
 
 
 def check(engine, actor, identity, payload):
     def change(connection):
-        row = _open(connection, actor, identity, payload.version)
+        row = opened(connection, actor, identity, payload.version)
         parts = _parts(json.loads(row["snapshot"]))
         known = {(scope_id, kind, line["id"]) for scope_id, document in parts.items()
                  for kind, field in LINES.items() for line in document.get(field, [])}
@@ -233,53 +247,67 @@ def check(engine, actor, identity, payload):
         execute(connection, """UPDATE cook_sessions SET version = version + 1, checks_version = version + 1
             WHERE id=:id""", id=identity)
         return identity, {}
-    return _write(engine, actor, payload, "cook_session.check", change, cook_session_id=identity)
+    return write(engine, actor, payload, "cook_session.check", change, cook_session_id=identity)
+
+
+def close(connection, identity, state):
+    """End a cook session for good, with its open timers and the cook reviews nobody confirmed."""
+    execute(connection, "UPDATE cook_sessions SET state = :state WHERE id=:id", id=identity, state=state)
+    execute(connection, """UPDATE cook_session_timers SET state = 'cancelled'
+        WHERE cook_session_id=:id AND state IN ('running','paused')""", id=identity)
+    for review_id in execute(connection, "SELECT id FROM meal_cook_reviews WHERE cook_session_id=:id",
+                             id=identity).scalars().all():
+        discard_review(connection, review_id, CLOSED[state])
+    _advance(connection, identity)
+
+
+def discard_review(connection, review_id, reason):
+    """Drop a pending cook review and its saved reply, so it blocks no removal."""
+    operations.forget(connection, review_id, reason)
+    execute(connection, "DELETE FROM meal_cook_reviews WHERE id=:id", id=review_id)
 
 
 def abandon(engine, actor, identity, payload):
     def change(connection):
-        _open(connection, actor, identity, payload.version)
-        execute(connection, "UPDATE cook_sessions SET state = 'abandoned' WHERE id=:id", id=identity)
-        execute(connection, """UPDATE cook_session_timers SET state = 'cancelled'
-            WHERE cook_session_id=:id AND state IN ('running','paused')""", id=identity)
-        _advance(connection, identity)
+        opened(connection, actor, identity, payload.version)
+        close(connection, identity, "abandoned")
         return identity, {}
-    return _write(engine, actor, payload, "cook_session.abandon", change, cook_session_id=identity)
+    return write(engine, actor, payload, "cook_session.abandon", change, cook_session_id=identity)
 
 
 def pause(engine, actor, identity, payload, clock):
     """Pause guidance. Checks and timers go on."""
     def change(connection):
-        row = _open(connection, actor, identity, payload.version)
+        row = opened(connection, actor, identity, payload.version)
         if row["paused_at"]:
             raise refuse(409, "wrong_state", "Cooking is already paused.", paused_at=row["paused_at"])
         execute(connection, "UPDATE cook_sessions SET paused_at = :now WHERE id=:id",
-                id=identity, now=_now(clock).isoformat())
+                id=identity, now=moment(clock).isoformat())
         _advance(connection, identity)
         return identity, {}
-    return _write(engine, actor, payload, "cook_session.pause", change, cook_session_id=identity)
+    return write(engine, actor, payload, "cook_session.pause", change, cook_session_id=identity)
 
 
 def resume(engine, actor, identity, payload):
     def change(connection):
-        if not _open(connection, actor, identity, payload.version)["paused_at"]:
+        if not opened(connection, actor, identity, payload.version)["paused_at"]:
             raise refuse(409, "wrong_state", "Cooking is not paused.", paused_at=None)
         execute(connection, "UPDATE cook_sessions SET paused_at = NULL WHERE id=:id", id=identity)
         _advance(connection, identity)
         return identity, {}
-    return _write(engine, actor, payload, "cook_session.resume", change, cook_session_id=identity)
+    return write(engine, actor, payload, "cook_session.resume", change, cook_session_id=identity)
 
 
 def start_timer(engine, actor, identity, payload, clock):
     def change(connection):
-        row = _open(connection, actor, identity, payload.version)
+        row = opened(connection, actor, identity, payload.version)
         asked = payload.action
         if asked:
             document = _parts(json.loads(row["snapshot"])).get(asked.scope_id, {})
             actions = (document.get("engineering") or {}).get("actions", [])
             if asked.action_id not in {action["id"] for action in actions}:
                 raise HTTPException(422, "Link a timer only to an action of this cook session")
-        timer_id, now = uid(), _now(clock)
+        timer_id, now = uid(), moment(clock)
         execute(connection, """INSERT INTO cook_session_timers (id, cook_session_id, label, scope_id, action_id,
             duration_seconds, started_at, state, deadline_at)
             VALUES (:id, :session, :label, :scope, :action, :seconds, :now, 'running', :deadline)""",
@@ -288,18 +316,18 @@ def start_timer(engine, actor, identity, payload, clock):
                 deadline=(now + timedelta(seconds=payload.duration_seconds)).isoformat())
         _advance(connection, identity)
         return identity, {"timer_id": timer_id}
-    return _write(engine, actor, payload, "cook_timer.start", change, cook_session_id=identity)
+    return write(engine, actor, payload, "cook_timer.start", change, cook_session_id=identity)
 
 
 def change_timer(engine, actor, identity, timer_id, payload, action, clock):
     """Pause, resume, cancel or acknowledge one timer."""
     def change(connection):
-        _open(connection, actor, identity, payload.version)
+        opened(connection, actor, identity, payload.version)
         timer = one(connection, "SELECT * FROM cook_session_timers WHERE id=:id AND cook_session_id=:session",
                     id=timer_id, session=identity)
         if not timer:
             raise HTTPException(404, "Timer not found")
-        now = _now(clock)
+        now = moment(clock)
         status = _status(timer, now)
         if status not in ALLOWED[action]:
             raise refuse(409, "wrong_state", f"This timer is {status}, so it cannot do that.",
@@ -317,7 +345,7 @@ def change_timer(engine, actor, identity, timer_id, payload, action, clock):
             remaining_seconds=:remaining WHERE id=:id""", id=timer_id, state=state, deadline=deadline, remaining=remaining)
         _advance(connection, identity)
         return identity, {}
-    return _write(engine, actor, payload, "cook_timer." + action, change, cook_session_id=identity, timer_id=timer_id)
+    return write(engine, actor, payload, "cook_timer." + action, change, cook_session_id=identity, timer_id=timer_id)
 
 
 def list_active(connection, actor):
@@ -334,9 +362,11 @@ def list_active(connection, actor):
 
 def read(connection, actor, identity, clock):
     """The only reply that tells the server's time, and so what each timer has come to."""
-    row = _stored(connection, actor, identity)
-    progress, now = _progress(connection, row), _now(clock)
+    row = stored(connection, actor, identity)
+    progress, now = _progress(connection, row), moment(clock)
+    record_id = execute(connection, "SELECT id FROM meal_cook_records WHERE cook_session_id=:id", id=identity).scalar()
     return {**{name: row[name] for name in ("id", "state", "started_at", "started_by")}, **progress,
+            "cook_record_id": record_id,
             "timers": [{**timer, "status": _status(timer, now)} for timer in progress["timers"]],
             "read_at": now.isoformat(), "snapshot": json.loads(row["snapshot"])}
 

@@ -9,7 +9,9 @@ import re
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import components, conversion_jobs, cook_sessions, food_resolution, grocery_meals, meals, operations
+from platform_app import (
+    components, conversion_jobs, cook_sessions, food_resolution, grocery_meals, meal_completion, meals, operations,
+)
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
@@ -197,6 +199,8 @@ def dependencies(connection, actor, recipe_id):
     reviews = one(connection, """SELECT COUNT(*) AS count FROM cook_reviews r
         WHERE r.recipe_id=:id AND NOT EXISTS (SELECT 1 FROM cook_records c WHERE c.review_id=r.id)""",
         id=recipe_id)["count"]
+    meal_cooks, meal_reviews = meal_completion.uses(connection, recipe_id)
+    cooks, reviews = cooks + meal_cooks, reviews + meal_reviews
     # A plan of another recipe can pin one of this recipe's revisions on a linked use.
     plans = one(connection, """SELECT COUNT(*) AS count FROM cook_plans p WHERE p.recipe_id=:id OR EXISTS (
         SELECT 1 FROM json_each(p.data, '$.component_choices') choice

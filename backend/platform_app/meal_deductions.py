@@ -1,0 +1,250 @@
+"""What cooking a frozen meal takes from stock: each line, in the order they are used.
+
+The cook session's snapshot fixes the recipe, amount, choice, food and prepared portions. Balances
+are read now. `draw_down.take` decides every deduction, also for a proposal, which is made and undone.
+"""
+from collections import defaultdict
+from contextlib import contextmanager
+from dataclasses import dataclass
+from fractions import Fraction
+import hashlib
+
+from fastapi import HTTPException
+
+from platform_app import draw_down, stock, stock_check
+from platform_app.database import one
+from platform_app.measurements import trusted_estimates
+from platform_app.persistence import encode
+
+
+@dataclass(eq=False)
+class Line:
+    """One thing a dish or batch uses. `row` is what `draw_down` reads, or None when nothing can be taken."""
+
+    scope_id: str
+    view: dict
+    row: dict | None = None
+    # The cook or the author's alternatives decided this one, not a default.
+    explicit: bool = False
+    suggestion: str | None = None
+    alternatives: list | None = None
+    reason: str = ""
+    # Its place when the meal is shown. Stock is used in another order.
+    position: int = 0
+
+    @property
+    def key(self):
+        return self.scope_id, self.view["line_id"]
+
+
+def lines(connection, actor, snapshot):
+    """Every line of the meal. Prepared portions come first, then raw ones in the order stock allows."""
+    prepared = [line for dish in snapshot["dishes"] for line in _prepared(dish)]
+    raw = _raw(connection, actor, snapshot, prepared)
+    found = [*prepared, *raw, *_unread(snapshot)]
+    for position, line in enumerate(found):
+        line.position = position
+    order = {line.key: line.row["deduction_priority"] for line in raw if line.row}
+    return sorted(found, key=lambda line: order.get(line.key, -1))
+
+
+def _parts(dish):
+    """The dish and each of its batches, by scope ID."""
+    return {dish["dish_id"]: dish, **{batch["batch_id"]: batch for batch in dish["batches"]}}
+
+
+def _view(line_id, kind, original, food, **values):
+    return {"line_id": line_id, "kind": kind, "original": original, "food": food, "unit": None, "requested": None,
+            "optional": False, "estimated": False, **values}
+
+
+def _identity(*parts):
+    """A stable ID short enough for `draw_down.Edit`."""
+    return hashlib.sha256(encode(parts).encode()).hexdigest()
+
+
+def _prepared(dish):
+    """One line per share of a balance, so no use can take what a later one was promised."""
+    owner = {tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}
+    for use in dish["uses"]:
+        supply, above = use["supply"], tuple(use["path"][:-1])
+        # A batch that was not made has no uses of its own to supply.
+        scope = owner.get(above) if above else dish["dish_id"]
+        if scope is None or supply["needed"] == "0":
+            continue
+        food = supply["food"] or {"id": None, "name": use["label"]}
+        for share in supply["shares"]:
+            key = draw_down.BalanceKey(food["id"], share["unit"], share["state"], share["basis"])
+            line_id = _identity("share", use["path"], key)
+            view = _view(line_id, "prepared", use["label"], food["name"], unit=supply["unit"], requested=share["covers"])
+            yield Line(scope, view, explicit=supply["stock_amount"] is not None, suggestion=food["id"], row={
+                "requirement_id": line_id, "food_id": food["id"], "food": food["name"], "unit": supply["unit"],
+                "requested": share["covers"], "included": True, "default_skip": False, "estimated": False,
+                "choice_id": None, "options": [],
+                "deduction_resources": draw_down.stored_sources([{
+                    "key": key, "factor": Fraction(share["covers"]) / Fraction(share["amount"]),
+                    "conversion": None, "estimated": False}])})
+        for name, amount, reason in (
+                ("bought", supply["bought"], "Planned to be bought, so nothing is taken"),
+                ("unmade", supply["unresolved"], "Its recipe could not be worked out, so nothing is taken"),
+                ("always", supply["stored"] if supply["coverage"] == "always" else "0",
+                 "Always on hand, so nothing is taken")):
+            if amount != "0":
+                yield Line(scope, _view(_identity(name, use["path"]), "prepared", use["label"], food["name"],
+                                        unit=supply["unit"], requested=amount), reason=reason)
+
+
+def _raw(connection, actor, snapshot, prepared):
+    """The planned ingredients with their choice and food fixed, and the balances they can use now."""
+    frozen = {(row["batch_id"] or row["dish_id"], row["requirement_id"]): row for row in snapshot["rows"]}
+    parts, planned = [], {}
+    for dish in snapshot["dishes"]:
+        for scope, part in _parts(dish).items():
+            chosen = []
+            for line in part.get("requirements", ()):
+                row = frozen.get((scope, line["id"]))
+                if not row:
+                    continue  # Still waiting for its amount. The warnings say so.
+                planned[scope, line["id"]] = line
+                chosen.append({**line, "selection": {
+                    **line["selection"], "choice_id": row["choice_id"], "explicit": True,
+                    "stock_food_id": None if line["selection"]["substitute"] else row["food_id"]}})
+            parts.append(stock_check.Part(part["document"], {"requirements": chosen, "unresolved": []},
+                                          {"scope_id": scope}, settled=True))
+    reserved = defaultdict(Fraction)
+    for line in prepared:
+        for source in line.row["deduction_resources"] if line.row else ():
+            reserved[draw_down.BalanceKey(*source["key"])] += Fraction(line.row["requested"]) / Fraction(source["factor"])
+    _, checked = stock_check.check_parts(connection, actor, parts, reserved)
+    found = []
+    for row in draw_down.proposed(checked["rows"]):
+        key = row["scope_id"], row["requirement_id"]
+        line, before = planned[key], frozen[key]
+        taken = not row["default_skip"]
+        found.append(Line(
+            row["scope_id"],
+            _view(line["id"], "raw", line["original"], row["food"] if taken else line["food"], unit=row["unit"] if taken else None,
+                  requested=row["requested"] if taken else None, optional=line["optional"], estimated=row["estimated"]),
+            row=row if taken else None, explicit=bool(line["explicit"]), suggestion=_default_food(line, before),
+            alternatives=stock_check.available(row, "food_id") if stock_check.availability_known(row) else None,
+            reason="" if taken else _why_not(connection, actor, line, before, row)))
+    return found
+
+
+def _default_food(line, row):
+    """The food of the author's first alternative, which is what a recipe suggests."""
+    first = line["choices"][0]["id"] if line["choices"] else None
+    return next((option["food_id"] for option in row["options"]
+                 if option["choice_id"] == first and option["food_id"]), row["food_id"])
+
+
+def _why_not(connection, actor, line, before, row):
+    """Why this ingredient cannot be deducted at all."""
+    if not line["included"]:
+        return "Left out of this meal"
+    if line["selection"]["substitute"]:
+        return "A substitute has no stock of its own, so nothing is taken"
+    if not before["food_id"]:
+        return "Not matched to a food, so nothing is taken"
+    if not row["food_id"]:
+        return "This food no longer fits the ingredient, so nothing is taken"
+    mode, _, _ = stock.setting(connection, actor["household_id"], row["food_id"])
+    return {"always": "Always on hand, so nothing is taken", "untracked": "Not tracked in stock",
+            "presence": "Stock says only whether this is on hand"}.get(
+                mode, "Its amount cannot be compared with stock")
+
+
+def _unread(snapshot):
+    """What nobody read or settled before cooking started."""
+    for index, warning in enumerate(snapshot["warnings"]):
+        reason = {"unresolved_line": "Not read, so nothing is taken",
+                  "unread_part": "This part of the line was not read, so nothing is taken for it",
+                  "pending_scale": "Its amount was never settled, so nothing is taken"}.get(warning["code"])
+        if reason:
+            scope = warning["batch_id"] or warning["dish_id"]
+            yield Line(scope, _view(_identity("unread", index), "raw", warning["text"], warning["text"],
+                                    optional=bool(warning.get("optional"))), reason=reason)
+
+
+def propose(connection, actor, found):
+    """What recording the meal now would take, by line. Stock stays as it is."""
+    with _undone(connection):
+        shown = _take(connection, actor, found, {}, "review", "Cook review")
+    for line in shown.values():
+        for change in line["changes"]:
+            del change["id"]  # Nothing was changed, so it names nothing.
+    return shown
+
+
+def deduct(connection, actor, found, edits, *, operation_id, reason):
+    """Take every line from stock as the cook edited it, and return the effect of each by line."""
+    return _take(connection, actor, found, edits, operation_id, reason)
+
+
+@contextmanager
+def _undone(connection):
+    """Let the work inside see its own changes, then take them all back."""
+    trial = connection.begin_nested()
+    try:
+        yield
+    finally:
+        trial.rollback()
+
+
+def _take(connection, actor, found, edits, operation_id, reason):
+    """Each line in turn against what the lines before it left, listed as the meal is shown."""
+    taken = {line.key: _taken(connection, actor, line, edits.get(line.key), operation_id, reason) for line in found}
+    return {line.key: taken[line.key] for line in sorted(found, key=lambda line: line.position)}
+
+
+def _taken(connection, actor, line, edit, operation_id, reason):
+    view = line.view
+    if not line.row:
+        return {**view, "available": None, "on_hand": [], "needs_approval": False, "actual": "0", "changes": [],
+                "reason": line.reason}
+    held = _on_hand(connection, actor, line.row)
+    estimated = view["estimated"] or any(balance["estimated"] for balance, _ in held)
+    trusted = trusted_estimates(connection, actor["household_id"])["enabled"]
+    effect = _effect(connection, actor, line.row, edit, operation_id, reason)
+    return {**view, "requested": effect["requested"], "estimated": estimated,
+            "available": str(sum((Fraction(balance["value"]) * factor for balance, factor in held), Fraction())),
+            "on_hand": [balance for balance, _ in held], "needs_approval": estimated and not trusted,
+            "actual": effect["actual"], "changes": [_change(connection, change) for change in effect["changes"]],
+            "reason": "Skipped by the cook" if edit and edit.skip else effect["reason"]}
+
+
+def _on_hand(connection, actor, row):
+    """The counted balances this line can use, each with how much of the line one unit covers."""
+    held = []
+    for source in row["deduction_resources"]:
+        key = draw_down.BalanceKey(*source["key"])
+        balance = one(connection, """SELECT unit, state, basis, value, estimated FROM stock_balances
+            WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b AND NOT stale""",
+            h=actor["household_id"], f=key.food_id, u=key.unit, s=key.state, b=key.basis)
+        if balance and Fraction(balance["value"]):
+            held.append(({**balance, "estimated": bool(balance["estimated"])}, Fraction(source["factor"])))
+    return held
+
+
+def _effect(connection, actor, row, edit, operation_id, reason):
+    asked = [draw_down.Edit(requirement_id=row["requirement_id"], amount=edit.amount,
+                            accept_estimate=edit.accept_estimate, skip=edit.skip)] if edit else []
+    trial = connection.begin_nested()
+    try:
+        effect, = draw_down.take(connection, actor, [row], asked,
+                                 operation_id=operation_id, reason=reason)
+    except HTTPException as exc:
+        trial.rollback()
+        if exc.status_code != 422:
+            raise
+        # Edits were checked before. Only a planned amount can be too long for a stock record.
+        return {"requested": edit.amount if edit and edit.amount is not None else row["requested"], "actual": "0", "changes": [],
+                "reason": "Too precise an amount for a stock record, so nothing is taken"}
+    trial.commit()
+    return effect
+
+
+def _change(connection, change):
+    """One balance before and after, with the form and package that tell it apart."""
+    kept = one(connection, "SELECT food_id, state, basis FROM stock_changes WHERE id=:id", id=change["id"])
+    return {**{name: change[name] for name in ("id", "unit", "before", "after", "amount", "estimated")}, **kept}
