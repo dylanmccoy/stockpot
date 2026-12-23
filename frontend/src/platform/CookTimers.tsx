@@ -10,6 +10,7 @@ import type { Part, ScopedAction, Timer } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
 import { NoAnswer, type NewTimer, type TimerAction } from "./useCookSession";
 import { usePanelRequest } from "./usePanelRequest";
+import { useTurned } from "./useTurned";
 import "./CookTimers.css";
 
 const WEEK = 7 * 24 * 60 * 60;
@@ -99,7 +100,12 @@ function TimerRow({
       ? timer.remaining_seconds!
       : Math.ceil((Date.parse(timer.deadline_at) - now) / 1000);
   const overdue = timer.state === "running" && left <= 0;
-  const act = (action: TimerAction) => void run(() => change(timer, action));
+  const justTurned = useTurned(overdue ? "acknowledge" : "count");
+  function act(action: TimerAction) {
+    // Meant for Pause, which this button was until the timer finished. The cook may not have seen that yet.
+    if (action === "acknowledge" && justTurned()) return;
+    void run(() => change(timer, action));
+  }
   const button = (action: TimerAction, text: string) => (
     <button
       type="button"

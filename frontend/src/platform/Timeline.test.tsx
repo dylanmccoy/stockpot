@@ -1,15 +1,25 @@
-import { render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type {
   EquipmentAnswer,
   EquipmentConflict,
+  Guidance,
   Part,
   Schedule,
   ScheduledTask,
   ScheduleRequest,
+  TaskProgress,
 } from "./cookSessionApi";
 import { SessionSchedule } from "./Timeline";
+import type { TaskAction } from "./useCookSession";
 
 /** A New York time on 1 January 2027, or the UTC instant itself. */
 const at = (time: string) =>
@@ -39,6 +49,9 @@ const task = (
   passive_minutes: passive,
   start_at: start && at(start),
   finish_at: finish && at(finish),
+  started_at: null,
+  completed_at: null,
+  behind_minutes: "0",
   reason: null,
   ...over,
 });
@@ -76,8 +89,18 @@ const dinner = (over: Partial<Schedule> = {}): Schedule => ({
   outcome: "met",
   estimate: false,
   dishes: [
-    { dish_id: "mash", ready_at: at("18:25"), hold_minutes: "0" },
-    { dish_id: "greens", ready_at: at("18:10"), hold_minutes: "15" },
+    {
+      dish_id: "mash",
+      ready_at: at("18:25"),
+      hold_minutes: "0",
+      behind_minutes: "0",
+    },
+    {
+      dish_id: "greens",
+      ready_at: at("18:10"),
+      hold_minutes: "15",
+      behind_minutes: "0",
+    },
   ],
   tasks: [
     task("mash", "Mash", ["5", "0"], "18:20", "18:25"),
@@ -99,10 +122,23 @@ const parts = ["mash", "greens", "salad"].map((id, index) => ({
   name: `Dish ${index + 1}: ${id}`,
 })) as Part[];
 
-function show(schedule: Schedule, recorded: string[] = []) {
+const selfPaced = {
+  guidance: "self_paced" as Guidance,
+  paused: false,
+  offset: 0,
+  progress: [] as TaskProgress[],
+  changeTask: vi.fn(async (..._: [ScheduledTask, TaskAction]) => true),
+};
+function show(
+  schedule: Schedule,
+  recorded: string[] = [],
+  guiding: Partial<typeof selfPaced> = {},
+) {
   const onOpenRecipe = vi.fn();
   const { container } = render(
     <SessionSchedule
+      {...selfPaced}
+      {...guiding}
       behind={false}
       save={vi.fn()}
       onReload={vi.fn()}
@@ -247,6 +283,7 @@ test("an untimed task leaves tomorrow only a latest start, and today a least del
   }));
   const { container, unmount } = render(
     <SessionSchedule
+      {...selfPaced}
       behind={false}
       save={vi.fn()}
       onReload={vi.fn()}
@@ -343,7 +380,7 @@ test("the words stay true after the save", () => {
     "5 minutes to spare when saved at 5:40 PM",
   );
   expect(container).toHaveTextContent(
-    "It plans, from the beginning, every dish and batch that was not recorded when it was saved at 5:40 PM. It does not know what you have checked or already started.",
+    "It plans everything else that was not recorded when it was saved at 5:40 PM.",
   );
   vi.useRealTimers();
 });
@@ -352,6 +389,7 @@ test("another zone and a clock change show the right hours", () => {
   // Neither zone is this device's, whichever it is.
   const first = render(
     <SessionSchedule
+      {...selfPaced}
       behind={false}
       save={vi.fn()}
       onReload={vi.fn()}
@@ -451,6 +489,7 @@ const said = (over: Partial<EquipmentAnswer> = {}): EquipmentAnswer => ({
 function ask(over: Partial<Schedule>, recorded: string[] = []) {
   const save = vi.fn(async (_: ScheduleRequest) => true);
   const props = {
+    ...selfPaced,
     parts: kitchen,
     recorded: new Set(recorded),
     save,
@@ -681,4 +720,244 @@ test("saving without a choice plans nothing again", async () => {
   await user.click(saveAnswers());
   expect(equipment()).toHaveTextContent("Choose an answer first.");
   expect(save).not.toHaveBeenCalled();
+});
+
+// Reported progress
+
+const cookNames = (name: string) => screen.queryAllByRole("button", { name });
+const reported = (
+  task_id: string,
+  over: Partial<TaskProgress>,
+): TaskProgress => ({
+  task_id,
+  started_at: null,
+  completed_at: null,
+  delay_minutes: "0",
+  added_active_minutes: "0",
+  added_passive_minutes: "0",
+  ...over,
+});
+/** The dinner after the mash was put off by 10 minutes, with the boil going and the salt done. */
+const delayed = () => {
+  const [mash, boil, salt, roast, plating] = dinner().tasks;
+  return dinner({
+    saved_at: at("17:50"),
+    finish_at: at("18:40"),
+    late_minutes: "10",
+    slack_minutes: null,
+    outcome: "impossible",
+    dishes: [
+      { ...dinner().dishes[0], ready_at: at("18:35"), behind_minutes: "10" },
+      { ...dinner().dishes[1], hold_minutes: "25" },
+    ],
+    tasks: [
+      {
+        ...mash,
+        start_at: at("18:30"),
+        finish_at: at("18:35"),
+        behind_minutes: "10",
+      },
+      { ...boil, started_at: "2027-01-01T22:45:20Z" },
+      { ...salt, start_at: null, completed_at: at("17:50") },
+      { ...roast },
+      {
+        ...plating,
+        start_at: at("18:35"),
+        finish_at: at("18:40"),
+        behind_minutes: "10",
+      },
+    ],
+  });
+};
+const putOff = [
+  reported("mash:Mash", { delay_minutes: "10", added_active_minutes: "1/2" }),
+];
+
+test("a delay shows the target, the new finish and the task that caused it", () => {
+  const { container } = show(delayed(), [], { progress: putOff });
+  expect(container).toHaveTextContent(
+    "You asked for it to be ready by 6:30 PM.10 minutes late. When saved at 5:50 PM, this could not be ready by 6:30 PM. With what is started and done, it is ready at 6:40 PM. No task was shortened.",
+  );
+  expect(
+    screen.getByRole("list", { name: "Delayed dishes" }),
+  ).toHaveTextContent(/^Dish 1: mash · 10 minutes later than you planned\.$/);
+  expect(rows()).toEqual([
+    "5:45 PM to 6:20 PM · Running | Boil · Dish 1: mash | 5 minutes hands-on, then 30 minutes unattended. Unattended from 5:50 PM | Cue: Until soft",
+    "5:50 PM to 6:10 PM | Roast · Dish 2: greens | 5 minutes hands-on, then 15 minutes unattended. Unattended from 5:55 PM",
+    "From 6:10 PM | Hold · Dish 2: greens | Ready. It waits 25 minutes for the others.",
+    "6:30 PM to 6:35 PM | Mash · Dish 1: mash | 5 minutes hands-on | Delay you reported: 10 minutes later start, 30 seconds more hands-on. | 10 minutes later than you planned.",
+    "6:35 PM to 6:40 PM | Plating · Every dish | 5 minutes hands-on | 10 minutes later than you planned.",
+    "Done at 5:50 PM | Salt · Dish 2: greens | Takes no time",
+  ]);
+});
+
+test("a begun plan promises only what is left", () => {
+  const boil = task("mash", "Boil", ["5", "30"], "17:45", "18:20", {
+    started_at: at("17:45"),
+  });
+  const met = show(dinner({ slack_minutes: null, tasks: [boil] }));
+  expect(met.container).toHaveTextContent(
+    "ready by 6:30 PM.With what is started and done, it is ready at 6:30 PM.",
+  );
+  expect(met.container).not.toHaveTextContent(/Start at|late|to spare/);
+  cleanup();
+  const open = show(
+    dinner({
+      ...none,
+      start_at: at("17:45"),
+      outcome: "unproven",
+      earliest_finish_at: at("18:30"),
+      dishes: [],
+      tasks: [
+        boil,
+        { ...untimed, start_at: at("17:50"), started_at: at("17:50") },
+      ],
+    }),
+  );
+  expect(open.container).toHaveTextContent(
+    "because 1 task could not be timed. With what is started and done, it is ready no earlier than 6:30 PM.",
+  );
+  expect(open.container).not.toHaveTextContent(/At least|late/);
+  expect(rows()[1]).toMatch(/^Since 5:50 PM · Running \| Dress/);
+  cleanup();
+  const over = show(
+    dinner({
+      finish_at: at("18:33"),
+      late_minutes: "3",
+      slack_minutes: null,
+      outcome: "impossible",
+      dishes: [],
+      tasks: [{ ...boil, finish_at: at("18:33"), completed_at: at("18:33") }],
+    }),
+  );
+  expect(over.container).toHaveTextContent(
+    "3 minutes late. Everything is done. It was ready at 6:33 PM.",
+  );
+  expect(rows()[0]).toMatch(/^5:45 PM to 6:33 PM · Done \| Boil/);
+});
+
+test("only guided cooking offers task actions", async () => {
+  const user = userEvent.setup();
+  show(delayed(), [], { progress: putOff });
+  expect(screen.queryByRole("button", { name: /Dish 1: mash$/ })).toBeNull();
+  cleanup();
+  const changeTask = vi.fn(async () => true);
+  const guided = { guidance: "guided" as const, changeTask };
+  const doneSalt = reported("greens:Salt", { completed_at: at("17:50") });
+  const boiling = reported("mash:Boil", { started_at: at("17:45") });
+  show(delayed(), [], { ...guided, progress: [...putOff, doneSalt, boiling] });
+  const offered = (name: string) =>
+    within(screen.getByRole("group", { name }))
+      .getAllByRole("button")
+      .map((each) => each.textContent.replace(" " + name, ""));
+  expect(offered("Mash, Dish 1: mash")).toEqual([
+    "Start",
+    "Done",
+    "Delay",
+    "Undo delay",
+  ]);
+  expect(offered("Boil, Dish 1: mash")).toEqual([
+    "Done",
+    "Delay",
+    "Undo start",
+  ]);
+  expect(offered("Salt, Dish 2: greens")).toEqual(["Undo done"]);
+  expect(offered("Plating, Every dish")).toEqual(["Start", "Done", "Delay"]);
+  // A running task cannot start later, only take longer.
+  await user.click(cookNames("Delay Boil, Dish 1: mash")[0]);
+  const form = screen.getByRole("form", { name: "Delay Boil, Dish 1: mash" });
+  expect(
+    within(form)
+      .getAllByRole("textbox")
+      .map((each) => each.closest("label")!.textContent),
+  ).toEqual(["More hands-on time (min)", "More unattended time (min)"]);
+  const save = within(form).getByRole("button", { name: /^Save delay/ });
+  for (const typed of ["0", "-1", "soon", "10081"]) {
+    await user.clear(within(form).getAllByRole("textbox")[0]);
+    await user.type(within(form).getAllByRole("textbox")[0], typed);
+    await user.click(save);
+    expect(
+      screen.getByText(/^Give at least one of these in minutes/),
+    ).toBeVisible();
+  }
+  expect(changeTask).not.toHaveBeenCalled();
+  await user.clear(within(form).getAllByRole("textbox")[0]);
+  await user.type(within(form).getAllByRole("textbox")[1], "2,5");
+  await user.click(save);
+  expect(changeTask).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "mash:Boil" }),
+    {
+      what: "delay",
+      fields: {
+        delay_minutes: "0",
+        added_active_minutes: "0",
+        added_passive_minutes: "2.5",
+      },
+    },
+  );
+  await waitFor(() => expect(form).not.toBeInTheDocument());
+  expect(cookNames("Done Boil, Dish 1: mash")[0]).toHaveFocus();
+  cleanup();
+  // A recorded dish takes no more progress, and without a plan there is nothing to report on.
+  show(delayed(), ["mash"], guided);
+  expect(
+    screen.queryByRole("group", { name: "Mash, Dish 1: mash" }),
+  ).toBeNull();
+  expect(offered("Roast, Dish 2: greens")).toEqual(["Start", "Done", "Delay"]);
+  cleanup();
+  render(
+    <SessionSchedule
+      {...selfPaced}
+      {...guided}
+      behind={false}
+      schedule={null}
+      parts={parts}
+      recorded={new Set()}
+      save={vi.fn()}
+      onReload={vi.fn()}
+      onOpenRecipe={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByText(/^No schedule. Save one first to be guided/),
+  ).toBeVisible();
+});
+
+test("a task that should have started reads as late", () => {
+  vi.useFakeTimers({ now: new Date(at("17:39")) });
+  const late = () => rows().filter((row) => /Due now|Late\./.test(row));
+  // This device is 10 minutes behind the server, where it is 17:49.
+  const guiding = { guidance: "guided" as const, offset: 600_000 };
+  const plan = delayed();
+  show(plan, [], guiding);
+  expect(late()).toEqual([]);
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(late()).toEqual([
+    expect.stringMatching(/ \| Roast · .* \| Due now\. It should start\. \|/),
+  ]);
+  act(() => void vi.advanceTimersByTime(180_000));
+  expect(late()).toEqual([
+    expect.stringMatching(
+      /Roast · .*Late\. It should have started 3 minutes ago/,
+    ),
+  ]);
+  cleanup();
+  show(plan, [], { ...guiding, paused: true });
+  expect(late()).toEqual([]);
+  cleanup();
+  show(plan, [], { ...guiding, guidance: "self_paced" });
+  expect(late()).toEqual([]);
+  vi.useRealTimers();
+});
+
+test("the plan says what it follows", () => {
+  const { container } = show(dinner());
+  expect(container).toHaveTextContent(
+    "It follows only the tasks that you mark as started or done in guided cooking, never your checks or timers.",
+  );
+  cleanup();
+  const guided = show(dinner(), [], { guidance: "guided" });
+  expect(guided.container).toHaveTextContent(
+    "It follows only the tasks that you mark as started or done, never your checks or timers.",
+  );
 });

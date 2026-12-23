@@ -1,23 +1,29 @@
+import { useLayoutEffect, useRef } from "react";
 import type {
+  Guidance,
   NoTime,
   Part,
   Schedule,
   ScheduledTask,
   ScheduleRequest,
+  TaskProgress,
 } from "./cookSessionApi";
 import { inWords } from "./CookTimers";
 import { Equipment, useEquipmentAnswers } from "./Equipment";
 import { ScheduleForm } from "./ScheduleForm";
+import {
+  duration,
+  LateStart,
+  minutesOf,
+  Reported,
+  TaskActions,
+  useTaskMemory,
+  type TaskMemory,
+} from "./TaskActions";
+import type { TaskAction } from "./useCookSession";
 import "./Timeline.css";
 
 const HOUR = 3_600_000;
-
-/** Exact minutes, such as 5 or 5/2, as 5 minutes or 2 minutes 30 seconds. */
-function duration(minutes: string) {
-  const [over, under = "1"] = minutes.split("/");
-  const seconds = Math.round((Number(over) * 60) / Number(under));
-  return seconds ? inWords(seconds) : "0 minutes";
-}
 
 /** The zone the schedule was saved with, or UTC in a browser that does not know it. */
 function zoneOf(name: string) {
@@ -102,37 +108,47 @@ function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
   const { late_minutes, slack_minutes, latest_start_at, earliest_finish_at } =
     schedule;
   const target = schedule.ready_by_at && time(schedule.ready_by_at);
-  const from = time(schedule.from_at);
   const saved = minute(schedule.saved_at);
   const missing = schedule.tasks.filter(lacksTime).length;
   const noFinish = `No finish can be given, because ${missing} task${missing === 1 ? "" : "s"} could not be timed.`;
+  const begun = schedule.tasks.some(
+    (task) => task.started_at || task.completed_at,
+  );
+  const over =
+    !!schedule.tasks.length &&
+    schedule.tasks.every((task) => task.completed_at);
+  /** How the plan gets to its finish, for the start of a sentence. */
+  const way = !begun
+    ? `Starting at ${time(start_at ?? schedule.from_at)}, it is ready`
+    : over
+      ? "Everything is done. It was ready"
+      : "With what is started and done, it is ready";
+  const spare =
+    slack_minutes &&
+    (slack_minutes === "0"
+      ? `There was no time to spare when saved at ${saved}.`
+      : `${duration(slack_minutes)} to spare when saved at ${saved}.`);
   return (
     <>
-      {outcome === "met" && start_at && finish_at && slack_minutes && (
+      {target && <p>You asked for it to be ready by {target}.</p>}
+      {outcome !== "impossible" && !late_minutes && finish_at && (
         <p>
           <strong>
-            Start at {time(start_at)} to be ready at {time(finish_at)}.
+            {begun || !start_at
+              ? `${way} at ${time(finish_at)}.`
+              : `Start at ${time(start_at)} to be ready at ${time(finish_at)}.`}
           </strong>{" "}
-          {slack_minutes === "0"
-            ? `There was no time to spare when saved at ${saved}.`
-            : `${duration(slack_minutes)} to spare when saved at ${saved}.`}
+          {spare}
         </p>
       )}
-      {!outcome && start_at && finish_at && (
-        <p>
-          <strong>
-            Start at {time(start_at)} to be ready at {time(finish_at)}.
-          </strong>
-        </p>
-      )}
-      {outcome !== "met" && late_minutes && start_at && finish_at && (
+      {late_minutes && finish_at && (
         <p className="cook-flag">
           <strong>{duration(late_minutes)} late.</strong>{" "}
-          {outcome === "impossible"
-            ? `When saved at ${saved}, this could not be ready by ${target}.`
-            : `No order found so far is ready by ${target}.`}{" "}
-          Starting at {time(start_at)}, it is ready at {time(finish_at)}. No
-          task was shortened.
+          {!over &&
+            (outcome === "impossible"
+              ? `When saved at ${saved}, this could not be ready by ${target}. `
+              : `No order found so far is ready by ${target}. `)}
+          {way} at {time(finish_at)}. No task was shortened.
         </p>
       )}
       {!finish_at && latest_start_at && (
@@ -144,7 +160,7 @@ function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
       )}
       {!finish_at && earliest_finish_at && (
         <p className="cook-flag">
-          {schedule.ready_by_at && (
+          {outcome === "impossible" && schedule.ready_by_at && (
             <>
               <strong>
                 At least{" "}
@@ -160,8 +176,7 @@ function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
               When saved at {saved}, this could not be ready by {target}.{" "}
             </>
           )}
-          {noFinish} Starting at {from}, it is ready no earlier than{" "}
-          {time(earliest_finish_at)}.
+          {noFinish} {way} no earlier than {time(earliest_finish_at)}.
         </p>
       )}
       {estimate && (
@@ -173,6 +188,21 @@ function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
     </>
   );
 }
+
+/** When a task is, was or is planned, in one line. */
+function when(task: ScheduledTask, time: Clock["time"]) {
+  const { start_at, finish_at, started_at, completed_at } = task;
+  if (completed_at && !started_at) return `Done at ${time(finish_at!)}`;
+  if (started_at && !finish_at) return `Since ${time(start_at!)}`;
+  if (!start_at) return "No clock time";
+  return task.reason && !started_at
+    ? `Not before ${time(start_at)}`
+    : `${time(start_at)} to ${time(finish_at!)}`;
+}
+
+/** How far something fell behind the schedule the cook last saved, if it did. */
+const later = (behind: string | null) =>
+  !!behind && behind !== "0" && `${duration(behind)} later than you planned.`;
 
 /** How long a task takes, and when its unattended part begins. */
 function Work({ task, time }: Pick<Clock, "time"> & { task: ScheduledTask }) {
@@ -187,9 +217,13 @@ function Work({ task, time }: Pick<Clock, "time"> & { task: ScheduledTask }) {
   ].filter(Boolean);
   const text = parts.join(", then ") || "Takes no time";
   const hands =
-    task.start_at && !task.reason && active !== "0" && passive !== "0"
+    task.start_at &&
+    !task.reason &&
+    !task.completed_at &&
+    active !== "0" &&
+    passive !== "0"
       ? new Date(
-          Date.parse(task.finish_at!) - minutesOf(passive!) * 60_000,
+          Date.parse(task.start_at) + minutesOf(active!) * 60_000,
         ).toISOString()
       : null;
   return (
@@ -199,10 +233,15 @@ function Work({ task, time }: Pick<Clock, "time"> & { task: ScheduledTask }) {
     </p>
   );
 }
-function minutesOf(minutes: string) {
-  const [over, under = "1"] = minutes.split("/");
-  return Number(over) / Number(under);
-}
+/** What guides the cook through the tasks, and what they reported so far. */
+type Guiding = {
+  guidance: Guidance;
+  paused: boolean;
+  /** What to add to this device's clock to get the server's, in milliseconds. */
+  offset: number;
+  progress: TaskProgress[];
+  changeTask: (task: ScheduledTask, action: TaskAction) => Promise<boolean>;
+};
 
 /** A saved schedule in time order, with what has no time last. */
 export function Timeline({
@@ -210,15 +249,36 @@ export function Timeline({
   parts,
   recorded,
   answers,
+  memory,
+  guidance,
+  paused,
+  offset,
+  progress,
+  changeTask,
   onOpenRecipe,
-}: {
+  onGone,
+}: Guiding & {
   schedule: Schedule;
   parts: Part[];
   /** The dishes and batches that are in a cook record by now. */
   recorded: Set<string>;
   answers: ReturnType<typeof useEquipmentAnswers>;
+  memory: TaskMemory;
   onOpenRecipe: (recipeId: string) => void;
+  /** It left the screen while something in it had focus. */
+  onGone: () => void;
 }) {
+  const list = useRef<HTMLOListElement>(null);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useLayoutEffect(() => {
+    const node = list.current;
+    return () => {
+      if (node?.contains(document.activeElement)) gone.current();
+    };
+  }, []);
+  const guided = guidance === "guided";
+  const reported = new Map(progress.map((said) => [said.task_id, said]));
   const { time, minute, day, timeZone } = clockOf(schedule);
   const part = new Map(parts.map((p) => [p.scope.scope_id, p]));
   const nameOf = (task: ScheduledTask) =>
@@ -234,18 +294,30 @@ export function Timeline({
     row: (
       <>
         <p className="timeline-time">
-          {task.start_at === null
-            ? "No clock time"
-            : task.reason
-              ? `Not before ${time(task.start_at)}`
-              : `${time(task.start_at)} to ${time(task.finish_at!)}`}
+          {when(task, time)}
+          {task.completed_at
+            ? task.started_at && " · Done"
+            : task.started_at && " · Running"}
         </p>
         <p>
           <strong>{task.label}</strong> · {nameOf(task)}
           {task.optional && " · Optional"}
           {done(task.scope_id) && " · Recorded"}
         </p>
+        {guided &&
+          !paused &&
+          !done(task.scope_id) &&
+          !task.started_at &&
+          !task.completed_at &&
+          task.start_at &&
+          !task.reason && <LateStart at={task.start_at} offset={offset} />}
         <Work task={task} time={time} />
+        <Reported said={reported.get(task.id)} />
+        {later(task.behind_minutes) && (
+          <p className="cook-flag">
+            <strong>{later(task.behind_minutes)}</strong>
+          </p>
+        )}
         {task.cue && <p>Cue: {task.cue}</p>}
         {task.equipment && (
           <p>
@@ -257,14 +329,25 @@ export function Timeline({
         {task.reason && (
           <p className="cook-flag">
             {REASONS[task.reason]}
-            {task.start_at &&
+            {!task.started_at &&
+              task.start_at &&
               task.finish_at &&
               ` It ends not before ${time(task.finish_at)}.`}
           </p>
         )}
+        {guided && !done(task.scope_id) && (
+          <TaskActions
+            task={task}
+            name={`${task.label}, ${nameOf(task)}`}
+            said={reported.get(task.id)}
+            memory={memory}
+            change={changeTask}
+          />
+        )}
       </>
     ),
   }));
+  const delayed = schedule.dishes.filter((dish) => later(dish.behind_minutes));
   const holds = schedule.dishes.flatMap(
     ({ dish_id, ready_at, hold_minutes }) =>
       ready_at && hold_minutes && hold_minutes !== "0"
@@ -296,6 +379,16 @@ export function Timeline({
           ` This browser does not know ${schedule.time_zone}.`}
       </p>
       <Outcome schedule={schedule} time={time} minute={minute} />
+      {!!delayed.length && (
+        <ul aria-label="Delayed dishes">
+          {delayed.map((dish) => (
+            <li key={dish.dish_id}>
+              <strong>{part.get(dish.dish_id)?.name}</strong> ·{" "}
+              {later(dish.behind_minutes)}
+            </li>
+          ))}
+        </ul>
+      )}
       <Equipment
         schedule={schedule}
         parts={parts}
@@ -304,11 +397,12 @@ export function Timeline({
         time={time}
       />
       <p>
-        It plans, from the beginning, every dish and batch that was not recorded
-        when it was saved at {minute(schedule.saved_at)}. It does not know what
-        you have checked or already started.
+        It follows only the tasks that you mark as started or done
+        {!guided && " in guided cooking"}, never your checks or timers. It plans
+        everything else that was not recorded when it was saved at{" "}
+        {minute(schedule.saved_at)}.
       </p>
-      <ol aria-label="Tasks in time order" className="timeline">
+      <ol ref={list} aria-label="Tasks in time order" className="timeline">
         {ordered.map(({ key, row }) => (
           <li key={key}>{row}</li>
         ))}
@@ -356,7 +450,7 @@ export function SessionSchedule({
   save,
   onReload,
   ...timeline
-}: {
+}: Guiding & {
   schedule: Schedule | null;
   /** A newer one was saved than the one on hand. */
   behind: boolean;
@@ -368,9 +462,13 @@ export function SessionSchedule({
 }) {
   // Kept here, so a choice outlives a wait for a newer schedule.
   const answers = useEquipmentAnswers(schedule, save);
+  const memory = useTaskMemory();
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <section aria-label="Schedule" className="cook-schedule">
-      <h3>Schedule</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        Schedule
+      </h3>
       {behind ? (
         <>
           <p role="status">
@@ -381,7 +479,15 @@ export function SessionSchedule({
           </button>
         </>
       ) : schedule ? (
-        <Timeline schedule={schedule} answers={answers} {...timeline} />
+        <Timeline
+          schedule={schedule}
+          answers={answers}
+          memory={memory}
+          onGone={() => heading.current?.focus()}
+          {...timeline}
+        />
+      ) : timeline.guidance === "guided" ? (
+        <p>No schedule. Save one first to be guided through its tasks.</p>
       ) : (
         <p>No schedule. You can cook at your own pace.</p>
       )}
