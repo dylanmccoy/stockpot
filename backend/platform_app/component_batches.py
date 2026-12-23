@@ -14,9 +14,11 @@ from fastapi import HTTPException
 from platform_app import components, prepared_stock
 from platform_app.catalog import visible
 from platform_app.database import one
+from platform_app.ingredient_models import requirements
 from platform_app.measurement_evidence import choice_conversion, list_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode
+from platform_app.plan_lines import Selection, factor, held_scale, recipe_inputs, resolve_plan
 from platform_app.stale import stale_edit
 
 MAX_PATHS = 1000
@@ -128,28 +130,10 @@ class _Household:
         return Fraction(result["amount"]["value"])
 
 
-def recipe_inputs(document):
-    """The graph inputs that draw on each ingredient line."""
-    found = {}
-    for action in (document.get("engineering") or {}).get("actions", []):
-        for item in action.get("inputs", []):
-            if item["source"] == "ingredient":
-                found.setdefault(item["source_id"], []).append(item)
-    return found
-
-
 def _fixed_without_amount(inputs):
     return bool(inputs) and all(
         item.get("scale_mode") == "fixed" and item.get("quantity") is None and item.get("fraction") is None
         and not item.get("remainder") for item in inputs)
-
-
-def held_scale(inputs):
-    """The scaling every graph input of a line shares: "fixed", the recipe's own factor, or None."""
-    modes = {(item.get("scale_mode"), item.get("custom_factor") if item.get("scale_mode") == "custom" else None)
-             for item in inputs}
-    mode, value = modes.pop() if len(modes) == 1 else (None, None)
-    return Fraction(value) if mode == "custom" else "fixed" if mode == "fixed" else None
 
 
 def _digest(value):
@@ -158,7 +142,6 @@ def _digest(value):
 
 def _selections(document, chosen):
     """The selections to plan a batch with, the factors its recipe sets, the lines awaiting review and a key."""
-    from platform_app.cook_plan import Selection, factor, requirements
     inputs = recipe_inputs(document)
     planned, factors, pending, key = dict(chosen), {}, set(), []
     for line, requirement in requirements(document):
@@ -263,7 +246,6 @@ def _batch(recipe_id, members, shelf):
 
     Returns None when stock and purchases leave nothing to make.
     """
-    from platform_app.cook_plan import resolve_plan
     first = members[0]
     batch_id = _digest(["batch-1", recipe_id, first.key, sorted(list(use.path) for use in members)])
     measure = first.output["yield"]
@@ -455,7 +437,6 @@ def check_choices(connection, actor, document, choices, confirmed=None):
     Pass the stored choices as `confirmed` when saving. A revision that is
     neither already pinned nor the child's current one then returns 409.
     """
-    from platform_app.cook_plan import resolve_plan
     household = _Household(connection, actor)
     by_path = {tuple(choice["path"]): choice for choice in choices}
     if len(by_path) != len(choices):

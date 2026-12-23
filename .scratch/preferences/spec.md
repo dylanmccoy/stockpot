@@ -21,7 +21,7 @@ Checked against `49684da6`.
 | A manual `measurement.accounting` unit is accepted and explained, but amounts and `GET /api/measurements/accounting` ignore it. | It takes effect |
 | A food with no units of its own is explained as “Original author units” although the person set `personal.units` by hand. | Explained by the personal units |
 | Tracking precedence is written three times: `stock.setting`, `stock_settings.preview` and `explain_preference`. | Written once |
-| Preference readers sit in a cycle of 16 modules, hidden by imports inside functions. | `preferences` and everything it imports are in no cycle. Four cooking modules still are |
+| Preference readers sit in a cycle of 16 modules, hidden by imports inside functions. | No cycle is left, together with the [cooking plan work](../cooking-plan/spec.md) |
 
 ## Interface
 
@@ -109,5 +109,6 @@ preferences.personal_units(connection, actor)
   list and `stock_packages`. None of them uses a manual or learned size.
 - `view_preferences.py` and trusted estimates. They have no manual or learned values. The recipe view
   keeps its own rule: this recipe, then the person's default.
-- The cycle that remains: `component_batches`, `cook_plan`, `prepared_stock` and `stock_check`.
+- `draw_down.take` and `groceries.receive_line` still read tracking once per line. A food whose category
+  has no saved mode replays the evidence each time, as before.
 - Browser code.

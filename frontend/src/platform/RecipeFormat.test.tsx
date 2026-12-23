@@ -239,7 +239,9 @@ test("a disabled save says why", async () => {
 
 test("a stale save keeps the reader's current view and says so", async () => {
   mockServer({
-    putError: new RequestError("View preferences changed.", 409),
+    putError: new RequestError("View preferences changed.", 409, {
+      code: "view_preferences_changed",
+    }),
   });
   const user = userEvent.setup();
   show();
@@ -392,7 +394,11 @@ test("the reader's selection stays intact until a conflicting save has refreshed
   const save = screen.getByRole("button", { name: "Save for this recipe" });
   await user.click(save);
   expect(screen.getByRole("button", { name: "Traditional" })).toBeDisabled();
-  rejectPut(new RequestError("View preferences changed.", 409));
+  rejectPut(
+    new RequestError("View preferences changed.", 409, {
+      code: "view_preferences_changed",
+    }),
+  );
   await screen.findByText(/Preferences changed elsewhere/);
   expect(save).toBeDisabled();
   resolveRefresh({

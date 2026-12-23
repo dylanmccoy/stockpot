@@ -6,9 +6,9 @@ import {
   type RefObject,
 } from "react";
 import { readableText } from "./readableAmount";
-import { RequestError, type Recipe } from "./api";
+import type { Recipe } from "./api";
 import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
-import { usePanelRequest } from "./usePanelRequest";
+import { usePanelRequest, whyRefused } from "./usePanelRequest";
 
 type Mode = "original" | "metric" | "us" | "weight_first" | "personal";
 type Convention = "us_customary" | "metric" | "uk";
@@ -122,7 +122,7 @@ export function MeasurementPanel({
       try {
         await action();
       } catch (e) {
-        if (e instanceof RequestError && e.status === 409) {
+        if (whyRefused(e)?.stale) {
           setStale(true);
           setResult(null);
         }

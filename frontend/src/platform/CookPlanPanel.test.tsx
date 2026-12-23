@@ -404,6 +404,7 @@ test("a child that moved again keeps the approvals and preview stays available",
       "A linked recipe changed again. Preview and review it.",
       409,
       {
+        code: "linked_recipe_changed",
         message: "A linked recipe changed again. Preview and review it.",
         paths: [["left"]],
       },
@@ -610,3 +611,22 @@ test("an ended session signs out", async () => {
   );
   await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
 });
+
+test.each(["blocked", "recipe_archived"])(
+  "an archived recipe refused as %s gives the reason and is no conflict",
+  async (code) => {
+    const message = "Unarchive the recipe before changing its plan";
+    const user = await open(linked);
+    for (const name of ["Preview plan", "Save cooking plan"]) {
+      request.mockRejectedValueOnce(new RequestError(message, 409, { code }));
+      await user.click(screen.getByRole("button", { name }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(
+        screen.queryByRole("region", { name: "Plan conflict" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Save cooking plan" }),
+      ).toBeEnabled();
+    }
+  },
+);

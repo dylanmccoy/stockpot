@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FoodPicker } from "./Catalog";
 import type { Job, Line, Recipe } from "./api";
 import type { Interpretation } from "./IngredientReview";
-import { refusedDetail, usePanelRequest } from "./usePanelRequest";
+import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 import "./FoodResolutionPanel.css";
 
@@ -216,14 +216,14 @@ export function FoodResolutionPanel({
       try {
         await action();
       } catch (e) {
-        const detail = refusedDetail(e);
-        if (detail?.current_revision || detail?.applied_revision)
+        const why = whyRefused(e);
+        if (why?.code === "recipe_changed" || why?.applied_revision)
           setMoved(true);
         // The comparison was closed somewhere else, so it leaves the screen.
-        if (detail?.state) setView(null);
-        if (!detail?.proposal_id) throw e;
+        if (why?.code === "already_closed") setView(null);
+        if (!why?.proposal_id) throw e;
         const existing = await read<FoodProposal>(
-          "/food-proposals/" + detail.proposal_id,
+          "/food-proposals/" + why.proposal_id,
         );
         if (existing) setView(existing);
       }

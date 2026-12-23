@@ -1006,3 +1006,59 @@ test("a moved connection survives a conflict and is cleared by signing out", asy
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   expect(JSON.stringify({ ...sessionStorage })).not.toContain("water");
 });
+
+test("saving a recipe archived elsewhere gives the reason, not a newer revision", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const recipe = {
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: carbonara(),
+  };
+  stubFetch(async (url: string, init: RequestInit = {}) => {
+    const reply = (body: unknown, status = 200) => ({
+      ok: status < 400,
+      status,
+      json: async () => body,
+    });
+    if (url.endsWith("/preferences/display"))
+      return reply({ mode: "original" });
+    if (url.includes("/preferences/recipe-view"))
+      return reply({
+        version: 0,
+        format: "traditional",
+        recipe_id: "r1",
+        recipe_override: null,
+        effective: "traditional",
+      });
+    if (url.endsWith("/api/recipes"))
+      return reply({ recipes: [listed(recipe)] });
+    if (init.method === "PUT")
+      return reply(
+        {
+          detail: {
+            code: "recipe_archived",
+            message: "Unarchive the recipe before editing",
+          },
+        },
+        409,
+      );
+    if (url.endsWith("/api/recipes/r1")) return reply(recipe);
+    return reply({ ok: true });
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(screen.getByRole("button", { name: "Carbonara" }));
+  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await user.click(screen.getByRole("button", { name: "Save recipe" }));
+  expect(
+    await screen.findByText("Unarchive the recipe before editing"),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", {
+      name: "Keep my draft against this revision",
+    }),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: "Save recipe" })).toBeEnabled();
+});

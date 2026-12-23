@@ -11,12 +11,11 @@ import math
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import operations, stock
+from platform_app import cook_plan, operations, stock
 from platform_app.catalog import visible
 from platform_app.database import one, read_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
-from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 
 
@@ -146,24 +145,18 @@ def save_default(c, actor, food_id, unit, state, basis, size, version, operation
 
 
 def create(engine, actor, recipe_id, payload):
-    from platform_app.cook_plan import read_plan
     def change(c):
-        plan = read_plan(c, actor, recipe_id)
-        if plan["version"] != payload.version:
-            raise stale_edit("cooking_plan_changed", "Cooking plan changed. Save and check it again.", version=plan["version"])
-        from platform_app.recipes import read_recipe
-        if read_recipe(c, actor, recipe_id).get("archived"):
-            raise refuse(409, "recipe_archived", "Unarchive the recipe before creating a grocery list")
+        plan = cook_plan.open_plan(c, actor, recipe_id, before="creating a grocery list", version=payload.version)
         existing = one(c, """SELECT id FROM grocery_lists WHERE actor_id=:a AND recipe_id=:r
             AND plan_version=:v""", a=actor["id"], r=recipe_id, v=payload.version)
         if existing:
             return read(c, actor, existing["id"])
         identity = uid()
-        lines = [{**s, "id": uid(), "selected": False} for s in plan["stock_check"]["suggestions"]]
+        lines = [{**s, "id": uid(), "selected": False} for s in plan.show()["stock_check"]["suggestions"]]
         now = datetime.now(timezone.utc).isoformat()
         execute(c, """INSERT INTO grocery_lists(id,household_id,actor_id,recipe_id,revision_id,plan_version,version,created_at,data)
             VALUES (:id,:h,:a,:r,:rev,:pv,1,:time,:data)""", id=identity, h=actor["household_id"],
-            a=actor["id"], r=recipe_id, rev=plan["revision_id"], pv=payload.version, time=now, data=encode(lines))
+            a=actor["id"], r=recipe_id, rev=plan.revision_id, pv=payload.version, time=now, data=encode(lines))
         return read(c, actor, identity)
 
     return write(engine, actor, payload, "create", change, recipe_id=recipe_id)

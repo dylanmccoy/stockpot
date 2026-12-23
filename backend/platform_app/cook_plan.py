@@ -1,4 +1,5 @@
 """Personal, revision-pinned cooking choices. Planning never changes stock or recipes."""
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from fractions import Fraction
 import json
@@ -8,14 +9,15 @@ from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy.engine import Connection
 
-from platform_app import component_batches, operations, preferences, prepared_stock
+from platform_app import component_batches, operations, preferences, prepared_stock, stock_check
 from platform_app.database import one
-from platform_app.engineering import normalize_quantity, resolved_inputs
+from platform_app.engineering import normalize_quantity
 from platform_app.ingredient_models import requirements
-from platform_app.measurements import convert_amount, scale_factor
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
+from platform_app.plan_lines import Selection, factor, resolve_plan
 from platform_app.preference_subjects import subject_key
 from platform_app.recipes import read_recipe
 from platform_app.refusals import refuse
@@ -24,19 +26,6 @@ from platform_app.stale import recipe_changed, stale_edit
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class Selection(Strict):
-    choice_id: str = Field(min_length=1, max_length=128)
-    included: bool = True
-    inclusion_explicit: bool = False
-    explicit: bool = False
-    stock_food_id: str | None = Field(default=None, min_length=1, max_length=128)
-    substitute: str | None = Field(default=None, min_length=1, max_length=100)
-    substitution_factor: str = Field(default="1", max_length=20)
-    scale_mode: Literal["normal", "fixed", "custom"] = "normal"
-    custom_factor: str = Field(default="1", max_length=20)
-    measurement_context: str = Field(default="", max_length=300)
 
 
 Identity = Annotated[str, Field(min_length=1, max_length=128)]
@@ -98,212 +87,6 @@ class PlanDelete(Strict):
     version: int = Field(ge=1)
 
 
-def factor(raw):
-    try:
-        return scale_factor(raw)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-
-
-def scale_amount(amount, multiplier):
-    """Scale a total, leaving package contents, equivalent factors and temperatures alone."""
-    if amount.get("sum"):
-        return {**amount, "sum": [scale_amount(term, multiplier) for term in amount["sum"]]}
-    result = dict(amount)
-    for key in ("value", "min", "max"):
-        if result.get(key) is not None:
-            result[key] = str(Fraction(result[key]) * multiplier)
-    return result
-
-
-def scale_choice(choice, multiplier):
-    """Scale total quantities and equivalents while retaining per-package facts."""
-    result = {**choice, "amount": scale_amount(choice["amount"], multiplier)}
-    for key in ("equivalents", "additional"):
-        result[key] = [{**item, **({"amount": scale_amount(item["amount"], multiplier)}
-            if key == "equivalents" else scale_amount(item, multiplier))} for item in choice.get(key) or []]
-    if choice.get("yield"):
-        result["yield"] = {**choice["yield"], "amount": scale_amount(choice["yield"]["amount"], multiplier)}
-    return result
-
-
-def choice_label(choice):
-    food = choice["food"]
-    state = (choice.get("state") or "").strip()
-    if state and not food.casefold().startswith(state.casefold() + " "):
-        return state + " " + food
-    return food
-
-
-def amount_label(amount, convention, certainty=None):
-    result = convert_amount(amount, convention, "original")
-    return ("Approximately " if result["estimated"] or certainty == "estimated" else "") + result["text"]
-
-
-def package_details(package, convention):
-    parts = []
-    while package:
-        parts.append(amount_label(package, convention))
-        package = package.get("package")
-    return " × ".join(parts)
-
-
-def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, recipe_factors=None):
-    multiplier = factor(scale)
-    batch = recipe_factors is not None  # A batch applies its recipe's fixed lines to the selections first.
-    recipe_factors = recipe_factors or {}
-
-    def scaling(identity, selection):
-        if identity in recipe_factors:
-            return recipe_factors[identity]
-        return (multiplier if selection.scale_mode == "normal" else Fraction(1)
-                if selection.scale_mode == "fixed" else factor(selection.custom_factor))
-    selections = selections or {}
-    graph = document.get("engineering")
-    source_factors = {}
-    omitted_sources, held_lines = set(), set()
-    drawn = {} if batch else component_batches.recipe_inputs(document)
-    for line in document.get("ingredients", []):
-        reqs, selected = (line.get("interpretation") or {}).get("requirements") or [], None
-        if len(reqs) == 1:
-            selected = selections.get(reqs[0].get("id"))
-            if selected:
-                selected = Selection.model_validate(selected) if isinstance(selected, dict) else selected
-                if not selected.included:
-                    omitted_sources.add(line["id"])
-                source_factors[line["id"]] = scaling(reqs[0]["id"], selected)
-        if component_batches.held_scale(drawn.get(line.get("id"), [])) == "fixed":
-            # The steps and the total must agree, so this comes before either is worked out.
-            held_lines.add(line["id"])
-            if len(reqs) != 1 or not selected or selected.scale_mode == "normal":
-                source_factors[line["id"]] = Fraction(1)
-    try:
-        graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources) if graph else []
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    action_labels = {a["id"]: a["label"] for a in (graph or {}).get("actions", [])}
-    source_labels = {l["id"]: l["text"] for l in document.get("ingredients", [])}
-    source_labels.update({o["id"]: o["label"] for a in (graph or {}).get("actions", []) for o in a["outputs"]})
-    graph_inputs = [{**i, "omitted": i["source"] == "ingredient" and i["source_id"] in omitted_sources, "action_label": action_labels.get(i["action_id"], "Action"),
-                     "source_label": source_labels.get(i["source_id"], "Missing source")} for i in graph_inputs]
-    resolved, normalized, adjustments, known = [], {}, [], set()
-    convention = document.get("convention") or "us_customary"
-    for line, requirement in requirements(document):
-        choices = requirement["choices"]
-        identity = requirement["id"]
-        known.add(identity)
-        selection = selections.get(identity)
-        if selection is None:
-            selection = Selection(choice_id=choices[0]["id"])
-        elif isinstance(selection, dict):
-            selection = Selection.model_validate(selection)
-        choice = next((c for c in choices if c["id"] == selection.choice_id), None)
-        if choice is None:
-            raise HTTPException(422, "Choice does not belong to this requirement")
-        if selection.stock_food_id and not selection.explicit:
-            raise HTTPException(422, "A selected stock food must be explicit")
-        optional = bool(requirement.get("optional") or line.get("optional"))
-        if not selection.included and not optional:
-            raise HTTPException(422, "Only optional requirements can be omitted")
-        if not selection.explicit and (choice != choices[0] or selection.substitute):
-            raise HTTPException(422, "Changed food choices must be explicit")
-        if not selection.included and not selection.inclusion_explicit and not allow_inherited:
-            raise HTTPException(422, "Omitting an optional requirement must be explicit")
-        if selection.substitute is not None and not selection.substitute.strip():
-            raise HTTPException(422, "Substitute cannot be blank")
-        subfactor = factor(selection.substitution_factor)
-        if not selection.substitute and subfactor != 1:
-            raise HTTPException(422, "A substitution factor requires a substitute")
-        effective = scaling(identity, selection)
-        held = line["id"] in held_lines and selection.scale_mode == "normal"
-        if held:
-            effective = Fraction(1)
-        normalized[identity] = selection.model_dump()
-        food = selection.substitute or choice_label(choice)
-        if graph and graph["complete"]:
-            total = next((t for t in graph["totals"] if t["ingredient_id"] == line["id"]), None)
-            parts = [i for i in graph_inputs if i["source"] == "ingredient" and i["source_id"] == line["id"]]
-            if total and parts and all(i["resolved_quantity"] is not None for i in parts):
-                original = Fraction(total["quantity"])
-                if original:
-                    effective = sum((Fraction(i["resolved_quantity"]) for i in parts), Fraction()) / original
-        amount = scale_amount(choice["amount"], effective * subfactor)
-        display = convert_amount(amount, convention, "original")
-        details = ["The recipe keeps this amount at every cooking scale"] if held and multiplier != 1 else []
-        if not selection.substitute:
-            for field in ("size", "form_constraint", "basis"):
-                value = choice.get(field)
-                if value and (field != "basis" or value != "consumption"):
-                    details.append(field.replace("_", " ") + ": " + value)
-            if choice.get("package"):
-                details.append("Package contents: " + package_details(choice["package"], convention))
-            if choice.get("per_item"):
-                details.append("Per item: " + amount_label(choice["per_item"], convention))
-            for equivalent in choice.get("equivalents") or []:
-                details.append("Equivalent: " + amount_label(scale_amount(equivalent["amount"], effective), convention,
-                    equivalent.get("certainty")) + " · " + (equivalent.get("source") or "author"))
-            if choice.get("yield"):
-                y = choice["yield"]
-                details.append("Usable " + y["state"] + ": " + amount_label(scale_amount(y["amount"], effective), convention,
-                    y.get("certainty")) + " · " + (y.get("source") or "author"))
-            for additional in choice.get("additional") or []:
-                details.append("Additional " + amount_label(scale_amount(additional, effective), convention) + " for " + additional["purpose"])
-        else:
-            details.append("Personal substitution. Verify package, yield and unit conversion evidence for this food.")
-            for additional in choice.get("additional") or []:
-                details.append("Original additional use, verify: " +
-                    amount_label(scale_amount(additional, effective), convention) + " for " + additional["purpose"])
-        practical = None
-        if re.fullmatch(r"(?:whole )?eggs?", food.strip(), re.I) and amount.get("value") and (
-            not amount.get("unit") or amount.get("unit") in ("unit", "egg", "eggs", "count")
-        ):
-            n = Fraction(amount["value"])
-            if n.denominator != 1:
-                practical = f"Buy {(-(-n.numerator // n.denominator))} whole eggs"
-        structured = ({"id": choice["id"], "food": food, "amount": amount} if selection.substitute
-                      else scale_choice(choice, effective))
-        resolved.append({"id": identity, "ingredient_id": line["id"], "original": line["text"],
-                         "food": food, "choices": [{"id": c["id"], "food": choice_label(c)} for c in choices],
-                         "optional": optional, "included": selection.included,
-                         "explicit": selection.explicit, "stock": "unknown", "amount": amount,
-                         "display": display["text"], "estimated": display["estimated"], "practical": practical,
-                         "scale_factor": str(effective * subfactor),
-                         "details": details, "choice": structured, "source_choice": choice,
-                         "selection": selection.model_dump()})
-        if (not selection.included or choice != choices[0] or selection.substitute
-                or effective != 1):
-            original = choice_label(choices[0])
-            description = ("Omit " + original if not selection.included else
-                           "Use " + food + " · " + ("approximately " if display["estimated"] else "") + display["text"])
-            names = {original, choices[0]["food"], choice_label(choice), choice["food"]}
-            adjustments.append({"requirement_id": identity, "description": description, "names": names})
-    if set(selections) - known:
-        raise HTTPException(422, "Unknown requirement in plan")
-    steps = []
-    # Keep source instructions intact. Literal mentions are hints, never links.
-    for step in document.get("steps", []):
-        notes = []
-        for adjustment in adjustments:
-            if any(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", step["text"], re.I)
-                   for name in adjustment["names"] if name):
-                notes.append(adjustment["description"])
-        steps.append({**step, "planned_text": step["text"], "adjustments": notes})
-    unresolved = [{"ingredient_id": line.get("id"), "text": line["text"],
-                   "optional": bool(line.get("optional") or ((line.get("interpretation") or {}).get("requirements") and
-                       all(r.get("optional") for r in line["interpretation"]["requirements"]))),
-                   "fragments": (line.get("interpretation") or {}).get("unresolved") or []}
-                  for line in document.get("ingredients", [])
-                  if line.get("unresolved") or not line.get("interpretation")
-                  or (line.get("interpretation") or {}).get("needs_review")
-                  or (line.get("interpretation") or {}).get("unresolved")
-                  or not (line.get("interpretation") or {}).get("requirements")
-                  or ((line.get("interpretation") or {}).get("source_text") and
-                      line["interpretation"]["source_text"] != line["text"])]
-    return {**({"engineering_inputs": graph_inputs} if graph else {}),
-            "scale": scale, "selections": normalized, "requirements": resolved, "steps": steps,
-            "adjustments": [a["description"] for a in adjustments], "unresolved": unresolved, "stock": "unknown"}
-
-
 def resolve_linked(connection, actor, recipe_id, document, scale="1", selections=None, choices=(), *,
                    pinned=None):
     """The whole plan. Linked uses take their stock first and the recipe's own lines get what is left."""
@@ -322,7 +105,6 @@ def resolve_linked(connection, actor, recipe_id, document, scale="1", selections
 def resolve_checked(connection, actor, document, scale="1", selections=None, *, recipe_id=None, pinned=None,
                     reserved=None, purchases=()):
     """Resolve source choices, then jointly allocate the current household stock."""
-    from platform_app import stock_check
     supplied = {}
     by_id = {r["id"]: r for _, r in requirements(document)}
     for identity, raw in (selections or {}).items():
@@ -369,7 +151,6 @@ def resolve_checked(connection, actor, document, scale="1", selections=None, *, 
             req["choice"] = {**req["choice"], "food_id": row["food_id"], "food": row["food"]}
             description = "Use " + row["food"] + " · " + req["display"]
             result["adjustments"].append(description)
-            import re
             for step in result["steps"]:
                 if re.search(r"(?<!\w)" + re.escape(req["source_choice"]["food"]) + r"(?!\w)", step["text"], re.I):
                     step["adjustments"].append(description)
@@ -392,48 +173,80 @@ def progress_checks(document, checked):
     return sorted(checked)
 
 
-def read_plan(connection, actor, recipe_id):
-    current = read_recipe(connection, actor, recipe_id)
+@dataclass(frozen=True)
+class OpenPlan:
+    """One cook's plan for a recipe, read and checked in the caller's transaction. Get it from `open_plan`."""
+
+    connection: Connection
+    actor: dict
+    recipe: dict
+    # The saved plan's version and pinned revision. Before the first save these are 0 and the latest one.
+    version: int
+    revision_id: str
+    document: dict
+    saved: dict
+
+    def show(self, asked: PlanPreview | None = None, *, confirming=False):
+        """The whole plan as the client sees it, worked out against current stock.
+
+        Shows the saved choices, or `asked` in their place. Pass `confirming` when those are about
+        to be saved, which also refuses a linked recipe that moved since the cook reviewed it.
+        """
+        scale, selections = self.saved.get("scale", "1"), self.saved.get("selections")
+        choices, checked = self.saved.get("component_choices", []), self.saved.get("checked", [])
+        if asked:
+            stored, scale, selections = choices, asked.scale, asked.selections
+            choices = sorted((choice.data() for choice in asked.component_choices), key=lambda c: c["path"])
+            component_batches.check_choices(self.connection, self.actor, self.document, choices,
+                                            confirmed=stored if confirming else None)
+            checked = progress_checks(self.document, asked.checked)
+        return {"version": self.version, "revision_id": self.revision_id,
+                "current_revision": self.recipe["revision_id"], "checked": checked,
+                "checklist": progress_lines(self.document),
+                **resolve_linked(self.connection, self.actor, self.recipe["id"], self.document, scale, selections,
+                                 choices, pinned=self.saved.get("selections"))}
+
+
+def open_plan(connection, actor, recipe_id, *, before=None, version=None, base_revision=None):
+    """Load a cook's plan for a recipe, or refuse.
+
+    Name the action in `before`, such as "changing its plan", unless it is allowed on an archived
+    recipe. Pass the `version` and `base_revision` the client started from. Every action on a plan
+    goes through here, so all of them refuse the same case with the same code.
+    """
+    recipe = read_recipe(connection, actor, recipe_id)
+    if before and recipe.get("archived"):
+        raise refuse(409, "recipe_archived", f"Unarchive the recipe before {before}")
     row = one(connection, "SELECT * FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
               actor=actor["id"], recipe=recipe_id)
-    if not row:
-        return {"version": 0, "revision_id": current["revision_id"], "current_revision": current["revision_id"], "checked": [], "checklist": progress_lines(current["document"]),
-                **resolve_linked(connection, actor, recipe_id, current["document"])}
-    rev = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
-              revision=row["revision_id"], recipe=recipe_id)
-    data = json.loads(row["data"])
-    document = json.loads(rev["document"])
-    return {"version": row["version"], "revision_id": row["revision_id"],
-            "current_revision": current["revision_id"], "checked": data.get("checked", []),
-            "checklist": progress_lines(document),
-            **resolve_linked(connection, actor, recipe_id, document, data["scale"], data["selections"],
-                             data.get("component_choices", []), pinned=data["selections"])}
+    current = row["version"] if row else 0
+    revision_id = row["revision_id"] if row else recipe["revision_id"]
+    if version is not None and version != current:
+        raise stale_edit("cooking_plan_changed", "The cooking plan changed. Reload it and try again.", version=current)
+    if base_revision is not None and base_revision != revision_id:
+        if not row:
+            raise recipe_changed(recipe, "This recipe changed. Reload it and try again.")
+        raise stale_edit("cooking_plan_changed", "The saved cooking plan uses another revision of this recipe. "
+                         "Reload the plan, or discard it to plan the latest revision.",
+                         version=current, revision_id=revision_id)
+    document = recipe["document"]
+    if row:
+        document = json.loads(one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
+                                  revision=revision_id, recipe=recipe_id)["document"])
+    return OpenPlan(connection, actor, recipe, current, revision_id, document, json.loads(row["data"]) if row else {})
+
+
+def read_plan(connection, actor, recipe_id):
+    return open_plan(connection, actor, recipe_id).show()
 
 
 def preview_plan(connection, actor, recipe_id, payload):
-    current = read_recipe(connection, actor, recipe_id)
-    if current.get("archived"):
-        raise HTTPException(409, "Unarchive the recipe before changing its plan")
-    row = one(connection, "SELECT revision_id, version, data FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
-              actor=actor["id"], recipe=recipe_id)
-    if (row["version"] if row else 0) != payload.version:
-        raise stale_edit("cooking_plan_changed", "Plan changed. Reload before previewing.",
-                         version=row["version"] if row else 0)
-    if (row["revision_id"] if row else current["revision_id"]) != payload.base_revision:
-        raise recipe_changed(current, "Recipe changed. Reload before planning.")
-    revision = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
-                   revision=payload.base_revision, recipe=recipe_id)
-    if not revision:
-        raise HTTPException(404, "Revision not found")
-    document = json.loads(revision["document"])
-    checked = progress_checks(document, payload.checked)
-    pinned = json.loads(row["data"])["selections"] if row else None
-    choices = [choice.data() for choice in payload.component_choices]
-    component_batches.check_choices(connection, actor, document, choices)
-    return {"version": payload.version, "revision_id": payload.base_revision, "checked": checked, "checklist": progress_lines(document),
-            "current_revision": current["revision_id"],
-            **resolve_linked(connection, actor, recipe_id, document, payload.scale, payload.selections, choices,
-                             pinned=pinned)}
+    return _open_to_change(connection, actor, recipe_id, payload).show(payload)
+
+
+def _open_to_change(connection, actor, recipe_id, payload):
+    return open_plan(connection, actor, recipe_id, before="changing its plan",
+                     version=payload.version, base_revision=payload.base_revision)
 
 
 def recipes_in(recipe_id, plan):
@@ -443,38 +256,19 @@ def recipes_in(recipe_id, plan):
 
 def save_plan(engine, actor, recipe_id, payload):
     def change(connection):
-        current = read_recipe(connection, actor, recipe_id)
-        if current.get("archived"):
-            raise refuse(409, "recipe_archived", "Unarchive the recipe before changing its plan")
-        row = one(connection, "SELECT * FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
-                  actor=actor["id"], recipe=recipe_id)
-        if (row["version"] if row else 0) != payload.version:
-            raise stale_edit("cooking_plan_changed", "Plan changed. Reload before saving.",
-                             version=row["version"] if row else 0)
-        revision = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
-                       revision=payload.base_revision, recipe=recipe_id)
-        if not revision or (not row and payload.base_revision != current["revision_id"]):
-            raise recipe_changed(current, "Recipe changed. Reload before planning.")
-        if row and payload.base_revision != row["revision_id"]:
-            raise HTTPException(409, "Discard the old plan before planning a new revision")
-        pinned = json.loads(row["data"])["selections"] if row else None
+        plan = _open_to_change(connection, actor, recipe_id, payload)
+        result = plan.show(payload, confirming=True)
+        choices = result["component_choices"]
         version = secrets.randbelow(2**53 - 1) + 1
-        document = json.loads(revision["document"])
-        stored = json.loads(row["data"]) if row else {}
-        saved_choices = stored.get("component_choices", [])
-        choices = sorted((choice.data() for choice in payload.component_choices), key=lambda c: c["path"])
-        component_batches.check_choices(connection, actor, document, choices, confirmed=saved_choices)
-        result = resolve_linked(connection, actor, recipe_id, document, payload.scale, payload.selections, choices,
-                                pinned=pinned)
-        checked = progress_checks(document, payload.checked)
-        data = encode({"scale": payload.scale, "selections": result["selections"], "checked": checked,
+        data = encode({"scale": payload.scale, "selections": result["selections"], "checked": result["checked"],
                        **({"component_choices": choices} if choices else {})})
         execute(connection, """INSERT INTO cook_plans (actor_id, recipe_id, revision_id, version, data)
             VALUES (:actor, :recipe, :revision, :version, :data)
             ON CONFLICT(actor_id, recipe_id) DO UPDATE SET version=excluded.version, data=excluded.data""",
-            actor=actor["id"], recipe=recipe_id, revision=payload.base_revision, version=version, data=data)
-        record_component_choices(connection, actor, recipe_id, payload, document, saved_choices, choices)
-        previous = stored.get("selections", {})
+            actor=actor["id"], recipe=recipe_id, revision=plan.revision_id, version=version, data=data)
+        record_component_choices(connection, actor, recipe_id, payload, plan.document,
+                                 plan.saved.get("component_choices", []), choices)
+        previous = plan.saved.get("selections", {})
         stock_rows = {r["requirement_id"]: r for r in result["stock_check"]["rows"]}
         for req in result["requirements"]:
             selection = req["selection"]
@@ -494,21 +288,17 @@ def save_plan(engine, actor, recipe_id, payload):
             )):
                 continue
             stock_row = stock_rows[req["id"]]
-            available_choices = list(dict.fromkeys(o["choice_id"] for o in stock_row["options"] if o["available"]))
-            available_foods = list(dict.fromkeys(o["food_id"] for o in stock_row["options"]
-                                                  if o["available"] and o["food_id"]))
-            availability_known = any(o["food_id"] and o["status"] in
-                ("sufficient", "short", "out", "low", "available", "always") for o in stock_row["options"])
+            alternatives = (stock_check.available(stock_row, "choice_id") if stock_check.availability_known(stock_row)
+                            else None)
             record(connection, payload.operation_id, "cook.choice." + req["id"], Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
                 action="cook.choice", source=recipe_id, revision=payload.base_revision,
-                suggestion=req["choices"][0]["id"], alternatives=available_choices if availability_known else None, result=encode({
+                suggestion=req["choices"][0]["id"], alternatives=alternatives, result=encode({
                     "choice": selection["choice_id"], "included": selection["included"],
                     "substitute": selection["substitute"], "substitution_factor": selection["substitution_factor"],
                     "stock": req["stock"], "stock_food_id": selection["stock_food_id"],
-                    "available_foods": available_foods}), choice="deliberate"))
-        return {"id": recipe_id, "version": version, "revision_id": payload.base_revision, "checked": checked, "checklist": progress_lines(document),
-                "current_revision": current["revision_id"], **result}
+                    "available_foods": stock_check.available(stock_row, "food_id")}), choice="deliberate"))
+        return {**result, "id": recipe_id, "version": version}
 
     return operations.run(engine, actor, payload.operation_id, "cook_plan.save",
                           operations.sent(payload, recipe_id=recipe_id), change, about=lambda reply: recipes_in(recipe_id, reply))
@@ -529,12 +319,7 @@ def record_component_choices(connection, actor, recipe_id, payload, document, be
 
 def delete_plan(engine, actor, recipe_id, payload):
     def change(connection):
-        read_recipe(connection, actor, recipe_id)
-        row = one(connection, "SELECT version FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
-                  actor=actor["id"], recipe=recipe_id)
-        if not row or row["version"] != payload.version:
-            raise stale_edit("cooking_plan_changed", "Plan changed. Reload before discarding.",
-                             version=row["version"] if row else 0)
+        open_plan(connection, actor, recipe_id, version=payload.version)
         execute(connection, "DELETE FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
                 actor=actor["id"], recipe=recipe_id)
         return {"id": recipe_id, "deleted": True}

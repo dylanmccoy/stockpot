@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { RequestError, type Line, type Recipe } from "./api";
+import { type Line, type Recipe } from "./api";
 import { EngineeringTable, type ScaledInput } from "./EngineeringTable";
 import { planNotes } from "./planNotes";
 import { RecipePrint } from "./RecipePrintSheet";
@@ -8,7 +8,7 @@ import { QuickQuantity } from "./QuickQuantity";
 import { DiagramLayout, LayoutNotice } from "./DiagramLayout";
 import { useDiagramLayout } from "./useDiagramLayout";
 import { traceIngredient, type Selection } from "./diagram";
-import { usePanelRequest } from "./usePanelRequest";
+import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./RecipeFormat.css";
 
 type Format = "traditional" | "engineering";
@@ -330,7 +330,7 @@ export function RecipeFormat({
       if (body.recipe_format === null) setTemporary(null);
     } catch (e) {
       if (!live()) return;
-      if (e instanceof RequestError && e.status === 409) {
+      if (whyRefused(e)?.stale) {
         setPending(null);
         setTemporary(shown);
         setMessage(

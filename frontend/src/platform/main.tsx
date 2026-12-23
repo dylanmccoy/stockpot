@@ -37,7 +37,7 @@ import { RecipeLibrary, type LibraryPanel } from "./RecipeLibrary";
 import { RecipePage } from "./RecipePage";
 import { SignIn, type SignInInput } from "./SignIn";
 import { StockPanel } from "./StockPanel";
-import { SignOutContext } from "./usePanelRequest";
+import { SignOutContext, whyRefused } from "./usePanelRequest";
 
 type RecipeSavePayload = {
   operation_id: string;
@@ -330,7 +330,7 @@ export function App() {
             base: draftBase.current,
           });
       }
-      if (current && error instanceof RequestError && error.status === 409) {
+      if (current && whyRefused(error)?.stale) {
         setLatest(await request<Recipe>("/recipes/" + current.id));
       }
       throw error;

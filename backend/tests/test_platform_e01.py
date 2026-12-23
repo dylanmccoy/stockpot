@@ -58,7 +58,7 @@ def test_overallocation_and_dangling_links_rejected_but_incomplete_drafts_allowe
         assert client.post("/api/recipes", headers=headers, json={"operation_id": "draft", "document": doc}).status_code == 201
 
 def test_carbonara_round_trip_and_scaled_reservation_is_not_a_purchase(tmp_path):
-    from platform_app.cook_plan import resolve_plan
+    from platform_app.plan_lines import resolve_plan
 
     with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
         token = client.post("/api/register", json={"username": "alice", "password": "password123"},
@@ -119,7 +119,7 @@ def test_unknown_split_and_invalid_references_require_draft():
         validate_graph(graph, {"flour"}, {"step"})
 
 def test_graph_fork_history_scaling_and_validation(tmp_path):
-    from platform_app.cook_plan import resolve_plan
+    from platform_app.plan_lines import resolve_plan
     from platform_app.history import compare
     with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
         token = client.post("/api/register", json={"username": "alice", "password": "password123"},
@@ -192,7 +192,7 @@ def test_pancake_parallel_steps_reorder_stale_and_format_only_edit(tmp_path):
         assert client.put(url, headers=headers, json={"operation_id": "bad-order", "base_revision": saved.json()["revision_id"], "document": changed}).status_code == 422
 
 def test_fraction_draft_and_reference_integrity(tmp_path):
-    from platform_app.cook_plan import resolve_plan
+    from platform_app.plan_lines import resolve_plan
     with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
         token = client.post("/api/register", json={"username": "alice", "password": "password123"},
                             headers={"X-Registration-Code": "fixture"}).json()["token"]
@@ -217,7 +217,7 @@ def test_fraction_draft_and_reference_integrity(tmp_path):
 
 def test_engineering_backup_restores_revision_and_fixed_plan(tmp_path):
     from platform_app.backup import create_platform_backup, stage_restore
-    from platform_app.cook_plan import resolve_plan
+    from platform_app.plan_lines import resolve_plan
     db = tmp_path / "platform.sqlite"
     with TestClient(create_app(db, "fixture")) as client:
         token = client.post("/api/register", json={"username": "alice", "password": "password123"},
@@ -243,7 +243,7 @@ def test_engineering_backup_restores_revision_and_fixed_plan(tmp_path):
             assert after.get("/api/recipes/" + recipe["id"], headers=auth).json()["document"] == recipe["document"]
 
 def test_stale_measurement_and_omitted_optional_allocation(tmp_path):
-    from platform_app.cook_plan import resolve_plan
+    from platform_app.plan_lines import resolve_plan
     with TestClient(create_app(tmp_path / "test.sqlite", "fixture")) as client:
         token = client.post("/api/register", json={"username": "alice", "password": "password123"},
                             headers={"X-Registration-Code": "fixture"}).json()["token"]

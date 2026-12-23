@@ -379,3 +379,37 @@ test("an import preview counts linked recipes that need relinking", async () => 
     await screen.findByText("Linked recipes to relink after saving: 2"),
   ).toBeVisible();
 });
+
+test("a recipe archived elsewhere is not reported as changed", async () => {
+  request
+    .mockResolvedValueOnce({
+      valid: true,
+      errors: [],
+      mode: "edit",
+      conflict: false,
+    })
+    .mockRejectedValueOnce(
+      new RequestError("Unarchive the recipe before editing", 409, {
+        code: "recipe_archived",
+      }),
+    );
+  const user = userEvent.setup();
+  renderPanel(
+    <InterchangePanel
+      mode="edit"
+      initialFormat="yaml"
+      initialContent="title: Mine"
+      recipeId="r1"
+      baseRevision="rev1"
+      onSaved={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  await user.click(screen.getByRole("button", { name: "Approve save" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Unarchive the recipe before editing",
+  );
+  // Once it is unarchived, the same save can be sent again.
+  expect(screen.getByRole("button", { name: "Approve save" })).toBeEnabled();
+});
