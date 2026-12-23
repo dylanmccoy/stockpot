@@ -137,6 +137,7 @@ const KINDS: Record<string, [string, string]> = {
   meal_cook_record: ["Cook records of a meal", "meal cook record"],
   leftover_credit: ["Leftovers added to stock", "leftover"],
   stock_change: ["Stock changes", "stock change"],
+  food_merge: ["Merges", "merge"],
 };
 const NOT_LISTED: Record<string, string> = {
   saved_replies: "saved replies",
@@ -152,14 +153,14 @@ const GROUPS = {
 const PREFERENCES = new Map<string, string>(capabilities);
 
 const heading = (kind: string) => KINDS[kind]?.[0] ?? kind;
-const one = (kind: string) => KINDS[kind]?.[1] ?? kind;
+export const oneOf = (kind: string) => KINDS[kind]?.[1] ?? kind;
 const foodName = (food: { name: string; form: string }) =>
   food.name + (food.form ? " (" + food.form + ")" : "");
 const aboutCategory = (row: Row) =>
   row.kind === "category" || row.record?.scope === "category";
 const placeOf = (kind: string, ref: string) => kind + " " + ref;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
-const sum = (value: string, unit: string) =>
+export const sum = (value: string, unit: string) =>
   unit === "presence" ? value : measured(value, unit);
 
 /** What a row says, apart from which food it is about. */
@@ -211,7 +212,7 @@ function changesSince(before: Shown, after: MergePreview, undecided: string) {
   const add = (place: string, what: string) => {
     const { kind, name } = (now.get(place) ?? old.get(place))!;
     // A row of another member has no name. Removed recipes have none either.
-    const said = name ? one(kind) + " " + name : "A " + one(kind);
+    const said = name ? oneOf(kind) + " " + name : "A " + oneOf(kind);
     changes.push({
       place,
       text: said[0].toUpperCase() + said.slice(1) + " " + what,
@@ -413,7 +414,7 @@ function MergeRow({
     <li className="merge-row" data-group={row.group}>
       <span>
         {row.private
-          ? "Another member’s " + one(row.kind)
+          ? "Another member’s " + oneOf(row.kind)
           : [row.name ?? "Removed recipe", valueOf(row)]
               .filter((part, n, parts) => part && parts.indexOf(part) === n)
               .join(" · ")}
@@ -895,7 +896,7 @@ export function FoodMerge({
                   : undecided.length
                     ? `Decide ${undecided.length} more first.`
                     : covered || busy
-                      ? `Retires ${retired} and moves its stock and saved choices to ${surviving}. A merge cannot be undone yet.`
+                      ? `Retires ${retired} and moves its stock and saved choices to ${surviving}. Later changes can prevent an undo.`
                       : "The last decision was not saved in the preview. Preview again first."}
               </p>
             </>
