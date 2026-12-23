@@ -432,7 +432,7 @@ test("assigns a family, follows the case it joined and takes it back", async () 
   ]);
 });
 
-test("says why a case cannot be verified or exported", async () => {
+test("gives the reason when verify or export is off", async () => {
   const sealed = summary("sealed-case", { title: null, sealed: true });
   const { person } = await openList({
     [LIST]: list(
