@@ -447,7 +447,7 @@ def test_linking_adds_no_shopping_demand_or_stock_effect(client):
     for text in (own, draft.text):
         assert "tomato" not in text and "Sauce" not in text
     stock = client.get("/api/stock", headers=auth)
-    assert stock.status_code == 200 and not stock.json(), stock.text
+    assert stock.status_code == 200 and stock.json() == {"foods": []}, stock.text
 
 
 def interchange_edit(client, auth, recipe, key, payload):

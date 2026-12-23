@@ -849,7 +849,7 @@ def test_recipes_from_one_picture_are_one_source(platform):
         response = alice.put(url, json={"operation_id": f"weigh-{number}", "base_revision": recipe["revision_id"],
                                         "document": recipe["document"]})
         assert response.status_code == 200, response.text
-    found = alice.get("/api/measurements/candidates").json()
+    found = alice.get("/api/measurements/candidates").json()["candidates"]
     assert [len(item["sources"]) for item in found] == [2]
 
 

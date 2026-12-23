@@ -111,7 +111,9 @@ beforeEach(() => {
       return { dependent_recipes: parents };
     if (path === "/components/review") return states;
     if (path.startsWith("/catalog/search"))
-      return [{ id: "food:tomato", name: "Tomato paste", form: "" }];
+      return {
+        foods: [{ id: "food:tomato", name: "Tomato paste", form: "" }],
+      };
     throw new Error("Unexpected request " + path);
   });
 });
@@ -380,8 +382,12 @@ test("drops a food search that answers after a newer one", async () => {
   await user.type(screen.getByLabelText("Find household food"), "tom{Enter}");
   await user.type(screen.getByLabelText("Find household food"), "ato{Enter}");
   const [first, second] = answers.slice(-2);
-  await act(async () => second([{ id: "b", name: "Tomato", form: "" }]));
-  await act(async () => first([{ id: "a", name: "Tom yum", form: "" }]));
+  await act(async () =>
+    second({ foods: [{ id: "b", name: "Tomato", form: "" }] }),
+  );
+  await act(async () =>
+    first({ foods: [{ id: "a", name: "Tom yum", form: "" }] }),
+  );
   expect(screen.getByRole("button", { name: "Use Tomato" })).toBeVisible();
   expect(
     screen.queryByRole("button", { name: "Use Tom yum" }),
@@ -430,9 +436,9 @@ test.each([
         name: "Tomato paste",
         form: "",
       });
-      answers["/catalog/search"]([
-        { id: "food:tomato", name: "Tomato puree", form: "" },
-      ]);
+      answers["/catalog/search"]({
+        foods: [{ id: "food:tomato", name: "Tomato puree", form: "" }],
+      });
     });
     for (const late of [
       /Changed since last review/,

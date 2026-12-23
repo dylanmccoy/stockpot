@@ -48,9 +48,9 @@ def test_public_seed_records(platform):
     assert evidence["id"] and evidence["version"] and evidence["food_id"] == food["id"]
     assert evidence["from_amount"]["value"] == "1"
     assert evidence["to_amount"]["value"] == "120"
-    assert alice.get("/api/measurements/evidence").json() == [evidence]
+    assert alice.get("/api/measurements/evidence").json()["evidence"] == [evidence]
     assert change["id"] and (change["value"], change["unit"], change["version"]) == ("600", "g", 1)
-    item, = alice.get("/api/stock").json()
+    item, = alice.get("/api/stock").json()["foods"]
     balance, = item["balances"]
     assert item["id"] == "food:butter"
     assert (balance["value"], balance["unit"], balance["version"]) == ("600", "g", 1)
@@ -128,7 +128,7 @@ def test_populated_fixture_restart_and_restore(tmp_path):
         food_url = "/api/catalog/foods/" + food["id"]
         detail = alice.get(food_url).json()
         assert {key: detail[key] for key in food} == food
-        history = alice.get("/api/stock/history/food:butter").json()
+        history = alice.get("/api/stock/history/food:butter").json()["changes"]
         counts = save_counts(original)
         headers = {"Authorization": alice.headers["Authorization"]}
 
@@ -137,15 +137,15 @@ def test_populated_fixture_restart_and_restore(tmp_path):
             [child["id"], parent["id"]])
         for recipe in (child, parent):
             assert client.get("/api/recipes/" + recipe["id"]).json() == recipe
-        assert client.get("/api/measurements/evidence").json() == [evidence]
+        assert client.get("/api/measurements/evidence").json()["evidence"] == [evidence]
         reopened = client.get(food_url)
         assert reopened.status_code == 200
         assert reopened.json() == detail
-        item, = client.get("/api/stock").json()
+        item, = client.get("/api/stock").json()["foods"]
         balance, = item["balances"]
         assert item["id"] == "food:butter"
         assert (balance["value"], balance["unit"], balance["version"]) == ("600", "g", change["version"])
-        assert client.get("/api/stock/history/food:butter").json() == history
+        assert client.get("/api/stock/history/food:butter").json()["changes"] == history
         entry, = history
         assert entry["id"] == change["id"]
 
