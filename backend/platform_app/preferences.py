@@ -199,6 +199,12 @@ class Tracking(Preferences):
         return {row["target"]: (row["mode"], row["version"]) for row in execute(self.connection,
             "SELECT target,mode,version FROM stock_settings WHERE household_id=:h", h=self.household).mappings()}
 
+    def with_category(self, food, category):
+        """These preferences as they would be with the food in another category."""
+        changed = copy(self)
+        changed._categories = {**self._categories, food: category}
+        return changed
+
     def _chain(self, subject):
         category = self._categories.get(subject)
         return (subject, category) if category else (subject,)

@@ -95,26 +95,26 @@ def linked_recipes(client):
     return child, parent
 
 
-def food(client, name="Fixture flour", operation="food"):
-    response = client.post("/api/catalog/foods", json={"operation_id": operation, "name": name, "form": ""})
+def food(client, name="Fixture flour", operation="food", **changes):
+    response = client.post("/api/catalog/foods", json={"operation_id": operation, "name": name, "form": "", **changes})
     assert response.status_code == 201, response.text
     return response.json()
 
 
-def measurement(client, food, operation="measure"):
+def measurement(client, food, operation="measure", **changes):
     response = client.post("/api/measurements/evidence", json={
         "operation_id": operation, "food": food["name"], "food_id": food["id"],
         "from_amount": {"value": "1", "unit": "cup"}, "to_amount": {"value": "120", "unit": "g"},
         "convention": "metric", "context": "level", "source": "kitchen scale",
-        "certainty": "exact", "provenance": "measured"})
+        "certainty": "exact", "provenance": "measured", **changes})
     assert response.status_code == 200, response.text
     return response.json()
 
 
-def stock(client, food_id="food:butter", amount="600", unit="g", operation="initial"):
+def stock(client, food_id="food:butter", amount="600", unit="g", operation="initial", **changes):
     response = client.post("/api/stock/change", json={
         "operation_id": operation, "food_id": food_id, "action": "recalibrate",
-        "version": 0, "amount": amount, "unit": unit, "reason": "Physical kitchen record"})
+        "version": 0, "amount": amount, "unit": unit, "reason": "Physical kitchen record", **changes})
     assert response.status_code == 200, response.text
     return response.json()
 

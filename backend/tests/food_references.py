@@ -1,0 +1,132 @@
+"""Every column that can hold text, and whether it can hold a food ID.
+
+The lists behind [the food references](../../docs/platform/tickets/P13A1a.md#food-references) that a
+merge follows. A reference that no list names becomes lost or wrong stock. When a test in
+`test_platform_persistence_contract.py` sends you here, read the code that writes your column. Add a
+column that can hold a food ID to that ticket too, with what a merge must do about it.
+"""
+
+# Columns that hold a food ID or JSON with one.
+FOOD_ID = {
+    "foods": "id",
+    "food_aliases": "food_id",
+    "food_relations": "source_id target_id",
+    "stock_settings": "target",
+    "stock_balances": "food_id",
+    "purchase_defaults": "food_id",
+    "measurement_preferences": "food_key",
+    "learning_overrides": "subject value",
+    "learning_resets": "subject",
+    "grocery_lists": "data",
+    "cook_plans": "data",
+    "meal_dishes": "selections component_choices",
+    "import_drafts": "document",
+    "conversions": "document",
+    "prompt_exchanges": "validated_document draft_response",
+    "revisions": "document",
+    "cook_reviews": "snapshot",
+    "cook_sessions": "snapshot",
+    "meal_cook_reviews": "review",
+    "grocery_meals": "dishes needs",
+    "food_proposals": "frozen decision",
+    "stock_changes": "food_id",
+    "measurement_evidence": "payload",
+    "cook_records": "result",
+    "meal_cook_records": "result",
+    "observations": "envelope event_key",
+    "learning_runs": "result",
+    "owned_jobs": "frozen_input result",
+    "operations": "response about",
+}
+
+# Columns that hold none. A foreign key to any table but `foods` needs no entry.
+NO_FOOD_ID = {
+    "challenge_candidates": "id occurrence_id input_digest source_family reason parser_version state created_at",
+    "challenge_decisions": (
+        "id case_ids state evidence_kind evidence_id input_sha256 expected reason correction_origin decided_at"),
+    "challenge_families": "id recorded_family assigned_family assigned_at",
+    "conversions": "id state provenance passages warnings conflicts generated created_at updated_at",
+    "cook_records": "id created_at",
+    "cook_reviews": "id",
+    "cook_session_checks": "scope_id kind line_id",
+    "cook_session_timers": "id label scope_id action_id started_at state deadline_at",
+    "cook_sessions": "id started_at state paused_at",
+    "evaluation_attempts": "id state result error_code error_detail finished_at",
+    "evaluation_cases": "case_id frozen digest request_digest blocked",
+    "evaluation_namespace_cases": "case_id entry",
+    "evaluation_namespaces": "id dataset_version attachments created_at",
+    "evaluation_qualification_runs": "side",
+    "evaluation_qualifications": "id variable findings rationale verdict rules created_at",
+    "evaluation_runs": "id kind manifest_id baseline manifest settings started_at state finished_at report error_code",
+    "food_aliases": "id name normalized",
+    "food_categories": "id name normalized",
+    "food_proposals": "id occurrence_id task state digest created_at updated_at",
+    "food_relations": "id kind note quantity_factor requested_unit substitute_unit",
+    "foods": "name normalized form state",
+    "grocery_lists": "id created_at",
+    "grocery_meals": "id preview_digest meal_id name multiplier created_at",
+    "households": "id",
+    "image_reading_decisions": "decisions accepted_at",
+    "image_sources": "id media_type origin attribution category captured_at state reading_rules",
+    "image_transcripts": "id text created_at updated_at",
+    "import_drafts": "id created_at kind",
+    "import_runs": "id version evidence",
+    "import_sources": "id origin method encoding media_type captured_at category",
+    "import_stage_grants": "id budget_import_id import_id task budget operation_id after payload_hash created_at",
+    "import_stages": (
+        "id import_id task request_key request_after client_key input_digest input_revision output_kind versions "
+        "requested state problem detail external_id provider_status execution result raw_output remote_cancel "
+        "lease_token created_at updated_at budget_import_id lineage_id stage_digest scope decisions"),
+    "imports": "id state",
+    "kitchen_view_preferences": "density theme",
+    "learning_disabled": "id owner_id capability",
+    "learning_invalidations": "observation_id event_time supersedes",
+    "learning_overrides": "owner_id capability",
+    "learning_resets": "owner_id capability",
+    "learning_rules": "owner_id capability rule",
+    "learning_runs": "id owner_id capability fingerprint",
+    "learning_state": "owner_id capability",
+    "meal_cook_records": "id created_at",
+    "meal_cook_reviews": "id",
+    "meal_cook_scopes": "scope_id",
+    "meal_dishes": "id factor",
+    "meals": "id name multiplier",
+    "measurement_evidence": "id",
+    "measurement_preferences": "state basis unit",
+    "observations": "id operation_id",
+    "operations": "operation_id payload_hash",
+    "owned_job_grants": "operation_id owner_kind owner_id task extends",
+    "owned_jobs": (
+        "id owner_kind owner_id input_digest task state problem detail claim_token remote_id requested "
+        "provider_status execution"),
+    "personal_display_preferences": "mode",
+    "platform_version": "version",
+    "prompt_exchanges": "id state prompt_version prompt_sha256 draft_format created_at updated_at",
+    "purchase_defaults": "unit state basis size",
+    "recipe_diagram_layouts": "rows widths",
+    "recipe_view_overrides": "format",
+    "recipe_view_preferences": "format",
+    "recipes": "id",
+    "revisions": "id created_at reason",
+    "sessions": "token_hash",
+    "source_blobs": "digest compressed",
+    "stock_balances": "unit state basis value",
+    "stock_changes": "id unit state basis mode action before_value after_value created_at reason",
+    "stock_settings": "scope mode",
+    "training_consents": "id manifest_id case_id state case_digest reason decided_at",
+    "training_exports": "id created_at manifest_id dataset_version file_sha256 cases",
+    "users": "id username password_hash",
+}
+
+# IDs of rows that belong to a food. Any column in FOOD_ID can hold them too.
+INDIRECT = {
+    "food_relations": {"food_relations.id"},
+    "stock_changes": {"stock_changes.id", "stock_changes.reverses_id", "meal_cook_scopes.credit_change_id"},
+    "measurement_evidence": {
+        "measurement_evidence.id", "learning_invalidations.observation_id", "learning_invalidations.supersedes"},
+}
+
+
+def named(columns):
+    """The same lists as `table.column` names."""
+    return [f"{table}.{column}" for table, names in columns.items() for column in names.split()]
