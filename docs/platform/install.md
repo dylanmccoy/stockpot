@@ -53,7 +53,7 @@ uv run python -m platform_app.worker
   the worker process itself.
 - Each new import queues one source-selection check. The result is a comparison only.
 - `STOCKPOT_PLATFORM_INFERENCE_MODEL_POLICY` is `default` (primary model) or `auto`
-  (lets the queue substitute). Exact model selection is not offered.
+  (lets the queue substitute). Only an evaluation run can name an exact model.
 - `STOCKPOT_PLATFORM_INFERENCE_VERIFICATION` is `always` (default), `uncertain` (only incomplete
   or conflicting drafts) or `disabled`. Set it for the API and the worker. If verification is
   turned off, requests already queued stay queued. Cancel them first.

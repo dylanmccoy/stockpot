@@ -1,6 +1,6 @@
 # One place to open a cooking plan
 
-Status: in review · Candidate 2 of the 2026-12-23 architecture review · Scope `backend/platform_app/`
+Status: done 2026-12-23 (#286) · Candidate 2 of the 2026-12-23 architecture review · Scope `backend/platform_app/`
 
 Reading, previewing and saving a [cooking plan](../../CONTEXT.md), making a grocery list from it
 and starting a cook review each loaded the plan and checked it by hand, and the copies had

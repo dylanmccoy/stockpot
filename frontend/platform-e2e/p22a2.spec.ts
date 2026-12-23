@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 /** Saves a recipe holding the given ingredient line for the signed-in cook, and opens it. */
 async function openRecipe(page: Page, line: string) {
@@ -29,6 +30,7 @@ async function reopen(page: Page) {
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).click();
   await page.getByRole("button", { name: "P22A2 soup" }).click();
+  await recipeLoaded(page);
 }
 
 /** The POSTs the browser sends to the comparison routes. */

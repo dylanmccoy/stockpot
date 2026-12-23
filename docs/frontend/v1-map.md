@@ -8,7 +8,7 @@ Stack and commands are in the root `AGENTS.md`. Imports follow
 
 ## Read only what the ticket cites
 
-`docs/frontend/spec.md` is ~930 lines. Read the sections the ticket's **Spec:**
+`docs/frontend/spec.md` is long. Read the sections the ticket's **Spec:**
 field names, nothing else. §5 there is a **non-normative mirror** of
 `.scratch/backend-v1/spec.md` §5 — use it; only open the backend spec when a
 ticket says to or when re-diffing `types.ts`.
@@ -39,8 +39,6 @@ cited section.
 | Inventory | 10.9 | `pages/Inventory.tsx` | `pages/Inventory.test.tsx` |
 | API mirror per resource | 5 "<resource>" | `api/<resource>.ts` | `api/client.test.ts` |
 | Definition of done | 12 | — | — |
-
-Delivery phases: `docs/frontend/plan.md` (0–8).
 
 ## File map (`frontend/src/`)
 

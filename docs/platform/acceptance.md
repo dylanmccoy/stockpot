@@ -2,8 +2,8 @@
 
 **Approved by Dylan on 2026-12-20** · Baseline `f55162f` · [Roadmap](tickets/README.md) · [Shared criteria](#shared-criteria) · [Ready review](#ready-review) · [Decisions and follow-ups](followups.md)
 
-48 planned tickets without a PR, six deferred tickets and E02A1 for the fixes to #194.
-[P22A1a](tickets/P22A1a.md#acceptance), [E03A1](tickets/E03A1.md#acceptance) and [E04A1](tickets/E04A1.md#acceptance) already have PRs. They keep their original acceptance items and gain 30 numbered criteria for the fixes that batches 2, 6 and 7 assign to them. These are not in the totals below.
+At approval: 48 planned tickets without a PR, six deferred tickets and E02A1 for the fixes to #194.
+[P22A1a](tickets/P22A1a.md#acceptance), [E03A1](tickets/E03A1.md#acceptance) and [E04A1](tickets/E04A1.md#acceptance) already had PRs. They kept their original acceptance items and gained 30 numbered criteria for the fixes that batches 2, 6 and 7 assigned to them. These are not in the totals below.
 The [roadmap](tickets/README.md) tracks dependencies. Approval leaves ticket status, prerequisites and deferred triggers unchanged.
 
 Dylan approved all 16 batches together, covering 1,554 criteria across 55 tickets and 34 shared rules. The [decision record](followups.md#decisions) gives the rationale and the [gap register](followups.md#bugs-and-gaps) assigns each reported limitation.
@@ -99,7 +99,7 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 
 1. Follow the [criteria and Ready check](implementation.md#criteria-and-ready-check). A fresh reviewer compares the approved behavior with shipped prerequisites and [assigned follow-ups](followups.md). Escalate contradictions to Dylan before coding.
 2. Add test names and paths, applicable API fields and failures, inherited limits and the owning schema module for persisted state. Existing file pointers and focused commands remain planning guidance.
-3. Record the reviewed `main` revision in the ticket branch's criteria commit before implementation. Keep all approved IDs and wording unless Dylan approves an [amendment](implementation.md#amend-a-criterion). The [roadmap](tickets/README.md#available-at-the-merge-snapshot) covers work already in progress.
+3. Record the reviewed `main` revision in the ticket branch's criteria commit before implementation. Keep all approved IDs and wording unless Dylan approves an [amendment](implementation.md#amend-a-criterion).
 4. Use the [fixture rules](testing.md#fixture-rules) and [evidence guide](testing.md#finish-the-ticket). Cover authenticated writes through the real app, races on separate connections and controlled providers. Use signed-in browser journeys and component tests for changed screens. Visually inspect diagrams, sticky layouts and print. Record each result against its ID, including limitations and the original outcome of retries.
 
 ## Batch 1
@@ -168,8 +168,8 @@ Keep results with the ticket so one passing feature cannot stand in for another.
 
 **Conversion and images** · Approved
 
-- **E03A1** blocks invented allocations. Accept exact conversions and reviewed source wording tied to the correct occurrence. Verify [E03A1-G1](followups.md#bugs-and-gaps) before dependent conversions.
-- **E03A2** owns [correction transfer](tickets/E03A2.md#carry-corrections-to-the-latest-revision) in the shared review. Preserve the old review and bind a new draft to the latest revision on request. Resolve changed or missing references before approval. Use a controlled preview for [relink warnings](tickets/E03A2.md#prompt-link-warnings) until E04A1 lands.
+- **E03A1** blocks invented allocations. Accept exact conversions and reviewed source wording tied to the correct occurrence.
+- **E03A2** owns [correction transfer](tickets/E03A2.md#carry-corrections-to-the-latest-revision) in the shared review. Preserve the old review and bind a new draft to the latest revision on request. Resolve changed or missing references before approval.
 - **E03B1** separates shared image bytes from individual transcripts. E03B2 requires a capable local destination and individual decisions on disputed readings.
 
 - [E03A2 — Exchange engineering prompts manually](tickets/E03A2.md#acceptance)

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures";
+import { recipeLoaded } from "./loaded";
 
 const lasagna = {
   title: "Lasagna",
@@ -200,6 +201,7 @@ test.describe("on a touch phone", () => {
     await page.reload();
     await button(page, "Load library").tap();
     await button(page, "Lasagna").tap();
+    await recipeLoaded(page);
     await page.getByRole("button", { name: "Edit recipe" }).tap();
     await button(page, "Promote a group").tap();
     await page.getByLabel("Ingredients: Sauce").tap();
@@ -216,6 +218,7 @@ test.describe("on a touch phone", () => {
     await expect(
       page.getByRole("region", { name: "Outputs and linked recipes" }),
     ).toContainText("400 g of Sauce");
+    await recipeLoaded(page);
 
     await page.getByRole("button", { name: "Edit recipe" }).tap();
     await page.getByLabel("Title", { exact: true }).fill("Private draft");

@@ -5,14 +5,8 @@ models, pure services, infrastructure, HTTP behavior, transaction semantics, and
 acceptance tests. When another planning document disagrees with this file,
 **this file wins for v1 behavior**.
 
-Related documents:
-
-- [`plan.md`](plan.md) — delivery order and status.
-- [`phases/`](phases/) — execution checklists that link back here.
-- [`issues.md`](issues.md) — unresolved decisions that must update this file
-  before their owning phase is implemented.
-- [`decisions.md`](decisions.md) — historical rationale.
-- [`features.md`](features.md) — deferred work and upgrade paths.
+The delivery plan, phase tickets and decision log are in git history: `git show 647fc5a:<path>`, for
+example `.scratch/backend-v1/plan.md` or `docs/decisions.md`.
 
 ## Mechanical defaults
 
@@ -1567,7 +1561,7 @@ Fixtures: `user` (registers a default user), `auth_client` (**new default**,
 ### Locked contract oracles (R-7)
 
 These cases are authored and accepted independently before their owning
-production pass under `plan.md` §Independent contract-test gate. They are
+production pass under the contract-test gate. They are
 black-box contracts, not implementation sketches. The implementation pass may
 add cases but may not alter these expected values.
 
