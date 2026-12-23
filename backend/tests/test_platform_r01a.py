@@ -309,7 +309,7 @@ def test_import_saves_while_supervision_is_stopped(installation, queue, app, cli
     installation.start()
     assert installation.stop() == "stopped"
     draft = capture(client, auth)
-    assert check(client, auth, draft)["stage"]["state"] == "pending"
+    assert check(client, auth, draft)["stage"]["state"] == "queued"
     assert approve(client, auth, draft)["state"] == "approved"
     assert installation.gone()
     assert queue.requests == []

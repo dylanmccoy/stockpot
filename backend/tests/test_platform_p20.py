@@ -76,7 +76,7 @@ def drain(worker, clock, ticks=1, step=120):
 
 def test_completes_against_original_broker_contract(client, auth, queue, clock, worker):
     draft = capture(client, auth)
-    assert check(client, auth, draft)["stage"]["state"] == "pending"
+    assert check(client, auth, draft)["stage"]["state"] == "queued"
     assert queue.requests == []
 
     drain(worker, clock)
@@ -109,11 +109,11 @@ def rows(app, sql, **params):
 
 
 def ask(client, auth, draft, after, key="again"):
-    return client.post(f"/api/imports/{draft['id']}/check", headers=auth, json={"operation_id": key, "after": after})
+    return client.post(f"/api/imports/{draft['id']}/check", headers=auth, json={"operation_id": key, "job_id": after})
 
 
-def cancel(client, auth, draft, stage_id):
-    return client.post(f"/api/imports/{draft['id']}/check/cancel", headers=auth, json={"stage_id": stage_id})
+def cancel(client, auth, draft, job_id):
+    return client.post(f"/api/imports/{draft['id']}/check/cancel", headers=auth, json={"job_id": job_id})
 
 
 def test_intent_is_committed_before_submit_and_job_id_after(app, client, auth, queue, clock, worker):
@@ -121,7 +121,7 @@ def test_intent_is_committed_before_submit_and_job_id_after(app, client, auth, q
     seen = []
     queue.on_submit = lambda job: seen.append(rows(app, "SELECT state, external_id, client_key FROM import_stages")[0])
     drain(worker, clock)
-    assert seen == [{"state": "running", "external_id": None, "client_key": queue.submissions[0]["idempotency_key"]}]
+    assert seen == [{"state": "sending", "external_id": None, "client_key": queue.submissions[0]["idempotency_key"]}]
     assert rows(app, "SELECT state, external_id FROM import_stages") == [{"state": "submitted", "external_id": "job-1"}]
 
 
@@ -143,7 +143,7 @@ def test_unknown_task_is_skipped(app, client, auth, queue, clock, worker):
         connection.execute(text("UPDATE import_stages SET task = 'retired-task'"))
     drain(worker, clock)
     stage = stage_of(client, auth, draft)
-    assert (stage["state"], stage["problem"]) == ("skipped", "unknown_task")
+    assert (stage["state"], stage["problem"]) == ("failed", "unknown_task")
     assert queue.requests == []
 
 
@@ -163,7 +163,7 @@ def test_retry_after_uncertain_reuses_client_key(client, auth, queue, clock, wor
     drain(worker, clock)
     queue.lose_acknowledgement = False
     first = stage_of(client, auth, draft)
-    assert ask(client, auth, draft, first["id"]).status_code == 200
+    assert ask(client, auth, draft, first["job_id"]).status_code == 200
     drain(worker, clock)
     retried = stage_of(client, auth, draft)
     assert (retried["attempt"], retried["state"], retried["external_id"]) == (1, "submitted", "job-1")
@@ -176,7 +176,7 @@ def test_retry_keeps_earlier_attempts(client, auth, queue, clock, worker):
     queue.job().update(status="failed", error="boom")
     drain(worker, clock)
     first = stage_of(client, auth, draft)
-    assert ask(client, auth, draft, first["id"]).status_code == 200
+    assert ask(client, auth, draft, first["job_id"]).status_code == 200
     drain(worker, clock)
     view = check(client, auth, draft)
     assert [(a["attempt"], a["state"]) for a in view["attempts"]] == [(2, "submitted"), (1, "failed")]
@@ -188,7 +188,7 @@ def test_unreachable_queue_waits_then_submits(client, auth, queue, clock, app):
     down = Worker(app.state.engine, Provider("http://127.0.0.1:1", timeout=0.2), clock=clock)
     drain(down, clock, 3)
     stage = stage_of(client, auth, draft)
-    assert (stage["state"], stage["problem"]) == ("waiting", "queue_unreachable")
+    assert (stage["state"], stage["problem"]) == ("queued", "queue_unreachable")
     drain(Worker(app.state.engine, Provider(queue.url), clock=clock), clock)
     assert stage_of(client, auth, draft)["state"] == "submitted"
     assert len(queue.submissions) == 1
@@ -266,7 +266,7 @@ def test_provider_failure_is_visible(client, auth, queue, clock, worker):
     queue.job().update(status="failed", error="out of memory")
     drain(worker, clock)
     stage = stage_of(client, auth, draft)
-    assert (stage["state"], stage["problem"], stage["detail"]) == ("failed", "provider_failed", "out of memory")
+    assert (stage["state"], stage["problem"], stage["reason"]) == ("failed", "provider_failed", "out of memory")
 
 
 def test_restart_between_each_step(tmp_path, queue, clock):
@@ -311,7 +311,7 @@ def test_crash_while_sending_is_uncertain(client, auth, app, queue, clock, worke
         patch.setattr(queue_client, "submit", die)
         with pytest.raises(Died):
             drain(worker, clock)
-    assert stage_of(client, auth, draft)["state"] == "running"
+    assert stage_of(client, auth, draft)["state"] == "sending"
     drain(Worker(app.state.engine, Provider(queue.url), clock=clock), clock, step=600)
     stage = stage_of(client, auth, draft)
     assert (stage["state"], stage["problem"]) == ("needs_attention", "uncertain_submission")
@@ -385,7 +385,7 @@ def test_edits_stay_responsive_while_queue_call_blocks(client, auth, queue, cloc
                                  json={"operation_id": "cook-" + step, "review_id": reviewed.json()["id"]})
             assert cooked.status_code == 201, cooked.text
             assert time.monotonic() - started < 2 and not blocked.done()
-            assert stage_of(client, auth, draft)["id"]
+            assert stage_of(client, auth, draft)["job_id"]
             queue.gate.set()
             blocked.result(5)
 
@@ -425,9 +425,9 @@ def test_approve_while_waiting(client, auth, queue, clock, worker):
 
 def test_cancel_before_submit(client, auth, queue, clock, worker):
     draft = capture(client, auth)
-    stage_id = stage_of(client, auth, draft)["id"]
-    assert cancel(client, auth, draft, stage_id).json()["stage"]["state"] == "cancelled"
-    assert cancel(client, auth, draft, stage_id).status_code == 200
+    job_id = stage_of(client, auth, draft)["job_id"]
+    assert cancel(client, auth, draft, job_id).json()["stage"]["state"] == "cancelled"
+    assert cancel(client, auth, draft, job_id).status_code == 200
     drain(worker, clock, 3)
     assert queue.requests == []
 
@@ -435,10 +435,10 @@ def test_cancel_before_submit(client, auth, queue, clock, worker):
 def test_cancel_queued_job(client, auth, queue, clock, worker):
     draft = capture(client, auth)
     drain(worker, clock)
-    cancel(client, auth, draft, stage_of(client, auth, draft)["id"])
-    assert stage_of(client, auth, draft)["remote_cancel"] == "requested"
+    cancel(client, auth, draft, stage_of(client, auth, draft)["job_id"])
+    assert stage_of(client, auth, draft)["cancelling"] is True
     drain(worker, clock, 3)
-    assert stage_of(client, auth, draft)["remote_cancel"] == "confirmed"
+    assert stage_of(client, auth, draft)["problem"] == "remote_cancelled"
     assert queue.requests[-1] == ("DELETE", "/queue/jobs/job-1")
     assert [m for m, _ in queue.requests].count("DELETE") == 1
 
@@ -447,22 +447,22 @@ def test_cancel_running_job_is_unconfirmed(client, auth, queue, clock, worker):
     draft = capture(client, auth)
     drain(worker, clock)
     queue.job()["status"] = "running"
-    cancel(client, auth, draft, stage_of(client, auth, draft)["id"])
+    cancel(client, auth, draft, stage_of(client, auth, draft)["job_id"])
     drain(worker, clock)
     queue.complete(ANSWER)
     drain(worker, clock, 3)
     stage = stage_of(client, auth, draft)
-    assert (stage["state"], stage["remote_cancel"], stage["result"]) == ("cancelled", "unconfirmed", None)
+    assert (stage["state"], stage["problem"], stage["result"]) == ("cancelled", "remote_unconfirmed", None)
 
 
 def test_cancel_retries_until_queue_reachable(app, client, auth, queue, clock, worker):
     draft = capture(client, auth)
     drain(worker, clock)
-    cancel(client, auth, draft, stage_of(client, auth, draft)["id"])
+    cancel(client, auth, draft, stage_of(client, auth, draft)["job_id"])
     drain(Worker(app.state.engine, Provider("http://127.0.0.1:1", timeout=0.2), clock=clock), clock, 3)
-    assert stage_of(client, auth, draft)["remote_cancel"] == "requested"
+    assert stage_of(client, auth, draft)["cancelling"] is True
     drain(worker, clock)
-    assert stage_of(client, auth, draft)["remote_cancel"] == "confirmed"
+    assert stage_of(client, auth, draft)["problem"] == "remote_cancelled"
 
 
 def test_cancel_while_submit_in_flight(client, auth, queue, clock, worker):
@@ -472,11 +472,11 @@ def test_cancel_while_submit_in_flight(client, auth, queue, clock, worker):
         clock.advance(120)
         sending = pool.submit(worker.tick)
         assert queue.entered.wait(5)
-        cancel(client, auth, draft, stage_of(client, auth, draft)["id"])
+        cancel(client, auth, draft, stage_of(client, auth, draft)["job_id"])
         queue.gate.set()
         sending.result(5)
     stage = stage_of(client, auth, draft)
-    assert (stage["state"], stage["external_id"], stage["remote_cancel"]) == ("cancelled", "job-1", "requested")
+    assert (stage["state"], stage["external_id"], stage["cancelling"]) == ("cancelled", "job-1", True)
     drain(worker, clock)
     assert queue.job()["status"] == "cancelled"
 
@@ -488,7 +488,7 @@ def test_reject_cancels(client, auth, queue, clock, worker):
                            json={"operation_id": "no", "revision": draft["revision"]})
     assert rejected.status_code == 200
     assert stage_of(client, auth, draft)["state"] == "cancelled"
-    assert ask(client, auth, draft, stage_of(client, auth, draft)["id"]).status_code == 409
+    assert ask(client, auth, draft, stage_of(client, auth, draft)["job_id"]).status_code == 409
     drain(worker, clock, 3)
     assert queue.job()["status"] == "cancelled"
 
@@ -523,7 +523,7 @@ def test_without_provider_draft_is_ready_and_nothing_is_sent(tmp_path, queue):
     app = create_app(tmp_path / "off.sqlite", "fixture-code", inference=Provider(queue.url))
     with TestClient(app) as client:
         assert check(client, auth, draft)["stage"] is None
-        assert ask(client, auth, draft, None).json()["stage"]["state"] == "pending"
+        assert ask(client, auth, draft, None).json()["stage"]["state"] == "queued"
     app.state.engine.dispose()
     assert queue.requests == []
 
@@ -631,7 +631,7 @@ def test_oversized_source_is_skipped(client, auth, queue, clock, worker):
     draft = capture(client, auth, body=body)
     drain(worker, clock)
     stage = stage_of(client, auth, draft)
-    assert (stage["state"], stage["problem"]) == ("skipped", "not_sendable")
+    assert (stage["state"], stage["problem"]) == ("failed", "not_sendable")
     assert queue.requests == []
 
 
@@ -646,26 +646,26 @@ def test_oversized_response_is_rejected(client, auth, queue, clock, worker):
 
 def test_requires_sign_in_and_household(client, auth):
     draft = capture(client, auth)
-    stage_id = stage_of(client, auth, draft)["id"]
+    job_id = stage_of(client, auth, draft)["job_id"]
     path = f"/api/imports/{draft['id']}/check"
     assert client.get(path).status_code == 401
-    assert client.post(path, json={"operation_id": "x", "after": None}).status_code == 401
-    assert client.post(path + "/cancel", json={"stage_id": stage_id}).status_code == 401
+    assert client.post(path, json={"operation_id": "x", "job_id": None}).status_code == 401
+    assert client.post(path + "/cancel", json={"job_id": job_id}).status_code == 401
     other = register(client, "other")
     assert client.get(path, headers=other).status_code == 404
-    assert ask(client, other, draft, stage_id).status_code == 404
-    assert cancel(client, other, draft, stage_id).status_code == 404
-    assert stage_of(client, auth, draft)["state"] == "pending"
+    assert ask(client, other, draft, job_id).status_code == 404
+    assert cancel(client, other, draft, job_id).status_code == 404
+    assert stage_of(client, auth, draft)["state"] == "queued"
 
 
 def test_observations_recorded_once(app, client, auth, queue, clock, worker):
     draft = capture(client, auth)
     capture(client, auth)
-    stage_id = stage_of(client, auth, draft)["id"]
-    cancel(client, auth, draft, stage_id)
-    cancel(client, auth, draft, stage_id)
-    ask(client, auth, draft, stage_id)
-    ask(client, auth, draft, stage_id)
+    job_id = stage_of(client, auth, draft)["job_id"]
+    cancel(client, auth, draft, job_id)
+    cancel(client, auth, draft, job_id)
+    ask(client, auth, draft, job_id)
+    ask(client, auth, draft, job_id)
     drain(worker, clock)
     queue.complete(ANSWER)
     drain(worker, clock, 3)
@@ -681,17 +681,17 @@ def test_observations_recorded_once(app, client, auth, queue, clock, worker):
 
 def test_request_is_idempotent_and_checks_what_was_seen(client, auth, queue, clock, worker):
     draft = capture(client, auth)
-    first = stage_of(client, auth, draft)["id"]
+    first = stage_of(client, auth, draft)["job_id"]
     assert ask(client, auth, draft, first).status_code == 409  # still running
     cancel(client, auth, draft, first)
     assert ask(client, auth, draft, None, "stale").status_code == 409
     second = ask(client, auth, draft, first).json()["stage"]
-    assert ask(client, auth, draft, first).json()["stage"]["id"] == second["id"]
-    assert ask(client, auth, draft, second["id"]).status_code == 409  # same key, different input
+    assert ask(client, auth, draft, first).json()["stage"]["job_id"] == second["job_id"]
+    assert ask(client, auth, draft, second["job_id"]).status_code == 409  # same key, different input
     assert len(check(client, auth, draft)["attempts"]) == 2
     another = capture(client, auth, key="other", body=PAGE + b"<p>x</p>")
     assert ask(client, auth, another, None).status_code == 409  # key reused for another import
-    assert ask(client, auth, draft, second["id"], "internal:x").status_code == 422
+    assert ask(client, auth, draft, second["job_id"], "internal:x").status_code == 422
 
 
 def test_draft_without_a_provider_gets_no_stage_after_restart_or_restore(tmp_path, queue):
@@ -765,7 +765,7 @@ def test_heartbeat_visible_to_api(tmp_path, client, auth, app, queue):
     try:
         assert queue.entered.wait(5)
         view = check(client, auth, draft)
-        assert (view["worker"], view["stage"]["state"]) == ({"alive": True}, "running")
+        assert (view["worker"], view["stage"]["state"]) == ({"alive": True}, "sending")
     finally:
         stop.set()  # The loop ends after the tick that is still sending.
         queue.gate.set()
@@ -828,7 +828,7 @@ def test_candidate_import_gets_a_check(client, auth, queue):
     chosen = client.post(f"/api/imports/{draft['id']}/candidate", headers=auth,
                          json={"operation_id": "choose", "revision": draft["revision"], "index": 1})
     assert chosen.status_code == 200, chosen.text
-    assert stage_of(client, auth, chosen.json())["state"] == "pending"
+    assert stage_of(client, auth, chosen.json())["state"] == "queued"
 
 
 def test_cancel_of_a_finished_job_is_confirmed(client, auth, queue, clock, worker):
@@ -836,9 +836,9 @@ def test_cancel_of_a_finished_job_is_confirmed(client, auth, queue, clock, worke
     draft = capture(client, auth)
     drain(worker, clock)
     queue.complete(ANSWER)
-    cancel(client, auth, draft, stage_of(client, auth, draft)["id"])
+    cancel(client, auth, draft, stage_of(client, auth, draft)["job_id"])
     drain(worker, clock)
-    assert stage_of(client, auth, draft)["remote_cancel"] == "confirmed"
+    assert stage_of(client, auth, draft)["problem"] == "remote_cancelled"
 
 
 def test_submitted_stage_survives_restore_and_completes(tmp_path, app, client, auth, queue, clock, worker):

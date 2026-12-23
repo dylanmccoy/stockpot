@@ -312,7 +312,7 @@ def test_import_tasks_complete_beside_owner_jobs(bench, queue):
     assert (view["stage"]["state"], view["notes"]) == ("complete", None)
     assert view["stage"]["result"]["recipes"][0]["title"]["text"] == "Soup"
     asked = bench.alice.post(f"/api/imports/{draft['id']}/check",
-                             json={"operation_id": "notes", "after": None, "task": "supplemental-notes"})
+                             json={"operation_id": "notes", "job_id": None, "task": "supplemental-notes"})
     assert asked.status_code == 200, asked.text
     second = bench.start("o2")
     bench.drain(worker, 4)

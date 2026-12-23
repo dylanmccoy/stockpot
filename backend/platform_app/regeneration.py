@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException
 from pydantic import Field
 
-from platform_app import cards, import_decisions, operations, refresh, stages
+from platform_app import cards, import_decisions, operations, owned_jobs, refresh, stages
 from platform_app.database import one, read_transaction
 from platform_app.imports import (add_import, extract_document, normalized_candidate, now, read_import,
                                   source_bytes)
@@ -70,7 +70,7 @@ def _queued_block(connection, actor, imported, provider, task, previous, planned
         return import_decisions.CARD_HIDDEN
     if previous is None:
         return "There is no earlier run to regenerate."
-    if previous["state"] in stages.ACTIVE:
+    if previous["state"] in owned_jobs.RUNNING:
         return "A check is already running."
     reason = stages.limit_reason(connection, {**planned, "household_id": actor["household_id"], "task": task})
     return f"Inference limit reached: {reason}." if reason else None
@@ -178,7 +178,7 @@ def _record(connection, actor, operation_id, import_id, revision, outcome):
 def _propose(connection, actor, payload, context, document, evidence):
     imported, recipe = context["imported"], context["recipe"]
     import_id = imported["id"]
-    response = {"import_id": import_id, "stage": EXTRACTION, "outcome": "no_change", "run_id": None,
+    response = {"import_id": import_id, "stage": EXTRACTION, "outcome": "no_change", "run_id": None, "job_id": None,
                 "proposal_import_id": None}
     if not refresh.upstream_changed(imported["original_document"], document):
         _record(connection, actor, payload.operation_id, import_id, imported["revision"], "no_change")
@@ -218,10 +218,10 @@ def submit(engine, actor, import_id, payload, provider):
         _require_current(view, payload)
         if prepared:
             return _propose(connection, actor, payload, context, *prepared)
-        run_id = stages.queue_check(
+        job_id = stages.queue_check(
             connection, actor, import_id, provider, request_key="internal:regenerate:" + payload.operation_id,
             choice="deliberate", previous=context["previous"], task=payload.stage, planned=context["planned"])
-        return {"import_id": import_id, "stage": payload.stage, "outcome": "queued", "run_id": run_id,
+        return {"import_id": import_id, "stage": payload.stage, "outcome": "queued", "run_id": None, "job_id": job_id,
                 "proposal_import_id": None}
 
     result = operations.run(engine, actor, payload.operation_id, "regenerate", request, mutate,

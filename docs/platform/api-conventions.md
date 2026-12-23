@@ -132,7 +132,6 @@ Revisit the version rule before anything outside this repository calls the API.
 | Where | Now | Rule |
 | --- | --- | --- |
 | Refusals other than stale edits | No `code`, and many send `detail` as plain text | [Errors](#errors) |
-| Import task checks | A stale edit returns no current job | [Stale edits](#stale-edits) |
 | Import routes | `revision` holds an import draft ID | [Stale edits](#stale-edits) |
 | Stock changes and package counts | `expected_version`, `expected_default_version` | [Stale edits](#stale-edits) |
 | Stock settings, permanent removal, import regeneration | `preview_token`, `confirmation`, `input_digest` | [Stale edits](#stale-edits) |
@@ -151,5 +150,4 @@ Revisit the version rule before anything outside this repository calls the API.
 | `/recipes/{id}/cook-plan/preview` | Accepts an archived recipe, which the save refuses | [Previews](#previews) |
 | Permanent removal | Previewed by `GET /recipes/{id}/dependencies` | [Previews](#previews) |
 | `/stock/settings/preview` | Requires `operation_id` | [Previews](#previews) |
-| Import task checks | Own `state` values, no `done`, `detail` for `reason`, `remote_cancel` for `cancelling` and `stage_id` for `job_id` | [Background jobs](#background-jobs) |
 | Stock settings preview and learning removal | Counts called `balances` and `deleted` | [Times and quantities](#times-and-quantities) |
