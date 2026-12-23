@@ -8,7 +8,7 @@ import pytest
 from platform_app import view_preferences
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.main import create_app
-from tests.platform_fixtures import purge_preview, race_writes
+from tests.platform_fixtures import purge_preview, race_writes, whole
 from tests.test_platform_e02a1 import register
 from tests.test_platform_e02a3 import snapshot
 
@@ -62,7 +62,7 @@ class Reader:
 
     def revise(self, recipe, operation, document):
         response = self.client.put("/api/recipes/" + recipe["id"], headers=self.headers, json={
-            "operation_id": operation, "base_revision": recipe["revision_id"], "document": document})
+            "operation_id": operation, "base_revision": recipe["revision_id"], "document": whole(document)})
         assert response.status_code == 200, response.text
         return {**response.json(), "lines": recipe["lines"]}
 

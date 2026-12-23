@@ -291,7 +291,7 @@ test("surviving placements stay when an action is removed or a revision restored
     data: {
       operation_id: "add",
       base_revision: recipe.revision_id,
-      document: pancakes(lines),
+      document: { ...recipe.document, ...pancakes(lines) },
     },
   });
   expect(added.status()).toBe(200);

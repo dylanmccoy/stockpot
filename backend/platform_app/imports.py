@@ -16,7 +16,8 @@ from platform_app.lists import capped
 from platform_app import components as component_links, operations
 from platform_app.observations import Observation, record
 from platform_app.stages import queue_new_import, stop_import
-from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, uid, write_recipe
+from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, execute, normalize,
+    promote_group_labels, uid, write_recipe)
 from platform_app.stale import stale_edit
 
 MATCH_LIMIT = 20
@@ -36,7 +37,7 @@ class Candidate(Review):
 
 
 class Correction(Review):
-    document: Document
+    document: WholeDocument
 
 
 def now():

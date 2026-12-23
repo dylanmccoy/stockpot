@@ -406,3 +406,16 @@ def test_meals_survive_restart_and_staged_restore(tmp_path):
         client = after.login()
         assert view(client, saved["id"]) == seen
         assert len(client.get("/api/meals").json()["meals"]) == 1
+
+
+def test_a_replacement_names_every_field(platform):
+    client = platform.register()
+    saved = meal(client, dinner(client)[0])
+    body = {"operation_id": "partial", **body_of(saved)}
+    partial = [{name: value for name, value in body.items() if name != left_out} for left_out in body]
+    for left_out in ("id", "included", "factor", "selections"):
+        dishes = [{name: value for name, value in dish.items() if name != left_out} for dish in saved["dishes"]]
+        partial.append({**body, "dishes": dishes})
+    for sent in partial:
+        assert client.put(f"/api/meals/{saved['id']}", json=sent).status_code == 422, sent
+    assert put(client, saved, "whole").status_code == 200

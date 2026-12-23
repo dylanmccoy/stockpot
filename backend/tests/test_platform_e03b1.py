@@ -743,7 +743,7 @@ def test_reading_matches_saved_recipe(platform, text, unused):
     recipe = alice.get(f"/api/recipes/{done['recipe_id']}").json()
     assert recipe["document"]["title"] == "Pancakes" and recipe["source_image_id"] == source["id"]
     assert {field: [line["text"] for line in recipe["document"][field]] for field in lines} == lines
-    assert "engineering" not in recipe["document"]
+    assert recipe["document"]["engineering"] is None
 
 
 def test_overlong_title_is_listed_as_unused(platform):

@@ -6,7 +6,7 @@ from platform_app import components
 from platform_app import history as lifecycle
 from platform_app.database import read_transaction
 from platform_app.ingredient_parser import interpret
-from platform_app.recipes import Save, StrictModel, execute, read_recipe, save_recipe
+from platform_app.recipes import Replace, Save, StrictModel, execute, read_recipe, save_recipe
 
 
 class IngredientPreview(StrictModel):
@@ -49,7 +49,7 @@ def install(app, authenticate, engine):
         return save_recipe(engine, actor, payload)
 
     @app.put("/api/recipes/{recipe_id}")
-    def edit_recipe(recipe_id: str, payload: Save, actor=Depends(authenticate)):
+    def edit_recipe(recipe_id: str, payload: Replace, actor=Depends(authenticate)):
         return save_recipe(engine, actor, payload, recipe_id)
 
     @app.get("/api/recipes/{recipe_id}/history")

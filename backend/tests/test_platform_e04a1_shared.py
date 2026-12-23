@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from platform_app.main import create_app
+from tests.platform_fixtures import whole
 from tests.test_platform_e04a1 import (chain, create, edit, interchange_edit, lifecycle, made,
                                        observations, review, sauce, url, use)
 from tests.test_platform_p01 import app, client, register, save
@@ -354,8 +355,7 @@ def test_interchange_edit_refusals_match_the_save(client, app):
     assert stored(app) == before
 
 
-def test_documents_saved_without_links_reopen_as_they_were(client, app):
-    """Saving and reopening adds no `outputs` or `components` key to a document that never had one."""
+def test_saved_documents_name_every_field_and_reopen_as_they_were(client, app):
     auth = register(client)
     pancakes = create(client, auth, "pancakes", {"title": "Pancakes", "steps": [{"text": "Fry."}]})
     edit(client, auth, pancakes, "thinner", {**pancakes["document"], "title": "Pancakes, thinner"})
@@ -366,14 +366,15 @@ def test_documents_saved_without_links_reopen_as_they_were(client, app):
             return connection.execute(text("SELECT id, document FROM revisions ORDER BY rowid")).fetchall()
 
     before = revisions()
-    assert len(before) == 3 and not any({"outputs", "components"} & set(json.loads(row.document)) for row in before)
+    every_field = set(whole({"title": ""}))
+    assert len(before) == 3 and all(set(json.loads(row.document)) == every_field for row in before)
     reopened = create_app(Path(app.state.engine.url.database), "fixture-code")
     with TestClient(reopened) as other:
         recipes = [other.get(url(summary), headers=auth).json()
                    for summary in other.get("/api/recipes", headers=auth).json()["recipes"]]
         assert sorted(r["document"]["title"] for r in recipes) == ["Pancakes, thinner", "Toast"]
         for number, recipe in enumerate(recipes):
-            assert not {"outputs", "components"} & set(recipe["document"])
+            assert set(recipe["document"]) == every_field
             unchanged = edit(other, auth, recipe, f"noop-{number}", recipe["document"])
             assert unchanged.json()["revision_id"] == recipe["revision_id"], unchanged.text
     reopened.state.engine.dispose()

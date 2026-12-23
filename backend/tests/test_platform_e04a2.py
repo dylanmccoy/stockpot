@@ -105,7 +105,7 @@ def test_preview_names_crossing_consumer(platform):
 
 def save_parent(client, parent, document, operation="edit"):
     return client.put("/api/recipes/" + parent["id"], json={
-        "operation_id": operation, "base_revision": parent["revision_id"], "document": document})
+        "operation_id": operation, "base_revision": parent["revision_id"], "document": fixtures.whole(document)})
 
 
 def test_repaired_preview_shows_child_and_handoff(platform):
