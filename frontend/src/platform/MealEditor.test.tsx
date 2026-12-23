@@ -1970,7 +1970,7 @@ test("a refresh of the totals that fails keeps the ones shown", async () => {
 });
 
 test.each(["before", "after"])(
-  "totals that failed %s the meal is opened to read draw no diagram",
+  "a refresh refused %s the meal is opened to read draws no diagram",
   async (order) => {
     totals = drawnDinner;
     const view = await openDinner();
