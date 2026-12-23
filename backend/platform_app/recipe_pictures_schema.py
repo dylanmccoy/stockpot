@@ -15,7 +15,7 @@ SCHEMA = Feature(ddl=(
         width INTEGER CHECK (width >= 1),
         height INTEGER CHECK (height >= 1),
         origin TEXT,
-        drawing TEXT CHECK (json_valid(drawing)),
+        drawing TEXT CHECK (json_valid(drawing) AND json_type(drawing) = 'object'),
         actor_id TEXT NOT NULL REFERENCES users(id),
         updated_at TEXT NOT NULL,
         FOREIGN KEY(household_id, digest) REFERENCES source_blobs(household_id, digest),

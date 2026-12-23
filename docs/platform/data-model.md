@@ -18,7 +18,7 @@ See the [owner map](../../backend/platform_app/AGENTS.md#schema-owners).
 Every saved reply stores an actor, operation ID, request hash, original response
 and the records it is about. [Six feature stores](../../.scratch/operation-receipts/spec.md)
 merged into `operations` after that baseline, so 45 of the 51 tables remain.
-The table below adds six later ones. The owner map covers the rest.
+The table below adds seven later ones. The owner map covers the rest.
 
 | Table | Named indexes | Feature owner | Persisted meaning |
 | --- | --- | --- | --- |
@@ -34,7 +34,7 @@ The table below adds six later ones. The owner map covers the rest.
 | `purge_authorizations` | — | `history.py` | Temporary revision deletion gate |
 | `source_blobs` | — | `imports.py` | Compressed bytes per household and uncompressed digest |
 | `import_sources` | — | `imports.py` | Origin, method, media, capture date and blob reference |
-| `recipe_pictures` | — | `recipe_pictures_schema.py` | A recipe’s one photo or chosen drawing, with its own version |
+| `recipe_pictures` | `recipe_pictures_blob` | `recipe_pictures_schema.py` | A recipe’s one photo or chosen drawing, with its own version |
 | `imports` | — | `imports.py` | Source, draft head, state and optional saved recipe |
 | `import_drafts` | — | `imports.py` | Immutable parented document and actor |
 | `import_runs` | — | `imports.py` | Versioned extraction evidence |

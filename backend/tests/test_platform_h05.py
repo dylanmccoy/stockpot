@@ -350,6 +350,20 @@ def test_a_repeated_upload_stores_one_picture(platform, monkeypatch):
     assert shown(alice, soup) == EMPTY and digests(platform) == []
 
 
+def test_a_key_belongs_to_one_recipe(platform):
+    alice = platform.register()
+    soup, stew = recipe(alice), recipe(alice, "stew")
+    drawn = done(draw(alice, soup))
+    before = rows(platform)
+    refused(draw(alice, stew), 409, "key_reused")
+    assert rows(platform) == before and shown(alice, stew) == EMPTY
+    done(clear(alice, soup, drawn["version"]))
+    other = done(draw(alice, stew, key="other"))
+    before = rows(platform)
+    refused(clear(alice, stew, drawn["version"]), 409, "key_reused")
+    assert rows(platform) == before and shown(alice, stew) == other
+
+
 def test_two_devices_send_one_upload(platform):
     alice = platform.register()
     phone, soup = platform.login(), recipe(alice)
@@ -645,9 +659,9 @@ def test_the_table_refuses_mixed_and_second_rows(platform):
             f"UPDATE recipe_pictures SET digest = NULL, drawing = '{words}', media_type = NULL {a_photo}",
             *(f"UPDATE recipe_pictures SET {name} = NULL {a_photo}" for name in ("digest", "media_type", "width", "height")),
             f"UPDATE recipe_pictures SET media_type = 'image/svg+xml' {a_photo}",
-            f"UPDATE recipe_pictures SET width = 0 {a_photo}",
+            *(f"UPDATE recipe_pictures SET {name} = 0 {a_photo}" for name in ("width", "height")),
             f"UPDATE recipe_pictures SET digest = 'unknown' {a_photo}",
-            f"UPDATE recipe_pictures SET drawing = 'soup' {a_drawing}",
+            *(f"UPDATE recipe_pictures SET drawing = '{words}' {a_drawing}" for words in ("soup", "null", "5", "[]")),
             f"UPDATE recipe_pictures SET origin = 'https://example.com/soup.jpg' {a_drawing}",
             "UPDATE recipe_pictures SET version = 0", "UPDATE recipe_pictures SET recipe_id = 'unknown'",
             "DELETE FROM source_blobs",
