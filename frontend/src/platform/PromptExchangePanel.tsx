@@ -6,20 +6,11 @@ import {
   removePrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
+import { REMOVED } from "./redactionText";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
-import "./PromptExchangePanel.css";
 
 /** The server's own size limit reports no path, so a larger paste is refused here. */
 const MAX_BYTES = 256_000;
-const REMOVED: Record<string, string> = {
-  email: "email address",
-  phone: "phone number",
-  secret_assignment: "password or key",
-  bearer_token: "access token",
-  credential_url: "password in a link",
-  secret_query: "key in a link",
-  private_key: "private key",
-};
 
 type Format = "yaml" | "json";
 type Preview = {
@@ -370,7 +361,7 @@ export function PromptExchangePanel({
               </p>
             )}
             <h4>Exact prompt</h4>
-            <pre className="prompt-text" tabIndex={0} aria-label="Exact prompt">
+            <pre className="exact-text" tabIndex={0} aria-label="Exact prompt">
               {preview.redacted_prompt}
             </pre>
             {released === null ? (

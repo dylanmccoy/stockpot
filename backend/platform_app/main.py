@@ -18,6 +18,7 @@ from platform_app import (
     conversion_routes,
     cook_routes,
     cook_sessions_routes,
+    evaluation_bundle,
     evaluation_runs,
     food_resolution,
     groceries,
@@ -144,6 +145,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     groceries.install(app, authenticate, engine)
     learning.install(app, authenticate, engine)
     evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
+    evaluation_bundle.install(app, authenticate, engine)
     qualification.install(app, authenticate, engine)
 
     if frontend_dist is not None:
