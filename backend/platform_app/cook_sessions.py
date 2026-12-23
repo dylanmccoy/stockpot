@@ -521,6 +521,10 @@ def _take_back(connection, identity, plan, reports, undo, baseline):
     left = [each for each in reports if each not in gone]
     if not task_reports.says(task_reports.told(left).get(undo["task_id"], task_reports.UNSAID), undo["undone"]):
         undo |= {"kind": "again", "task_id": None, "undone": None}
+    elif undo["undone"] == "complete":
+        # The saved schedule has when it was done, which was never planned. So nothing can be later than that.
+        baseline["tasks"].pop(undo["task_id"], None)
+        baseline["dishes"].pop(scope_of(undo["task_id"]), None)
     found = task_reports.replay(plan, [*left, undo], baseline)
     for each in gone:
         execute(connection, "DELETE FROM cook_session_reports WHERE cook_session_id=:id AND version=:version",

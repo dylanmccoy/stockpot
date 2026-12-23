@@ -86,7 +86,8 @@ def follow(plan, reports, keep):
 def replay(plan, reports, baseline):
     """The plan after all these reports, worked out from the schedule that the cook last saved.
 
-    A delay made since is counted again from the start that its task has by then, and changed in place.
+    A delay made since is counted again from the start that its task has by then, and changed in place. If it has none, the
+    delay stays at the instant it had.
     """
     keep, found = session_schedule.saved_starts(baseline), None
     for count, each in enumerate(reports, 1):

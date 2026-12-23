@@ -770,6 +770,9 @@ def test_an_undo_after_a_new_schedule_moves_nothing_else(dinner):
     others = [name for name in PLANNED if name not in (MASH, PLATING)]
     assert [after[name] for name in others] == [before[name] for name in others]
     assert (after[MASH], dinner.shown["finish_at"]) == (("19:33", "19:38"), utc("19:43"))
+    # The saved schedule had it done at 17:45, so that is no plan to be later than.
+    late = behind(dinner.shown)
+    assert (late[MASH], late["mash"], late[PLATING]) == (None, None, "3")
     # One of a task that was reported before and after the schedule is taken back as a whole.
     dinner.delay(MASH, active="1")
     dinner.plan(ready_by_at=utc("19:40"))
