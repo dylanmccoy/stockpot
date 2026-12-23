@@ -147,7 +147,7 @@ def test_the_review_keeps_the_pinned_recipe(platform):
     archive(client, head)
     shown = review(client, session)
     assert (shown["scopes"][0]["title"], shown["scopes"][0]["revision_id"]) == ("Toast", made["revision_id"])
-    assert told(shown) == [("Olive oil", "100", "100"), ("ghee", None, "0")]
+    assert told(shown) == [("Olive oil", "100", "100"), ("ghee", "50", "0")]
     assert lines(shown)[1]["reason"] == "A substitute has no stock of its own, so nothing is taken"
     assert told(recorded(client, session, shown)) == told(shown)
 
@@ -462,7 +462,7 @@ def test_history_groups_dishes_under_one_meal(platform):
     assert [entry["id"] for entry in listed()] == [record["id"], alone["id"]]
     assert listed()[0] == {"id": record["id"], "cook_session_id": session["id"], "created_at": record["created_at"],
                            "recorded_by": "alice", "meal_name": "Sunday", "deducted": True,
-                           "dish_titles": ["Pasta", "Bread"]}
+                           "dish_titles": ["Pasta", "Bread"], "batch_titles": []}
     assert [entry["id"] for entry in listed("?recipe_id=" + red["id"])] == [record["id"]]
     assert len(listed("?recipe_id=" + bread["id"])) == 2
     found = client.get(f"{RECORDS}/{record['id']}").json()

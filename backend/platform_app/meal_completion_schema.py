@@ -1,8 +1,8 @@
-"""Cook reviews of whole meals, the records made from them and the parts already recorded."""
+"""Cook reviews of a meal or some of its parts, the records made from them and the parts already recorded."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
-    # Pending only. Completing or abandoning the cook session deletes its reviews.
+    # Pending only. Recording a part deletes every review that holds it. Closing the cook session deletes the rest.
     """CREATE TABLE meal_cook_reviews (
         id TEXT PRIMARY KEY NOT NULL,
         cook_session_id TEXT NOT NULL REFERENCES cook_sessions(id) ON DELETE CASCADE,
@@ -19,11 +19,12 @@ SCHEMA = Feature(ddl=(
         result TEXT NOT NULL
     )""",
     "CREATE INDEX meal_cook_records_session ON meal_cook_records(cook_session_id)",
-    # One effect per dish or batch of a cook session, whoever records it.
+    # One effect per dish or batch of a cook session, whoever records it, and at most one stock credit for what was kept.
     """CREATE TABLE meal_cook_scopes (
         cook_session_id TEXT NOT NULL REFERENCES cook_sessions(id),
         scope_id TEXT NOT NULL,
         record_id TEXT NOT NULL REFERENCES meal_cook_records(id),
+        credit_change_id TEXT UNIQUE REFERENCES stock_changes(id),
         PRIMARY KEY(cook_session_id, scope_id)
     )""",
     *(f"""CREATE TRIGGER immutable_{table}_{action} BEFORE {action.upper()} ON {table}

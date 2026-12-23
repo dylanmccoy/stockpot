@@ -13,6 +13,7 @@ from fastapi import HTTPException
 
 from platform_app import draw_down, stock, stock_check
 from platform_app.database import one
+from platform_app.measurement_evidence import list_evidence
 from platform_app.measurements import trusted_estimates
 from platform_app.persistence import encode, execute
 
@@ -37,11 +38,15 @@ class Line:
         return self.scope_id, self.view["line_id"]
 
 
-def lines(connection, actor, snapshot):
-    """Every line of the meal. Prepared portions come first, then raw ones in the order stock allows."""
-    prepared = [line for dish in snapshot["dishes"] for line in _prepared(dish)]
-    raw = _raw(connection, actor, snapshot, prepared)
-    found = [*prepared, *raw, *_unread(snapshot)]
+def lines(connection, actor, snapshot, chosen):
+    """Every line of the `chosen` dishes and batches, by scope ID.
+
+    Prepared portions come first, then raw lines in the order stock allows. The other parts of the meal
+    are left out before anything is allocated, so nothing is held back for them.
+    """
+    prepared = [line for dish in snapshot["dishes"] for line in _prepared(dish) if line.scope_id in chosen]
+    raw = _raw(connection, actor, snapshot, prepared, chosen)
+    found = [*prepared, *raw, *(line for line in _unread(snapshot) if line.scope_id in chosen)]
     for position, line in enumerate(found):
         line.position = position
     order = {line.key: line.row["deduction_priority"] for line in raw if line.row}
@@ -50,7 +55,29 @@ def lines(connection, actor, snapshot):
 
 def _parts(dish):
     """The dish and each of its batches, by scope ID."""
-    return {dish["dish_id"]: dish, **{batch["batch_id"]: batch for batch in dish["batches"]}}
+    return {dish["dish_id"]: dish, **batches_of(dish)}
+
+
+def batches_of(dish):
+    return {batch["batch_id"]: batch for batch in dish["batches"]}
+
+
+def _users(dish):
+    """The scope that uses what each linked path brings, by the path above it. A batch that was not made is left out."""
+    return {(): dish["dish_id"], **{tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}}
+
+
+def fresh(snapshot):
+    """The portions each scope uses straight from a batch of this meal. They never come out of stock."""
+    found = defaultdict(list)
+    for dish in snapshot["dishes"]:
+        users = _users(dish)
+        for use in dish["uses"]:
+            scope = users.get(tuple(use["path"][:-1]))
+            if scope and use["batch_id"] and use["supply"]["made"] != "0":
+                found[scope].append({"batch_id": use["batch_id"], "label": use["label"], "amount": use["supply"]["made"],
+                                     "unit": use["supply"]["unit"]})
+    return found
 
 
 def _view(line_id, kind, original, food, **values):
@@ -66,11 +93,11 @@ def _identity(*parts):
 def _prepared(dish):
     """One line per share of a balance, so no use can take what a later one was promised."""
     broken = {batch["batch_id"] for batch in dish["batches"] if batch["problem"]}
-    owner = {tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}
+    users = _users(dish)
     for use in dish["uses"]:
-        supply, above = use["supply"], tuple(use["path"][:-1])
+        supply = use["supply"]
         # A batch that was not made has no uses of its own to supply.
-        scope = owner.get(above) if above else dish["dish_id"]
+        scope = users.get(tuple(use["path"][:-1]))
         if scope is None or supply["needed"] == "0":
             continue
         food = supply["food"] or {"id": None, "name": use["label"]}
@@ -97,12 +124,14 @@ def _prepared(dish):
                                         unit=supply["unit"], requested=amount), reason=reason)
 
 
-def _raw(connection, actor, snapshot, prepared):
+def _raw(connection, actor, snapshot, prepared, chosen_scopes):
     """The planned ingredients with their choice and food fixed, and the balances they can use now."""
     frozen = {(row["batch_id"] or row["dish_id"], row["requirement_id"]): row for row in snapshot["rows"]}
     parts, planned = [], {}
     for dish in snapshot["dishes"]:
         for scope, part in _parts(dish).items():
+            if scope not in chosen_scopes:
+                continue
             chosen = []
             for line in part.get("requirements", ()):
                 row = frozen.get((scope, line["id"]))
@@ -119,15 +148,24 @@ def _raw(connection, actor, snapshot, prepared):
         for source in line.row["deduction_resources"] if line.row else ():
             reserved[draw_down.BalanceKey(*source["key"])] += Fraction(line.row["requested"]) / Fraction(source["factor"])
     _, checked = stock_check.check_parts(connection, actor, parts, reserved)
+    conventions = {part.scope["scope_id"]: part.document.get("convention") or "us_customary" for part in parts}
+    evidence = list_evidence(connection, actor)
     found = []
     for row in draw_down.proposed(checked["rows"]):
         key = row["scope_id"], row["requirement_id"]
         line, before = planned[key], frozen[key]
         taken = not row["default_skip"]
+        unit, requested, estimated = row["unit"], row["requested"], row["estimated"]
+        if not taken:
+            # Still an input of the dish or batch, such as tap water.
+            unit, needed, estimated = stock_check.planned_amount(
+                line["choice"], conventions[row["scope_id"]], evidence, line["selection"]["measurement_context"]
+            ) if line["included"] else (None, None, False)
+            unit, requested = (unit, str(needed[1])) if needed else (None, None)
         found.append(Line(
             row["scope_id"],
-            _view(line["id"], "raw", line["original"], row["food"] if taken else line["food"], unit=row["unit"] if taken else None,
-                  requested=row["requested"] if taken else None, optional=line["optional"], estimated=row["estimated"]),
+            _view(line["id"], "raw", line["original"], row["food"] if taken else line["food"], unit=unit,
+                  requested=requested, optional=line["optional"], estimated=bool(estimated)),
             row=row if taken else None, explicit=bool(line["explicit"]), suggestion=_default_food(line, before),
             alternatives=stock_check.available(row, "food_id") if stock_check.availability_known(row) else None,
             reason="" if taken else _why_not(connection, actor, line, before, row)))

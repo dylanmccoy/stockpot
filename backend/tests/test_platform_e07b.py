@@ -89,7 +89,8 @@ def test_a_timer_keeps_its_server_deadline(kitchen):
     started = saved(start(client, identity, 1, "  Boil  "), 2)
     timer = row(started["timer_id"], deadline="12:10")
     assert started == {"id": identity, "timer_id": started["timer_id"], "version": 2, "state": "active", "checks": [],
-                       "checks_version": 1, "paused_at": None, "timers": [timer]}
+                       "checks_version": 1, "paused_at": None, "timers": [timer],
+                       "cook_records": []}
     found = opened(client, identity)
     assert found["timers"] == [{**timer, "status": "running"}]
     assert found["started_at"] == found["read_at"] == iso("12:00")
@@ -207,7 +208,7 @@ def test_pause_and_cancel_race_one_version(kitchen):
     won = next(reply for reply in replies if reply.status_code == 200).json()
     detail = refusal(next(reply for reply in replies if reply.status_code == 409), "cook_session_changed")
     assert detail == {"code": "cook_session_changed", "message": detail["message"], **{
-        name: won[name] for name in ("version", "checks", "checks_version", "paused_at", "timers")}}
+        name: won[name] for name in ("version", "checks", "checks_version", "paused_at", "timers", "cook_records")}}
     assert (won["version"], [t["state"] for t in won["timers"]]) in ((3, ["paused"]), (3, []))
     assert opened(a, identity)["version"] == 3
 
@@ -284,7 +285,7 @@ def test_only_a_read_tells_the_time(kitchen, noon):
                saved(on(client, identity, timer, "acknowledge", 3), 4), saved(start(client, identity, 4, "Rest"), 5),
                saved(write(client, identity, "pause", 5), 6)]
     stale = refusal(write(client, identity, "resume", 5, "old"), "cook_session_changed")
-    parts = {"version", "checks", "checks_version", "paused_at", "timers"}
+    parts = {"version", "checks", "checks_version", "paused_at", "timers", "cook_records"}
     for reply in replies:
         assert reply.keys() - {"timer_id"} == {"id", "state", *parts}
         assert all("status" not in entry for entry in reply["timers"])

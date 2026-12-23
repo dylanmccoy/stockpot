@@ -108,7 +108,7 @@ def test_a_plain_dish_and_a_one_off_start(platform):
     assert response.status_code == 201, response.text
     started = response.json()
     assert started == {"id": started["id"], "version": 1, "state": "active", "checks": [], "checks_version": 1,
-                       "paused_at": None, "timers": []}
+                       "paused_at": None, "timers": [], "cook_records": []}
     found = opened(client, started["id"])
     assert (found["state"], found["version"], found["started_by"], found["checks"]) == ("active", 1, "alice", [])
     assert found["snapshot"]["meal"] is None and client.get("/api/meals").json() == {"meals": []}
@@ -307,7 +307,7 @@ def test_replies_replay_after_later_changes(platform):
     assert check(client, identity, 2, first, operation="untick", checked=False).json()["version"] == 3
     closed = abandon(client, identity, 3)
     assert closed.json() == {"id": identity, "version": 4, "state": "abandoned", "checks": [], "checks_version": 3,
-                             "paused_at": None, "timers": []}
+                             "paused_at": None, "timers": [], "cook_records": []}
     after = everything(platform)
     assert check(client, identity, 1, first, operation="tick").json() == checked.json()
     assert abandon(client, identity, 3).json() == closed.json()
@@ -495,7 +495,7 @@ def test_checks_need_the_current_version(platform):
     done = check(client, identity, 1, first, second)
     assert done.status_code == 200
     assert done.json() == {"id": identity, "state": "active", "version": 2, "checks": as_checks(first, second),
-                           "checks_version": 2, "paused_at": None, "timers": []}
+                           "checks_version": 2, "paused_at": None, "timers": [], "cook_records": []}
     before = everything(platform)
     stale = check(client, identity, 1, first, checked=False)
     detail = stale.json()["detail"]
