@@ -39,7 +39,7 @@ test("joint stock choices and editable grocery packages survive reload", async (
         operation_id: food,
         food_id: food,
         action: "recalibrate",
-        expected_version: 0,
+        version: 0,
         unit: "g",
         amount: "100",
         reason: "Fixture count",

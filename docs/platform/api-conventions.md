@@ -131,7 +131,6 @@ Revisit the version rule before anything outside this repository calls the API.
 | Refusals other than stale edits | No `code`, and many send `detail` as plain text | [Errors](#errors) |
 | Import task checks and food proposals | A stale edit returns no current attempt | [Stale edits](#stale-edits) |
 | Import routes | `revision` holds an import draft ID | [Stale edits](#stale-edits) |
-| Stock changes and package counts | `expected_version`, `expected_default_version` | [Stale edits](#stale-edits) |
 | Stock settings, permanent removal, import regeneration | `preview_token`, `confirmation`, `input_digest` | [Stale edits](#stale-edits) |
 | `/conversions/{id}/decision` | One route with the decision in the body | [Approvals and states](#approvals-and-states) |
 | Foods | Lifecycle called `status` | [Approvals and states](#approvals-and-states) |

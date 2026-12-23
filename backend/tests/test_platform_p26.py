@@ -216,7 +216,7 @@ def test_tracking_learning_transitions_require_a_new_count(tmp_path):
             set_tracking(client, auth, "category", "category:herbs", "quantity")
         set_tracking(client, auth, "category", "category:herbs", None)
         response = client.post("/api/stock/change", headers=auth, json={"operation_id": op(),
-            "food_id": "food:cumin", "action": "recalibrate", "expected_version": 0,
+            "food_id": "food:cumin", "action": "recalibrate", "version": 0,
             "amount": "100", "unit": "g", "reason": "Count"})
         assert response.status_code == 200
         for enabled in (False, True):

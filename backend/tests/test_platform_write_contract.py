@@ -59,9 +59,9 @@ UNKEYED = {
 ID_ONLY = ("/api/imports", "/api/meals")
 SAMPLES = {}
 # Fields that say what an edit started from.
-STARTING_POINTS = {"after", "after_attempt", "base_revision", "confirmation", "expected_default_version",
-                   "expected_version", "input_digest", "preview_digest", "preview_token", "previous_id",
-                   "response_digest", "revision", "revision_id", "target_revision", "version"}
+STARTING_POINTS = {"after", "after_attempt", "base_revision", "confirmation", "default_version",
+                   "input_digest", "preview_digest", "preview_token", "previous_id", "response_digest",
+                   "revision", "revision_id", "target_revision", "version"}
 # The code each one is refused with, as {route: {field: code}}.
 STALE = {
     "PUT /api/recipes/{recipe_id}": {"base_revision": "recipe_changed"},
@@ -101,8 +101,8 @@ STALE = {
     "POST /api/conversions/{conversion_id}/generate": {"version": "engineering_conversion_changed"},
     "POST /api/conversions/{conversion_id}/transfer": {
         "version": "engineering_conversion_changed", "preview_digest": "preview_changed"},
-    "POST /api/stock/change": {"expected_version": "stock_changed"},
-    "POST /api/stock/recalibrate-package": {"expected_version": "stock_changed"},
+    "POST /api/stock/change": {"version": "stock_changed"},
+    "POST /api/stock/recalibrate-package": {"version": "stock_changed"},
     "POST /api/stock/settings": {"preview_token": "preview_changed"},
     "POST /api/food-proposals/{proposal_id}/rank": {"after_attempt": "proposal_changed"},
     "POST /api/food-proposals/{proposal_id}/approve": {"base_revision": "recipe_changed"},
@@ -123,7 +123,7 @@ NOT_STALE = {
     ("POST /api/recipes/{recipe_id}/food-proposals", "revision_id"): "404 unless it was a revision, covered by P22A2",
     ("POST /api/conversions/{conversion_id}/transfer", "target_revision"): "404 unless it was a revision, "
                                                                           "covered by E03A2",
-    ("POST /api/stock/recalibrate-package", "expected_default_version"): "optional, covered by P29",
+    ("POST /api/stock/recalibrate-package", "default_version"): "optional, covered by P29",
 }
 # Imports queue a check only with a provider. The worker calls it, so nothing listens here.
 PROVIDER = Provider("http://127.0.0.1:9")
@@ -553,7 +553,7 @@ def _(k):
 
 @sample("POST /api/stock/change")
 def _(k):
-    return {}, {"food_id": "food:butter", "action": "recalibrate", "expected_version": 0, "amount": "600",
+    return {}, {"food_id": "food:butter", "action": "recalibrate", "version": 0, "amount": "600",
                 "unit": "g", "reason": "Counted"}, {}
 
 
@@ -561,7 +561,7 @@ def _(k):
 def _(k):
     k.send("POST", "/api/groceries/purchase-defaults",
            {"food_id": "food:flour", "unit": "g", "size": "500", "version": 0})
-    return {}, {"food_id": "food:flour", "unit": "g", "fraction": "1/2", "expected_version": 0}, {"fraction": "1/4"}
+    return {}, {"food_id": "food:flour", "unit": "g", "fraction": "1/2", "version": 0}, {"fraction": "1/4"}
 
 
 @sample("POST /api/stock/settings")
@@ -935,5 +935,5 @@ def test_a_stale_edit_is_refused_with_its_code(installed, route, name):
     if code in ("recipe_changed", "import_changed"):
         assert detail["current_revision"] == body[name]
     elif code not in ("preview_changed", "import_task_changed", "proposal_changed"):
-        assert detail["version"] == body.get("version", body.get("expected_version"))
+        assert detail["version"] == body.get("version")
     assert installed.dump() == start

@@ -20,7 +20,7 @@ def register(client, name):
 def change(client, auth, op, action, version, **kwargs):
     return client.post("/api/stock/change", headers=auth, json={
         "operation_id": op, "food_id": "food:butter", "action": action,
-        "expected_version": version, "reason": "Physical kitchen record", **kwargs})
+        "version": version, "reason": "Physical kitchen record", **kwargs})
 
 
 def setting(client, auth, op, scope, target, mode):

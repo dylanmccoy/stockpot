@@ -46,7 +46,7 @@ def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
 def test_a_key_works_for_one_write_across_features(platform):  # noqa: F811
     alice = platform.register()
     fixtures.recipe(alice, "shared")
-    stock = {"operation_id": "shared", "food_id": "food:flour", "action": "add", "expected_version": 0,
+    stock = {"operation_id": "shared", "food_id": "food:flour", "action": "add", "version": 0,
              "amount": "1", "reason": "Bought"}
     category = {"operation_id": "shared", "name": "Tins"}
     for path, body in (("/api/stock/change", stock), ("/api/catalog/categories", category)):

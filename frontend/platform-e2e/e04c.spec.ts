@@ -70,7 +70,7 @@ async function kitchen(page: Page) {
   await call(page, "POST", "/stock/change", {
     food_id: food.id,
     action: "recalibrate",
-    expected_version: 0,
+    version: 0,
     amount: "150",
     unit: "g",
     reason: "Count",

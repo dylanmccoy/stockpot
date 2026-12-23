@@ -21,7 +21,7 @@ def stock(client, auth, food, amount):
         setting = client.post("/api/stock/settings", headers=auth, json={**mode, "preview_token": preview.json()["token"]})
         assert setting.status_code == 200, setting.text
     r = client.post("/api/stock/change", headers=auth, json={"operation_id": "count-" + food,
-        "food_id": "food:" + food, "action": "recalibrate", "expected_version": 0,
+        "food_id": "food:" + food, "action": "recalibrate", "version": 0,
         "amount": amount, "unit": "g", "reason": "Count"})
     assert r.status_code == 200, r.text
 
@@ -244,7 +244,7 @@ def test_stock_becoming_estimated_requires_approval_and_records_certainty(tmp_pa
         first = review(client, auth, r, "review1")
         second = review(client, auth, r, "review2")
         changed = client.post("/api/stock/change", headers=auth, json={"operation_id": "estimate",
-            "food_id": "food:flour", "action": "recalibrate", "expected_version": 1,
+            "food_id": "food:flour", "action": "recalibrate", "version": 1,
             "unit": "g", "amount": "900", "estimated": True, "reason": "Approximate count"})
         assert changed.status_code == 200
         skipped = finish(client, auth, first, "skip")

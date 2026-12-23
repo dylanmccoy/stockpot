@@ -218,7 +218,7 @@ test.describe("household measurements", () => {
           operation_id: "stock",
           food_id: "food:butter",
           action: "recalibrate",
-          expected_version: 0,
+          version: 0,
           amount: "600",
           unit: "g",
           reason: "Fixture",

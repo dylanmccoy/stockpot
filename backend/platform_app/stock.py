@@ -26,14 +26,14 @@ class Mutation(BaseModel):
 
 class Setting(Mutation):
     mode: Mode | None
-    expected_version: int = Field(ge=0)
+    version: int = Field(ge=0)
     preview_token: str | None = Field(default=None, max_length=128)
 
 
 class Change(Mutation):
     food_id: str = Field(min_length=1, max_length=128)
     action: Literal["add", "remove", "recalibrate", "reverse"]
-    expected_version: int = Field(ge=0)
+    version: int = Field(ge=0)
     unit: str = Field(default="g", min_length=1, max_length=80)
     state: str = Field(default="", max_length=100)
     basis: str = Field(default="", max_length=100)
@@ -147,7 +147,7 @@ def change(c, actor, p):
     where = "household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b"
     row = one(c, "SELECT * FROM stock_balances WHERE " + where, **key)
     version = row["version"] if row else 0
-    if version != p.expected_version:
+    if version != p.version:
         raise stale_edit("stock_changed", "Stock changed. Reload the current balance.", version=version)
     before = row["value"] if row else ("0" if mode == "quantity" else "unknown")
     before_est = bool(row["estimated"]) if row else False

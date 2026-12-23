@@ -22,7 +22,7 @@ test("cook review records once and reopens feedback on a phone", async ({
       operation_id: "count",
       food_id: "food:flour",
       action: "recalibrate",
-      expected_version: 0,
+      version: 0,
       amount: "1000",
       unit: "g",
       reason: "Count",

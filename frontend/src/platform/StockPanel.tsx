@@ -251,7 +251,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       "/stock/change",
       {
         action: reverse ? "reverse" : action,
-        expected_version: balanceVersion(u, s, b),
+        version: balanceVersion(u, s, b),
         unit: reverse ? u : unit,
         state: s,
         basis: b,
@@ -277,8 +277,8 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         state,
         basis,
         fraction,
-        expected_version: balanceVersion(u, state, basis),
-        expected_default_version: remembered.version,
+        version: balanceVersion(u, state, basis),
+        default_version: remembered.version,
       },
       label + " package check saved.",
     );
