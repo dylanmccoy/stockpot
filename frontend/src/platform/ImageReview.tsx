@@ -206,7 +206,7 @@ export function ImageReview({
       );
     },
   });
-  const { open: openDraft, record } = draft;
+  const { open: openDraft, keep: keepDraft, record } = draft;
   const text = draft.value ?? "";
   const saved = record?.transcript;
   // A newer saved text, waiting for the user to choose.
@@ -243,9 +243,10 @@ export function ImageReview({
       setImage(picture);
       setGone(false);
       setChosen(null);
-      await openDraft({ source: next, transcript });
+      // The cook's own earlier save leaves nothing to choose.
+      if (await openDraft({ source: next, transcript })) keepDraft();
     },
-    [read, openDraft],
+    [read, openDraft, keepDraft],
   );
 
   useEffect(() => {

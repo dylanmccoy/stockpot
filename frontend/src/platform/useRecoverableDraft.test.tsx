@@ -315,6 +315,52 @@ it.each([
   },
 );
 
+it.each([
+  ["only that save", "2", true],
+  ["something newer", "3", false],
+])(
+  "a reload says whether the record it offers is %s",
+  async (_, revision, own) => {
+    await loseReply(line("a", "Peppers"));
+    send.mockResolvedValueOnce(note("2", line("a", "Pepper")));
+    const head = note(revision, line("a", own ? "Pepper" : "Paprika"));
+    const draft = screen();
+    let settled: unknown;
+    await act(async () => (settled = await draft.now.open(head)));
+    expect(settled).toBe(own);
+    expect(draft.now).toMatchObject({ latest: head, changed: true });
+  },
+);
+
+it("dropping a copy the record caught up with still leaves proposed edits", () => {
+  const first = screen(saved);
+  first.change(line("a", "Pepper"));
+  first.unmount();
+  const draft = screen();
+  const head = note("2", line("a", "Pepper"));
+  act(() => void draft.now.open(head, [line("a", "Proposed")]));
+  expect(texts(draft.now.value)).toBe("Proposed");
+  expect(draft.now).toMatchObject({ latest: null, revision: "2" });
+  expect(copies()).toEqual([expect.stringMatching(/\/2$/)]);
+});
+
+it("later edits go out when the save they followed turns out refused", async () => {
+  const draft = screen(saved);
+  draft.change(line("a", "Bad"));
+  send.mockImplementationOnce(lost);
+  await draft.failedSave();
+  draft.change(line("a", "Good"));
+  const next = note("2", line("a", "Good"));
+  send.mockImplementationOnce(refused(422)).mockResolvedValueOnce(next);
+  expect(await draft.save()).toEqual({ saved: next, edited: false });
+  expect(send.mock.calls.map(([save]) => texts(save.value))).toEqual([
+    "Bad",
+    "Bad",
+    "Good",
+  ]);
+  expect(send.mock.calls[2][0].id).not.toBe(send.mock.calls[1][0].id);
+});
+
 it("a reload that cannot settle the save tries again on the next one", async () => {
   await loseReply();
   const next = note("2", line("a", "Pepper"));

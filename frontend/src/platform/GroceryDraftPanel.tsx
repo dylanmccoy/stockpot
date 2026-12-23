@@ -219,7 +219,7 @@ export function GroceryDraftPanel({
   const [first] = useState(initial);
   useEffect(() => {
     const confirming = open(first);
-    if (confirming) void runOnce(() => confirming);
+    if (confirming) void runOnce(async () => void (await confirming));
   }, [first, open, runOnce]);
   if (!work.value)
     return (

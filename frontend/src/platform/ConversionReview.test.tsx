@@ -258,6 +258,20 @@ test("edits made after a lost save reply are saved after that save is confirmed"
   );
 });
 
+test("edits made after a lost save reply are still unsaved after a reload, with nothing to choose", async () => {
+  const { user, view } = await loseSave();
+  await user.type(screen.getAllByLabelText("label")[0], " now");
+  view.unmount();
+  show();
+  expect(await screen.findByText("Draft · saved version 2")).toBeVisible();
+  expect(screen.getAllByLabelText("label")[0]).toHaveValue("Melt gently now");
+  expect(elsewhere()).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await screen.findByText("Draft saved.");
+  expect(calls("PATCH")[2].body).toMatchObject({ version: 2 });
+  expect(calls("PATCH")[2].body).not.toHaveProperty("drafted_from");
+});
+
 test("a draft saved by a request whose reply was lost opens as saved", async () => {
   const { view } = await loseSave();
   view.unmount();

@@ -48,7 +48,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 
 `draft` is what the screen uses:
 
-- `open(saved, proposed?)` restores this tab's copy or starts a draft. `start(saved)` drops the draft and edits `saved` as it stands.
+- `open(saved, proposed?)` restores this tab's copy or starts a draft. When it first has to settle an unconfirmed save, it resolves to whether the record holds only that save. `start(saved)` drops the draft and edits `saved` as it stands.
 - `change(value)`, then `save()`, which gives `{ saved, edited }`. `edited` means the draft holds changes made after the confirmed save was sent.
 - `review(latest)`, then `keep()` or `start(latest)`.
 - `discard()` drops this tab's copy. `close()` leaves it.
@@ -68,9 +68,9 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 
 - A save is frozen with its idempotency key before it is sent. Every retry sends exactly that.
 - `isFinal` in `usePanelRequest` decides when it ends. Lost replies, 401, 408, 429 and 5xx keep it.
-- Edits made since are never sent in its place. The save is confirmed first, then the cook reviews.
+- Edits made since are not sent in its place while its outcome is unknown. The save is confirmed first, then the cook reviews. If the retry is refused, the save was never made and the later edits are sent.
 - `open` confirms it when the record has moved. If nothing was edited since and the record is that save, there is nothing to review. The screen shows no draft until this settles.
-- A copy that reads the same as the latest record needs no review, however the record got there.
+- A copy that reads the same as the latest record needs no review, however the record got there. A plan, a grocery list and a conversion draft also name the version they started from, so theirs is still offered.
 - If it cannot be confirmed on `open`, the latest record is shown and the next `open` tries again.
 - `keep` gives up on a save that is still unconfirmed. Its new lines are then new again.
 
@@ -94,7 +94,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 
 - `base` travels with the draft through storage, so a merge always has the common ancestor.
 - Nothing new is sent while `latest` waits for a decision.
-- Image text and conversion drafts keep the cook's edits whole, so nothing in them can conflict with the cook's own earlier save. When `save` returns `edited`, these screens call `keep` and save again in the same press.
+- Image text and conversion drafts keep the cook's edits whole, so nothing in them can conflict with the cook's own earlier save. When `save` returns `edited`, these screens call `keep` and save again in the same press. When `open` resolves to true, they call `keep` and leave the later edits unsaved.
 - A conversion draft is polled while a local answer is awaited. The screen shows what that says about the request and the recipe beside the draft. Only a newer version goes to `review`, and not while a save is unconfirmed.
 - `record` can be newer than the edits after a reload. A decision about the draft names `revision`, so the server refuses it if the record moved.
 
@@ -122,9 +122,9 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 
 [mealDrafts.ts](../../frontend/src/platform/mealDrafts.ts) already keeps these rules in one place, for one screen. Moving it would need special cases in the module:
 
-- **Several drafts at once.** A tab holds one draft per meal and one for a meal not saved yet. The module holds one draft of a record that exists.
+- **Several drafts at once.** A tab holds a draft for each meal and one for a meal not saved yet, all listed on the same screen. The module holds one open draft.
 - **A save outlives the screen.** Its meal stays locked until the reply lands, on whichever screen shows it (E05A-D9). The module drops a reply that arrives after its screen has gone.
-- **A save can make another meal.** “Save as copy” and a first save create a record, so a retry must also freeze whether it creates or updates, and the draft then moves to the new meal.
+- **A save can make another meal.** After “Save as copy” the draft moves to the new meal. A retry must also freeze whether it copies or updates.
 
 Nothing merges either (E05A-D6), so the module's review step would add little.
 

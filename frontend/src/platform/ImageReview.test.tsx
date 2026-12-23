@@ -580,6 +580,28 @@ test("text typed after a lost save reply is saved after that save is confirmed",
   expect(second.body).toEqual(first.body);
 });
 
+test("text typed after a lost save reply is still unsaved after a reload, with nothing to choose", async () => {
+  const latest = losesFirstSave();
+  const user = userEvent.setup();
+  const first = show();
+  await user.type(await box(), " one");
+  await user.click(button("Save text"));
+  await screen.findByRole("alert");
+  await user.type(await box(), " two");
+  first.unmount();
+  show();
+  expect(
+    await screen.findByText("Saved version 3 · unsaved text"),
+  ).toBeVisible();
+  expect(await box()).toHaveValue("Pancakes one two");
+  expect(
+    screen.queryByRole("group", { name: "Text changed elsewhere" }),
+  ).toBeNull();
+  await user.click(button("Save text"));
+  await screen.findByText("Text saved.");
+  expect(latest()).toMatchObject({ version: 4, text: "Pancakes one two" });
+});
+
 test("text saved without a reply and then approved elsewhere opens as approved", async () => {
   losesFirstSave();
   const user = userEvent.setup();

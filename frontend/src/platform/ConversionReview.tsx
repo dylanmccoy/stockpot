@@ -642,6 +642,8 @@ export function ConversionReview({
   const [ended, setEnded] = useState("");
   const [reported, setReported] = useState<Report>({});
   const [loaded, setLoaded] = useState(false);
+  /** An unconfirmed save is being settled, so there is no draft to show yet. */
+  const [opening, setOpening] = useState(false);
   const [status, setStatus] = useState("");
   const {
     read,
@@ -710,7 +712,11 @@ export function ConversionReview({
     version: Number(draft.revision),
   };
   const document = work?.document;
-  const { passages, resolutions, taken } = work ?? {
+  const {
+    passages,
+    resolutions,
+    taken,
+  }: Pick<Work, "passages" | "resolutions" | "taken"> = work ?? {
     passages: [],
     resolutions: {},
     taken: {},
@@ -766,9 +772,20 @@ export function ConversionReview({
         ? items.map((item) => (item.id === next.id ? next : item))
         : [next, ...items],
     );
-    if (next.state === "review") return draft.open(next);
-    draft.close();
-    draft.start(next);
+    if (next.state !== "review") {
+      draft.close();
+      draft.start(next);
+      return;
+    }
+    const settling = draft.open(next);
+    if (!settling) return;
+    setOpening(true);
+    try {
+      // The cook's own earlier save leaves nothing to choose.
+      if (await settling) draft.keep();
+    } finally {
+      setOpening(false);
+    }
   }
 
   /** A newer copy of the open review. Unsaved edits are never replaced without a choice. */
@@ -990,7 +1007,7 @@ export function ConversionReview({
           </ul>
         </nav>
       )}
-      {loaded && !review && (
+      {loaded && !review && !opening && (
         <>
           {ended && <p>The last draft was {ended}.</p>}
           <p>
