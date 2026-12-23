@@ -219,11 +219,16 @@ def uses(connection, household, recipe_id):
 
 
 def _write(connection, actor, operation_id, meal, previous):
-    """Store a new meal, or replace `previous` when the plan differs from it. New picks name the foods in use."""
-    meal = food_redirects.live_picks(food_redirects.saved(connection, actor["household_id"]), meal)
-    if meal == previous:
-        return previous
-    meal = {**meal, "version": previous["version"] + 1 if previous else 1}
+    """Store a new meal, or replace `previous` when the plan differs from it. Answers with the foods in use.
+
+    A new pick names the food in use. One that stays keeps its ID as saved, and so do the batches hashed from it.
+    """
+    redirects = food_redirects.saved(connection, actor["household_id"])
+    shown = food_redirects.live_picks(redirects, meal)
+    if previous and shown == food_redirects.live_picks(redirects, previous):
+        return shown
+    shown = {**shown, "version": previous["version"] + 1 if previous else 1}
+    meal = food_redirects.picks_as_saved(redirects, shown, previous)
     execute(connection, """INSERT INTO meals VALUES (:id, :household, :name, :multiplier, :version)
         ON CONFLICT(id) DO UPDATE SET name=excluded.name, multiplier=excluded.multiplier, version=excluded.version""",
         id=meal["id"], household=actor["household_id"], name=meal["name"], multiplier=meal["multiplier"],
@@ -239,7 +244,7 @@ def _write(connection, actor, operation_id, meal, previous):
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
         action="meal.saved", source=meal["id"], revision=None, result="edited" if previous else "created",
         choice="deliberate"))
-    return meal
+    return shown
 
 
 def _planned(payload, identity, previous):
@@ -264,8 +269,7 @@ def create(engine, actor, payload):
 
 def replace(engine, actor, identity, payload):
     def mutate(connection):
-        redirects = food_redirects.saved(connection, actor["household_id"])
-        previous = food_redirects.live_picks(redirects, stored(connection, actor, identity))
+        previous = stored(connection, actor, identity)
         check_version(previous, payload.version)
         check_shape(payload)
         meal = _planned(payload, identity, previous["dishes"])

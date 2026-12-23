@@ -14,12 +14,13 @@ from typing import Annotated, Literal
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from platform_app import cook_plan, food_redirects, grocery_meals, meal_plan, operations, stock
+from platform_app import cook_plan, food_redirects, grocery_meals, meal_plan, operations, preferences, stock
 from platform_app.catalog import visible
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import EDITABLE, Use, reading
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
+from platform_app.preference_subjects import parse_subject
 from platform_app.stale import stale_edit
 
 
@@ -144,10 +145,13 @@ def read(c, actor, identity):
 
 
 def defaults(c, household):
-    """The package size that counts for each food that is not retired, by food, unit, state and basis."""
-    found = food_redirects.carried(food_redirects.saved(c, household), stored_defaults(c, household),
-                                   lambda place: place[0], lambda place, food: (food, *place[1:]))
-    return {place: {**row, "food_id": place[0]} for place, row in found.items()}
+    """The saved package size that counts for each food that is not retired, by food, unit, state and basis."""
+    sizes = preferences.read(c, {"household_id": household}, "purchase.size")
+    places = {subject: parse_subject(subject, "purchase", 4) for subject in sizes.saved}
+    return {(food, unit, state, basis): {"household_id": household, "food_id": food, "unit": unit, "state": state,
+                                         "basis": basis, "size": sizes.saved_value(subject),
+                                         "version": sizes.saved_version(subject)}
+            for subject, (food, unit, state, basis) in places.items()}
 
 
 def stored_defaults(c, household) -> dict[tuple[str, str, str, str], dict]:
@@ -170,9 +174,10 @@ def save_default(c, actor, food_id: str, unit, state, basis, size, version, oper
     if row and F(row["size"]) == amount:
         return {"food_id": food_id, "unit": normalized, "state": state, "basis": basis, "size": str(amount), "version": current}
     execute(c, """INSERT INTO purchase_defaults(household_id,food_id,unit,state,basis,size,version)
-        VALUES (:h,:f,:u,:s,:b,:size,:version) ON CONFLICT(household_id,food_id,unit,state,basis)
-        DO UPDATE SET size=excluded.size,version=excluded.version""", **key, size=str(amount), version=current+1)
-    result = {"food_id": food_id, "unit": normalized, "state": state, "basis": basis, "size": str(amount), "version": current+1}
+        VALUES (:h,:f,:u,:s,:b,:size,1) ON CONFLICT(household_id,food_id,unit,state,basis)
+        DO UPDATE SET size=excluded.size,version=version+1""", **key, size=str(amount))
+    saved = defaults(c, actor["household_id"])[food_id, normalized, state, basis]
+    result = {"food_id": food_id, "unit": normalized, "state": state, "basis": basis, "size": str(amount), "version": saved["version"]}
     record(c, "grocery:" + operation, "purchase.size." + food_id + "." + normalized + "." + state + "." + basis,
            Observation(actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
                        action="purchase.size", source=food_id, revision=None, result=encode(result),

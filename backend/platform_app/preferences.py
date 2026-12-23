@@ -98,8 +98,19 @@ class Preferences:
 
     @cached_property
     def saved(self):
-        """The stored values by the food they count for now."""
-        return self._carried(self.stored)
+        """The stored values by the food they count for now.
+
+        One from a retired food is left out when a nearer food has a manual value. A version is the sum
+        of those behind the value, so a change to any of them, or a redirect, makes an earlier one old.
+        """
+        found = self._carried(self.stored)
+        if not self.redirects:
+            return found
+        versions = {}
+        for subject, (_, version) in self.stored.items():
+            versions[self._live(subject)] = versions.get(self._live(subject), 0) + version
+        return {subject: (value, versions[subject]) for subject, (value, _) in found.items()
+                if subject not in self._set_aside}
 
     @cached_property
     def manual(self):
@@ -119,8 +130,6 @@ class Preferences:
     @cached_property
     def _set_aside(self):
         """The subjects whose saved value comes from a food merged away earlier than the one with a manual value."""
-        if not self.redirects:
-            return frozenset()
         either = self._carried({**dict.fromkeys(self.stored, "saved"), **{
             subject: "manual" for subject in self._by_hand if subject not in self.stored}})
         return frozenset(subject for subject, kind in either.items() if kind == "manual")
@@ -165,7 +174,7 @@ class Preferences:
         subject = self._live(subject)
         for place in self._chain(subject):
             value = self.saved_value(place)
-            if value is not None and place not in self._set_aside:
+            if value is not None:
                 return {"value": value, "origin": self._saved_origin(place), "reason": self.saved_reason}
             suffix = self._suffix(subject, place)
             if place in self.manual:

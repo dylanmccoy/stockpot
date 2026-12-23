@@ -588,6 +588,42 @@ def test_a_manual_size_of_the_survivor_beats_a_saved_one_of_the_retired(kitchen,
     assert kitchen.explain("purchase.size", subject)["value"] == "60"
 
 
+def test_a_package_check_goes_by_the_survivors_own_size(kitchen, pair):
+    """A size set by hand for C beats the one saved for A, on every screen that reads a size."""
+    a, c = pair
+    kitchen.default(a, "75")
+    kitchen.pack(c, "40")
+    kitchen.stock(c, "10")
+    kitchen.merge(a, c)
+    subject = subject_key("purchase", c, "g", "", "")
+    soup = kitchen.cook("Soup", (c, "100"))
+    line = only(kitchen.shop(soup, kitchen.confirmed(soup))["lines"])
+    assert (line["package_size"], line["remembered_size"], line["default_version"]) == ("40", None, 0)
+    assert only(kitchen.listed(c))["package_sizes"] == []
+    half = {"operation_id": "half", "food_id": c, "unit": "g", "fraction": "1/2", "version": 1}
+    assert kitchen.client.post("/api/stock/recalibrate-package", json=half).status_code == 422
+    assert kitchen.on_hand(c) == "10"
+    # Saving A's old size for C is a choice of its own.
+    saved = kitchen.default(c, "75")
+    assert kitchen.explain("purchase.size", subject)["value"] == "75"
+    assert only(kitchen.listed(c))["package_sizes"][0]["version"] == saved["version"]
+    assert kitchen.send("/stock/recalibrate-package", {**half, "default_version": saved["version"]})["value"] == "75/2"
+
+
+def test_a_package_size_read_before_a_redirect_is_old(kitchen, pair):
+    a, c = pair
+    kitchen.default(a, "75")
+    kitchen.default(c, "50")
+    kitchen.stock(a, "100")
+    kitchen.merge(a, c)
+    refused = kitchen.client.post("/api/stock/recalibrate-package", json={
+        "operation_id": "half", "food_id": a, "unit": "g", "fraction": "1/2", "version": 1, "default_version": 1})
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "package_size_changed")
+    size = only(only(kitchen.listed(c))["package_sizes"])
+    assert (size["size"], size["version"], kitchen.on_hand(c)) == ("50", 2, "100")
+    assert kitchen.default(c, "60", version=2)["version"] == 3
+
+
 def test_clearing_a_choice_clears_every_id(kitchen, pair):
     a, c = pair
     kitchen.pack(a, "75")
@@ -758,6 +794,31 @@ def test_a_substitute_chosen_after_a_redirect_still_teaches(kitchen, pair):
         "substitution": {"requested_food": "Leek", "requested_amount": {"value": "100", "unit": "g"},
                          "quantity_factor": "2", "relation_id": relation}})
     assert only(kitchen.taught("food.substitution", leek))["result"] == c
+
+
+@pytest.mark.parametrize("retired,survivor", [("", "fresh"), ("dried", "")])
+def test_a_relationship_can_be_used_under_either_form(kitchen, retired, survivor):
+    mix, old, new = kitchen.food("Herb mix"), kitchen.food("Basil leaves", form=retired), kitchen.food("Basil", form=survivor)
+    relation = kitchen.relate(mix, old)
+
+    def choice(food, form):
+        return {"food": "Herb mix", "food_id": mix, "amount": {"value": "1", "unit": "g"},
+                "satisfaction": {"relation_id": relation, "requested_food": food, "requested_form": form or None}}
+
+    def form(made):
+        return made["document"]["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]["satisfaction"]["requested_form"]
+    before = kitchen.recipe("Soup", choice("Basil leaves", retired))
+    kitchen.merge(old, new)
+    found = only([food for food in kitchen.get("/catalog/search", q="basil")["foods"] if food["id"] == mix])
+    offered = only(found["relationships"])
+    assert (offered["target_name"], offered["target_form"]) == ("Basil", survivor)
+    assert form(kitchen.recipe("Stew", choice("Basil", survivor))) == (survivor or None)
+    again = kitchen.put(f"/recipes/{before['id']}", {
+        "base_revision": before["revision_id"], "document": {**before["document"], "title": "Better soup"}})
+    assert form(again) == (retired or None)
+    refused = {"title": "Pie", "ingredients": [{"text": "1 g basil", "interpretation": {
+        "requirements": [{"choices": [choice("Basil", "frozen")]}]}}]}
+    assert kitchen.client.post("/api/recipes", json={"operation_id": "frozen", "document": refused}).status_code == 422
 
 
 def test_an_old_recipe_saves_unchanged(kitchen, pair):
@@ -968,6 +1029,12 @@ def test_batch_and_line_ids_are_stable(kitchen, pair):
     assert only(only(reopened)["component_choices"])["selections"] != only(only(dishes)["component_choices"])["selections"]
     assert after == before
     assert lines() == told
+    # Changing something else in the meal keeps the pick, and its batch, as saved.
+    opened = kitchen.get(f"/meals/{dinner['id']}")
+    renamed = kitchen.put(f"/meals/{dinner['id']}", {
+        "version": opened["version"], "name": "Renamed", "multiplier": "1", "dishes": reopened})
+    assert only(only(renamed["dishes"])["component_choices"])["selections"] == only(only(reopened)["component_choices"])["selections"]
+    assert batches()[0] == before
 
 
 # Cooking

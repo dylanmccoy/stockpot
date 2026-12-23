@@ -250,7 +250,8 @@ def _refuse_reversal(c, household, redirects, targets, mode):
     if one(c, "SELECT id FROM stock_changes WHERE reverses_id IN (SELECT value FROM json_each(:ids))",
            ids=encode([target["id"] for target in targets])):
         raise HTTPException(409, "Change already reversed")
-    # A check of a food also covers the foods that were merged into it by then.
+    # A check of the survivor covers the foods merged into it. A redirect does not say when it was made,
+    # so one from before the merge counts too.
     after = {food for target in targets for food in food_redirects.path(redirects, target["food_id"])}
     if one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods))
             AND sequence>:seq AND (action='mode' OR (unit=:u AND state=:s AND basis=:b

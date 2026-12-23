@@ -93,6 +93,18 @@ def live_relations(connection, household, redirects):
     return sorted((relation for _, relation in found.values()), key=lambda relation: relation["id"])
 
 
+def _requested_form(connection, household, redirects, target, sent):
+    """The form to save for the food a relationship stands in for, or a refusal when it has another.
+
+    A merged food can differ from its survivor in form. A recipe from before the merge keeps the old one.
+    """
+    survivor = visible(connection, "foods", food_redirects.resolve(redirects, target["id"]), household)
+    forms = (survivor["form"], target["form"])
+    if sent is None:
+        return None if "" in forms else survivor["form"]
+    return (key(sent) or None) if key(sent) in forms else False
+
+
 def _approved(relation, kind, choice, redirects):
     """Whether this relationship is of that kind and starts at the chosen food."""
     return relation["kind"] == kind and choice.get("food_id") is not None and (
@@ -129,9 +141,9 @@ def validate_choices(connection, document, household):
                         target = visible(connection, "foods", relation["target_id"], household)
                         if (not _approved(relation, "satisfies", choice, redirects)
                                 or key(satisfaction["requested_food"]) not in names_for(connection, household, redirects, target["id"])
-                                or (satisfaction.get("requested_form") is not None and key(satisfaction["requested_form"]) != target["form"])):
+                                or (form := _requested_form(connection, household, redirects, target, satisfaction.get("requested_form"))) is False):
                             raise HTTPException(422, "Satisfaction does not match the approved relationship")
-                        satisfaction["requested_form"] = target["form"] or None
+                        satisfaction["requested_form"] = form
                 if substitution:
                     requested = substitution["requested_amount"]
                     actual = choice["amount"]
@@ -164,9 +176,9 @@ def validate_choices(connection, document, household):
                             or key((choice.get("amount") or {}).get("unit") or "") != relation["substitute_unit"]
                             or relation["quantity_factor"] != substitution["quantity_factor"]
                             or key(substitution["requested_food"]) not in names_for(connection, household, redirects, target["id"])
-                            or (substitution.get("requested_form") is not None and key(substitution["requested_form"]) != target["form"])):
+                            or (form := _requested_form(connection, household, redirects, target, substitution.get("requested_form"))) is False):
                         raise HTTPException(422, "Substitution does not match the approved relationship")
-                    substitution["requested_form"] = target["form"] or None
+                    substitution["requested_form"] = form
 
 
 def search(connection, household, query, limit=SEARCH_LIMIT):
