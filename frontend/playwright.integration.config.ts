@@ -58,6 +58,11 @@ export default defineConfig({
         RECIPE_ALLOW_REGISTRATION: "1",
         RECIPE_REGISTRATION_CODE: E2E_REGISTRATION_CODE,
         RECIPE_LOCAL_AI_PROVIDERS: JSON.stringify({
+          "kitchen-queue": {
+            endpoint: "http://127.0.0.1:" + LOCAL_AI_PORT,
+            model: "cook:local",
+            queued: true,
+          },
           kitchen: {
             endpoint: "http://127.0.0.1:" + LOCAL_AI_PORT,
             model: "cook:local",

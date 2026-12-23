@@ -549,6 +549,21 @@ class ConversionDraft(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_utcnow)
 
 
+class LocalConversionJob(Base):
+    """A private draft's single outstanding local provider request."""
+
+    __tablename__ = "local_conversion_jobs"
+    draft_id: Mapped[int] = mapped_column(
+        ForeignKey("conversion_drafts.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(String(200), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    binding: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider_binding: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_key: Mapped[str] = mapped_column(String(36), nullable=False)
+    job_id: Mapped[str | None] = mapped_column(String(36))
+
+
 class PreparedStock(Base):
     """Retained output identified by the immutable identity of its source recipe."""
 
