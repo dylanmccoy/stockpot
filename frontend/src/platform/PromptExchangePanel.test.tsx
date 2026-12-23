@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Recipe } from "./api";
+import { type Recipe } from "./api";
 import * as fake from "./fakeServer";
 import { refuse, renderPanel, type Call } from "./fakeServer";
 import { PromptExchangePanel } from "./PromptExchangePanel";
