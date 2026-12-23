@@ -254,7 +254,7 @@ def test_same_interpretation_creates_no_proposal(app, client, auth):
 
     result = regenerate(client, auth, glaze)
 
-    assert result == {"import_id": glaze["id"], "stage": "extraction", "outcome": "no_change", "run_id": None,
+    assert result == {"import_id": glaze["id"], "stage": "extraction", "outcome": "no_change", "run_id": None, "job_id": None,
                       "proposal_import_id": None}
     assert snapshot(app, "imports", "import_runs") == before
 
@@ -322,7 +322,7 @@ def sent(queue, number=-1):
 
 
 def check_post(client, auth, draft, after, key, status=200, **extra):
-    response = post(client, auth, f"/api/imports/{draft['id']}/check", operation_id=key, after=after, **extra)
+    response = post(client, auth, f"/api/imports/{draft['id']}/check", operation_id=key, job_id=after, **extra)
     assert response.status_code == status, response.text
     return response.json()
 
@@ -358,7 +358,7 @@ def test_card_scope_keeps_original_wording(client, auth, queue, clock, worker):
     assert locators == GLAZE_CARD
     assert "Cake" not in json.dumps(queue.submissions[before]) and "flour" not in json.dumps(queue.submissions[before])
     stage = stage_of(client, auth, draft)
-    assert (stage["id"], stage["card"], stage["state"]) == (result["run_id"], 1, "complete")
+    assert (stage["job_id"], stage["card"], stage["state"]) == (result["job_id"], 1, "complete")
     [only] = stage["result"]["recipes"]
     assert [line["text"] for line in only["ingredients"]] == ["20 g sugar", "1 egg"]
     assert only["title"] == {"locator": 5, "text": "Glaze"}
@@ -410,7 +410,7 @@ def test_retry_only_invalid_b_decision(client, auth, queue, clock, worker):
     assert failed["result"]["recipes"][0]["ingredients"] == [
         {"locator": 8, "text": "20 g sugar"}, {"locator": 9, "text": "1 egg"}]
 
-    check_post(client, auth, draft, failed["id"], "retry")
+    check_post(client, auth, draft, failed["job_id"], "retry")
     # A kept line named again invalidates only the retried field.
     answer(queue, clock, worker, {"recipes": [{"steps": [8]}]})
     again = stage_of(client, auth, draft)
@@ -421,7 +421,7 @@ def test_retry_only_invalid_b_decision(client, auth, queue, clock, worker):
     assert {f: s["state"] for f, s in again["decisions"].items()} == {
         "title": "selected", "ingredients": "selected", "steps": "invalid"}
 
-    check_post(client, auth, draft, again["id"], "retry-2")
+    check_post(client, auth, draft, again["job_id"], "retry-2")
     answer(queue, clock, worker, {"recipes": [{"steps": [11]}]})
     done = stage_of(client, auth, draft)
     assert done["state"] == "complete"
@@ -445,7 +445,7 @@ def test_failed_page_check_retries_the_card_fields_it_missed(client, auth, queue
     failed = stage_of(client, auth, draft)
     assert (failed["state"], failed["card"]) == ("failed", None)
 
-    check_post(client, auth, draft, failed["id"], "retry")
+    check_post(client, auth, draft, failed["job_id"], "retry")
     drain(worker, clock)
 
     locators, system = sent(queue)
@@ -477,7 +477,7 @@ def test_notes_regeneration_keeps_core(client, auth, queue, clock, worker):
 
     after = check(client, auth, draft)
     assert sent(queue)[0] == GLAZE_EXCERPT
-    assert after["notes"]["id"] == result["run_id"]
+    assert after["notes"]["job_id"] == result["job_id"]
     assert after["notes"]["result"] == {"notes": [{"locator": 12, "text": "Keeps two days."}]}
     assert (after["stage"], after["attempts"]) == (before["stage"], before["attempts"])
     assert client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"] == draft["document"]
@@ -529,7 +529,7 @@ def test_cancelled_attempt_ignores_late_reply(client, auth, queue, clock, worker
     result = regenerate(client, auth, draft, stage="source-selection")
     drain(worker, clock)
     assert post(client, auth, f"/api/imports/{draft['id']}/check/cancel",
-                stage_id=result["run_id"]).status_code == 200
+                job_id=result["job_id"]).status_code == 200
     queue.complete(GLAZE_ANSWER)
     for _ in range(3):
         drain(worker, clock)
@@ -592,9 +592,9 @@ def test_queued_request_is_cancelled_after_checks_are_turned_off(tmp_path, app, 
             session = again.post("/api/login", json={"username": "alice", "password": "password123"})
             headers = {"Authorization": "Bearer " + session.json()["token"]}
             seen = check(again, headers, draft)
-            assert (seen["verification"], seen["stage"]["state"]) == ("disabled", "pending")
+            assert (seen["verification"], seen["stage"]["state"]) == ("disabled", "queued")
 
-            cancelled = post(again, headers, f"/api/imports/{draft['id']}/check/cancel", stage_id=queued["id"])
+            cancelled = post(again, headers, f"/api/imports/{draft['id']}/check/cancel", job_id=queued["job_id"])
 
             assert cancelled.status_code == 200, cancelled.text
             assert cancelled.json()["stage"]["state"] == "cancelled"
@@ -628,7 +628,7 @@ def latest(client, auth, draft, task="stage"):
 
 
 def retry(client, auth, queue, clock, worker, draft, key, **job):
-    check_post(client, auth, draft, latest(client, auth, draft)["id"], key)
+    check_post(client, auth, draft, latest(client, auth, draft)["job_id"], key)
     answer(queue, clock, worker, "not json", **job)
 
 
@@ -666,7 +666,7 @@ def test_what_counts_as_a_call(app, client, auth, queue, clock, worker):
     assert check(client, auth, draft)["guards"]["calls"]["used"] == 1
     queue.submit_status = None
     uncertain = latest(client, auth, draft)
-    check_post(client, auth, draft, uncertain["id"], "again")
+    check_post(client, auth, draft, uncertain["job_id"], "again")
     drain(worker, clock)
     view = check(client, auth, draft)
     assert (view["guards"]["calls"]["used"], view["guards"]["attempts"]["used"]) == (2, 1)
@@ -678,7 +678,7 @@ def test_unsent_request_costs_no_call(client, auth, clock, app):
     draft = capture(client, auth)
     unreachable = Worker(app.state.engine, Provider("http://127.0.0.1:9"), clock=clock)
     drain(unreachable, clock, ticks=2)
-    assert latest(client, auth, draft)["state"] == "waiting"
+    assert latest(client, auth, draft)["state"] == "queued"
     assert check(client, auth, draft)["guards"]["calls"]["used"] == 0
 
 
@@ -686,7 +686,7 @@ def test_submission_cancelled_in_flight_costs_one(client, auth, queue, clock, wo
     draft = capture(client, auth)
     stage = latest(client, auth, draft)
     queue.on_submit = lambda job: post(client, auth, f"/api/imports/{draft['id']}/check/cancel",
-                                       stage_id=stage["id"])
+                                       job_id=stage["job_id"])
     queue.lose_acknowledgement = True
     drain(worker, clock)
 
@@ -707,7 +707,7 @@ def test_call_limit_keeps_partial_result(monkeypatch, client, auth, queue, clock
     assert [line["locator"] for line in view["stage"]["result"]["recipes"][0]["ingredients"]] == [8, 9]
     assert view["guards"]["exhausted"] == ["calls"]
 
-    check_post(client, auth, draft, view["stage"]["id"], "more", **{"continue": True})
+    check_post(client, auth, draft, view["stage"]["job_id"], "more", **{"continue": True})
     answer(queue, clock, worker, {"recipes": [{"steps": [11]}]})
     done = latest(client, auth, draft)
     assert (done["state"], done["attempt"]) == ("complete", view["stage"]["attempt"])
@@ -719,7 +719,7 @@ def test_call_limit_keeps_partial_result(monkeypatch, client, auth, queue, clock
 def test_premature_extension_grants_nothing(app, client, auth, queue, clock, worker):
     draft = failed_check(client, auth, queue, clock, worker)
     before = snapshot(app, "import_stages", "import_stage_grants", "observations")
-    after = latest(client, auth, draft)["id"]
+    after = latest(client, auth, draft)["job_id"]
 
     for extra in ({}, {"budget": "calls"}, {"budget": "active_seconds"}):
         check_post(client, auth, draft, after, "early", status=409, **{"continue": True, **extra})
@@ -731,14 +731,14 @@ def test_extension_never_restores_retries(monkeypatch, app, client, auth, queue,
     draft = failed_check(client, auth, queue, clock, worker)
     for number in range(3):
         retry(client, auth, queue, clock, worker, draft, f"retry-{number}")
-    after = latest(client, auth, draft)["id"]
+    after = latest(client, auth, draft)["job_id"]
     refused = check_post(client, auth, draft, after, "fourth", status=409)
     assert "attempts" in refused["detail"]
 
     monkeypatch.setattr(stages, "MAX_CALLS", 4)
     view = check_post(client, auth, draft, after, "extend", **{"continue": True})
 
-    assert view["stage"]["id"] == after
+    assert view["stage"]["job_id"] == after
     assert view["guards"]["calls"] == {"used": 4, "limit": 8}
     assert view["guards"]["attempts"] == {"used": 4, "limit": 4}
     refused = check_post(client, auth, draft, after, "still", status=409)
@@ -748,17 +748,17 @@ def test_extension_never_restores_retries(monkeypatch, app, client, auth, queue,
 
 def test_time_extension_permits_no_fourth_retry(client, auth, queue, clock, worker):
     draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 3600)))
-    check_post(client, auth, draft, latest(client, auth, draft)["id"], "time",
+    check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "time",
                budget="active_seconds", **{"continue": True})
     answer(queue, clock, worker, "not json", attempt_history=ran((0, 1)))
     for number in range(2):
         retry(client, auth, queue, clock, worker, draft, f"retry-{number}", attempt_history=ran((0, 1800)))
-    after = latest(client, auth, draft)["id"]
+    after = latest(client, auth, draft)["job_id"]
     assert check(client, auth, draft)["guards"]["exhausted"] == ["active_seconds"]
 
     view = check_post(client, auth, draft, after, "more-time", budget="active_seconds", **{"continue": True})
 
-    assert view["stage"]["id"] == after
+    assert view["stage"]["job_id"] == after
     check_post(client, auth, draft, after, "fourth", status=409)
     drain(worker, clock, ticks=3)
     assert len(queue.submissions) == 4
@@ -771,7 +771,7 @@ def test_retry_at_call_99_counts_as_100(monkeypatch, client, auth, queue, clock,
     retry(client, auth, queue, clock, worker, draft, "last")
 
     assert check(client, auth, draft)["guards"]["calls"] == {"used": 2, "limit": 2}
-    refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "over", status=409)
+    refused = check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "over", status=409)
     assert "queue calls" in refused["detail"]
 
 
@@ -786,7 +786,7 @@ def test_refused_submission_costs_one_call(client, auth, queue, clock, worker, c
         thread = Thread(target=drain, args=(worker, clock))
         thread.start()
         assert queue.entered.wait(5)
-        response = post(client, auth, f"/api/imports/{draft['id']}/check/cancel", stage_id=stage["id"])
+        response = post(client, auth, f"/api/imports/{draft['id']}/check/cancel", job_id=stage["job_id"])
         assert response.status_code == 200, response.text
         queue.gate.set()
         thread.join(10)
@@ -803,16 +803,16 @@ def test_refused_submission_costs_one_call(client, auth, queue, clock, worker, c
 @pytest.mark.parametrize("ending", ["cancelled", "provider_failed"])
 def test_retry_keeps_feedback_past_a_row_that_judged_nothing(client, auth, queue, clock, worker, ending):
     draft = failed_steps(client, auth, queue, clock, worker)
-    queued = check_post(client, auth, draft, latest(client, auth, draft)["id"], "retry")["stage"]
+    queued = check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "retry")["stage"]
     if ending == "cancelled":
-        response = post(client, auth, f"/api/imports/{draft['id']}/check/cancel", stage_id=queued["id"])
+        response = post(client, auth, f"/api/imports/{draft['id']}/check/cancel", job_id=queued["job_id"])
         assert response.status_code == 200, response.text
     else:
         drain(worker, clock)
         queue.job().update(status="failed", error="boom")
         drain(worker, clock)
 
-    check_post(client, auth, draft, queued["id"], "again")
+    check_post(client, auth, draft, queued["job_id"], "again")
     drain(worker, clock)
 
     assert "previous answer was rejected" in system_prompt(queue)
@@ -833,7 +833,7 @@ def test_notes_grant_replay_preserves_core_limits(monkeypatch, app, client, auth
     assert rows(app, "SELECT task, budget FROM import_stage_grants") == [
         {"task": "supplemental-notes", "budget": "calls"}]
     assert rows(app, "SELECT COUNT(*) AS n FROM import_stages WHERE task = 'supplemental-notes'") == [{"n": 1}]
-    refused = check_post(client, auth, draft, core["stage"]["id"], "core", status=409)
+    refused = check_post(client, auth, draft, core["stage"]["job_id"], "core", status=409)
     assert f"{used} queue calls" in refused["detail"]
     changed = check_post(client, auth, draft, None, "more", status=409, task="supplemental-notes",
                          budget="calls", **{"continue": True})
@@ -866,7 +866,7 @@ def test_unknown_active_time_keeps_caps(monkeypatch, client, auth, queue, clock,
     draft = failed_check(client, auth, queue, clock, worker, **job)
     assert check(client, auth, draft)["guards"]["active_seconds"] is None
     retry(client, auth, queue, clock, worker, draft, "retry")
-    refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", status=409)
+    refused = check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "more", status=409)
     assert "queue calls" in refused["detail"]
 
 
@@ -874,7 +874,7 @@ def test_unknown_active_time_keeps_the_retry_cap(client, auth, queue, clock, wor
     draft = failed_check(client, auth, queue, clock, worker)
     for number in range(3):
         retry(client, auth, queue, clock, worker, draft, f"retry-{number}")
-    refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", status=409)
+    refused = check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "more", status=409)
     assert "attempts" in refused["detail"]
 
 
@@ -883,18 +883,18 @@ def test_missing_end_is_unknown_and_the_measured_part_still_stops(client, auth, 
     draft = failed_check(client, auth, queue, clock, worker, attempt_history=history)
     guards = check(client, auth, draft)["guards"]
     assert (guards["active_seconds"], guards["measured_seconds"]) == (None, 3600.0)
-    refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", status=409)
+    refused = check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "more", status=409)
     assert "60 minutes" in refused["detail"]
 
 
 def test_extension_reopens_only_named_budget(client, auth, queue, clock, worker):
     draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 3600)))
-    after = latest(client, auth, draft)["id"]
+    after = latest(client, auth, draft)["job_id"]
     check_post(client, auth, draft, after, "stopped", status=409)
 
     view = check_post(client, auth, draft, after, "more", budget="active_seconds", **{"continue": True})
 
-    assert view["stage"]["state"] == "pending"
+    assert view["stage"]["state"] == "queued"
     assert view["guards"]["active_limit_seconds"] == 7200
     assert view["guards"]["calls"] == {"used": 1, "limit": 100}
     assert view["notes_guards"]["active_limit_seconds"] == 3600
@@ -911,19 +911,19 @@ def test_call_extension_keeps_active_time(monkeypatch, client, auth, queue, cloc
 def test_extension_budget_choice(monkeypatch, app, client, auth, queue, clock, worker):
     draft = failed_check(client, auth, queue, clock, worker, attempt_history=ran((0, 3600)))
     monkeypatch.setattr(stages, "MAX_CALLS", 1)
-    after = latest(client, auth, draft)["id"]
+    after = latest(client, auth, draft)["job_id"]
     both = check_post(client, auth, draft, after, "which", status=409, **{"continue": True})
     assert "queue calls" in both["detail"] and "active inference" in both["detail"]
 
     view = check_post(client, auth, draft, after, "calls", budget="calls", **{"continue": True})
 
-    assert view["stage"]["id"] == after and view["guards"]["exhausted"] == ["active_seconds"]
+    assert view["stage"]["job_id"] == after and view["guards"]["exhausted"] == ["active_seconds"]
     assert rows(app, "SELECT budget, allowance FROM import_stage_grants") == [{"budget": "calls", "allowance": 2.0}]
     check_post(client, auth, draft, after, "calls", budget="calls", **{"continue": True})
     assert len(queue.submissions) == 1
     # Only one budget is now used up, so none has to be named.
     last = check_post(client, auth, draft, after, "time", **{"continue": True})
-    assert last["stage"]["state"] == "pending" and last["guards"]["exhausted"] == []
+    assert last["stage"]["state"] == "queued" and last["guards"]["exhausted"] == []
 
 
 def test_complete_result_starts_new_lineage(client, auth, queue, clock, worker):
@@ -941,14 +941,14 @@ def test_complete_result_starts_new_lineage(client, auth, queue, clock, worker):
     for number in range(3):
         retry(client, auth, queue, clock, worker, draft, f"retry-{number}")
     assert check(client, auth, draft)["guards"]["attempts"] == {"used": 4, "limit": 4}
-    check_post(client, auth, draft, latest(client, auth, draft)["id"], "fifth", status=409)
+    check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "fifth", status=409)
 
 
 def test_restart_and_restore_keep_limits(tmp_path, app, client, auth, queue, clock, worker, monkeypatch):
     other = checked(client, auth, queue, clock, worker)
     saved = approve(client, auth, other)
     draft = failed_check(client, auth, queue, clock, worker, key="limited", attempt_history=ran((0, 3600)))
-    check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", **{"continue": True})
+    check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "more", **{"continue": True})
     drain(worker, clock)
     newer_extractor(monkeypatch)
     proposal = regenerate(client, auth, saved)["proposal_import_id"]
@@ -974,7 +974,7 @@ def test_restart_and_restore_keep_limits(tmp_path, app, client, auth, queue, clo
                 assert check(again, headers, draft)["guards"] == before["guards"]
                 assert again.get(f"/api/imports/{proposal}", headers=headers).status_code == 200
                 # The extension replays without a second grant.
-                check_post(again, headers, draft, before["attempts"][-1]["id"], "more", **{"continue": True})
+                check_post(again, headers, draft, before["attempts"][-1]["job_id"], "more", **{"continue": True})
                 assert len(rows(application, "SELECT id FROM import_stage_grants")) == 1
                 resumed = Worker(application.state.engine, Provider(queue.url), clock=clock)
                 submissions = len(queue.submissions)
@@ -1129,7 +1129,7 @@ def test_regeneration_requires_household(app, client, auth, queue, clock, worker
         responses = [
             post(client, who, base + "/regenerate/preview", draft_id=glaze["draft_id"], stage="extraction"),
             post(client, who, base + "/regenerate", **body),
-            post(client, who, base + "/check", operation_id="x", after=view["previous_id"]),
+            post(client, who, base + "/check", operation_id="x", job_id=view["previous_id"]),
         ]
         assert [r.status_code for r in responses] == [status] * 3
         assert not any("sugar" in r.text or "Glaze" in r.text for r in responses)
@@ -1143,8 +1143,8 @@ def test_regeneration_requires_household(app, client, auth, queue, clock, worker
     ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "k"}),
     ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "internal:k",
                      "preview_digest": "d"}),
-    ("/check", {"operation_id": "k", "after": None, "budget": "attempts", "continue": True}),
-    ("/check", {"operation_id": "internal:k", "after": None}),
+    ("/check", {"operation_id": "k", "job_id": None, "budget": "attempts", "continue": True}),
+    ("/check", {"operation_id": "internal:k", "job_id": None}),
 ])
 def test_invalid_requests_write_nothing(app, client, auth, url, body):
     draft = capture(client, auth)
@@ -1181,7 +1181,7 @@ def test_observations_recorded_once(monkeypatch, app, client, auth, queue, clock
     answer(queue, clock, worker, {"recipes": []})
     answer(queue, clock, worker, {"recipes": []})
     monkeypatch.setattr(stages, "MAX_CALLS", 1)
-    after = stage_of(client, auth, glaze)["id"]
+    after = stage_of(client, auth, glaze)["job_id"]
     for _ in range(2):
         check_post(client, auth, glaze, after, "extend", budget="calls", **{"continue": True})
 
@@ -1199,7 +1199,7 @@ def test_two_devices_commit_once(monkeypatch, app, client, auth, queue, clock, w
                      "AND id = :id", id=runs[0]["proposal_import_id"]) == [{"n": 1}]
 
     monkeypatch.setattr(stages, "MAX_CALLS", 1)
-    after = stage_of(client, auth, glaze)["id"]
+    after = stage_of(client, auth, glaze)["job_id"]
     race_writes(app.state.engine, *[lambda: check_post(
         client, auth, glaze, after, "extend", budget="calls", **{"continue": True})] * 2)
     assert rows(app, "SELECT COUNT(*) AS n FROM import_stage_grants") == [{"n": 1}]
@@ -1218,7 +1218,7 @@ def test_failed_write_rolls_back(monkeypatch, app, client, auth, queue, clock, w
     assert snapshot(app, *tables) == before
 
     monkeypatch.setattr(stages, "MAX_CALLS", 1)
-    after = stage_of(client, auth, glaze)["id"]
+    after = stage_of(client, auth, glaze)["job_id"]
     with app.state.engine.begin() as connection:
         connection.exec_driver_sql("""CREATE TRIGGER fixture_failure AFTER INSERT ON observations
             WHEN NEW.event_key = 'inference.requested' BEGIN SELECT RAISE(ABORT, 'fixture failure'); END""")
@@ -1276,12 +1276,12 @@ def failed_steps(client, auth, queue, clock, worker):
 
 def test_unreadable_retry_keeps_the_validated_siblings(client, auth, queue, clock, worker):
     draft = failed_steps(client, auth, queue, clock, worker)
-    check_post(client, auth, draft, latest(client, auth, draft)["id"], "retry")
+    check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "retry")
     drain(worker, clock)
     queue.job().update(status="completed", result={"choices": [{"message": {"content": None}}]})
     drain(worker, clock)
 
-    check_post(client, auth, draft, latest(client, auth, draft)["id"], "again")
+    check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "again")
     answer(queue, clock, worker, {"recipes": [{"steps": [11]}]})
 
     done = latest(client, auth, draft)
@@ -1298,7 +1298,7 @@ def test_extension_after_a_card_check_stays_in_the_card(monkeypatch, client, aut
     first_request = sent(queue)[0]
     monkeypatch.setattr(stages, "MAX_CALLS", check(client, auth, draft)["guards"]["calls"]["used"])
 
-    check_post(client, auth, draft, done["id"], "extend", **{"continue": True})
+    check_post(client, auth, draft, done["job_id"], "extend", **{"continue": True})
     drain(worker, clock)
 
     assert sent(queue)[0] == first_request
@@ -1311,13 +1311,13 @@ def system_prompt(queue):
 
 def test_resent_retry_keeps_its_request(client, auth, queue, clock, worker):
     draft = failed_steps(client, auth, queue, clock, worker)
-    check_post(client, auth, draft, latest(client, auth, draft)["id"], "retry")
+    check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "retry")
     queue.lose_acknowledgement = True
     drain(worker, clock)
     queue.lose_acknowledgement = False
     first = queue.submissions[-1]
 
-    check_post(client, auth, draft, latest(client, auth, draft)["id"], "resend")
+    check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "resend")
     drain(worker, clock)
 
     # The broker refuses one key with other content.
@@ -1328,13 +1328,13 @@ def test_resent_retry_keeps_its_request(client, auth, queue, clock, worker):
 def test_resumed_retry_keeps_its_feedback(monkeypatch, client, auth, queue, clock, worker):
     draft = failed_steps(client, auth, queue, clock, worker)
     used = check(client, auth, draft)["guards"]["calls"]["used"]
-    check_post(client, auth, draft, latest(client, auth, draft)["id"], "retry")
+    check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "retry")
     monkeypatch.setattr(stages, "MAX_CALLS", used)
     drain(worker, clock)
     stopped = latest(client, auth, draft)
     assert stopped["problem"] == "limit_reached"
 
-    check_post(client, auth, draft, stopped["id"], "extend", **{"continue": True})
+    check_post(client, auth, draft, stopped["job_id"], "extend", **{"continue": True})
     drain(worker, clock)
 
     assert "previous answer was rejected" in system_prompt(queue)

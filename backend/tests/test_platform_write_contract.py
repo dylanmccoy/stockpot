@@ -60,7 +60,7 @@ UNKEYED = {
 ID_ONLY = ("/api/imports", "/api/meals")
 SAMPLES = {}
 # Fields that say what an edit started from.
-STARTING_POINTS = {"after", "base_revision", "default_version", "draft_id", "job_id", "preview_digest",
+STARTING_POINTS = {"base_revision", "default_version", "draft_id", "job_id", "preview_digest",
                    "response_digest", "revision_id", "target_revision", "version"}
 # The code each one is refused with, as {route: {field: code}}.
 STALE = {
@@ -78,7 +78,7 @@ STALE = {
     "POST /api/imports/{import_id}/reject": {"draft_id": "import_changed"},
     "POST /api/imports/{import_id}/candidate": {"draft_id": "import_changed"},
     "POST /api/imports/{import_id}/merge": {"draft_id": "import_changed", "base_revision": "recipe_changed"},
-    "POST /api/imports/{import_id}/check": {"after": "import_task_changed"},
+    "POST /api/imports/{import_id}/check": {"job_id": "import_task_changed"},
     "POST /api/imports/{import_id}/regenerate": {
         "draft_id": "import_changed", "preview_digest": "preview_changed"},
     "PATCH /api/image-sources/{source_id}/transcript": {"version": "transcript_changed"},
@@ -362,8 +362,8 @@ def _(k):
 def _(k):
     draft = k.capture()
     stage = k.client.get(f"/api/imports/{draft['id']}/check").json()["stage"]
-    k.send("POST", f"/api/imports/{draft['id']}/check/cancel", {"stage_id": stage["id"]}, keyed=False)
-    return {"import_id": draft["id"]}, {"after": stage["id"]}, {}
+    k.send("POST", f"/api/imports/{draft['id']}/check/cancel", {"job_id": stage["job_id"]}, keyed=False)
+    return {"import_id": draft["id"]}, {"job_id": stage["job_id"]}, {}
 
 
 @sample("POST /api/imports/{import_id}/regenerate")

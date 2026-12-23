@@ -2,7 +2,16 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { clearPrivateDrafts } from "./draftStorage";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
+import type { Job } from "./api";
+import {
+  inTurn,
+  job,
+  lost,
+  refuse,
+  renderPanel,
+  sent,
+  serve,
+} from "./fakeServer";
 import { LocalCheckPanel } from "./LocalCheckPanel";
 
 const LOAD = "GET /imports/imp/check";
@@ -13,18 +22,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const stage = (over: Record<string, unknown> = {}) => ({
-  id: "s1",
-  state: "submitted",
-  problem: null,
-  detail: null,
+const stage = (over: Partial<Job> & Record<string, unknown> = {}) => ({
+  ...job(over.state ?? "submitted", { job_id: "s1" }),
   provider_status: "queued",
-  remote_cancel: null,
   result: null,
   stale: false,
   ...over,
 });
-const view = (over: Record<string, unknown> | null = {}, extra = {}) => ({
+const view = (
+  over: (Partial<Job> & Record<string, unknown>) | null = {},
+  extra = {},
+) => ({
   configured: true,
   worker: { alive: true },
   stage: over === null ? null : stage(over),
@@ -56,7 +64,7 @@ test("says when local AI is not configured and offers no action", async () => {
 });
 
 test("discloses what is sent and cancels a queued check by keyboard", async () => {
-  const cancelled = view({ state: "cancelled", remote_cancel: "unconfirmed" });
+  const cancelled = view({ state: "cancelled", problem: "remote_unconfirmed" });
   const { calls } = panel(inTurn(view(), cancelled), { [CANCEL]: cancelled });
   expect(await screen.findByRole("status")).toHaveTextContent(
     "Waiting in the local queue",
@@ -65,14 +73,14 @@ test("discloses what is sent and cancels a queued check by keyboard", async () =
   screen.getByRole("button", { name: "Cancel local AI check" }).focus();
   await userEvent.keyboard("{Enter}");
   // The server refuses any other field.
-  expect(sent(calls, CANCEL)[0].body).toEqual({ stage_id: "s1" });
+  expect(sent(calls, CANCEL)[0].body).toEqual({ job_id: "s1" });
   expect(await screen.findByRole("status")).toHaveTextContent(
     "Cancelled. The queue may still run it.",
   );
 });
 
 test("an uncertain submission warns and retries against what was seen", async () => {
-  const queued = view({ id: "s2", state: "pending" });
+  const queued = view({ job_id: "s2", state: "queued" });
   const { calls } = panel(
     inTurn(
       view({ state: "needs_attention", problem: "uncertain_submission" }),
@@ -88,7 +96,7 @@ test("an uncertain submission warns and retries against what was seen", async ()
   );
   expect(sent(calls, CHECK)[0].body).toEqual({
     operation_id: expect.any(String),
-    after: "s1",
+    job_id: "s1",
   });
   expect(await screen.findByRole("status")).toHaveTextContent("Queued to send");
 });
@@ -134,7 +142,7 @@ test("keeps checking while work is owed and stops when finished", async () => {
 
 test("says when the worker is not running and recovers from a failed load", async () => {
   vi.useFakeTimers();
-  panel(inTurn(lost, view({ state: "pending" }, { worker: { alive: false } })));
+  panel(inTurn(lost, view({ state: "queued" }, { worker: { alive: false } })));
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(screen.getByRole("alert")).toHaveTextContent("Failed to fetch");
   await act(() => vi.advanceTimersByTimeAsync(3000));
@@ -262,7 +270,7 @@ test("a lost extension reply repeats the same request after a reload", async () 
   expect(screen.getByRole("alert")).toHaveTextContent("Failed to fetch");
   const [asked] = sent(shown.calls, CHECK);
   expect(asked.body).toMatchObject({
-    after: "s1",
+    job_id: "s1",
     budget: "calls",
     continue: true,
     task: "source-selection",
@@ -300,7 +308,7 @@ test("a late extension reply is dropped", async () => {
   });
   await sendExtension();
   sessionStorage.setItem("platform-token", "bob");
-  await act(async () => reply(view({ state: "pending" })));
+  await act(async () => reply(view({ state: "queued" })));
   expect(screen.queryByText("Queued to send.")).toBeNull();
 });
 
@@ -427,7 +435,7 @@ test("states, reasons and names are text", async () => {
 test("spent attempts are said before an extension is confirmed", async () => {
   panel(
     view(
-      { state: "failed", problem: "invalid_result", detail: "Unusable." },
+      { state: "failed", problem: "invalid_result", reason: "Unusable." },
       {
         guards: guards({
           calls: { used: 100, limit: 100 },
