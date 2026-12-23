@@ -427,7 +427,7 @@ test("drops a decision whose conflict is gone without sending it", async () => {
   expect(sent(calls, PREVIEW)).toHaveLength(4);
 });
 
-test("a failed refresh keeps the preview and decisions", async () => {
+test("a refresh without an answer keeps the preview and decisions", async () => {
   let fail = false;
   const answer = packs();
   await open((body: Record<string, unknown>) => (fail ? lost() : answer(body)));
