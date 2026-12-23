@@ -1,7 +1,13 @@
 import { readableText, toNumber } from "./readableAmount";
-import type { Document } from "./api";
-import { formatAmount, sumAmounts, type PlanNote } from "./EngineeringTable";
+import type { ComponentUse, Document } from "./api";
+import {
+  formatAmount,
+  sumAmounts,
+  UNRESOLVED,
+  type PlanNote,
+} from "./EngineeringTable";
 import type { PlannedLine } from "./mealApi";
+import { amountNeeded } from "./PlanBatches";
 import type { CookPlanView } from "./RecipeFormat";
 
 type Requirement = NonNullable<CookPlanView["requirements"]>[number];
@@ -114,6 +120,19 @@ export function planNotes(
     }
   }
   return notes;
+}
+
+/**
+ * How much of a linked recipe the reader's plan needs, or null when it keeps the amount as
+ * written. The server works it out for every link, whatever its revision or source.
+ */
+export function linkNote(
+  use: ComponentUse,
+  { scale = "1", uses = [] }: Pick<CookPlanView, "scale" | "uses">,
+) {
+  if (toNumber(scale) === 1) return null;
+  const planned = uses.find((u) => u.path.length === 1 && u.path[0] === use.id);
+  return planned ? `${amountNeeded(planned)} of ${use.label}` : UNRESOLVED;
 }
 
 export const WAITING = "waits for you to confirm its amount";
