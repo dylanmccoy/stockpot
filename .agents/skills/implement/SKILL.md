@@ -26,7 +26,8 @@ Never count an unperformed review as passed.
 The ticket is finished only when its PR is ready. A PR is ready only when all
 of these hold. There are no waivers or exceptions.
 
-- Every acceptance criterion is ticked with evidence, including the applicable
+- Every acceptance criterion is ticked and has a row in the ticket's
+  [proof table](../../../docs/platform/testing.md#record-a-result), including the applicable
   [shared criteria](../../../docs/platform/acceptance.md#shared-criteria).
   Partial, failed and unverified all count as unmet.
 - Both reviews ran and no **blocking** finding is open. One closes only when
@@ -83,14 +84,15 @@ If a command is wrong or unavailable, say so and do that step by hand.
   to the relevant sections only. For engineering, apply engineering.md
   overrides before mapped issue checklists. Checked items still count.
 - `## Acceptance` is the only checklist. Plan a test or inspection for each
-  criterion before coding. After the criteria commit only tick, attach
-  evidence or add a criterion. Never reword, merge, weaken or remove one,
+  criterion before coding. After the criteria commit only tick, update the
+  proof table or add a criterion. Never reword, merge, weaken or remove one,
   except through an approved [amendment](../../../docs/platform/implementation.md#amend-a-criterion).
   Steps, handoffs and shared requirements still apply when no criterion
   repeats them.
 - Log these in docs/platform/followups.md and link the ID from the ticket.
   Do not add a `## Gaps` section.
-  - Open decision: pick a default, log it and continue. Stop and ask Dylan if
+  - Open decision: pick a default and continue. Log it only if it
+    [qualifies](../../../docs/platform/followups.md#what-to-log). Stop and ask Dylan if
     it contradicts a criterion. No default may tell a cook something false.
   - Pre-existing bug or gap: fix it if small and in code you are touching.
     Otherwise log it, with an [owner](../../../docs/platform/followups.md#owners-and-sweeps)
@@ -127,7 +129,7 @@ If a command is wrong or unavailable, say so and do that step by hand.
    empties `test-results/` on every run. List each visual criterion with its
    file, and check that every file exists and shows the required width, text size
    and state. Give reviewers that list.
-5. Once implementation and checks pass, record the evidence, commit and run
+5. Once implementation and checks pass, fill in `## Verification`, commit and run
    `preflight <ID>`. Never dispatch a reviewer while it fails. Then run the review
    skill with two fresh, parallel reviewers on the same diff.
    - Spec audits every criterion and its evidence. Give it the output of
@@ -144,6 +146,8 @@ If a command is wrong or unavailable, say so and do that step by hand.
      adds or worsens and broken documented rules block. Style opinions and
      code smells are notes. Notes are optional. Pre-existing bugs follow the
      logging rule above.
+   Post each round, and the attack pass, as a
+   [PR comment](../../../docs/platform/testing.md#review-comments). Never write them into the ticket.
 6. Fix blocking findings in a batch, reverify and run `preflight` again. If a fix
    adds a new blocking bug, stop patching. Get a root-cause diagnosis from the agent
    in the table and reconsider the design before the next edit. Dispute a finding
@@ -159,9 +163,10 @@ If a command is wrong or unavailable, say so and do that step by hand.
 
 ## Deliver
 
-- Record tested SHA, commands, results and evidence per acceptance criterion.
-  Leave unmet criteria unticked with the reason. Include changed contracts,
-  review results, downstream handoffs and links to followups.md entries.
+- Finish the ticket's `## Verification` as
+  [testing.md](../../../docs/platform/testing.md#finish-the-ticket) sets out: tested SHA,
+  commands, one proof table, changed contracts, downstream handoffs and register
+  IDs. Leave unmet criteria unticked with the reason in their row.
   Commit the ticket and register with the work. Keep the roadmap and graph
   accurate. Only a merged PR unlocks dependents. Tell Dylan if a
   [gap sweep](../../../docs/platform/followups.md#owners-and-sweeps) is due.
