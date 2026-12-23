@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vite";
 import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
@@ -23,8 +24,8 @@ export default defineConfig({
     ...(fastPool
       ? { pool: "vmThreads", environment: "./src/test/vmEnvironment.ts" }
       : { environment: "jsdom" }),
-    // More only wait for the longest file.
-    maxWorkers: 8,
+    // More than 8 only wait for the longest file, and more than the CPUs time tests out.
+    maxWorkers: Math.min(8, Math.max(1, availableParallelism() - 1)),
     minWorkers: 1,
     globals: true,
     setupFiles: ["./src/setupTests.ts"],

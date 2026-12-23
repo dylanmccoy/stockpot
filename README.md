@@ -76,20 +76,20 @@ matching the backend defaulting to registration-closed.
 request, as parallel jobs. `.github/actions/setup` installs the locked
 dependencies and caches them:
 
-- **backend** — `uv run pytest -n auto --dist worksteal`, split in two with
-  `--shard 1/2` and `--shard 2/2`.
+- **backend** — `uv run pytest -n auto --dist worksteal`, split in three with
+  `--shard 1/3` to `--shard 3/3`.
 - **backend-checks** — `uv run ruff check`, `uv run basedpyright` and the
   ticket check.
 - **frontend** — `npm run test:run`.
 - **frontend-checks** — `npm run lint`, `npm run format:check`,
   `npm run build` and the platform build.
-- **platform-browser** — the platform Playwright suite in three shards.
-- **integration** — `npm run test:integration`.
+- **platform-browser** — the platform Playwright suite in four shards.
+- **integration** — `npm run test:integration`, in two shards.
   - The real-backend Playwright suite: real SPA + real FastAPI process through
     the Vite dev proxy, on dedicated ports against a disposable SQLite DB.
   - Local repro: `cd frontend && npm run test:integration` (needs `uv` on PATH).
   - On failure the Playwright report and `test-results/` traces upload as the
-    `playwright-integration-report` artifact.
+    `playwright-integration-report-<shard>` artifact.
 - **production-smoke** — `npm run build && npm run test:e2e:production`.
   - Drives the built single-origin deployment (see "Production entry" below).
   - Its own required check: the dev-proxy `integration` suite never exercises
