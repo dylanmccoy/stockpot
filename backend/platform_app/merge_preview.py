@@ -20,7 +20,7 @@ from platform_app import (
 )
 from platform_app.food_uses import EDITABLE, IMMUTABLE
 from platform_app.persistence import encode, execute
-from platform_app.preference_subjects import split_subject
+from platform_app.preference_subjects import split_subject, unit_of
 
 LIMIT = 50
 # In the order they are shown. Every table that can hold a food ID has a kind, apart from `NOT_LISTED`.
@@ -76,7 +76,7 @@ class _Preview:
         for row in found["rows"]:
             winner = row.pop("outranked_by", None)
             self._list({**row, "group": IMMUTABLE if row["kind"] == "evidence" else EDITABLE,
-                        "treatment": self._treatment(row, winner), "name": named[row["kind"], _ref(row)],
+                        "treatment": self._treatment(row, winner, found["tracking"]), "name": named[row["kind"], _ref(row)],
                         **({"outranked_by": named[winner["kind"], _ref(winner)]} if winner else {})})
         self._learned(names)
         self._records()
@@ -88,7 +88,7 @@ class _Preview:
                 "categories": self._categories({(row["kind"], row["ref"]) for conflict in conflicts for row in conflict["rows"]}),
                 "preview_digest": self._digest(shown, conflicts)}
 
-    def _treatment(self, row, winner):
+    def _treatment(self, row, winner, tracking):
         """What would happen to a row of the household or this member."""
         if winner:
             return "outranked"
@@ -97,8 +97,19 @@ class _Preview:
         if row["proposed"] is None or row["kind"] == "food" and row["binding"] != self.survivor:
             return "retire"
         if row["binding"] == row["proposed"]:
-            return "keep"
+            return "change" if self._changes_in_place(row, tracking) else "keep"
         return "resolve" if row["kind"] in READ_AS_SURVIVOR else "move"
+
+    def _changes_in_place(self, row, tracking):
+        """Whether a row stays with its food but would not stay as it is."""
+        match row["kind"]:
+            case "food":  # It takes the category of the retired food.
+                return self.merge.category != row["record"]["category_id"]
+            case "manual_preference":  # It picks the retired food.
+                return row["record"]["value"] in self.retired
+            case "balance":  # Another way of tracking needs a new count.
+                return self.survivor in tracking["changed"]
+        return False
 
     def _list(self, row):
         self.rows[row["kind"]].append({**row, "ref": _ref(row), "mark": _hash([row.get("version") or row["hash"], row["group"]])})
@@ -121,7 +132,7 @@ class _Preview:
                 about, value = split_subject(capability, subject)[0], entry["value"]
                 if value is not None and (about in self.merge.members or
                         capability in ("food.choice", "food.identity", "food.substitution") and value in self.merge.members):
-                    record = {"capability": capability, "subject": subject, "value": value}
+                    record = {"capability": capability, "subject": subject, "value": value, **unit_of(capability, subject)}
                     row = {"kind": "learned_preference", "key": {"capability": capability, "subject": subject},
                            "hash": _hash(record), "record": record}
                     self._list({**row, "name": names.of(row), "group": EDITABLE, "treatment": "recompute"})

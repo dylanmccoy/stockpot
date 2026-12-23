@@ -125,7 +125,7 @@ test("preview scallions by keyboard, then again after a purchase", async ({
   await expect(stock).toContainText("Proposed total · 300 g");
   await expect(size.getByLabel(/^Use the retired food’s: 50 g/)).toBeChecked();
   const amounts = merge.getByText("Stock amounts · 2 · changed");
-  await amounts.press("Enter");
+  await pressEnter(amounts);
   await expect(
     merge
       .getByRole("listitem")

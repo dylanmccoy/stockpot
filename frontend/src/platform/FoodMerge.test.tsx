@@ -286,8 +286,10 @@ test("asks for a count only where the unit is tracked", async () => {
     }),
   );
   const tracked = screen.getByRole("region", { name: "Counted in g" });
-  expect(tracked).toHaveTextContent("150 g now · out of date");
-  expect(tracked).toHaveTextContent("Count needed: 150 g is out of date");
+  expect(tracked).toHaveTextContent("150 g now · needs a count");
+  expect(tracked).toHaveTextContent(
+    "Count needed: 150 g would not be used until you count it.",
+  );
   expect(tracked).not.toHaveTextContent("Proposed total");
   const other = screen.getByRole("region", { name: "Without an amount" });
   expect(other).toHaveTextContent("Kept but not tracked");
@@ -514,7 +516,7 @@ test("each row and decision reads without color", async () => {
               name: "Green onions · g",
               treatment: "outranked",
               outranked_by: "Scallions · g",
-              record: { capability: "purchase.size", value: "75" },
+              record: { capability: "purchase.size", value: "75", unit: "g" },
             }),
             row("manual_preference", "n", {
               private: true,
@@ -539,10 +541,10 @@ test("each row and decision reads without color", async () => {
   expect(rowOf("Another member’s cooking plan")).toHaveTextContent(
     "Stays as written, read as the surviving food",
   );
-  expect(rowOf(/Package size · 75/)).toHaveTextContent(
+  expect(rowOf(/Purchase sizes · 75 g/)).toHaveTextContent(
     "Replaced by the saved package size Scallions · g",
   );
-  expect(rowOf("Another member’s choice set by hand")).toHaveTextContent(
+  expect(rowOf("Another member’s manual preference")).toHaveTextContent(
     "Their choice for the surviving food stays",
   );
   const asked = screen.getByRole("group", {
@@ -663,4 +665,57 @@ test("a category and its setting are never called unused", async () => {
     within(records()).getAllByText("Not used by Green onions"),
   ).toHaveLength(2);
   expect(within(records()).queryByText("No longer used")).toBeNull();
+});
+
+test("a surviving row that would change never reads as unchanged", async () => {
+  await open(
+    reply({
+      categories: [
+        category([
+          row("food", "b", { name: "Green onions", treatment: "change" }),
+        ]),
+        category([
+          row("balance", "b g", { name: "Stock b", treatment: "change" }),
+        ]),
+        category([row("manual_preference", "m", { treatment: "change" })]),
+      ],
+    }),
+  );
+  expect(records()).toHaveTextContent(
+    "Stays, but takes the category of the retired food",
+  );
+  expect(records()).toHaveTextContent(
+    "Stays, but is not used without a new count",
+  );
+  expect(records()).toHaveTextContent("Stays, but would pick Green onions");
+  expect(records()).not.toHaveTextContent("Stays as it is");
+});
+
+test("categories wait for the category decision", async () => {
+  await open(
+    reply({
+      categories: [
+        foods,
+        category([
+          row("category", "Herbs", { treatment: "retire" }),
+          row("category", "Produce", { treatment: "keep" }),
+        ]),
+      ],
+      conflicts: [
+        {
+          id: "category",
+          kind: "category",
+          rows: [
+            { kind: "food", ref: "a" },
+            { kind: "food", ref: "b" },
+          ],
+          allowed: ["keep", "redirect"],
+          decision: null,
+        },
+      ],
+    }),
+  );
+  expect(
+    within(records()).getAllByText("Depends on a decision above"),
+  ).toHaveLength(4);
 });

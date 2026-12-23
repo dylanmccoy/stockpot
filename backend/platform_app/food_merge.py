@@ -19,7 +19,7 @@ from platform_app.catalog import visible
 from platform_app.catalog_values import key
 from platform_app.food_redirects import resolve, standing_for
 from platform_app.persistence import encode, execute
-from platform_app.preference_subjects import parse_subject
+from platform_app.preference_subjects import parse_subject, unit_of
 
 # `keep` uses the survivor's value, `redirect` moves the source's over it, and `retire` stops
 # using a relationship in this household. No row is deleted by any of them.
@@ -277,7 +277,8 @@ class Merge:
         """
         found = {}
         for choice in self._mine(preferences.every_override(self.connection, self.household)):
-            record = {"capability": choice.capability, "subject": choice.subject, "value": choice.value}
+            record = {"capability": choice.capability, "subject": choice.subject, "value": choice.value,
+                      **unit_of(choice.capability, choice.subject)}
             place = {"capability": choice.capability, "subject": choice.subject}
             if choice.food in self.members:
                 row = self._add("manual_preference", record, choice.food, None, place=place)

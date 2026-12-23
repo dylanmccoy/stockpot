@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { FoodPicker, type Food } from "./Catalog";
+import { capabilities } from "./PreferencesPanel";
 import { measured } from "./readableAmount";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 import "./FoodMerge.css";
@@ -19,6 +20,7 @@ type Row = {
   group: "editable" | "pinned" | "immutable";
   treatment:
     | "keep"
+    | "change"
     | "move"
     | "retire"
     | "outranked"
@@ -109,16 +111,16 @@ const KINDS: Record<string, [string, string]> = {
   default: ["Saved package sizes", "package size"],
   accounting_unit: ["Saved accounting units", "accounting unit"],
   evidence: ["Measurements", "measurement"],
-  manual_preference: ["Choices set by hand", "choice set by hand"],
-  learned_preference: ["Learned from past choices", "learned choice"],
+  manual_preference: ["Manual preferences", "manual preference"],
+  learned_preference: ["Learned preferences", "learned preference"],
   learning_reset: ["Learning started again", "learning reset"],
   grocery_list: ["Grocery lists", "grocery list"],
   grocery_meal: ["Meals in grocery lists", "meal in a grocery list"],
   cooking_plan: ["Cooking plans", "cooking plan"],
   meal: ["Meals", "meal"],
   recipe_revision: ["Recipe revisions", "recipe revision"],
-  import_draft: ["Imports", "import"],
-  engineering_conversion: ["Conversions", "conversion"],
+  import_draft: ["Import drafts", "import draft"],
+  engineering_conversion: ["Engineering conversions", "engineering conversion"],
   prompt_exchange: ["Prompt exchanges", "prompt exchange"],
   food_proposal: ["Food proposals", "food proposal"],
   cook_review: ["Cook reviews of a recipe", "cook review"],
@@ -140,21 +142,14 @@ const GROUPS = {
   pinned: "Pinned",
   immutable: "Permanent",
 };
-const PREFERENCES: Record<string, string> = {
-  "food.choice": "Preferred food",
-  "food.identity": "Meaning of a name",
-  "food.substitution": "Substitution",
-  "purchase.size": "Package size",
-  "measurement.accounting": "Accounting unit",
-  "measurement.estimate": "Estimated measurement",
-  "display.personal_units": "Your units",
-  "stock.tracking": "Tracking",
-};
+const PREFERENCES = new Map<string, string>(capabilities);
 
 const heading = (kind: string) => KINDS[kind]?.[0] ?? kind;
 const one = (kind: string) => KINDS[kind]?.[1] ?? kind;
 const foodName = (food: { name: string; form: string }) =>
   food.name + (food.form ? " (" + food.form + ")" : "");
+const aboutCategory = (row: Row) =>
+  row.kind === "category" || row.record?.scope === "category";
 const placeOf = (kind: string, ref: string) => kind + " " + ref;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const sum = (value: string, unit: string) =>
@@ -185,8 +180,8 @@ function valueOf(row: Row): string {
       // A choice of food is an ID, and the name already says which food.
       const chosen = text(record.capability).startsWith("food.")
         ? ""
-        : text(record.value);
-      return [PREFERENCES[text(record.capability)], chosen]
+        : measured(text(record.value), text(record.unit));
+      return [PREFERENCES.get(text(record.capability)), chosen]
         .filter(Boolean)
         .join(" · ");
     }
@@ -271,7 +266,7 @@ function question(conflict: Conflict, result: MergePreview) {
       [],
   );
   const [other, own] = rows;
-  const kept = foodName(survivor);
+  const surviving = foodName(survivor);
   const retired = foodName(source);
   const category = (side: Side) =>
     all.find((row) => row.kind === "category" && row.binding === side.id)
@@ -284,7 +279,7 @@ function question(conflict: Conflict, result: MergePreview) {
   switch (conflict.kind) {
     case "form":
       return {
-        title: `${retired} and ${kept} have different forms`,
+        title: `${retired} and ${surviving} have different forms`,
         help: conflict.allowed.length
           ? "Stock does not record a form, so the amounts would be combined."
           : "Stock does not record a form, so these foods cannot be merged.",
@@ -292,7 +287,7 @@ function question(conflict: Conflict, result: MergePreview) {
       };
     case "category":
       return {
-        title: `${retired} and ${kept} are in different categories`,
+        title: `${retired} and ${surviving} are in different categories`,
         help: "",
         answers: answers(category(survivor), category(source)),
       };
@@ -343,15 +338,19 @@ function treatmentText(row: Row, survivor: string, asked: boolean) {
   switch (row.treatment) {
     case "keep":
       return "Stays as it is";
+    case "change":
+      return row.kind === "food"
+        ? "Stays, but takes the category of the retired food"
+        : row.kind === "balance"
+          ? "Stays, but is not used without a new count, because its tracking changes"
+          : "Stays, but would pick " + survivor;
     case "move":
       return row.private ? "Carries over" : "Carries over to " + survivor;
     case "retire":
       if (row.private) return "Their choice for the surviving food stays";
       if (row.kind === "food") return "Would be retired";
       // A category and its setting still serve its other foods.
-      return row.kind === "category" || row.record?.scope === "category"
-        ? "Not used by " + survivor
-        : "No longer used";
+      return aboutCategory(row) ? "Not used by " + survivor : "No longer used";
     case "outranked":
       return row.kind === "setting"
         ? `Does not decide, because ${row.outranked_by} has its own setting`
@@ -452,14 +451,14 @@ function StockAmounts({ result }: { result: MergePreview }) {
                   {named(amount.food_id)} ·{" "}
                   {(amount.estimated ? "about " : "") +
                     sum(amount.value, bucket.unit)}{" "}
-                  now{amount.stale && " · out of date"}
+                  now{bucket.in_use && amount.stale && " · needs a count"}
                 </li>
               ))}
             </ul>
             {!bucket.in_use ? (
               <p>
-                Kept but not tracked, because the food would be tracked by{" "}
-                {tracking.proposed}.
+                Kept but not tracked, because the proposed tracking is “
+                {tracking.proposed}”.
               </p>
             ) : (
               <>
@@ -472,7 +471,7 @@ function StockAmounts({ result }: { result: MergePreview }) {
                 {bucket.needs_count && (
                   <p>
                     {bucket.stale !== null
-                      ? `Count needed: ${about(bucket.stale)} is out of date and is not used until you count it.`
+                      ? `Count needed: ${about(bucket.stale)} would not be used until you count it.`
                       : "Count needed: the foods disagree."}
                   </p>
                 )}
@@ -534,26 +533,26 @@ export function FoodMerge({ food }: { food: Food }) {
       const undecided = await ask({});
       let result = undecided;
       let sent: Decisions = {};
-      let kept = chosen;
+      let applying = chosen;
       for (;;) {
         if (!result || !undecided || asked !== sequence.current) return;
-        kept = stillApplying(kept, before?.result ?? null, result);
+        applying = stillApplying(applying, before?.result ?? null, result);
         // It can shrink while asking, but never grows.
-        if (Object.keys(kept).length === Object.keys(sent).length) break;
-        sent = kept;
+        if (Object.keys(applying).length === Object.keys(sent).length) break;
+        sent = applying;
         result = await ask(sent);
       }
       const changes = before
         ? changesSince(before, result, undecided.preview_digest)
         : [];
-      setDecisions(kept);
+      setDecisions(applying);
       setShown({
         result,
         undecided: undecided.preview_digest,
         // A decision keeps what the last refresh found on screen.
         changes: decided && !changes.length ? before!.changes : changes,
         askAgain: result.conflicts.filter(
-          ({ id }) => id in chosen && !(id in kept),
+          ({ id }) => id in chosen && !(id in applying),
         ).length,
         note: !before
           ? "Preview ready."
@@ -592,16 +591,19 @@ export function FoodMerge({ food }: { food: Food }) {
     (c) => c.allowed.length && !decisions[c.id],
   );
   // The rows follow the last reply, which may not have taken the decision on screen yet.
+  const isWaiting = (c: Conflict) =>
+    !!c.allowed.length && (!c.decision || c.decision !== decisions[c.id]);
   const waiting = new Set(
     conflicts
-      .filter(
-        (c) =>
-          c.allowed.length && (!c.decision || c.decision !== decisions[c.id]),
-      )
+      .filter(isWaiting)
       .flatMap((c) => c.rows.map((row) => placeOf(row.kind, row.ref))),
   );
   const changed = new Set(shown?.changes.map((change) => change.place));
-  const kept = result ? foodName(result.survivor) : "";
+  const surviving = result ? foodName(result.survivor) : "";
+  // The categories and their settings wait for the same answer as the two foods.
+  const categoryOpen = conflicts.some(
+    (c) => c.kind === "category" && isWaiting(c),
+  );
   return (
     <section aria-label="Merge this food" className="food-merge">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -610,8 +612,8 @@ export function FoodMerge({ food }: { food: Food }) {
       {open && (
         <>
           <p>
-            Choose the food to keep. {foodName(food)} would be retired. This is
-            a preview, so nothing is saved.
+            Choose the food to keep. {foodName(food)} would be retired.
+            Previewing the merge saves nothing.
           </p>
           <FoodPicker
             initial=""
@@ -710,8 +712,11 @@ export function FoodMerge({ food }: { food: Food }) {
                           <MergeRow
                             key={row.ref}
                             row={row}
-                            survivor={kept}
-                            asked={waiting.has(place)}
+                            survivor={surviving}
+                            asked={
+                              waiting.has(place) ||
+                              (categoryOpen && aboutCategory(row))
+                            }
                             changed={changed.has(place)}
                           />
                         );

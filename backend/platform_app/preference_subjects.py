@@ -73,6 +73,12 @@ def split_subject(capability, subject):
     return food, tuple(rest)
 
 
+def unit_of(capability, subject):
+    """The unit a package size is counted in, to show beside its value."""
+    _, rest = split_subject(capability, subject)
+    return {"unit": rest[0]} if rest and capability == "purchase.size" else {}
+
+
 def validate_subject(connection, household, capability, subject):
     if capability == "food.identity":
         alias, form = parse_subject(subject, "identity", 2)

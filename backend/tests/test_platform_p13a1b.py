@@ -882,3 +882,23 @@ def test_an_unknown_decision_never_fails(kitchen):
     body = json.dumps({"source_id": a, "survivor_id": b, "decisions": {"\ud800": "keep"}})
     refused = kitchen.client.post(URL, content=body, headers={"Content-Type": "application/json"})
     assert refused.status_code == 422, refused.text
+
+
+# Found in review
+
+
+def test_a_surviving_row_that_changes_says_so(kitchen):
+    """Its food stays the same, but its category, tracking or pick would not."""
+    a, b = kitchen.food("Scallions A", HERBS), kitchen.food("Scallions B")
+    kitchen.stock(b, "150")
+    kitchen.relate(a, b)
+    kitchen.prefer("food.choice", b, a)
+
+    def treatments(**decisions):
+        result = kitchen.preview(a, b, **decisions)
+        return {kind: next(row["treatment"] for row in rows(result, kind) if row["binding"] == b)
+                for kind in ("food", "balance", "manual_preference")}
+
+    assert treatments(category="keep") == {"food": "keep", "balance": "keep", "manual_preference": "change"}
+    # Herbs are tracked by presence, so the grams need a new count.
+    assert treatments(category="redirect") == {"food": "change", "balance": "change", "manual_preference": "change"}
