@@ -135,7 +135,7 @@ type SavedPlan = {
 export function planAsDish(
   id: string,
   recipeId: string,
-  plan: SavedPlan,
+  plan: Omit<SavedPlan, "version" | "current_revision">,
 ): MealDish {
   // A meal decides an optional line again unless its answer is explicit.
   const optional = new Set(

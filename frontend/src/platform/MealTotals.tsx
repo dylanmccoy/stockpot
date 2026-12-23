@@ -26,7 +26,7 @@ const range = ([low, high]: [string, string], unit: string | null) =>
     : rounded(low, unit) + "–" + amount(high, unit);
 
 /** What one line lacks, or nothing when stock covers it. */
-function uncovered(share: Contribution): string {
+export function uncovered(share: Contribution): string {
   const { unit } = share;
   if (!share.shortfall && /^(unknown|unresolved)$/.test(share.status))
     return " · stock unknown";
@@ -47,26 +47,34 @@ export const shareText = (share: Contribution) =>
 /** Stock for a line with no amount to compare. */
 const PRESENCE: Record<string, string> = { out: "Out", low: "Running low" };
 
-/** What a need lacks. Only what is certainly missing reads as short. */
-function missing(need: Need): string {
+/** How much of a need is missing for certain, or might be. Null when nobody can tell. */
+export function lacking(need: Need): string | null {
   const told = need.accounting ?? need;
   const say = (value: string) => amount(value, told.unit);
   const least = told.shortfall_min ?? "0";
+  if (need.status === "unknown")
+    return told.shortfall && told.shortfall !== "0"
+      ? `up to ${say(told.shortfall)}`
+      : null;
+  if (least === "0") return null;
+  // Stock or a conversion can be an estimate, and so is what it leaves missing.
+  const about = told.estimated ? "about " : "";
+  if (told.shortfall === null) return `at least ${about}${say(least)}`;
+  return told.shortfall === least
+    ? about + say(least)
+    : `${about}${say(least)} to ${say(told.shortfall)}`;
+}
+
+/** What a need lacks. Only what is certainly missing reads as short. */
+function missing(need: Need): string {
+  const amounts = lacking(need);
   if (need.status === "sufficient")
     return need.estimated ? "Covered, going by an estimate" : "Covered";
   if (need.status === "available") return "On hand, amount not checked";
   if (need.status === "low") return "Running low, amount not checked";
   if (need.status === "unknown")
-    return told.shortfall && told.shortfall !== "0"
-      ? `Stock uncertain · up to ${say(told.shortfall)} short`
-      : "Stock unknown";
-  if (least === "0") return "Short, amount unknown";
-  // Stock or a conversion can be an estimate, and so is what it leaves missing.
-  const about = told.estimated ? "about " : "";
-  if (told.shortfall === null) return `Short at least ${about}${say(least)}`;
-  return told.shortfall === least
-    ? `Short ${about}${say(least)}`
-    : `Short ${about}${say(least)} to ${say(told.shortfall)}`;
+    return amounts ? `Stock uncertain · ${amounts} short` : "Stock unknown";
+  return amounts ? `Short ${amounts}` : "Short, amount unknown";
 }
 
 /** The dinner's needs as of one request. Read only: the editor owns the plan. */
