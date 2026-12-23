@@ -52,16 +52,17 @@ const added = (...ids: string[]) => ["+", ...ids].join("/");
 
 const SERVING = added("serving");
 const WAITING = "waits for you to confirm its amount";
-const amount = (value: string, unit: string) =>
+export const amount = (value: string, unit: string) =>
   readable(value, unit) + (unit === "unit" ? "" : " " + unit);
 
-/** Tells apart batches of one recipe that a dish makes separately. */
-function batchTitles(batches: PlannedBatch[]) {
+/** Tells apart batches that share a title with each other or with their dish. */
+function batchTitles(dish: PlannedDish, batches: PlannedBatch[]) {
   const seen = new Map<string, number>();
   return batches.map(({ title }) => {
     const nth = (seen.get(title) ?? 0) + 1;
     seen.set(title, nth);
-    return batches.filter((other) => other.title === title).length > 1
+    return title === dish.title ||
+      batches.filter((other) => other.title === title).length > 1
       ? `${title} #${nth}`
       : title;
   });
@@ -70,7 +71,7 @@ function batchTitles(batches: PlannedBatch[]) {
 function partsOf(plan: Totals, names: Record<string, string>): Part[] {
   return plan.dishes.flatMap((dish) => {
     const batches = dish.batches ?? [];
-    const titles = batchTitles(batches);
+    const titles = batchTitles(dish, batches);
     const name = names[dish.dish_id] ?? dish.title;
     const make = (batch: PlannedBatch | null, title: string): Part => {
       const { document, requirements, engineering_inputs } = batch ?? dish;
@@ -277,16 +278,20 @@ export function combineMeal(
         point(added(part.key, "written"), "Follow the written method", part),
       ]);
 
-  /** Where a use without a consuming action goes. */
+  /** One point after all the last actions of a recipe. */
   function endOf(part: Part) {
     const id = added(part.key, "end");
     if (!actions.has(id)) {
       point(id, "End of " + part.title, part);
-      hand(ends.get(part.key)!, id, added(part.key, "ended"), part.title);
+      hand(ends.get(part.key)!, id, added(part.key, "ended"), "Result");
       ends.set(part.key, [id]);
     }
     return id;
   }
+
+  // Nothing says which of several last steps makes the portion, so none of them claims it.
+  for (const part of parts)
+    if (part.batch && (ends.get(part.key)?.length ?? 0) > 1) endOf(part);
 
   // Settle where every use goes first, since that can move the end of a recipe.
   const uses = plan.dishes.flatMap((dish) =>

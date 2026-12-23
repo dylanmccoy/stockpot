@@ -1927,6 +1927,32 @@ test("undoing an edit before its preview returns keeps the diagram", async () =>
   expect(within(reading()).queryByRole("alert")).toBeNull();
 });
 
+test("opening the meal to read keeps totals that are on their way", async () => {
+  const view = await openDinner();
+  await click(view, "Show totals");
+  expect(await region()).toHaveTextContent("Short 30 g");
+  // Someone buys butter before the cook asks again.
+  totals = () => worked({ needs: [need({ status: "sufficient" })] });
+  const release = holdNext("/meals/preview");
+  await click(view, "Show totals");
+  await click(view, "Read the meal");
+  await release();
+  expect(await region()).toHaveTextContent("Covered");
+});
+
+test("a refresh of the totals that fails keeps the ones shown", async () => {
+  const view = await openDinner();
+  await click(view, "Show totals");
+  await region();
+  request.mockImplementation((async (path: string, m?: string, b?: unknown) => {
+    if (path === "/meals/preview") throw new RequestError("Too busy.", 503);
+    return fake(path, m, b);
+  }) as typeof request);
+  await click(view, "Show totals");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Too busy.");
+  expect(await region()).toHaveTextContent("Short 30 g");
+});
+
 test("a meal with every dish left out says so", async () => {
   totals = drawnDinner;
   const view = await openDinner();

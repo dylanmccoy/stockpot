@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import type { Totals } from "./mealApi";
@@ -175,6 +181,40 @@ test("two dishes with [A] keep their own endpoints and names", async () => {
       "Warm the bowls.dish 1: Carbonara",
       "Warm the bowls.dish 2: Carbonara",
     ]);
+  }
+});
+
+test("a divided line names its dish at every control", async () => {
+  const cheesy = () => {
+    const document = recipeOf("Bake", { parmesan: "50 g parmesan" }, [
+      "Whisk",
+      "Top",
+    ]);
+    const [whisk, top] = document.engineering!.actions;
+    const half = { ...whisk.inputs[0], quantity: "25", reference: "C" };
+    whisk.inputs = [half];
+    top.inputs.push({ ...half });
+    return document;
+  };
+  const user = read(planOf([dishOf("a", cheesy()), dishOf("b", cheesy())]), {
+    a: "dish 1: Bake",
+    b: "dish 2: Bake",
+  });
+  expect(
+    within(card("Top (dish 2: Bake)")).getByRole("button", {
+      name: "[C] from 50 g parmesan (dish 2: Bake)",
+    }),
+  ).toBeVisible();
+  for (const layout of ["Table", "Vertical"]) {
+    await user.click(button(layout));
+    const named = (dish: string) =>
+      [...document.querySelectorAll("button, summary")]
+        .map((c) => c.getAttribute("aria-label") ?? c.textContent!)
+        .filter((name) => !name.includes(dish));
+    // Without the controls that name dish 1, none is left that dish 2 repeats.
+    const rest = named("dish 1: Bake").filter((n) => !n.includes("dish 2"));
+    expect(new Set(rest).size).toBe(rest.length);
+    expect(rest.join()).not.toMatch(/parmesan|Full step/);
   }
 });
 
@@ -387,6 +427,69 @@ test.each([
   },
 );
 
+const unsalted = {
+  food_id: "food:butter",
+  options: [
+    { choice_id: "c-butter", food_id: "food:butter" },
+    { choice_id: "c-butter", food_id: "food:unsalted" },
+  ],
+};
+test("a line whose satisfying food went to another dish is short, not missing", async () => {
+  const lost = { shortfall: "50", shortfall_min: "50", status: "short" };
+  const plan = (taken: object) =>
+    planOf(
+      [
+        dishOf("a", buttered("Steak", "50", "Sear")),
+        dishOf("b", buttered("Mash", "50", "Boil")),
+      ],
+      {
+        rows: [
+          rowOf("a", "butter", "sufficient", { ...unsalted, ...taken }),
+          rowOf("b", "butter", "short", unsalted),
+        ],
+        needs: [
+          needOf(
+            "Butter",
+            [shareOf("a", "butter", "50"), shareOf("b", "butter", "50", lost)],
+            { status: "short", shortfall: "50", shortfall_min: "50" },
+          ),
+        ],
+      },
+    );
+  const mash = () => row(/^50 g butter .*dish 2: Mash/);
+  let user = read(
+    plan({ food_id: "food:unsalted", stock_detail: [{ value: "50" }] }),
+  );
+  await showStock(user);
+  expect(mash()).toHaveTextContent("Short · 50 g not covered");
+  expect(mash()).not.toHaveTextContent("Missing");
+  cleanup();
+  // A food that would not do for this line makes no difference to it.
+  user = read(plan({ food_id: "food:oil", stock_detail: [{ value: "50" }] }));
+  await showStock(user);
+  expect(mash()).toHaveTextContent("Missing · 50 g not covered");
+});
+
+test("a line that was only partly read never reads as covered in full", async () => {
+  const plan = oneLine("sufficient");
+  plan.required = "uncertain";
+  plan.warnings = [
+    {
+      code: "unread_part",
+      dish_id: "a",
+      batch_id: null,
+      ingredient_id: "butter",
+      fragments: ["plus some for greasing"],
+      text: "10 g butter, plus some for greasing",
+    },
+  ];
+  const user = read(plan);
+  await showStock(user);
+  expect(row(/^10 g butter/)).toHaveTextContent(
+    "Sufficient for the part that was read",
+  );
+});
+
 test("a line left out has no state, and one nobody read is not counted", async () => {
   const dish = dishOf("a", {
     ...buttered("Steak", "10", "Sear"),
@@ -537,7 +640,7 @@ test("changed uses, batch problems, waiting lines and the use limit say so", asy
   const lost = { needed: "50", unresolved: "50" };
   const named = { label: "Sauce" };
   const show = (plan: Totals) => {
-    document.body.innerHTML = "";
+    cleanup();
     return read(plan);
   };
   show(
@@ -612,7 +715,7 @@ test("a linked recipe without a graph keeps its prose", () => {
 
 test("nothing is drawn while a preview is missing, refused or not ready", () => {
   const show = (props: Partial<Parameters<typeof MealReference>[0]>) => {
-    document.body.innerHTML = "";
+    cleanup();
     render(
       <MealReference
         result={null}

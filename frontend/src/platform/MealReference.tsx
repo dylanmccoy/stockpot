@@ -10,6 +10,7 @@ import {
 import { EngineeringTable, LineTags } from "./EngineeringTable";
 import type { MealPreview, Totals } from "./mealApi";
 import {
+  amount,
   combineMeal,
   groupsReached,
   idIn,
@@ -18,7 +19,7 @@ import {
   type Portion,
 } from "./mealGraph";
 import { range, uncovered } from "./MealTotals";
-import { readable, typedAmount } from "./readableAmount";
+import { typedAmount } from "./readableAmount";
 import { stockWords, type StockWords } from "./stockWords";
 import { VerticalStages } from "./VerticalStages";
 import "./MealReference.css";
@@ -208,7 +209,7 @@ function Amounts({ meal }: { meal: CombinedMeal }) {
           {!batch
             ? typedAmount(dish.scale) + "×"
             : batch.total && !batch.problem
-              ? `makes ${readable(batch.total, batch.unit)} ${batch.unit}`
+              ? "makes " + amount(batch.total, batch.unit)
               : "amount not worked out"}
         </li>
       ))}
@@ -247,6 +248,7 @@ function Availability({
                     ? range(share.needed, need.unit)
                     : share.original}
                   {uncovered(share, need.unit)}
+                  {share.optional && " · Optional"}
                 </li>
               ))}
             </ul>

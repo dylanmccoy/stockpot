@@ -292,6 +292,59 @@ test("a use that stock covers takes no number from the batch beside it", () => {
   expect(meal.taken("a", null, "a0")).toEqual([["Stir", "Sauce", "5"]]);
 });
 
+test("a batch with several last steps hands off from where they end", () => {
+  const roast = recipeOf("Roast chicken", { hen: "900 g hen" }, [
+    "Strain gravy",
+  ]);
+  roast.engineering!.actions.push({
+    ...roast.engineering!.actions[0],
+    id: "rest",
+    label: "Rest chicken",
+    inputs: [],
+    outputs: [],
+  });
+  const pie = recipeOf(
+    "Pie",
+    { flour: "5 g flour" },
+    ["Fill"],
+    [{ id: "x", recipe_id: "r", into: "Fill" }],
+  );
+  const meal = combine(
+    planOf([
+      dishOf("a", pie, "1", {
+        uses: [linkOf(["x"], "b", { needed: "200", made: "200" })],
+        batches: [batchOf("b", roast, [["x"]], "200")],
+      }),
+    ]),
+  );
+  // Nothing says which step makes the portion, so no step claims it.
+  expect(meal.taken("a", null, "a0")).toEqual([
+    ["End of Roast chicken", "Roast chicken", "200"],
+  ]);
+  for (const id of ["a0", "rest"])
+    expect(
+      meal.action("a", "b", id).outputs.some((o) => o.quantity || o.reference),
+    ).toBe(false);
+});
+
+test("a linked recipe named like its dish is told apart", () => {
+  const sauce = recipeOf("Tomato sauce", { tomato: "5 g tomato" }, ["Stew"]);
+  const plan = planOf([
+    dishOf("a", sauce, "1", {
+      uses: [],
+      batches: [batchOf("b", sauce, [["x"]], "5")],
+    }),
+  ]);
+  const { document } = combineMeal(plan, names, {
+    by: "component",
+    serve: false,
+  });
+  expect(document.ingredient_groups!.map((g) => g.title)).toEqual([
+    "Tomato sauce #1",
+    "Tomato sauce",
+  ]);
+});
+
 test("a changed link says why, and draws no amount or batch", () => {
   const meal = saucy(
     linkOf(

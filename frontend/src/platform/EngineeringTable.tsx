@@ -216,6 +216,12 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       ? `${label} (${owner})`
       : label;
   };
+  /** An ingredient line read away from its row, with its recipe. */
+  const lineNamed = (id: string | null, fallback = "Ingredient") => {
+    const text = doc.ingredients.find((l) => l.id === id)?.text ?? fallback;
+    const owner = id && ownerOf(id);
+    return owner ? `${text} (${owner})` : text;
+  };
   const outputs = new Map(
     graph?.actions.flatMap((a) => a.outputs).map((o) => [o.id, o]) ?? [],
   );
@@ -429,8 +435,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         ? labelOf(use.actionId)
         : link.sourceActionId
           ? labelOf(link.sourceActionId)
-          : (ingredients.find((l) => l.id === link.sourceId)?.text ??
-            "ingredient");
+          : lineNamed(link.sourceId, "ingredient");
     const current = referenceSelected(link, use);
     if (print)
       return (
@@ -635,16 +640,18 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         {outputLines}
         {!print && !joins && (
           <details>
-            <summary>Full step</summary>
+            <summary>
+              Full step
+              {scope && (
+                <span className="visually-hidden"> of {labelOf(id)}</span>
+              )}
+            </summary>
             <p>{stepText(action.step_id)}</p>
           </details>
         )}
       </article>
     );
   };
-
-  const lineText = (id: string | null) =>
-    ingredients.find((l) => l.id === id)?.text ?? "Ingredient";
 
   /** Whose line this is, and what stock covers of it while the reader asks. */
   const lineScope = (id: string) =>
@@ -832,7 +839,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     amount,
     reserveAmount,
     links,
-    lineText,
+    lineText: lineNamed,
     labelOf,
     traced,
     selection,
@@ -885,11 +892,7 @@ export function EngineeringTable(props: EngineeringReadingProps) {
               members.map((l) => l.id!),
             );
             const names = feeding.length
-              ? feeding.map(
-                  (id) =>
-                    props.document.ingredients.find((l) => l.id === id)?.text ??
-                    r.lineText(id),
-                )
+              ? feeding.map((id) => r.lineText(id))
               : [r.lineText(row.ingredientId)];
             return (
               <p key={m.actionId + m.row} className="engineering-also">

@@ -97,6 +97,7 @@ export type MealWarning = {
     | "not_expanded";
   dish_id: string;
   batch_id: string | null;
+  ingredient_id?: string;
   /** The words of a line that were not read, though the rest was. */
   fragments?: string[];
   text?: string;
@@ -144,6 +145,11 @@ export type StockRow = {
   requirement_id: string;
   ingredient_id: string;
   food: string;
+  /** The food and alternative this line settled on. */
+  food_id: string | null;
+  choice_id: string;
+  /** Every food that would do for the line, for each of its alternatives. */
+  options: Array<{ choice_id: string; food_id: string | null }>;
   included: boolean;
   optional: boolean;
   status: string;

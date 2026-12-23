@@ -42,14 +42,44 @@ function linkedChoices(plan: CookPlanView): ComponentChoice[] {
   return [...choices.values()];
 }
 
+/** This revision as its author wrote it: the first choice of every line, and nothing left out. */
+function asWritten({ document, revision_id }: Recipe): CookPlanView {
+  const requirements = document.ingredients.flatMap((line) =>
+    (line.interpretation?.requirements ?? []).map((requirement) => ({
+      id: requirement.id!,
+      choices: requirement.choices.map(({ id }) => ({ id: id! })),
+      optional: !!(requirement.optional || line.optional),
+    })),
+  );
+  return {
+    revision_id,
+    requirements,
+    selections: Object.fromEntries(
+      requirements.map(({ id, choices }) => [
+        id,
+        {
+          choice_id: choices[0].id,
+          included: true,
+          inclusion_explicit: false,
+          explicit: false,
+          substitute: null,
+          substitution_factor: "1",
+          scale_mode: "normal",
+          custom_factor: "1",
+        },
+      ]),
+    ),
+  };
+}
+
 /**
  * A recipe and its cooking plan as a meal of one dish. The plan's choices are sent as the
  * cook's own, since a meal refuses an alternative that only stock picked.
  */
-function asMeal(recipe: Recipe, plan: CookPlanView | null) {
+function asMeal(recipe: Recipe, plan: CookPlanView) {
   const selections = Object.fromEntries(
-    (plan?.requirements ?? []).flatMap((line) => {
-      const chosen = line.id && plan?.selections?.[line.id];
+    (plan.requirements ?? []).flatMap((line) => {
+      const chosen = line.id && plan.selections?.[line.id];
       if (!chosen) return [];
       return [
         [
@@ -71,9 +101,9 @@ function asMeal(recipe: Recipe, plan: CookPlanView | null) {
         recipe_id: recipe.id,
         revision_id: recipe.revision_id,
         included: true,
-        factor: plan?.scale ?? "1",
+        factor: plan.scale ?? "1",
         selections,
-        component_choices: plan ? linkedChoices(plan) : [],
+        component_choices: linkedChoices(plan),
       },
     ],
   };
@@ -104,14 +134,26 @@ export function LinkedReference({
     result?: MealPreview;
     error?: string;
   } | null>(null);
-  const body = asMeal(recipe, plan);
+  const planned = plan ?? asWritten(recipe);
+  const body = asMeal(recipe, planned);
   const asked = JSON.stringify([body, attempt]);
   const wanted = shown && !waiting && !recipe.archived;
 
   useEffect(() => {
     if (!wanted) return;
     let current = true;
-    read<MealPreview>("/meals/preview", body).then(
+    const preview = async () => {
+      const first = await read<MealPreview>("/meals/preview", body);
+      const batches = first?.plan?.dishes[0].batches;
+      if (plan || !current || !batches?.some((b) => b.inputs.length))
+        return first;
+      // Only now are the batches known. Ask again, so that stock picks nothing in them either.
+      return read<MealPreview>(
+        "/meals/preview",
+        asMeal(recipe, { ...planned, batches }),
+      );
+    };
+    preview().then(
       (result) => {
         if (current && result) setReply({ asked, result });
       },

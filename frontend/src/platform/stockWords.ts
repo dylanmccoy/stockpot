@@ -17,14 +17,18 @@ const PRESENCE: Record<string, string> = {
   always: "always on hand",
 };
 
-const missing = (row: StockRow) =>
-  row.status === "out" ||
-  (row.status === "short" &&
-    // An amount is a number. A presence such as "low" is something on hand.
-    !row.stock_detail.some(({ value }) => !(toNumber(value) <= 0)));
+/** An amount is a number. Any presence but "out" is something on hand. */
+const holdsSome = (value: string) => value !== "out" && !(toNumber(value) <= 0);
 
-/** The one word for a line's state. `measured` is whether any total counts it. */
-export function stockWord(row: StockRow, measured: boolean): string | null {
+/**
+ * The one word for a line's state. `measured` is whether any total counts it, and `held`
+ * whether the household has any food that would do for it, even if another line takes that.
+ */
+function stockWord(
+  row: StockRow,
+  measured: boolean,
+  held: boolean,
+): string | null {
   if (!row.included) return null;
   if (!measured) {
     const presence = PRESENCE[row.status];
@@ -32,8 +36,8 @@ export function stockWord(row: StockRow, measured: boolean): string | null {
   }
   if (row.status === "sufficient" || row.status === "always")
     return "Sufficient" + (row.estimated ? ", going by an estimate" : "");
-  if (missing(row)) return "Missing";
-  if (row.status === "short") return "Short";
+  if (row.status === "out" || row.status === "short")
+    return held ? "Short" : "Missing";
   if (row.status === "available" || row.status === "low")
     return "Uncertain, amount not checked";
   return "Uncertain";
@@ -57,6 +61,45 @@ export function stockWords(plan: Totals, parts: Part[]): StockWords {
     for (const share of need.contributions)
       if (share.requirement_id) needOf.set(shareKey(share), { need, share });
 
+  const explicit = new Set(
+    parts.flatMap(({ dish, batch }) =>
+      ((batch ?? dish).requirements ?? [])
+        .filter((line) => line.explicit)
+        .map((line) =>
+          shareKey({
+            dish_id: dish.dish_id,
+            batch_id: batch?.batch_id ?? null,
+            requirement_id: line.id,
+          }),
+        ),
+    ),
+  );
+  // A line's own row only tells of the food it settled on. Another line's tells of the rest.
+  const heldFoods = new Set([
+    ...plan.rows
+      .filter((row) => row.stock_detail.some(({ value }) => holdsSome(value)))
+      .map((row) => row.food_id),
+    ...plan.prepared_stock
+      .filter((balance) => holdsSome(balance.recorded))
+      .map((balance) => balance.food_id),
+  ]);
+  const held = (row: StockRow) =>
+    row.stock_detail.some(({ value }) => holdsSome(value)) ||
+    row.options.some(
+      (option) =>
+        option.food_id !== null &&
+        heldFoods.has(option.food_id) &&
+        // The cook's own pick rules out the author's other alternatives.
+        (option.choice_id === row.choice_id || !explicit.has(shareKey(row))),
+    );
+  const wordOf = (row: StockRow) =>
+    stockWord(row, needOf.has(shareKey(row)), held(row));
+  const unread = new Set(
+    plan.warnings
+      .filter((warning) => warning.code === "unread_part")
+      .map((w) => JSON.stringify([w.dish_id, w.batch_id, w.ingredient_id])),
+  );
+
   const needWord = (need: Need) => {
     const lacks = lacking(need);
     const more = lacks ? " " + lacks : "";
@@ -67,7 +110,7 @@ export function stockWords(plan: Totals, parts: Part[]): StockWords {
     if (need.status === "unknown")
       return "Uncertain" + (lacks ? `, ${lacks} short` : "");
     const all = need.contributions.map((share) => rows.get(shareKey(share)));
-    const none = all.every((row) => row && missing(row));
+    const none = all.every((row) => row && wordOf(row) === "Missing");
     return (none ? "Missing" : "Short") + (more || ", amount unknown");
   };
 
@@ -90,7 +133,14 @@ export function stockWords(plan: Totals, parts: Part[]): StockWords {
         const row = rows.get(key);
         const counted = needOf.get(key);
         if (!row) return [food + NOT_COUNTED];
-        const word = food + stockWord(row, !!counted);
+        const partly = unread.has(JSON.stringify([dish_id, batch_id, line.id]));
+        const state = wordOf(row);
+        const word =
+          food +
+          state +
+          (partly && state?.startsWith("Sufficient")
+            ? " for the part that was read"
+            : "");
         if (!counted) return [word];
         const { need, share } = counted;
         const own = word + uncovered(share, need.unit);
@@ -103,18 +153,17 @@ export function stockWords(plan: Totals, parts: Part[]): StockWords {
     }
   }
 
-  const buys = (row: { requirement_id: string | null }) => !row.requirement_id;
-  const named = (optional: boolean) =>
+  /** Whether a line or purchase that the dinner needs is told as going without. */
+  const tellsWhich =
     plan.rows.some(
       (row) =>
-        row.optional === optional &&
-        definite(stockWord(row, needOf.has(shareKey(row)))),
+        !row.optional &&
+        row.included &&
+        (row.status === "out" || definite(wordOf(row))),
     ) ||
-    plan.rows.some(
-      (row) =>
-        row.optional === optional && row.included && row.status === "out",
-    ) ||
-    (!optional && plan.needs.some((need) => need.contributions.some(buys)));
+    plan.needs.some((need) =>
+      need.contributions.some((share) => !share.requirement_id),
+    );
   const overall = [
     {
       ready: "Sufficient: everything needed is on hand.",
@@ -122,10 +171,8 @@ export function stockWords(plan: Totals, parts: Part[]): StockWords {
       uncertain: "Uncertain: something needed is not settled yet.",
     }[plan.required],
   ];
-  if (plan.required === "short" && !named(false))
-    overall.push(
-      "Nobody can tell which line goes without, so no line is called short.",
-    );
+  if (plan.required === "short" && !tellsWhich)
+    overall.push("Nobody can tell which needed line goes without.");
   if (plan.optional !== "ready")
     overall.push(
       plan.optional === "short"

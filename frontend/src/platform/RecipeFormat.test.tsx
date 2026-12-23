@@ -1143,6 +1143,11 @@ function linking(over: Partial<Recipe> = {}): Recipe {
     ["Prep", "Layer"],
     [{ id: "sauce", label: "Sauce", recipe_id: "sauce", into: "Layer" }],
   );
+  const [butter, salt] = document.ingredients.map(
+    (l) => l.interpretation!.requirements[0],
+  );
+  butter.choices.push({ ...butter.choices[0], id: "oil", food: "oil" });
+  salt.optional = true;
   return { id: "r1", revision_id: "rev1", number: 1, document, ...over };
 }
 const sauced = (title: string, factor: string) =>
@@ -1157,6 +1162,16 @@ const sauced = (title: string, factor: string) =>
           recipeOf(title, { milk: "5 g milk" }, ["Stir"]),
           [["sauce"]],
           "5",
+          "1",
+          {
+            inputs: [
+              {
+                requirement_id: "r-milk",
+                selection: chosen(),
+                pending: null,
+              } as never,
+            ],
+          },
         ),
       ],
     }),
@@ -1315,11 +1330,30 @@ test("an earlier plan, hidden links and an archived recipe", async () => {
   const view = show({ recipe: linking() });
   await stir();
   expect(screen.getByText(/plan is for an earlier revision/)).toBeVisible();
-  expect(asked[asked.length - 1].dishes[0]).toMatchObject({
-    factor: "1",
-    revision_id: "rev1",
-    selections: {},
-  });
+  // As written: the author's first choice, nothing left out and no pick by stock.
+  await waitFor(() =>
+    expect(asked[asked.length - 1].dishes[0]).toEqual({
+      id: "temp:recipe",
+      recipe_id: "r1",
+      revision_id: "rev1",
+      included: true,
+      factor: "1",
+      selections: {
+        "r-butter": chosen({ choice_id: "c-butter", explicit: true }),
+        "r-salt": chosen({ choice_id: "c-salt", inclusion_explicit: true }),
+      },
+      component_choices: [
+        {
+          path: ["sauce"],
+          revision_id: "v",
+          output_id: "o",
+          separate: false,
+          measurement_context: "",
+          selections: { "r-milk": chosen({ explicit: true }) },
+        },
+      ],
+    }),
+  );
   // Only the recipe's own diagram has a saved arrangement to adjust.
   expect(screen.queryByRole("button", { name: "Adjust layout" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Show linked recipes" }));
