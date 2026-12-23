@@ -377,7 +377,8 @@ def test_weight_does_not_satisfy_a_count(bench):
     url = f"/api/recipes/{recipe['id']}/cook-plan"
     plan = bench.alice.get(url).json()
     saved = bench.alice.put(url, json={"operation_id": bench.key(), "base_revision": plan["revision_id"], "version": 0,
-                                       "scale": "1", "selections": plan["selections"]})
+                                       "scale": "1", "checked": [], "component_choices": [],
+                                       "selections": plan["selections"]})
     assert saved.status_code == 200, saved.text
     assert bench.alice.get(url).json()["requirements"][0]["stock"] == "unknown"
     groceries = bench.alice.post(url + "/groceries", json={

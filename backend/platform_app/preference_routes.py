@@ -15,7 +15,7 @@ def install(app, authenticate, engine):
         with read_transaction(engine) as connection:
             return view_preferences.read_view(connection, actor, recipe_id)
 
-    @app.put("/api/preferences/recipe-view")
+    @app.patch("/api/preferences/recipe-view")
     def save_recipe_view_preference(payload: view_preferences.RecipeViewWrite, actor=Depends(authenticate)):
         return view_preferences.save_view(engine, actor, payload)
 

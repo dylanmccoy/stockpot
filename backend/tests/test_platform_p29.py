@@ -44,7 +44,7 @@ def test_checklist_is_revision_scoped_idempotent_and_restorable(tmp_path):
             observations = c.execute(text("SELECT count(*) FROM observations")).scalar_one()
         ingredient = "ingredient:" + recipe["document"]["ingredients"][0]["id"]
         step = "step:" + recipe["document"]["steps"][0]["id"]
-        body = {"base_revision": recipe["revision_id"], "version": 0, "scale": "1",
+        body = {"base_revision": recipe["revision_id"], "version": 0, "scale": "1", "component_choices": [],
                 "selections": initial["selections"], "checked": [ingredient, step]}
         assert client.post(url + "/preview", headers=auth, json={**body, "checked": ["step:foreign"]}).status_code == 422
         assert client.put(url, headers=auth, json={**body, "operation_id": "bad",
@@ -61,10 +61,12 @@ def test_checklist_is_revision_scoped_idempotent_and_restorable(tmp_path):
         loaded = client.get(url, headers=auth).json()
         assert loaded["checked"] == sorted(body["checked"])
         assert loaded["checklist"]["steps"][0]["text"] == recipe["document"]["steps"][0]["text"]
-        # Clients that omit the checklist leave saved progress untouched.
-        legacy = {k: v for k, v in body.items() if k != "checked"}
-        update = client.put(url, headers=auth, json={**legacy, "version": loaded["version"], "operation_id": "legacy"})
-        assert update.status_code == 200 and update.json()["checked"] == loaded["checked"]
+        # A save that leaves a field out is refused, so nobody's progress is reset or kept by accident.
+        for name in ("scale", "selections", "checked", "component_choices"):
+            partial = {k: v for k, v in body.items() if k != name}
+            update = client.put(url, headers=auth, json={**partial, "version": loaded["version"], "operation_id": name})
+            assert update.status_code == 422, name
+        assert client.get(url, headers=auth).json()["checked"] == loaded["checked"]
         backup = create_platform_backup(database, tmp_path / "backups")
         restored = tmp_path / "restored.sqlite"
         stage_restore(backup["manifest_path"], restored)

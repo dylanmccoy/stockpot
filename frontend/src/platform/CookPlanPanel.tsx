@@ -372,8 +372,7 @@ export function CookPlanPanel({
       scale,
       selections,
       checked,
-      // Leaving the field out keeps the saved choices, so send it only when the links were listed.
-      ...(plan!.uses?.length ? { component_choices: linked } : {}),
+      component_choices: linked,
     };
   }
   function changeChoices(next: ComponentChoice[]) {

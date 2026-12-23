@@ -75,7 +75,8 @@ def plan_url(meal):
 
 def preview(client, meal, version=0, scale="1", **body):
     response = client.post(plan_url(meal) + "/preview", json={
-        "base_revision": meal["revision_id"], "version": version, "scale": scale, "selections": {}, **body})
+        "base_revision": meal["revision_id"], "version": version, "scale": scale,
+        "checked": [], "component_choices": [], "selections": {}, **body})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -154,10 +155,9 @@ def used(plan, path):
 
 
 def confirm(client, meal, version, choices=None, operation="confirm", scale="1", **body):
-    extra = {} if choices is None else {"component_choices": choices}
     return client.put(plan_url(meal), json={"operation_id": operation, "base_revision": meal["revision_id"],
-                                            "version": version, "scale": scale, "selections": {},
-                                            **extra, **body})
+                                            "version": version, "scale": scale, "checked": [], "selections": {},
+                                            "component_choices": choices or [], **body})
 
 
 def saved(client, meal, version, choices=None, operation="confirm", **body):
@@ -295,7 +295,8 @@ def test_a_cook_can_scale_a_line_the_recipe_fixes(platform):
 
     def leaf(selections):
         plan = client.post(f"/api/recipes/{red['id']}/cook-plan/preview", json={
-            "base_revision": red["revision_id"], "version": 0, "scale": "1/2", "selections": selections}).json()
+            "base_revision": red["revision_id"], "version": 0, "scale": "1/2", "checked": [], "component_choices": [],
+            "selections": selections}).json()
         return next(r["amount"]["value"] for r in plan["requirements"] if r["food"] == "bay leaf")
 
     assert leaf({}) == "1"
@@ -607,7 +608,7 @@ def test_a_confirmed_pin_stays_saveable_after_the_child_moves_on(platform):
     reyield(client, r2, "100")
 
     assert used(view(client, meal), left)["flags"] == ["changed"]
-    second = saved(client, meal, first["version"], operation="checks", checked=[])
+    second = saved(client, meal, first["version"], first["component_choices"], "checks", checked=[])
     third = saved(client, meal, second["version"], working, operation="repeat")
 
     assert second["component_choices"] == third["component_choices"] == first["component_choices"]
@@ -656,15 +657,14 @@ def test_review_leaves_parent_and_cooks_unchanged(platform):
     assert old["id"] == red["revision_id"] and old["document"] == red["document"]
 
 
-def test_omitted_choices_keep_saved_ones_and_old_replies(platform):
+def test_changing_the_scale_carries_the_choices_sent(platform):
     client = platform.register()
     red, tart, meal = dinner(client)
     left, _, filling = paths(meal, tart)
     body = {"operation_id": "old", "base_revision": meal["revision_id"], "version": 0, "scale": "1",
-            "selections": {}, "checked": None}
+            "component_choices": [], "selections": {}, "checked": []}
     first = client.put(plan_url(meal), json=body)
     assert first.status_code == 200, first.text
-    # Only the fields sent count, so a client that never heard of the field still replays.
     fingerprint = fixtures.request_hash("cook_plan.save", {
         key: value for key, value in body.items() if key != "operation_id"}, recipe_id=meal["id"])
     assert rows(platform, "SELECT payload_hash FROM operations WHERE operation_id='old'") == [(fingerprint,)]
@@ -672,10 +672,10 @@ def test_omitted_choices_keep_saved_ones_and_old_replies(platform):
 
     newer = reyield(client, red, "200")
     chosen = saved(client, meal, first.json()["version"], [choice(left, newer), choice(filling, newer)], "choose")
-    kept = saved(client, meal, chosen["version"], operation="omit", scale="2")
+    kept = saved(client, meal, chosen["version"], chosen["component_choices"], "scale", scale="2")
     assert kept["component_choices"] == chosen["component_choices"]
     # The reply shows the linked recipes' batches, so removing any of them must erase it.
-    about = json.loads(rows(platform, "SELECT about FROM operations WHERE operation_id='omit'")[0][0])
+    about = json.loads(rows(platform, "SELECT about FROM operations WHERE operation_id='scale'")[0][0])
     assert about == sorted({meal["id"], tart["id"], red["id"]})
     assert batches(kept, red)[tuple(sorted([left, filling]))][3]["tomatoes"] == "400"
 
@@ -761,7 +761,8 @@ def test_foreign_and_invalid_choices_change_nothing(platform):
     for status, cases in refused.items():
         for case in cases:
             for response in (confirm(client, meal, 0, case), client.post(plan_url(meal) + "/preview", json={
-                    "base_revision": meal["revision_id"], "version": 0, "component_choices": case})):
+                    "base_revision": meal["revision_id"], "version": 0, "scale": "1", "selections": {},
+                    "checked": [], "component_choices": case})):
                 assert response.status_code == status, (case, response.text)
     assert other.get(plan_url(meal)).status_code == 404
     assert confirm(other, meal, 0, []).status_code == 404

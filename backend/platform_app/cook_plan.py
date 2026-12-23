@@ -80,10 +80,10 @@ class ComponentChoice(Strict):
 class PlanPreview(Strict):
     base_revision: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=0)
-    scale: str = Field(default="1", max_length=20)
-    selections: dict[str, Selection] = Field(default_factory=dict, max_length=15000)
-    checked: list[str] | None = Field(default=None, max_length=15000)
-    component_choices: list[ComponentChoice] | None = Field(default=None, max_length=component_batches.MAX_PATHS)
+    scale: str = Field(max_length=20)
+    selections: dict[str, Selection] = Field(max_length=15000)
+    checked: list[str] = Field(max_length=15000)
+    component_choices: list[ComponentChoice] = Field(max_length=component_batches.MAX_PATHS)
 
 
 class PlanSave(PlanPreview):
@@ -433,14 +433,10 @@ def preview_plan(connection, actor, recipe_id, payload):
     if not revision:
         raise HTTPException(404, "Revision not found")
     document = json.loads(revision["document"])
-    previous = json.loads(row["data"]).get("checked", []) if row else []
-    checked = progress_checks(document, payload.checked if payload.checked is not None else previous)
+    checked = progress_checks(document, payload.checked)
     pinned = json.loads(row["data"])["selections"] if row else None
-    if payload.component_choices is None:
-        choices = json.loads(row["data"]).get("component_choices", []) if row else []
-    else:
-        choices = [choice.data() for choice in payload.component_choices]
-        component_batches.check_choices(connection, actor, document, choices)
+    choices = [choice.data() for choice in payload.component_choices]
+    component_batches.check_choices(connection, actor, document, choices)
     return {"version": payload.version, "revision_id": payload.base_revision, "checked": checked, "checklist": progress_lines(document),
             "current_revision": current["revision_id"],
             **resolve_linked(connection, actor, recipe_id, document, payload.scale, payload.selections, choices,
@@ -473,13 +469,11 @@ def save_plan(engine, actor, recipe_id, payload):
         document = json.loads(revision["document"])
         stored = json.loads(row["data"]) if row else {}
         saved_choices = stored.get("component_choices", [])
-        choices = saved_choices
-        if payload.component_choices is not None:
-            choices = sorted((choice.data() for choice in payload.component_choices), key=lambda c: c["path"])
-            component_batches.check_choices(connection, actor, document, choices, confirmed=saved_choices)
+        choices = sorted((choice.data() for choice in payload.component_choices), key=lambda c: c["path"])
+        component_batches.check_choices(connection, actor, document, choices, confirmed=saved_choices)
         result = resolve_linked(connection, actor, recipe_id, document, payload.scale, payload.selections, choices,
                                 pinned=pinned)
-        checked = progress_checks(document, payload.checked if payload.checked is not None else stored.get("checked", []))
+        checked = progress_checks(document, payload.checked)
         data = encode({"scale": payload.scale, "selections": result["selections"], "checked": checked,
                        **({"component_choices": choices} if choices else {})})
         execute(connection, """INSERT INTO cook_plans (actor_id, recipe_id, revision_id, version, data)

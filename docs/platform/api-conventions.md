@@ -140,10 +140,7 @@ Revisit the version rule before anything outside this repository calls the API.
 | Starting an import | Key sent as `X-Import-Key` | [Retried writes](#retried-writes) |
 | Deleting an import | Key sent as a header with no upload | [Retried writes](#retried-writes) |
 | Lists of recipes, engineering conversions, food proposals and prompt exchanges | Every record in full | [Lists](#lists) |
-| Saving a cooking plan | `PUT`. `scale` and `selections` left out are reset, but `checked` and `component_choices` keep their saved values | [Updates](#updates) |
-| Saving a grocery list or the recipe view | `PUT` that keeps the saved value of anything left out | [Updates](#updates) |
 | Saving a recipe, import draft or meal | `PUT` that resets what is left out. A recipe saved without `components` loses its linked recipes | [Updates](#updates) |
-| Editing an engineering conversion | `PATCH` that requires `document` and reads `null` as not sent | [Updates](#updates) |
 | `/interchange/preview` | Accepts a food the save then refuses | [Previews](#previews) |
 | `/recipes/{id}/cook-plan/preview` | Accepts an archived recipe, which the save refuses | [Previews](#previews) |
 | Permanent removal | Previewed by `GET /recipes/{id}/dependencies` | [Previews](#previews) |

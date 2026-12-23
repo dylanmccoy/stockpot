@@ -72,7 +72,7 @@ def draft(client, auth, r):
     url = "/api/recipes/" + r["id"] + "/cook-plan"
     plan = client.get(url, headers=auth).json()
     saved = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": plan["revision_id"],
-        "version": 0, "scale": "1", "selections": plan["selections"]})
+        "version": 0, "scale": "1", "checked": [], "component_choices": [], "selections": plan["selections"]})
     assert saved.status_code == 200, saved.text
     created = client.post(url + "/groceries", headers=auth, json={"operation_id": op(), "version": saved.json()["version"]})
     assert created.status_code == 201, created.text
@@ -81,7 +81,8 @@ def draft(client, auth, r):
 
 def check(line):
     """Mark one suggested line for purchase, keeping its saved package or amount."""
-    base = {"id": line["id"], "selected": True, "unit": line["unit"]}
+    base = {"id": line["id"], "selected": True,
+        "package_size": None, "packages": None, "purchase_amount": None, "unit": line["unit"]}
     if line["package_size"]:
         return {**base, "package_size": line["package_size"], "packages": line["packages"]}
     if line["purchase_amount"]:
@@ -90,7 +91,8 @@ def check(line):
 
 
 def mark(client, auth, current, ids=None):
-    lines = [check(line) if ids is None or line["id"] in ids else {"id": line["id"], "selected": False}
+    lines = [check(line) if ids is None or line["id"] in ids else {"id": line["id"], "selected": False,
+        "unit": None, "package_size": None, "packages": None, "purchase_amount": None}
              for line in current["lines"]]
     response = client.put("/api/groceries/" + current["id"], headers=auth,
                           json={"operation_id": op(), "version": current["version"], "lines": lines})
@@ -215,7 +217,8 @@ def test_unknown_can_size_credits_opaque_count(tmp_path):
         line = line_for(current, "food:flour")
         assert line["unit"] == "can" and line["package_size"] is None
         current = client.put("/api/groceries/" + current["id"], headers=auth, json={"operation_id": op(),
-            "version": current["version"], "lines": [{"id": line["id"], "selected": True, "unit": "can",
+            "version": current["version"], "lines": [{"id": line["id"], "selected": True,
+                "package_size": None, "packages": None, "unit": "can",
             "purchase_amount": "2"}]}).json()
         response = receive(client, auth, current, [{"id": line["id"], "amount": "2"}])
         assert response.status_code == 200, response.text
@@ -415,9 +418,11 @@ def test_edits_cannot_undercut_received_packages(tmp_path):
         received = receive(client, auth, current, [{"id": line["id"], "packages": 2}]).json()
         url = "/api/groceries/" + received["id"]
         assert client.put(url, headers=auth, json={"operation_id": op(), "version": received["version"], "lines": [
-            {"id": line["id"], "selected": False, "package_size": "500", "packages": 1}]}).status_code == 422
+            {"id": line["id"], "selected": False,
+                "unit": None, "purchase_amount": None, "package_size": "500", "packages": 1}]}).status_code == 422
         assert client.put(url, headers=auth, json={"operation_id": op(), "version": received["version"], "lines": [
-            {"id": line["id"], "selected": False, "package_size": "250", "packages": 4}]}).status_code == 422
+            {"id": line["id"], "selected": False,
+                "unit": None, "purchase_amount": None, "package_size": "250", "packages": 4}]}).status_code == 422
 
 
 def test_repeated_receipt_returns_original_outcome_once(tmp_path):
@@ -809,7 +814,8 @@ def test_draft_stays_editable_after_receiving_an_unplanned_amount(tmp_path):
 
         def save(version, **fields):
             return client.put(url, headers=auth, json={"operation_id": op(), "version": version, "lines": [
-                {"id": flour["id"], "selected": False, "unit": "g", **fields}]})
+                {"id": flour["id"], "selected": False,
+                    "package_size": None, "packages": None, "purchase_amount": None, "unit": "g", **fields}]})
 
         current = save(current["version"], selected=True).json()
         current = receive(client, auth, current, [{"id": flour["id"], "amount": "500"}]).json()
@@ -824,3 +830,18 @@ def test_draft_stays_editable_after_receiving_an_unplanned_amount(tmp_path):
         assert line_for(planned.json(), "food:flour")["outstanding_amount"] == "300"
         # Once an amount is planned, clearing it would hide what is still outstanding.
         assert save(planned.json()["version"]).status_code == 422
+
+
+def test_an_edit_sends_every_line_whole(tmp_path):
+    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
+        auth = register(client, "alice")
+        saved = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False),
+                                      ("250 g butter", [choice("Butter", "butter", "250")], False)])
+        current = draft(client, auth, saved)
+        url, lines = "/api/groceries/" + current["id"], [check(line) for line in current["lines"]]
+        partial = [{name: value for name, value in lines[0].items() if name != "purchase_amount"}, lines[1]]
+        for sent in (lines[:1], [lines[0], lines[0]], partial):
+            refused = client.put(url, headers=auth, json={"operation_id": op(), "version": current["version"],
+                                                          "lines": sent})
+            assert refused.status_code == 422, refused.text
+        assert client.get(url, headers=auth).json() == current

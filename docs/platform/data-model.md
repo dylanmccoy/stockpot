@@ -183,7 +183,7 @@ keeps one unverified record of unfamiliar wording per household, proposal,
 occurrence and proposal digest. It is inserted with the job result and removed
 by purge. Routes are in the [ticket](tickets/P22B.md#routes).
 
-**Reader and cook.** GET/PUT `/api/preferences/recipe-view` uses a private
+**Reader and cook.** GET/PATCH `/api/preferences/recipe-view` uses a private
 user default (`format`, initially traditional at `version` 0). For a recipe,
 GET returns nullable `recipe_override` and the resulting `effective` format.
 PUT takes `operation_id` and reader `version`. To set an override send

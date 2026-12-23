@@ -31,6 +31,13 @@ class RecipeViewWrite(BaseModel):
     recipe_id: str | None = Field(default=None, min_length=1, max_length=128)
     recipe_format: ViewFormat | None = None
 
+    @field_validator("format")
+    @classmethod
+    def never_empty(cls, value):
+        if value is None:
+            raise ValueError("Leave the default format out to keep it")
+        return value
+
 
 def read_view(connection, actor, recipe_id=None):
     row = one(connection, "SELECT version, format FROM recipe_view_preferences WHERE user_id = :actor",

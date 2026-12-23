@@ -332,7 +332,7 @@ def test_optional_and_accounting_scopes_are_separate(tmp_path):
             selections[req].update(included=included, inclusion_explicit=True)
             response = client.put(url, headers=auth, json={"operation_id": op(),
                 "base_revision": recipe["revision_id"], "version": plan["version"], "scale": "1",
-                "selections": selections})
+                "checked": [], "component_choices": [], "selections": selections})
             assert response.status_code == 200, response.text
             plan = response.json()
         optional = replay(client, auth, "cook.optional")
@@ -725,7 +725,8 @@ def test_explicit_package_edits_train_without_remembering(tmp_path):
             line = line_for(current, "food:flour")
             response = client.put("/api/groceries/" + current["id"], headers=auth, json={
                 "operation_id": op(), "version": current["version"], "lines": [{
-                    "id": line["id"], "selected": True, "unit": "g", "package_size": "750", "packages": 2}]})
+                    "id": line["id"], "selected": True,
+                        "purchase_amount": None, "unit": "g", "package_size": "750", "packages": 2}]})
             assert response.status_code == 200, response.text
         pref = replay(client, auth, "purchase.size")["preferences"][0]
         assert pref["value"] == "750" and pref["counts"]["deliberate"] == 3
@@ -744,7 +745,8 @@ def test_optional_scope_survives_required_to_optional_revision(tmp_path):
         req = next(iter(plan["selections"]))
         plan["selections"][req].update(included=False, inclusion_explicit=True)
         response = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": updated["revision_id"],
-            "version": plan["version"], "scale": "1", "selections": plan["selections"]})
+            "version": plan["version"], "scale": "1", "checked": [], "component_choices": [],
+            "selections": plan["selections"]})
         assert response.status_code == 200, response.text
         preferences = client.get("/api/learning/preferences", headers=auth, params={"capability": "cook.optional"})
         assert preferences.status_code == 200, preferences.text
