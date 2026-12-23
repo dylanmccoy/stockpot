@@ -1,4 +1,4 @@
-"""Start, read, check, schedule, pause and abandon a cook session, and run its timers."""
+"""Start, read, check, schedule, pause and abandon a cook session, report its tasks and run its timers."""
 from fastapi import Depends
 
 from platform_app import cook_sessions
@@ -34,11 +34,27 @@ def install(app, authenticate, engine, clock):
 
     @app.post("/api/cook-sessions/{cook_session_id}/resume")
     def resume_cook_session(cook_session_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
-        return cook_sessions.resume(engine, actor, cook_session_id, payload)
+        return cook_sessions.resume(engine, actor, cook_session_id, payload, clock)
 
     @app.put("/api/cook-sessions/{cook_session_id}/schedule")
     def schedule_cook_session(cook_session_id: str, payload: cook_sessions.Schedule, actor=Depends(authenticate)):
         return cook_sessions.schedule(engine, actor, cook_session_id, payload, clock)
+
+    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/start")
+    def start_task(cook_session_id: str, task_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
+        return cook_sessions.change_task(engine, actor, cook_session_id, task_id, payload, "start", clock)
+
+    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/complete")
+    def complete_task(cook_session_id: str, task_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
+        return cook_sessions.change_task(engine, actor, cook_session_id, task_id, payload, "complete", clock)
+
+    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/delay")
+    def delay_task(cook_session_id: str, task_id: str, payload: cook_sessions.Delay, actor=Depends(authenticate)):
+        return cook_sessions.change_task(engine, actor, cook_session_id, task_id, payload, "delay", clock)
+
+    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/undo")
+    def undo_task(cook_session_id: str, task_id: str, payload: cook_sessions.Undo, actor=Depends(authenticate)):
+        return cook_sessions.change_task(engine, actor, cook_session_id, task_id, payload, "undo", clock)
 
     @app.post("/api/cook-sessions/{cook_session_id}/timers", status_code=201)
     def start_timer(cook_session_id: str, payload: cook_sessions.StartTimer, actor=Depends(authenticate)):

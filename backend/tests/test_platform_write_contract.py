@@ -108,6 +108,10 @@ STALE = {
     "POST /api/cook-sessions/{cook_session_id}/pause": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/resume": {"version": "cook_session_changed"},
     "PUT /api/cook-sessions/{cook_session_id}/schedule": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/start": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/complete": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/delay": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/undo": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/cook-reviews": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/complete": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/timers": {"version": "cook_session_changed"},
@@ -583,6 +587,39 @@ def _(k):
     return ({"cook_session_id": started["id"]},
             {"version": 1, "label": "Boil", "duration_seconds": 600, "action": action},
             {"action": {**action, "action_id": "rest"}})
+
+
+def scheduled(k):
+    """A cook session at version 2 with a schedule, and the ID of its plating."""
+    recipe = k.recipe()
+    document = graph(recipe, "boil", "rest")
+    document["engineering"]["actions"] = [{**a, "inputs": [], "active_minutes": "5", "passive_minutes": "0"}
+                                          for a in document["engineering"]["actions"]]
+    recipe = k.send("PUT", f"/api/recipes/{recipe['id']}", {"document": document, "base_revision": recipe["revision_id"]})
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(recipe, id="dish")])
+    k.send("PUT", f"/api/cook-sessions/{started['id']}/schedule", {
+        "version": 1, "mode": "start_now", "ready_by_at": None, "time_zone": "America/New_York", "plating_minutes": "5",
+        "equipment_answers": []})
+    return {"cook_session_id": started["id"], "task_id": "dish:action:boil"}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/start")
+@sample("POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/complete")
+def _(k):
+    return scheduled(k), {"version": 2}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/delay")
+def _(k):
+    return (scheduled(k), {"version": 2, "delay_minutes": "10", "added_active_minutes": "0", "added_passive_minutes": "0"},
+            dict.fromkeys(("delay_minutes", "added_active_minutes", "added_passive_minutes"), "3"))
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/undo")
+def _(k):
+    values = scheduled(k)
+    k.send("POST", "/api/cook-sessions/{cook_session_id}/tasks/{task_id}/start".format(**values), {"version": 2})
+    return values, {"version": 3, "action": "start"}, {}
 
 
 def timed(k):

@@ -40,6 +40,26 @@ export type TimerStatus =
   Timer["state"] | "overdue" | "cancelled" | "acknowledged";
 /** One saved cook record and the dishes and batches it holds. */
 export type RecordedParts = { id: string; scope_ids: string[] };
+/** What the cook reported about one task of a schedule. The minutes are added up over all reports. */
+export type TaskProgress = {
+  task_id: string;
+  started_at: string | null;
+  completed_at: string | null;
+  delay_minutes: string;
+  added_active_minutes: string;
+  added_passive_minutes: string;
+};
+/** Added to what was reported before. "0" where nothing changes. */
+export type TaskDelay = Pick<
+  TaskProgress,
+  "delay_minutes" | "added_active_minutes" | "added_passive_minutes"
+>;
+/** Exact minutes, such as 5 or 5/2, as a number. */
+export function minutesOf(minutes: string) {
+  const [over, under = "1"] = minutes.split("/");
+  return Number(over) / Number(under);
+}
+export type Guidance = "self_paced" | "guided";
 /** What every write returns. It never tells the time, because a retry gets an old reply. */
 export type Progress = {
   id: string;
@@ -54,8 +74,12 @@ export type Progress = {
   timers: Timer[];
   /** Oldest first. A dish or batch is in one of them at most. */
   cook_records: RecordedParts[];
-  /** The version that last saved a schedule, or null before the first. */
+  /** The version that last saved a schedule, or null before the first. A task action saves one too. */
   schedule_version: number | null;
+  /** Whether the cook wants to be led through the schedule. */
+  guidance: Guidance;
+  /** Only the tasks that anything was reported about, also of recorded parts. */
+  task_progress: TaskProgress[];
 };
 /** What the cook said about one tool that these tasks need: one at a time, or room for all at once. */
 export type EquipmentAnswer = {
@@ -107,9 +131,17 @@ export type ScheduledTask = {
   passive_minutes: string | null;
   start_at: string | null;
   finish_at: string | null;
+  /** When the cook said so, to the second. `start_at` and `finish_at` have the same moments by the minute. */
+  started_at: string | null;
+  completed_at: string | null;
+  /** How much later it ends than in the schedule the cook last saved. Null when either is not certain. */
+  behind_minutes: string | null;
   reason: NoTime | null;
 };
-/** A saved schedule. It plans what was not recorded when it was saved, and null is not known. */
+/**
+ * A saved schedule. It plans what was not recorded when it was saved, around what was started or
+ * done by then, and null is not known.
+ */
 export type Schedule = ScheduleRequest & {
   /** The cook session's version when it was saved. */
   version: number;
@@ -117,7 +149,7 @@ export type Schedule = ScheduleRequest & {
   /** The earliest moment work could start, a whole minute. */
   from_at: string;
   preview_digest: string;
-  /** Known only when every task has a time. */
+  /** The first actual start once there is one. Otherwise known only when every task has a time. */
   start_at: string | null;
   finish_at: string | null;
   /** Bounds for when a time is missing. */
@@ -133,6 +165,7 @@ export type Schedule = ScheduleRequest & {
     dish_id: string;
     ready_at: string | null;
     hold_minutes: string | null;
+    behind_minutes: string | null;
   }>;
   tasks: ScheduledTask[];
   conflicts: EquipmentConflict[];

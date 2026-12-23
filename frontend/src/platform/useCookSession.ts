@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import {
   keysOf,
+  minutesOf,
   type CookEdit,
   type CookRecord,
   type CookReview,
+  type Guidance,
   type Progress,
+  type ScheduledTask,
   type ScheduleRequest,
   type ScopedAction,
   type SentOutput,
   type StoredCookSession,
+  type TaskDelay,
+  type TaskProgress,
   type Timer,
 } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
@@ -29,6 +34,35 @@ export type NewTimer = {
   action: ScopedAction | null;
 };
 export type TimerAction = "pause" | "resume" | "cancel" | "acknowledge";
+/** What the cook reports about a task, or takes back. */
+export type TaskAction =
+  | { what: "start" | "complete" }
+  | { what: "delay"; fields: TaskDelay }
+  | { what: "undo"; fields: { action: "start" | "complete" | "delay" } };
+/** Whether what an action reported, as its reply said, is still so by now. */
+function stillSo(
+  action: TaskAction,
+  then: TaskProgress | undefined,
+  now: TaskProgress | undefined,
+) {
+  const amounts = [
+    "delay_minutes",
+    "added_active_minutes",
+    "added_passive_minutes",
+  ] as const;
+  if (!("fields" in action))
+    return !!(
+      now?.completed_at ?? (action.what === "start" ? now?.started_at : null)
+    );
+  if (action.what === "delay")
+    return amounts.every(
+      (name) => minutesOf(now?.[name] ?? "0") >= minutesOf(then?.[name] ?? "0"),
+    );
+  const undone = action.fields.action;
+  if (undone === "start") return !now?.started_at;
+  if (undone === "complete") return !now?.completed_at;
+  return amounts.every((name) => (now?.[name] ?? "0") === "0");
+}
 /** The reply to a change. A start also names its timer, and a new schedule comes whole. */
 type Made = Progress &
   Partial<Pick<StoredCookSession, "schedule">> & { timer_id?: string };
@@ -75,7 +109,9 @@ function differences(
     !sameValue(now.timers, before.timers) && "timers",
     now.paused_at !== before.paused_at && "pause",
     !sameValue(now.cook_records, before.cook_records) && "recorded parts",
+    !sameValue(now.task_progress, before.task_progress) && "task progress",
     now.schedule_version !== before.schedule_version && "schedule",
+    now.guidance !== before.guidance && "guidance",
   ].filter(Boolean);
 }
 /** A longer round trip says too little about when the server read its clock. */
@@ -87,7 +123,7 @@ const SLOW_MS = 5000;
  * All writes share one `version`, so a change made anywhere refuses the next one from
  * here. A refused change is sent again by itself, unless what the cook acted on has
  * changed: the checks for a check, the timer for a timer, the pause for the pause, the
- * schedule for a schedule. Only then does the cook decide.
+ * schedule for a schedule, the task for a task. Only then does the cook decide.
  *
  * - `session` is the newest progress any reply told. An older one replaces nothing.
  * - Unsaved checks are a recoverable draft, started from a `checks_version`. The draft
@@ -137,9 +173,11 @@ export function useCookSession(id: string) {
       timers: why.timers!,
       cook_records: why.cook_records!,
       schedule_version: why.schedule_version!,
+      guidance: why.guidance!,
+      task_progress: why.task_progress!,
     });
 
-  /** Only a read and the save itself return a schedule, so any other reply can name a newer one. */
+  /** Only a read and the writes that save a schedule return it, so any other reply can name a newer one. */
   const scheduleBehind =
     !!session &&
     session.schedule_version !== (session.schedule?.version ?? null);
@@ -331,7 +369,7 @@ export function useCookSession(id: string) {
   }
 
   /**
-   * Makes one change of a timer, the pause or the schedule. `about` picks what the cook acted on.
+   * Makes one change of a timer, a task, the pause, the guidance or the schedule. `about` picks what the cook acted on.
    * Resolves to its reply, or null when it was not made. Throws what to tell the cook beside the control.
    */
   async function change(
@@ -339,14 +377,15 @@ export function useCookSession(id: string) {
     fields: object,
     about: (now: StoredCookSession) => unknown,
     moved: string,
-    method = "POST",
+    { method = "POST", adds = false }: { method?: string; adds?: boolean } = {},
   ): Promise<Made | null> {
     setMessage("");
     const key = requestKey(path, fields);
     const seen = about(known.current!);
     const earlier = unanswered.current.get(key);
+    // What `adds` to an earlier one would count twice, so its first request is repeated whatever is on screen by now.
     let version =
-      earlier && sameValue(earlier.seen, seen)
+      earlier && (adds || sameValue(earlier.seen, seen))
         ? earlier.version
         : known.current!.version;
     for (;;) {
@@ -455,8 +494,8 @@ export function useCookSession(id: string) {
       "/schedule",
       asked,
       (now) => now.schedule_version,
-      "A schedule was saved in the meantime, from here or another device, so this one was not. Save it again if you still want it.",
-      "PUT",
+      "The schedule changed in the meantime, from here or another device, so this one was not saved. Save it again if you still want it.",
+      { method: "PUT" },
     );
     const { state, schedule_version } = known.current!;
     if (made && state === "active")
@@ -466,6 +505,55 @@ export function useCookSession(id: string) {
           : "Your schedule had been saved, and another one replaced it since.",
       );
     return !!made;
+  }
+
+  /** Only shows or hides what guides the cook. It plans nothing again. */
+  async function setGuidance(guidance: Guidance) {
+    const made = await change(
+      "",
+      { guidance },
+      (now) => now.guidance,
+      "Guided cooking had been switched in the meantime. It is shown as it is now.",
+      { method: "PATCH" },
+    );
+    if (made && known.current!.guidance !== guidance)
+      setMessage("Guided cooking was switched back since.");
+  }
+
+  /**
+   * Reports one task, or takes that back. Whether it was saved. A delay counts from the plan on
+   * screen, so the cook decides again when that changed.
+   */
+  async function changeTask(
+    { id: taskId, label }: ScheduledTask,
+    action: TaskAction,
+  ) {
+    const delays = action.what === "delay";
+    const path = `/tasks/${encodeURIComponent(taskId)}/${action.what}`;
+    const fields = "fields" in action ? action.fields : {};
+    const about = (now: Pick<Progress, "task_progress">) =>
+      now.task_progress.find((said) => said.task_id === taskId);
+    const repeated = unanswered.current.has(requestKey(path, fields));
+    const made = await change(
+      path,
+      fields,
+      (now) => [about(now) ?? null, delays && now.schedule_version],
+      delays
+        ? `The plan changed in the meantime, so the delay of “${label}” was not saved. Look at the newer plan and save it again if you still want it.`
+        : `“${label}” had changed in the meantime, so your change was not made. It is shown as it is now.`,
+      { adds: delays },
+    );
+    if (!made || known.current!.state !== "active") return !!made;
+    // A repeated one gets its first reply, and can find that it was taken back or done again since.
+    if (!stillSo(action, about(made), about(known.current!))) {
+      setMessage(
+        `Your change to “${label}” had been saved, and was changed again since. It is shown as it is now. Make it again if you still want it.`,
+      );
+      return false;
+    }
+    if (delays && repeated)
+      setMessage(`The delay of “${label}” is saved. It counts once.`);
+    return true;
   }
 
   /** Never sent again by itself. The cook confirms after seeing what changed. */
@@ -698,6 +786,8 @@ export function useCookSession(id: string) {
     confirmStart,
     changeTimer,
     setPaused,
+    setGuidance,
+    changeTask,
     saveSchedule,
     /** The schedule on hand is not the newest one, which is on its way or could not be read. */
     scheduleBehind,
