@@ -312,7 +312,7 @@ class _Counted:
                 _convention(dish.document)))
 
     def _add(self, share):
-        share.view = {**share.view, "needed": None if share.needed is None else [str(v) for v in share.needed],
+        share.view = {**share.view, "unit": share.unit, "needed": None if share.needed is None else [str(v) for v in share.needed],
                       "shortfall": None if share.most is None else str(share.most),
                       "shortfall_min": str(share.least), "status": share.status}
         self.shares.append(share)
@@ -386,7 +386,7 @@ class _Counted:
             scope = {name: entry[name] for name in ("dish_id", "batch_id")}
             if not entry["requirements"]:
                 return [{**by_scope[tuple(scope.values())].source, "requirement_id": None, "original": entry["original"],
-                         "optional": entry["optional"], "needed": None, "shortfall": None,
+                         "optional": entry["optional"], "unit": None, "needed": None, "shortfall": None,
                          "shortfall_min": "0", "status": "unknown"}]
             return [share.view for share in self.shares if share.row["requirement_id"] in entry["requirements"]
                     and scope.items() <= share.row.items()]
@@ -412,10 +412,15 @@ def _missing(row, needed):
     return Fraction(row["shortfall_min"]) if row["status"] == "short" else Fraction(), Fraction(row["shortfall"])
 
 
+# Why one cook's preferences chose something, the unit a total is also told in, and which packages to
+# suggest. None of them says what the dinner needs or lacks.
+_TOLD = {"food_preference", "optional_preference", "accounting", "suggestions"}
+
+
 def _facts(value):
-    """A plan without the reasons one cook's preferences gave. What they decided stays."""
+    """A plan without `_TOLD`, so the same dinner reads the same for every member and package size."""
     if isinstance(value, dict):
-        return {name: _facts(each) for name, each in value.items() if name not in ("food_preference", "optional_preference")}
+        return {name: _facts(each) for name, each in value.items() if name not in _TOLD}
     return [_facts(each) for each in value] if isinstance(value, (list, tuple)) else value
 
 

@@ -160,7 +160,9 @@ function rebase(work: Work, latest: GroceryDraft, base: Work): Work {
         local: "Edited",
         remote: "Removed",
       });
-  return { list: latest, edits: merged, received: {}, conflicts };
+  // A copy of the same version has the same purchases, so what was typed for them still fits.
+  const received = latest.version === work.list.version ? work.received : {};
+  return { list: latest, edits: merged, received, conflicts };
 }
 
 /** The saved purchase details that `work` asks for. */
@@ -555,15 +557,16 @@ export function GroceryDraftPanel({
               <p>Source · {line.original}</p>
               {line.unread_package && (
                 <p>
-                  Check the package: its wording could not be worked out, so it
-                  suggests no package size.
+                  Check the package. Its wording could not be worked out
+                  {line.package_size
+                    ? ", so the size shown is not from the recipe."
+                    : ", so no package size is suggested."}
                 </p>
               )}
               {draft.meal && !!line.contributions?.length && (
                 <GroceryUses
                   meal={draft.meal}
                   food={name}
-                  unit={line.unit}
                   uses={line.contributions}
                 />
               )}

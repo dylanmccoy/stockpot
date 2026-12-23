@@ -738,6 +738,26 @@ test("a changed package size offers the latest list", async () => {
   );
 });
 
+test("an amount typed to receive survives a changed package size", async () => {
+  request.mockRejectedValueOnce(resized());
+  const { user, checked } = await receiveChecked();
+  await screen.findByText(/The usual package size of Wheat flour changed/);
+  const packages = () => screen.getByLabelText(/Packages received/);
+  await user.clear(packages());
+  await user.type(packages(), "1");
+  request.mockResolvedValueOnce({
+    ...checked,
+    lines: [{ ...checked.lines[0], default_version: 4 }],
+  });
+  await user.click(screen.getByRole("button", { name: "Compare latest list" }));
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Keep my edits against latest list",
+    }),
+  );
+  expect(packages()).toHaveValue(1);
+});
+
 test("opening the list again takes a copy the refused one was out of date with", async () => {
   request.mockRejectedValueOnce(resized());
   const { checked, show } = await receiveChecked();

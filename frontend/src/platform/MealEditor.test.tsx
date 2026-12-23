@@ -62,6 +62,7 @@ const shares = (...items: Array<[string, string, string?]>) =>
     requirement_id: "r",
     original: amount + " g butter",
     optional: false,
+    unit: "g",
     needed: [amount, amount],
     shortfall,
     shortfall_min: shortfall,

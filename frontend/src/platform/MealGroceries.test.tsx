@@ -42,6 +42,7 @@ const share = (dish_id: string, recipe: string, over: object = {}) => ({
   requirement_id: "r",
   original: "butter",
   optional: false,
+  unit: "g",
   needed: ["40", "40"],
   shortfall: "0",
   shortfall_min: "0",
@@ -349,7 +350,7 @@ test("changed totals load and wait for another press", async () => {
   await press(user, "Create grocery list");
   expect(
     await screen.findByText(
-      "No grocery list was made, because stock or a recipe changed. Check the new totals, then create the list.",
+      "No grocery list was made, because these totals are out of date. Check the new ones, then create the list.",
     ),
   ).toBeVisible();
   await screen.findByText("Short 40 g");
@@ -381,15 +382,15 @@ test("totals that could not be loaded again make no list", async () => {
   const button = screen.getByRole("button", { name: "Create grocery list" });
   await waitFor(() =>
     expect(button).toHaveAccessibleDescription(
-      "These totals are out of date. Show totals again first.",
+      "Show totals again first. The grocery list is made from them.",
     ),
   );
   expect(button).toBeDisabled();
-  expect(screen.queryByText(/Check the new totals/)).toBeNull();
+  expect(screen.queryByText(/Check the new ones/)).toBeNull();
   answer(false);
   await press(user, "Show totals");
   await waitFor(() => expect(button).toBeEnabled());
-  expect(screen.getByText(/Check the new totals/)).toBeVisible();
+  expect(screen.getByText(/Check the new ones/)).toBeVisible();
 });
 
 test("a meal saved elsewhere makes no list and offers its saved version", async () => {
@@ -563,6 +564,32 @@ test("a contribution names its linked recipe and dish", async () => {
   ).toBeVisible();
 });
 
+test("amounts keep their unit on a line that has none", async () => {
+  // Nobody counts this food, so there is no unit to buy it in yet.
+  lines = [
+    butter({
+      food: "Oat milk",
+      original: "2 glugs oat milk",
+      unit: null,
+      shortfall: null,
+      purchase_amount: null,
+      uncertain: true,
+      contributions: [
+        share("dinner-steak", "steak", {
+          unit: "glug",
+          needed: ["4", "4"],
+          shortfall: null,
+          status: "unknown",
+        }),
+      ],
+    }),
+  ];
+  const { list } = await shopping();
+  expect(
+    within(list).getByText("dish 1: Steak · 4 glug · stock unknown"),
+  ).toBeVisible();
+});
+
 test("an unread line shows the author’s words", async () => {
   const text = "Something nice to finish";
   lines = [
@@ -637,7 +664,7 @@ test("every state is a sentence", async () => {
   const { list } = await shopping();
   for (const text of [
     "Shortfall 30 g · Optional · Estimated",
-    /^Check the package: its wording could not be worked out/,
+    /^Check the package\. Its wording could not be worked out/,
     "Received in full",
     "Received purchases so far · 1",
     "Received purchases keep this list as stock history.",

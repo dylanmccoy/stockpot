@@ -4,6 +4,7 @@ import sqlite3
 
 import pytest
 
+from platform_app.preference_subjects import subject_key
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import (discard_success, dish_of, fail_after_write, food, installation, meal,  # noqa: F401
                                      platform, race_writes, recipe, restore_backup)
@@ -72,6 +73,13 @@ def receive(client, found, *targets, key="receive", **changes):
 def remove(client, found, key="remove"):
     return client.request("DELETE", "/api/groceries/" + found["id"], json={
         "operation_id": key, "version": found["version"]})
+
+
+def track(client, food_id, mode):
+    body = {"scope": "food", "target": food_id, "mode": mode}
+    digest = client.post("/api/stock/settings/preview", json=body).json()["preview_digest"]
+    assert client.post("/api/stock/settings", json={
+        **body, "operation_id": "track " + mode, "preview_digest": digest}).status_code == 200
 
 
 def balance(client, food_id=BUTTER, unit="g"):
@@ -369,10 +377,38 @@ def test_a_preference_that_changes_nothing_opens_the_same_list(platform):
     optional = subject(greens, requirement(greens)["id"])
     prefer("food.choice", BUTTER, BUTTER)
     prefer("cook.optional", optional, "include")
+    prefer("measurement.accounting", subject_key("accounting", "id:" + BUTTER, "", "consumption"), "kg")
     assert shop(mia, dishes, key="same") == first
     # Leaving the garnish out gives other totals, and so a list of its own.
     prefer("cook.optional", optional, "omit")
     assert shop(mia, dishes, key="other")["id"] != first["id"]
+
+
+def test_choosing_a_package_keeps_the_same_list(platform):
+    client = platform.register()
+    count(client, BUTTER, "100")
+    dishes = steak_dinner(client)
+    body = body_for(client, dishes)
+    found = send(client, body).json()
+    lines = pack(found, named(found, "butter"), remember_size=True, default_version=0)
+    saved = save(client, found, lines)
+    assert saved.status_code == 200, saved.text
+    assert send(client, {**body, "operation_id": "again"}).json() == shown(client, found["id"])
+    assert shop(client, dishes, key="shown again")["id"] == found["id"]
+    assert len(lists(client)) == 1
+
+
+def test_each_use_names_its_own_unit(platform):
+    client = platform.register()
+    milk, salt = food(client, "Oat milk", "milk")["id"], food(client, "Smoked salt", "salt")["id"]
+    track(client, salt, "presence")
+    made = cook(client, "Soup", line("2 glugs oat milk", choice("oat milk", milk, "2", "glug")),
+                line("2 tsp smoked salt", choice("smoked salt", salt, "2", "tsp")))
+    found = shop(client, [dish_of(made, "2")])
+    uses = {entry["food"]: (entry["unit"], entry["contributions"][0]["unit"], entry["contributions"][0]["needed"][0])
+            for entry in found["lines"]}
+    assert uses["Oat milk"] == (None, "glug", "4")
+    assert uses["Smoked salt"][:2] == (None, "ml")
 
 
 @pytest.mark.parametrize("together", ["one key", "two members"])
@@ -647,13 +683,6 @@ def test_two_members_receive_once(platform):
     assert balance(client) == "350"
     assert shown(mia, found["id"]) == shown(client, found["id"])
     assert named(shown(mia, found["id"]), "butter")["received_packages"] == 1
-
-
-def track(client, food_id, mode):
-    body = {"scope": "food", "target": food_id, "mode": mode}
-    digest = client.post("/api/stock/settings/preview", json=body).json()["preview_digest"]
-    assert client.post("/api/stock/settings", json={
-        **body, "operation_id": "track " + mode, "preview_digest": digest}).status_code == 200
 
 
 @pytest.mark.parametrize("mode", ["presence", "untracked", "always"])

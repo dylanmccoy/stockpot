@@ -47,12 +47,10 @@ export function GroceryDishes({ meal }: { meal: GroceryMeal }) {
 export function GroceryUses({
   meal,
   food,
-  unit,
   uses,
 }: {
   meal: GroceryMeal;
   food: string;
-  unit: string | null;
   uses: Contribution[];
 }) {
   const title = titles(meal);
@@ -69,7 +67,7 @@ export function GroceryUses({
       <ul aria-label={"Dishes using " + food}>
         {uses.map((use, i) => (
           <li key={i}>
-            {from(use)} · {shareText(use, unit)}
+            {from(use)} · {shareText(use)}
           </li>
         ))}
       </ul>

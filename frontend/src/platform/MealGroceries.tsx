@@ -52,7 +52,7 @@ function reason(
   if (!totals.result.plan)
     return "This meal is not ready, so no grocery list can be made.";
   if (totals === refused)
-    return "These totals are out of date. Show totals again first.";
+    return "Show totals again first. The grocery list is made from them.";
   return "";
 }
 
@@ -117,8 +117,8 @@ export function MealGroceries({
         );
       else
         say(
-          "No grocery list was made, because stock or a recipe changed.",
-          "Check the new totals, then create the list.",
+          "No grocery list was made, because these totals are out of date.",
+          "Check the new ones, then create the list.",
         );
       await onRefresh();
       setRefused(totals);

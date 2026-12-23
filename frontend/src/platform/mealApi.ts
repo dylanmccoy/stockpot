@@ -61,6 +61,8 @@ export type Contribution = {
   requirement_id: string | null;
   original: string;
   optional: boolean;
+  /** What its amounts are in. Shopping has no unit for a food nobody counts. */
+  unit: string | null;
   /** The lowest and highest amount, or null without a measured one. */
   needed: [string, string] | null;
   /** All that might be missing, or null when nobody can tell. */

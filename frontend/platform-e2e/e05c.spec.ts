@@ -151,7 +151,9 @@ test("the steak dinner is shopped by keyboard on desktop", async ({
   // The totals on screen are from before the purchase, so they make no second list.
   await press(page, button(page, "Create grocery list"));
   await expect(
-    page.getByText(/^No grocery list was made, because stock/),
+    page.getByText(
+      /^No grocery list was made, because these totals are out of date/,
+    ),
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "Meal totals" })).toContainText(
     "Everything the dinner needs is on hand.",
