@@ -49,7 +49,10 @@ class Preview(BaseModel):
 
 
 def preview(connection, actor, payload):
-    """Everything the merge would touch, for this member. The digest is valid only for the member who asked."""
+    """Everything the merge would touch, for this member. Compare the digest only with one made for the same member.
+
+    Another member reads other rows, so theirs can differ. An equal one proves nothing about who asked.
+    """
     household = actor["household_id"]
     merge, found = food_merge.work_out(connection, actor, payload.source_id, payload.survivor_id,
                                        redirects=food_redirects.saved(connection, household), decisions=payload.decisions)
@@ -71,13 +74,9 @@ class _Preview:
 
     def reply(self, found):
         names = _Names(self.connection, self.household)
-        # The names first, since a row can say which other row wins over it.
-        named = {(row["kind"], _ref(row)): names.of(row) for row in found["rows"]}
         for row in found["rows"]:
-            winner = row.pop("outranked_by", None)
             self._list({**row, "group": IMMUTABLE if row["kind"] == "evidence" else EDITABLE,
-                        "treatment": self._treatment(row, winner, found["tracking"]), "name": named[row["kind"], _ref(row)],
-                        **({"outranked_by": named[winner["kind"], _ref(winner)]} if winner else {})})
+                        "treatment": self._treatment(row), "name": names.of(row)})
         self._learned(names)
         self._records()
         self._others_preferences()
@@ -88,28 +87,20 @@ class _Preview:
                 "categories": self._categories({(row["kind"], row["ref"]) for conflict in conflicts for row in conflict["rows"]}),
                 "preview_digest": self._digest(shown, conflicts)}
 
-    def _treatment(self, row, winner, tracking):
-        """What would happen to a row of the household or this member."""
-        if winner:
+    def _treatment(self, row):
+        """Where a row of the household or this member would go. What an amount is then worth is only in the buckets."""
+        changes, outranked = row.pop("changes", False), row.pop("outranked", False)
+        if outranked:
             return "outranked"
         if row["kind"] == "evidence" and row["record"]["superseded"]:
             return "unchanged"
         if row["proposed"] is None or row["kind"] == "food" and row["binding"] != self.survivor:
             return "retire"
+        if changes:
+            return "change"
         if row["binding"] == row["proposed"]:
-            return "change" if self._changes_in_place(row, tracking) else "keep"
+            return "keep"
         return "resolve" if row["kind"] in READ_AS_SURVIVOR else "move"
-
-    def _changes_in_place(self, row, tracking):
-        """Whether a row stays with its food but would not stay as it is."""
-        match row["kind"]:
-            case "food":  # It takes the category of the retired food.
-                return self.merge.category != row["record"]["category_id"]
-            case "manual_preference":  # It picks the retired food.
-                return row["record"]["value"] in self.retired
-            case "balance":  # Another way of tracking needs a new count.
-                return self.survivor in tracking["changed"]
-        return False
 
     def _list(self, row):
         self.rows[row["kind"]].append({**row, "ref": _ref(row), "mark": _hash([row.get("version") or row["hash"], row["group"]])})

@@ -101,8 +101,8 @@ class Merge:
         self.foods_listed = [*survivor.foods, *source.foods]
         self.members = [food["id"] for food in self.foods_listed]
         self.rows, self.conflicts = [], []
-        # The saved value that counts in each place, which wins over a manual one there.
-        self.saved = {}
+        # Each place with a saved value, which wins over a manual one there.
+        self.saved = set()
 
     def _visible_rows(self, table):
         # table is always a constant supplied by this module.
@@ -110,7 +110,11 @@ class Merge:
             WHERE household_id IS NULL OR household_id=:h ORDER BY id""", h=self.household).mappings()]
 
     def _add(self, kind, record, binding, proposed, *, place=None, version=None):
-        """List one row. `proposed` is what it would belong to, or None if it would no longer be used."""
+        """List one row. `proposed` is what it would belong to, or None if it would no longer be used.
+
+        A row that stays with its food but would say something else has `changes`. One that stays and
+        does not decide, because a saved value or a setting of the food does, has `outranked`.
+        """
         content = {name: value for name, value in record.items() if name != "household_id"}
         row = {"kind": kind, **({"id": record["id"]} if place is None else {"key": place}),
                **({"hash": hashlib.sha256(encode(record).encode()).hexdigest()} if version is None else {"version": version}),
@@ -166,6 +170,7 @@ class Merge:
                 self.categories_offered.append(theirs)
             if self._decide("category", "category", self.food_rows, allowed) == REDIRECT:
                 self.category = theirs
+                self.food_rows[1]["changes"] = True
         self.category_sides = {category: side for category, side in ((theirs, self.source), (ours, self.survivor)) if category}
         for category, side in self.category_sides.items():
             self._add("category", listed[category], side.id, self.survivor.id if category == self.category else None)
@@ -231,7 +236,7 @@ class Merge:
                 tracking = tracking.with_saved(self.survivor.id, winner["record"]["mode"])
             for row in shared if winner["record"]["mode"] else ():
                 if row["proposed"]:
-                    row["outranked_by"] = reference(winner)
+                    row["outranked"] = True
         proposed = tracking.with_category(self.survivor.id, self.category).choose(self.survivor.id)["value"]
         return {"source": source_mode, "survivor": survivor_mode, "proposed": proposed,
                 # What the survivor would do without a setting from the source, in the category chosen so far.
@@ -253,8 +258,8 @@ class Merge:
                 row = self._add("default", default, food, None, version=default["version"],
                                 place={"food_id": food, **dict(zip(("unit", "state", "basis"), place))})
                 found.setdefault(tuple(place), {})[food] = row
-        for place, winner in self._one_value_each("default", found, lambda record: Fraction(record["size"])).items():
-            self.saved["purchase.size", *place] = winner
+        winners = self._one_value_each("default", found, lambda record: Fraction(record["size"]))
+        self.saved |= {("purchase.size", *place) for place in winners}
 
     def accounting_units(self):
         """Read what was saved. `preferences.accounting_units` also returns learned units."""
@@ -267,8 +272,8 @@ class Merge:
                 place = {"food_key": food_key, "state": state, "basis": basis}
                 row = self._add("accounting_unit", {**place, "unit": unit}, food, None, place=place)
                 found.setdefault((state, basis), {})[food] = row
-        for place, winner in self._one_value_each("accounting_unit", found, lambda record: record["unit"]).items():
-            self.saved["measurement.accounting", *place] = winner
+        winners = self._one_value_each("accounting_unit", found, lambda record: record["unit"])
+        self.saved |= {("measurement.accounting", *place) for place in winners}
 
     def manual_preferences(self):
         """The choices the actor or the household set by hand. Those of other members are not read here.
@@ -284,11 +289,15 @@ class Merge:
                 row = self._add("manual_preference", record, choice.food, None, place=place)
                 found.setdefault((choice.capability, *choice.rest), {})[choice.food] = row
             elif choice.names(self.source.members):
-                # A choice for another food that picks the retired one.
-                self._add("manual_preference", record, choice.value, self.survivor.id, place=place)
+                row = self._add("manual_preference", record, choice.value, self.survivor.id, place=place)
+            else:
+                continue
+            # A choice for another food that picks the retired one.
+            if choice.food not in self.source.members and choice.value in self.source.members:
+                row["changes"] = True
         for place, winner in self._one_value_each("manual_preference", found, self._meaning).items():
             if place in self.saved:
-                winner["outranked_by"] = reference(self.saved[place])
+                winner["outranked"] = True
 
     def _mine(self, choices):
         return [choice for choice in choices if choice.owner in (self.actor["id"], self.household)]

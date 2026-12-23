@@ -515,7 +515,6 @@ test("each row and decision reads without color", async () => {
             row("manual_preference", "m", {
               name: "Green onions · g",
               treatment: "outranked",
-              outranked_by: "Scallions · g",
               record: { capability: "purchase.size", value: "75", unit: "g" },
             }),
             row("manual_preference", "n", {
@@ -542,7 +541,7 @@ test("each row and decision reads without color", async () => {
     "Stays as written, read as the surviving food",
   );
   expect(rowOf(/Purchase sizes · 75 g/)).toHaveTextContent(
-    "Replaced by the saved package size Scallions · g",
+    "The saved package size is used instead",
   );
   expect(rowOf("Another member’s manual preference")).toHaveTextContent(
     "Their choice for the surviving food stays",
@@ -674,18 +673,12 @@ test("a surviving row that would change never reads as unchanged", async () => {
         category([
           row("food", "b", { name: "Green onions", treatment: "change" }),
         ]),
-        category([
-          row("balance", "b g", { name: "Stock b", treatment: "change" }),
-        ]),
         category([row("manual_preference", "m", { treatment: "change" })]),
       ],
     }),
   );
   expect(records()).toHaveTextContent(
     "Stays, but takes the category of the retired food",
-  );
-  expect(records()).toHaveTextContent(
-    "Stays, but is not used without a new count",
   );
   expect(records()).toHaveTextContent("Stays, but would pick Green onions");
   expect(records()).not.toHaveTextContent("Stays as it is");
@@ -717,5 +710,77 @@ test("categories wait for the category decision", async () => {
   );
   expect(
     within(records()).getAllByText("Depends on a decision above"),
-  ).toHaveLength(4);
+  ).toHaveLength(3);
+  // The source is retired under every answer.
+  expect(records()).toHaveTextContent("Would be retired");
+});
+
+test("a row says where it goes, and only the stock section what stock is worth", async () => {
+  const at = (bucket: object) =>
+    reply({
+      buckets: [{ ...grams, ...bucket }],
+      categories: [
+        foods,
+        category([
+          row("balance", "a g", { name: "A g", treatment: "move" }),
+          row("balance", "b g", { name: "B g", treatment: "keep" }),
+        ]),
+        category([
+          row("relationship", "r", { name: "Old link", treatment: "retire" }),
+        ]),
+        category([row("grocery_list", "l", { treatment: "resolve" })]),
+        category([
+          row("setting", "s", {
+            treatment: "outranked",
+            record: { scope: "category", mode: "presence" },
+          }),
+        ]),
+        category([row("learned_preference", "p", { treatment: "recompute" })]),
+        category([row("cook_record", "c", { treatment: "unchanged" })]),
+      ],
+    });
+  await open(
+    inTurn(
+      at({}),
+      at({ in_use: false }),
+      at({ active: null, stale: "250", needs_count: true }),
+    ),
+  );
+  for (let n = 0; n < 3; n++) {
+    const said = (ref: string) =>
+      within(records())
+        .getByText(
+          (_, node) =>
+            node?.tagName === "SMALL" &&
+            !!node.textContent?.startsWith(`Reference ${ref} ·`),
+        )
+        .closest("li")!;
+    expect(said("a g")).toHaveTextContent(
+      "Carries over to Green onions. See “Stock after the merge”",
+    );
+    expect(said("b g")).toHaveTextContent(
+      "Stays with Green onions. See “Stock after the merge”",
+    );
+    expect(said("r")).toHaveTextContent("Not used after the merge");
+    expect(said("l")).toHaveTextContent(
+      "Stays as written. Where it names Scallions, it is read as Green onions",
+    );
+    expect(said("s")).toHaveTextContent(
+      "Does not decide, because Green onions would have its own setting",
+    );
+    expect(said("p")).toHaveTextContent("Worked out again from past choices");
+    expect(said("c")).toHaveTextContent("Never changes");
+    if (n < 2) again();
+    if (n < 2)
+      await screen.findByText("Some records changed since the last preview.");
+  }
+});
+
+test("the stock section says that an open decision can change it", async () => {
+  await open(packs());
+  const stock = screen.getByRole("region", { name: "Stock after the merge" });
+  expect(stock).toHaveTextContent("This can change with the decisions above.");
+  fireEvent.click(screen.getByLabelText(/Keep the surviving food’s: 75 g/));
+  await screen.findByText("Preview updated.");
+  expect(stock).not.toHaveTextContent("This can change");
 });

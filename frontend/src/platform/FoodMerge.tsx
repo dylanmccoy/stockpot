@@ -37,7 +37,6 @@ type Row = {
   binding?: unknown;
   record?: Record<string, unknown>;
   uses?: Array<{ field: string; wording: string | null; id: string }>;
-  outranked_by?: string;
 };
 type Category = {
   kind: string;
@@ -333,32 +332,39 @@ function question(conflict: Conflict, result: MergePreview) {
   };
 }
 
-function treatmentText(row: Row, survivor: string, asked: boolean) {
-  if (asked) return "Depends on a decision above";
+/** Where a row goes. What stock is then worth is only said in the stock section. */
+function treatmentText(row: Row, source: string, survivor: string) {
   switch (row.treatment) {
     case "keep":
-      return "Stays as it is";
+      return row.kind === "balance"
+        ? `Stays with ${survivor}. See “Stock after the merge”`
+        : "Stays as it is";
     case "change":
       return row.kind === "food"
         ? "Stays, but takes the category of the retired food"
-        : row.kind === "balance"
-          ? "Stays, but is not used without a new count, because its tracking changes"
-          : "Stays, but would pick " + survivor;
+        : "Stays, but would pick " + survivor;
     case "move":
-      return row.private ? "Carries over" : "Carries over to " + survivor;
+      if (row.private) return "Carries over";
+      return (
+        "Carries over to " +
+        survivor +
+        (row.kind === "balance" ? ". See “Stock after the merge”" : "")
+      );
     case "retire":
       if (row.private) return "Their choice for the surviving food stays";
       if (row.kind === "food") return "Would be retired";
       // A category and its setting still serve its other foods.
-      return aboutCategory(row) ? "Not used by " + survivor : "No longer used";
+      return aboutCategory(row)
+        ? "Not used by " + survivor
+        : "Not used after the merge";
     case "outranked":
-      return row.kind === "setting"
-        ? `Does not decide, because ${row.outranked_by} has its own setting`
-        : `Replaced by the saved ${row.record?.capability === "purchase.size" ? "package size" : "accounting unit"} ${row.outranked_by}`;
+      if (row.kind === "setting")
+        return `Does not decide, because ${survivor} would have its own setting`;
+      return `The saved ${row.record?.capability === "purchase.size" ? "package size" : "accounting unit"} is used instead`;
     case "resolve":
       return row.private
         ? "Stays as written, read as the surviving food"
-        : "Stays as written, read as " + survivor;
+        : `Stays as written. Where it names ${source}, it is read as ${survivor}`;
     case "recompute":
       return "Worked out again from past choices";
     case "unchanged":
@@ -368,11 +374,13 @@ function treatmentText(row: Row, survivor: string, asked: boolean) {
 
 function MergeRow({
   row,
+  source,
   survivor,
   asked,
   changed,
 }: {
   row: Row;
+  source: string;
   survivor: string;
   asked: boolean;
   changed: boolean;
@@ -401,7 +409,12 @@ function MergeRow({
           <strong className="merge-tag">Changed since the last preview</strong>
         )}
       </span>
-      <span>{treatmentText(row, survivor, asked)}</span>
+      <span>
+        {/* The source is retired whatever the answers are. */}
+        {asked && !(row.kind === "food" && row.treatment === "retire")
+          ? "Depends on a decision above"
+          : treatmentText(row, source, survivor)}
+      </span>
       {!!wordings.length && <span>Used as {wordings.join(", ")}</span>}
       <small>
         Reference {row.private ? row.ref.slice(0, 12) : place} ·{" "}
@@ -413,7 +426,14 @@ function MergeRow({
   );
 }
 
-function StockAmounts({ result }: { result: MergePreview }) {
+function StockAmounts({
+  result,
+  waiting,
+}: {
+  result: MergePreview;
+  /** A decision is open, and any of them can change what is shown. */
+  waiting: boolean;
+}) {
   const { buckets, survivor, tracking, categories } = result;
   const foods = categories.find(({ kind }) => kind === "food")?.rows ?? [];
   const named = (id: string) =>
@@ -423,6 +443,7 @@ function StockAmounts({ result }: { result: MergePreview }) {
     <section aria-label="Stock after the merge">
       <h5>Stock after the merge</h5>
       {!buckets.length && <p>Neither food has stock.</p>}
+      {waiting && <p>This can change with the decisions above.</p>}
       {buckets.map((bucket) => {
         const about = (value: string) =>
           (bucket.estimated ? "about " : "") + sum(value, bucket.unit);
@@ -694,7 +715,10 @@ export function FoodMerge({ food }: { food: Food }) {
                   })}
                 </section>
               )}
-              <StockAmounts result={result} />
+              <StockAmounts
+                result={result}
+                waiting={conflicts.some(isWaiting)}
+              />
               <section aria-label="Records this merge touches">
                 <h5>Records this merge touches</h5>
                 {result.categories.map((category) => (
@@ -712,6 +736,7 @@ export function FoodMerge({ food }: { food: Food }) {
                           <MergeRow
                             key={row.ref}
                             row={row}
+                            source={foodName(result.source)}
                             survivor={surviving}
                             asked={
                               waiting.has(place) ||

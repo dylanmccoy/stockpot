@@ -675,8 +675,8 @@ def test_a_saved_value_replaces_a_manual_one(kitchen):
     kitchen.prefer("measurement.accounting", subject_key("accounting", "id:" + b, "", "purchase"), "kg")
     result = kitchen.preview(a, b)
     assert result["conflicts"] == []
-    assert {row["record"]["value"]: (row["treatment"], row["outranked_by"]) for row in rows(result, "manual_preference")} == {
-        "75": ("outranked", "Scallions A · g"), "kg": ("outranked", "Scallions A · purchase")}
+    assert {row["record"]["value"]: row["treatment"] for row in rows(result, "manual_preference")} == {
+        "75": "outranked", "kg": "outranked"}
     assert only(rows(result, "default"))["treatment"] == "move"
 
 
@@ -686,7 +686,7 @@ def test_a_category_setting_can_be_unused(kitchen):
     assert only(rows(kitchen.preview(a, b), "setting"))["treatment"] == "keep"
     kitchen.track(b, "quantity")
     found = {row["key"]["scope"]: row for row in rows(kitchen.preview(a, b), "setting")}
-    assert (found["category"]["treatment"], found["category"]["outranked_by"]) == ("outranked", "Scallions B")
+    assert found["category"]["treatment"] == "outranked"
     assert found["food"]["treatment"] == "keep"
 
 
@@ -888,17 +888,34 @@ def test_an_unknown_decision_never_fails(kitchen):
 
 
 def test_a_surviving_row_that_changes_says_so(kitchen):
-    """Its food stays the same, but its category, tracking or pick would not."""
+    """Its food stays the same, but its category or pick would not. The buckets say what its stock comes to."""
     a, b = kitchen.food("Scallions A", HERBS), kitchen.food("Scallions B")
+    leek = kitchen.food("Leek")
     kitchen.stock(b, "150")
-    kitchen.relate(a, b)
-    kitchen.prefer("food.choice", b, a)
+    for food in (b, leek):
+        kitchen.relate(a, food)
+        kitchen.prefer("food.choice", food, a)
 
     def treatments(**decisions):
         result = kitchen.preview(a, b, **decisions)
+        assert {row["treatment"] for row in rows(result, "manual_preference")} == {"change"}
+        assert len(rows(result, "manual_preference")) == 2
         return {kind: next(row["treatment"] for row in rows(result, kind) if row["binding"] == b)
-                for kind in ("food", "balance", "manual_preference")}
+                for kind in ("food", "balance")}
 
-    assert treatments(category="keep") == {"food": "keep", "balance": "keep", "manual_preference": "change"}
-    # Herbs are tracked by presence, so the grams need a new count.
-    assert treatments(category="redirect") == {"food": "change", "balance": "change", "manual_preference": "change"}
+    assert treatments(category="keep") == {"food": "keep", "balance": "keep"}
+    assert treatments(category="redirect") == {"food": "change", "balance": "keep"}
+
+
+@pytest.mark.parametrize("mode", ["quantity", "presence", "always", "untracked"])
+def test_an_amount_says_only_where_it_goes(kitchen, mode):
+    """Whether it counts, needs a count or is not read is said once, by its bucket."""
+    a, b = kitchen.pair()
+    kitchen.stock(a, "100")
+    kitchen.stock(b, "150")
+    kitchen.track(a, mode)
+    offered = kitchen.preview(a, b)["conflicts"]
+    for decisions in ({}, {conflict["id"]: "redirect" for conflict in offered}):
+        result = kitchen.preview(a, b, **decisions)
+        assert {row["binding"]: row["treatment"] for row in rows(result, "balance")} == {a: "move", b: "keep"}
+        assert only(result["buckets"])["in_use"] == (result["tracking"]["proposed"] == "quantity")
