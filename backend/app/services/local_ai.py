@@ -97,3 +97,35 @@ def parse_result(content: str) -> tuple[dict, list[dict]]:
         return result, uncertainties
     except (KeyError, TypeError, ValueError) as error:
         raise LocalAIError("Provider returned an incomplete or invalid recipe. Retry or continue manually.", 422) from error
+
+
+def queue_submit(provider: LocalAIProvider, prompt: str) -> str:
+    """Submit once to an explicitly configured queue adapter."""
+    from uuid import UUID
+    _require_local_only(provider)
+    result = _request(provider, "/api/queue", {
+        "model": provider.model, "prompt": prompt, "stream": False, "format": "json",
+    })
+    try:
+        if result["status"] != "queued":
+            raise ValueError()
+        return str(UUID(result["job_id"]))
+    except (KeyError, ValueError, TypeError, AttributeError) as error:
+        raise LocalAIError("Local queue returned an invalid job.", 422) from error
+
+
+def queue_status(provider: LocalAIProvider, job_id: str) -> dict:
+    from uuid import UUID
+    job_id = str(UUID(job_id))
+    _require_local_only(provider)
+    result = _request(provider, "/api/queue/" + job_id)
+    status = result.get("status")
+    if not isinstance(status, str) or status not in {"queued", "paused", "running", "failed", "cancelled", "completed"}:
+        raise LocalAIError("Local queue returned an invalid status.", 422)
+    return result
+
+
+def queue_cancel(provider: LocalAIProvider, job_id: str) -> bool:
+    from uuid import UUID
+    result = _request(provider, "/api/queue/" + str(UUID(job_id)) + "/cancel", {})
+    return result.get("cancelled") is True

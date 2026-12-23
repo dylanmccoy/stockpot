@@ -314,7 +314,7 @@ P13A2b alone publishes the merge.
 Run `uv run pytest tests/test_platform_f01.py` from `backend/`. The fixtures are
 linked projections of one synthetic dinner. They omit unrelated request fields.
 They exercise existing validation, restart and offline replay without adding a
-runtime model. [F01-D1 and F01-D2](followups.md#decisions) record design defaults.
+runtime model. [F01-D1](followups.md#decisions) records a design default.
 
 **Notation.** Each file is an object with integer `schema_version` 1 for the
 example format (P09 manifest format for the evaluation). All listed fields are

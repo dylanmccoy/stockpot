@@ -3,6 +3,7 @@ import type {
   ConversionDraft,
   HostedAIPreview,
   LocalAIProvider,
+  LocalQueueStatus,
   LocalAIPreview,
   LocalAITest,
 } from "../types";
@@ -66,6 +67,26 @@ export const conversionDraftsApi = {
         id +
         "/local-ai/preview?provider=" +
         encodeURIComponent(name),
+    ),
+  localQueue: (id: number) =>
+    client.get<LocalQueueStatus | null>(
+      `/conversion-drafts/${id}/local-ai/queue`,
+    ),
+  queueLocal: (id: number, revision: number, provider: string, token: string) =>
+    client.post<LocalQueueStatus>(`/conversion-drafts/${id}/local-ai/queue`, {
+      revision,
+      provider,
+      preview_token: token,
+    }),
+  applyLocalQueue: (id: number, revision: number) =>
+    client.post<ConversionDraft>(
+      `/conversion-drafts/${id}/local-ai/queue/apply`,
+      { revision },
+    ),
+  discardLocalQueue: (id: number) =>
+    client.post<{ cancelled: boolean }>(
+      `/conversion-drafts/${id}/local-ai/queue/discard`,
+      {},
     ),
   localConvert: (
     id: number,

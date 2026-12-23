@@ -14,6 +14,7 @@ class LocalAIProvider(BaseModel):
     endpoint: str
     model: str = Field(min_length=1, max_length=200)
     timeout_seconds: int = Field(default=30, ge=1, le=120)
+    queued: bool = False
 
     @field_validator("endpoint")
     @classmethod
