@@ -34,6 +34,8 @@ let library: Array<{
 let meals: SavedMeal[];
 let sent: Array<{ path: string; method: string; body: any }>;
 let receipts: Record<string, SavedMeal>;
+/** Why the server refuses to delete a meal, if it does. */
+let cooking: string;
 let loseReply: boolean;
 /** The format this reader opens recipes in. */
 let usual: string;
@@ -206,11 +208,13 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
   }
   if (path === "/cook-sessions") return startCooking(body);
   const existing = meals.find((m) => path === "/meals/" + m.id);
+  if (path.startsWith("/meals/") && !existing && !receipts[body?.operation_id])
+    throw new RequestError("Meal not found", 404);
   if (method === "GET")
     return { ...existing, ...reviewed(existing!.multiplier, existing!.dishes) };
   const { operation_id, version, ...plan } = body;
   // The server stores every field of a choice, whichever the client sent.
-  plan.dishes = plan.dishes.map((d: MealDish) => ({
+  plan.dishes = plan.dishes?.map((d: MealDish) => ({
     ...d,
     selections: Object.fromEntries(
       Object.entries(d.selections).map(([id, chosen]) => [
@@ -238,6 +242,13 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
         409,
         { code: "meal_changed", version: existing.version },
       );
+    if (method === "DELETE") {
+      if (cooking) throw new RequestError(cooking, 409);
+      meals = meals.filter((m) => m !== existing);
+      result = receipts[operation_id] = existing!;
+    }
+  }
+  if (!result) {
     if (
       plan.dishes.some(
         (d: MealDish) =>
@@ -295,6 +306,7 @@ beforeEach(() => {
   sent = [];
   receipts = {};
   loseReply = false;
+  cooking = "";
   usual = "engineering";
   keepsIds = false;
   totals = () => worked();
@@ -2487,4 +2499,141 @@ test("a late preview or default format reaches no other meal, account or choice"
   await release();
   expect(format("Traditional")).toBe("true");
   expect(view.signOut).not.toHaveBeenCalled();
+});
+
+const deletes = () => writes().filter((s) => s.method === "DELETE");
+const asking = () =>
+  screen.findByRole("group", { name: "Delete “Steak dinner”?" });
+
+test("deleting a meal says what stays, and nothing happens until it is confirmed", async () => {
+  const view = await openDinner();
+  await click(view, "Delete meal");
+  const group = await asking();
+  expect(group).toHaveFocus();
+  expect(group).toHaveTextContent(
+    "Its recipes, grocery lists and cook records stay.",
+  );
+  expect(group).not.toHaveTextContent("unsaved changes");
+
+  await click(view, "Keep meal");
+  expect(screen.queryByRole("group", { name: /Delete/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Delete meal" })).toHaveFocus();
+  expect(deletes()).toEqual([]);
+
+  await click(view, "Delete meal");
+  await click(view, "Confirm delete meal");
+  expect(await screen.findByText("“Steak dinner” was deleted.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Meals" })).toHaveFocus();
+  expect(await screen.findByText("No saved meals.")).toBeVisible();
+  expect(deletes()).toEqual([
+    {
+      path: "/meals/dinner",
+      method: "DELETE",
+      body: { operation_id: expect.any(String), version: 1 },
+    },
+  ]);
+});
+
+test("deleting a meal drops its draft, after saying so", async () => {
+  const view = await openDinner();
+  await view.user.type(screen.getByLabelText("Meal name"), "!");
+  await click(view, "Delete meal");
+  expect(await asking()).toHaveTextContent(
+    "Your unsaved changes to it are lost.",
+  );
+  await click(view, "Confirm delete meal");
+  await screen.findByText("“Steak dinner” was deleted.");
+  view.unmount();
+  reload();
+  await screen.findByText("No saved meals.");
+  expect(screen.queryByText(/unsaved/)).toBeNull();
+});
+
+test("a one-off meal has nothing to delete", async () => {
+  await supper();
+  expect(screen.queryByRole("button", { name: "Delete meal" })).toBeNull();
+});
+
+test("a delete refused while cooking says what to finish and keeps the meal", async () => {
+  const view = await openDinner();
+  cooking =
+    "Finish or abandon cooking before you delete this meal: “Steak dinner” started by mia.";
+  await click(view, "Delete meal");
+  await click(view, "Confirm delete meal");
+  expect(await screen.findByRole("alert")).toHaveTextContent(cooking);
+  expect(await asking()).toHaveFocus();
+  expect(titles()).toEqual(["Steak", "Mash", "Sauce"]);
+  cooking = "";
+  await click(view, "Confirm delete meal");
+  await screen.findByText("“Steak dinner” was deleted.");
+});
+
+test("a delete whose reply was lost is asked again as the same one", async () => {
+  const view = await openDinner();
+  await click(view, "Delete meal");
+  await lose(view, "Confirm delete meal");
+  expect(await asking()).toHaveFocus();
+  await click(view, "Confirm delete meal");
+  await screen.findByText("“Steak dinner” was deleted.");
+  const [first, second] = deletes();
+  expect(second).toEqual(first);
+});
+
+test("a meal saved elsewhere is shown before it can be deleted", async () => {
+  const view = await openDinner();
+  meals = [{ ...meals[0], version: 2, name: "Sunday" }];
+  await click(view, "Delete meal");
+  await click(view, "Confirm delete meal");
+  const other = await screen.findByRole("region", { name: "Saved version" });
+  expect(within(other).getByText(/Sunday/)).toBeVisible();
+  expect(meals).toHaveLength(1);
+  await click(view, "Use the saved meal");
+  await screen.findByDisplayValue("Sunday");
+  await click(view, "Delete meal");
+  await click(view, "Confirm delete meal");
+  await screen.findByText("“Sunday” was deleted.");
+  expect(deletes().map((d) => d.body.version)).toEqual([1, 2]);
+});
+
+test("a delete that lands after leaving clears the meal from the list", async () => {
+  const view = await openDinner();
+  let go = () => {};
+  const gate = new Promise<void>((done) => {
+    go = done;
+  });
+  request.mockImplementation((async (
+    path: string,
+    method?: string,
+    body?: unknown,
+  ) => {
+    if (method === "DELETE") await gate;
+    return fake(path, method, body);
+  }) as typeof request);
+  await click(view, "Delete meal");
+  await click(view, "Confirm delete meal");
+  await click(view, "All meals");
+  await screen.findByRole("button", { name: /^Steak dinner/ });
+  await act(async () => go());
+  await screen.findByText("No saved meals.");
+});
+
+test("a meal deleted elsewhere is gone, and unsaved work on it can become a new one", async () => {
+  const view = await openDinner();
+  await view.user.type(screen.getByLabelText("Meal name"), "!");
+  meals = [];
+  await click(view, "All meals");
+  await click(view, "Open draft of Steak dinner");
+  expect(await screen.findByLabelText("Meal name")).toHaveValue(
+    "Steak dinner!",
+  );
+  await click(view, "Save meal");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Meal not found");
+  await click(view, "Save as new meal");
+  await screen.findByText("Meal saved.");
+  expect(meals.map((m) => m.name)).toEqual(["Steak dinner!"]);
+
+  meals = [];
+  await click(view, "Delete meal");
+  await click(view, "Confirm delete meal");
+  await screen.findByText("“Steak dinner!” was already deleted.");
 });

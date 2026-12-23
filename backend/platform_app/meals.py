@@ -68,6 +68,11 @@ class Replace(StrictModel):
     dishes: list[WholeDish] = Field(max_length=50)
 
 
+class Delete(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
+    version: int = Field(strict=True, ge=1)
+
+
 def effective(multiplier, dish):
     product = factor(dish.factor) * factor(multiplier)
     if product > 1000:
@@ -239,6 +244,11 @@ def _planned(payload, identity, previous):
             "dishes": identify([dish.data() for dish in payload.dishes], previous)}
 
 
+def _itself(meal):
+    """A saved reply is about its meal, so deleting the meal erases it."""
+    return [meal["id"]]
+
+
 def create(engine, actor, payload):
     def mutate(connection):
         check_shape(payload)
@@ -246,7 +256,7 @@ def create(engine, actor, payload):
         check_links(connection, actor, payload)
         return _write(connection, actor, payload.operation_id, meal, None)
     return operations.run(engine, actor, payload.operation_id, "meal.create", operations.sent(payload), mutate,
-                          about=[])
+                          about=_itself)
 
 
 def replace(engine, actor, identity, payload):
@@ -258,7 +268,33 @@ def replace(engine, actor, identity, payload):
         check_links(connection, actor, payload)
         return _write(connection, actor, payload.operation_id, {**meal, "version": previous["version"]}, previous)
     return operations.run(engine, actor, payload.operation_id, "meal.save",
-                          operations.sent(payload, meal_id=identity), mutate, about=[])
+                          operations.sent(payload, meal_id=identity), mutate, about=_itself)
+
+
+def _check_not_cooking(connection, actor, identity):
+    """Refuse while the meal is being cooked, naming each cook session as the list of them does."""
+    cooking = execute(connection, """SELECT json_extract(s.snapshot, '$.meal.name') AS name, u.username
+        FROM cook_sessions s JOIN users u ON u.id = s.actor_id
+        WHERE s.household_id = :household AND s.state = 'active' AND json_extract(s.snapshot, '$.meal.id') = :id
+        ORDER BY s.started_at, s.id""", household=actor["household_id"], id=identity).mappings().all()
+    if cooking:
+        raise HTTPException(409, "Finish or abandon cooking before you delete this meal: " + ", ".join(
+            f"“{row['name']}” started by {row['username']}" for row in cooking) + ".")
+
+
+def delete(engine, actor, identity, payload):
+    """Delete a saved meal with its dishes. Grocery lists and cook sessions hold their own copy of it and stay."""
+    def change(connection):
+        check_version(stored(connection, actor, identity), payload.version)
+        _check_not_cooking(connection, actor, identity)
+        execute(connection, "DELETE FROM meals WHERE id = :id", id=identity)
+        operations.forget(connection, identity, "This meal was deleted")
+        record(connection, payload.operation_id, "meal.deleted", Observation(
+            actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+            action="meal.deleted", source=identity, revision=None, result="deleted", choice="deliberate"))
+        return {"id": identity, "deleted": True}
+    return operations.run(engine, actor, payload.operation_id, "meal.delete",
+                          operations.sent(payload, meal_id=identity), change, about=[])
 
 
 def naming(connection, household, wanted):
