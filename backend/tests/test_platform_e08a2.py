@@ -163,6 +163,12 @@ def test_a_task_without_a_finish_gets_no_turn():
         assert times(plan) == {("pie", "bake"): ("0", "20"), ("stew", "braise"): (None, None), ("stew", "serve"): (None, None)}
         assert (plan["finish"], plan["total_minutes"]) == (None, None)
         assert {t["reason"] for t in plan["tasks"]} == {None, "no_time", "waits"}
+    # Its hands-on minutes still count: the cook bakes and fills for 20 minutes, after 30 that nobody can shorten.
+    dishes = [dish("rolls", action("proof", "0", "30"), action("bake", "10", None, after=["proof"])),
+              dish("tart", action("chill", "0", "30"), action("fill", "10", after=["chill"])), BAKES[1]]
+    for apart in ((), [("rolls:action:bake", "roast:action:bake")]):
+        assert solved(*dishes, apart=apart, target="45")["outcome"] == "impossible"
+        assert solved(*dishes, apart=apart)["proven_minutes"] == "50"
     # On its own it starts as it always did.
     alone = solved(BAKES[0], dish("stew", action("braise", "0", None)))
     assert times(alone)["stew", "braise"] == ("0", None)

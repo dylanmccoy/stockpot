@@ -55,8 +55,6 @@ class _Task:
     after_untimed: bool = False
     # Set once everything before it is known.
     starts: bool = False
-    # Whether another task needs its tool. Without a finish it would hold that for nobody knows how long.
-    apart: bool = False
 
     @property
     def finishes(self):
@@ -453,7 +451,6 @@ def _find_times(ordered):
         task.after_untimed |= any(prior.loose or prior.after_untimed for prior in task.waits_for)
         task.starts = (task.settled and task.active is not None
                        and all(prior.finishes or prior.loose for prior in task.waits_for)
-                       and not (task.apart and task.passive is None)
                        # The end of plating is the finish, which an earliest time would give away.
                        and not (task.kind == "plating" and task.after_untimed))
         if not task.finishes:
@@ -493,11 +490,18 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
     tasks = _in_order(_tasks(snapshot, plating, recorded))
     named = {task.id: task for task in tasks if task.takes_time}
     groups = [group for group in ({named[name] for name in names if name in named} for names in apart) if len(group) > 1]
-    for task in set().union(*groups):
-        task.apart = True
     firm = _find_times(tasks)
     unit = _unit([minutes for task in tasks for minutes in (task.active, task.passive) if minutes]
                  + ([aim] if aim else []))
+    # One without a finish would hold its tool for nobody knows how long, so it gets no turn and no start.
+    # Its recorded minutes still take the cook's hands, which this first search counts.
+    endless, taken = {task for group in groups for task in group if task.starts and not task.finishes}, 0
+    if endless:
+        trial = _Kitchen(tasks, unit, [group - endless for group in groups])
+        _, stopped = trial.arrange(node_limit)
+        taken = 0 if stopped else trial.reach
+        for task in endless:
+            task.starts = False
     kitchen = _Kitchen(tasks, unit, groups)
     nodes, stopped = kitchen.arrange(node_limit)
     starts, least, total = kitchen.start, max(kitchen.path), kitchen.reach if firm else None
@@ -505,7 +509,7 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
     # and each group has one tool.
     span = dict(zip(tasks, kitchen.span))
     in_turn = max((sum(span[task] for task in group) for group in groups), default=0)
-    proven = (max(least, in_turn, sum(kitchen.active), 0 if stopped else kitchen.reach) if total is None else
+    proven = (max(least, in_turn, taken, sum(kitchen.active), 0 if stopped else kitchen.reach) if total is None else
               max(least, in_turn) if stopped else total)
     begin, outcome = 0, None
     if aim is not None:

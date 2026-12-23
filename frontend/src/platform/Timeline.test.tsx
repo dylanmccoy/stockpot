@@ -637,3 +637,36 @@ test("a choice outlives a newer schedule, and a recorded dish is marked", async 
   const mine = said({ task_ids: [roast, bake], tool: "Preheated oven" });
   expect(answersSent(save)).toEqual([[theirs, mine]]);
 });
+
+test("a choice set back is no choice", async () => {
+  const kept = said({ task_ids: [bake, char] });
+  const { save, again, user } = ask({
+    equipment_answers: [kept],
+    conflicts: [overlap()],
+  });
+  const option = (name: string, line: string) =>
+    screen.getByRole("radio", { name: new RegExp(`^${name}.*${line}`) });
+  await user.click(option("Room for all at once", "Char"));
+  await user.click(option("One at a time", "Char"));
+  // Another device changes that answer. Only what the cook chose here is sent with it.
+  const theirs = { ...kept, use: "shared" as const };
+  again({ equipment_answers: [theirs], conflicts: [overlap()] });
+  expect(equipment()).not.toHaveTextContent("not saved yet");
+  await user.click(option("One at a time", "Roast"));
+  await user.click(saveAnswers());
+  expect(answersSent(save)).toEqual([[said(), theirs]]);
+});
+
+test("saving without a choice plans nothing again", async () => {
+  const unclear = { task_ids: [bake, char], use: "shared" as const };
+  const { save, user } = ask({
+    equipment_answers: [said(), said(unclear)],
+    conflicts: [
+      overlap({ cause: "unclear_temperature", task_ids: unclear.task_ids }),
+    ],
+    unclear_task_ids: [char],
+  });
+  await user.click(saveAnswers());
+  expect(equipment()).toHaveTextContent("Choose an answer first.");
+  expect(save).not.toHaveBeenCalled();
+});

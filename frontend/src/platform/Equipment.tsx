@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type {
   EquipmentAnswer,
   EquipmentConflict,
@@ -60,13 +60,30 @@ export function useEquipmentAnswers(
 ) {
   const { run, busy, error, setError } = usePanelRequest();
   const [chosen, setChosen] = useState<Record<string, Choice>>({});
-  const latest = useRef(chosen);
-  latest.current = chosen;
+  /** Without what is saved already, so another device can change that later. */
+  const unsaved = (all: Record<string, Choice>) =>
+    Object.fromEntries(
+      Object.entries(all).filter(
+        ([key, choice]) =>
+          !sameValue(
+            meant(choice),
+            savedChoice(
+              schedule?.equipment_answers.find((each) => keyOf(each) === key),
+            ),
+          ),
+      ),
+    );
   const choose = (key: string, choice: Choice) =>
-    setChosen((all) => ({ ...all, [key]: choice }));
+    setChosen((all) => unsaved({ ...all, [key]: choice }));
+  // A choice made while a save was on its way stays.
+  useEffect(() => setChosen(unsaved), [schedule]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function submit(questions: Question[], toolOf: (id: string) => string) {
     if (busy || !schedule) return;
+    if (!Object.keys(chosen).length) {
+      setError("Choose an answer first.");
+      return;
+    }
     const equipment_answers = questions.flatMap((question) => {
       const { key, task_ids, saved } = question;
       const { use, temperature } = meant(chosen[key] ?? savedChoice(saved));
@@ -79,29 +96,15 @@ export function useEquipmentAnswers(
         temperature: temperature || null,
       };
     });
-    if (sameValue(equipment_answers, schedule.equipment_answers)) {
-      setError("Choose an answer first.");
-      return;
-    }
-    const sent = chosen;
     const { mode, ready_by_at, time_zone, plating_minutes } = schedule;
     void run(async () => {
-      const done = await save({
+      await save({
         mode,
         ready_by_at,
         time_zone,
         plating_minutes,
         equipment_answers,
       });
-      // What was chosen while it was on its way is not saved yet.
-      if (done)
-        setChosen(
-          Object.fromEntries(
-            Object.entries(latest.current).filter(
-              ([key, choice]) => sent[key] !== choice,
-            ),
-          ),
-        );
     });
   }
   return { chosen, choose, submit, busy, error };
@@ -153,16 +156,7 @@ export function Equipment({
   };
   const toolOf = (id: string) => about(id).equipment;
 
-  // An answer set back to what is saved is no longer a change.
-  const changed = (key: string, saved?: EquipmentAnswer) =>
-    !!chosen[key] && !sameValue(meant(chosen[key]), savedChoice(saved));
-  const saved = new Map(
-    schedule.equipment_answers.map((each) => [keyOf(each), each]),
-  );
-  const questions = questionsOf(
-    schedule,
-    Object.keys(chosen).filter((key) => changed(key, saved.get(key))),
-  );
+  const questions = questionsOf(schedule, Object.keys(chosen));
   const conflicts = questions.filter((each) => each.conflict);
   const others = questions.filter((each) => !each.conflict);
   const compared = schedule.tasks.some((task) => task.equipment);
@@ -216,7 +210,7 @@ export function Equipment({
             {answer
               ? `Saved answer: ${SAID[answer.use]}${answer.temperature ? `, at ${answer.temperature} where the recipe is unclear` : ""}.`
               : "No answer is saved."}
-            {changed(key, answer) && " Your choice below is not saved yet."}
+            {chosen[key] && " Your choice below is not saved yet."}
           </p>
           {option("exclusive", "One at a time")}
           {option("shared", "Room for all at once")}
