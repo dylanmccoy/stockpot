@@ -105,6 +105,7 @@ STALE = {
     "POST /api/cook-sessions/{cook_session_id}/abandon": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/pause": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/resume": {"version": "cook_session_changed"},
+    "PUT /api/cook-sessions/{cook_session_id}/schedule": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/cook-reviews": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/complete": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/timers": {"version": "cook_session_changed"},
@@ -526,6 +527,16 @@ def _(k):
     started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
     k.send("POST", f"/api/cook-sessions/{started['id']}/pause", {"version": 1})
     return {"cook_session_id": started["id"]}, {"version": 2}, {}
+
+
+@sample("PUT /api/cook-sessions/{cook_session_id}/schedule")
+def _(k):
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
+    return ({"cook_session_id": started["id"]},
+            {"version": 1, "mode": "ready_by", "ready_by_at": "2099-01-01T18:30:00+00:00", "time_zone": "America/New_York",
+             "plating_minutes": "5"},
+            {"mode": "start_now", "ready_by_at": "2099-01-01T18:31:00+00:00", "time_zone": "Europe/Paris",
+             "plating_minutes": "6"})
 
 
 @sample("POST /api/cook-sessions/{cook_session_id}/cook-reviews")

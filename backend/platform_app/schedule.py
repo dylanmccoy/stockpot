@@ -164,8 +164,11 @@ def _part(scope_id, dish_id, document, selections, problem=None):
     return _Part(tasks or [task("recipe", None, document["title"])], actions, document.get("components", []))
 
 
-def _dish_tasks(dish):
-    """The tasks of a dish and its batches. Each batch is done before the action that uses it."""
+def _dish_tasks(dish, recorded):
+    """The tasks of a dish and its batches that are not `recorded` yet.
+
+    Each batch is done before the action that uses it. Nothing waits for a recorded one, because it is made.
+    """
     own = _part(dish["dish_id"], dish["dish_id"], dish["document"], dish.get("selections", {}))
     # A batch with a problem has no planned lines, only what the cook chose for the uses it serves.
     chosen = {tuple(entry["path"]): entry["selections"] for entry in dish.get("component_choices", [])}
@@ -178,14 +181,15 @@ def _dish_tasks(dish):
     for use in dish["uses"]:
         *above, name = use["path"]
         uses.setdefault((parts.get(tuple(above)), name), []).append(use)
-    tasks = [task for part in (*batches.values(), own) for task in part.tasks]
+    left = [(name, part) for name, part in (*batches.items(), (dish["dish_id"], own)) if name not in recorded]
+    tasks = [task for _, part in left for task in part.tasks]
     waits = []
-    for scope_id, part in (*batches.items(), (dish["dish_id"], own)):
+    for scope_id, part in left:
         for component in part.components:
             # A plan too large to expand lists no uses, and neither does a batch with a problem.
             listed = uses.get((part, component["id"]))
-            to_make = [use["batch_id"] for use in listed or ()
-                       if use["supply"]["made"] != "0" or use["supply"]["unresolved"] != "0"]
+            to_make = [use["batch_id"] for use in listed or () if use["batch_id"] not in recorded
+                       and (use["supply"]["made"] != "0" or use["supply"]["unresolved"] != "0")]
             sources = {batches[batch_id] for batch_id in to_make if batch_id}
             if listed is None or None in to_make:
                 unmade = _Task(scope_id, dish["dish_id"], "component", component["id"], component["label"],
@@ -203,9 +207,9 @@ def _dish_tasks(dish):
     return tasks
 
 
-def _tasks(snapshot, plating):
-    """Every task of the cook session, with plating after all the others."""
-    tasks = [task for dish in snapshot["dishes"] for task in _dish_tasks(dish)]
+def _tasks(snapshot, plating, recorded):
+    """Every task left in the cook session, with plating after all the others."""
+    tasks = [task for dish in snapshot["dishes"] for task in _dish_tasks(dish, recorded)]
     if plating:
         waited_for = set().union(*(task.waits_for for task in tasks))
         tasks.append(_Task(None, None, "plating", None, "Plating", plating, Fraction(),
@@ -420,15 +424,16 @@ def _unit(values):
     return unit
 
 
-def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000):
+def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded=frozenset()):
     """Schedule one frozen cook session. See the module and E08A1a for what each field promises.
 
     `plating_minutes` and `target` are texts such as "5", "1/2" or "-30". Times count from the
     earliest moment work can start, and `target` is when plating should be over. At most
-    `node_limit` tasks are placed while looking for a better order than the first.
+    `node_limit` tasks are placed while looking for a better order than the first. `recorded` holds
+    the scope IDs of the dishes and batches that are done. They get no tasks.
     """
     plating, aim = _minutes(plating_minutes), None if target is None else _signed(target)
-    tasks = _in_order(_tasks(snapshot, plating))
+    tasks = _in_order(_tasks(snapshot, plating, recorded))
     firm = _find_times(tasks)
     unit = _unit([minutes for task in tasks for minutes in (task.active, task.passive) if minutes]
                  + ([aim] if aim else []))
@@ -450,7 +455,7 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000):
     late = {task.dish_id for task in tasks if not task.finishes}
     ready = {dish["dish_id"]: None if dish["dish_id"] in late else
              max(end for task, end in zip(tasks, ends) if task.scope_id == dish["dish_id"] and end is not None)
-             for dish in snapshot["dishes"]}
+             for dish in snapshot["dishes"] if dish["dish_id"] not in recorded}
     serving = max(end for task, end in zip(tasks, ends) if task.dish_id and end is not None) if firm else None
     return {"schema_version": 1, "preview_digest": snapshot["preview_digest"], "plating_minutes": str(plating),
             "target": None if aim is None else str(aim), "node_limit": node_limit, "start": told(begin),
